@@ -139,8 +139,14 @@ export function rowTitle(id: string, label: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Supplies passed between blocks. A receipt without stock gives no comparison with a counted pack. */
+interface Supplies {
+    iron?: number;
+    axe?: string;
+    dragonBonesShort?: number;
+}
 /** The Quest Points and the XP of each skill that a run got in a row. XP above 99 does not count. */
-export interface RowWork { qp: number; xp: Readonly<Record<string, number>> }
+export interface RowWork { qp: number; xp: Readonly<Record<string, number>>; supplies?: Supplies }
 /**
  * One pass of a plan row by one of our runs: its ticks plus 6 for each relog in it, the time at which it passed, the
  * boards that were open in it, and its work by the receipts. A pass is `clean` when its log misses no tick. The row that
@@ -175,16 +181,24 @@ export function blockPasses(passes: readonly RowPass[]): RowPass[] {
         if (list.some(p => p.running)) return [];
         const xp: Record<string, number> = {}, hunts = list.flatMap(p => p.hunts ?? []);
         for (const p of list) for (const [skill, n] of Object.entries(p.work?.xp ?? {})) xp[skill] = (xp[skill] ?? 0) + n;
+        const supplies = list.flatMap(p => p.work?.supplies ?? []);
+        const work = list.every(p => p.work) ? {
+            qp: list.reduce((n, p) => n + p.work!.qp, 0), xp,
+            ...supplies.length ? { supplies: Object.assign({}, ...supplies) } : {},
+        } : null;
         return [{
             account: list[0]!.account, row, ticks: list.reduce((n, p) => n + p.ticks, 0), at: Math.max(...list.map(p => p.at)), open: Math.min(...list.map(p => p.open)),
-            clean: list.every(p => p.clean), work: list.every(p => p.work) ? { qp: list.reduce((n, p) => n + p.work!.qp, 0), xp } : null, ...hunts.length ? { hunts } : {},
+            clean: list.every(p => p.clean), work, ...hunts.length ? { hunts } : {},
         }];
     });
 }
 
 /** The XP by which two passes with the same work can differ in a skill, when a tenth of the XP is less than this. */
 const SAME_WORK_XP = 25_000;
+const similarCount = (x?: number, y?: number) => x === y || (x !== undefined && y !== undefined && Math.abs(x - y) <= 0.1 * Math.max(x, y));
 function sameWork(a: RowWork | null, b: RowWork | null, skills = Object.keys({ ...a?.xp, ...b?.xp })): boolean {
+    const left = a?.supplies, right = b?.supplies;
+    if (left?.axe !== right?.axe || !similarCount(left?.iron, right?.iron) || !similarCount(left?.dragonBonesShort, right?.dragonBonesShort)) return false;
     return !!a && !!b && a.qp === b.qp && skills.every(skill => {
         const x = a.xp[skill] ?? 0, y = b.xp[skill] ?? 0;
         return Math.abs(x - y) <= Math.max(SAME_WORK_XP, 0.1 * Math.max(x, y));
@@ -235,9 +249,15 @@ export const costWithoutLuck = (l: LostRow): number => l.cost - (l.luck ?? 0) * 
  * The rows of one run that cost the most board ticks against the best clean pass of the same work: the first LOST_ROWS by
  * `cost`, and each row that is among the first by its cost without luck. `passes` come from blockPasses.
  */
-export function lostRows(passes: readonly RowPass[], gold: ReadonlyMap<string, RowPass>, labels: ReadonlyMap<string, string> = new Map()): LostRow[] {
+export function lostRows(passes: readonly RowPass[], gold: ReadonlyMap<string, RowPass>, labels: ReadonlyMap<string, string> = new Map(),
+    peers: ReadonlyMap<string, readonly RowPass[]> = new Map()): LostRow[] {
     const rows = passes.flatMap(p => {
-        const best = gold.get(p.row), lost = best ? p.ticks - best.ticks : 0;
+        // The most common load sets the overall reference. A different load can have its own clean comparison.
+        const reference = gold.get(p.row);
+        const best = p.work?.supplies || reference?.work?.supplies
+            ? peers.get(p.row)?.find(q => sameWork(p.work, q.work)) ?? reference
+            : reference;
+        const lost = best ? p.ticks - best.ticks : 0;
         if (!best || lost <= 0 || !p.open || !sameWork(p.work, best.work, p.running ? Object.keys(p.work?.xp ?? {}) : undefined)) return [];
         const title = BLOCKS.find(b => blockKey(b.rows) === p.row)?.title ?? rowTitle(p.row, labels.get(p.row) ?? '');
         const luck = dropLuck(p, best);

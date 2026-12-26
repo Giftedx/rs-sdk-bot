@@ -1,14 +1,27 @@
 # rs-sdk-bot
 
-A team of bots that speedruns a 2004 RuneScape world. **One clock, 22 boards.**
+A team of bots built to win records, finish every quest, earn the best gear and hold the Wilderness in a 2004 RuneScape world.
 
-An Iron Man run is one account that plays alone, with no help from another account. It races 22 hiscore boards at the same time: Overall, 20 skills and Quest Points.
+**One clock, 22 boards.** An Iron Man earns everything alone. One run races Overall, 20 skills and Quest Points at the same time. Each board stops on its own finish tick.
 
-Its clock counts each tick (0.4 seconds) that the account is logged in, and each tick counts on every board that is still open. At the start of a run, one wasted minute costs 150 ticks on 22 boards: 3,300 in all. So the project has one question for each change: does it save ticks?
+Every logged-in tick (0.4 seconds) costs one tick on each open board. Each relog adds six more to each open board. The score is the sum of all 22 finish times. A minute at the start costs 3,300 board ticks. With four boards left it costs 600.
 
-The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
+The hard part is knowing what a tick buys. The miner who stops to bank iron can save a Smithing trip. The smith who makes a better axe can save hundreds of ticks at the willows. Follow the supplies through to the last account or quest that needs them.
 
 ![The race track of a live run: 22 lanes, one for each board, and one white clock line. An open board burns like a fuse up to the clock. Green is ahead of our best run, red is behind it, and the flag is rank 1](docs/images/race-track.webp)
+
+## What the team plays for
+
+There are two attempts at Overall. The [Iron Man runner](scripts/ironman-live-run/) must keep its solo status from the first login. **Haggis** races the all-player record with supplies staged by helpers. Its [launch plan](docs/plans/joined-plan.md#scoreboards) needs a fresh record, a priced margin of at least 2%, supplies and a rehearsal. Only a hiscore proves the win.
+
+| Goal | What counts |
+|---|---|
+| Win skill boards | Give a [specialist](packages/core/src/specialist-boards.ts) a fresh clock when its route can beat the record. Check the rank after the run. |
+| Complete every quest | Read the journals across owned accounts. The [public boards](packages/planner/src/public-hiscores.json) require 147 Quest Points for a single runner. |
+| Collect useful items and best-in-slot gear | Trace each item to a route, unlock or combat kit. The [supply bill](packages/planner/src/supply-bill.ts) covers named needs. The full collection is wider. |
+| Hold the Wilderness | Max the army's seven combat skills and fight with melee, Ranged and Magic. At the Lava Maze, protect access to the two runite rocks and get the ore home. Count kills and control separately. |
+
+The [Fleet Brain](packages/brain/src/) chooses work for these goals. Gold pays for that work. The [controllers](packages/fleet/src/) assign accounts, enforce holds and keep a running stage on its release. The [workers](packages/workers/src/) play the same actions on practice and live. Check the [scoreboard](packages/brain/src/scoreboard.ts) for what the team can prove and the [owner decisions](docs/plans/joined-plan.md#owner-decisions) for why.
 
 ## See the race
 
@@ -26,6 +39,8 @@ bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 The first line of a run says how many ticks its Overall finish is ahead of rank 1, or behind it. That is the [time to beat](GLOSSARY.md#language).
 
 Open **Race** to see which boards still cost ticks. Once the first board finishes, **Open only** hides completed boards. The score still counts all 22.
+
+Use `--lost` to find work worth reviewing. It groups rows that share work and compares similar receipts. For example, the mining comparison checks iron and axe stock. Legends’ Quest checks the Prayer shortfall after three rewards and owned bones. The gap still includes differences in luck, competition and travel. Test a change on the same seeds before counting a saving.
 
 When a rival is available, open **Race track** to compare runs. You can also compare a run with our best time on each board.
 

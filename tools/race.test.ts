@@ -537,6 +537,45 @@ test('the race has the best clean pass of each row, and the rows that cost a run
     expect(rows(best([clean[0]!, { ...waterfall, failed: true, log: session(90) }, ...clean.slice(1)], 1_108))).toEqual({ 'cooks-assistant': 300, waterfall: 602, 'monkey-madness': 206 });
 });
 
+test('race losses compare the ore and axe kept for later rows, including runs with no stock receipt', () => {
+    const trip = (account: string, ticks: number, items?: Record<string, number>): FakeRun => ({
+        account, boards: { Mining: [99, ticks + 106] },
+        stages: [
+            { row: 'knights-sword', state: { qp: 1, skills: {} }, log: ['START 1 1 0', health(90), 'LEDGER ticks=100 xp=1'] },
+            { row: 'mine-zoo-iron', state: { qp: 1, skills: { Mining: xpForLevel(99) }, items },
+                log: ['START 1 1 0', health(10), health(ticks - 10), `LEDGER ticks=${ticks} xp=1`] },
+        ],
+    });
+    const mine = trip('Mine', 600, { 'Iron ore': 271, 'Adamant axe': 1 });
+    const small = trip('Small', 300, { 'Iron ore': 24, 'Adamant axe': 1 });
+    const axe = trip('Axe', 350, { 'Iron ore': 271, 'Mithril axe': 1 });
+    const old = trip('Old', 250);
+    const losses = (runs: FakeRun[]) => withRuns(runs, r => r.runs.find(a => a.account === 'Mine')!.lost);
+    const damaged = trip('Damaged', 100, { 'Iron ore': 271, 'Adamant axe': 1, 'Dragon bones': -1 });
+    for (const other of [small, axe, old, damaged]) expect(losses([other, mine])).toEqual([]);
+    expect(losses([old, trip('Mine', 600)])).toMatchObject([{ bestBy: 'Old' }]);
+    const peer = trip('Peer', 500, { 'iron ore': 266, 'ADAMANT AXE': 1 });
+    expect(losses([small, trip('Common', 290, { 'Iron ore': 23, 'Adamant axe': 1 }), axe, old, peer, mine])).toMatchObject([{ bestBy: 'Peer', cost: 2_200 }]);
+});
+
+test('a Legends reward that finishes Prayer cannot price a trip that still needs bones', () => {
+    const run = (account: string, prayer: number, ticks: number, bones = 0): FakeRun => ({
+        account, boards: { Prayer: [99, ticks + (prayer + 573_750 >= xpForLevel(99) ? 106 : 212)] },
+        stages: [
+            { row: 'ranged-dragons', state: { qp: 1, skills: { Prayer: prayer }, items: { 'Dragon bones': bones }, quests: ['Watch Tower'] },
+                log: ['START 1 1 0', health(90), 'LEDGER ticks=100 xp=1'] },
+            { row: 'legends-quest', state: { qp: 5, skills: { Prayer: prayer + 573_750 } },
+                log: ['START 1 1 0', health(10), health(ticks - 10), `LEDGER ticks=${ticks} xp=1`] },
+            { row: 'pray-finish', state: { qp: 5, skills: { Prayer: xpForLevel(99) } },
+                log: ['START 1 1 0', health(10), health(90), 'LEDGER ticks=100 xp=1'] },
+        ],
+    });
+    const losses = (peer: FakeRun) => withRuns([peer, run('Mine', 391_100, 600)], r => r.runs.find(a => a.account === 'Mine')!.lost);
+    expect(losses(run('Peer', 427_100, 300))).toEqual([]);
+    expect(losses(run('Peer', 391_100, 300, 19))).toEqual([]);
+    expect(losses(run('Peer', 391_100, 300))).toMatchObject([{ bestBy: 'Peer' }]);
+});
+
 test('each block of rows that share work has only rows of the plan', () => {
     for (const account of ['Runner', 'HaggisNew']) {
         const plan = accountPlanSchedule(account).order.map(row => row.id);
