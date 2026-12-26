@@ -1542,7 +1542,9 @@ const FREE_QUEST_RUNES_STEP: RowStep = {
  */
 const QUESTS_FIRST_QUEST_LAWS = 44;
 export const QUESTS_FIRST_LAWS = QUESTS_FIRST_QUEST_LAWS + RUNECRAFT_LAWS;
-export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140, 555: 115, 556: 300, 557: 110, 562: 50 };
+/** The nature and fire runes that Superheat the 19 steel bars of the 38 nails (Horror from the Deep 8, In Search of the Myreque 30). */
+export const LATE_NAIL_RUNES = { 561: 19, 554: 76 } as const;
+export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140 + LATE_NAIL_RUNES[554], 555: 115, 556: 300, 557: 110, 561: LATE_NAIL_RUNES[561], 562: 50 };
 const QUESTS_FIRST_RUNE_STEP: RowStep = {
     ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES), skipIfOwnedMin: QUESTS_FIRST_QUEST_LAWS,
 };

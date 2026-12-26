@@ -492,7 +492,7 @@ describe('the cuts of an account order', () => {
             const spare = spareGear({ skills: { ...at99, Magic: xpForLevel(99) }, coins: 0, completeQuests: new Set(['underground pass', 'regicide', 'legends quest']), ownedCounts: new Map(SPARE_ALCH_ITEMS.map(i => [i.id, 1])) });
             expect(spare.map(i => i.id)).toEqual([1409, 1359, 2568, 861, 413]);
             // The runes of Horror from the Deep (sweep.ts resolveHorrorCastRunes) stay after the teleports before it.
-            for (const [id, n] of [[555, 100], [556, 200], [557, 100], [562, 50]] as const) expect(QUESTS_FIRST_RUNES[id]).toBeGreaterThanOrEqual(n);
+            for (const [id, n] of [[554, 140 + 76], [555, 100], [556, 200], [557, 100], [561, 19], [562, 50]] as const) expect(QUESTS_FIRST_RUNES[id]).toBeGreaterThanOrEqual(n);
             const runs = (owned: [number, number][]) => stepDecision(sale!, { ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) }).run;
             expect(runs([[1409, 1], [563, 25]])).toBe(true);
             // A visit to an empty shelf sold the gear and brought no laws.
