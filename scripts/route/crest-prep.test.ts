@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
     ARDOUGNE_RUBY_RESTOCK_TICKS,
     ardougneRubyGone,
+    acquireShiloRuby,
     ardougneRubySeen,
     lastArdougneRubyOpen,
     CREST_PREP_ITEMS,
@@ -1170,7 +1171,7 @@ const MINED_ROCKS = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [28
 
 // A rerun that logs in at the Shilo rocks with all 7 mined: the Ardougne gem merchant's ruby comes first, then a
 // logged-out wait for the rocks when the merchant's shelf is empty.
-async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string) {
+async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string, checkedStall = false) {
     freshSpot();
     const pos = { worldX: 2823, worldZ: 3001, level: 0 };
     const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1], [CREST_PREP_ITEMS.ruby, rubiesHeld]]);
@@ -1223,7 +1224,8 @@ async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string) 
         waitUntil: async (f: () => boolean, n = 1) => { for (let i = 0; i < n; i++) { if (f()) return true; tick++; } return f(); },
         fail: async (msg: string) => { throw Error(msg); },
     } as unknown as CrestPrepHandle;
-    const err = await ensureCrestPrep(fake).then(() => null, (e: Error) => e.message);
+    const prep = checkedStall ? acquireShiloRuby(fake, {}, 2, true) : ensureCrestPrep(fake);
+    const err = await prep.then(() => null, (e: Error) => e.message);
     clearShopItemDrained(/^gem merchant$/i, CREST_PREP_ITEMS.ruby);
     return { err, trips, banks, rubies: inv.get(CREST_PREP_ITEMS.ruby) ?? 0 };
 }
@@ -1234,6 +1236,12 @@ test('a rerun at mined-out Shilo rocks holding 1 ruby buys the merchant ruby as 
     expect(r.rubies).toBe(CREST_RUBIES);
     expect(r.err).toBe('entry bank');
     expect(r.banks).toBe(1);
+});
+
+test('the trip that took the single ruby waits at Shilo instead of walking back to the empty stall', async () => {
+    const r = await shiloRerun(0, 1, undefined, true);
+    expect(r.trips).toEqual([]);
+    expect(parseWaitOffline(r.err!)).toBe(SHILO_GEM_RESPAWN_TICKS - SNIPE_LEAD_TICKS);
 });
 
 test('a rerun at mined-out Shilo rocks holding 1 ruby waits logged out when the merchant has none, before any bank', async () => {

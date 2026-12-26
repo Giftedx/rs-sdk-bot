@@ -1918,12 +1918,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.
-    ...([['', 57, 57], ['-short', 5, 26]] as const).map(([name, left, target]): BenchCase => ({
+    ...([['', 57, 57], ['-short', 5, 26], ['-arena', 5, 26]] as const).map(([name, left, target]): BenchCase => ({
       key: 'extra:slayer-trolls-on-foot' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=trolls credited=' + left + ' '),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 3212, z: 9550, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+      presetConfig: { position: name === '-arena' ? { x: 2901, z: 3618, level: 0 } : { x: 3212, z: 9550, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: 18 },
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 556, count: 146 }, { id: 555, count: 42 }],

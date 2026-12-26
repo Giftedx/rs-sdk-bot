@@ -484,6 +484,12 @@ export const KINGS_MESSENGER = 1210;
 export const MESSENGER_INTERVAL_MAX = 1200;
 export const MESSENGER_WAIT_TICKS = MESSENGER_INTERVAL_MAX + 100;
 
+// regicide_kings_messenger.rs2 sets the journal even with a full pack. King Lathas checks that state, not the scroll.
+export function regicideMessageDelivered(client: unknown): boolean {
+    const state = questFlags(client)?.find(f => f.name === 'Regicide')?.state;
+    return state === 'started' || state === 'complete';
+}
+
 /**
  * Logs each Kings messenger near the player (REGICIDE_MESSENGER seen, then gone with its ticks in view) and the summons,
  * so a failed wait shows whether a messenger came and was missed. Returns a stop function.
@@ -684,7 +690,9 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     // Wait outdoors for King's messenger if Regicide is not started yet.
     await openBankChecked(q, 'pre-summons bank check', ARDY_SOUTH_BANK);
     const midBank = bankCounts(q.s);
-    const haveSummons = q.has(REGICIDE_PREP_ITEMS.summons) || (midBank[REGICIDE_PREP_ITEMS.summons] ?? 0) > 0 || stage >= 1;
+    const started = () => stage >= 1 || regicideMessageDelivered(q.s.client);
+    const received = () => q.has(REGICIDE_PREP_ITEMS.summons) || started();
+    const haveSummons = (midBank[REGICIDE_PREP_ITEMS.summons] ?? 0) > 0 || received();
     const grainTarget = Number(process.env.EADGAR_GRAIN);
     const grainPlan = !haveSummons ? grainDuringSummons(grainTarget, (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length) : 0;
     const logsEnv = process.env.EADGAR_LOGS;
@@ -730,7 +738,6 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     };
 
     if (!haveSummons) {
-        const received = () => q.has(REGICIDE_PREP_ITEMS.summons);
         const count = grainDuringSummons(grainTarget, (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length + wantLogs);
         if (count && !received() && !q.dialogOpen()) {
             const why = await gatherItems(q.s, await getWorld(), [{ id: 1947, count, how: 'pick' }], async at => {
@@ -803,7 +810,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await withdrawIdsChecked(q, handOver);
     await closeBankChecked(q);
 
-    if (stage < 1 && (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) < 1) {
+    if (!started() && (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) < 1) {
         await q.fail(`regicide-prep missing summons (journal stage ${stage}, summons=${bank[REGICIDE_PREP_ITEMS.summons] ?? 0})`);
     }
     const arrows = (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) + (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0);
