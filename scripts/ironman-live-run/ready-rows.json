@@ -178,7 +178,7 @@
     "#2622"
    ],
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2293/2280/2305 t",
-   "method": "TAKE: BANK_IRON=271 banks the ore of smith-superheat-shop-99 (hosted route 51885227619, account HardRockCafe, seed 8, against 51855714391): this row 2,709 t against 1,941 t, and the Smithing row mines 0 of 271 ores against 247 in 1,557 t"
+   "method": "TAKE: BANK_IRON=271 banks the ore of smith-superheat-shop-99. Matched runs on seeds 7/8/10, account HardRockCafe (hosted routes 51885973518, 51885227619 and 51885973518 against 51855714391): zoo-iron 2,733/2,709/2,738 t against 1,966/1,941/1,962 t, and smith-iron-furnace 2,206/2,480/2,199 t against 3,768/4,036/3,886 t. Both rows together: 795/788/911 t less"
   },
   "fish-3t-shilo": {
    "reviews": [
