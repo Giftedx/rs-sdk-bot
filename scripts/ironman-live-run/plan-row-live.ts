@@ -85,6 +85,8 @@ import { stageSupply } from './stage-supply';
 /** The account as its status file last saw it. */
 export interface AccountView {
     skills: Record<string, number>;
+    /** The hitpoints now and at full. */
+    hp?: { now: number; max: number };
     completeQuests: Set<string>;
     /** Lower-cased names of the quests that the quest list shows as started. */
     startedQuests?: Set<string>;
@@ -126,9 +128,11 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     const row = raw as { name?: unknown; skills?: unknown; quests?: unknown; inventory?: unknown; bank?: unknown; equipment?: unknown; pos?: unknown } | null;
     if (!row || typeof row.name !== 'string' || row.name.toLowerCase() !== account.toLowerCase()) return null;
     const skills: Record<string, number> = {};
+    let hp: AccountView['hp'];
     for (const k of Array.isArray(row.skills) ? row.skills : []) {
-        const s = k as { name?: unknown; xp?: unknown };
+        const s = k as { name?: unknown; xp?: unknown; level?: unknown; currentLevel?: unknown };
         if (typeof s.name === 'string' && typeof s.xp === 'number') skills[s.name] = s.xp;
+        if (s.name === 'Hitpoints' && typeof s.level === 'number' && typeof s.currentLevel === 'number') hp = { now: s.currentLevel, max: s.level };
     }
     const completeQuests = new Set<string>();
     const startedQuests = new Set<string>();
@@ -171,7 +175,15 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
         }
         bank = b;
     }
-    return { skills, completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}), ...(bank ? { bank } : {}) };
+    return { skills, ...(hp ? { hp } : {}), completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}), ...(bank ? { bank } : {}) };
+}
+
+/** The meals of an account at or under a quarter of its hitpoints, before its row starts, or null: under that line the quest
+ *  guard retreats at its first check (quest-lib.ts RETREAT_AT), and under half no quest fight starts. Bench:
+ *  extra:row-after-pvp-death. */
+export function healStep(view: AccountView | null): string | null {
+    const hp = view?.hp;
+    return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max / 2)} BANK=1` : null;
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -226,6 +238,7 @@ export function observedAccountView(current: AccountView | null, status: Account
         skills: { ...status.skills, ...current.skills },
         completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
         ...(current.pos ? { pos: current.pos } : {}),
+        ...(current.hp ? { hp: current.hp } : {}),
     };
     // The session's pack and worn items are newer than the status row's: a quest reward lands in the pack after the
     // last status (practice chain 50228336110: Doric's 180 coins, then waterfall saw only the 25 banked). Keep the
@@ -2145,7 +2158,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (!session) return null;
         const bank = session.bankObservation?.();
         return withShelf(parseStatusView({
-            name: session.name, skills: session.sdk.getState()?.skills?.map(k => ({ name: k.name, xp: session.sdk.getSkillXp(k.name) })),
+            name: session.name, skills: session.sdk.getState()?.skills?.map(k => ({ name: k.name, xp: session.sdk.getSkillXp(k.name), level: k.baseLevel, currentLevel: k.level })),
             quests: questFlags((session as { client?: unknown }).client),
             inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
             pos: (p => p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined)(session.sdk.getState()?.player),
@@ -2273,6 +2286,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
             watchSessionEnd(activeSession);
         }
+        curView = observedView();
+    }
+    const heal = idle ? null : healStep(curView);
+    if (heal) {
+        await runStep(heal);
         curView = observedView();
     }
     const needBank = idle ? false : prayerBank
