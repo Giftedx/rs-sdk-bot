@@ -664,6 +664,29 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
   assert.equal(directActions.length, 1);
   assert.equal(player.worldX, 3221);
   assert.equal(player.worldZ, 3218);
+  // Hazelmere: the first click is silent. The second spends a law and reports a rejected op
+  // in the same tick. A teleport takes four ticks to land.
+  player = { ...player, worldX: 2677, worldZ: 3086, level: 1 };
+  const sends = [];
+  let rejected = 0;
+  const state = session.sdk.getState;
+  session.sdk.getState = () => ({ ...state(), opFeedback: { opRejectedCount: rejected } });
+  session.direct = async action => {
+   if (action.type !== 'clickComponent' || action.componentId === 151) return { success: true };
+   sends.push(tick);
+   if (sends.length === 2) {
+    const sent = tick;
+    const land = () => {
+     if (tick === sent + 1) { rejected++; inventory = []; }
+     if (tick >= sent + 4) { player = { ...player, worldX: 3221, worldZ: 3218, level: 0 }; callbacks.delete(land); }
+    };
+    callbacks.add(land);
+   }
+   return { success: true };
+  };
+  await q.teleport('retry', 'magic:lumbridge_teleport', 3221, 3218);
+  assert.equal(sends.length, 2);
+  assert.equal(sends[1] - sends[0], 5);
   await q.dispose();
   console.log('TELEPORT_WALKTO_VERIFIED');
  } finally {

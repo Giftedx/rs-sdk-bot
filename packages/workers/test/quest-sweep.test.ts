@@ -3830,6 +3830,22 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     expect(vikingZeroLaw.size).toBe(0);
 });
 
+test('the melee Grand Tree leaves air for the trip to the tree after both return casts', async () => {
+    const { stageQuestTeleRunes, stagingReserve, spendableTeleBudget } = await import('../src/quest/sweep');
+    const bank = [{ id: 563, count: 85 }, { id: 556, count: 192 }, { id: 554, count: 45 }];
+    for (const melee of [true, false]) {
+        const base = new Map<number, number>(), food = new Map([[556, 250], [563, 2]]);
+        stageQuestTeleRunes('grandtree', 58, 77, 7328, base, food, { pack: [], bank, reserve: new Map(), melee });
+        const reserve = stagingReserve(base, food);
+        expect(reserve.get(563)).toBe(2);
+        expect(reserve.get(554)).toBe(2);
+        expect(reserve.get(556)).toBe(melee ? 6 : 250);
+        const budget = spendableTeleBudget({ skills: { magic: 58 }, varps: {}, items: [] }, bank,
+            [{ id: 556, count: melee ? 6 : 192 }], [], base, food, id => id === 556 ? 'airrune' : undefined);
+        expect(budget.bank).toEqual(melee ? [{ id: 556, count: 186 }] : []);
+    }
+});
+
 test('stageQuestTeleRunes stages the Varrock Teleports of The Grand Tree from owned runes only', async () => {
     const { stageQuestTeleRunes, fenkRuneHolds, sweepReserveLaws } = await import('../src/quest/sweep');
     const staged = (magic: number, laws: number, bank: { id: number; count: number }[], reserve = new Map<number, number>()) => {
