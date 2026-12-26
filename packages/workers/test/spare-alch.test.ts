@@ -165,6 +165,8 @@ test('the price of the elemental runes follows the shelf of the last visit', () 
     const airs = [{ id: 556, short: 470 }];
     expect([guildRunesCost(airs), guildRunesCost(airs, undefined, { 556: 2838 })]).toEqual([6065, 8823]);
     expect(guildRunesCost(airs, undefined, {})).toBe(guildRunesCost(airs));
+    // An empty shelf refills before the visit: all 470 count, each at the top price.
+    expect(guildRunesCost(airs, undefined, { 556: 0 })).toBe(470 * 24);
 });
 
 test('a visit that counts a far bank buys the laws of the teleport to the store as well', () => {

@@ -307,7 +307,9 @@ export const guildElementShelfOf = (account: string) => guildElementShelf(readSh
 export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE), shelf: Readonly<Record<number, number>> = {}): number {
     return lines.reduce((sum, l) => {
         const stock = l.id === LAW_RUNE ? laws : shelf[l.id] ?? LOW_SHELF[l.id] ?? guildStock(l.id);
-        for (let k = 0; k < Math.min(l.short, stock); k++) sum += guildPrice(l.id, stock - k);
+        // A shelf that was looked at refills before the visit, so its price covers the units that it lacked too.
+        const units = l.id in shelf ? l.short : Math.min(l.short, stock);
+        for (let k = 0; k < units; k++) sum += guildPrice(l.id, Math.max(1, stock - k));
         return sum;
     }, 0);
 }
