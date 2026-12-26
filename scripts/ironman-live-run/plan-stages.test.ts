@@ -356,6 +356,9 @@ describe('the optimized-order stage plan', () => {
         expect(fish(30)).toBe(10 * 212);
         expect(fish(12)).toBe(10 * 212);
         expect(fish(11)).toBe(3885);
+        const route = { ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 1).set(329, 32) };
+        expect(price({ ...route, skills: { ...route.skills, Hitpoints: 195095 } })).toBe(2120);
+        expect(price({ ...route, skills: { ...route.skills, Hitpoints: xpForLevel(74) } })).toBe(3885);
         expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(333, 30) })).toBe(3885);
     });
 
@@ -383,9 +386,10 @@ describe('the optimized-order stage plan', () => {
         const short = at(999_372, IRON_ARROW_GOAL - 100);
         expect(coinFarmStep(purchaseCost('smith-iron-furnace', 10, short), short)).toMatchObject({ short: purchaseCost('smith-iron-furnace', 10, short) - 43 });
         // Arrows count with the tips: IRON_ARROW_GOAL arrows and no tips are the same output.
-        const arrows = parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
-            bank: [{ id: 2351, name: 'Iron bar', count: 14 }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
-        expect(rowIdle(spec.steps, arrows)).toBe(true);
+        const arrows = (count: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
+            bank: [{ id: 2351, name: 'Iron bar', count }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
+        expect(rowIdle(spec.steps, arrows(14))).toBe(false);
+        expect(rowIdle(spec.steps, arrows(17))).toBe(true);
     });
 
     test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', () => {

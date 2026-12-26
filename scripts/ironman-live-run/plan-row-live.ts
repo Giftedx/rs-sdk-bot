@@ -931,21 +931,21 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
 
 // A new session may only have seen the pack. Verify a shortfall at the bank the quest sweep would use
 // before sending a maxed thief across the map. Keep equipment and the quest's inventory intact.
-export async function inspectFundingBank(s: Session): Promise<void> {
+export async function inspectFundingBank(s: Session, snapshot?: () => AccountView | null): Promise<AccountView | null | void> {
     const { nearestBanks, behindKharidToll } = await import('../../packages/workers/src/quest/sweep-plan');
     const { atTile, walkFar, heckelIO, ascendGrandTree, descendGrandTree } = await import('../../packages/workers/src/quest/sweep-travel');
     const here = atTile(s);
     // A fresh session beside Narnode has no bank observation. Return to the same floor for the next step.
-    if (here.level === 0 && here.z >= 3493 && here.z <= 3499 && Math.abs(here.x - 2466) <= 3) {
+    if (snapshot && here.level === 0 && here.z >= 3493 && here.z <= 3499 && Math.abs(here.x - 2466) <= 3) {
         const io = heckelIO(s, await getWorld());
         const up = await ascendGrandTree(io);
         if (!up.ok) throw Error(`PLAN_ROW_BANK ${up.detail}`);
         const near = await io.walk(GRAND_TREE_BANK, 2);
-        const seen = near.ok && (await openBankOrChest(s)).success && !!s.bankObservation?.();
+        const seen = near.ok && (await openBankOrChest(s)).success ? snapshot() : null;
         if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
         const down = await descendGrandTree(io);
         if (!down.ok) throw Error(`PLAN_ROW_BANK ${down.detail}`);
-        if (seen) return;
+        if (seen?.bankObserved) return { ...seen, pos: atTile(s) };
     }
     const bank = nearestBanks(here, accountOf(s)).find(b => behindKharidToll(here) || !behindKharidToll(b));
     if (!bank) throw Error('PLAN_ROW_BANK no reachable funding bank');
@@ -2384,6 +2384,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     };
     let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
+        let fundingView: AccountView | null | void = undefined;
         const inspected = await recoverTrip(async () => {
             abortIfFlagged();
             if (!activeSession || activeEnded) {
@@ -2392,7 +2393,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 watchSessionEnd(activeSession);
             }
             try {
-                await inspectFundingBank(activeSession);
+                fundingView = await inspectFundingBank(activeSession, row === 'monkey-madness' ? sessionView : undefined);
                 return 'RESULT ok';
             } catch (error) {
                 if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_BANK route-service timeout')) throw error;
@@ -2400,7 +2401,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             }
         });
         if (inspected !== 'RESULT ok') throw Error(inspected.slice('RESULT fail '.length));
-        curView = sessionView();
+        curView = fundingView ?? sessionView();
         if (!curView?.bankObserved) throw Error(`PLAN_ROW_BANK ${stage.id}: missing funding observation`);
         quote = price(curView);
     }

@@ -193,12 +193,14 @@ const STEEL_NAILS = 1539, HORROR_NAILS = 8;
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
 // drop a root: 116 on the mean). The margin above the need is bought with the coins held, so it adds no farm.
 export const ARROWS_OWN_GOAL = 1_000;
-const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Death Plateau and thirteen for the splash kit.
+const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
 /** The bars of an order that ends Magic with its quests and so smiths no splash kit: Death Plateau, Troll Romance and Throne
  *  of Miscellania take one each, and one is spare. */
 const QUEST_IRON_BARS = 4;
+// Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
+const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
 const OWN_ARROW_TIPS = 100;
 /** The save check of a smithing row: Smithing 99, `bars` iron bars banked, and `tips` iron arrowtips or arrows. */

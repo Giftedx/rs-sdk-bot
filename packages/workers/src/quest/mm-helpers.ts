@@ -140,7 +140,7 @@ export const GRAND_TREE_BANK = { x: 2448, z: 3482, level: 1 } as const;
 /** Price the same food the bank step takes, in healing order. The crossing needs room for quest items.
  * At the post-Shilo levels the 15 meals must cover the 10 HP per slot used by atollRestock. */
 export function mmBankMeals(maxHp: number, have: (id: number) => number) {
-    if (maxHp < 76) return;
+    if (maxHp < 75) return;
     let left = CROSSING_TARGET, healing = 0;
     let mixed = false;
     for (const { id, hp } of MM_BANK_FOODS) {
