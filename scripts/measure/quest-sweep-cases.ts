@@ -2375,6 +2375,19 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:regicide-rope-miss', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['regicide'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills, Ranged: 1 },
         inventory: PRESETS.quest_regicide!.inventory!.map(i => i.id === 884 ? { ...i, count: 12 } : i) } },
+    // The second pass with the meals of live WeeHaggis at the Ardougne bank: 3 tuna in the pack, 3 cake pieces in the bank.
+    // The Baker sells the rest (quest-regicide.ts bakerMeal), and the quest ends.
+    { key: 'extra:regicide-return-few-meals', script: 'scripts/aio-quester.ts', preset: 'quest_regicide_up2', scriptArgs: ['sweep', 'regicide'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide_up2!, position: { x: 2655, z: 3284, level: 0 }, equipment: [], coins: 0,
+        inventory: [[884, 1], [3219, 1], [841, 1], [590, 1], [954, 1], [3228, 1], [563, 2], [555, 2], [952, 1], [361, 1], [361, 1], [361, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [{ id: 995, count: 13_735 }, { id: 1893, count: 2 }, { id: 1895, count: 1 }, { id: 563, count: 70 }, { id: 556, count: 115 }, { id: 555, count: 75 }] },
+      pass: (s: string) => ok(s) && /REGICIDE_BAKER /.test(s) },
+    // Death Plateau's 10 trout for an account whose fish are gone: Roachey's feathers, the river, a fire.
+    { key: 'extra:river-trout', script: 'scripts/route/river-trout.ts', preset: 'quest_death', scriptArgs: ['10'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_death!, position: { x: 2577, z: 3292, level: 0 }, inventory: [], equipment: [], coins: 0,
+        skills: { ...PRESETS.quest_death!.skills, Fishing: 99, Cooking: 99, Firemaking: 99, Fletching: 99 },
+        bank: [[995, 13_000], [309, 1], [946, 2], [1511, 4], [590, 1], [2351, 4], [563, 60], [556, 100], [555, 70]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => /RESULT ok river-trout trout=1\d/.test(s) },
     // Agility 56, the level of the quest, falls from a broken bridge on 17 of 256 rolls (upass_obstacles.rs2
     // upass_cross_bridge). The cleared bit 17 of %ibanmulti (varp 162) makes the first fall open Koftik's talk. The pit jumps
     // of Tirannwn roll the same (quest_regicide.rs2 regicide_jump_pitfall).

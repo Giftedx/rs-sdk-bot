@@ -23,6 +23,7 @@ import {
     keepForReturn,
     regicideBombReady,
     returnMeals,
+    bakerMeal,
 } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
@@ -152,6 +153,16 @@ describe('Regicide cooked rabbit', () => {
         const fish = Array.from({length: 4}, () => ({id:329, count:1}));
         expect(returnMeals(54, [...pack,...fish], bank).requests).toEqual([{id:329,amount:7}]);
         expect(returnMeals(64, [...pack,...fish.slice(1)], bank).requests).toEqual([{id:329,amount:8}]);
+    });
+    test('an account with few meals keeps its cakes and buys the rest from the Baker', () => {
+        // Live WeeHaggis: 93 Hitpoints, 3 tuna, 3 cake pieces and a banked pizza. The bank pass stored the cakes, then the row failed.
+        const pack = [3219, 3228, 954, 361, 361, 361, 1893, 1893, 1895].map(id => ({ id, count: 1 }));
+        expect(pack.every(i => keepForReturn(i.id))).toBe(true);
+        expect(keepForReturn(3226)).toBe(false);
+        expect(returnMeals(93, pack, { 2293: 1 })).toEqual({ supply: 143, requests: [{ id: 2293, amount: 1 }] });
+        expect(bakerMeal(1891, 157, 10)).toMatchObject({ npc: 'Baker', count: 1, atLeast: 0 });
+        expect(bakerMeal(2309, 157, 10)).toMatchObject({ count: 2 });
+        expect(bakerMeal(2309, 165, 10)).toBeUndefined();
     });
     test('a pack full of other items makes room for the fish of the second pass', () => {
         // The bomb, the rabbit, the crossing kit and the runes stay, with the salmon of the pack.
