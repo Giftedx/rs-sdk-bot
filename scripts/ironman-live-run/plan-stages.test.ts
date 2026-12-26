@@ -878,6 +878,8 @@ describe('the row runner rules', () => {
         // The nature rune sells the rune pickaxe before the Slayer row.
         expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240 + 20);
         expect(cost(1, [[1383, 1], [555, 40], [556, 620], [561, 1], [563, 20]])).toBe(16 * 240);
+        const thin = { ...view({ skills: {}, coins: 0, bankObserved: true })!, ownedCounts: new Map([[1383, 1], [555, 40], [556, 150], [561, 1], [563, 36]]), guildShelf: { 556: 2838 } };
+        expect(purchaseCost('rc-fire-yanille', 21_000, thin)).toBe(8_823);
         expect(cost(54, [[1383, 1], [555, 17], [556, 300]])).toBe(0);
         // rc-body-loop.ts reads its settings from the arguments: a bare NAME=value goes to the environment.
         expect(parseStep((PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[1]!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=100']);

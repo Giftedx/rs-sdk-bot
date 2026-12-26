@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -154,6 +154,17 @@ test('the Guild order replaces only the nature runes spent from the nail reserve
     expect(short(1)).toEqual([{ id: 563, short: 2 }, { id: 561, short: 2 }]);
     expect(short(3)).toEqual([{ id: 563, short: 2 }]);
     expect(rows[0]!.count).toBe(19);
+});
+
+test('the price of the elemental runes follows the shelf of the last visit', () => {
+    const at = 1_000_000, look = { at, bot: 'x', shop: 'magic-guild-store', items: [{ id: 556, name: 'Air rune', count: 2659 }] } as never;
+    expect(guildElementShelf([])).toEqual({});
+    // 179 runes come back in 3,222 ticks of 400 ms.
+    expect(guildElementShelf([look], at + 179 * 18 * 400)[556]).toBe(2838);
+    expect(guildElementShelf([look], at + 100_000_000)[556]).toBe(3000);
+    const airs = [{ id: 556, short: 470 }];
+    expect([guildRunesCost(airs), guildRunesCost(airs, undefined, { 556: 2838 })]).toEqual([6065, 8823]);
+    expect(guildRunesCost(airs, undefined, {})).toBe(guildRunesCost(airs));
 });
 
 test('a visit that counts a far bank buys the laws of the teleport to the store as well', () => {
