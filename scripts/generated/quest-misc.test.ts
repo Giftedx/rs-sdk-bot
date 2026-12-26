@@ -23,6 +23,7 @@ import {
     miscExitCamelotWithdraw,
     openFlowerGirl,
     readMiscApproval,
+    resumeWantsApproval,
     shouldMiscExitCamelotTele,
     shouldUseFlowerApproval,
 } from './quest-misc';
@@ -124,6 +125,12 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-misc.ts'), 'utf8');
         const loop = src.slice(src.indexOf('const buyFlowerApproval'), src.indexOf('const wantApproval'));
         expect(loop).not.toContain('closeDlg()');
+    });
+
+    test('a resume buys the missing approval before it goes to the King', () => {
+        const low = MISC_APPROVAL_TARGET - 1;
+        expect([resumeWantsApproval(low, 80, false), resumeWantsApproval(MISC_APPROVAL_TARGET, 80, false)]).toEqual([true, false]);
+        expect([[80, false], [90, false], [90, true]].map(([quest, supported]) => resumeWantsApproval(undefined, quest as number, supported as boolean))).toEqual([false, true, false]);
     });
 
     test('a gift is given while a second one stays in the pack', () => {

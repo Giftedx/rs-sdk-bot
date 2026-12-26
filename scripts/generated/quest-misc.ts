@@ -101,6 +101,10 @@ export function readMiscApproval(
     return typeof raw === 'number' ? (raw >>> MISC_APPROVAL_SHIFT) & MISC_APPROVAL_MASK : undefined;
 }
 
+/** Whether a resumed quest still lacks approval: by the server's number, else by the journal, which tells it at stage 90 only. */
+export const resumeWantsApproval = (approval: number | undefined, quest: number, supported: boolean): boolean =>
+    approval !== undefined ? approval < MISC_APPROVAL_TARGET : quest === 90 && !supported;
+
 /** Enable Flower Girl burst approval on live route runs or when enough coins are carried (never on coinless presets). */
 export function shouldUseFlowerApproval(
     carriedCoins: number,
@@ -473,7 +477,7 @@ try {
         q.milestone('approval');
         return true;
     };
-    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported;
+    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : resumeWantsApproval(approvalNow(), QV, supported);
     if (wantApproval && !useFlower) {
         await weed(RESUME > 0);
         approvalDone = true;
