@@ -392,6 +392,30 @@ describe('the optimized-order stage plan', () => {
         expect(rowIdle(spec.steps, arrows(17))).toBe(true);
     });
 
+    test('late Superheat verifies the spent kit only after all consumers and an earlier Smithing finish', () => {
+        const row = 'smith-superheat-shop-99';
+        const history = ['smith-iron-furnace', 'arrows-own', 'qp-frem-ikov-misc', 'magic-curse-99', 'qp-troll-chain'];
+        const verify = (order: string[]) => {
+            const spec = planRowSpec(row, order);
+            if (!spec || !('steps' in spec) || !spec.checkSaves) throw Error('missing Superheat save check');
+            return spec.checkSaves;
+        };
+        const save = (bars = 1, arrows = 1136, level = 99) => ({
+            version: 1, position: { x: 3185, z: 3436, level: 0 }, vars: {},
+            skills: Array.from({ length: 20 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level })),
+            inventories: { 95: [{ slot: 0, id: 2351, count: bars }, { slot: 1, id: 884, count: arrows }] },
+        });
+        const late = verify([...history, row, 'rc-fire-yanille', 'slayer-99']);
+        expect(() => late(save(), save(), '')).not.toThrow();
+        expect(() => late(save(), save(0), '')).toThrow();
+        expect(() => late(save(), save(1, 1135), '')).toThrow();
+        expect(() => late(save(), save(1, 1136, 98), '')).toThrow();
+        expect(() => late(save(1, 1136, 98), save(), '')).toThrow();
+        for (const order of [[row, ...history], [...history.slice(0, -1), row, 'qp-troll-chain'], [row]]) {
+            expect(() => verify(order)(save(), save(), '')).toThrow();
+        }
+    });
+
     test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', () => {
         // HaggisIron at row 40 in practice (route chain 50023135676 seed 7 at row 37): Smithing 573,122, 19 iron ore.
         const v = parseStatusView({

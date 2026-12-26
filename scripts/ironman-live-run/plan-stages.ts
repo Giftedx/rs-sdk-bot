@@ -1867,6 +1867,21 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // In a saved order Superheat can sit after both the furnace and every customer of its stock.
+    // At 99 the worker skips all three steps. Prove that the skip preserved the remaining stock.
+    if (row === 'smith-superheat-shop-99' && spec.checkSaves) {
+        const before = order.slice(0, order.indexOf(row));
+        const spent = ['smith-iron-furnace', 'arrows-own', 'qp-frem-ikov-misc', 'magic-curse-99', 'qp-troll-chain'];
+        if (order.includes(row) && spent.every(id => before.includes(id))
+            && order.slice(order.indexOf(row) + 1).every(id => id === 'rc-fire-yanille' || id === 'slayer-99')) {
+            const production = spec.checkSaves;
+            spec = { ...spec, checkSaves(start, end, log) {
+                if (start.skills[SMITHING_SKILL]?.level !== 99) return production(start, end, log);
+                const bars = bankedCount(start, IRON_BAR);
+                smithCheck(row, bars, savedCount(start, IRON_TIPS) + savedCount(start, IRON_ARROW))(start, end);
+            } };
+        }
+    }
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
