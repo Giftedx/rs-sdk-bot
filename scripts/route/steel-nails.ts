@@ -623,6 +623,16 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
             await waitUntil(s, () => held(s, STEEL_BAR) > 0, { timeoutTicks: 4 });
         }
     }
+    // The runes before the ores, which can fill the pack. Without the runes of all casts the trip makes the fewer nails.
+    if (superheat) {
+        const casts = Math.max(0, bars - held(s, STEEL_BAR)) + (axe ? 1 : 0);
+        const runes = tripRunes(casts, s.sdk.getSkill('Magic')?.level ?? 1, id => held(s, id) + bankCount(s, id));
+        const lacks = runes.map(r => ({ id: r.id, amount: r.amount - held(s, r.id) })).filter(r => r.amount > 0);
+        if (lacks.length) await withdrawManyFast(s as any, lacks);
+        console.log(`STEEL_NAILS_RUNES ${JSON.stringify({ casts, runes: runes.map(r => ({ ...r, held: held(s, r.id) })) })}`);
+        nails = nailGoal(nails, opts.least, casts < 1 || heatRunes(casts).every(r => held(s, r.id) >= r.amount));
+        bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+    }
     const need = Math.max(0, bars - held(s, STEEL_BAR));
     if (need > 0) {
         const ironWant = Math.max(0, need - held(s, IRON_ORE));
@@ -643,15 +653,6 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
                 await waitUntil(s, () => held(s, COAL) >= take, { timeoutTicks: 4 });
             }
         }
-    }
-    if (superheat) {
-        const casts = Math.max(0, bars - held(s, STEEL_BAR)) + (axe ? 1 : 0);
-        const runes = tripRunes(casts, s.sdk.getSkill('Magic')?.level ?? 1, id => held(s, id) + bankCount(s, id));
-        nails = nailGoal(nails, opts.least, runes.length > 0);
-        bars = steelBarsFor(nails, held(s, STEEL_NAILS));
-        const lacks = runes.map(r => ({ id: r.id, amount: r.amount - held(s, r.id) })).filter(r => r.amount > 0);
-        if (lacks.length) await withdrawManyFast(s as any, lacks);
-        console.log(`STEEL_NAILS_RUNES ${JSON.stringify({ casts, runes: runes.map(r => ({ ...r, held: held(s, r.id) })) })}`);
     }
     const spareLog = bankCount(s, NORMAL_LOG) > 0;
     await s.bot.closeBank();
