@@ -1622,7 +1622,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // At Narnode after The Grand Tree with the food from Shilo and all three return spells.
     { key: 'extra:mm-row-shilo-food', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness'],
-      presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99 },
+      presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
+        varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 150: 160, 159: 12, 160: 2, 197: 30, 226: 7 },
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
         bank: [[563, 82], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
