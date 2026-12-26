@@ -93,7 +93,8 @@ The table gives the board ticks that each cut saves on the rows that it changes,
 - The late quests cast 22 laws more than the last rows of HaggisNew, so the Magic Guild visit before the dwarf cannon buys 48 (`lateLaws` in `plan-stages.ts`). The rows from `dwarf-cannon` on take 21,798 ticks with them (51804245488) and 22,505 without (14 seeds), with one board open.
 - The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.7. Below that share the row walks to Varrock for chaos runes and leaves the mine on foot, about 900 ticks more with one board open.
 - The strict check (`tools/ironman-receipts.ts --qualify`) passes on seeds 7, 8 and 9 of 51855714391.
-- **Gap:** no live run. The risk of player killers on the Wilderness course (12 or 13 laps) and at the Bone Yard is not measured.
+- **Wilderness laps, live:** a lap takes about 62 ticks and gives 14,000 Agility XP (about 225 a tick, against 62 on the gnome course). WeeHaggis gained 86,000 XP and was killed two times by a player at combat 126, who ran from Edgeville to the course in 95 s and took 94 Hitpoints in 10 s. The trip looks at the world feed before it leaves Ardougne and during the laps, and rests logged out while a player at combat 70 or more is near (`site-census.ts` `wild-course`, `watchSite`). A player who dies there comes back with 1 Hitpoint, and the row eats at a bank first (`plan-row-live.ts` `healStep`).
+- **Gap:** the watch has no live use yet, and the risk at the Bone Yard is not measured.
 
 ## Open cuts for the next account, ranked by board ticks
 
