@@ -1291,12 +1291,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         items: ['Rune pickaxe'],
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
     },
+    // 271 is the iron of the Smithing row in the next order (smith-superheat-shop-99: 271 bars on seeds 7, 8 and 10 of hosted
+    // run 51855714391, where it mined 247 of them again in 1,557 to 1,562 ticks).
     'mine-zoo-iron': {
         steps: [
             KNIFE_STEP,
-            { text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=last', trains: { skill: 'Mining', level: 99 } },
+            { text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=271', trains: { skill: 'Mining', level: 99 } },
         ],
-        evidence: 'extra:mining-zoo-knife-bronze with the last load kept for Smithing; extra:knife-from-ardougne for an account that lost its knife',
+        evidence: 'extra:zoo-iron-route-bank and extra:mining-zoo-knife-bronze; extra:knife-from-ardougne for an account that lost its knife',
         checkSaves: (before, after) => {
             const gained = (after.skills[MINING_SKILL]?.xp ?? 0) - (before.skills[MINING_SKILL]?.xp ?? 0);
             const banked = bankedCount(after, IRON_ORE) - bankedCount(before, IRON_ORE);
