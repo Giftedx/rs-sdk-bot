@@ -200,16 +200,25 @@ async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs:
     console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: !why, ...(why ? { why } : {}), banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
 }
 
+export async function starterRoom(s: Session, short: () => number) {
+    // The pack can update a tick after the worn slots. Retry only gear still in the pack with a free slot.
+    // Eating twice costs food, and an impossible fit needs the bank regardless.
+    for (let attempt = 0; attempt < 2 && short() > 0; attempt++) {
+        const need = short();
+        const wear = starterWear(need, s.sdk.getInventory(), s.sdk.getEquipment());
+        const bite = attempt === 0 && need === wear.length + 1 && held(s, SHRIMPS) > 0;
+        if (!bite && wear.length < need) return;
+        for (const id of bite ? [...wear, SHRIMPS] : wear) {
+            const item = s.sdk.getInventory().find(i => i.id === id);
+            if (item) await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: id === SHRIMPS ? 1 : 2, reason: 'SDK' });
+        }
+        if (await waitUntil(s, () => short() === 0, { timeoutTicks: 3 })) return;
+    }
+}
+
 async function prepare(s: Session, want: number, kit: FmUnlockKit) {
     const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
-    if (kit.spareLogs) {
-        const use = (id: number, optionIndex: number) => s.direct({ type: 'useInventoryItem', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, optionIndex, reason: 'SDK' });
-        const wear = starterWear(short(), s.sdk.getInventory(), s.sdk.getEquipment());
-        const bite = short() > wear.length && held(s, SHRIMPS) > 0;
-        for (const id of wear) await use(id, 2);
-        if (bite) await use(SHRIMPS, 1);
-        await waitUntil(s, () => short() === 0, { timeoutTicks: 2 });
-    }
+    if (kit.spareLogs) await starterRoom(s, short);
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
