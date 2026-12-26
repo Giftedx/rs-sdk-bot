@@ -18,6 +18,7 @@ import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
+import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
@@ -35,6 +36,7 @@ import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { createMeleeBossFlick } from '../quest/mm-helpers';
+import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
@@ -42,6 +44,19 @@ import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
+
+/** A nearby quest bank can be across a closed gate. Rank open alternatives with the actor's teleports and ferries. */
+export function slayerBank(p: { worldX: number; worldZ: number; level: number }, actor: () => ReturnType<typeof accountOf>): Point {
+    const at = { x: p.worldX, z: p.worldZ, level: p.level };
+    const bank = findNearestBank(at);
+    const gate = bank.name === 'Shilo Village' && !inShiloVillage(at) ? 'complete:zombiequeen'
+        : bank.name === 'Canifis' && !isMorytaniaSurfaceTile(at) ? 'complete:priestperil' : undefined;
+    if (!gate) return bank.coord;
+    const account = actor();
+    if (account.unlocks?.includes(gate)) return bank.coord;
+    return nearestBanks(at, account)[0] ?? findNearestBank(at, { exclude: ['Shilo Village', 'Canifis'] }).coord;
+}
+
 /** `first` goes before the others of the camp. `spare` is not pulled while others stand, but it is killed once it attacks. */
 type Camp = Point & { ids: readonly number[]; first?: readonly number[]; spare?: readonly number[] };
 type MasterKey = 'turael' | 'vannaka' | 'chaeldar';
@@ -1369,6 +1384,14 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
             await waitTicks(s, 1);
         }
         if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate entry failed');
+        // open_and_close_door2 puts a temporary gate on the landing for three ticks. A door click here crosses
+        // straight back. Walk west into the same passage as blueDungeonEntry before planning the next leg.
+        await waitUntil(s, () => stop() || !!s.sdk.getState()?.nearbyLocs.some(l =>
+            l.id === TAVERLEY_ROUTE.DUSTY_GATE.id && l.x === TAVERLEY_ROUTE.DUSTY_GATE.x && l.z === TAVERLEY_ROUTE.DUSTY_GATE.z
+        ), { timeoutTicks: 3 });
+        if (stop()) return;
+        await walkLocal(s, { x: 2904, z: 9803, level: 0 }, 3, stop, 30);
+        if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate crossing reversed');
     }
     if (dest.z < 9780) {
         if (inBlackDemonRoom(p())) return; // The room is a short walk from the baby dragons, with no spider on the way.
@@ -1661,7 +1684,7 @@ export function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number, sl
 async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget: number) {
     const state = s.sdk.getState(), p = state?.player;
     if (!p || stop()) throw Error('Slayer bank start unknown or stopped');
-    if (!state.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!state.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     try {
         await depositPack(s, i => i.id !== 229);
@@ -1688,7 +1711,7 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p || stop()) throw Error('Slayer spare kit bank start unknown or stopped');
-    if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer spare kit bank unavailable');
     try {
         const foods = s.sdk.getInventory().filter(i => PLAIN_FOOD.includes(i.id));
@@ -1751,7 +1774,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer nose peg bank start unknown');
-            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer nose peg bank unavailable');
             try {
                 await withdrawFastOrBot(s, [{ id: NOSE_PEG, amount: 1 }]);
@@ -1766,7 +1789,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer mirror shield bank start unknown');
-            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer mirror shield bank unavailable');
             try {
                 await withdrawFastOrBot(s, [{ id: MIRROR_SHIELD, amount: 1 }]);
@@ -1785,7 +1808,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer leaf-bladed spear bank start unknown');
-            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer leaf-bladed spear bank unavailable');
             try {
                 await withdrawFastOrBot(s, [{ id: LEAF_BLADED_SPEAR, amount: 1 }]);
@@ -1796,7 +1819,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
                 await leaveCamp(s, walk, stop);
                 const p = s.sdk.getState()?.player;
                 if (!p) throw Error('Slayer leaf-bladed spear coin bank start unknown');
-                if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+                if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
                 if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer leaf-bladed spear coin bank unavailable');
                 try {
                     const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
@@ -1842,7 +1865,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         await leaveCamp(s, walk, stop, false, true);
         const p = s.sdk.getState()?.player;
         if (!p) throw Error('Slayer dagannoth bank start unknown');
-        if (!s.sdk.getState()?.bank.isOpen) await walk(inCavern ? SEERS_BANK : findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+        if (!s.sdk.getState()?.bank.isOpen) await walk(inCavern ? SEERS_BANK : slayerBank(p, () => accountOf(s)), 4);
         if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer dagannoth bank unavailable');
         try {
             if (s.sdk.getInventory().some(i => dagannothSpare(i.id))) await depositPack(s, i => !dagannothSpare(i.id));
@@ -1859,7 +1882,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer Taverley bank start unknown');
-            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer Taverley bank unavailable');
             try {
                 const reqs: { id: number; amount: number }[] = [];
@@ -1939,7 +1962,7 @@ async function withdrawFromNearestBank(
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error(label + ' bank start unknown');
-    if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) return false;
     try {
         const wanted = typeof reqs === 'function' ? reqs(s.bankView?.() ?? []) : reqs;
@@ -2874,8 +2897,12 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
             want -= take(id, want);
         }
     };
+    // Attack alone can fill the remaining slots. Keep one of each when both fit, then favour max hit.
+    const strength = countById(pack, SUPER_STRENGTH_IDS);
+    const room = 20 - usedSlots;
+    const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
+    takeBoosts(SUPER_STRENGTH_IDS, Math.min(4, strength + room - Number(reserveAttack)));
     takeBoosts(SUPER_ATTACK_IDS, 4);
-    takeBoosts(SUPER_STRENGTH_IDS, 2);
     return requests;
 }
 
@@ -2909,7 +2936,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
-    const bank = cavernTeleport ? SEERS_BANK : findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord;
+    const bank = cavernTeleport ? SEERS_BANK : slayerBank(p, () => accountOf(s));
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
@@ -3160,7 +3187,10 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     let detail: string, ok = false;
     try {
         const result = await runSlayerTraining(s, target, cap, watch.isStopped, crowd, amuletXp);
-        detail = JSON.stringify(result);
+        detail = JSON.stringify({ ...result, levels: {
+            Attack: s.sdk.getSkill('Attack')?.baseLevel, Strength: s.sdk.getSkill('Strength')?.baseLevel,
+            Defence: s.sdk.getSkill('Defence')?.baseLevel, Hitpoints: s.sdk.getSkill('Hitpoints')?.baseLevel,
+        } });
         ok = true;
     } catch (e) {
         detail = String(e);

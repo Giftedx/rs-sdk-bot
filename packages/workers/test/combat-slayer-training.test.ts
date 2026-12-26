@@ -8,6 +8,15 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
+import { slayerBank } from '../src/combat/slayer-training';
+
+test('Slayer banks from the monkey camp only through open gates', () => {
+    const here = { worldX: 2920, worldZ: 3027, level: 0 };
+    const actor = { skills: {}, varps: {}, items: [] };
+    expect(slayerBank(here, () => actor)).toMatchObject({ x: 3092, z: 3243 });
+    expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
+    expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
+});
 import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
@@ -1028,6 +1037,11 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     // Boost potion withdrawals never crowd pack past 20 slots.
     const crowdedPack = Array.from({ length: 19 }, (_, i) => ({ id: 329, count: 1, slot: i }));
     expect(slayerWithdrawals(crowdedPack, [{ id: 145, count: 16 }], 99, 90)).toEqual([{ id: 145, amount: 1 }]);
+    // Both potions are staged. Make room for the damage boost even if attack alone could fill the pack.
+    const both = [{ id: 145, count: 12 }, { id: 157, count: 12 }];
+    expect(slayerWithdrawals(crowdedPack, both)).toEqual([{ id: 157, amount: 1 }]);
+    expect(slayerWithdrawals(crowdedPack.slice(0, 16), both)).toEqual([{ id: 157, amount: 3 }, { id: 145, amount: 1 }]);
+    expect(slayerWithdrawals([...crowdedPack.slice(0, 18), { id: 157, count: 1 }], both)).toEqual([{ id: 145, amount: 1 }]);
     // Boost potion selector drinks lowest-dose vial first on boost-worthy tasks and skips low-HP Turael tasks or already-boosted stats.
     expect(pickSlayerBoostPotion('bloodveld', { level: 99, baseLevel: 99 }, { level: 99, baseLevel: 99 }, [
         { slot: 4, id: 145 }, { slot: 5, id: 149 },
