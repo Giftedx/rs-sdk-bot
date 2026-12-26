@@ -1010,6 +1010,11 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             return;
         }
         if (inZanarisRealm(p) && inZanarisRealm(destPos)) {
+            // A gem can resume a task at Jukat's shop. Buying its kit skips the master dialogue that normally opens the door.
+            const toll = PROFILES.jukat_dagger!.realm!.toll!;
+            if (p.worldX >= toll.x && dest.x < toll.x && !(await leaveMarket(s, stop))) {
+                throw Error('Slayer Zanaris market exit failed');
+            }
             await walkLocal(s, dest, radius, stop, 120);
             return;
         }
