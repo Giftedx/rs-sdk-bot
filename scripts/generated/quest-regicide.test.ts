@@ -24,6 +24,7 @@ import {
     regicideBombReady,
     returnMeals,
     bakerMeal,
+    RETURN_FLOOR,
 } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
@@ -160,6 +161,10 @@ describe('Regicide cooked rabbit', () => {
         expect(pack.every(i => keepForReturn(i.id))).toBe(true);
         expect(keepForReturn(3226)).toBe(false);
         expect(returnMeals(93, pack, { 2293: 1 })).toEqual({ supply: 143, requests: [{ id: 2293, amount: 1 }] });
+        // The Baker's shelf was empty live. The 157 with the pizza are enough to go.
+        const { supply } = returnMeals(93, [...pack, { id: 2293, count: 1 }], {});
+        expect(supply).toBe(157);
+        expect(supply).toBeGreaterThanOrEqual(RETURN_FLOOR);
         expect(bakerMeal(1891, 157, 10)).toMatchObject({ npc: 'Baker', count: 1, atLeast: 0 });
         expect(bakerMeal(2309, 157, 10)).toMatchObject({ count: 2 });
         expect(bakerMeal(2309, 165, 10)).toBeUndefined();
