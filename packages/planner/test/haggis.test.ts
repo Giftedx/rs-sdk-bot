@@ -84,6 +84,33 @@ test('the historical 19 skills and 145 QP cannot win public Overall or Quest Poi
     expect(finish(schedule([{ id: 'questpoints', label: 'QP', rule: { kind: 'qp', leaderPoints: 147, leaderTicks: 500, maxPoints: 145 } }], acts, opts), 'questpoints').status).toBe('NEVER');
 });
 
+test('public Overall pays for Slayer, its unlocks and the whole kit even with no Slayer leader', () => {
+    const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 300_000 }] });
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
+    const acts = haggisActivities();
+    for (const mode of ['floor', 'realistic'] as const) {
+        const options = { mode, tricks: new Set(TRICKS), travel: haggisTravel(), route: 'ticks' as const };
+        const r = scheduleOverall(boards, acts, options);
+        expect(r.blocked).toEqual([]);
+        expect(r.qp).toBe(147);
+        expect(r.lastSkill).toBe('slayer');
+        const slayer = r.order.find(p => p.id === 'slayer-99')!;
+        expect(slayer.ticks).toBe(mode === 'floor' ? 56638 : 62881);
+        expect(slayer.relogs ?? 0).toBe(0);
+        expect(slayer.end).toBe(r.overallFinish!);
+        expect(finish(r, 'questpoints').finish!).toBeLessThanOrEqual(slayer.start);
+        const fenk = r.order.find(p => p.id === 'qp-fenkenstrain')!;
+        expect(fenk.ticks).toBe(mode === 'floor' ? 1713 : 1720);
+        expect(fenk.start).toBeGreaterThanOrEqual(r.order.find(p => p.id === 'quests-medium')!.end);
+        const demand = overallRequirementsFor(acts, options, r);
+        expect(demand.supplies.find(s => s.itemId === 563)?.consumers).toContain('slayer-99');
+        expect(demand.supplies.find(s => s.itemId === 1794)?.consumers).toContain('qp-fenkenstrain');
+    }
+    const qp = scheduleQpSpecialist(boards, acts, opts);
+    expect(qp.qp).toBe(147);
+    expect(qp.order.some(p => p.id === 'slayer-99')).toBe(false);
+});
+
 test('schedules by earliest deadline, not by input order', () => {
     const boards = [clock('mining', 100), clock('cooking', 20)];
     const r = schedule(boards, [job('mine', 'mining', 50), job('cook', 'cooking', 10)], opts);

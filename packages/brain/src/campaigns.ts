@@ -12,7 +12,7 @@ import {
     clearHaggisBoardsCache,
     haggisActivities,
     haggisTravel,
-    overallRequirementsFor,
+    overallInputs,
     scheduleOverall,
 } from '../../planner/src/haggis';
 import { accountOwnedItemCount } from '../../workers/src/contracts';
@@ -479,7 +479,7 @@ function aggregateSupplyRequirements(
 }
 
 let cachedHaggisSchedule:
-    | { key: string; plannedTicks: number | undefined; rawSupplies: CampaignSupplyRequirement[] }
+    | { key: string; plannedTicks: number | undefined; measuredPlan: boolean; rawSupplies: CampaignSupplyRequirement[] }
     | undefined;
 
 function buildHaggisCampaign(
@@ -500,6 +500,7 @@ function buildHaggisCampaign(
 
     const rawSupplies: CampaignSupplyRequirement[] = [];
     let plannedTicks: number | undefined;
+    let measuredPlan = false;
 
     const overallHit = findHiscoreBoard(snapshots, 'Overall', 0);
     const boardsStamp = overallHit ? fileStatStamp(boardsFile) : 'missing';
@@ -516,6 +517,7 @@ function buildHaggisCampaign(
         const haggisKey = `${boardsFile}|${boardsStamp}|${travelStamp}|${itemsStamp}|${overallHit.snapshot.takenAt ?? ''}|${snapshotBoardsSig}`;
         if (cachedHaggisSchedule && cachedHaggisSchedule.key === haggisKey) {
             plannedTicks = cachedHaggisSchedule.plannedTicks;
+            measuredPlan = cachedHaggisSchedule.measuredPlan;
             rawSupplies.push(...cachedHaggisSchedule.rawSupplies);
         } else {
             try {
@@ -526,7 +528,8 @@ function buildHaggisCampaign(
                 // A priced subset can supply the selected route, but only a complete board can earn a margin.
                 const boundary = plan.overallFinish ?? plan.partialSkillFinish;
                 if (boundary !== undefined && Number.isFinite(boundary) && boundary > 0) {
-                    const { supplies } = overallRequirementsFor(activities, options, plan);
+                    const { requirements: { supplies }, unmeasured } = overallInputs(activities, options, plan);
+                    measuredPlan = !unmeasured.length && !plan.blocked.length && boards.some(b => b.id === 'overall' && b.rule.kind === 'clock' && b.rule.publicSkills);
                     if (plan.overallFinish !== null) plannedTicks = Math.round(plan.overallFinish);
                     for (const s of supplies) {
                         const count = Math.round(Number(s.count));
@@ -540,7 +543,7 @@ function buildHaggisCampaign(
                             stage: 'Overall',
                         });
                     }
-                    cachedHaggisSchedule = { key: haggisKey, plannedTicks, rawSupplies: [...rawSupplies] };
+                    cachedHaggisSchedule = { key: haggisKey, plannedTicks, measuredPlan, rawSupplies: [...rawSupplies] };
                 }
             } catch {
                 // Raw rows include alternative routes and omit supply ladders. They cannot replace a schedule.
@@ -582,6 +585,7 @@ function buildHaggisCampaign(
     if (alreadyRank1) state = 'completed';
     else if (stopped) state = 'paused';
     else if (
+        measuredPlan &&
         rehearsalProof?.verified === true &&
         hiscoreMargin?.meetsMargin === true &&
         isHiscoreMarginFresh(hiscoreMargin, now)

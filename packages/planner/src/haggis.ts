@@ -1,4 +1,4 @@
-// Haggis 24-board schedule model.
+// Haggis public and historical schedule model.
 //
 // Every skill board ranks by level, then by the account's total playtime at the tick the level was reached
 // (Player.ts:1904-1905 levelPlaytime, LoginServer.ts:155-181). Overall ranks by total level, then by the playtime
@@ -17,7 +17,7 @@ export type {
 export type { Tier, Unsourceable } from './haggis/boards';
 
 export {
-    BOARDS_FILE, LEVERS, RELOG_PENALTY_TICKS, SCENARIOS, SKILLS, TRICKS, XP99, applyLevers,
+    BOARDS_FILE, LEVERS, PUBLIC_SKILLS, RELOG_PENALTY_TICKS, SCENARIOS, SKILLS, TRICKS, XP99, applyLevers,
 } from './haggis/model';
 
 export {

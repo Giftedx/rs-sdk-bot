@@ -1,5 +1,5 @@
 // Route supply and unlock requirement aggregation across chosen variants and Overall finish boundaries.
-import { expandActivitySupplies } from './boards';
+import { expandActivitySupplies, publicTarget } from './boards';
 import { chooseVariants, type Activity, type Board, type ScheduleOptions, type ScheduleResult, type Supply } from './model';
 import { chooseRoute } from './schedule';
 
@@ -22,7 +22,10 @@ export function overallInputs(activities: Activity[], opts: ScheduleOptions, pla
             .map(row => row.id),
     );
     const selected = chooseVariants(activities.filter(a => started.has(a.id)), { ...opts, force: { ...opts.force, ...plan.route } });
-    return { selected, requirements: requirementsOf(selected) };
+    const unmeasured = selected.filter(a => a.evidence !== 'MEASURED'
+        || [a.ticks, a.train?.xpPerTick, a.background, a.deadTicks, a.relogs, a.relogs?.count]
+            .some(input => input?.evidence && input.evidence !== 'MEASURED'));
+    return { selected, unmeasured, requirements: requirementsOf(selected) };
 }
 
 export function overallRequirementsFor(activities: Activity[], opts: ScheduleOptions, plan: OverallPlan) {
@@ -33,7 +36,8 @@ export function overallRequirementsFor(activities: Activity[], opts: ScheduleOpt
 // not completion claims: activity IDs must not be treated as observed quest flags.
 export function goalRequirementsFor(activities: Activity[], opts: ScheduleOptions, boards?: Board[]) {
     const route = boards && opts.route !== 'ticks' ? chooseRoute(boards, activities, opts).route : {};
-    return requirementsOf(chooseVariants(activities, { ...opts, force: { ...opts.force, ...route } }));
+    const rows = boards && !publicTarget(boards) ? activities.filter(a => !a.publicOnly) : activities;
+    return requirementsOf(chooseVariants(rows, { ...opts, force: { ...opts.force, ...route } }));
 }
 
 function requirementsOf(selected: Activity[]) {

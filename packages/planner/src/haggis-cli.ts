@@ -1,4 +1,4 @@
-// Prints the Haggis 24-board schedule for each trick scenario.
+// Prints the Haggis schedule for each trick scenario.
 // Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel]
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { leverTable, type LeverRun } from './haggis/levers';
@@ -57,7 +57,7 @@ for (const sc of SCENARIOS) {
     if (args.includes('--supplies')) {
         console.log('\nSupplies of the realistic route (items Haggis makes during the run are left out):\n\n| Supply | Count |');
         console.log('|---|---|');
-        for (const s of suppliesFor(activities, { mode: 'realistic', tricks, travel, force: real.route })) console.log(`| ${s.item} | ${fmt(s.count)} |`);
+        for (const s of suppliesFor(activities, { mode: 'realistic', tricks, travel, force: real.route, route: 'ticks' }, boards)) console.log(`| ${s.item} | ${fmt(s.count)} |`);
     }
 }
 

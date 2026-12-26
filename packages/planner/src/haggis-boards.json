@@ -4456,7 +4456,7 @@
   },
   {
    "id": "quests-rest",
-   "label": "Remaining 6 quests to 145 QP (all quests)",
+   "label": "Six long quests for 22 QP",
    "serves": [
     "questpoints"
    ],
@@ -4480,6 +4480,62 @@
    ],
    "evidence": "MEASURED",
    "source": "145 QP over 68 quests (quest.constant:72-139); 6 remaining very long quests measured at seeds 7, 8 and 9 (hosted-bench runs 44865391541 & 44865699954, burst: true, 18/18 PASS, 0 capped)",
+   "at": "anywhere"
+  },
+  {
+   "id": "qp-fenkenstrain",
+   "label": "Creature of Fenkenstrain",
+   "publicOnly": true,
+   "serves": ["questpoints"],
+   "requires": ["quests-medium"],
+   "minLevel": { "crafting": 20, "thieving": 25 },
+   "ticks": { "floor": 1713, "realistic": 1720 },
+   "qp": 2,
+   "xp": { "thieving": 25000 },
+   "lump": true,
+   "supplies": [
+    { "item": "spade", "itemId": 952, "count": 1 },
+    { "item": "needle", "itemId": 1733, "count": 1 },
+    { "item": "bronze wire", "itemId": 1794, "count": 3 },
+    { "item": "silver bar", "itemId": 2355, "count": 1 },
+    { "item": "thread", "itemId": 1734, "count": 5 },
+    { "item": "coins", "itemId": 995, "count": 53 }
+   ],
+   "evidence": "ESTIMATE",
+   "source": "Hosted route 50713961752, 62-qp-fenkenstrain alone, seeds 7/8/9: 1713/1720/1717 ticks, 0 relogs, 53 coins each (ironman-boards.json). Priest in Peril and Nature Spirit are in quests-medium. Haggis has not rehearsed the handoff.",
+   "at": "anywhere"
+  },
+  {
+   "id": "slayer-99",
+   "label": "Slayer 1 to 99 with Chaeldar and Turael",
+   "publicOnly": true,
+   "serves": ["slayer", "overall"],
+   "requires": ["quest-zanaris", "qp-fenkenstrain"],
+   "minQp": 147,
+   "minLevelSource": "Match the start of the measured full row in 51855714391. An earlier start changes the available tasks, hit rate and cost of supplies.",
+   "minLevel": {
+    "attack": 99, "strength": 99, "defence": 99, "hitpoints": 99, "prayer": 99, "magic": 99, "ranged": 99,
+    "cooking": 99, "woodcutting": 99, "fletching": 99, "fishing": 99, "firemaking": 99, "crafting": 99,
+    "smithing": 99, "mining": 99, "herblore": 99, "agility": 99, "thieving": 99, "runecraft": 99
+   },
+   "ticks": { "floor": 56638, "realistic": 62881 },
+   "xp": { "slayer": "to99" },
+   "lump": true,
+   "supplies": [
+    { "item": "coins", "itemId": 995, "count": 37300, "note": "Includes the dragon dagger purchase in Zanaris" },
+    { "item": "diamond", "itemId": 1601, "count": 1, "note": "Pay the Zanaris market gate. Keep the Dramen staff from Lost City." },
+    { "item": "law rune", "itemId": 563, "count": 120 },
+    { "item": "air rune", "itemId": 556, "count": 300 },
+    { "item": "earth rune", "itemId": 557, "count": 60 },
+    { "item": "fire rune", "itemId": 554, "count": 42 },
+    { "item": "water rune", "itemId": 555, "count": 23 },
+    { "item": "cosmic rune", "itemId": 564, "count": 2 },
+    { "item": "shark", "itemId": 385, "count": 20 },
+    { "item": "amulet of strength", "itemId": 1725, "count": 1 },
+    { "item": "weapon poison", "itemId": 187, "count": 1 }
+   ],
+   "evidence": "ESTIMATE",
+   "source": "Hosted route 51855714391 at 5f52e4651f, seeds 7 to 12. SESSION_CHECKPOINT playtime after plan-73-slayer-99 less plan-72-rc-fire-yanille: 62170/62070/62881/62775/56638/58626 ticks. No relog. All 69 quests and the other 99s precede the tasks. Includes solo preparation. Helper staging and travel need a Haggis rehearsal (research/haggis-run.md).",
    "at": "anywhere"
   },
   {

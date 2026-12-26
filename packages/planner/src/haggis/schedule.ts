@@ -1,9 +1,9 @@
 // Earliest-deadline-first scheduler with dead-tick guest absorption, route selection, and Moore-Hodgson optimization.
 import { levelForXp, xpForLevel } from '../curve';
 import { ANYWHERE, BANK, bankTrips, type TravelModel } from '../travel';
-import { qpSpecialistActivities } from './boards';
+import { publicTarget, qpSpecialistActivities } from './boards';
 import {
-    MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, applyLevers, baseRelogs, chooseVariants, pick, rawRoute, roughTicks, speed,
+    MAX_QP, RELOG_PENALTY_TICKS, PUBLIC_SKILLS as SKILLS, SKILLS as HISTORICAL_SKILLS, XP99, applyLevers, baseRelogs, chooseVariants, pick, rawRoute, roughTicks, speed,
     trickRelogs, variantGroups,
     type Activity, type Board, type BoardId, type BoardResult, type Placed, type ScheduleOptions,
     type ScheduleResult, type Skill,
@@ -246,14 +246,12 @@ export function schedule(boards: Board[], allActivities: Activity[], opts: Sched
 const OVERALL_RELAXED_DEADLINES: ReadonlySet<BoardId> = new Set([
     'crafting', 'herblore', 'hitpoints', 'magic', 'runecraft', 'smithing', 'woodcutting',
 ]);
-// All clock boards that lose in Overall's schedule, plus all 19 skill boards, relaxed to overallDeadline so EDF tie-breaks by walk distance.
+// Relax to overallDeadline so EDF tie-breaks by walk distance.
 const OVERALL_ALL_NON_WINNERS: ReadonlySet<BoardId> = new Set([
     'cooking', 'fletching', 'crafting', 'herblore', 'firemaking', 'prayer', 'magic', 'runecraft',
     'thieving', 'smithing', 'attack', 'woodcutting', 'fishing', 'mining', 'ranged', 'agility',
 ]);
-const OVERALL_ALL_SKILLS: ReadonlySet<BoardId> = new Set([
-    ...OVERALL_ALL_NON_WINNERS, 'defence', 'strength', 'hitpoints',
-]);
+const OVERALL_ALL_SKILLS: ReadonlySet<BoardId> = new Set(SKILLS);
 // Travel comparison in research/haggis-run.md, with prerequisite-first ties.
 const OVERALL_TRAVEL_DEADLINES: ReadonlySet<BoardId> = new Set([
     'cooking', 'crafting', 'fishing', 'fletching', 'herblore', 'hitpoints', 'magic', 'prayer', 'smithing', 'thieving',
@@ -319,7 +317,7 @@ export function scheduleOverall(boards: Board[], activities: Activity[], opts: S
     return best;
 }
 
-/** Schedules a dedicated 145-QP specialist (sacrificing skill 99s and Overall to beat #1 stunquestv3). */
+/** Schedules a dedicated Quest Points specialist. */
 export function scheduleQpSpecialist(boards: Board[], activities: Activity[], opts: ScheduleOptions): ScheduleResult {
     const sacrificed = new Set<BoardId>(boards.filter(b => b.id !== 'questpoints').map(b => b.id));
     return schedule(boards, qpSpecialistActivities(activities), { ...opts, sacrificed }, legCacheFor(opts.travel));
@@ -352,7 +350,8 @@ function scheduleRoute(
     clusterWildy = false,
 ): ScheduleResult {
     const sacrificed = opts.sacrificed ?? new Set<BoardId>();
-    const chosen = chooseVariants(allActivities, opts, leversAlreadyApplied);
+    const expanded = publicTarget(boards);
+    const chosen = chooseVariants(expanded ? allActivities : allActivities.filter(a => !a.publicOnly), opts, leversAlreadyApplied);
     const hasTouristTrapAgility = chosen.some(a => a.id === 'tourist-trap-agility');
     const sacDefence = sacrificed.has('defence');
     const sacFletching = sacrificed.has('fletching') && !sacrificed.has('thieving') && !opts.disable?.has('stun-guests');
@@ -1067,16 +1066,22 @@ function scheduleRoute(
     const qp = qpAtFull(horizon);
     let overallFinish: number | null = 0;
     let lastSkill: Skill | null = null;
-    for (let s = 0; s < SKILLS.length; s++) {
+    for (let s = 0; s < HISTORICAL_SKILLS.length; s++) {
         const v = skillFinishArr[s]!;
         if (v === null) { overallFinish = null; break; }
         if (v >= overallFinish!) { overallFinish = v; lastSkill = SKILLS[s]!; }
     }
-    // Keep optimizing the priced skills for provisional supply estimates, without awarding a public finish.
+    // An older activity file can still stage its supplies. It cannot claim a public finish.
     let partialSkillFinish: number | undefined;
-    if (overall?.rule.kind === 'clock' && overall.rule.missingSkills?.length && overallFinish !== null) {
-        partialSkillFinish = overallFinish;
-        overallFinish = null;
+    if (expanded && overallFinish !== null) {
+        const slayer = skillFinishMap.get('slayer');
+        if (slayer == null || (overall?.rule.kind === 'clock' && overall.rule.missingSkills?.length)) {
+            partialSkillFinish = overallFinish;
+            overallFinish = null;
+        } else if (slayer >= overallFinish) {
+            overallFinish = slayer;
+            lastSkill = 'slayer';
+        }
     }
     if (overallFinish === null) lastSkill = null;
 
@@ -1130,10 +1135,6 @@ function scheduleRoute(
 // Moved boards still get done (Overall needs every 99), but after the boards that can still win.
 export function bestSet(boards: Board[], activities: Activity[], opts: ScheduleOptions): { result: ScheduleResult; sacrificed: BoardId[] } {
     const sacrificed = new Set<BoardId>(opts.sacrificed ?? []);
-    // No ordering can finish a skill absent from the activity model. Keep its row visible without displacing priced wins.
-    for (const b of boards) {
-        if (b.rule.kind === 'clock' && b.id !== 'overall' && !SKILL_INDEX.has(b.id as Skill)) sacrificed.add(b.id);
-    }
     const cache = legCacheFor(opts.travel);
     const boardById = new Map(boards.map(b => [b.id, b]));
     const leverApplied = applyLevers(activities, opts);
@@ -1146,6 +1147,9 @@ export function bestSet(boards: Board[], activities: Activity[], opts: ScheduleO
             .sort((x, y) => x.deadline! - y.deadline!);
         if (late.length === 0) return { result, sacrificed: [...sacrificed] };
         const first = late[0]!;
+        // An incomplete activity pack cannot finish this skill even with an infinite deadline.
+        // Keep its row visible without displacing earlier wins.
+        if (first.finish === null) { sacrificed.add(first.id); continue; }
         const ownTicks = new Map<BoardId, number>();
         for (const p of result.order) {
             const pBoard = primary(chosenById.get(p.id)!, boardById);
