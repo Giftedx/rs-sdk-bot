@@ -151,6 +151,8 @@ export function bakerMeal(id: 1891 | 2309, supply: number, pack: number): Buy | 
 }
 
 const BREAD = 2309, COINS = 995, CHADWELL = 971;
+/** The free slots that the crossing needs for the cloth, the orbs and the badges. */
+const CROSSING_SLOTS = 5;
 /** Coins for the bread below: 5 loaves cost about 80 at Chadwell's full shelf. */
 const BREAD_COINS = 100;
 /**
@@ -158,7 +160,7 @@ const BREAD_COINS = 100;
  * Baker is often empty, and then its prep trip walks to this shop for about 130 ticks. His shelf holds 5.
  */
 export function chadwellBread(owned: number, pack: number, coins: number): Buy | undefined {
-    const count = coins < BREAD_COINS ? 0 : Math.min(5, 10 - owned, 28 - pack - 5);
+    const count = coins < BREAD_COINS ? 0 : Math.min(5, 10 - owned, 28 - pack - CROSSING_SLOTS);
     return count > 0 ? { npcId: CHADWELL, npc: 'Chadwell', tile: { x: 2464, z: 3287, level: 0 }, id: BREAD, name: 'Bread', count, atLeast: 0 } : undefined;
 }
 
@@ -804,7 +806,8 @@ try {
             const loaves = deathAhead() ? chadwellBread(bankBread + q.cnt(BREAD), 0, BREAD_COINS)?.count ?? 0 : 0;
             if (loaves && q.cnt(COINS) < BREAD_COINS) await q.s.bot.withdrawItem(/^coins$/i, BREAD_COINS - q.cnt(COINS));
             const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
-            const free = () => 28 - q.inv().length - loaves;
+            // A run that crosses next uses up no coal and no bomb part, so nothing frees the slots of the crossing.
+            const free = () => 28 - q.inv().length - loaves - (loaves && crossNext ? CROSSING_SLOTS : 0);
             for (const [name, re] of [['shark', /^shark$/i], ['lobster', /^lobster$/i], ['swordfish', /^swordfish$/i], ['bass', /^bass$/i], ['tuna', /^tuna$/i], ['salmon', /^salmon$/i], ['trout', /^trout$/i]] as const) {
                 if (!bankSet.has(name)) continue;
                 const n = free();
