@@ -47,8 +47,17 @@ export const BLUE_DRAGON_FOOD_TIERS: readonly { id: number; native: string }[] =
     { id: 333, native: 'trout' },
     { id: 1891, native: 'cake' },
 ];
-const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id));
+/** The camp's food, with the 2/3 cake and the slice that a bite of a cake leaves. */
+const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set([...BLUE_DRAGON_FOOD_TIERS.map(t => t.id), 1893, 1895]);
 export const BLUE_DRAGONHIDE_ID = 1751;
+
+/** What the pack gained as dragon loot: not the arrows, the kit or the food, whose bites tripMeals counts. */
+export function campLootGains(before: ReadonlyMap<number, number>, after: ReadonlyMap<number, number>, arrows: ReadonlySet<number>): [number, number][] {
+    return [...after]
+        .filter(([id]) => !(arrows.has(id) || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID))
+        .map(([id, n]): [number, number] => [id, n - (before.get(id) ?? 0)])
+        .filter(([, gain]) => gain > 0);
+}
 /** The dragon bone that Watch Tower gives Toban, kept from every burial. */
 const WATCHTOWER_BONES = 1;
 /** Mithril spear (blue_dragon.rs2:23) — backup pre-loot for Tai Bwo Wannai Trio when Hobgoblins drop none. */
@@ -1606,13 +1615,9 @@ export async function campBlueDragonKills(
             }
             const after = snapshotCarried(s);
             let gainedBones = 0;
-            for (const [id, n] of after) {
-                if (allArrowIdSet.has(id) || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
-                const gain = n - (before.get(id) ?? 0);
-                if (gain > 0) {
-                    drops[id] = (drops[id] ?? 0) + gain;
-                    if (id === DRAGON_BONES_ID) gainedBones += gain;
-                }
+            for (const [id, gain] of campLootGains(before, after, allArrowIdSet)) {
+                drops[id] = (drops[id] ?? 0) + gain;
+                if (id === DRAGON_BONES_ID) gainedBones += gain;
             }
             if (!res.ok) {
                 const p = s.sdk.getState()?.player;

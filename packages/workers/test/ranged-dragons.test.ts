@@ -62,6 +62,7 @@ import {
     dragonHerbLoot,
     shouldPrelootDragonEadgarRanarr,
     shouldPrelootDragonWatchtowerGuam,
+    campLootGains,
     campResumeArrow,
     shouldBuryExcessDragonBones,
     excessDragonBonesCount,
@@ -114,6 +115,12 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('campLootGains: the rest of an eaten cake is no dragon loot', () => {
+        // Live WeeHaggis: one bite of a cake at the camp failed the trip on "combat asset mismatch 1893, actual 1, expected 2".
+        const before = new Map([[1891, 2], [884, 400], [536, 0]]), after = new Map([[1891, 1], [1893, 1], [1895, 1], [884, 410], [536, 1], [1751, 1]]);
+        expect(campLootGains(before, after, new Set([884]))).toEqual([[536, 1], [1751, 1]]);
     });
 
     test('kitAfterHeal: the trip packs the food that the staging heal left', () => {
