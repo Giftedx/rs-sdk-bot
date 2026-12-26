@@ -652,7 +652,7 @@ const MINING_GUILD_BANK = ORE_AREAS['coal-guild'].bank;
 // Ore-first steel legs of nextGuildSteelLeg from an open Falador bank (Mining >= 60). Mines iron once in Dwarven Mine,
 // finishes coal via Falador East Bank (16 tiles from the Mining Guild ladder), and smelts 9-bar loads into Falador West
 // Bank (leaving it open with all remaining bars held or banked).
-async function guildOreFirstSteel(s: Session, needBars: number): Promise<void> {
+export async function guildOreFirstSteel(s: Session, needBars: number): Promise<void> {
     const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
     const ironAt = steelMineTarget(mining, false);
     const coalAt = steelMineTarget(mining, true);

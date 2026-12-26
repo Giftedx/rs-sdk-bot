@@ -185,6 +185,10 @@ const MINE_ROUNDS = 4;
 /** The iron pass between two looks at bare mithril rocks: its XP counts toward Mining 99. */
 const BARE_ROCK_IRON_TICKS = 60;
 const NAILS = smithRecipe(STEEL_NAILS);
+/** The most bars whose ores fit in one pack beside the tools. */
+const PACK_BARS = 8;
+/** Whether a trip without the runes smelts its bars in loads: more than one pack of ores, and Mining 60 for the coal of the guild. */
+export const furnaceLegs = (bars: number, axe: AxeTier | null, mining: number) => !axe && bars > PACK_BARS && mining >= 60;
 /** The nails of a trip that has no runes for its bars (LEAST=): the furnace takes one pack of ores. */
 export const nailGoal = (nails: number, least: number | undefined, heated: boolean) => heated || least === undefined ? nails : Math.min(nails, least);
 // Steel bars for a nail count: the anvil makes NAILS.amount (2) a bar.
@@ -630,8 +634,21 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         const lacks = runes.map(r => ({ id: r.id, amount: r.amount - held(s, r.id) })).filter(r => r.amount > 0);
         if (lacks.length) await withdrawManyFast(s as any, lacks);
         console.log(`STEEL_NAILS_RUNES ${JSON.stringify({ casts, runes: runes.map(r => ({ ...r, held: held(s, r.id) })) })}`);
-        nails = nailGoal(nails, opts.least, casts < 1 || heatRunes(casts).every(r => held(s, r.id) >= r.amount));
+        const heated = casts < 1 || heatRunes(casts).every(r => held(s, r.id) >= r.amount);
+        const byFurnace = !heated && furnaceLegs(casts, axe, s.sdk.getSkill('Mining')?.baseLevel ?? 0);
+        nails = nailGoal(nails, opts.least, heated || byFurnace);
         bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+        if (byFurnace) {
+            // The ores of both mines go over the banks to the furnace, nine bars a load (morytania-prep.ts guildOreFirstSteel).
+            const { guildOreFirstSteel } = await import('./morytania-prep');
+            await guildOreFirstSteel(s, bars);
+            await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR);
+            const tool = needsHammer(ownedIds(true)) ? { id: COINS, amount: HAMMER_COINS } : { id: HAMMER, amount: 1 };
+            const take = [tool, { id: STEEL_BAR, amount: bars - held(s, STEEL_BAR) }].filter(r => r.amount > 0);
+            if (!(await withdrawManyFast(s as any, take)).ok) throw Error('steel bars withdrawal unobserved');
+            await s.bot.closeBank();
+            return finishSteelTrip(s, { bars, nails, axe, spareLog: false, start, guildCoal, keep });
+        }
     }
     const need = Math.max(0, bars - held(s, STEEL_BAR));
     if (need > 0) {

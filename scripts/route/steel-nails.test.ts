@@ -40,6 +40,7 @@ import {
     steelTripGoals,
     tripRunes,
     nailGoal,
+    furnaceLegs,
     TELEPORT_CASTS,
 } from './steel-nails';
 import {
@@ -487,6 +488,8 @@ test('the trip takes the runes of its casts and of the teleport, or none', () =>
 });
 
 test('a trip without the runes of its bars makes the nails of the next quest only', () => {
+    // With Mining 60 the furnace takes the ores in loads.
+    expect([furnaceLegs(19, null, 60), furnaceLegs(8, null, 99), furnaceLegs(19, null, 59), furnaceLegs(19, 'adamant', 99)]).toEqual([true, false, false, false]);
     expect([nailGoal(38, 8, true), nailGoal(38, 8, false), nailGoal(12, undefined, false), nailGoal(4, 8, false)]).toEqual([38, 8, 12, 4]);
 });
 
