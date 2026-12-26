@@ -23,6 +23,8 @@ import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from 
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { getWorld } from '../../packages/core/src/bot';
+import { countById } from '../../packages/core/src/inventory-count';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import type { Buy } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
@@ -134,7 +136,7 @@ export const RETURN_FLOOR = 140;
 /** World ticks for new bread on an empty Baker's shelf. The runner waits them logged out. */
 const BAKER_RESTOCK_WAIT = 300;
 // The items of the second pass, the catapult and the last teleport.
-const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM.bow, ITEM.arrow, ITEM.unlit, ITEM.lit, ITEM.tinderbox, 555, 563]);
+const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM.bow, ITEM.arrow, ITEM.unlit, ITEM.lit, ITEM.tinderbox, 555, 563, 995]);
 export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood(REGICIDE_FOOD).includes(id));
 /** Coins for the Baker's meals below. */
 const BAKER_COINS = 400;
@@ -146,6 +148,20 @@ const BAKER_COINS = 400;
 export function bakerMeal(id: 1891 | 2309, supply: number, pack: number): Buy | undefined {
     const count = Math.min(28 - pack - 5, Math.ceil((RETURN_SUPPLY - supply) / (foodTotalHeal(id) ?? 1)));
     return count > 0 ? { id, name: id === 1891 ? 'Cake' : 'Bread', count, npcId: 571, npc: 'Baker', tile: { x: 2654, z: 3311, level: 0 }, atLeast: 0 } : undefined;
+}
+
+const BREAD = 2309, COINS = 995, CHADWELL = 971;
+/** The free slots that the crossing needs for the cloth, the orbs and the badges. */
+const CROSSING_SLOTS = 5;
+/** Coins for the bread below: 5 loaves cost about 80 at Chadwell's full shelf. */
+const BREAD_COINS = 100;
+/**
+ * The bread to buy from Chadwell in West Ardougne on the way to the cave. Death Plateau, a later row, takes 10 loaves. The
+ * Baker is often empty, and then its prep trip walks to this shop for about 130 ticks. His shelf holds 5.
+ */
+export function chadwellBread(owned: number, pack: number, coins: number): Buy | undefined {
+    const count = coins < BREAD_COINS ? 0 : Math.min(5, 10 - owned, 28 - pack - CROSSING_SLOTS);
+    return count > 0 ? { npcId: CHADWELL, npc: 'Chadwell', tile: { x: 2464, z: 3287, level: 0 }, id: BREAD, name: 'Bread', count, atLeast: 0 } : undefined;
 }
 
 // The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
@@ -380,6 +396,9 @@ try {
     const grid = passGrid(q.s);
     let savedGridPath = grid?.read() ?? null;
     // A crossing that goes on starts at the step where the account stands (upass-resume.ts passStep).
+    // The bread in the bank at the last bank pass of this run.
+    let bankBread = 0;
+    const deathAhead = () => questFlags((q.s as { client?: unknown }).client)?.find((f) => f.name === 'Death Plateau')?.state === 'not started';
     const pass = async (n: number) => {
         const from: PassStep = (part === `pass ${n}` ? passStep(standing()) : undefined) ?? 'city';
         const takes = (step: PassStep) => passTakes(from, step);
@@ -387,6 +406,11 @@ try {
             if (x() > 2556) {
                 await q.walk(`to city doors ${n}`, [{ x: 2559, z: 3300, tol: 1 }]);
                 await q.step(`city doors ${n}`, () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
+            }
+            const bread = n === 2 && deathAhead() ? chadwellBread(bankBread + q.cnt(BREAD), q.inv().length, q.cnt(COINS)) : undefined;
+            if (bread) {
+                const why = await buyFromShops(q.s, await getWorld(), [bread]);
+                console.log(`REGICIDE_BREAD ${JSON.stringify({ want: bread.count, held: q.cnt(BREAD), ...(why ? { why } : {}) })}`);
             }
             await q.walk(`to entrance ${n}`, [{ x: 2435, z: 3313, tol: 2 }]);
             await q.step(`cave ${n}`, () => q.opLoc(q.locAt(ENTRANCE.x, ENTRANCE.z) ?? ENTRANCE, 1), () => z() > 9000, 15, 4);
@@ -778,8 +802,12 @@ try {
                 const w = await q.s.bot.withdrawItem(re, n);
                 if (!w.success && !(/rabbit/.test(re.source) && q.has(ITEM.rawRabbit))) console.log(`WARN withdraw ${re}: ${w.message}`);
             }
+            bankBread = countById(q.st()?.bank?.items ?? [], BREAD);
+            const loaves = deathAhead() ? chadwellBread(bankBread + q.cnt(BREAD), 0, BREAD_COINS)?.count ?? 0 : 0;
+            if (loaves && q.cnt(COINS) < BREAD_COINS) await q.s.bot.withdrawItem(/^coins$/i, BREAD_COINS - q.cnt(COINS));
             const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
-            const free = () => 28 - q.inv().length;
+            // A run that crosses next uses up no coal and no bomb part, so nothing frees the slots of the crossing.
+            const free = () => 28 - q.inv().length - loaves - (loaves && crossNext ? CROSSING_SLOTS : 0);
             for (const [name, re] of [['shark', /^shark$/i], ['lobster', /^lobster$/i], ['swordfish', /^swordfish$/i], ['bass', /^bass$/i], ['tuna', /^tuna$/i], ['salmon', /^salmon$/i], ['trout', /^trout$/i]] as const) {
                 if (!bankSet.has(name)) continue;
                 const n = free();
