@@ -14,6 +14,7 @@ import {
     crestPrepEntryBank,
     crestPrepMagicGuildRuneTargets,
     crestPrepStageNeeds,
+    crestFireFloor,
     crestPrepTeleRunes,
     shouldCrestPrepWatchtowerTele,
     SHILO_GEM_RESPAWN_TICKS,
@@ -498,7 +499,7 @@ test('ensureCrestPrep drops big-net junk at Magic Store owner when pack is full 
         [CREST_PREP_ITEMS.air, 200],
         [CREST_PREP_ITEMS.water, 30],
         [CREST_PREP_ITEMS.earth, 40],
-        [CREST_PREP_ITEMS.fire, 56],
+        [CREST_PREP_ITEMS.fire, 0],
         [CREST_PREP_ITEMS.death, 30],
     ]);
     const stackable = new Set<number>([
@@ -1330,6 +1331,13 @@ test('the Shilo ruby bound mines enough gems that a call misses its rubies 1% of
     }
 });
 
+test('an owned Staff of fire lowers the fire runes that start a Magic Guild trip', () => {
+    const STAFF_OF_FIRE = 1387;
+    expect(crestFireFloor(() => 0)).toBe(80);
+    expect(crestFireFloor((id) => (id === STAFF_OF_FIRE ? 1 : 0))).toBe(1);
+    expect(crestFireFloor((id) => (id === STAFF_OF_FIRE ? 1 : 0), () => false)).toBe(80);
+});
+
 test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge runes while respecting law reserve', () => {
     const richBank = {
         [CREST_PREP_ITEMS.law]: 20,
@@ -1387,6 +1395,20 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         { id: CREST_PREP_ITEMS.law, amount: 1 },
         { id: CREST_PREP_ITEMS.air, amount: 3 },
     ]);
+
+    // Fire runes in the bank come along although the store sells more: a full pack buys no new stack.
+    const topUp = crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.fire]: 33 },
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: false,
+        needCatherby: false,
+        needBars: false,
+        farFromCatherby: false,
+        willBuyFire: true,
+    });
+    expect(topUp.planned.varrock).toBe(true);
+    expect(topUp.withdraw).toContainEqual({ id: CREST_PREP_ITEMS.fire, amount: 1 });
 
     // With 12 laws (only 2 above CREST_PREP_KEEP_LAWS=10): budgets Lumbridge (1) + Camelot (1), skips Ardougne so bank keeps 10 laws.
     const tight = crestPrepTeleRunes({

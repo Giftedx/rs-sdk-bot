@@ -19,6 +19,7 @@ import {
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+import { staffMetRunes, staffWieldable } from '../../packages/workers/src/quest/cast-staff';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { CREST_JEWELLERY, crestJewelleryMade, crestJournalStage } from '../../packages/workers/src/quest/resume';
@@ -185,6 +186,12 @@ export function crestPrepMagicGuildRuneTargets(opts: {
     };
 }
 
+/** The fire runes that start a Magic Guild trip when the account holds fewer: 80 for the Varrock Teleports and the fire
+ *  blasts, or the 1 of the prep's own Varrock Teleport when an owned staff casts the rest (cast-staff.ts). */
+export function crestFireFloor(owned: (id: number) => number, canWield: (id: number) => boolean = () => true): number {
+    return staffMetRunes('crest', new Map([[CREST_PREP_ITEMS.fire, 80]]), owned, canWield).has(CREST_PREP_ITEMS.fire) ? 1 : 80;
+}
+
 /** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Watchtower to Yanille Magic Guild, Varrock to East Bank or Lumbridge fallback). */
 export function crestPrepTeleRunes(input: {
     bank: Readonly<Record<number, number>>;
@@ -214,7 +221,9 @@ export function crestPrepTeleRunes(input: {
     if (input.magicLevel >= 25 && haveLaw >= 1 && haveAir >= 3 && (haveFire >= 1 || input.willBuyFire)) {
         planned.varrock = true;
         wantLaw += 1; wantAir += 3;
-        if (!input.willBuyFire) wantFire += 1;
+        // An owned rune comes along also when the store sells more: a full pack buys no new stack. Live WeeHaggis had 33
+        // fires in the bank and 1 free slot at the store, bought none, and walked to the Al Kharid bank.
+        if (haveFire >= 1) wantFire += 1;
     } else if (input.magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
         planned.lumbridge = true;
         wantLaw += 1; wantAir += 3; wantEarth += 1;
@@ -1027,7 +1036,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     // Only trigger a Magic Guild trip when actual post-teleport Air drops below 100 or legacy rune floors (80 Fire,
     // 12 Water, 16 Earth, 24 Death) are short; once visiting Magic Guild, top up Air/Fire to full guildTargets.
     const shortAirFloor = haveAir < 100 + teleAir;
-    const shortFireFloor = haveFire < 80;
+    const baseLevel = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+    const shortFireFloor = haveFire < crestFireFloor((id) => q.cnt(id) + (bank[id] ?? 0), (id) => staffWieldable(id, baseLevel));
     const needWaterRunes = Math.max(0, guildTargets.water - haveWater);
     const needEarthRunes = Math.max(0, guildTargets.earth - haveEarth);
     const needDeathRunes = Math.max(0, guildTargets.death - haveDeath);
@@ -1293,7 +1303,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ...(guildNeedEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + guildNeedEarthRunes }] : []),
             ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
             ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
-        ], { junk: JUNK_NET_DROPS });
+        ], { junk: new Set([...JUNK_NET_DROPS, NORMAL_LOGS]) });
     }
 
     // Bank beside Dimintheis (Varrock East Bank via Varrock Teleport; fallback Al Kharid Bank via Lumbridge Teleport).
