@@ -818,6 +818,9 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             continue;
         }
         if (s.tick() - stepStart >= o.progressTicks) throw Error(`no observed progress at ${step.name}`);
+        // p_arrivedelay holds the player on the approach tile before the log, rope or pipe moves them.
+        // Repeating the click during that hold loses the original dispatch and sends a refused packet.
+        if (activeCourse === 'gnome' && s.sdk.getState()?.player?.delayed) continue;
         if (preStepActive && !courseStarted(activeCourse, step.name, p)) {
             const preTile = stepApproachTile(activeCourse, step, p);
             if (!preTile) {

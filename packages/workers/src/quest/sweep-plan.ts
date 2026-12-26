@@ -131,7 +131,7 @@ export function stageQuestTeleRunes(
     coinsOwned: number,
     base: Map<number, number>,
     food?: Map<number, number>,
-    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean },
+    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
     if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
@@ -181,6 +181,9 @@ export function stageQuestTeleRunes(
         return;
     }
     if (quest === 'grandtree') {
+        // The preset's 250 air are for Fire Bolt. In melee the two returns below own the only
+        // air reserve. Let the trip planner price a third cast from the bank to the spirit tree.
+        if (stock?.melee) food?.delete(556);
         // Varrock Teleport from Hazelmere and from the shipyard (quest-grandtree.ts). A cast that lacks an owned rune is
         // not staged: the walk is the fallback, never a shop trip. `stock.reserve` holds the chain's exit laws only.
         const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);

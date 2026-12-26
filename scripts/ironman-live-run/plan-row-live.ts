@@ -54,6 +54,7 @@ import { gateRerunLogin, parseSiteToken, SITE_CLEARED_ENV } from '../../packages
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
+import { mmBankMeals, GRAND_TREE_BANK, MM_VARROCK_CASTS, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -62,7 +63,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, lundailRowBuy, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, lundailRowBuy, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -475,6 +476,20 @@ function questTook(step: RowStep, view: AccountView): string | undefined {
     return `${step.quest} took item ${taken.join(',')} before journal stage ${stage}`;
 }
 
+// Quest rewards can unlock the Law altar before the first loop. A restart
+// with the staff and air for another trip can go straight back to the altar.
+function runecraftGuildLaws(view: AccountView): number | null {
+    const xp = view.skills.Runecraft ?? 0;
+    if (xp < xpForLevel(54)) return RUNECRAFT_LAWS;
+    if (xp >= XP_99 || (view.ownedCounts?.get(1383) && (view.ownedCounts.get(556) ?? 0) >= 3)) return null;
+    return 0;
+}
+
+export function runecraftGuildStep(step: RowStep, view: AccountView | null): RowStep {
+    if (step.text !== RUNECRAFT_GUILD_STEP || !view || runecraftGuildLaws(view) !== 0) return step;
+    return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -670,6 +685,15 @@ const EMPTY_SHELF_LAW_COINS = 240;
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
+    if (row === 'monkey-madness' && view?.bankObserved && view.ownedCounts && !view.startedQuests?.has('monkey madness')) {
+        const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
+        // At the Grand Tree the bar, wool, three Varrock Teleports and food are already paid for.
+        if (have(2357) && have(1759) && (view.skills.Magic ?? 0) >= xpForLevel(25)
+            && mmVarrockCasts(have) >= MM_VARROCK_CASTS) {
+            const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
+            if (plan) return Math.min(cost, plan.coins);
+        }
+    }
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
         // Price only the arrows the owned parts do not make. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.
@@ -695,9 +719,9 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        // The store visit ends at level 54, and a restarted loop has spent part of its runes: nothing to buy.
-        if ((view.skills.Runecraft ?? 0) >= xpForLevel(54)) return 0;
-        const laws = Math.max(0, RUNECRAFT_LAWS - have(LAW_RUNE));
+        const target = runecraftGuildLaws(view);
+        if (target === null) return 0;
+        const laws = Math.max(0, target - have(LAW_RUNE));
         return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) }))) + laws * EMPTY_SHELF_LAW_COINS;
     }
     if (row === 'lundail-runes' && view?.bankObserved) {
@@ -821,7 +845,8 @@ export function rowFundingBank(spec: { fundingBank?: readonly [number, number] |
 
 export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null, stage?: string): ReturnType<typeof coinFarmStep> {
     // A knight trip can spend two 30-coin fares after the bank quote.
-    if (stage === 'rune-pickaxe' && view && view.coins < cost) cost += 60;
+    if ((stage === 'rune-pickaxe' || stage === 'curse-kit') && view && view.coins < cost
+        && (view.skills.Thieving ?? 0) >= XP_99) cost += 60;
     const row = coinFarmStep(cost, view);
     if ((row && 'error' in row) || supplyFloor <= cost) return row;
     const all = coinFarmStep(supplyFloor, view);
@@ -920,10 +945,22 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
 
 // A new session may only have seen the pack. Verify a shortfall at the bank the quest sweep would use
 // before sending a maxed thief across the map. Keep equipment and the quest's inventory intact.
-export async function inspectFundingBank(s: Session): Promise<void> {
+export async function inspectFundingBank(s: Session, snapshot?: () => AccountView | null): Promise<AccountView | null | void> {
     const { nearestBanks, behindKharidToll } = await import('../../packages/workers/src/quest/sweep-plan');
-    const { atTile, walkFar } = await import('../../packages/workers/src/quest/sweep-travel');
+    const { atTile, walkFar, heckelIO, ascendGrandTree, descendGrandTree } = await import('../../packages/workers/src/quest/sweep-travel');
     const here = atTile(s);
+    // A fresh session beside Narnode has no bank observation. Return to the same floor for the next step.
+    if (snapshot && here.level === 0 && here.z >= 3493 && here.z <= 3499 && Math.abs(here.x - 2466) <= 3) {
+        const io = heckelIO(s, await getWorld());
+        const up = await ascendGrandTree(io);
+        if (!up.ok) throw Error(`PLAN_ROW_BANK ${up.detail}`);
+        const near = await io.walk(GRAND_TREE_BANK, 2);
+        const seen = near.ok && (await openBankOrChest(s)).success ? snapshot() : null;
+        if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+        const down = await descendGrandTree(io);
+        if (!down.ok) throw Error(`PLAN_ROW_BANK ${down.detail}`);
+        if (seen?.bankObserved) return { ...seen, pos: atTile(s) };
+    }
     const bank = nearestBanks(here, accountOf(s)).find(b => behindKharidToll(here) || !behindKharidToll(b));
     if (!bank) throw Error('PLAN_ROW_BANK no reachable funding bank');
     const walked = await walkFar(s, await getWorld(), bank, 100);
@@ -2273,8 +2310,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
      *  (rowIdle) and in the loop, so the two cannot disagree. A step that needs a level is judged on the session: the
      *  status file of a practice world can be 1,000 ticks older (core/src/status.ts) and miss the level that the row before gave. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
-        const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
+        const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' || row === 'fletch-banked-willows' || row === 'rc-fire-yanille' ? observedView() : view();
+        const step = row === 'rc-fire-yanille' ? runecraftGuildStep(rowSteps[i]!, stepView)
+            : superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
         if (skipQuests.length && activeSession && !activeEnded) {
@@ -2361,6 +2399,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     };
     let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
+        let fundingView: AccountView | null | void = undefined;
         const inspected = await recoverTrip(async () => {
             abortIfFlagged();
             if (!activeSession || activeEnded) {
@@ -2369,7 +2408,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 watchSessionEnd(activeSession);
             }
             try {
-                await inspectFundingBank(activeSession);
+                fundingView = await inspectFundingBank(activeSession, row === 'monkey-madness' ? sessionView : undefined);
                 return 'RESULT ok';
             } catch (error) {
                 if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_BANK route-service timeout')) throw error;
@@ -2377,7 +2416,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             }
         });
         if (inspected !== 'RESULT ok') throw Error(inspected.slice('RESULT fail '.length));
-        curView = sessionView();
+        curView = fundingView ?? sessionView();
         if (!curView?.bankObserved) throw Error(`PLAN_ROW_BANK ${stage.id}: missing funding observation`);
         quote = price(curView);
     }

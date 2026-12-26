@@ -13,6 +13,7 @@ import {
     atollEatAt,
     gardenCrossingReady,
     gardenWalkPrayer,
+    gardenGuardThreat,
     GARDEN_BEND,
     templeEdgeStall,
     AUNT_LAP_TICKS,
@@ -186,6 +187,26 @@ describe('Monkey Madness pure helpers', () => {
             expect(battleGuideApproach(undefined, afterTalk, false)).toBeNull();
         }
     });
+    test('garden cover starts before the adjacent guard publishes its target', () => {
+        const guard = { name: 'Monkey Guard', distance: 2, targetIndex: -1 };
+        expect(gardenGuardThreat(guard, 3)).toBe(true);
+        expect(gardenGuardThreat({ ...guard, name: 'Monkey Archer' }, 3)).toBe(false);
+        expect(gardenGuardThreat({ ...guard, distance: 3 }, 3)).toBe(false);
+        expect(gardenGuardThreat({ ...guard, distance: 3, targetIndex: 32771 }, 3)).toBe(true);
+        expect(gardenGuardThreat({ ...guard, targetIndex: 32772 }, 3)).toBe(false);
+        expect(gardenGuardThreat({ ...guard, distance: 4, targetIndex: 32771 }, 3)).toBe(false);
+    });
+
+    test('the 37 HP route saves a bite for real damage and keeps two market hits plus poison covered', () => {
+        const pos = { worldX: 2778, worldZ: 2785 };
+        expect(atollEatAt(pos, false, 37)).toBe(30);
+        expect(atollEatAt(pos, false, 75)).toBe(47);
+        // A 15 from the jungle scorpion outside the garden trips the 30 HP flee guard.
+        expect(atollEatAt({ worldX: 2779, worldZ: 2765 }, false, 76) + 1 - 15 - 2).toBeGreaterThan(30);
+        expect(atollEatAt(pos, true, 37)).toBe(0);
+        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(0);
+    });
+
     test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
         for (const [worldX, worldZ, hp] of [[2726,2743,25], [2765,2704,23], [2772,2801,28], [2801,2785,36]]) {
             const pos = { worldX, worldZ };

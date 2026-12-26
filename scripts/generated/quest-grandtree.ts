@@ -11,7 +11,7 @@
 // from the start tile or in place: the prison cell at 70, Karamja at 80-90, the roots at 140-150 (grandtreeAway).
 // GT_COURSE=1: an account below Agility 25 trains it on the gnome course, which stands beside the way from Narnode to the gate.
 // Benches: extra:sweep-grandtree-resume-*.
-import { openQuest, type PlanToken } from './quest-lib';
+import { openQuest, talkLapse, type PlanToken } from './quest-lib';
 import { grandtreeAway } from '../../packages/workers/src/quest/resume';
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { COURSES } from '../../packages/workers/src/agility/courses';
@@ -228,7 +228,8 @@ try {
                 }
                 // The server refuses a Talk-to sent in the tick the Grand Tree door lets the player in: route chain
                 // 50247987017 waited 20 ticks on all three seeds, then the next send opened the page in 2.
-                await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);
+                const lapsed = talkLapse(q.T, () => q.st()?.player);
+                await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
             if (ok()) return;

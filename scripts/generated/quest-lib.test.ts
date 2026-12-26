@@ -664,6 +664,29 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
   assert.equal(directActions.length, 1);
   assert.equal(player.worldX, 3221);
   assert.equal(player.worldZ, 3218);
+  // Hazelmere: the first click is silent. The second spends a law and reports a rejected op
+  // in the same tick. A teleport takes four ticks to land.
+  player = { ...player, worldX: 2677, worldZ: 3086, level: 1 };
+  const sends = [];
+  let rejected = 0;
+  const state = session.sdk.getState;
+  session.sdk.getState = () => ({ ...state(), opFeedback: { opRejectedCount: rejected } });
+  session.direct = async action => {
+   if (action.type !== 'clickComponent' || action.componentId === 151) return { success: true };
+   sends.push(tick);
+   if (sends.length === 2) {
+    const sent = tick;
+    const land = () => {
+     if (tick === sent + 1) { rejected++; inventory = []; }
+     if (tick >= sent + 4) { player = { ...player, worldX: 3221, worldZ: 3218, level: 0 }; callbacks.delete(land); }
+    };
+    callbacks.add(land);
+   }
+   return { success: true };
+  };
+  await q.teleport('retry', 'magic:lumbridge_teleport', 3221, 3218);
+  assert.equal(sends.length, 2);
+  assert.equal(sends[1] - sends[0], 5);
   await q.dispose();
   console.log('TELEPORT_WALKTO_VERIFIED');
  } finally {
@@ -1371,7 +1394,8 @@ test('questRetryLine names the retry kind, step label, attempt, tick and tile', 
 test('every quest retry is counted through noteRetry, so each one prints a QUEST_RETRY line', async () => {
     const src = await Bun.file(new URL('./quest-lib.ts', import.meta.url)).text();
     expect(src.match(/stats\.retries\+\+/g)?.length).toBe(1);
-    expect(src.match(/noteRetry\('(step|talk|walk)'/g)?.length).toBe(3);
+    expect([...src.matchAll(/noteRetry\('(step|talk|walk)'/g)].map(m => m[1]).sort()).toEqual(['step', 'step', 'talk', 'walk']);
+    expect(src.slice(src.indexOf('await castUntilLanded('))).toContain("if (attempt) noteRetry('step', label, attempt)");
 });
 
 test('a quest walk passes unarmed single-way attackers and leaves for weapons, multi-way, unread worn items, spells and half hp', async () => {
@@ -1618,6 +1642,26 @@ test('refusal() sees a send the server refused: an opFeedback count or "I can\'t
  }
 });
 
+test('a lapsed Talk-to retries after three stationary ticks and respects an active script', async () => {
+ const { talkLapse } = await import('./quest-lib');
+ let tick = 5, worldX = 2465, delayed = false, animId = -1;
+ const lapsed = talkLapse(() => tick, () => ({worldX, worldZ: 3495, delayed, animId}));
+ tick = 7;
+ expect(lapsed()).toBe(false);
+ worldX++;
+ expect(lapsed()).toBe(false);
+ tick = 9;
+ expect(lapsed()).toBe(false);
+ tick = 10;
+ delayed = true;
+ expect(lapsed()).toBe(false);
+ delayed = false;
+ animId = 828;
+ expect(lapsed()).toBe(false);
+ animId = -1;
+ expect(lapsed()).toBe(true);
+});
+
 test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a refused Talk-to', () => {
  const { readFileSync } = require('node:fs') as typeof import('node:fs');
  const { join } = require('node:path') as typeof import('node:path');
@@ -1626,12 +1670,8 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   const src = readFileSync(join(import.meta.dir, file), 'utf8');
   const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
   expect(loop).toContain('const refused = q.refusal();');
-  const retry = file === 'quest-mm.ts' ? ' || lapsed()' : '';
-  expect(loop).toContain(`await q.waitUntil(() => q.dialogOpen() || ok() || refused()${retry}, 20);`);
-  if (file === 'quest-mm.ts') {
-   expect(loop).toContain('q.T() - stillAt >= 3');
-   expect(loop).toContain('!player?.delayed');
-  }
+  expect(loop).toContain('const lapsed = talkLapse(q.T, () => q.st()?.player);');
+  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);');
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
 });

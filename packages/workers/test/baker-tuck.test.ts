@@ -273,6 +273,15 @@ test('pickBakerEastTile prefers the tucked tile, switches to shielded west side 
     expect(pickBakerEastTile(BAKER_TUCK_TILE, guardsEverywhere, sight, sight)).toBeNull();
 });
 
+test('three unanswered steals move the thief to a safe alternate tile before another click', async () => {
+    const m = market({ allowTiles: [{ x: 2666, z: 3310 }] });
+    try {
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 1, deadline: m.tick() + 25 });
+        expect(r).toMatchObject({ stolen: 1, refused: 3, why: 'done' });
+        expect(m.clicks.map(c => c.x)).toEqual([2669, 2669, 2669, 2666]);
+    } finally { m.dispose(); }
+});
+
 test('stealAtBakerTuck sends zero doomed clicks when Baker watches the tucked tile and steps to the shielded west tile', async () => {
     const m = market({
         npcs: () => [{ id: 571, name: 'Baker', x: 2669, z: 3310, inCombat: false }],

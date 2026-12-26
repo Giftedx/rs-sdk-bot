@@ -868,8 +868,9 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
         p.level === 1 && p.worldX >= 2500 && p.worldX <= 2535 && p.worldZ >= 4610 && p.worldZ <= 4640;
     const inPreHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2435 && p.worldX <= 2455 && p.worldZ >= 4590 && p.worldZ <= 4612;
+    // The finished quest lands in 1_39_156. The player can reach z=9988 beside the ladder before handoff.
     const inBasement = (p: { level: number; worldX: number; worldZ: number }) =>
-        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 9990 && p.worldZ <= 10025;
+        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 156 * 64 && p.worldZ <= 10025;
     const inHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2504 && p.worldX <= 2514 && p.worldZ >= 3636 && p.worldZ <= 3646;
     const onIsland = (p: { level: number; worldX: number; worldZ: number }) =>
@@ -1422,7 +1423,7 @@ export type HeckelIO = {
     coins: () => number;
     gate: () => Promise<unknown>;
     travel: (to: Tile) => Promise<{ ok: boolean; detail?: string }>;
-    walk: (to: Tile) => Promise<{ ok: boolean }>;
+    walk: (to: Tile, tol?: number) => Promise<{ ok: boolean }>;
     climb: (up: boolean) => Promise<unknown>;
     open: () => Promise<boolean>;
     row: () => Item | undefined;
@@ -1463,7 +1464,6 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     const p = io.pos();
     if (!p) return fail('Stronghold entry location unobserved');
     const inStronghold = p.x >= 2369 && p.x <= 2505 && p.z >= 3385 && p.z <= 3524;
-    const landing = { x: 2466, z: 3494, level: 0 };
     // Already upstairs in the Grand Tree (the sweep's own buy from Heckel Funch ends at his counter on level 1): straight
     // to the seller, with no walk out to the south gate and back.
     const upstairs = inStronghold && p.level === 1;
@@ -1475,9 +1475,8 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
         const travelled = await io.travel(HECKEL_DUST.ground);
         if (!travelled.ok) return fail(`Stronghold ground leg to 2493,3488,0 failed: ${travelled.detail}`);
         if (!at(HECKEL_DUST.ground)) return fail('Stronghold ground arrival 2493,3488,0 unobserved');
-        if (!(await io.walk(landing)).ok || !at(landing, 0)) return fail('ladder approach 2466,3494,0 unobserved');
-        await io.climb(true);
-        if (!(await io.wait(() => at({ ...landing, level: 1 }), 20))) return fail('ladder up 2466,3495,1 unobserved');
+        const up = await ascendGrandTree(io);
+        if (!up.ok) return fail(up.detail!);
     }
     const seller = { x: 2493, z: 3488, level: 1 };
     if (!(await io.walk(seller)).ok || !at(seller)) return fail('seller leg to 2493,3488,1 unobserved');
@@ -1505,22 +1504,26 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     return exit.ok ? exit : fail(exit.detail!);
 }
 
-export async function descendGrandTree(io: Pick<HeckelIO, 'walk' | 'climb' | 'wait' | 'pos'>) {
-    const top = { x: 2466, z: 3494, level: 1 };
+type TreeLadder = Pick<HeckelIO, 'walk' | 'climb' | 'wait' | 'pos'>;
+export const ascendGrandTree = (io: TreeLadder) => climbTree(io, true);
+export const descendGrandTree = (io: TreeLadder) => climbTree(io, false);
+
+async function climbTree(io: TreeLadder, up: boolean) {
+    const top = { x: 2466, z: 3494, level: up ? 0 : 1 };
     const near = (level: number, tol: number) => {
         const p = io.pos();
         return !!p && p.level === level && Math.max(Math.abs(p.x - top.x), Math.abs(p.z - top.z)) <= tol;
     };
-    if (!(await io.walk(top)).ok || !near(1, 0)) return { ok: false, detail: 'ladder return 2466,3494,1 unobserved' };
-    await io.climb(false);
-    if (!(await io.wait(() => near(0, 2), 20))) return { ok: false, detail: 'ladder down 2466,3495,0 unobserved' };
+    if (!(await io.walk(top)).ok || !near(top.level, 0)) return { ok: false, detail: up ? 'ladder approach 2466,3494,0 unobserved' : 'ladder return 2466,3494,1 unobserved' };
+    await io.climb(up);
+    if (!(await io.wait(() => near(up ? 1 : 0, 2), 20))) return { ok: false, detail: up ? 'ladder up 2466,3495,1 unobserved' : 'ladder down 2466,3495,0 unobserved' };
     return { ok: true };
 }
 
 export function heckelIO(s: Session, world: World, reserve?: ReadonlyMap<number, number>): HeckelIO {
     const st = () => s.sdk.getState();
     const held = (id: number) => countItems(st()?.inventory ?? [], id);
-    const walk = async (to: Tile) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 150 });
+    const walk = async (to: Tile, tol = 0) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: 150 });
     const gate = async () => {
         const initial = st()?.player;
         const live = () => {
