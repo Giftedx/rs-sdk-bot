@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, guildAffordable, guildAlchPlan, guildBankAfter, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -144,6 +144,16 @@ test('the Guild visit is skipped while the last look and the refill give too few
     expect(guildLawsTooFew(order, [look(0, 0)], 2 * hour)).toBeNull();
     expect(guildLawsTooFew(order, [], hour)).toBeNull();
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
+});
+
+test('the Guild order replaces only the nature runes spent from the nail reserve', () => {
+    const rows = [{ id: 561, count: 19 }, { id: 563, count: 6 }];
+    const banked = guildBankAfter(rows, [{ id: 561, amount: 3 }]);
+    const order = guildRunesOrder({ LAWS: '8', RUNES_HELD: '561:19' });
+    const short = (left: number) => guildRunesShort(id => banked(id) + (id === 561 ? left : 0), order);
+    expect(short(1)).toEqual([{ id: 563, short: 2 }, { id: 561, short: 2 }]);
+    expect(short(3)).toEqual([{ id: 563, short: 2 }]);
+    expect(rows[0]!.count).toBe(19);
 });
 
 test('the Guild order buys the laws first and refuses cosmic runes', () => {
