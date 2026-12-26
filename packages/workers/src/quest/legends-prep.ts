@@ -800,17 +800,27 @@ export interface WildLaps {
     left: (crossings: number) => number;
     /** Runs `n` laps from where the player stands. */
     run?: (n: number) => Promise<{ ok: boolean; detail: string }>;
+    /** The players now who can reach the course and attack (site-census.ts watchSite). The laps stop for them. */
+    hunters?: () => readonly string[];
 }
+
+/** The ground between the log and the rocks: its skeletons (m46_61.jm2 npc 92) attack, and an attack holds the logout. */
+const bySkeletons = (p: { worldX: number; worldZ: number }): boolean => p.worldX <= 2997 && p.worldZ >= 3936 && p.worldZ <= 3950;
+/** The logged-out wait for the players near the course, before the census of the site holds the login (gateRerunLogin). */
+const WILD_HUNTER_OFFLINE_TICKS = 75;
+/** Live, `players` reached the course from Edgeville in 95 s and killed the account. The rerun goes on from the tile of the stop. */
+export const wildHunterError = (players: readonly string[]): string =>
+    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('wild-course')}`;
 
 /**
  * Laps of the Wilderness Agility course from Lundail's hut, or from the tile on the way where a trip stopped, and back
  * over the ridge. The pack holds the slash item and food, because Gundai banked the rest. Laps that fail end here: the
  * trip goes on without them.
  */
-export async function wildernessLaps(q: QuestPrepHandle, { left, run }: WildLaps): Promise<void> {
+export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters }: WildLaps): Promise<void> {
     const onLaps = () => onCourse('wilderness', q.pos()!) || z(q) > 10000;
     const lapsOf = run ?? (async (n: number) => (await import('../agility/runner')).runAgilitySession(q.s,
-        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {} }));
+        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}) }));
     const start = q.s.tick(), xp0 = q.s.sdk.getSkillXp('Agility') ?? 0;
     let laps = 0, why: string | undefined;
     // A slip at the rope swing costs the bonus of its lap, so count again after the laps.
@@ -823,6 +833,10 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run }: WildLaps
     // from where a way on foot goes to the gate.
     const pit = COURSES.wilderness.pit!;
     if (z(q) > 10000) await opUntilLoc(q, 'wilderness pit ladder', { id: pit.id, x: pit.x, z: pit.z }, 1, () => z(q) < 10000);
+    // The course holds the account until it is logged out: a hunter follows a player who walks on, and the ridge and the way
+    // to the lever take longer than his way here.
+    const near = hunters?.() ?? [];
+    if (near.length && left(1) > 0) await q.fail(wildHunterError(near));
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
     if (onCourse('wilderness', q.pos()!)) {

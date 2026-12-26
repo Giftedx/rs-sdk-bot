@@ -1,3 +1,5 @@
+import { parseSiteToken } from '../../packages/core/src/site-census';
+import { shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
@@ -574,4 +576,21 @@ test('a few natures alone start no trip', () => {
     expect(lundailTripPays(0, [{ id: 561, short: LUNDAIL_TOPUP_MIN }])).toBe(true);
     expect(lundailTripPays(0, [{ id: 561, short: 8 }, { id: 556, short: 1 }])).toBe(true);
     expect(lundailTripPays(1, [{ id: 561, short: 8 }])).toBe(true);
+});
+
+test('laps stop for a hunter: the step asks for the logged-out wait at the course, and goes on when laps are done', async () => {
+    const world = lundailWorld(2535, 4719, RUNE_SCIMITAR), lap = fakeLaps(world, 4);
+    let near: string[] = [];
+    const laps = { ...lap, hunters: () => near, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
+    const text = await lundailWayOut(world.q, RUNE_SCIMITAR, laps).then(() => '', (e) => String(e));
+    expect(text).toContain('Goondelf');
+    expect(parseSiteToken(text)).toBe('wild-course');
+    expect(shouldWaitOffline(text, 0)).toBe(75);
+    // The account stays on the course: the ridge and the way to the lever are open to the hunter.
+    expect(onWildLapsWay(world.at)).toBe(true);
+    // The rerun stands on the course with its laps, and a hunter who comes after the last lap holds nothing.
+    near = [];
+    world.open();
+    await lundailWayOut(world.q, RUNE_SCIMITAR, { ...lap, hunters: () => (lap.left() ? [] : ['Goondelf']) });
+    expect(world.at).toMatchObject(ARDOUGNE_LEVER);
 });
