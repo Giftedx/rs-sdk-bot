@@ -8,7 +8,9 @@
 .rc-page ol { list-style: none; margin: 0; padding: 0; }
 .rc-page :is(button):focus-visible { outline: 2px solid var(--rc-fire); outline-offset: -2px; }
 .rc-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
-.rc-one b { color: #fff; }
+.rc-one { background: #191919; border-top: 2px solid #665337; padding: 6px 8px 0; }
+.rc-one > div { display: flex; align-items: center; gap: 7px; }
+.rc-one b { font: 16px RSBold, var(--fin-font); color: var(--rc-fire); }
 
 .rc-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 2px; }
 .rc-page .rc-run { display: grid; min-width: 0; padding: 5px 8px 4px; border: 0; border-top: 2px solid #0000; border-radius: 0; background: var(--fin-0); color: inherit; text-align: left; font: inherit; text-shadow: inherit; cursor: pointer; }
@@ -23,20 +25,20 @@
 .rc-dot.held { background: var(--rc-fire); }
 
 /* The race in two numbers: the clock with the price of one tick, and the margin to rank 1. */
-.rc-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
+.rc-head { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 6px; padding: 6px 8px 8px; margin-top: -8px; background: #191919; }
 .rc-head > div { display: grid; align-content: start; min-width: 0; }
 .rc-head > div + div { text-align: right; }
-.rc-head span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rc-head span { overflow-wrap: anywhere; }
 .rc-head .rc-time, .rc-head strong { font: 32px/33px RSBold, var(--fin-font); color: #fff; text-shadow: 2px 2px #000; }
 .rc-head .rc-cost { color: #ff0; }
-.rc-head .rc-goal { grid-column: 1 / -1; margin: 4px 0 0; }
+.rc-head .rc-goal { grid-column: 1 / -1; margin: 6px 0 0; padding-top: 5px; border-top: 1px solid #423b31; color: #eed9b1; }
 .rc-head:is(.offline, .held, .waiting) .rc-time { color: #a5a5a5; }
 .rc-note { margin: 0; padding: 7px 9px; background: #3a2f1c; color: #ffd9a0; overflow-wrap: anywhere; }
 
 .rc-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 8px; background: #1b1b1b; }
 .rc-stage-top, .rc-stage-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .rc-stage-top strong { min-width: 0; color: var(--rc-fire); font: 16px/17px RSBold, var(--fin-font); }
-.rc-stage-top span, .rc-stage-foot span + span { white-space: nowrap; }
+.rc-stage-top span, .rc-stage-foot > span + span { white-space: nowrap; }
 .rc-bar { height: 6px; background: #000; }
 .rc-bar i { display: block; height: 100%; background: var(--rc-fire); }
 .rc-bar.over i { background: var(--rc-lost); }
@@ -48,6 +50,16 @@
 /* The table is the chart: each row is the lane of its board, and one clock line runs down through all rows. */
 .rc-page .rc-open { flex: none; min-height: 24px; padding: 0 10px; border: 1px solid #000; border-radius: 0; background: #3a3a3a; color: var(--rc-fire); font: 16px/1 RS, var(--fin-font); text-shadow: inherit; cursor: pointer; }
 .rc-page .rc-open:hover { background: #484848; color: #ffc46b; }
+.rc-page .rc-open[aria-pressed=true] { background: #563914; color: #ffcd82; border-color: var(--rc-fire); }
+.rc-progress { display: flex; gap: 2px; height: 6px; }
+.rc-progress i { flex: 1; background: var(--rc-fire); }
+.rc-progress .closed { background: #95ae95; }
+.rc-columns { display: grid; grid-template-columns: 1fr auto 58px; gap: 6px; padding: 0 8px 3px 4px; margin-bottom: -8px; text-align: right; color: #c8b798; }
+.rc-columns :first-child { text-align: left; }
+.rc-splits .rc-split:not(.done) { background: #2f2619; }
+.rc-splits .rc-split:not(.done) b { color: #ffcd82; }
+.rc-splits .rc-split[data-forecast] b::before { content: '~'; }
+.rc-splits .rc-split:hover { background: #40392b; }
 .rc-splits, .rc-sum { --row: clamp(20px, calc((100dvh - 440px) / 23), 24px); background: #1b1b1b; }
 .rc-splits { position: relative; }
 .rc-split { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 58px; align-items: center; gap: 6px; box-sizing: border-box; height: var(--row); padding: 0 6px 0 3px; overflow: hidden; border-bottom: 1px solid #101010; }
@@ -106,6 +118,9 @@
 .rt h2 { margin: 0; color: var(--rt-gold); font: 16px/1 RSBold, var(--fin-font); letter-spacing: 0; text-transform: none; text-shadow: 1px 1px #000; }
 .rt button, .rt select { min-height: 26px; border: 2px ridge #72634b; border-radius: 0; background: #3b3326; color: var(--rt-paper); font: 16px/1 RS, var(--fin-font); padding: 0 8px; cursor: pointer; }
 .rt button:hover, .rt select:hover { background: #57492f; color: #fff; }
+.rt button:disabled { color: #aea181; background: #2c271e; border-color: #514838; cursor: default; }
+.rt-controls { display: flex; gap: 4px; }
+.rt-controls [data-rt-do=replay] { min-width: 74px; color: #ffcc78; background: #533a1b; border-color: #bb8d44; }
 .rt [hidden] { display: none; }
 .rt :focus-visible { outline: 2px solid var(--rt-gold); outline-offset: 1px; }
 .rt .rt-close { position: absolute; right: 2px; min-width: 28px; background: #612d23; color: #f0d6b4; }
@@ -113,10 +128,10 @@
 .rt-choice { flex: 1; min-width: 0; }
 .rt-body { display: grid; grid-template-rows: auto minmax(min-content, 1fr) auto; gap: 8px; min-width: 0; min-height: 0; }
 
-.rt-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; background: #15110b; border: 2px ridge #74654d; }
+.rt-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 2px; background: #15110b; border: 2px ridge #74654d; }
 .rt-facts > div { min-width: 0; padding: 7px 10px 8px; background: #1f1a12; }
 .rt-facts > div:empty { display: none; }
-.rt-facts small { display: block; color: #a89a78; font: 16px/1.1 RS, var(--fin-font); }
+.rt-facts small { display: block; color: #cdbb94; font: 16px/1.1 RS, var(--fin-font); }
 .rt-facts strong { display: block; margin: 3px 0 4px; color: #ffff66; font: 32px/1 RSBold, var(--fin-font); text-shadow: 2px 2px #000; white-space: nowrap; }
 .rt-facts strong.ahead { color: var(--rc-ahead); }
 .rt-facts strong.behind { color: var(--rc-behind); }
@@ -170,7 +185,7 @@
 .rt-axis input { position: absolute; inset: 0 -9px; width: calc(100% + 18px); height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .rt-axis input:focus-visible ~ *, .rt-axis .rt-track:has(input:focus-visible) output { outline: 2px solid var(--rt-gold); outline-offset: 1px; }
 .rt-graph { height: 60px; border-top: 1px solid #ffffff1f; background: #1f1a12; }
-.rt-graph .rt-name small { display: block; font: 16px/1 RS, var(--fin-font); color: #8d8163; }
+.rt-graph .rt-name small { display: block; font: 16px/1 RS, var(--fin-font); color: #bead86; }
 .rt-graph em { font: 16px/1 RS, var(--fin-font); font-style: normal; text-align: right; padding-right: 10px; }
 .rt-graph b { padding-right: 0; color: #fff; }
 .rt-graph svg { position: absolute; inset: 6px 0; width: 100%; height: calc(100% - 12px); overflow: visible; }
@@ -201,7 +216,11 @@
     /* A finger needs 40 px. */
     .rc-page .rc-open { min-height: 40px; }
     .rt .rt-close { min-width: 40px; min-height: 40px; }
-    .rt-pick, .rt-choice { flex-wrap: nowrap; gap: 6px; }
+    .rt-pick { display: grid; gap: 4px; }
+    .rt-choice { display: flex; flex-wrap: nowrap; gap: 6px; }
+    .rt-choice label { flex: 1; }
+    .rt-choice select { width: 100%; }
+    .rt-controls button { flex: 1 0 auto; padding: 0 3px; }
     .rt-body { gap: 6px; }
     .rt-pick label { min-width: 0; font-size: 0; }
     .rt-pick select, .rt-pick button { min-height: 40px; max-width: 100%; }
@@ -213,9 +232,13 @@
     .rt-name { gap: 4px; padding-left: 3px; }
     .rt-name img { width: 16px; height: 16px; }
     .rt-lane em, .rt-axis em, .rt-graph em { padding-right: 4px; }
-    .rt-axis i:nth-of-type(even) { display: none; }
+    .rt-axis i:not(:first-child), .rt-axis small { display: none; }
+    .rt-axis i:first-child { top: 1px; }
+    .rt-axis i:first-child::after { content: ' ticks'; }
+    .rt-axis .rt-track::before { content: attr(data-end); position: absolute; right: 0; top: 1px; color: #c9bb94; }
+    .rt-axis output { left: clamp(32px, var(--c), 100% - 32px); }
     .rt-flame { transform: scale(.8); }
-    .rt-graph { height: 48px; }
+    .rt-graph { height: 36px; }
     .rt-key { gap: 1px 10px; }
     .rt-hint { display: none !important; }
     .rt-line { min-height: 32px; }

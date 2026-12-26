@@ -171,14 +171,15 @@
      * Right: does this run take Overall from rank 1, and how sure is the forecast? With no forecast: how long can it still take?
      */
     function headCard(state, race, r) {
-        const o = overall(r), finish = o?.ticks ?? r.forecast, final = o?.state === 'done', rival = rivalOf(race, r.account, o?.ticks), goal = rival && r.toBeat != null && finish != null;
+        const o = overall(r), finish = o?.ticks ?? r.forecast, final = o?.state === 'done', rival = rivalOf(race, r.account, final ? finish : null), goal = rival?.ticks != null && r.toBeat != null && finish != null;
         const cost = r.state === 'playing' ? `+${r.open} a tick, ${boards(r.open)} open` : r.state === 'done' ? `all ${boards(r.splits.length)} done` : `clock stands, ${r.open} open`;
         const words = clockWords(race, r.clock, state.world?.tickMs), say = (key, tag = 'span', more = '') => `<${tag}${more} data-race-say="${key}">${esc(words[key])}</${tag}>`;
-        const sure = final ? rankAt(rival) : tooClose(r) ? 'too close to call' : r.miss == null ? '' : `give or take ${num(r.miss)}`;
+        const sure = final ? goal && rankAt(rival) : tooClose(r) ? 'too close to call' : r.miss == null ? '' : `give or take ${num(r.miss)}`;
         const about = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(finish)} ticks, ${margin(r.toBeat)}, ${rankAt(rival)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
         const right = rival?.rank === 2 ? `<strong class="ahead">Rank 1</strong><span>${goal ? versus(r.toBeat, 'rank 2') : 'on Overall'}</span>${goal ? `<span>${esc(sure)}</span>` : ''}`
-            : goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead of' : 'behind'} rank 1${final ? '' : ', forecast'}</span>${sure && `<span>${esc(sure)}</span>`}`
-            : rival ? `${say('left', 'strong')}${say('take')}<span>${esc(rankAt(rival))}</span>` : '';
+            : goal ? `<strong class="${tooClose(r) || !r.toBeat ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${!r.toBeat ? 'level with' : r.toBeat < 0 ? 'ahead of' : 'behind'} rank 1${final ? '' : ', forecast'}</span>${sure && `<span>${esc(sure)}</span>`}`
+            : rival ? `${say('left', 'strong')}${say('take')}<span>${esc(rankAt(rival))}</span>`
+            : finish != null ? `<strong>${num(finish)}</strong><span>Overall ${final ? 'finish' : 'forecast'}</span>` : '';
         const age = r.state !== 'done' && ageOf(state, race) > STALE_MS ? `<span>data ${old(ageOf(state, race))} old</span>` : '';
         return `<div class="rc-head ${r.state}"><div>${live(r.clock, 'rc-time')}${say('played')}<span class="rc-cost">${cost}</span><span>${STATE[r.state] || esc(r.state)}</span></div><div title="${esc(about)}">${right}${age}</div>${goal && !final ? say('goal', 'p', ' class="rc-goal"') : ''}</div>`;
     }
@@ -201,6 +202,7 @@
         return named.length ? `<div class="rc-then" title="Playing time from now to the forecast finish"><span>To go</span>${named.map((s, i) => `<b>${i > 1 ? 'the end' : esc(s.label)} ${about(s.ticks - r.clock, tickMs)}</b>`).join('')}</div>` : '';
     }
 
+    const stageStatus = (ticks, planned, tickMs) => `${planned != null ? ' of ' + num(planned) : ''} ticks${planned != null && ticks > planned ? `, <b class="behind">${num(ticks - planned)} over the usual</b>` : planned > ticks ? `, ${about(planned - ticks, tickMs)} left` : ''}`;
     function stageCard(race, r, tickMs) {
         const s = r.stage, waits = (r.waiting || []).map(w => `<p class="rc-wait">${esc(w)}</p>`).join('');
         if (r.state === 'done') return `<div class="rc-stage"><div class="rc-stage-top"><strong>All ${boards(r.splits.length)} done</strong>${r.score == null ? '' : `<span>${race.visitor ? esc(versus(r.delta, race.best?.account)) : placeOf(race, r)}</span>`}</div></div>`;
@@ -208,9 +210,9 @@
         if (!s) return `<div class="rc-stage"><div class="rc-stage-top"><strong>Between two stages</strong></div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
         const over = s.planned != null && s.ticks > s.planned;
         const part = percent(s.ticks, s.planned || 0);
-        return `<div class="rc-stage" title="${esc(s.detail)}"><div class="rc-stage-top"><strong>${esc(s.title)}</strong><span>stage ${s.place}/${s.of}</span></div>
+        return `<div class="rc-stage" data-race-stage title="${esc(s.detail)}"><div class="rc-stage-top"><strong>${esc(s.title)}</strong><span>stage ${s.place}/${s.of}</span></div>
 <div class="rc-bar${over ? ' over' : ''}" role="img" aria-label="${Math.round(part)}% of the usual ticks"><i style="width:${part.toFixed(1)}%"></i></div>
-<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? `, <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : s.planned > s.ticks ? `, ${about(s.planned - s.ticks, tickMs)} left` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of the stage's ticks in which the account stood still. The cooldown of a weapon does not count.">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
+<div class="rc-stage-foot"><span>${live(s.ticks, '')}<span class="rc-status">${stageStatus(s.ticks, s.planned, tickMs)}</span></span>${s.idlePct == null ? '' : `<span title="The share of the stage's ticks in which the account stood still. The cooldown of a weapon does not count.">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 
@@ -236,14 +238,18 @@
         const mark = (cls, v) => v == null ? '' : `<i class="${cls}" style="left:${share(v, end)}"></i>`;
         const gap = was != null && t != null && was !== t ? `<i class="rc-gap ${pace(t - was)}" style="left:${share(Math.min(was, t), end)};right:${(100 - percent(Math.max(was, t), end)).toFixed(2)}%"></i>` : '';
         const numbers = left == null ? `<em class="${pace(s.delta)}">${signed(s.delta)}</em><b>${value}</b>` : `<em class="${leftClass(left)}" data-race-to="${was}">${esc(leftWords(left, best))}</em>`;
-        return `<li class="rc-split ${s.state}${justClosed(r.account, s.id) ? ' fresh' : ''}" title="${esc(about)}" style="--t:${share(s.state === 'done' ? t : r.clock, end)}"><span class="rc-lane" aria-hidden="true"><i class="rc-burn"></i>${gap || mark('rc-ghost', was)}${s.id === 'overall' ? mark('rc-flag', race.target?.ticks) : ''}</span><img src="${icon(s.id)}" alt=""><span>${esc(s.label)}</span>${numbers}</li>`;
+        return `<li class="rc-split ${s.state}${justClosed(r.account, s.id) ? ' fresh' : ''}" title="${esc(about)}" ${s.state !== 'done' && t != null ? 'data-forecast ' : ''}style="--t:${share(s.state === 'done' ? t : r.clock, end)}"><span class="rc-lane" aria-hidden="true"><i class="rc-burn"></i>${gap || mark('rc-ghost', was)}${s.id === 'overall' ? mark('rc-flag', race.target?.ticks) : ''}</span><img src="${icon(s.id)}" alt=""><span>${esc(s.label)}</span>${numbers}</li>`;
     }
 
     /** The table is the chart: 22 rows, one clock line down through all of them, and their sum. */
-    function splitTable(state, race, r) {
+    function splitTable(race, r, openOnly) {
         const end = laneEnd(race, r), best = race.best?.account;
-        return `<div class="rc-label"><span>${r.done} of ${r.splits.length} done${best ? `, against ${esc(best)}` : ''}</span>${trackButton(state, r)}</div>
-<div class="rc-splits ${r.state}" data-race-end="${end.toFixed(1)}" style="--now:${share(r.clock, end)}"><ol>${r.splits.map(s => splitRow(s, race, r, end)).join('')}</ol><u class="rc-now" aria-hidden="true"></u></div>
+        const filter = r.open > 0 && r.done > 0;
+        const visible = filter && openOnly ? r.splits.filter(s => s.state !== 'done') : r.splits;
+        return `<div class="rc-label"><span>${r.done} of ${r.splits.length} done${best ? `, against ${esc(best)}` : ''}</span>${filter ? `<button class="rc-open" data-op="race-filter" aria-pressed="${openOnly}">Open only</button>` : ''}</div>
+<div class="rc-progress" aria-hidden="true">${r.splits.map(s => `<i class="${s.state === 'done' ? 'closed' : 'open'}"></i>`).join('')}</div>
+<div class="rc-columns"><span>Board${r.splits.some(s => s.state !== 'done' && s.ticks != null) ? ' · ~ estimate' : ''}</span><span>${best ? 'Gap' : ''}</span><span>Ticks</span></div>
+<div class="rc-splits ${r.state}" data-race-end="${end.toFixed(1)}" style="--now:${share(r.clock, end)}"><ol>${visible.map(s => splitRow(s, race, r, end)).join('')}</ol><u class="rc-now" aria-hidden="true"></u></div>
 ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r.splits.length} board times${best && r.delta != null ? `, ${signed(r.delta)} against ${esc(best)}` : ''}"><i></i><span>Score</span><em class="${pace(r.delta)}">${signed(r.delta)}</em><b>${num(r.score)}</b></div>`}`;
     }
 
@@ -280,15 +286,16 @@ ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r
     /** Why the run stands. The words of a stop file come without its path; the title keeps the path. */
     const holdNote = r => r.note ? `<p class="rc-note" title="${esc(r.note)}">${esc(/^stop file \S+: "(.+)"$/.exec(r.note)?.[1] ?? r.note)}</p>` : '';
 
-    function html(state, name) {
+    function html(state, name, openOnly = false) {
         const sent = raceOf(state);
         if (!sent) return '<div class="rc-empty"><strong>No race data yet</strong><p>The server sends it with the next state.</p></div>';
         const rest = resting(sent), race = rest ?? sent, r = rest ? rest.runs[0] : shown(state, name);
         if (!r) return `${notes(state)}<div class="rc-empty"><strong>No run is in play</strong><p>The next run shows here when it starts.</p></div>`;
-        return `${notes(state)}${race.runs.length > 1 ? `<div class="rc-runs">${race.runs.map(x => runCard(x, x === r)).join('')}</div>` : `<div class="rc-label rc-one"><b>${esc(r.account)}</b></div>`}
+        return `${notes(state)}${race.runs.length > 1 ? `<div class="rc-runs">${race.runs.map(x => runCard(x, x === r)).join('')}</div>` : ''}
+<div class="rc-label rc-one"><div><i class="rc-dot ${r.state}"></i><b>${esc(r.account)}</b></div>${trackButton(state, r)}</div>
 ${headCard(state, race, r)}
 ${rest ? '<p class="rc-note">No run is in play. Our best run stays here until the next one starts.</p>' : holdNote(r)}${stageCard(race, r, state.world?.tickMs)}
-${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
+${splitTable(race, r, openOnly)}${lostList(race, r)}${finishedList(race, r)}`;
     }
 
     /** `base`, a count of this run at the last read, by `now`. With no `now` it stands. */
@@ -302,6 +309,17 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
         const at = base => ticksAt(state, r, now, base), clock = at(r.clock), words = clockWords(race, clock, state.world?.tickMs);
         for (const el of all('[data-race-ticks]')) put(el, num(at(Number(el.dataset.raceTicks))) + (el.dataset.raceOf ?? ''));
         for (const el of all('[data-race-say]')) put(el, words[el.dataset.raceSay] ?? '');
+        if (r.stage?.planned != null) for (const el of all('[data-race-stage]')) {
+            const ticks = at(r.stage.ticks), plan = r.stage.planned, bar = el.querySelector('.rc-bar');
+            if (bar.dataset.ticks === String(ticks)) continue;
+            bar.dataset.ticks = String(ticks);
+            const part = percent(ticks, plan);
+            bar.className = ticks > plan ? 'rc-bar over' : 'rc-bar';
+            bar.firstElementChild.style.width = part.toFixed(1) + '%';
+            bar.setAttribute('aria-label', Math.round(part) + '% of the usual ticks');
+            const status = el.querySelector('.rc-status'), text = stageStatus(ticks, plan, state.world?.tickMs);
+            if (status.innerHTML !== text) status.innerHTML = text;
+        }
         for (const el of all('[data-race-to]')) { const left = Number(el.dataset.raceTo) - clock; put(el, leftWords(left, race.best?.account)); if (el.className !== leftClass(left)) el.className = leftClass(left); }
         for (const el of all('[data-race-end]')) el.style.setProperty('--now', share(clock, Number(el.dataset.raceEnd)));
         for (const el of all('[data-race-clock]')) { const run = find(state, el.dataset.raceClock); if (run) put(el, num(ticksAt(state, run, now)) + ' ticks'); }
@@ -395,9 +413,10 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
     }
 
     /** The score at a clock: a board costs its finish, or the clock while it is open. */
-    const scoreAt = (run, clock) => Object.values(run.times).reduce((sum, t) => sum + (t == null ? clock : Math.min(t, clock)), 0);
+    const scoreAt = (run, clock, actual = false) => Object.entries(run.times).reduce((sum, [id, t]) =>
+        sum + (t == null || actual && !run.done.has(id) ? clock : Math.min(t, clock)), 0);
     /** The boards that a run has done at a clock. After the live clock a forecast counts as done. */
-    const isDone = (run, id, clock) => run.times[id] != null && run.times[id] <= clock && (run.done.has(id) || clock > run.clock);
+    const isDone = (run, id, clock, actual) => run.times[id] != null && run.times[id] <= clock && (run.done.has(id) || !actual);
 
     /** The score gap to the rival, as [clock, gap] corners. Between two corners the gap is a straight line. */
     function gapCurve(run, rival, end) {
@@ -421,14 +440,15 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
         const known = r => Object.values(r.times).every(t => t != null), rivals = all.filter(r => r !== run && known(r));
         const byScore = race.finished.map(f => f.account).filter(n => n !== run.name);
         const rival = [named(against), named(byScore[0]), rivals[0]].find(r => rivals.includes(r)) || null;
-        const last = Math.max(run.clock, ...[run, rival].filter(Boolean).flatMap(r => Object.values(r.times)).filter(t => t != null));
-        const step = gridStep(last), end = Math.ceil(last / (step / 2)) * (step / 2);
+        const last = Math.max(1, run.clock, ...[run, rival].filter(Boolean).flatMap(r => Object.values(r.times)).filter(t => t != null));
+        const step = Math.max(1, gridStep(last)), end = Math.ceil(last / (step / 2)) * (step / 2);
         const leaders = Object.fromEntries((race.runs[0]?.splits || []).map(s => [s.id, s.leader]));
         const ids = Object.keys(run.times).sort((a, b) => (run.times[a] ?? Infinity) - (run.times[b] ?? Infinity) || label(a).localeCompare(label(b)));
         // The race compares a run with the best one before it. When the run ends with a lower score, it is itself our best run.
         const best = all.filter(r => r.name !== BEST && r.done.size === Object.keys(r.times).length && known(r)).sort((a, b) => sum(a.times) - sum(b.times))[0]?.name;
         // With an unknown finish the run has no numbers after its own clock.
-        return { all, run, rival, rivals, end, step, ids, leaders, known: known(run), best, target: race.target, first: rivalOf(race, run.name, run.times.overall), tickMs: state.world?.tickMs || 400,
+        const stops = [...new Set(ids.filter(id => run.done.has(id)).map(id => run.times[id]))];
+        return { all, run, rival, rivals, end, step, ids, stops, leaders, known: known(run), best, target: race.target, first: rivalOf(race, run.name, run.done.has('overall') ? run.times.overall : null), tickMs: state.world?.tickMs || 400,
             ranks: Object.fromEntries((run.live?.splits || []).map(s => [s.id, s.rank])), curve: rival ? gapCurve(run, rival, known(run) ? end : run.clock) : [] };
     }
 
@@ -487,7 +507,7 @@ ${total(m)}</div>`;
         for (let v = 0; v <= m.end; v += m.step) grid.push(v);
         return `<div class="rt-facts"><div><small data-rt="when"></small><strong data-rt="clock"></strong><small data-rt="time"></small></div><div><small>Score</small><strong data-rt="score"></strong><small data-rt="open"></small></div><div>${m.rival ? `<small>Against ${esc(m.rival.name)}</small><strong data-rt="gap"></strong><small data-rt="gap-end"></small>` : ''}</div><div>${overallFact(m)}</div></div>
 <div class="rt-chart"><div class="rt-over" aria-hidden="true">${grid.map(v => `<i style="left:${at(m, v)}"></i>`).join('')}<u></u></div>
-<div class="rt-axis"><span class="rt-name">Board</span><span class="rt-track">${grid.map(v => `<i style="left:${at(m, v)}">${v ? num(v) : '0'}<small>${v ? (v * m.tickMs / 3_600_000).toFixed(1) + ' h' : 'ticks'}</small></i>`).join('')}<output data-rt="flag"></output><input type="range" min="0" max="${m.end}" step="${Math.max(1, Math.round(m.end / 1000))}" aria-label="Clock"></span><b>Finish</b><em>${m.rival ? 'Gap' : ''}</em></div>
+<div class="rt-axis"><span class="rt-name">Board</span><span class="rt-track" data-end="${num(m.end)}">${grid.map(v => `<i style="left:${at(m, v)}">${v ? num(v) : '0'}<small>${v ? (v * m.tickMs / 3_600_000).toFixed(1) + ' h' : 'ticks'}</small></i>`).join('')}<output data-rt="flag"></output><input type="range" min="0" max="${m.end}" step="${Math.max(1, Math.round(m.end / 1000))}" aria-label="Clock"></span><b>Finish</b><em>${m.rival ? 'Gap' : ''}</em></div>
 <ol class="rt-lanes">${m.ids.map(id => lane(m, id)).join('')}</ol>${gapGraph(m)}</div>
 <div class="rt-foot"><p class="rt-key">${legend(m)}</p><p class="rt-line" aria-live="polite" hidden></p></div>`;
     }
@@ -497,7 +517,7 @@ ${total(m)}</div>`;
 
     function overallFact(m) {
         const t = m.run.times.overall, rival = m.first;
-        if (!rival) return '';
+        if (!rival) return t == null ? '' : `<small>Overall ${m.run.done.has('overall') ? 'finish' : 'forecast'}</small><strong>${num(t)}</strong>`;
         if (t == null) return `<small>Overall, ${esc(rankAt(rival))}</small><strong data-rt="left"></strong><small data-rt="left-say"></small>`;
         const final = m.run.done.has('overall'), miss = m.run.live?.miss, gap = rival.ticks == null ? null : t - rival.ticks, close = !final && miss != null && Math.abs(gap) < miss;
         const left = final ? `finished at ${num(t)}` : `forecast ${num(t)}${miss == null ? '' : `, give or take ${num(miss)}`}`;
@@ -506,29 +526,32 @@ ${total(m)}</div>`;
     }
 
     /** Puts the clock line at `clock` and moves every number, lane and mark that follows it. */
-    function trackFrame(root, m, clock, live, age = 0) {
-        const open = m.ids.filter(id => !isDone(m.run, id, clock)), put = (key, text, cls) => {
+    function trackFrame(root, m, clock, live, age = 0, observed = m.run.clock) {
+        clock = Math.floor(clock);
+        const actual = live || clock <= observed;
+        const score = scoreAt(m.run, clock, actual);
+        const open = m.ids.filter(id => !isDone(m.run, id, clock, actual)), put = (key, text, cls) => {
             const el = root.querySelector(`[data-rt="${key}"]`);
             if (el && el.textContent !== text) el.textContent = text;
             if (el && cls != null && el.className !== cls) el.className = cls;
         };
         root.style.setProperty('--c', at(m, clock));
         for (const el of root.querySelectorAll('.rt-lane')) {
-            const id = el.dataset.lane, state = !isDone(m.run, id, clock) ? 'open' : m.run.done.has(id) ? 'done' : 'will';
+            const id = el.dataset.lane, state = !isDone(m.run, id, clock, actual) ? 'open' : m.run.done.has(id) ? 'done' : 'will';
             if (el.dataset.state !== state) el.dataset.state = state;
         }
-        put('when', !m.run.live ? 'Clock, finished run' : live ? `Clock, ${m.run.live.state !== 'done' && !m.run.live.seen?.live && age > STALE_MS ? `data ${old(age)} old` : STATE[m.run.live.state] || 'now'}` : clock > m.run.clock ? 'Clock, forecast' : 'Clock, back then');
+        put('when', !live ? actual ? 'Clock, back then' : 'Clock, forecast' : !m.run.live ? 'Clock, finished run' : `Clock, ${m.run.live.state !== 'done' && !m.run.live.seen?.live && age > STALE_MS ? `data ${old(age)} old` : STATE[m.run.live.state] || 'now'}`);
         put('flag', num(Math.floor(clock)));
         put('clock', num(Math.floor(clock))); put('time', span(clock, m.tickMs) + ' in the world');
-        put('score', num(scoreAt(m.run, clock)));
+        put('score', num(score));
         if (m.target) { const words = clockWords(m, clock, m.tickMs); put('left', words.left); put('left-say', words.take); }
         put('open', open.length ? `+${open.length} a tick: ${boards(open.length)} burn${open.length === 1 ? 's' : ''}` : 'all boards done');
         if (!m.rival) return;
-        const gap = Math.round(scoreAt(m.run, clock) - scoreAt(m.rival, clock)), last = m.curve.at(-1)[1];
+        const gap = Math.round(score - scoreAt(m.rival, clock)), last = m.curve.at(-1)[1];
         put('gap', margin(gap), pace(gap));
         put('gap-end', 'at this clock' + (m.known ? `, ${margin(Math.round(last))} at the end` : ''));
         const top = Math.max(1, ...m.curve.map(([, v]) => -v)), low = Math.max(1, ...m.curve.map(([, v]) => v)), dot = root.querySelector('.rt-dot');
-        if (dot) dot.style.top = ((top + gap) / (top + low) * 100).toFixed(2) + '%';
+        if (dot) dot.style.top = percent(top + gap, top + low).toFixed(2) + '%';
     }
 
     const legend = m => [
@@ -542,21 +565,31 @@ ${total(m)}</div>`;
     function openTrack(getState, getName, now, options = {}) {
         const doc = global.document, view = doc.createElement('dialog'), $ = q => view.querySelector(q);
         let name = getName(), against = options.against || null, held = null, motion = 0, model = null, seen = null, names = '';
-        const still = options.still || global.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        let replaying = false;
         doc.querySelector('dialog.rt')?.close();
         view.className = 'rt';
         view.setAttribute('aria-label', 'Race track');
         view.innerHTML = `<header><h2>One clock, 22 boards</h2><button class="rt-close" data-rt-do="close" aria-label="Close the race track">×</button></header>
-<div class="rt-pick"><span class="rt-choice"></span><button data-rt-do="now" hidden>Back to now</button><button data-rt-do="replay" title="Run the clock from the first login again">Replay</button></div><div class="rt-body"></div>`;
+<div class="rt-pick"><span class="rt-choice"></span><div class="rt-controls">
+<button data-rt-do="previous" title="Previous completed board">Previous</button>
+<button data-rt-do="replay">Replay</button>
+<button data-rt-do="next" title="Next completed board">Next</button>
+<button data-rt-do="now">Back to now</button></div></div><div class="rt-body"></div>`;
+        const back = $('[data-rt-do=now]'), play = $('[data-rt-do=replay]');
+        const previous = $('[data-rt-do=previous]'), next = $('[data-rt-do=next]');
         const liveClock = () => model.run.live ? running(model.run.clock, model.run.live, seen, now(), model.tickMs, runOn(getState())) : model.run.clock;
         const draw = () => {
             // The state of the run changes between two reads: the page follows the world.
             if (model.run.live) model.run.live = find(getState(), model.run.name) ?? model.run.live;
-            const clock = held ?? liveClock(), slider = $('input[type=range]');
-            trackFrame(view, model, clock, held == null, now() - seen);
-            $('[data-rt-do=now]').hidden = held == null;
+            const observed = liveClock(), clock = held ?? observed, slider = $('input[type=range]');
+            trackFrame(view, model, clock, held == null, now() - seen, observed);
+            back.disabled = held == null;
+            previous.disabled = !(model.stops[0] < clock);
+            next.disabled = !(model.stops.at(-1) > clock);
+            const action = replaying ? 'Pause' : held != null && held < observed ? 'Resume' : 'Replay';
+            if (play.textContent !== action) play.textContent = action;
             view.dataset.run = held == null && model.run.live && model.run.live.state !== 'playing' ? 'stands' : 'runs';
-            if (doc.activeElement !== slider) slider.value = String(Math.round(clock));
+            slider.value = String(Math.round(clock));
         };
         // The foot shows the key, or the words of the lane under the pointer.
         const say = id => { const line = $('.rt-line'); line.textContent = id ? laneWords(model, id) : ''; line.hidden = !id; $('.rt-key').hidden = !!id; };
@@ -566,25 +599,29 @@ ${total(m)}</div>`;
             model = next; seen = raceOf(getState()).at;
             // A run that stopped has a smaller clock than the one that ran on: the line goes to the true clock at once.
             if (held != null && !model.known && held > liveClock()) held = null;
-            const list = model.all.map(r => r.name).join() + '|' + model.run.name + '|' + model.rival?.name;
+            const list = model.all.map(r => r.name).join() + '|' + model.run.name + '|' + model.rivals.map(r => r.name).join() + '|' + model.rival?.name;
             if (list !== names) { names = list; $('.rt-choice').innerHTML = pickHtml(model); }
             $('.rt-body').innerHTML = trackHtml(model); draw();
             // New numbers keep the reader's place.
-            if (lane) $(`[data-lane="${lane}"]`)?.focus({ preventScroll: true }); else if (slider) $('input[type=range]').focus({ preventScroll: true });
+            if (lane) $(`[data-lane="${CSS.escape(lane)}"]`)?.focus({ preventScroll: true }); else if (slider) $('input[type=range]').focus({ preventScroll: true });
             return true;
         };
-        /** Moves the clock line from the first login to the live clock: the race again, in `ms`. */
-        const sweep = ms => {
+        /** Resume at the same pace as a full replay. A manual seek cancels the pending frame. */
+        const sweep = () => {
+            const start = held != null && held < liveClock() ? held : 0;
+            const ms = Math.max(1, 9_000 * (1 - start / Math.max(1, liveClock())));
+            replaying = true;
             const from = global.performance.now(), mine = ++motion, step = t => {
                 if (mine !== motion || !view.isConnected) return;
                 const part = Math.max(0, Math.min(1, (t - from) / ms));
-                held = part < 1 ? liveClock() * part : null; draw();
+                replaying = part < 1;
+                held = replaying ? start + (liveClock() - start) * part : null; draw();
                 if (part < 1) global.requestAnimationFrame(step);
             };
-            held = 0; draw(); global.requestAnimationFrame(step);
+            held = start; draw(); global.requestAnimationFrame(step);
         };
         // With an unknown finish there is nothing to show after the live clock.
-        const hold = clock => { motion++; held = !model.known && clock > liveClock() ? null : clock; draw(); };
+        const hold = clock => { motion++; replaying = false; held = !model.known && clock > liveClock() ? null : clock; draw(); };
         const place = e => {
             const box = $('.rt-over').getBoundingClientRect(), clock = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * model.end;
             // Near the live clock the line snaps back to it.
@@ -605,14 +642,25 @@ ${total(m)}</div>`;
         view.addEventListener('input', e => { if (e.target.type === 'range') hold(Number(e.target.value)); });
         view.addEventListener('change', e => {
             const what = e.target.dataset.rtDo;
-            if (what === 'run') { name = e.target.value; held = null; motion++; } else if (what === 'against') against = e.target.value; else return;
+            if (what === 'run') { name = e.target.value; held = null; replaying = false; motion++; } else if (what === 'against') against = e.target.value; else return;
             build(); $(`[data-rt-do=${what}]`)?.focus();
         });
         view.addEventListener('click', e => {
             const what = e.target.closest('button')?.dataset.rtDo;
             if (what === 'close') view.close();
-            if (what === 'replay') sweep(9_000);
-            if (what === 'now') { motion++; held = null; draw(); $('[data-rt-do=replay]').focus(); }
+            if (what === 'replay') { if (replaying) hold(held); else sweep(); }
+            if (what === 'now') { hold(null); play.focus(); }
+            if (what === 'previous' || what === 'next') {
+                const clock = held ?? liveClock();
+                const stop = what === 'previous' ? model.stops.findLast(t => t < clock) : model.stops.find(t => t > clock);
+                if (stop != null) {
+                    hold(stop);
+                    const names = model.ids.filter(id => model.run.done.has(id) && model.run.times[id] === stop).map(label);
+                    $('.rt-key').hidden = true;
+                    $('.rt-line').hidden = false;
+                    $('.rt-line').textContent = `${list(names)} finished at ${num(stop)} ticks.`;
+                }
+            }
         });
         const timer = global.setInterval(() => {
             if (doc.hidden) return;
@@ -622,7 +670,6 @@ ${total(m)}</div>`;
         view.addEventListener('close', () => { global.clearInterval(timer); motion++; view.remove(); options.closed?.(); });
         if (!trackModel(getState(), name, against)) { global.clearInterval(timer); return null; }
         doc.body.append(view); build(); view.showModal();
-        if (!still) sweep(900);
         return view;
     }
 
