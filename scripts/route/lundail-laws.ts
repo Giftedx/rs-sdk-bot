@@ -101,6 +101,15 @@ export function lundailTripRunes(
 }
 
 /**
+ * Whether a bank outside the cellar starts a trip for these runes. Fewer than LUNDAIL_TOPUP_MIN natures alone do not pay for
+ * one: 16 natures are 26,000 Magic XP, the trip is about 430 ticks from Lumbridge, and the teleports of the quest rows
+ * (875 to 1,525 XP each) train the same XP.
+ */
+export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[]): boolean {
+    return lawShort > 0 || runes.some((r) => r.id !== NATURE || r.short >= LUNDAIL_TOPUP_MIN);
+}
+
+/**
  * The RUNES_IF_FUNDED lines, when the coins that the self-fund alchs leave (`endCoins`) pay for the runes they add to
  * `lines`; else none. No knight farm pays for them: without them the later row buys its runes at Betty.
  */
@@ -250,7 +259,7 @@ if (import.meta.main) {
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
-        if (lawShort > 0 || runes.length > 0 || inCellar) {
+        if (inCellar || lundailTripPays(lawShort, runes)) {
             let gundaiBank: Record<number, number> | undefined;
             await acquireCosmicRunes(
                 handle,
