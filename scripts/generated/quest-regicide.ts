@@ -150,7 +150,7 @@ export function bakerMeal(id: 1891 | 2309, supply: number, pack: number): Buy | 
     return count > 0 ? { id, name: id === 1891 ? 'Cake' : 'Bread', count, npcId: 571, npc: 'Baker', tile: { x: 2654, z: 3311, level: 0 }, atLeast: 0 } : undefined;
 }
 
-const BREAD = 2309, COINS = 995;
+const BREAD = 2309, COINS = 995, CHADWELL = 971;
 /** Coins for the bread below: 5 loaves cost about 80 at Chadwell's full shelf. */
 const BREAD_COINS = 100;
 /**
@@ -159,7 +159,7 @@ const BREAD_COINS = 100;
  */
 export function chadwellBread(owned: number, pack: number, coins: number): Buy | undefined {
     const count = coins < BREAD_COINS ? 0 : Math.min(5, 10 - owned, 28 - pack - 5);
-    return count > 0 ? { id: BREAD, name: 'Bread', count, npcId: 971, npc: 'Chadwell', tile: { x: 2464, z: 3287, level: 0 }, atLeast: 0 } : undefined;
+    return count > 0 ? { npcId: CHADWELL, npc: 'Chadwell', tile: { x: 2464, z: 3287, level: 0 }, id: BREAD, name: 'Bread', count, atLeast: 0 } : undefined;
 }
 
 // The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
