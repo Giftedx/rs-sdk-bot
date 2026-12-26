@@ -337,6 +337,31 @@ describe('the optimized-order stage plan', () => {
         expect(ironKilt.indexOf('smith-superheat-shop-99')).toBeGreaterThan(ironKilt.indexOf('smith-iron-furnace'));
     });
 
+    test('Monkey Madness counts the banked crossing kit only with food, three casts and a known bank', () => {
+        const kit = [[2357, 1], [1759, 1], [563, 3], [554, 3], [556, 9], [1891, 6], [329, 9]] as const;
+        const view = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Hitpoints', xp: xpForLevel(76) }, { name: 'Magic', xp: xpForLevel(58) }],
+            bank: kit.map(([id, count]) => ({ id, count })),
+        }, 'Solo')!;
+        const price = (v: typeof view) => purchaseCost('monkey-madness', 3885, v);
+        expect(price(view)).toBe(7 * 212);
+        expect(price({ ...view, bankObserved: false })).toBe(3885);
+        expect(price({ ...view, startedQuests: new Set(['monkey madness']) })).toBe(3885);
+        expect(price({ ...view, skills: { ...view.skills, Hitpoints: xpForLevel(37) } })).toBe(3885);
+        for (const [id, count] of kit) {
+            const meal = id === 1891 || id === 329;
+            expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(id, count - 1) })).toBe(meal ? 10 * 212 : 3885);
+        }
+        const fish = (count: number) => price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(329, count) });
+        expect(fish(30)).toBe(10 * 212);
+        expect(fish(12)).toBe(10 * 212);
+        expect(fish(11)).toBe(3885);
+        const route = { ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 1).set(329, 32) };
+        expect(price({ ...route, skills: { ...route.skills, Hitpoints: 195095 } })).toBe(2120);
+        expect(price({ ...route, skills: { ...route.skills, Hitpoints: xpForLevel(74) } })).toBe(3885);
+        expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(333, 30) })).toBe(3885);
+    });
+
     test('smith-iron-furnace at Smithing 99 with its bars and tips owned is idle: no step and no farm for a later row', () => {
         const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
         // HaggisIron's status after plan-44-smith-superheat-shop-99: Smithing 999,372, 119 iron bars, 1,590 iron arrowtips,
@@ -361,9 +386,34 @@ describe('the optimized-order stage plan', () => {
         const short = at(999_372, IRON_ARROW_GOAL - 100);
         expect(coinFarmStep(purchaseCost('smith-iron-furnace', 10, short), short)).toMatchObject({ short: purchaseCost('smith-iron-furnace', 10, short) - 43 });
         // Arrows count with the tips: IRON_ARROW_GOAL arrows and no tips are the same output.
-        const arrows = parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
-            bank: [{ id: 2351, name: 'Iron bar', count: 14 }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
-        expect(rowIdle(spec.steps, arrows)).toBe(true);
+        const arrows = (count: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
+            bank: [{ id: 2351, name: 'Iron bar', count }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
+        expect(rowIdle(spec.steps, arrows(14))).toBe(false);
+        expect(rowIdle(spec.steps, arrows(17))).toBe(true);
+    });
+
+    test('late Superheat verifies the spent kit only after all consumers and an earlier Smithing finish', () => {
+        const row = 'smith-superheat-shop-99';
+        const history = ['smith-iron-furnace', 'arrows-own', 'qp-frem-ikov-misc', 'magic-curse-99', 'qp-troll-chain'];
+        const verify = (order: string[]) => {
+            const spec = planRowSpec(row, order);
+            if (!spec || !('steps' in spec) || !spec.checkSaves) throw Error('missing Superheat save check');
+            return spec.checkSaves;
+        };
+        const save = (bars = 1, arrows = 1136, level = 99) => ({
+            version: 1, position: { x: 3185, z: 3436, level: 0 }, vars: {},
+            skills: Array.from({ length: 20 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level })),
+            inventories: { 95: [{ slot: 0, id: 2351, count: bars }, { slot: 1, id: 884, count: arrows }] },
+        });
+        const late = verify([...history, row, 'rc-fire-yanille', 'slayer-99']);
+        expect(() => late(save(), save(), '')).not.toThrow();
+        expect(() => late(save(), save(0), '')).toThrow();
+        expect(() => late(save(), save(1, 1135), '')).toThrow();
+        expect(() => late(save(), save(1, 1136, 98), '')).toThrow();
+        expect(() => late(save(1, 1136, 98), save(), '')).toThrow();
+        for (const order of [[row, ...history], [...history.slice(0, -1), row, 'qp-troll-chain'], [row]]) {
+            expect(() => verify(order)(save(), save(), '')).toThrow();
+        }
     });
 
     test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', () => {
@@ -1492,6 +1542,13 @@ describe('the row runner rules', () => {
         expect(info.spec.steps.some(s => /thieving|TARGET_COINS/.test(s.text))).toBe(false);
         expect(coinFarmStep(info.coinCost, view({ coins: 61339, skills: { Thieving: XP_99 } }))).toBeNull();
         expect(coinFarmStep(info.coinCost, view({ coins: 20000, skills: { Thieving: XP_99 } }))).toMatchObject({ short: 12000 });
+    });
+
+    test('Zaff retains both knight trip fares only when the balance is short', async () => {
+        const { rowCoinFarm } = await import('./plan-row-live');
+        const quote = (coins: number) => rowCoinFarm(1530, 0, view({ coins, skills: { Thieving: XP_99 } }), 'curse-kit');
+        expect(quote(400)).toMatchObject({ short: 1190 });
+        expect(quote(1530)).toBeNull();
     });
 
     test('the Nurmof order covers knight travel only on a shortfall and cannot buy a lower tier', async () => {

@@ -1575,16 +1575,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     // approval at 120, so no weeding, then the peace. -40: Brand, Ghrim, Sigrid and the pen. -80-nib: Derrik's nib
     // banked, so the pen and the King. -80-low: the same at approval 90, so the King refuses, the weeding stops at the
     // journal's support line, then the King. -90-weed: the King signed with the approval at 90, so the weeding, then the
-    // King. Before the reader, the sweep refused any started Throne of Miscellania.
+    // King. -80-flowers: the pen and 2,700 coins in the pack at approval 52, so the Flower Girl comes before the King.
     ...([
         ['10-approved', 10, 120, []],
         ['40', 40, 96, []],
         ['80-nib', 80, 96, [3897]],
         ['80-low', 80, 90, [3897]],
+        ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
-    ] as const).map(([name, quest, approval, bank]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
+    ] as const).map(([name, quest, approval, bank, pack = []]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_misc', timeoutMs: 900_000, scriptArgs: ['sweep', 'misc', ...STRICT_SWEEP_CASE_ENV],
-      presetConfig: { ...PRESETS.quest_misc!, inventory: PRESETS.quest_misc_weed!.inventory,
+      presetConfig: { ...PRESETS.quest_misc!, inventory: [...PRESETS.quest_misc_weed!.inventory!.filter(i => !pack.some(p => p.id === i.id)), ...pack],
         varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (40 << 25) | (approval << 18), 362: (1 << 30) | (1 << 31) },
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + 1 + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
@@ -1611,6 +1612,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...c.bank, { id: 995, count: 60 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && c.fight.test(s),
     }) as BenchCase),
+    // The Grand Tree after the Al Kharid bank stop, including Agility 25 and both return casts.
+    { key: 'extra:grandtree-kharid', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'grandtree', 'GT_COURSE=1', 'QUEST_CHAIN_NEXT=mm', 'WALK_RESERVE_COUNTS=lawrune:8', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { position: { x: 3269, z: 3164, level: 0 }, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 1, Hitpoints: 76, Magic: 58 },
+        varps: { 111: 9 }, inventory: [], equipment: [],
+        bank: [[1329, 1], [563, 85], [556, 192], [554, 45], [329, 30], [2357, 1], [1759, 1], [995, 7328]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^GT_COURSE agility-order gnome level=25 /m.test(s) && /^NOTE demon down at \d+ casts=0 melee=[1-9]/m.test(s)
+        && (s.match(/^QUEST_TELEPORT .*varrock_teleport/gm) ?? []).length === 2 },
+    // At Narnode after The Grand Tree with the food from Shilo and all three return spells.
+    { key: 'extra:mm-row-shilo-food', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness'],
+      presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
+        varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
+        bank: [[563, 82], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // The Grand Tree black demon with a shop weapon banked in place of the bronze sword.
     ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([weapon, id]) => ({
       key: `extra:ironman-grandtree-melee-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], timeoutMs: 900_000,

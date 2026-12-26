@@ -9,7 +9,7 @@
 //   70 Lumdo, Waydar orders him: chapter 2 cutscene, Ape Atoll (2801,2707)
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
 // MM_RELOG=0 waits online for the jail guard and the child toy; else those waits run logged out for the price of a relog.
-import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
+import { openQuest, fireCast, fireSpell as resolveFireSpell, talkLapse, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { relogAllowed, relogSession } from '../../packages/core/src/bot';
 import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/core/src/wait-offline';
@@ -86,6 +86,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
+    MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
@@ -107,16 +108,6 @@ const ITEM = {
 // (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
 const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const BANK_FOODS: readonly { id: number; re: RegExp; hp: number }[] = [
-    { id: 385, re: /^shark$/i, hp: 20 },
-    { id: 373, re: /^swordfish$/i, hp: 14 },
-    { id: 365, re: /^bass$/i, hp: 13 },
-    { id: 379, re: /^lobster$/i, hp: 12 },
-    { id: 1891, re: /^cake$/i, hp: 12 },
-    { id: 361, re: /^tuna$/i, hp: 10 },
-    { id: 329, re: /^salmon$/i, hp: 9 },
-    { id: 333, re: /^trout$/i, hp: 7 },
-];
 const MEALS = [ITEM.food, 373, 379, 365, ...BOMBS, ...BOWLS, 1891, 1893, 1895, 361, 329, ...BATTAS, ...CRUNCHIES, 333];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
@@ -403,18 +394,7 @@ try {
                 // A Talk-to that leaves the player still for 3 ticks with no page has lapsed: the walk landed on the
                 // npc's own tile, where neither the op nor the approach fires (PathingEntity.ts:457). Route chain
                 // 50373523891 seed 7 stood 18 t under Waydar until the 20 t resend, which opened the page at once.
-                const sentAt = q.T(), from = q.pos();
-                let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = sentAt;
-                const lapsed = (): boolean => {
-                    const p = q.pos(), player = q.st()?.player;
-                    if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
-                        lastX = p?.worldX;
-                        lastZ = p?.worldZ;
-                        stillAt = q.T();
-                        return false;
-                    }
-                    return q.T() - stillAt >= 3 && !player?.delayed && (player?.animId ?? -1) <= 0;
-                };
+                const lapsed = talkLapse(q.T, () => q.st()?.player);
                 await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
@@ -604,7 +584,7 @@ try {
     let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
-        if (want <= 0 || q.cnt(995) - travelCoins < 212) return;
+        if (want <= 0 || q.cnt(995) - travelCoins < 212 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -644,7 +624,6 @@ try {
     // bank is on floor 1 with the waiter. The pack items this script does not use go into the bank first: run 47507799411
     // carried 23 items from earlier quests, the waiter sold no meals into 2 free slots, and the bot died at 0 HP in the
     // dungeon after Zooknock at seeds 7, 8 and 9.
-    const KIT_BANK = { x: 2448, z: 3482 };
     const KEEP = new Set<number>([...Object.values(ITEM).flat(), 995, ...Array.from({ length: 13 }, (_, i) => 554 + i), ...ANTIPOISON, ...MEALS]);
     const stageKit = async (): Promise<void> => {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
@@ -679,8 +658,11 @@ try {
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
         const projectedCoins = q.cnt(995) + takeCoins;
         let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - addedSlots - MEAL_SPARE_SLOTS));
-        for (const bf of BANK_FOODS) {
-            const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
+        const plan = mmBankMeals(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, id => q.cnt(id) + countById(bankRows(), id));
+        const stocked = plan && projectedCoins >= plan.coins && projectedCoins < MEAL_COINS && lawsReady >= MM_VARROCK_CASTS;
+        if (stocked) foodFree = Math.min(foodFree, Math.max(0, plan.take - meals()));
+        for (const bf of MM_BANK_FOODS) {
+            const capSlots = stocked || bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
             if (capSlots <= 0) continue;
             const avail = countById(bankRows(), bf.id);
             const take = Math.min(avail, capSlots);

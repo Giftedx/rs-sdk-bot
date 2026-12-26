@@ -193,12 +193,14 @@ const STEEL_NAILS = 1539, HORROR_NAILS = 8;
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
 // drop a root: 116 on the mean). The margin above the need is bought with the coins held, so it adds no farm.
 export const ARROWS_OWN_GOAL = 1_000;
-const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Death Plateau and thirteen for the splash kit.
+const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
 /** The bars of an order that ends Magic with its quests and so smiths no splash kit: Death Plateau, Troll Romance and Throne
  *  of Miscellania take one each, and one is spare. */
 const QUEST_IRON_BARS = 4;
+// Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
+const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
 const OWN_ARROW_TIPS = 100;
 /** The save check of a smithing row: Smithing 99, `bars` iron bars banked, and `tips` iron arrowtips or arrows. */
@@ -1865,6 +1867,21 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // In a saved order Superheat can sit after both the furnace and every customer of its stock.
+    // At 99 the worker skips all three steps. Prove that the skip preserved the remaining stock.
+    if (row === 'smith-superheat-shop-99' && spec.checkSaves) {
+        const before = order.slice(0, order.indexOf(row));
+        const spent = ['smith-iron-furnace', 'arrows-own', 'qp-frem-ikov-misc', 'magic-curse-99', 'qp-troll-chain'];
+        if (order.includes(row) && spent.every(id => before.includes(id))
+            && order.slice(order.indexOf(row) + 1).every(id => id === 'rc-fire-yanille' || id === 'slayer-99')) {
+            const production = spec.checkSaves;
+            spec = { ...spec, checkSaves(start, end, log) {
+                if (start.skills[SMITHING_SKILL]?.level !== 99) return production(start, end, log);
+                const bars = bankedCount(start, IRON_BAR);
+                smithCheck(row, bars, savedCount(start, IRON_TIPS) + savedCount(start, IRON_ARROW))(start, end);
+            } };
+        }
+    }
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.

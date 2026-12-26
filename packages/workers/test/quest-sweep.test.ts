@@ -1054,6 +1054,16 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
  }finally{timer();}
 });
 
+test('the Grand Tree bank approach verifies the ladder and the floor before walking west',async()=>{
+ const {ascendGrandTree}=await import('../src/quest/sweep-travel');
+ let tile={x:2465,z:3497,level:0};
+ const io={pos:()=>tile,walk:async()=>({ok:true}),climb:async()=>{},wait:async(ok:()=>boolean)=>ok()};
+ expect((await ascendGrandTree(io)).ok).toBe(false);
+ tile={x:2466,z:3494,level:0};
+ expect((await ascendGrandTree(io)).ok).toBe(false);
+ expect((await ascendGrandTree({...io,climb:async up=>{if(up)tile={x:2467,z:3495,level:1};}})).ok).toBe(true);
+});
+
 test('the Grand Tree bar exit verifies both the ladder approach and the landing',async()=>{
  const {descendGrandTree}=await import('../src/quest/sweep-travel');
  let tile={x:2480,z:3487,level:1};
@@ -3830,6 +3840,22 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     expect(vikingZeroLaw.size).toBe(0);
 });
 
+test('the melee Grand Tree leaves air for the trip to the tree after both return casts', async () => {
+    const { stageQuestTeleRunes, stagingReserve, spendableTeleBudget } = await import('../src/quest/sweep');
+    const bank = [{ id: 563, count: 85 }, { id: 556, count: 192 }, { id: 554, count: 45 }];
+    for (const melee of [true, false]) {
+        const base = new Map<number, number>(), food = new Map([[556, 250], [563, 2]]);
+        stageQuestTeleRunes('grandtree', 58, 77, 7328, base, food, { pack: [], bank, reserve: new Map(), melee });
+        const reserve = stagingReserve(base, food);
+        expect(reserve.get(563)).toBe(2);
+        expect(reserve.get(554)).toBe(2);
+        expect(reserve.get(556)).toBe(melee ? 6 : 250);
+        const budget = spendableTeleBudget({ skills: { magic: 58 }, varps: {}, items: [] }, bank,
+            [{ id: 556, count: melee ? 6 : 192 }], [], base, food, id => id === 556 ? 'airrune' : undefined);
+        expect(budget.bank).toEqual(melee ? [{ id: 556, count: 186 }] : []);
+    }
+});
+
 test('stageQuestTeleRunes stages the Varrock Teleports of The Grand Tree from owned runes only', async () => {
     const { stageQuestTeleRunes, fenkRuneHolds, sweepReserveLaws } = await import('../src/quest/sweep');
     const staged = (magic: number, laws: number, bank: { id: number; count: number }[], reserve = new Map<number, number>()) => {
@@ -4029,6 +4055,35 @@ test('Throne of Miscellania banks on Etceteria from Rellekka and takes its coins
     expect(Object.fromEntries(miscIsleBankNeeds(base, [], bank, 95, { lawrune: 80 }))).toEqual({ 1635: 1, 995: MISC_ISLE_COINS, 563: 1, 556: 5 });
     expect(Object.fromEntries(miscIsleBankNeeds(base, [], bank, 95, { lawrune: 81 }))).toEqual({ 1635: 1, 995: MISC_ISLE_COINS });
     expect(Object.fromEntries(miscIsleBankNeeds(base, [], [{ id: 995, count: 500 }], 95, undefined))).toEqual({ 1635: 1, 995: 30 });
+});
+
+test('the south end of the post-quest lighthouse basement needs the iron ladder', async () => {
+    const { leaveLighthouse } = await import('../src/quest/sweep-travel');
+    const player = { worldX: 2516, worldZ: 9988, level: 1 };
+    const callbacks = new Set<() => void>();
+    const locs: number[] = [];
+    let tick = 0;
+    const s = {
+        tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        sdk: { getState: () => ({ player: { ...player }, nearbyLocs: [], nearbyNpcs: [], nearbyPlayers: [],
+            skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }] }) },
+        direct: async (action: any) => {
+            if (action.type === 'walkTo') Object.assign(player, { worldX: action.x, worldZ: action.z });
+            if (action.type === 'interactLoc') {
+                locs.push(action.locId);
+                if (action.locId === 4412) Object.assign(player, { worldX: 2509, worldZ: 3637, level: 0 });
+                if (action.locId === 4577) player.worldZ = 3635;
+                if (action.locId === 4615) player.worldX = 2599;
+            }
+            return { success: true };
+        },
+    } as any;
+    const timer = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
+    try {
+        expect(await leaveLighthouse(s)).toEqual({ ok: true });
+        expect(locs).toEqual([4412, 4577, 4615]);
+    } finally { timer(); }
 });
 
 test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHouse without re-triggering inHouse', async () => {

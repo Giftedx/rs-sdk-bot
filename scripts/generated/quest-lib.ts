@@ -34,6 +34,7 @@ import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting,
 import { objPack } from '../../packages/core/src/obj-pack';
 import { guardGatedSession } from '../../packages/core/src/loot';
 import { countById } from '../../packages/core/src/inventory-count';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
 import { delayedModalTable, messageHoldDelay } from '../../packages/core/src/landing-hold';
@@ -74,6 +75,25 @@ export function clickDialoguePage(sdk: DialogueClickSdk, option?: { text: string
     // to the selected visible text literally while retaining its page and component guard.
     return option ? sdk.clickDialogByText(new RegExp('^' + option.text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '$', 'i')) : sdk.sendClickDialog(0);
 }
+/** A wandering NPC can leave an accepted Talk-to stranded on the approach tile.
+ * Arm after dispatch and let the caller check for a fresh page or refusal first. */
+export function talkLapse(tick: () => number, player: () => {
+    worldX: number; worldZ: number; delayed?: boolean; animId?: number;
+} | undefined | null): () => boolean {
+    const from = player();
+    let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = tick();
+    return () => {
+        const p = player();
+        if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
+            lastX = p?.worldX;
+            lastZ = p?.worldZ;
+            stillAt = tick();
+            return false;
+        }
+        return tick() - stillAt >= 3 && !p.delayed && (p.animId ?? -1) <= 0;
+    };
+}
+
 type DialogueOption = { text: string; componentId?: number; buttonType?: number };
 const CONTINUE_TEXT = /click here to continue/i;
 // One line for each quest retry, so a stage log shows which step repeated and where the retry ticks went.
@@ -1833,15 +1853,23 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (staff !== undefined) await wieldStaff(staff);
         const xp0 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         const unlearnt0 = comp === 'magic:ardougne_teleport' ? msgCount(/haven't learnt how to cast/i) : 0;
-        if (comp === 'magic:ardougne_teleport') {
-            await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6) || msgCount(/haven't learnt how to cast/i) > unlearnt0, 8, 3);
-            if (!near(x, z, 6) && msgCount(/haven't learnt how to cast/i) > unlearnt0) {
-                ardyScrollLocked = true;
-                await walkFallback('Plague City scroll unread');
-                return;
-            }
-        } else {
-            await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6), 8, 3);
+        const unlearnt = () => comp === 'magic:ardougne_teleport' && msgCount(/haven't learnt how to cast/i) > unlearnt0;
+        // A rejected op can belong to the prayer guard. Only retry when the law rune stays in the pack.
+        steps++;
+        try {
+            await castUntilLanded(s, comp, () => near(x, z, 6),
+                () => unlearnt() || stats.died || retreating || !!sustain.failure(), async attempt => {
+                    await guard(label);
+                    if (attempt) noteRetry('step', label, attempt);
+                    lastCastAt = T();
+                });
+            await guard(label);
+        } finally { steps--; }
+        if (!near(x, z, 6)) {
+            if (!unlearnt()) await fail(`step ${label}`);
+            ardyScrollLocked = true;
+            await walkFallback('Plague City scroll unread');
+            return;
         }
         // The landing names the spell the click cast: a Magic XP gain with the player elsewhere is another teleport's.
         const xp1 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
