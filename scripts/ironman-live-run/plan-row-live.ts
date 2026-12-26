@@ -2310,7 +2310,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
      *  (rowIdle) and in the loop, so the two cannot disagree. A step that needs a level is judged on the session: the
      *  status file of a practice world can be 1,000 ticks older (core/src/status.ts) and miss the level that the row before gave. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' || row === 'fletch-banked-willows' || row === 'rc-fire-yanille' ? observedView() : view();
         const step = row === 'rc-fire-yanille' ? runecraftGuildStep(rowSteps[i]!, stepView)
             : superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });

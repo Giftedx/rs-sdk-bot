@@ -840,6 +840,20 @@ describe('the row runner rules', () => {
         expect(rowIdle(steps('body-talisman'), view({ skills: { Runecraft: XP_99 }, coins: 0, bankObserved: true }))).toBe(true);
     });
 
+    test('a saved order with 15,565 Fletching XP uses banked willow before the level 40 longbow', () => {
+        const row = 'fletch-banked-willows';
+        const order = ['arrows-own', row, 'fletch-willow', 'fletch-40-unlock'];
+        const spec = planRowSpec(row, order) as { steps: RowStep[] };
+        const short = spec.steps.find(s => s.text.includes('cut-bow:unstrung_willow_shortbow'))!;
+        expect(short).toBeDefined();
+        const wants = (xp: number) => stepDecision(short, view({ skills: { Fletching: xp } })).run;
+        expect(wants(15565)).toBe(true);
+        expect(wants(xpForLevel(40))).toBe(false);
+        expect(wants(xpForLevel(35) - 1)).toBe(false);
+        expect(spec.steps.at(-1)?.text).toContain('cut-bow:unstrung_willow_longbow');
+        expect(planRowSpec(row, ['fletch-40-unlock', row])).toEqual(PLAN_ROWS[row]);
+    });
+
     test('quest XP unlocks law crafting without supplying the Runecraft loop kit', async () => {
         const { runecraftGuildStep } = await import('./plan-row-live');
         const step = (PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[0]!;
