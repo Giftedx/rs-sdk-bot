@@ -398,6 +398,26 @@ export interface MiningDropDriver extends MiningDriver {
     send?: (actions: readonly { type: 'dropItem'; slot: number }[]) => Promise<void>;
 }
 
+/** Take up to one pack at a route's rocks. The route owns travel, spare ore and any gems that fill the pack. */
+export async function mineVisiblePack(s: Session, ore: number, rocks: readonly import('./mining-rotation').Tile[], maximum: number, cap: number): Promise<boolean> {
+    const state = s.sdk.getState();
+    if (!state?.player || !s.direct || state.inventory.length >= 28) return false;
+    const profile = miningProfiles().find(p => !p.essence && !p.perfect && !p.gemRock && p.products.includes(ore));
+    const site = rocks.filter(t => t.level === state.player!.level);
+    if (!profile || !state.nearbyLocs.some(l => l.reachable !== false && profile.rocks.includes(l.id)
+        && site.some(t => t.x === l.x && t.z === l.z))) return false;
+    const reset = findKnifeResetLog(state.inventory, state.skills.find(k => k.name === 'Fletching')?.baseLevel);
+    const driver = createMiningSessionDriver(s, () => isStopFilePresent(s.name));
+    await runAtSiteMining(driver, profile, {
+        maximum, cap, idleTicks: 60,
+        rotation: {
+            rocks: site, drop: false, bankWhenFull: true, knife: !!reset,
+            make1: componentId(reset?.menu ?? 'skill_multi3:make1_a'), logId: reset?.id,
+        },
+    });
+    return true;
+}
+
 function createMiningSessionDriver(s: Session, stop: () => boolean): MiningDropDriver {
     return {
         state: () => s.sdk.getState(),
