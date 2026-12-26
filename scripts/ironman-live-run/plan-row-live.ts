@@ -959,6 +959,15 @@ export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 
     while (Date.now() < end && !aborted()) await Bun.sleep(Math.min(stepMs, end - Date.now()));
 }
 
+/** The longest quiet part of a logged-out wait. The supervisor ends a worker after STALL_MS (15 min) with no output and no
+ *  status write (packages/practice/src/supervise.ts), and a camped site holds a login for up to SITE_GATE_MAX_MS (30 min). */
+export const OFFLINE_WAIT_LINE_MS = 5 * 60_000;
+/** Runs the logged-out wait `wait` and calls `line` with the waited ms each `everyMs` until it ends. */
+export async function withWaitLines<T>(line: (waitedMs: number) => void, wait: () => Promise<T>, everyMs = OFFLINE_WAIT_LINE_MS): Promise<T> {
+    const start = Date.now(), timer = setInterval(() => line(Date.now() - start), everyMs);
+    try { return await wait(); } finally { clearInterval(timer); }
+}
+
 /** The fleet claim before a login runs several Git calls to GitHub: 78 s live on a busy PC, with one timeout. */
 export const CLAIM_LEAD_MS = 90_000;
 
@@ -2097,7 +2106,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         return Math.min(xp, xpForLevel(trains.level), XP_99);
     });
     /** Rests logged out for `ms`, then holds the login while another player stands at the site that `result` names. */
-    const restOffline = async (result: string, ms: number) => {
+    const restOffline = (result: string, ms: number) => withWaitLines(
+        waitedMs => emit(`PLAN_ROW_OFFLINE_WAITING ${JSON.stringify({ stage: stage.id, waitedMs })}`), () => restQuietly(result, ms));
+    const restQuietly = async (result: string, ms: number) => {
         // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
         const runite = isContestedWait(result) && /\brunite\b/.test(result);
         const aborted = () => existsSync(ABORT_FLAG);
