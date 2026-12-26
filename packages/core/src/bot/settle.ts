@@ -19,7 +19,7 @@ import {
 } from './monitors';
 import type { FinishDetail, SettlementOptions } from './rules';
 import { currentHostedScope } from './host-scope';
-import { borrowedFrom, settleTargets } from './relog';
+import { borrowedFrom, latestSession, settleTargets } from './relog';
 import { stopStays } from '../stop-hold';
 
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
@@ -34,9 +34,27 @@ export const closeTimeoutMs = (logouts: readonly string[]): number =>
 /** The process exit when a settle hangs: the longest close and the 5 s that the logout and the record take. */
 const FINISH_BACKSTOP_MS = LOGGED_OUT_CLOSE_TIMEOUT_MS + 5_000;
 
+type FinishHook = NonNullable<ReturnType<typeof finishHooks.get>>;
+const hookOf = (s: Session | undefined): FinishHook | undefined => finishHooks.get(String((s as { name?: string } | undefined)?.name ?? '').toLowerCase());
+/** The finish hook of each session when its settle started. */
+const hookAtSettle = new WeakMap<Session, FinishHook | undefined>();
+
+/**
+ * Whether the session, or the session that lent it, was settled for an earlier runner. A script can go on for a moment
+ * after its connection drops. The account's hook then belongs to the next run of the stage, and a late finish must not
+ * end that run.
+ */
+function settledForEarlierRunner(session: Session | undefined): boolean {
+    for (let s = session && latestSession(session); s; s = borrowedFrom(s)) {
+        if (hookAtSettle.has(s)) return hookAtSettle.get(s) !== hookOf(s);
+    }
+    return false;
+}
+
 export async function finish(sessions: Session[], ok: boolean, detail: FinishDetail, opts: Pick<SettlementOptions, 'logout'> = {}): Promise<never> {
+    if (settledForEarlierRunner(sessions[0])) return new Promise<never>(() => {});
     const hosted = currentHostedScope();
-    const hook = finishHooks.get(String((sessions[0] as { name?: string } | undefined)?.name ?? '').toLowerCase());
+    const hook = hookOf(sessions[0]);
     if (hook) {
         const log = sessions.map(s => sessionLogs.get(s)).find(Boolean) ?? (hosted ? (l: string) => hosted.log(l) : undefined);
         const final = await settle(sessions, ok, detail, log ? { ...opts, log } : opts);
@@ -97,7 +115,7 @@ export function settle(sessions: Session[], ok: boolean, detail: FinishDetail, o
     if (!fresh.length && existing.length > 1) return Promise.all(existing).then(results => results.every(Boolean));
     const prior = Promise.all(existing).then(results => results.every(Boolean));
     const result = settleOnce(fresh, ok, detail, opts, prior);
-    for (const s of fresh) settlements.set(s, result);
+    for (const s of fresh) { settlements.set(s, result); hookAtSettle.set(s, hookOf(s)); }
     return result;
 }
 

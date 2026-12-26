@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
-import { bindHostedScope, finish as botFinish, finishHooks } from '../src/bot';
+import { bindHostedScope, finish as botFinish, finishHooks, settle } from '../src/bot';
 import { startLedger } from '../src/ledger';
 import { watchRandomEvents } from '../src/randomevents';
+import { BORROWED_FROM } from '../src/relog-chain';
 import { checkoutRev, clearCheckoutRevMemo, readCheckoutRevDirect } from '../src/route-service-client';
 import { beginSessionAttempt } from '../src/session-lifecycle';
 import { savedProcessAliveAsync } from '../src/session-takeover';
@@ -117,6 +118,40 @@ test('finish with finishHooks routes LOGOUT and RESULT through hosted scope log 
         finishHooks.delete(botName.toLowerCase());
     }
 });
+
+test('a late finish of a dropped session does not end the next run of its account', async () => {
+    const botName = `LateFinish${process.pid}`, key = botName.toLowerCase();
+    const session = (owner?: object): any => ({
+        name: botName,
+        ended: Promise.resolve({ reason: 'disconnected' }),
+        tick: () => 1,
+        onTick: () => () => {},
+        sdk: { getState: () => null },
+        direct: async () => ({ success: true }),
+        close: async () => {},
+        ...(owner && { [BORROWED_FROM]: owner }),
+    });
+    const lines: string[] = [], first: boolean[] = [], second: boolean[] = [];
+    const owner = session(), lent = session(owner), opts = { log: (l: string) => { lines.push(l); } };
+    const late = async (s: any) => { void botFinish([s], false, 'no metal key'); await new Promise(r => setTimeout(r, 30)); };
+    finishHooks.set(key, ok => { first.push(ok); });
+    try {
+        await settle([lent, owner], false, 'session ended: disconnected', opts);
+        await late(lent);
+        // The run that lost the connection still gets the end of its own script.
+        expect(first).toEqual([false]);
+        finishHooks.delete(key);
+        finishHooks.set(key, ok => { second.push(ok); });
+        await late(lent);
+        await late(owner);
+        expect({ first, second }).toEqual({ first: [false], second: [] });
+        // A session of the next run ends that run.
+        await late(session(session()));
+        expect(second).toEqual([false]);
+    } finally {
+        finishHooks.delete(key);
+    }
+}, 5_000);
 
 test('watchRandomEvents records lastAction on passes(a) during exclusive work', async () => {
     const state: any = {
