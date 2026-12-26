@@ -335,7 +335,9 @@ export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:${SLAYE
 export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 620, RUNECRAFT_WATERS = 40, WATER_STAFF_COINS = 1_500;
 /** The laws that the loop's batch leaves for the Slayer row and the last quests, 100 laws for about 200 ticks. */
 export const RUNECRAFT_KEEP_LAWS = 100;
-export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS}`;
+/** The nature rune that sells the rune pickaxe before the Slayer row (19,180 coins): others empty the shelf, so two visits look for it. */
+export const PICKAXE_SALE_NATURES = 1;
+export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS},561:${PICKAXE_SALE_NATURES}`;
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];

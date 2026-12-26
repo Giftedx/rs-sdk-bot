@@ -863,8 +863,8 @@ describe('the row runner rules', () => {
         const bare = saved(68175, [[563, 5]]);
         const shop = runecraftGuildStep(step, bare);
         expect(stepDecision(shop, bare).run).toBe(true);
-        expect(shop.text).toContain('LAWS=0 WATER_STAFF=1 RUNES_HELD=555:40,556:620');
-        expect(purchaseCost('rc-fire-yanille', 21_000, bare)).toBe(1_500 + 40 * 24 + 9_630);
+        expect(shop.text).toContain('LAWS=0 WATER_STAFF=1 RUNES_HELD=555:40,556:620,561:1');
+        expect(purchaseCost('rc-fire-yanille', 21_000, bare)).toBe(1_500 + 40 * 24 + 9_630 + 20);
         const restart = saved(68175, [[1383, 1], [556, 300]]);
         expect(stepDecision(runecraftGuildStep(step, restart), restart).run).toBe(false);
         const done = saved(XP_99, []);
@@ -875,8 +875,9 @@ describe('the row runner rules', () => {
     test('the Runecraft row prices the runes that the bank lacks, and its laws only below level 54', () => {
         const cost = (runecraft: number, owned: [number, number][]) =>
             purchaseCost('rc-fire-yanille', 21_000, { ...view({ skills: { Runecraft: xpForLevel(runecraft) }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned) });
-        expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240);
-        expect(cost(1, [[1383, 1], [555, 40], [556, 620], [563, 20]])).toBe(16 * 240);
+        // The nature rune sells the rune pickaxe before the Slayer row.
+        expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240 + 20);
+        expect(cost(1, [[1383, 1], [555, 40], [556, 620], [561, 1], [563, 20]])).toBe(16 * 240);
         expect(cost(54, [[1383, 1], [555, 17], [556, 300]])).toBe(0);
         // rc-body-loop.ts reads its settings from the arguments: a bare NAME=value goes to the environment.
         expect(parseStep((PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[1]!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=100']);
