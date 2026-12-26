@@ -221,8 +221,8 @@ export function crestPrepTeleRunes(input: {
     if (input.magicLevel >= 25 && haveLaw >= 1 && haveAir >= 3 && (haveFire >= 1 || input.willBuyFire)) {
         planned.varrock = true;
         wantLaw += 1; wantAir += 3;
-        // An owned rune comes along also when the store sells more: a full pack buys no new stack. Live WeeHaggis had 33
-        // fires in the bank and 1 free slot at the store, bought none, and walked to the Al Kharid bank.
+        // An owned rune comes along also when the store sells more: the buy adds to that stack and needs no free slot.
+        // With no fire rune the way back is Lumbridge Teleport and the walk to the Al Kharid bank.
         if (haveFire >= 1) wantFire += 1;
     } else if (input.magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
         planned.lumbridge = true;
