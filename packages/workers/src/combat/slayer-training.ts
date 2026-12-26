@@ -2874,8 +2874,12 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
             want -= take(id, want);
         }
     };
+    // Attack alone can fill the remaining slots. Keep one of each when both fit, then favour max hit.
+    const strength = countById(pack, SUPER_STRENGTH_IDS);
+    const room = 20 - usedSlots;
+    const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
+    takeBoosts(SUPER_STRENGTH_IDS, Math.min(4, strength + room - Number(reserveAttack)));
     takeBoosts(SUPER_ATTACK_IDS, 4);
-    takeBoosts(SUPER_STRENGTH_IDS, 2);
     return requests;
 }
 

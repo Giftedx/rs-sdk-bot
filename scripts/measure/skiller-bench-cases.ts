@@ -1985,7 +1985,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // Public Overall. The helper stages the tradeable kit. Haggis keeps the staff and pebble from Lost City and Waterfall.
     // Only the quest flags relevant to the task pool and camp access are set. Count the handover in the worker time.
-    ...([['dagger', 1231], ['whip', 4151]] as const).map(([name, weapon]): BenchCase => ({
+    ...([['dagger', 1231], ['whip', 4151], ['key', 4151]] as const).map(([name, weapon]): BenchCase => ({
       key: 'extra:slayer-haggis-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('"level":99') && s.includes('"Defence":99,"Hitpoints":99'),
@@ -1995,6 +1995,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 147: 6 },
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
         bank: [{ id: 995, count: 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
+          ...(name === 'key' ? [{ id: 1590, count: 1 }, { id: 1540, count: 1 }] : []),
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
           { id: 385, count: 60 }, { id: 145, count: 24 }, { id: 157, count: 24 }, { id: 3853, count: 8 }] },
     })),
