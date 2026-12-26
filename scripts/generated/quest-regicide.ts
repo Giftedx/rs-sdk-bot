@@ -23,6 +23,7 @@ import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from 
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { getWorld } from '../../packages/core/src/bot';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import type { Buy } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
@@ -122,8 +123,16 @@ export function returnMeals(hp: number, pack: readonly {id: number; count: numbe
     return { supply, requests };
 }
 
-/** Hitpoints and meals for the second pass. */
+/** Hitpoints and meals that a bank pass before the second pass takes. */
 export const RETURN_SUPPLY = 165;
+/**
+ * Hitpoints and meals that are enough to go. Seven live runs and 15 practice runs of the quest fell to 45 Hitpoints at the
+ * lowest, and one of them ate one meal, so the most damage was about 74. A run between the two goes on when the bank has
+ * no more: another shop trip costs ticks on each open board.
+ */
+export const RETURN_FLOOR = 140;
+/** World ticks for new bread on an empty Baker's shelf. The runner waits them logged out. */
+const BAKER_RESTOCK_WAIT = 300;
 // The items of the second pass, the catapult and the last teleport.
 const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM.bow, ITEM.arrow, ITEM.unlit, ITEM.lit, ITEM.tinderbox, 555, 563]);
 export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood(REGICIDE_FOOD).includes(id));
@@ -839,7 +848,8 @@ try {
             await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
             return q.waitUntil(() => q.hp() > before, 3);
         };
-        if (supply() < RETURN_SUPPLY) {
+        // A run that goes on in Ardougne had its bank pass before the stop.
+        if (supply() < (part === 'pass 2' ? RETURN_FLOOR : RETURN_SUPPLY)) {
             await q.walk('return provisions', [{ x: 2655, z: 3283, tol: 1 }]);
             const handle = prepHandle(q), full = q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
             // Use a meal before banking so its slot can carry another fish through the pass.
@@ -847,24 +857,24 @@ try {
             // A pack that is full of other items has no room for the fish. Then a second round eats up and stores what the
             // way back does not use.
             for (const store of [false, true]) {
-                if (supply() >= RETURN_SUPPLY) break;
+                if (supply() >= (store ? RETURN_FLOOR : RETURN_SUPPLY)) break;
                 while (store && await eat(full - 9)) await q.waitTicks(2);
                 let bank = await openBankChecked(handle, 'return provisions');
                 if (store && await depositPack(q.s, item => keepForReturn(item.id))) bank = await openBankChecked(handle, 'return provisions');
                 const { requests } = returnMeals(q.hp(), q.inv(), bank);
                 await withdrawIdsChecked(handle, requests);
-                if (store && supply() < RETURN_SUPPLY) await withdrawIdsChecked(handle, [{ id: 995, amount: Math.min(BAKER_COINS, bank[995] ?? 0) }]);
+                if (store && supply() < RETURN_FLOOR) await withdrawIdsChecked(handle, [{ id: 995, amount: Math.min(BAKER_COINS, bank[995] ?? 0) }]);
                 await closeBankChecked(handle);
                 console.log(`REGICIDE_RETURN ${JSON.stringify({ supply: supply(), requests })}`);
             }
         }
         for (const id of [1891, 2309] as const) {
-            const buy = bakerMeal(id, supply(), q.inv().length);
+            const buy = supply() < RETURN_FLOOR ? bakerMeal(id, supply(), q.inv().length) : undefined;
             if (!buy) continue;
             const why = await buyFromShops(q.s, await getWorld(), [buy]);
             console.log(`REGICIDE_BAKER ${JSON.stringify({ id, count: buy.count, supply: supply(), ...(why ? { why } : {}) })}`);
         }
-        if (supply() < RETURN_SUPPLY) await q.fail('return trip short of food');
+        if (supply() < RETURN_FLOOR) await q.fail(`return trip short of food ${waitOfflineText(BAKER_RESTOCK_WAIT)}`);
     }
     if (from('up2')) {
         await pass(2);
