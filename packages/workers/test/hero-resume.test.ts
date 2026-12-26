@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseJm2 } from '../../knowledge/src/jm2';
 import { FALADOR_COOK_RANGE } from '../../../scripts/generated/quest-hero';
-import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld } from '../src/quest/hero-resume';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld, heroSarimAirs, heroTeleportBill } from '../src/quest/hero-resume';
 
 const counts = (ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 // HaggisIron's pack and worn items when plan-39-heroes-quest stopped in the mansion (status file).
@@ -109,4 +109,28 @@ describe('heroResumeKitHeld', () => {
 test('the journal title of the server matches', () => {
     expect(HERO_JOURNAL_TITLE.test("@dre@Heroes' Quest")).toBe(true);
     expect(HERO_JOURNAL_TITLE.test('@dre@Heroes Quest')).toBe(false);
+});
+
+describe('heroSarimAirs', () => {
+    const held = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
+
+    test('live WeeHaggis buys the airs of its next teleports at Betty', () => {
+        // 1 air, 3 laws and 186 coins on the way to Gerrant.
+        const want = heroSarimAirs(held({ 556: 1, 563: 3, 995: 186 }), 1);
+        expect(want).toBe(15);
+        // The Falador cast out of Taverley dungeon, then the Lumbridge and Varrock casts of the Smithing row.
+        const bill = heroTeleportBill(['magic:falador_teleport', 'magic:lumbridge_teleport', 'magic:varrock_teleport']);
+        expect(want).toBeGreaterThanOrEqual(bill[556]!);
+    });
+
+    test('no stop without a law rune, spare coins or a slot, or with the airs held', () => {
+        expect(heroSarimAirs(held({ 556: 1, 995: 500 }), 5)).toBe(0);
+        expect(heroSarimAirs(held({ 556: 1, 563: 3, 995: 120 }), 5)).toBe(0);
+        expect(heroSarimAirs(held({ 563: 3, 995: 500 }), 3)).toBe(0);
+        expect(heroSarimAirs(held({ 556: 6, 563: 3, 995: 500 }), 5)).toBe(0);
+    });
+
+    test('the coins of Gerrant and his bait stay in the pack', () => {
+        expect(heroSarimAirs(held({ 556: 2, 563: 3, 995: 135 }), 1)).toBe(9);
+    });
 });
