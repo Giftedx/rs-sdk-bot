@@ -163,12 +163,13 @@ export function sigilEntryHp(maxHp: number, melee: boolean): number {
 // westward target sent the player south of the jail into overlapping attacks.
 export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 
-// The flee guard can act before a meal lands. Stay above its two-hit line
-// after a market hit (14) and poison (2), even on the west gate approach.
-export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean): number {
+// Keep two market hits plus poison covered. Allow another hit where HP
+// permits. At 37 HP, a fixed 44 spends a whole meal on each poison tick.
+export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean, maxHp = 99): number {
     if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
         pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
-    return 2 * 14 + 14 + 2;
+    const twoHits = 2 * 14 + 2;
+    return Math.max(twoHits, Math.min(twoHits + 14, maxHp - 7));
 }
 
 // walkStop checks its predicate both inside walkPath and before a retry.

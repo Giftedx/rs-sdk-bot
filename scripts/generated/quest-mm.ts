@@ -237,7 +237,7 @@ try {
         sharks = -1;
         if (mealBusy() || locOpPending) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
-        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree()));
+        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
         nextBite = q.T() + EAT_TICKS; sharks = meals();

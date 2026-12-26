@@ -186,6 +186,14 @@ describe('Monkey Madness pure helpers', () => {
             expect(battleGuideApproach(undefined, afterTalk, false)).toBeNull();
         }
     });
+    test('the 37 HP route saves a bite for real damage and keeps two market hits plus poison covered', () => {
+        const pos = { worldX: 2778, worldZ: 2785 };
+        expect(atollEatAt(pos, false, 37)).toBe(30);
+        expect(atollEatAt(pos, false, 75)).toBe(44);
+        expect(atollEatAt(pos, true, 37)).toBe(0);
+        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(0);
+    });
+
     test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
         for (const [worldX, worldZ, hp] of [[2726,2743,25], [2765,2704,23], [2772,2801,28], [2801,2785,36]]) {
             const pos = { worldX, worldZ };
