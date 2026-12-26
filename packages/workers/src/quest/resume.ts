@@ -1710,8 +1710,11 @@ export function tbwtHeld(stage: number): readonly number[] {
     }
 }
 
+// Zambo sells three bottles at base 30, delta 2% per missing bottle (karamja.npc, boozeshop).
+// Customs takes rum on the way out, so keep the last bottle's price beyond both fares.
+export const TBWT_PENINSULA_COINS = 2 * 30 + Math.ceil(30 * 1.04);
 // At stage 3 the script gets the jogre bones on Karamja, then a non-bronze spear from the Crafting Guild peninsula
-// hobgoblins when it holds 60 coins (quest-tbwt.ts), then sails back. Held jogre bones, no spear and the coins: the
+// hobgoblins when it can afford the trip, then sails back. Held jogre bones, no spear and the coins: the
 // resume starts at the hobgoblins, not at Timfraku and back across the sea.
 export const TBWT_HOBGOBLINS = { x: 2908, z: 3290, level: 0 } as const;
 const TBWT_SPEARS = [1239, 1241, 1243, 1245, 1247, 3171, 3172, 3173, 3174, 3175, 3176];
@@ -1719,7 +1722,7 @@ const TBWT_SPEARS = [1239, 1241, 1243, 1245, 1247, 3171, 3172, 3173, 3174, 3175,
 export const TBWT_BANANA = { x: 2918, z: 3161, level: 0 } as const;
 export function tbwtStart(stage: number, held: (id: number) => number): typeof TBWT_HOBGOBLINS | typeof TBWT_BANANA | undefined {
     if (stage === 3 && held(3157) > 0 && held(3164) === 0) return TBWT_BANANA;
-    if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < 60) return undefined;
+    if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < TBWT_PENINSULA_COINS) return undefined;
     return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
 }
 

@@ -29,6 +29,7 @@ import {
     atollEatAt,
     gardenCrossingReady,
     gardenWalkPrayer,
+    gardenGuardThreat,
     auntGardenExitTicks,
     auntLoginWait,
     auntTicksToGarden,
@@ -237,7 +238,7 @@ try {
         sharks = -1;
         if (mealBusy() || locOpPending) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
-        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree()));
+        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
         nextBite = q.T() + EAT_TICKS; sharks = meals();
@@ -584,7 +585,8 @@ try {
     let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
-        if (want <= 0 || q.cnt(995) - travelCoins < 212 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
+        // A return crossing can be one meal short with only a crunchy (85) left in the purse.
+        if (want <= 0 || q.cnt(995) - travelCoins < 85 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -598,12 +600,17 @@ try {
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - travelCoins, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
-        for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
+        // With a small HP bar and a short purse, poison costs bites. Buy
+        // enough for both crossings when the pack has room for them.
+        const stretch = (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) < 44 &&
+            money < MEAL_COINS && Math.min(free, want) >= 15;
+        const menu = stretch ? [BATTAS, CRUNCHIES, BOWLS, BOMBS] : [BOMBS, BOWLS, BATTAS, CRUNCHIES];
+        for (const ids of menu) {
             for (const item of shelf) {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
                 // Only repeated purchases of the same slot increase by shop_delta; estimate total spend per item cleanly.
                 const avgPrice = item.buyPrice * 1.05;
-                let n = Math.min(item.count, free, left, Math.floor(money / Math.max(1, Math.ceil(avgPrice))));
+                let n = Math.min(item.count, free, left, Math.max(Number(money >= item.buyPrice), Math.floor(money / Math.max(1, Math.ceil(avgPrice)))));
                 if (n <= 0) continue;
                 free -= n; left -= n; money -= Math.ceil(n * (n === 1 ? item.buyPrice : avgPrice));
                 while (n > 0) {
@@ -2249,14 +2256,15 @@ try {
                         // hp-floor stop). While one targets the bot, the wait and the walk hold Protect from Melee
                         // (gardenWalkPrayer); Missiles go on for the archers when the guard is off.
                         const selfSlot = (q.s.client as any)?.selfSlot;
-                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^monkey guard$/i.test(n.name ?? '') && n.distance <= 3
-                            && (typeof selfSlot === 'number' && selfSlot >= 0 ? n.targetIndex === 32768 + selfSlot : n.targetIndex >= 32768));
+                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => gardenGuardThreat(n, selfSlot));
                         let held = -1;
                         const hold = (prayer: number) => {
                             if (held === prayer) return;
                             cover?.release();
                             want = prayer;
-                            cover = q.protectPrayer(prayer);
+                            // The crossing needs confirmed protection while eating. A flick
+                            // between a bite and the first step can expose a guard hit.
+                            cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, prayer, 'steady') : undefined;
                             held = prayer;
                         };
                         const healed = () => q.hp() >= gardenReserve && pts() > 0;

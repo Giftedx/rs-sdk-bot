@@ -1867,6 +1867,18 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // In a saved order the arrow trip can leave Fletching just short of 40.
+    // Cut only the shortbows still needed. The normal oak step covers an empty bank.
+    if (row === 'fletch-banked-willows' && order.indexOf('fletch-40-unlock') > order.indexOf(row)) {
+        const unlock = PLAN_ROWS['fletch-40-unlock']!;
+        if ('steps' in unlock) spec = { ...spec, steps: [
+            spec.steps[0]!,
+            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_shortbow MAX_MAKE=10 CAP=600 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=40',
+                needsLevel: { skill: 'Fletching', level: 35 }, extra: true, skipAtLevel: { skill: 'Fletching', level: 40 } },
+            ...unlock.steps,
+            ...spec.steps.slice(1),
+        ] };
+    }
     // In a saved order Superheat can sit after both the furnace and every customer of its stock.
     // At 99 the worker skips all three steps. Prove that the skip preserved the remaining stock.
     if (row === 'smith-superheat-shop-99' && spec.checkSaves) {

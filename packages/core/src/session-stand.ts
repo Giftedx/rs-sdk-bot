@@ -12,10 +12,11 @@
 // every open board, Playtime.ts RELOG_PENALTY_TICKS), so the watch ends a stand at the first tick count that no
 // legit stretch reached, with a margin of 2 ticks.
 import { isAnyWindowOpen } from './windows';
+import { unwrapGuarded } from './worker-execution';
 
 const planned = new WeakMap<object, () => void>();
 /** A worker that waits on purpose after its commands (a thief whose stall the owner watches) starts a new stretch with this. */
-export const plannedWait = (session: object): void => planned.get(session)?.();
+export const plannedWait = (session: object): void => planned.get(unwrapGuarded(session))?.();
 
 export const STAND_TICKS = 25;
 /** The accepted commands a stand needs: one command and a wait is a planned wait, not a stand. */
@@ -429,7 +430,8 @@ export function startStandWatch(
     const limit = opts.limit ?? standTicksNow();
     if (limit <= 0 || typeof s.onCommand !== 'function') return { stop() {} };
     const w = createStandWatch({ limit });
-    planned.set(s, w.reset);
+    const owner = unwrapGuarded(s);
+    planned.set(owner, w.reset);
     let stopped = false;
     const offCommand = s.onCommand((sentAt, action, result) => {
         w.command(sentAt, (action ?? {}) as { type?: unknown }, (result as { success?: unknown } | null)?.success !== false);
@@ -444,7 +446,7 @@ export function startStandWatch(
     function stop() {
         if (stopped) return;
         stopped = true;
-        planned.delete(s);
+        if (planned.get(owner) === w.reset) planned.delete(owner);
         offTick();
         offCommand();
     }

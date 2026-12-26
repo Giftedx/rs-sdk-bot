@@ -163,12 +163,14 @@ export function sigilEntryHp(maxHp: number, melee: boolean): number {
 // westward target sent the player south of the jail into overlapping attacks.
 export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 
-// The flee guard can act before a meal lands. Stay above its two-hit line
-// after a market hit (14) and poison (2), even on the west gate approach.
-export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean): number {
+// Keep two market hits plus poison covered. Allow another hit where HP
+// permits. At 37 HP, a fixed 44 spends a whole meal on each poison tick.
+export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean, maxHp = 99): number {
     if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
         pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
-    return 2 * 14 + 14 + 2;
+    const twoHits = 2 * 14 + 2;
+    // On the jungle path the scorpion hits 15 and the flee floor rises to 30.
+    return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
 }
 
 // walkStop checks its predicate both inside walkPath and before a retry.
@@ -206,6 +208,14 @@ export function gardenCrossingReady(hp: number, minimum: number, points: number,
  */
 export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
     return guardOnMe ? 14 : 13;
+}
+
+// A two-tile guard can be in melee range before it turns to face us.
+export function gardenGuardThreat(n: { name?: string; distance: number; targetIndex?: number }, selfSlot?: number): boolean {
+    if (!/^monkey guard$/i.test(n.name ?? '') || n.distance > 3) return false;
+    const target = n.targetIndex ?? -1;
+    if (target === -1) return n.distance <= 2;
+    return selfSlot !== undefined && selfSlot >= 0 ? target === 32768 + selfSlot : target >= 32768;
 }
 
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
