@@ -1,7 +1,7 @@
 // Times the Heroes' Guild runite rocks from the public world feed (core/src/roster-feed.ts), with no account in the
-// guild. The feed gives each online player's tile about once in FEED_STEP_MS. A miner stands beside a rock and, with the
-// ore in its pack, leaves the basement for a bank: that exit is the depletion of the rock it stood at. The rock is back
-// after the respawn of mine.dbrow (2400), scaled by the players online (player_count.rs2 scale_by_playercount).
+// guild. The feed gives each online player's tile about once in FEED_STEP_MS. A miner waits beside a rock and, with the
+// ore in its pack, leaves the basement for a bank. It can look at the other rock on the way out, so the exit times the
+// rock where it waited (DWELL_MS), at the time that it left that rock. The rock is back after the respawn of mine.dbrow (2400), scaled by the players online (player_count.rs2 scale_by_playercount).
 // The record is the one a spotter account writes (runite-spot.ts), so the runner's logged-out wait and the miner use it
 // as they use a spotter's.
 import { followWorldRoster, type RosterRow } from '../../../core/src/roster-feed';
@@ -19,6 +19,8 @@ export const FEED_STEP_MS = 4_000;
 export const FEED_LOST_MS = 30_000;
 /** A player farther than this from both rocks has left them. */
 export const ROCK_AREA_TILES = 6;
+/** A stay beside a rock at least this long is a wait for its ore. A shorter one is a look. */
+export const DWELL_MS = 30_000;
 /** A depletion this many ticks before the rock is due is a move with no ore. */
 export const EARLY_TICKS = 40;
 
@@ -39,8 +41,9 @@ export function runiteFeedWatch(o: { ignore?: ReadonlySet<string>; seed?: SpotRe
         tiles: rocks, isUp: (f, t) => (f.rock === t ? f.up : null), tickMs, maxRespawnTicks: SPOT_RESPAWN_TICKS, seed: o.seed,
     });
     const minedAt = (rock: SpawnTile) => spotter.snapshot(0).rocks.find(r => r.x === rock.x && r.z === rock.z)?.depletedAtMs;
-    /** The rock that each player in the area last stood beside, and when. */
-    const stood = new Map<string, { rock: SpawnTile; atMs: number }>();
+    /** The stay of each player in the area beside a rock, and the last long one before it. */
+    type Stay = { rock: SpawnTile; fromMs: number; atMs: number };
+    const stood = new Map<string, Stay & { waited?: Stay }>();
     return {
         /** Returns the rocks that this frame shows mined. */
         observe(rows: readonly RosterRow[], nowMs: number): SpawnTile[] {
@@ -52,7 +55,10 @@ export function runiteFeedWatch(o: { ignore?: ReadonlySet<string>; seed?: SpotRe
             for (const [name, r] of at) {
                 if (o.ignore?.has(name) || r[4] !== 0) continue;
                 const rock = rocks.find(k => gap(k, { x: r[2], z: r[3] }) <= 1);
-                if (rock) stood.set(name, { rock, atMs: nowMs });
+                const was = stood.get(name);
+                if (!rock) continue;
+                if (was?.rock === rock) was.atMs = nowMs;
+                else stood.set(name, { rock, fromMs: nowMs, atMs: nowMs, waited: was && was.atMs - was.fromMs >= DWELL_MS ? was : was?.waited });
             }
             for (const [name, last] of stood) {
                 const r = at.get(name);
@@ -60,11 +66,11 @@ export function runiteFeedWatch(o: { ignore?: ReadonlySet<string>; seed?: SpotRe
                 if (!r) { stood.delete(name); continue; }
                 if (rocks.some(k => gap(k, { x: r[2], z: r[3] }) <= ROCK_AREA_TILES)) continue;
                 stood.delete(name);
-                const { rock } = last, before = minedAt(rock);
-                if (before !== undefined && last.atMs < before + (respawnTicks - EARLY_TICKS) * tickMs) continue;
+                const { rock, atMs } = last.atMs - last.fromMs >= DWELL_MS ? last : last.waited ?? last, before = minedAt(rock);
+                if (before !== undefined && atMs < before + (respawnTicks - EARLY_TICKS) * tickMs) continue;
                 respawnTicks = scaledRespawn(rows.length);
-                spotter.observe({ rock, up: true }, last.atMs - tickMs);
-                spotter.observe({ rock, up: false }, last.atMs);
+                spotter.observe({ rock, up: true }, atMs - tickMs);
+                spotter.observe({ rock, up: false }, atMs);
                 mined.push(rock);
             }
             return mined;
