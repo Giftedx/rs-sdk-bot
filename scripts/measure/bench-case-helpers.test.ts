@@ -6,6 +6,20 @@ import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
 
+test('Haggis Slayer compares staged weapons with the same bank and early task pool', () => {
+    const cases = buildSkillerAndWorkerCases();
+    const get = (name: string) => cases.find(c => c.key === 'extra:slayer-haggis-' + name)!;
+    const dagger = get('dagger').presetConfig!;
+    const whip = get('whip').presetConfig!;
+    expect(whip.skills).toEqual(dagger.skills);
+    expect(whip.varps).toEqual({ 43: 1, 65: 10, 147: 6 });
+    expect(whip.varps).toEqual(dagger.varps);
+    expect(whip.bank).toEqual(dagger.bank);
+    expect(whip.equipment?.find(i => i.slot === 3)?.id).toBe(4151);
+    expect(dagger.equipment?.find(i => i.slot === 3)?.id).toBe(1231);
+    expect(get('dagger').pass('RESULT ok Slayer {"level":98}')).toBe(false);
+});
+
 test('the null varps are the permanent coord and boolean varps of the server content', () => {
     const root = new URL('../../vendor/rs-sdk/server/content/', import.meta.url);
     const pack = readFileSync(new URL('pack/varp.pack', root), 'utf8').split(/\r?\n/);

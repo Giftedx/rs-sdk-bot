@@ -3160,7 +3160,9 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     let detail: string, ok = false;
     try {
         const result = await runSlayerTraining(s, target, cap, watch.isStopped, crowd, amuletXp);
-        detail = JSON.stringify(result);
+        detail = JSON.stringify({ ...result, levels: {
+            Defence: s.sdk.getSkill('Defence')?.baseLevel, Hitpoints: s.sdk.getSkill('Hitpoints')?.baseLevel,
+        } });
         ok = true;
     } catch (e) {
         detail = String(e);

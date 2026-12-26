@@ -1983,6 +1983,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         current: { Hitpoints: 73 }, varps: { 102: 36, 394: 10, 395: 37 }, equipment: [{ id: 1205, count: 1, slot: 3 }],
         inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 333, count: 1 })), { id: 995, count: 6000 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] },
     },
+    // Public Overall. The helper stages the tradeable kit. Haggis keeps the staff and pebble from Lost City and Waterfall.
+    // Only the quest flags relevant to the task pool and camp access are set. Count the handover in the worker time.
+    ...([['dagger', 1231], ['whip', 4151]] as const).map(([name, weapon]): BenchCase => ({
+      key: 'extra:slayer-haggis-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('"level":99') && s.includes('"Defence":99,"Hitpoints":99'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3253, z: 3420, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 80, Hitpoints: 90, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 65: 10, 147: 6 },
+        equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
+        bank: [{ id: 995, count: 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
+          { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
+          { id: 385, count: 60 }, { id: 145, count: 24 }, { id: 157, count: 24 }, { id: 3853, count: 8 }] },
+    })),
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
     // live NotHaggis at Slayer 94 with its laws spent.
