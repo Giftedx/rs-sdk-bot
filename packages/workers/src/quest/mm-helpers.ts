@@ -209,6 +209,14 @@ export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
     return guardOnMe ? 14 : 13;
 }
 
+// A two-tile guard can be in melee range before it turns to face us.
+export function gardenGuardThreat(n: { name?: string; distance: number; targetIndex?: number }, selfSlot?: number): boolean {
+    if (!/^monkey guard$/i.test(n.name ?? '') || n.distance > 3) return false;
+    const target = n.targetIndex ?? -1;
+    if (target === -1) return n.distance <= 2;
+    return selfSlot !== undefined && selfSlot >= 0 ? target === 32768 + selfSlot : target >= 32768;
+}
+
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
 // the same clicks changes which tiles get sampled. Each leg ends on an
 // exact tile to align the next run, even on the return trip without runes.

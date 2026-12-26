@@ -13,6 +13,7 @@ import {
     atollEatAt,
     gardenCrossingReady,
     gardenWalkPrayer,
+    gardenGuardThreat,
     GARDEN_BEND,
     templeEdgeStall,
     AUNT_LAP_TICKS,
@@ -186,6 +187,16 @@ describe('Monkey Madness pure helpers', () => {
             expect(battleGuideApproach(undefined, afterTalk, false)).toBeNull();
         }
     });
+    test('garden cover starts before the adjacent guard publishes its target', () => {
+        const guard = { name: 'Monkey Guard', distance: 2, targetIndex: -1 };
+        expect(gardenGuardThreat(guard, 3)).toBe(true);
+        expect(gardenGuardThreat({ ...guard, name: 'Monkey Archer' }, 3)).toBe(false);
+        expect(gardenGuardThreat({ ...guard, distance: 3 }, 3)).toBe(false);
+        expect(gardenGuardThreat({ ...guard, distance: 3, targetIndex: 32771 }, 3)).toBe(true);
+        expect(gardenGuardThreat({ ...guard, targetIndex: 32772 }, 3)).toBe(false);
+        expect(gardenGuardThreat({ ...guard, distance: 4, targetIndex: 32771 }, 3)).toBe(false);
+    });
+
     test('the 37 HP route saves a bite for real damage and keeps two market hits plus poison covered', () => {
         const pos = { worldX: 2778, worldZ: 2785 };
         expect(atollEatAt(pos, false, 37)).toBe(30);

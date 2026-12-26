@@ -29,6 +29,7 @@ import {
     atollEatAt,
     gardenCrossingReady,
     gardenWalkPrayer,
+    gardenGuardThreat,
     auntGardenExitTicks,
     auntLoginWait,
     auntTicksToGarden,
@@ -2254,8 +2255,7 @@ try {
                         // hp-floor stop). While one targets the bot, the wait and the walk hold Protect from Melee
                         // (gardenWalkPrayer); Missiles go on for the archers when the guard is off.
                         const selfSlot = (q.s.client as any)?.selfSlot;
-                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^monkey guard$/i.test(n.name ?? '') && n.distance <= 3
-                            && (typeof selfSlot === 'number' && selfSlot >= 0 ? n.targetIndex === 32768 + selfSlot : n.targetIndex >= 32768));
+                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => gardenGuardThreat(n, selfSlot));
                         let held = -1;
                         const hold = (prayer: number) => {
                             if (held === prayer) return;
