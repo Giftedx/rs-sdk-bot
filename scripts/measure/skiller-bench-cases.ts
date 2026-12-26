@@ -2820,6 +2820,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:zoo-iron-route-66', script: 'scripts/route/zoo-iron.ts', preset: 'fresh_lumbridge', scriptArgs: ['66'], timeoutMs: 600_000,
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /zoo-iron \{"ok":true,"mining":66,/.test(s),
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Mining: 64, Hitpoints: 10 }, bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1351, count: 1 }] } },
+    // The same route with one load banked for Smithing before the drop phase, and the last load after it: 25 + 24 ores.
+    { key: 'extra:zoo-iron-route-bank', script: 'scripts/route/zoo-iron.ts', preset: 'fresh_lumbridge', scriptArgs: ['66', 'BANK_IRON=49'], timeoutMs: 600_000,
+      output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /zoo-iron \{"ok":true,"mining":66,"ores":\d+,"banked":49,/.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Mining: 64, Hitpoints: 10 }, bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1351, count: 1 }] } },
     // The same detour with no rune: the bar smelted at a furnace (smelting.rs2 use_furnace). Skills and kit are the plan's
     // at wc-3t-draynor (rune-pickaxe runs first; dig-site passes Mining 85; knights-sword ends near Smithing 87;
     // dorics-quest done, varp 31 doricquest 100). swamp-*: the Lumbridge Swamp east mine and the Lumbridge furnace;

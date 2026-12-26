@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { AXES } from './fm-unlock';
 import { PICKAXES } from './smith-unlock';
-import { IRON_ORE_XP, KNIFE, NORMAL_LOG, ORE_SLOTS, TICKS_PER_ORE_CAP, kitNeeds, oresFor, readyAtRocks, zooSlotsNeeded } from './zoo-iron';
+import { bankIronFromEnv, IRON_ORE_XP, KNIFE, LAST_LOAD, NORMAL_LOG, ORE_SLOTS, TICKS_PER_ORE_CAP, kitNeeds, oresFor, oresToBank, readyAtRocks, zooSlotsNeeded } from './zoo-iron';
 
 test('the ore count lifts the Mining XP to the level, and none past it', () => {
     expect(oresFor(xpForLevel(99))).toBe(0);
@@ -11,6 +11,23 @@ test('the ore count lifts the Mining XP to the level, and none past it', () => {
     expect(oresFor(xpForLevel(99) - IRON_ORE_XP - 1)).toBe(2);
     // Mining 64 to 99 is the bench's 1,041 ores (extra:mining-zoo-knife-99).
     expect(oresFor(xpForLevel(64))).toBeGreaterThanOrEqual(1000);
+});
+
+test('the bank loads and the last load give the Smithing row its ore, and a restart banks only the rest', () => {
+    expect(oresToBank(271, 0, 540)).toBe(271 - LAST_LOAD);
+    expect(oresToBank(271, 100, 440)).toBe(171 - LAST_LOAD);
+    // The bank loads are done: the drop phase keeps its last load.
+    expect(oresToBank(271, 247, 290)).toBe(0);
+    expect(oresToBank(271, 300, 290)).toBe(0);
+    // Mining 99 needs fewer ores than the Smithing row.
+    expect(oresToBank(271, 0, 60)).toBe(60 - LAST_LOAD);
+    expect(oresToBank(271, 0, 10)).toBe(0);
+});
+
+test('BANK_IRON is off, every load, the last load, or a count', () => {
+    expect([undefined, '0', '1', 'last', '271'].map(bankIronFromEnv)).toEqual([false, false, true, 'last', 271]);
+    expect(() => bankIronFromEnv('all')).toThrow('BANK_IRON');
+    expect(() => bankIronFromEnv('24')).toThrow('BANK_IRON');
 });
 
 test('the kit takes only what the account lacks; a held log needs no axe', () => {

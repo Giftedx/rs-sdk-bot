@@ -1652,7 +1652,7 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     expect(stepsOf('mine-zoo-iron')[0]).toBe(KNIFE_STEP);
     expect(stepDecision(KNIFE_STEP, view({ ownedIds: new Set([KNIFE]) })).run).toBe(false);
     expect(stepDecision(KNIFE_STEP, view({ ownedIds: new Set() })).run).toBe(true);
-    expect(parseStep(stepsOf('mine-zoo-iron')[1]!.text).env.BANK_IRON).toBe('last');
+    expect(parseStep(stepsOf('mine-zoo-iron')[1]!.text).env.BANK_IRON).toBe('271');
     expect(order.indexOf('mine-zoo-iron')).toBeLessThan(order.indexOf('smith-iron-furnace'));
 });
 
