@@ -1676,6 +1676,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && i.id !== 952),
           { id: 2309, count: 2 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":227,[^}]*"count":2,/.test(s) },
+    // The whole kit and food owned, so no other buy stops at Jiminua: `stop` makes the stop for the vials, `pass` is the same
+    // row without them. The tick difference is the price of the stop.
+    ...([['stop', ' QUEST_LATER_VIALS=1'], ['pass', '']] as const).map(([mode, flag]): BenchCase => ({
+      key: `extra:jungle-shilo-vials-${mode}`, script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+      scriptArgs: [`scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen${flag}`, 'scripts/aio-quester.ts sweep zombiequeen'],
+      presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
+        skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229].includes(i.id)),
+          { id: 329, count: 40 }, { id: 995, count: 500 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":227,/.test(s) === (mode === 'stop') })),
     // The rows between the Lundail trip and craft-flax that cast teleports, with a short bank: 47 laws, as FastHaggis has
     // after its 5 casts of The Grand Tree and Monkey Madness. `full` holds the 62 Telekinetic Grab laws and so casts
     // nothing; `short` holds 23 (plan-stages.ts shortBankHolds).

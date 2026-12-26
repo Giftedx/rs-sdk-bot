@@ -3183,14 +3183,19 @@ const KARAMJA_VIAL_NPCS: readonly number[] = [560, 516];
  * Watchtower and Legends' Quest, and an empty vial for the Digsite Quest.
  */
 export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227, count: 3 }, { id: 229, count: 1 }];
+/** Jiminua's store is 3 tiles off the walk from the Brimhaven boat to Trufitus. */
+const JIMINUA_STOP = { npcId: 560, npc: 'Jiminua', tile: { x: 2767, z: 3122, level: 0 } } as const;
 /**
- * The vials that the Jungle Potion sweep buys at the Karamja shop where it already stops. Aemad beside Watchtower's prep
- * showed 0 vials of water on 74 of 85 live opens, and that prep then fetched one through Taverley and Karamja: 759, 1,156
- * and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) against 243 with the vial. `atLeast: 0` keeps an empty shelf
- * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
+ * The vials that the Jungle Potion sweep buys at the Karamja shop where it stops. An account without a vial of water makes
+ * the stop for them. Aemad beside Watchtower's prep showed 0 vials of water on 84 of 95 live opens, and that prep then
+ * fetched one from Karamja: 746, 759, 1,156 and 1,129 ticks live (WeeHaggis, FastHaggis, HaggisAgain, HaggisBTW) against
+ * 243 with the vial. `atLeast: 0` keeps an empty shelf from failing the sweep. The row sets QUEST_LATER_VIALS=1
+ * (plan-stages.ts shilo-village).
  */
 export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number }): { buys: Buy[]; extraCoins: number } {
-    const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
+    const none = countItems(o.pack, 227) + countItems(o.bank, 227) === 0;
+    const stop = o.wanted && o.quest === 'junglepotion'
+        ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) ?? (none ? JIMINUA_STOP : undefined) : undefined;
     const out: Buy[] = [];
     let slots = o.freeSlots, extraCoins = 0;
     for (const v of stop ? LATER_VIALS : []) {
