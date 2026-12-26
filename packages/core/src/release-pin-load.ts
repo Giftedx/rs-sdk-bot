@@ -11,7 +11,7 @@
 // through pinnedSource. Every other file of the release stays on disk: the data files (JSON, wasm, lock and manifest
 // files) and the vendor trees, whose modules other plugins rewrite (collision-lazy.ts, bunzip-cache.ts,
 // inprocess/headless-slim.ts). drift() names those that changed since the pin. A JSON file of PINNED_JSON (release-pin.ts)
-// is no such file: its only reader takes it through pinnedSource.
+// is read through pinnedSource by the planners.
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';

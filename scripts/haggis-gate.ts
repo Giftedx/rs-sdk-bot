@@ -12,6 +12,7 @@ import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import {atomicJson} from '../packages/core/src/plan-lock';
 import {liveFleetDataDir,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {RESERVED_ACCOUNTS} from '../packages/core/src/specialist-boards';
+import { activePin } from '../packages/core/src/release-pin-load';
 
 const RESERVED_SET=new Set(RESERVED_ACCOUNTS.map(n=>n.toLowerCase()));
 const UNFERMENTED_WINE_ID=1995;
@@ -82,6 +83,7 @@ export function evaluateLaunch(root:string,snapshot:string,now=Date.now(),author
   const opts={travel:haggisTravel(),mode:'realistic' as const,tricks:new Set(TRICKS)};
   const activities=haggisActivities(),targets=loadSnapshot(join(root,snapshot)),plan=scheduleOverall(targets,activities,opts);
   read('packages/planner/src/haggis-boards.json');
+  if(activePin()?.changed(file=>file==='packages/planner/src/haggis-boards.json').length)throw Error('The pinned Haggis plan differs from the launch table. Load the current release.');
   const detail=overallWins(plan,applyLevers(activities,{}));
   for(const b of plan.boards)if(b.deadline!==null&&typeof b.finish==='number'&&Number.isFinite(b.finish)&&b.finish>0)expected[b.id]=b.finish;
   requirements=overallRequirementsFor(activities,opts,plan).supplies;return detail;
