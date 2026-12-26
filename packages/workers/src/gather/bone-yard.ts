@@ -2,6 +2,8 @@
 // account takes a bone, buries it where it stands and runs to the next one. World spawns keep Iron Man status
 // (rs-sdk Obj.ironmanReasonFor: a respawning item has no disqualify reason).
 import { XP_RATE } from '../../../core/src/content-facts';
+import { siteToken } from '../../../core/src/site-census';
+import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
 
 export interface YardSpawn { x: number; z: number; id: number; xp: number; respawn: number }
 
@@ -39,6 +41,12 @@ export const keepWaitOver = (shortXp: number, ticksWithoutBone: number): boolean
 /** How far from the yard another player still counts as a visitor, and how long after its last sight nothing is taken. */
 const VISITOR_MARGIN = 16;
 export const VISITOR_CLEAR_MS = 60_000;
+
+/** The logged-out wait for a player who can attack, before the census of the site holds the login (gateRerunLogin). */
+const HUNTER_OFFLINE_TICKS = 75;
+/** A killer reads the same feed and reaches the yard about 80 ticks after the account. The trip goes on after the wait. */
+export const yardHunterError = (players: readonly string[]): string =>
+    `bone-yard: ${players.join(',')} near the yard ${waitOfflineText(HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('bone-yard')}`;
 
 /**
  * Other players in the yard, from the world feed. A bone that another player dropped on a spawn tile ends Iron Man status

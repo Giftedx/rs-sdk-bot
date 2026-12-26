@@ -1570,6 +1570,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return arrived(walkedEarly ?? await corridor());
     };
     // reserve: item ids and counts the router may not spend on a teleport (a law-rune farm keeps the runes it farms).
+    const stopAsked = opts.stop;
     const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts: { reserve?: ReadonlyMap<number, number> } = {}): Promise<void> => {
         await guard(label);
         const target = { x: to.x, z: to.z, level: to.level ?? 0 };
@@ -1580,7 +1581,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         for (let attempt = 0; attempt < (opts.reserve ? 2 : 1); attempt++) {
             const t1 = T(), ac = new AbortController();
             routing = true;
-            const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+            const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP || stopAsked?.()) ac.abort('quest guard'); });
             try { const [world, { walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]); routed = await walkFar(s, world, target, 150, routeOpts(ac.signal, opts.reserve)); }
             catch (e) { routed = { ok: false, reason: String(e), detail: String(e) }; }
             finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }

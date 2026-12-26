@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { gateSiteOf, playersIn, RESOURCE_SITES, type RosterRow } from '../../core/src/site-census';
 import { objSpawns } from '../../core/src/spawn-index';
-import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, VISITOR_CLEAR_MS, YardVisitors, YardWatch, type YardSpawn } from '../src/gather/bone-yard';
+import { isContestedWait, shouldWaitOffline } from '../../core/src/wait-offline';
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
+import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, VISITOR_CLEAR_MS, yardHunterError, YardVisitors, YardWatch, type YardSpawn } from '../src/gather/bone-yard';
 
 const bones = (x: number): YardSpawn => ({ x, z: 0, id: 526, xp: 112.5, respawn: 100 });
 const big = (x: number): YardSpawn => ({ x, z: 0, id: 532, xp: 375, respawn: 50 });
@@ -45,6 +48,18 @@ describe('bone yard', () => {
         yard.accept([{ name: 'Near', x: 3190, z: 3741 }], 80_000);
         expect(yard.clear(100_000, true)).toBe(false);
         expect(yard.clear(80_000 + VISITOR_CLEAR_MS, true)).toBe(true);
+    });
+    test('a player who can attack stops the trip a run away, and a weak one only in the yard', () => {
+        const row = (name: string, x: number, z: number, combat: number): RosterRow => [1, name, x, z, 0, combat];
+        const near = (...rows: RosterRow[]) => playersIn(rows, RESOURCE_SITES['bone-yard'], new Set(['own']));
+        expect(near(row('Killer', 3170, 3650, 126), row('Weak', 3214, 3673, 91), row('Own', 3230, 3740, 126))).toEqual(['Killer']);
+        expect(near(row('Weak', 3230, 3740, 40))).toEqual(['Weak']);
+        // The place where the killers stand between two hunts, and Edgeville.
+        expect(near(row('Post', 3078, 3640, 126), row('Bank', 3094, 3493, 126))).toEqual([]);
+    });
+    test('the stop for a hunter waits logged out until the census finds the yard empty', () => {
+        const result = `RESULT fail ${yardHunterError(['Killer'])}`;
+        expect([gateSiteOf(result, LIVE_SERVER), isContestedWait(result), shouldWaitOffline(result, 0)]).toEqual(['bone-yard', true, 75]);
     });
     test('a dead feed blocks the yard', () => {
         const yard = new YardVisitors(0, 'HaggisNew');

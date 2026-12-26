@@ -13,7 +13,7 @@ import { isLiveWorld, LIVE_SERVER } from './websocket-proxy';
 
 export { readWorldRoster, type RosterRow };
 
-export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number };
+export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'all'> };
 
 // Each box holds the resource tiles with 3 tiles of margin: a player close enough to take the resource on its respawn.
 // heroes-runite: HEROES_RUNITE_ROCKS 2937,9882 and 2941,9884 (workers/src/gather/mining.ts). shilo-gems: the gem rocks
@@ -30,6 +30,14 @@ export const RESOURCE_SITES = {
     // running player takes 55 ticks for them, and a safe logout takes about 30. A player at combat 126 killed an Iron Man
     // with 94 Hitpoints there in 10 s, twice.
     'wild-course': { minX: 2880, maxX: 3250, minZ: 3820, maxZ: 3990, level: 0, minCombat: 70 },
+    // The Wilderness bone yard (workers/src/gather/bone-yard.ts BONE_YARD) and about 110 tiles of land around it, for the
+    // same 55 ticks. The west side ends before 3078,3640, where the killers stand between two hunts. The yard is Wilderness
+    // level 30 at most, so a player below combat 94 cannot attack an account of 124. In the yard each player counts: a
+    // bone that a player drops ends Iron Man status.
+    'bone-yard': {
+        minX: 3082, maxX: 3396, minZ: 3560, maxZ: 3866, level: 0, minCombat: 94,
+        all: { minX: 3184, maxX: 3301, minZ: 3704, maxZ: 3771, level: 0 },
+    },
 } as const satisfies Record<string, SiteBox>;
 export type ResourceSite = keyof typeof RESOURCE_SITES;
 
@@ -49,13 +57,16 @@ export function parseSiteToken(result: string): ResourceSite | null {
 export const gateSiteOf = (result: string, server: string | undefined): ResourceSite | null =>
     isLiveWorld(server) ? parseSiteToken(result) : null;
 
+const inBox = (box: Omit<SiteBox, 'minCombat' | 'all'>, x: number, z: number, level: number): boolean =>
+    level === box.level && x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ;
+
 /** The names of the players in `box`, in name order. `exclude` holds lower-case names that do not count (own accounts). */
 export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: ReadonlySet<string> = new Set()): string[] {
     const out: string[] = [];
     for (const [, name, x, z, level, combat] of rows) {
         if (exclude.has(String(name).toLowerCase())) continue;
-        if (box.minCombat !== undefined && combat < box.minCombat) continue;
-        if (level === box.level && x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ) out.push(String(name));
+        const strong = box.minCombat === undefined || combat >= box.minCombat;
+        if (strong ? inBox(box, x, z, level) : box.all && inBox(box.all, x, z, level)) out.push(String(name));
     }
     return out.sort();
 }
@@ -93,7 +104,9 @@ export const SITE_GATE_INTERVAL_MS = 30_000;
  * a camper that banks is away for one census: live HaggisAgain logged in after one empty look, found the camper back and
  * lost 97 ticks. Four looks 30 seconds apart cost no board tick.
  */
-export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4 };
+export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4, 'bone-yard': 4 };
+/** Names the site that the census found empty just before this login. The runner sets it, and the worker of the site reads it. */
+export const SITE_CLEARED_ENV = 'SITE_CLEARED';
 
 export type SiteGateEnd = 'clear' | 'timeout' | 'feed-error' | 'stopped';
 export type SiteGateResult = { end: SiteGateEnd; samples: number; waitedMs: number; others: string[]; error?: string };
