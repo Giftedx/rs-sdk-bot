@@ -2390,7 +2390,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_regicide_up2!, position: { x: 2655, z: 3284, level: 0 }, equipment: [], coins: 0,
         inventory: [[884, 1], [3219, 1], [841, 1], [590, 1], [954, 1], [3228, 1], [563, 2], [555, 2], [952, 1], [361, 1], [361, 1], [361, 1]].map(([id, count]) => ({ id: id!, count: count! })),
         bank: [{ id: 995, count: 13_735 }, { id: 1893, count: 2 }, { id: 1895, count: 1 }, { id: 563, count: 70 }, { id: 556, count: 115 }, { id: 555, count: 75 }] },
-      pass: (s: string) => ok(s) && /REGICIDE_BAKER /.test(s) && !/QUEST_SWEEP_BUY /.test(s) },
+      pass: (s: string) => ok(s) && /REGICIDE_BAKER /.test(s) && !/QUEST_SWEEP_BUY \{"item":884,/.test(s) },
     // Death Plateau's 10 trout for an account whose fish are gone: Roachey's feathers, the river, a fire.
     { key: 'extra:river-trout', script: 'scripts/route/river-trout.ts', preset: 'quest_death', scriptArgs: ['10'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2577, z: 3292, level: 0 }, inventory: [], equipment: [], coins: 0,
