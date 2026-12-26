@@ -128,6 +128,31 @@ export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:num
 // Allow fifteen meals on the first crossing and keep the optional rune money
 // out of the balance used to decide whether a return visit needs the bank.
 export const MM_MEAL_COINS = 2800;
+export const MM_BANK_FOODS = [
+    { id: 385, hp: 20 }, { id: 373, hp: 14 }, { id: 365, hp: 13 }, { id: 379, hp: 12 },
+    { id: 1891, hp: 12 }, { id: 361, hp: 10 }, { id: 329, hp: 9 }, { id: 333, hp: 7 },
+] as const;
+const CROSSING_TARGET = 15, RETURN_MINIMUM = 8, MEAL_PRICE = 212;
+// A second trip with eight meals can top up to fifteen without another visit to the knights.
+const RESTOCK_COINS = (CROSSING_TARGET - RETURN_MINIMUM) * MEAL_PRICE;
+export const GRAND_TREE_BANK = { x: 2448, z: 3482, level: 1 } as const;
+
+/** Price the same food the bank step takes, in healing order. The crossing needs room for quest items.
+ * At the post-Shilo levels the 15 meals must cover the 10 HP per slot used by atollRestock. */
+export function mmBankMeals(maxHp: number, have: (id: number) => number) {
+    if (maxHp < 75) return;
+    let left = CROSSING_TARGET, healing = 0;
+    let mixed = false;
+    for (const { id, hp } of MM_BANK_FOODS) {
+        const count = Math.min(left, have(id));
+        // The waiter stocks three of each 15 HP meal. Twelve salmon and three of these heal 153.
+        if (left >= 3 && left - count <= 3) mixed = healing + (left - 3) * hp + 3 * 15 >= CROSSING_TARGET * 10;
+        healing += hp * count;
+        left -= count;
+    }
+    if (left === 0 && healing >= CROSSING_TARGET * 10) return { take: CROSSING_TARGET, coins: RESTOCK_COINS };
+    if (mixed) return { take: CROSSING_TARGET - 3, coins: RESTOCK_COINS + 3 * MEAL_PRICE };
+}
 
 // The demon can hit 32 in melee before the first move to range three.
 export function sigilEntryHp(maxHp: number, melee: boolean): number {
@@ -138,12 +163,14 @@ export function sigilEntryHp(maxHp: number, melee: boolean): number {
 // westward target sent the player south of the jail into overlapping attacks.
 export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 
-// The flee guard can act before a meal lands. Stay above its two-hit line
-// after a market hit (14) and poison (2), even on the west gate approach.
-export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean): number {
+// Keep two market hits plus poison covered. Allow another hit where HP
+// permits. At 37 HP, a fixed 44 spends a whole meal on each poison tick.
+export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean, maxHp = 99): number {
     if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
         pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
-    return 2 * 14 + 14 + 2;
+    const twoHits = 2 * 14 + 2;
+    // On the jungle path the scorpion hits 15 and the flee floor rises to 30.
+    return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
 }
 
 // walkStop checks its predicate both inside walkPath and before a retry.
@@ -183,6 +210,14 @@ export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
     return guardOnMe ? 14 : 13;
 }
 
+// A two-tile guard can be in melee range before it turns to face us.
+export function gardenGuardThreat(n: { name?: string; distance: number; targetIndex?: number }, selfSlot?: number): boolean {
+    if (!/^monkey guard$/i.test(n.name ?? '') || n.distance > 3) return false;
+    const target = n.targetIndex ?? -1;
+    if (target === -1) return n.distance <= 2;
+    return selfSlot !== undefined && selfSlot >= 0 ? target === 32768 + selfSlot : target >= 32768;
+}
+
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
 // the same clicks changes which tiles get sampled. Each leg ends on an
 // exact tile to align the next run, even on the return trip without runes.
@@ -200,11 +235,11 @@ export function dungeonStops(direction: keyof typeof dungeonPaths) {
 export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number) {
     // The demon fight follows the zoo trip. The waiter sells the best meals first,
     // but plan for 10 HP each and check actual healing before wearing the sigil.
-    const minimum = transformed ? Math.max(1, Math.ceil((maxHp - hp) / 10)) : 8;
-    const target = transformed ? minimum + 1 : 15;
+    const minimum = transformed ? Math.max(1, Math.ceil((maxHp - hp) / 10)) : RETURN_MINIMUM;
+    const target = transformed ? minimum + 1 : CROSSING_TARGET;
     return {
         minimum, target,
-        withdraw: meals < minimum ? Math.max(0, (transformed ? 212 * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
+        withdraw: meals < minimum ? Math.max(0, (transformed ? MEAL_PRICE * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
     };
 }
 
@@ -282,10 +317,13 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
 const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
 export const MM_VARROCK_CASTS = 3;
 
+export const mmVarrockCasts = (have: (id: number) => number): number =>
+    Math.min(...VARROCK_CAST.map(([id, n]) => Math.floor(have(id) / n)));
+
 /** The banked runes to pack for the quest's Varrock Teleports. They come before a later row's rune hold (sweep-plan.ts
  *  GRAND_TREE_CASTS). `want`: the casts that the rest of the quest has a use for (mmCastsLeft). */
 export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number, want = MM_VARROCK_CASTS): { id: number; amount: number }[] {
-    const casts = Math.min(want, ...VARROCK_CAST.map(([id, n]) => Math.floor((held(id) + banked(id)) / n)));
+    const casts = Math.min(want, mmVarrockCasts(id => held(id) + banked(id)));
     return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
 }
 

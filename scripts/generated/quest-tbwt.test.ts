@@ -304,6 +304,8 @@ test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redunda
     expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 12_527 })).toBe(false);
     expect(tbwtBuyRumBeforeSpear({ spear: true, coins: 12_527 })).toBe(true);
     expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 59 })).toBe(true);
+    expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 89 })).toBe(true);
+    expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 92 })).toBe(false);
     // The runes of a Falador Teleport take a live run straight to the hobgoblins; the other runs sail from Musa Point.
     expect(tbwtSpearTrip({ live: true, onKaramja: true, teleport: true })).toBe('straight');
     expect(tbwtSpearTrip({ live: true, onKaramja: true, teleport: false })).toBe('ship');

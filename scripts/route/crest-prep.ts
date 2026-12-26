@@ -831,7 +831,7 @@ async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolea
 }
 
 /** Mines at Shilo until the pack holds `want` rubies, cut or uncut, then cuts them. */
-async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>, want: number): Promise<void> {
+export async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>, want: number, checkedStall = false): Promise<void> {
     const held = () => q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby);
     if (q.cnt(CREST_PREP_ITEMS.ruby) >= want) return;
     if (!inShilo(q)) {
@@ -918,8 +918,8 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 .map(p => ({ name: p.name, x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
                 .filter(p => me && p.x !== undefined && Math.max(Math.abs(p.x - me.worldX), Math.abs(p.z - me.worldZ)) <= 12);
             console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ gems, idle: q.s.tick() - idleFrom, respawn: spot.respawnTicks ?? null, next: step.next, waitTicks: step.waitTicks, rocks: spot.rocks.map(r => [r.x, r.z, r.up, r.depletedAtMs ?? null, r.downSinceMs ?? null]), players })}`);
-            // The merchant keeps 1 ruby: walk there only when it completes the rubies.
-            if (want - held() <= 1 && await buyArdougneRuby(q, want)) break;
+            // The opening shelf still shows the one ruby we bought. Only a fresh Shilo start needs that lookup.
+            if (!checkedStall && want - held() <= 1 && await buyArdougneRuby(q, want)) break;
             await q.fail(shiloGemsEmptyText(gems, step.waitTicks));
         }
     } finally {
@@ -1280,7 +1280,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const wantPackRubies = CREST_RUBIES - (bank[CREST_PREP_ITEMS.ruby] ?? 0);
     if (needMineRuby && q.cnt(CREST_PREP_ITEMS.ruby) < wantPackRubies) {
         await buyArdougneRuby(q, wantPackRubies);
-        await acquireShiloRuby(q, bank, wantPackRubies);
+        await acquireShiloRuby(q, bank, wantPackRubies, true);
     }
 
     if (needGuildRunes) {

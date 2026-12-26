@@ -914,6 +914,12 @@ export const behindTaverleyDustyGate = (p: Pos) =>
     );
 // Outside the two gates of Dad's arena (quest_troll.rs2:74-106): 3782 at 2897,3618 and 3785 at 2916,3629.
 const TROLL_ARENA_WEST = { x: 2895, z: 3618, level: 0 }, TROLL_ARENA_NORTH = { x: 2916, z: 3631, level: 0 };
+// A bank stop can unlock a Trollheim cast during the approach. Its landing (magic_spells.dbrow) and the
+// northern exit are already on the camp side. Inside Dad's arena only the north gate remains.
+export function trollApproach(p: Pos): 'west' | 'north' | 'camp' {
+    if (inBox(p, 2887, 3676, 2893, 3682) || inBox(p, 2915, 3630, 2918, 3632)) return 'camp';
+    return inBox(p, 2898, 3617, 2917, 3629) ? 'north' : 'west';
+}
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
@@ -935,13 +941,14 @@ export const lighthouseGuardDue = (p: Parameters<typeof inLighthouseCavern>[0], 
 
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
     if (stop()) throw Error('Slayer travel stopped');
-    if (near(s, dest, radius)) return;
+    const pastWest = () => dest === TROLL_ARENA_WEST && trollApproach(s.sdk.getState()?.player) !== 'west';
+    if (near(s, dest, radius) || pastWest()) return;
     const ac = new AbortController();
     // The end of a hunt drops its prayer, and the small dagannoths shoot: a teleport out took 15 unprotected hits, from 38 to
     // 19 HP, and the run stopped (extra:slayer-row-spare-alch seed 7). The prayer holds until the account is out.
     let guard = lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles) : null;
     const off = s.onTick(() => {
-        if (stop()) ac.abort();
+        if (stop() || pastWest()) ac.abort();
         if (guard && !inLighthouseCavern(s.sdk.getState()?.player)) { guard.release(); guard = null; }
     });
     try {
@@ -1027,7 +1034,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         const noJewelry = holdsGamesNecklace(s.sdk.getInventory()) && dest.x !== MASTERS.turael.pos.x;
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(noJewelry ? { noJewelry } : {}) });
         if (stop()) throw Error('Slayer travel stopped');
-        if (!step.ok && !near(s, dest, radius)) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
+        if (!step.ok && !near(s, dest, radius) && !pastWest()) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
     } finally { off(); guard?.release(); }
 }
 
@@ -2437,10 +2444,16 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
             const eadgar = (questFlags(s.client) ?? []).some(f => /eadgar/i.test(f.name) && f.state === 'complete');
-            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && trollheimRunes(s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1))) {
+            if (trolls && !stop()) {
                 // The SDK walk opens the arena gates only on the way back (actions-helpers.ts isPassage). walkPath opens them.
-                await walk(TROLL_ARENA_WEST, 1);
-                if (!stop()) await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
+                // The middle of the arena is already within 60 tiles of camp, but still behind the north gate.
+                const approach = trollApproach(s.sdk.getState()?.player);
+                const onFoot = approach === 'west' && !near(s, site, 60)
+                    && !(eadgar && trollheimRunes(s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1));
+                if (onFoot) await walk(TROLL_ARENA_WEST, 1);
+                if ((onFoot || approach === 'north') && !stop() && trollApproach(s.sdk.getState()?.player) !== 'camp') {
+                    await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
+                }
             }
         }
         if (!stop()) await walk(site, 4);

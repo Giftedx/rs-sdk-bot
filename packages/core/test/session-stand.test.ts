@@ -135,7 +135,7 @@ test('startStandWatch fires once from the session hooks, and STAND_TICKS=0 or a 
     expect(hooked).toBe(false);
 });
 
-test('a planned wait after the commands is no stand, and the watch goes on after it', () => {
+for (const loan of [false, true]) test(`a planned wait after the commands is no stand, and the watch goes on after it (borrowed=${loan})`, () => {
     let tick = 0, onTick: (() => void) | null = null, onCmd: ((sentAt: number, a: unknown, r: unknown) => void) | null = null;
     const s = {
         tick: () => tick,
@@ -147,7 +147,10 @@ test('a planned wait after the commands is no stand, and the watch goes on after
     const click = () => onCmd!(tick, { type: 'interactLoc', x: 4, z: 3 }, { success: true });
     startStandWatch(s, () => stands.push(tick), { limit: 5 });
     play(3, click);
-    play(40, () => plannedWait(s));
+    const worker = loan ? new Proxy(s, {
+        get: (target, key) => key === Symbol.for('rsbot.workerExecution.rawTarget') ? target : Reflect.get(target, key),
+    }) : s;
+    play(40, () => plannedWait(worker));
     expect(stands).toEqual([]);
     play(60, click);
     expect(stands).toEqual([45]);

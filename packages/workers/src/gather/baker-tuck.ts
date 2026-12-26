@@ -9,8 +9,7 @@
 //   block a player's tile.
 // Rules (skill_thieving stealing.rs2, thieving.rs2 steal_from_stall):
 // - A guard within 5 tiles with line of sight, not already in a fight, attacks the thief. The steal then fails.
-// - The Baker within 5 tiles with line of sight only refuses the steal. The refused click costs no tick that a wait
-//   would not, so the thief keeps clicking while the Baker looks.
+// - The Baker within 5 tiles with line of sight refuses the steal. Wait for cover or move to a shielded side.
 // - After a steal the stall is a bare market stall for 8 ticks (stealing.dbrow respawn_ticks), scaled by player count.
 //   The thief clicks in the tick callback of the first state that shows the stall again: the earliest tick a click
 //   can land.
@@ -92,12 +91,14 @@ export function pickBakerEastTile(
     npcs: readonly BakerNpc[],
     guardSight: StallSight,
     ownerSight: StallSight,
+    avoidCurrent = false,
 ): { x: number; z: number; level: number } | null {
     const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
     if (!recipe) throw Error('stealing_bakery_stall recipe missing');
     const guardOnly = { ...recipe, owners: [] };
     const safe = (tile: { x: number; z: number; level: number }) =>
         !tileWatchedNextTick(tile, npcs, guardOnly, guardSight, 0) && !ownerSeesTile(recipe, tile, 0, npcs, ownerSight);
+    if (avoidCurrent) return BAKER_EAST_TILES.find(t => (t.x !== current.x || t.z !== current.z) && safe(t)) ?? null;
     if (safe(BAKER_TUCK_TILE) && ((current.x === BAKER_TUCK_TILE.x && current.z === BAKER_TUCK_TILE.z) || !safe(current))) {
         return BAKER_TUCK_TILE;
     }
@@ -310,10 +311,8 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                     const e = extra();
                     if (e && !o.done() && typeof s.direct === 'function') void s.direct({ type: 'dropItem', slot: e.slot, reason: 'SDK' });
                 }
-                pending = step.pending;
-                if (step.click && stall && typeof s.direct === 'function') {
-                    void s.direct({ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: stealOption(stall), reason: 'SDK' } as never);
-                }
+                // A refusal settles the old click. Choose a stand before committing the proposed retry.
+                pending = step.click ? null : step.pending;
                 if (halt || s.sdk.getInventory().length >= 28) return !pending;
                 if (!combat.inCombat && !pending) {
                     const onAlt = activeTile.x !== BAKER_TUCK_TILE.x || activeTile.z !== BAKER_TUCK_TILE.z;
@@ -331,7 +330,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                         return true;
                     }
                     if (ownerBlockedTicks >= 4 || consecRefused >= 3) {
-                        const alt = pickBakerEastTile(activeTile, npcs, sight, ownerSight);
+                        const alt = pickBakerEastTile(activeTile, npcs, sight, ownerSight, consecRefused >= 3);
                         if (alt && (alt.x !== activeTile.x || alt.z !== activeTile.z)) {
                             activeTile = alt;
                             walks = 0;
@@ -341,6 +340,10 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                             return true;
                         }
                     }
+                }
+                if (step.click && stall && typeof s.direct === 'function') {
+                    pending = step.pending;
+                    void s.direct({ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: stealOption(stall), reason: 'SDK' } as never);
                 }
                 return false;
             },

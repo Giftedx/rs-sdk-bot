@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { dangerTiles } from '../../packages/core/src/danger';
-import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, kitMoves, kitTarget, logsFor, pickChopTree, selectChopZone, starterWear } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, kitMoves, kitTarget, logsFor, pickChopTree, selectChopZone, starterRoom, starterWear } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -198,6 +198,34 @@ test('a full pack wears the starter sword and shield for the logs', () => {
     expect(starterWear(0, pack, [])).toEqual([]);
 });
 
+test('the kitchen pack stays on the Lumbridge route through a delayed shield or one lost equip click', async () => {
+    for (const delay of [1, 3, 'lost', 'blocked'] as const) {
+        let tick = 0;
+        const clicks: number[] = [];
+        const worn: { slot: number }[] = [];
+        const pack = [{ id: 1277, slot: 0 }, { id: 1171, slot: 1 }];
+        const listeners = new Set<() => void>();
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async ({ slot }: { slot: number }) => { clicks.push(slot); },
+            sdk: { getInventory: () => pack, getEquipment: () => worn, getState: () => ({}) },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            if (tick === 1) { pack.shift(); worn.push({ slot: 3 }); }
+            if (tick === delay || (delay === 'lost' && clicks.length === 3)) { pack.pop(); worn.push({ slot: 5 }); }
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        try {
+            await starterRoom(s as unknown as Parameters<typeof starterRoom>[0], () => pack.length);
+            expect(pack.length).toBe(delay === 'blocked' ? 1 : 0);
+            expect(clicks).toEqual(typeof delay === 'number' ? [0, 1] : [0, 1, 1]);
+            expect(tick).toBeLessThanOrEqual(6);
+        } finally { clearInterval(timer); }
+    }
+});
+
 test('the bank stop takes out what the pack keeps and lacks', () => {
     expect(kitTarget(1511, 6, [])).toBe(6);
     // Runes and coins are stacks, the pickaxe is one item, and a worn sword needs no second one.
@@ -205,6 +233,26 @@ test('the bank stop takes out what the pack keeps and lacks', () => {
     expect(kitTarget(995, 6, [])).toBe(Infinity);
     expect(kitTarget(1265, 6, [])).toBe(1);
     expect(kitTarget(1277, 6, [{ id: 1277 }])).toBe(0);
+});
+
+test('an impossible fit goes to the bank without eating, and an unconfirmed bite is never repeated', async () => {
+    const clicks: number[] = [];
+    let tick = 0;
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            const timer = setInterval(() => { tick++; cb(); }, 1);
+            return () => clearInterval(timer);
+        },
+        direct: async ({ slot }: { slot: number }) => { clicks.push(slot); },
+        sdk: { getInventory: () => [{ id: 315, slot: 7 }], getEquipment: () => [], getState: () => ({}) },
+    } as unknown as Parameters<typeof starterRoom>[0];
+    await starterRoom(s, () => 2);
+    expect(clicks).toEqual([]);
+    expect(tick).toBe(0);
+    await starterRoom(s, () => 1);
+    expect(clicks).toEqual([7]);
+    expect(tick).toBe(3);
 });
 
 test("the pack brings the starter runes for Betty's shelf, and one mind rune stays in the bank for Legends' Quest", () => {
