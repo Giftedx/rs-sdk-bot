@@ -40,7 +40,7 @@ export function heroTeleportBill(casts: readonly string[] = HERO_TELEPORTS): Rec
  * The air runes to own when the quest leaves Port Sarim: 6 for the Lumbridge and Varrock Teleports of
  * smith-superheat-shop-99 (plan-stages.ts FORGING_TELEPORT_AIRS), 6 for the last two Falador Teleports of the quest and 3
  * spare. Live WeeHaggis had 1 air and 38 laws there. It walked both legs of the Smithing row: 312 and 151 ticks against
- * 161 and 26 with the runes.
+ * 161 and 26 with the runes. Bench: extra:hero-row-live-few-airs.
  */
 export const HERO_SARIM_AIRS = 15;
 /** The coins that Betty must leave: Gerrant's rod and bait and a margin. The ships are behind the run at this place. */
