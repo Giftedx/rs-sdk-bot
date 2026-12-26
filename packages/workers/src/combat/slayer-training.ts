@@ -264,6 +264,7 @@ export function shouldSkipSlayerTask(
     opts: {
         hasWaterfallAccess: boolean;
         hasMirrorShield: boolean;
+        defenceLevel?: number;
         coins: number;
         slayerLevel?: number;
         hasNosePeg?: boolean;
@@ -294,7 +295,11 @@ export function shouldSkipSlayerTask(
     if (name === 'trolls') return !opts.hasTrollAccess;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
-    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
+    if (MIRROR_TASKS.has(name)) {
+        // slayer_equipment.rs2 checks both base levels even when the shield is already in the pack.
+        if (opts.defenceLevel !== undefined && opts.defenceLevel < 20 || opts.slayerLevel !== undefined && opts.slayerLevel < 25) return true;
+        return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
+    }
     if (LEAF_BLADE_TASKS.has(name)) {
         const reqSlayer = name === 'kurask' ? 70 : 55;
         const cash = opts.totalCoins ?? opts.coins;
@@ -3092,6 +3097,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const skipOpts = {
             hasWaterfallAccess: owned(GLARIAL_AMULET) || owned(GLARIAL_PEBBLE),
             hasMirrorShield: owned(MIRROR_SHIELD),
+            defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
             coins: countById(inv, 995),
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),
