@@ -21,7 +21,7 @@ import { kitItems } from '../../core/src/pk-kits/kits';
 import { liveRoot, practiceRoot, repoRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, statusReadDirs } from '../../core/src/practice-paths';
 import { QP_FALLBACK, VARP_FOLDER, questJournalNames } from '../../core/src/quest-status';
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
-import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, scheduleOverall, SKILLS, TRICKS } from '../../planner/src/haggis';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, scheduleOverall, SKILLS, TRICKS } from '../../planner/src/haggis';
 import { boardMax, OVERALL_CATEGORY } from '../../planner/src/ironman-hiscores';
 import publicBoards from '../../planner/src/public-hiscores.json';
 import { supplyBill, type BillRow } from '../../planner/src/supply-bill';
@@ -122,12 +122,14 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
         // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
         if (SKILLS.length === publicSkills.length && SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
         else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, `The plan leaves out ${publicSkills.filter(id => !(SKILLS as readonly string[]).includes(id)).map(id => id[0]!.toUpperCase() + id.slice(1)).join(', ')}. Its supplies can change.`));
-        demands = mainRank?.rank === 1 ? [] : overallRequirementsFor(activities, opts, plan).supplies.map(s => ({ ...s, consumer: 'main Overall' }));
-        const unmeasured = plan.order.filter(p => p.start < (plan.overallFinish ?? 0)).filter(p => {
-            const a = activities.find(a => a.id === p.id);
-            return !a || /"evidence":"(?:ESTIMATE|CODE-READ)"/.test(JSON.stringify(a));
-        }).length;
-        mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, `${unmeasured} route activities before Overall have unmeasured inputs; model is not a live result`));
+        const { selected, requirements } = overallInputs(activities, opts, plan);
+        demands = mainRank?.rank === 1 ? [] : requirements.supplies.map(s => ({ ...s, consumer: 'main Overall' }));
+        const unmeasured = selected.filter(a => a.evidence !== 'MEASURED'
+            || [a.ticks, a.train?.xpPerTick, a.background, a.deadTicks, a.relogs, a.relogs?.count]
+                .some(input => input?.evidence && input.evidence !== 'MEASURED'));
+        const scope = modelTicks === null ? 'partial plan' : 'Overall plan';
+        mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined,
+            `${unmeasured.length} of ${selected.length} activities in the ${scope} have unmeasured inputs.`));
     } catch (e) { mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, String(e))); }
     const readinessRel = existsSync(join(liveRoot(root), 'haggis-readiness.json')) ? '.practice/live/haggis-readiness.json' : '.practice/haggis-readiness.json';
     const readiness = read(join(root, readinessRel));

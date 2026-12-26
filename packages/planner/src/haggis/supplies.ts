@@ -9,9 +9,11 @@ export function suppliesFor(activities: Activity[], opts: ScheduleOptions, board
     return goalRequirementsFor(activities, opts, boards).supplies.map(({ consumers, ...supply }) => supply);
 }
 
+type OverallPlan = Pick<ScheduleResult, 'overallFinish' | 'partialSkillFinish' | 'order' | 'route'>;
+
 // Stage the rows that begin before the last 99, including a row that still runs at that tick,
 // skipping 0-tick no-op rows (e.g. a train row already satisfied by quest/side XP).
-export function overallRequirementsFor(activities: Activity[], opts: ScheduleOptions, plan: Pick<ScheduleResult, 'overallFinish' | 'partialSkillFinish' | 'order' | 'route'>) {
+export function overallInputs(activities: Activity[], opts: ScheduleOptions, plan: OverallPlan) {
     const finish = plan.overallFinish ?? plan.partialSkillFinish ?? null;
     if (finish === null || !Number.isFinite(finish) || finish < 0) throw Error('Overall has no modeled finish');
     const started = new Set(
@@ -19,14 +21,23 @@ export function overallRequirementsFor(activities: Activity[], opts: ScheduleOpt
             .filter(row => row.start < finish && (row.ticks > 0 || row.landsAt > row.start))
             .map(row => row.id),
     );
-    return goalRequirementsFor(activities.filter(a => started.has(a.id)), { ...opts, force: { ...opts.force, ...plan.route } });
+    const selected = chooseVariants(activities.filter(a => started.has(a.id)), { ...opts, force: { ...opts.force, ...plan.route } });
+    return { selected, requirements: requirementsOf(selected) };
+}
+
+export function overallRequirementsFor(activities: Activity[], opts: ScheduleOptions, plan: OverallPlan) {
+    return overallInputs(activities, opts, plan).requirements;
 }
 
 // Keep shared unlocks once, but add consumables across consumers. These are requirements,
 // not completion claims: activity IDs must not be treated as observed quest flags.
 export function goalRequirementsFor(activities: Activity[], opts: ScheduleOptions, boards?: Board[]) {
     const route = boards && opts.route !== 'ticks' ? chooseRoute(boards, activities, opts).route : {};
-    const acts = chooseVariants(activities, { ...opts, force: { ...opts.force, ...route } }).map(expandActivitySupplies);
+    return requirementsOf(chooseVariants(activities, { ...opts, force: { ...opts.force, ...route } }));
+}
+
+function requirementsOf(selected: Activity[]) {
+    const acts = selected.map(expandActivitySupplies);
     const ids = new Set(acts.map(a => a.id));
     const out = new Map<string | number, { item: string; itemId?: number; count: number; consumers: string[] }>();
     const unlocks = new Map<string, { activity: string; consumers: string[]; selected: boolean }>();
