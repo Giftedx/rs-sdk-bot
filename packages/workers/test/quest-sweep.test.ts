@@ -1054,6 +1054,16 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
  }finally{timer();}
 });
 
+test('the Grand Tree bank approach verifies the ladder and the floor before walking west',async()=>{
+ const {ascendGrandTree}=await import('../src/quest/sweep-travel');
+ let tile={x:2465,z:3497,level:0};
+ const io={pos:()=>tile,walk:async()=>({ok:true}),climb:async()=>{},wait:async(ok:()=>boolean)=>ok()};
+ expect((await ascendGrandTree(io)).ok).toBe(false);
+ tile={x:2466,z:3494,level:0};
+ expect((await ascendGrandTree(io)).ok).toBe(false);
+ expect((await ascendGrandTree({...io,climb:async up=>{if(up)tile={x:2467,z:3495,level:1};}})).ok).toBe(true);
+});
+
 test('the Grand Tree bar exit verifies both the ladder approach and the landing',async()=>{
  const {descendGrandTree}=await import('../src/quest/sweep-travel');
  let tile={x:2480,z:3487,level:1};

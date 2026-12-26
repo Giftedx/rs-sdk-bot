@@ -134,19 +134,24 @@ export const MM_BANK_FOODS = [
 ] as const;
 const CROSSING_TARGET = 15, RETURN_MINIMUM = 8, MEAL_PRICE = 212;
 // A second trip with eight meals can top up to fifteen without another visit to the knights.
-export const MM_RESTOCK_COINS = (CROSSING_TARGET - RETURN_MINIMUM) * MEAL_PRICE;
+const RESTOCK_COINS = (CROSSING_TARGET - RETURN_MINIMUM) * MEAL_PRICE;
+export const GRAND_TREE_BANK = { x: 2448, z: 3482, level: 1 } as const;
 
 /** Price the same food the bank step takes, in healing order. The crossing needs room for quest items.
  * At the post-Shilo levels the 15 meals must cover the 10 HP per slot used by atollRestock. */
-export function mmBankMeals(maxHp: number, have: (id: number) => number): boolean {
-    if (maxHp < 76) return false;
+export function mmBankMeals(maxHp: number, have: (id: number) => number) {
+    if (maxHp < 76) return;
     let left = CROSSING_TARGET, healing = 0;
+    let mixed = false;
     for (const { id, hp } of MM_BANK_FOODS) {
         const count = Math.min(left, have(id));
+        // The waiter stocks three of each 15 HP meal. Twelve salmon and three of these heal 153.
+        if (left >= 3 && left - count <= 3) mixed = healing + (left - 3) * hp + 3 * 15 >= CROSSING_TARGET * 10;
         healing += hp * count;
         left -= count;
     }
-    return left === 0 && healing >= CROSSING_TARGET * 10;
+    if (left === 0 && healing >= CROSSING_TARGET * 10) return { take: CROSSING_TARGET, coins: RESTOCK_COINS };
+    if (mixed) return { take: CROSSING_TARGET - 3, coins: RESTOCK_COINS + 3 * MEAL_PRICE };
 }
 
 // The demon can hit 32 in melee before the first move to range three.

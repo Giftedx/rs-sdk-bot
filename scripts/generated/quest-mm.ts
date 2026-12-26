@@ -86,7 +86,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
-    MM_BANK_FOODS, mmBankMeals,
+    MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
@@ -624,7 +624,6 @@ try {
     // bank is on floor 1 with the waiter. The pack items this script does not use go into the bank first: run 47507799411
     // carried 23 items from earlier quests, the waiter sold no meals into 2 free slots, and the bot died at 0 HP in the
     // dungeon after Zooknock at seeds 7, 8 and 9.
-    const KIT_BANK = { x: 2448, z: 3482 };
     const KEEP = new Set<number>([...Object.values(ITEM).flat(), 995, ...Array.from({ length: 13 }, (_, i) => 554 + i), ...ANTIPOISON, ...MEALS]);
     const stageKit = async (): Promise<void> => {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
@@ -659,7 +658,9 @@ try {
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
         const projectedCoins = q.cnt(995) + takeCoins;
         let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - addedSlots - MEAL_SPARE_SLOTS));
-        const stocked = mmBankMeals(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, id => q.cnt(id) + countById(bankRows(), id));
+        const plan = mmBankMeals(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, id => q.cnt(id) + countById(bankRows(), id));
+        const stocked = plan && projectedCoins >= plan.coins && projectedCoins < MEAL_COINS && lawsReady >= MM_VARROCK_CASTS;
+        if (stocked) foodFree = Math.min(foodFree, Math.max(0, plan.take - meals()));
         for (const bf of MM_BANK_FOODS) {
             const capSlots = stocked || bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
             if (capSlots <= 0) continue;

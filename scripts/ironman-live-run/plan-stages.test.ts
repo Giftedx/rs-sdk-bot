@@ -349,9 +349,14 @@ describe('the optimized-order stage plan', () => {
         expect(price({ ...view, startedQuests: new Set(['monkey madness']) })).toBe(3885);
         expect(price({ ...view, skills: { ...view.skills, Hitpoints: xpForLevel(37) } })).toBe(3885);
         for (const [id, count] of kit) {
-            expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(id, count - 1) })).toBe(3885);
+            const meal = id === 1891 || id === 329;
+            expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(id, count - 1) })).toBe(meal ? 10 * 212 : 3885);
         }
-        expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(329, 30) })).toBe(3885);
+        const fish = (count: number) => price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(329, count) });
+        expect(fish(30)).toBe(10 * 212);
+        expect(fish(12)).toBe(10 * 212);
+        expect(fish(11)).toBe(3885);
+        expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(333, 30) })).toBe(3885);
     });
 
     test('smith-iron-furnace at Smithing 99 with its bars and tips owned is idle: no step and no farm for a later row', () => {
