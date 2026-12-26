@@ -14,8 +14,10 @@ export const SKILLS = [
     'attack', 'defence', 'strength', 'hitpoints', 'ranged', 'prayer', 'magic', 'cooking', 'woodcutting', 'fletching',
     'fishing', 'firemaking', 'crafting', 'smithing', 'mining', 'herblore', 'agility', 'thieving', 'runecraft',
 ] as const;
-export type Skill = (typeof SKILLS)[number];
-export type BoardId = Skill | 'slayer' | 'overall' | 'questpoints' | 'equipment' | 'bank' | 'runite';
+// SKILLS and MAX_QP also define the original Iron Man receipt format. Keep their order and size.
+export const PUBLIC_SKILLS = [...SKILLS, 'slayer'] as const;
+export type Skill = (typeof PUBLIC_SKILLS)[number];
+export type BoardId = Skill | 'overall' | 'questpoints' | 'equipment' | 'bank' | 'runite';
 export type Evidence = 'MEASURED' | 'CODE-READ' | 'ESTIMATE';
 export type Trick = 'loginWine' | 'stunRelog' | 'sacredOil';
 export type Mode = 'floor' | 'realistic';
@@ -30,6 +32,7 @@ export interface Activity {
     id: string;
     label: string;
     serves: BoardId[];
+    publicOnly?: boolean;
     // Fixed foreground ticks. For a `train` activity the ticks are computed from the XP still needed.
     ticks?: Range;
     // Train one skill to a level at a flat rate. `side` = XP given to other skills per XP of the main skill.
@@ -85,7 +88,7 @@ export interface Activity {
 }
 
 export type BoardKind =
-    | { kind: 'clock'; deadline: number; missingSkills?: readonly string[] } // skill or overall: finish tick must be < deadline
+    | { kind: 'clock'; deadline: number; publicSkills?: true; missingSkills?: readonly string[] } // skill or overall: finish tick must be < deadline
     // Quest Points ranks by points desc, then playtime asc (RankedHiscoresWorker.ts:19); the playtime is stamped when
     // the total changes (LoginServer.ts:209-213). The leader can still gain points up to maxPoints, so only reaching
     // maxPoints before leaderTicks is a secure win (the leader's own maxPoints stamp is later than leaderTicks).

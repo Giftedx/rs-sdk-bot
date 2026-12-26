@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { xpForLevel } from '../curve';
 import { planSkill, type Method } from '../plan';
-import { BOARDS_FILE, MAX_QP, SKILLS, type Activity, type Board, type BoardId, type Skill, type Supply } from './model';
+import { BOARDS_FILE, MAX_QP, PUBLIC_SKILLS, SKILLS, type Activity, type Board, type BoardId, type Skill, type Supply } from './model';
 import publicHiscores from '../public-hiscores.json';
 
 const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
@@ -30,9 +30,8 @@ export function defaultHiscoresPath(opts: { warn?: (msg: string) => void } = {})
 }
 
 const SNAPSHOT_NAMES: ReadonlyMap<string, BoardId> = new Map([
-    ...SKILLS.map(s => [`${s[0]!.toUpperCase()}${s.slice(1)}`, s] as const),
+    ...PUBLIC_SKILLS.map(s => [`${s[0]!.toUpperCase()}${s.slice(1)}`, s] as const),
     ['Overall', 'overall'],
-    ['Slayer', 'slayer'],
     ['Quest Points', 'questpoints'],
 ]);
 
@@ -41,9 +40,10 @@ interface Snapshot { takenAt: string; boards: { board: string; rows: { name: str
 export function boardsFromSnapshot(snap: Snapshot): Board[] {
     const out: Board[] = [];
     // A partially fetched snapshot can lack a Slayer leader. The other records can still prove an expanded target.
-    const unpriced = publicHiscores.categoriesAfterOverall.filter((name): name is string =>
+    const additions = publicHiscores.categoriesAfterOverall.filter((name): name is string =>
         name !== null && !(SKILLS as readonly string[]).includes(name.toLowerCase()));
-    const expanded = snap.boards.some(b => unpriced.includes(b.board)
+    const unpriced = additions.filter(name => !(PUBLIC_SKILLS as readonly string[]).includes(name.toLowerCase()));
+    const expanded = snap.boards.some(b => additions.includes(b.board)
         || (b.board === 'Overall' && (b.rows[0]?.level ?? 0) > SKILLS.length * 99)
         || (b.board === 'Quest Points' && (b.rows[0]?.level ?? 0) > MAX_QP));
     for (const b of snap.boards) {
@@ -53,9 +53,9 @@ export function boardsFromSnapshot(snap: Snapshot): Board[] {
         if (id === 'questpoints') out.push({ id, label: `${b.board} (#1 ${top.name}, ${top.level} QP)`, rule: {
             kind: 'qp', leaderPoints: top.level, leaderTicks: top.ticks, ...(expanded ? { maxPoints: publicHiscores.maxQuestPoints } : {}),
         } });
-        else if (id === 'overall' && expanded && unpriced.length) out.push({
-            id, label: `${b.board} (#1 ${top.name}, unpriced ${unpriced.join(', ')})`,
-            rule: { kind: 'clock', deadline: top.ticks, missingSkills: unpriced },
+        else if (id === 'overall' && expanded) out.push({
+            id, label: `${b.board} (#1 ${top.name}${unpriced.length ? ', unpriced ' + unpriced.join(', ') : ''})`,
+            rule: { kind: 'clock', deadline: top.ticks, publicSkills: true, ...(unpriced.length ? { missingSkills: unpriced } : {}) },
         });
         else out.push({ id, label: `${b.board} (#1 ${top.name})`, rule: { kind: 'clock', deadline: top.ticks } });
     }
@@ -63,6 +63,11 @@ export function boardsFromSnapshot(snap: Snapshot): Board[] {
     out.push({ id: 'bank', label: 'Bank (bank value)', rule: { kind: 'value', note: 'hiscore_bank.value desc (hiscores.ts:981); #1 value not in the snapshot' } });
     out.push({ id: 'runite', label: 'Lava Maze Runite (ores)', rule: { kind: 'value', note: 'count of runite_mine rows desc, ties by last_mined asc (hiscores.ts:791-801); #1 count not in the snapshot' } });
     return out;
+}
+
+export function publicTarget(boards: readonly Board[]): boolean {
+    return boards.some(b => b.id === 'slayer' || (b.rule.kind === 'clock' && b.rule.publicSkills)
+        || (b.rule.kind === 'qp' && (b.rule.maxPoints ?? b.rule.leaderPoints) > MAX_QP));
 }
 
 export function loadSnapshot(path: string): Board[] {
@@ -273,6 +278,7 @@ export function haggisActivities(path = BOARDS_FILE): Activity[] {
 }
 
 const QP_SPECIALIST_OMITTED_IDS = new Set([
+    'slayer-99',
     'att-40', 'att-top', 'str-top', 'str-top-vampire', 'def-top', 'hp-top', 'prayer', 'mine', 'runecraft',
     'agility', 'agility-52', 'agility-gt', 'agility-tt', 'fish', 'fish-35', 'fish-53', 'fish-74',
     'herb', 'herb-drops', 'herb-unf', 'smith', 'smith-anvil', 'smith-trade',
@@ -281,14 +287,14 @@ const QP_SPECIALIST_OMITTED_IDS = new Set([
     'ranged-entry', 'ranged-entry-melee', 'equip', 'bank-value', 'runite', 'wc-pray',
 ]);
 
-// Max rev 289 quest gates across all 68 quests (quest-reqs.json + haggis-boards boss gates).
+// Max quest gates (quest-reqs.json + haggis-boards boss gates).
 const QP_SPECIALIST_MAX_GATES: Partial<Record<Skill, number>> = {
     attack: 20, strength: 50, prayer: 43, magic: 59, cooking: 53, woodcutting: 50,
     fletching: 25, fishing: 53, firemaking: 30, crafting: 50, smithing: 50, mining: 52,
     herblore: 45, agility: 56, thieving: 50, ranged: 40,
 };
 
-/** Adapts the Haggis activity table for a dedicated 145-QP specialist that trains only to quest gates. */
+/** Adapts the Haggis activity table for a dedicated Quest Points specialist that trains only to quest gates. */
 export function qpSpecialistActivities(activities: Activity[]): Activity[] {
     const out: Activity[] = [];
     for (const raw of activities) {

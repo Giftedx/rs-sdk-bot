@@ -46,7 +46,7 @@ test('owner goals count completed quests, the declared army and fresh ranks from
     expect(g.remaining[0]).toBe('Overall rank 1 unknown; model gap unknown');
 });
 
-test('an unpriced public skill leaves the evidence and supplies of the scheduled skills visible', () => {
+test('the public plan prices Slayer and a legacy activity file keeps provisional supplies without a finish', () => {
     const path = join(root, 'packages/planner/src');
     mkdirSync(path, { recursive: true });
     for (const name of ['haggis-boards.json', 'haggis-travel.json']) {
@@ -55,11 +55,19 @@ test('an unpriced public skill leaves the evidence and supplies of the scheduled
     write(join(root, 'research/hiscores-live.json'), { base: 'https://' + SERVER, tickMs: 400, takenAt: new Date(NOW).toISOString(),
         boards: [{ board: 'Overall', rows: [{ rank: 1, name: 'Leader', level: 1980, ticks: 100_000 }] }] });
     const { main, collection } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
-    expect(main.modelTicks).toBeNull();
-    expect(main.gapTicks).toBeNull();
-    expect(main.evidence.some(e => e.gap?.includes('Slayer'))).toBe(true);
+    expect(main.modelTicks).toBeGreaterThan(62881);
+    expect(main.gapTicks).toBe(Math.max(0, main.modelTicks! - 98_000));
     expect(main.evidence.some(e => /^[1-9]\d* .*unmeasured/.test(e.gap ?? ''))).toBe(true);
     expect(collection.missing.some(m => m.consumer === 'main Overall')).toBe(true);
+    const file = join(path, 'haggis-boards.json');
+    const pack = JSON.parse(readFileSync(file, 'utf8'));
+    pack.activities = pack.activities.filter((a: { publicOnly?: boolean }) => !a.publicOnly);
+    write(file, pack);
+    const { main: partial, collection: staged } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
+    expect(staged.missing.some(m => m.consumer === 'main Overall')).toBe(true);
+    expect(partial.modelTicks).toBeNull();
+    expect(partial.gapTicks).toBeNull();
+    expect(partial.evidence.some(e => e.gap?.includes('Slayer'))).toBe(true);
 });
 
 test('an old Overall finish cannot set the public launch margin', () => {

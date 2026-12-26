@@ -1,8 +1,23 @@
 > Current authority: all gameplay techniques are authorized. Wine, cocktails, pyre oil, Charge, relogs and tick manipulation need no further approval. Missing supplies create acquisition work, never a route exclusion. See [AGENTS.md](../AGENTS.md).
 
-> The [current plan](../docs/plans/joined-plan.md) owns the Overall gap. The snapshot covers 21 time-ranked boards, including Quest Points. See [boards-special](boards-special.md) for value-board targets and tie limits.
+> The [current plan](../docs/plans/joined-plan.md) owns the Overall gap. See [boards-special](boards-special.md) for value-board targets and tie limits.
 
-# Haggis run: 24-board schedule
+# Haggis run
+
+## Public Overall
+
+The target is level 1,980 across 20 skills. Quest Points has its own clock. The Slayer estimate uses the full quest journal because the tasks depend on which places the player can enter. The game does not require 147 Quest Points for Slayer 99.
+
+| Input in `haggis-boards.json` | Practice ticks | Conditions |
+|---|---|---|
+| Slayer 1 to 99 | 62,170 / 62,070 / 62,881 / 62,775 / 56,638 / 58,626 | [Run 51855714391](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51855714391), seeds 7 to 12. Subtract the `SESSION_CHECKPOINT` playtime of `plan-72-rc-fire-yanille` from that of `plan-73-slayer-99`. Each starts with 69 completed quests, all other skills at 99 and zero Slayer XP. Preparation and the trip from the fire altar count. No relog. |
+| Creature of Fenkenstrain | 1,713 / 1,720 / 1,717 | [Run 50713961752](https://github.com/Giftedx/rs-sdk-bot/actions/runs/50713961752), seeds 7 to 9, row 62 in `ironman-boards.json`. No relog. This row isolates the two points. The medium quest group already pays for Nature Spirit, In Search of the Myreque and Haunted Mine. |
+
+The model uses the shortest sample for the floor and the longest for the realistic price. Both rows are **estimates for Haggis**. The solo runs paid for supplies on the clock. The helper bill uses the Slayer cash target, the entry stock of 120 laws and the observed food and rune use. It includes a diamond to enter the Zanaris market. Keep the Dramen staff from Lost City. Task draws can change the bill. The handoff, travel and complete run need practice with staged supplies before launch.
+
+An earlier Slayer start could leave some quests for after Overall. [Run 51706275123](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51706275123) reached Slayer 99 in 64,605 / 63,777 / 60,732 ticks from 112 points and 49 quests (seeds 7 to 9, rows 64 and 65). The weapon, bank and task pool differ. Those runs do not measure a saving from moving quests.
+
+## Historical 19-skill schedule
 
 Model: `packages/planner/src/haggis.ts` with travel (`packages/planner/src/travel.ts`). Inputs:
 `packages/planner/src/haggis-boards.json` (each number has `evidence` and `source`; each row has a place) and the leg
