@@ -36,6 +36,7 @@ import { packObserved } from '../../packages/core/src/container-observation';
 import { readLogoutProof, type LogoutProof } from '../../packages/core/src/session-lifecycle';
 import { optionalWrite } from '../../packages/core/src/log-rotate';
 import { componentId } from '../../packages/core/src/logout';
+import { isAnyWindowOpen } from '../../packages/core/src/windows';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 
@@ -1039,6 +1040,9 @@ export interface BorrowedSessionHandle {
     cleanup: () => void;
 }
 
+// Logout clicks of a lent step that wait for its window to close. A window that stays open past them is left to the next step.
+const LENT_CLOSE_CLICKS = 6;
+
 /**
  * Wraps an active `Session` so one in-process step can call `onTick`, `direct`, `close`, `finish`, or `settle`
  * (including `workerExecution.bind()` property overrides) without logging out, closing, or mutating the real session.
@@ -1269,10 +1273,15 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number;
             unsub();
         };
     });
+    let closeClicks = 0;
     localOverrides.set('direct', (action: Parameters<Session['direct']>[0]) => {
         const a = action as { type?: string; componentId?: number } | null;
         const id = logoutId();
         if (a && a.type === 'clickComponent' && id !== undefined && a.componentId === id) {
+            // The logout closes an open bank, and the close needs a server tick to show. The next step must not start
+            // on the old view: it would deposit into a bank that the server has closed.
+            if (!released && isAnyWindowOpen(real.sdk?.getState?.()) && ++closeClicks <= LENT_CLOSE_CLICKS)
+                return Promise.resolve({ success: true, message: 'borrowed session waits for its window to close' });
             if (!released) {
                 released = true;
                 resolveBorrowedEnd({ reason: 'logged-out' });
