@@ -293,11 +293,23 @@ const guildPrice = (id: number, stock: number) => shopUnitPrice((GUILD_STAFF[id]
  *  HaggisNew paid 24 coins for each of 27 water runes, found no coins for 3 laws and lost about 450 ticks in the Runecraft loop. */
 const LOW_SHELF: Readonly<Record<number, number>> = { 555: 774, 557: 1305 };
 
-/** The coins that `lines` cost from a store shelf with `laws` law runes, the LOW_SHELF counts and a full count of the others. */
-export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE)): number {
+/** The counts of fire, water, air and earth runes on the store's shelf now, by the visits on record (magic_guild.inv: one back per
+ *  18 ticks). Each rune that others bought makes the next one dearer: 470 air runes cost 8,823 coins at 2,838 and 6,065 at 3,000. */
+export function guildElementShelf(seen: readonly ShopSeen[], now = Date.now()): Readonly<Record<number, number>> {
+    return Object.fromEntries([554, 555, 556, 557].flatMap(id => {
+        const count = shelfNow(seen, id, { stock: guildStock(id), refillTicks: 18, now });
+        return count === null ? [] : [[id, count]];
+    }));
+}
+export const guildElementShelfOf = (account: string) => guildElementShelf(readShopSeenFor(account, GUILD_STORE_TITLE));
+
+/** The coins that `lines` cost from a store shelf with `laws` law runes, the `shelf` counts, else the LOW_SHELF counts, and a full count of the others. */
+export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE), shelf: Readonly<Record<number, number>> = {}): number {
     return lines.reduce((sum, l) => {
-        const stock = l.id === LAW_RUNE ? laws : LOW_SHELF[l.id] ?? guildStock(l.id);
-        for (let k = 0; k < Math.min(l.short, stock); k++) sum += guildPrice(l.id, stock - k);
+        const stock = l.id === LAW_RUNE ? laws : shelf[l.id] ?? LOW_SHELF[l.id] ?? guildStock(l.id);
+        // A shelf that was looked at refills before the visit, so its price covers the units that it lacked too.
+        const units = l.id in shelf ? l.short : Math.min(l.short, stock);
+        for (let k = 0; k < units; k++) sum += guildPrice(l.id, Math.max(1, stock - k));
         return sum;
     }, 0);
 }

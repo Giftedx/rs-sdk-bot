@@ -76,7 +76,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
+import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { BLUE_DRAGON_MULTI_SAFE } from '../../packages/workers/src/combat/ranged-dragons';
@@ -111,6 +111,8 @@ export interface AccountView {
     packIds?: ReadonlySet<number>;
     /** Law runes on the Magic Guild shelf by the last recorded visit; set for the glass row. */
     guildLaws?: number;
+    /** The elemental runes on the Magic Guild shelf (guildElementShelf), for the rows that buy them there. */
+    guildShelf?: Readonly<Record<number, number>>;
     /** True when the Ardougne Gem Merchant holds no ruby by the last recorded look; set for the legends-quest row. */
     rubySoldOut?: boolean;
     /** The account's tile, for the boat fares of a coin quote. */
@@ -713,7 +715,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
         const spec = planRowSpec(row, planOrder(), planCuts());
         const runes = [...((spec && 'steps' in spec && spec.spareAlch) || SLAYER_SALE_RUNES).matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => ({ id: Number(id), short: Math.max(0, Number(n) - have(Number(id))) }));
-        const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost(runes);
+        const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost(runes, undefined, view.guildShelf);
         return Math.min(cost, weapon + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);
     }
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
@@ -722,7 +724,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const target = runecraftGuildLaws(view);
         if (target === null) return 0;
         const laws = Math.max(0, target - have(LAW_RUNE));
-        return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS], [NATURE_RUNE, PICKAXE_SALE_NATURES]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) }))) + laws * EMPTY_SHELF_LAW_COINS;
+        return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS], [NATURE_RUNE, PICKAXE_SALE_NATURES]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) })), undefined, view.guildShelf) + laws * EMPTY_SHELF_LAW_COINS;
     }
     if (row === 'lundail-runes' && view?.bankObserved) {
         // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts lundailRowBuy):
@@ -1981,8 +1983,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
     const guildLaws = row === 'craft-flax' ? guildLawShelf(ctx.account) : undefined;
+    const guildShelf = row === 'rc-fire-yanille' || row === 'slayer-99' ? guildElementShelfOf(ctx.account) : undefined;
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
-    const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || rubySoldOut) ? { ...v, guildLaws, rubySoldOut } : v);
+    const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || guildShelf || rubySoldOut) ? { ...v, guildLaws, guildShelf, rubySoldOut } : v);
     const view = (): AccountView | null => {
         if (!existsSync(statusPath)) return null;
         try { return withShelf(parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account)); } catch { return null; }
