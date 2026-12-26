@@ -574,8 +574,17 @@ test('a few natures alone start no trip', () => {
     expect(lundailTripPays(0, [{ id: 561, short: 16 }])).toBe(false);
     expect(lundailTripPays(0, [])).toBe(false);
     expect(lundailTripPays(0, [{ id: 561, short: LUNDAIL_TOPUP_MIN }])).toBe(true);
-    expect(lundailTripPays(0, [{ id: 561, short: 8 }, { id: 556, short: 1 }])).toBe(true);
+    expect(lundailTripPays(0, [{ id: 561, short: 8 }, { id: 560, short: 1 }])).toBe(true);
     expect(lundailTripPays(1, [{ id: 561, short: 8 }])).toBe(true);
+});
+
+test('an element rune of a preset starts no trip; one that the step orders does', () => {
+    // Live WeeHaggis: 38 laws, 28 deaths and 33 fires for the 70 fires of Family Crest.
+    const short = lundailRunesShort({ [RUNE_SCIMITAR]: 1, 563: 38, 560: 28, 554: 33, 555: 59, 556: 102, 557: 15 }, PRESETS as any);
+    expect(short.map((r) => [r.id, r.short])).toEqual([[554, 37]]);
+    expect(lundailTripPays(0, short)).toBe(false);
+    expect(lundailTripPays(0, short, { 554: 70 })).toBe(true);
+    expect(lundailTripPays(0, [...short, { id: 560, short: 1 }])).toBe(true);
 });
 
 test('laps stop for a hunter: the step asks for the logged-out wait at the course, and goes on when laps are done', async () => {
