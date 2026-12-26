@@ -39,17 +39,18 @@ export function heroTeleportBill(casts: readonly string[] = HERO_TELEPORTS): Rec
 /**
  * The air runes to own when the quest leaves Port Sarim: 6 for the Lumbridge and Varrock Teleports of
  * smith-superheat-shop-99 (plan-stages.ts FORGING_TELEPORT_AIRS), 6 for the last two Falador Teleports of the quest and 3
- * spare. Live WeeHaggis had 1 air and 38 laws there. It walked both legs of the Smithing row: 312 and 151 ticks against
- * 161 and 26 with the runes. Bench: extra:hero-row-live-few-airs.
+ * spare. Live WeeHaggis left Varrock with 1 air: it walked off Entrana (171 ticks against 28 with the runes) and out of
+ * Taverley dungeon (157 against 12), then both legs of the Smithing row (312 and 151 against 161 and 26). The stop is 15. Bench: extra:hero-row-live-few-airs.
  */
 export const HERO_SARIM_AIRS = 15;
 /** The coins that Betty must leave: Gerrant's rod and bait and a margin. The ships are behind the run at this place. */
 export const HERO_SARIM_KEEP = 105;
 /** The air runes to hold after the stop at Betty (Port Sarim, 1,000 airs at 4 coins, four tiles off the way to Gerrant).
- *  0: no stop. A teleport takes a law rune too, and the stop pays only for the runes of a whole teleport. */
+ *  0: no stop. The count is taken at Varrock, before the Falador Teleport of this way: with 9 airs the casts of the quest
+ *  are paid. A teleport takes a law rune too, and the stop pays only for the runes of a whole teleport. */
 export function heroSarimAirs(held: (id: number) => number, freeSlots: number): number {
     const airs = held(556), afford = Math.floor((held(995) - HERO_SARIM_KEEP) / 4);
-    if (held(563) < 1 || airs >= 6 || afford < 6 || (airs < 1 && freeSlots < 4)) return 0;
+    if (held(563) < 1 || airs >= 9 || afford < 6 || (airs < 1 && freeSlots < 4)) return 0;
     return Math.min(HERO_SARIM_AIRS, airs + afford);
 }
 

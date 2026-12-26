@@ -115,8 +115,8 @@ describe('heroSarimAirs', () => {
     const held = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
 
     test('live WeeHaggis buys the airs of its next teleports at Betty', () => {
-        // 1 air, 3 laws and 186 coins on the way to Gerrant.
-        const want = heroSarimAirs(held({ 556: 1, 563: 3, 995: 186 }), 1);
+        // Its pack in Varrock after the armband: 4 airs, 4 laws, 196 coins.
+        const want = heroSarimAirs(held({ 556: 4, 563: 4, 995: 196 }), 8);
         expect(want).toBe(15);
         // The Falador cast out of Taverley dungeon, then the Lumbridge and Varrock casts of the Smithing row.
         const bill = heroTeleportBill(['magic:falador_teleport', 'magic:lumbridge_teleport', 'magic:varrock_teleport']);
@@ -127,7 +127,7 @@ describe('heroSarimAirs', () => {
         expect(heroSarimAirs(held({ 556: 1, 995: 500 }), 5)).toBe(0);
         expect(heroSarimAirs(held({ 556: 1, 563: 3, 995: 120 }), 5)).toBe(0);
         expect(heroSarimAirs(held({ 563: 3, 995: 500 }), 3)).toBe(0);
-        expect(heroSarimAirs(held({ 556: 6, 563: 3, 995: 500 }), 5)).toBe(0);
+        expect(heroSarimAirs(held({ 556: 9, 563: 3, 995: 500 }), 5)).toBe(0);
     });
 
     test('the coins of Gerrant and his bait stay in the pack', () => {
