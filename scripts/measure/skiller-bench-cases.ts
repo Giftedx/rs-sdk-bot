@@ -3649,6 +3649,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /ARROW_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
+    // The first step buys Lowe's shelf down to 50 arrows, as other players do on the live server. The second one buys the rest
+    // and asks for a logged-out wait: it holds no iron bar for the arrows still short.
+    {
+      key: 'extra:arrows-own-empty-shelf',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/arrows-own.ts 1450', 'scripts/route/arrows-own.ts 1900 ARROWS_NEED=1700'],
+      timeoutMs: 300_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3253, z: 3421, level: 0 },
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 },
+        bank: [{ id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }, { id: 995, count: 40_000 }],
+      },
+      pass: s => /ARROW_SHOP \{.*"stop":"stock-wait"/.test(s) && /Lowe's shelf is empty wait_offline=\d{4}(?!\d)/.test(s) && !/smith refused/.test(s),
+    },
     // Live HaggisBTW after the hobgoblin hunt of qp-frem-ikov-misc: 15 iron arrows, 3,351 coins, 18 dragons short of Ranged 99.
     // The camp step sells willow longbows at the Varrock general store, buys at Lowe and makes none of its 669 tips.
     {

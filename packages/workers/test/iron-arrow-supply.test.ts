@@ -13,6 +13,7 @@ import {
     ironArrowSupplyCoins,
     loweArrowCost,
     loweArrowsFor,
+    loweWaitTicks,
     ownedArrowYield,
 } from '../src/market/iron-arrow-supply';
 import { PROFILES } from '../src/market';
@@ -95,4 +96,15 @@ test('the dragon camp buys at Lowe for its kills when at least 200 arrows are sh
     expect(campArrowsPay(532, 400, 3_351)).toBe(false);
     expect(campArrowsPay(532, 15, 900)).toBe(false);
     expect(campArrowsPay(0, 0, 3_351)).toBe(false);
+});
+
+test('an empty shelf asks for a logged-out wait while the need is open, as long as the goal and the coins ask', () => {
+    // Live WeeHaggis: 455 arrows bought of 959, 41 more from its own parts, 15,500 coins less the 400 kept.
+    expect(loweWaitTicks({ needShort: 199, goalShort: 504, coins: 15_100 })).toBe(3000);
+    // The next run holds the need.
+    expect(loweWaitTicks({ needShort: 0, goalShort: 304, coins: 11_500 })).toBe(0);
+    expect(loweWaitTicks({ needShort: 40, goalShort: 60, coins: 15_100 })).toBe(60 * LOWE_IRON_ARROWS.restockTicks);
+    // The coins buy 20 of the 199.
+    expect(loweWaitTicks({ needShort: 199, goalShort: 504, coins: 360 })).toBe(300);
+    expect(loweWaitTicks({ needShort: 199, goalShort: 504, coins: 200 })).toBe(0);
 });

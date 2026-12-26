@@ -27,7 +27,8 @@ import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/wo
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
-import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { nextWait, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, LOWE_WAITS, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, loweWaitTicks, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
 import { bowsForCoins, sellBowNotes, spareBows } from '../../packages/workers/src/market/stock-staff';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
@@ -360,7 +361,7 @@ export async function makeArrowsOwn(
     });
     const toBuy = opts.shopOnly ? Math.max(0, goalArrows - total(IRON_ARROW)) : arrowsToBuy(goalArrows, stockNow());
     let activeBank: { x: number; z: number; level: number } = inspectBank;
-    let shoppedAtLowe = false;
+    let shoppedAtLowe = false, shelfEmpty = false;
     // The store beside Lowe buys the spare longbows, so the row farms fewer coins (plan-row-live.ts purchaseCost).
     const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spareBows(bankCount(WILLOW_LONGBOW)));
     const needToBuy = opts.shopOnly ? CAMP_START_ARROWS : arrowsToBuy(needArrows, stockNow());
@@ -394,6 +395,7 @@ export async function makeArrowsOwn(
                 cap: left(),
             }, over);
             bought = res.boughtTotal;
+            shelfEmpty = res.stop === 'stock-wait';
             console.log(`ARROW_SHOP ${JSON.stringify({ want: toBuy, bought: res.boughtTotal, spent: res.spentTotal, stop: res.stop, ticks: res.ticks })}`);
         }
         // The camp's own bank visit in Falador takes the arrows: no walk to a bank of Varrock on the way.
@@ -401,6 +403,13 @@ export async function makeArrowsOwn(
             activeBank = postLoweBank(inspectBank, shoppedAtLowe);
             await openTargetBank(activeBank);
         }
+    }
+    // Another player emptied the shelf: it fills while the account is logged out, and that takes no tick of a board.
+    const needShort = arrowsToBuy(needArrows, stockNow());
+    const wait = shelfEmpty && !opts.shopOnly && !over()
+        ? loweWaitTicks({ needShort, goalShort: arrowsToBuy(goalArrows, stockNow()), coins: total(COINS) - coinsKeptFromLowe(total(COINS), needShort) }) : 0;
+    if (wait > 0 && nextWait(`${accountOf(s)}:lowe-iron-arrows`, LOWE_WAITS) > 0) {
+        throw Error(`arrows-own ${needShort} iron arrows short, Lowe's shelf is empty ${waitOfflineText(wait)}`);
     }
     // The maker gathers only for the arrows short of the need: Lowe's arrows past it are a margin, not worth the chickens.
     // The owned parts still make their arrows up to the goal.
