@@ -3,6 +3,7 @@ import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint }
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
+import { USE_SOURCES } from '../../../core/src/gather';
 import { countById } from '../../../core/src/inventory-count';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
@@ -407,20 +408,52 @@ export const VIAL_OF_WATER_SHOPS: ReadonlyArray<{ label: string; pattern: RegExp
     { label: 'to jiminua vials', pattern: /^jiminua$/i, tile: { x: 2767, z: 3122, tol: 2 } },
 ];
 
-/** Buys vials of water (227) across fallback shops while skipping shelves recently seen drained. */
+const VIAL_OF_WATER = 227, EMPTY_VIAL = 229;
+/** A sink or fountain farther than this from the player is no cheaper than the shop walk. */
+export const VIAL_FILL_REACH = 60;
+
+/** The empty vials to take from the bank before a trip for `want` vials of water: each fills on a sink or fountain. */
+export const emptyVialsToFill = (bank: Readonly<Record<number, number>>, want: number): { id: number; amount: number } =>
+    ({ id: EMPTY_VIAL, amount: Math.max(0, Math.min(want, bank[EMPTY_VIAL] ?? 0)) });
+
+/**
+ * Fills the held empty vials on the nearest sink or fountain (water_sources.rs2 oplocu _watersource) until the pack holds
+ * `wantTotal` vials of water. Aemad's shelf is mostly empty, and the next shop is on Karamja: 243 ticks for a boat trip
+ * from East Ardougne and back (live HaggisNew plan-59), with two empty vials in the bank.
+ */
+export async function fillEmptyVials(q: QuestPrepHandle, wantTotal: number): Promise<number> {
+    const me = q.pos();
+    const spot = me && me.level === 0
+        ? USE_SOURCES[VIAL_OF_WATER]!.tiles.map(t => ({ t, d: Math.max(Math.abs(t.x - me.worldX), Math.abs(t.z - me.worldZ)) }))
+            .sort((a, b) => a.d - b.d)[0]
+        : undefined;
+    if (!spot || spot.d > VIAL_FILL_REACH || !q.has(EMPTY_VIAL) || q.cnt(VIAL_OF_WATER) >= wantTotal) return q.cnt(VIAL_OF_WATER);
+    await q.travel('to water for vials', { x: spot.t.x, z: spot.t.z, tol: 2 });
+    for (let i = 0; i < wantTotal * 2 && q.has(EMPTY_VIAL) && q.cnt(VIAL_OF_WATER) < wantTotal; i++) {
+        const loc = q.findLoc((l: { x: number; z: number }) => Math.max(Math.abs(l.x - spot.t.x), Math.abs(l.z - spot.t.z)) <= 1);
+        if (!loc) break;
+        const before = q.cnt(VIAL_OF_WATER);
+        await q.useOnLoc(EMPTY_VIAL, loc);
+        await q.waitUntil(() => q.cnt(VIAL_OF_WATER) > before, 8);
+    }
+    console.log(`VIALS_FILLED ${JSON.stringify({ at: spot.t, held: q.cnt(VIAL_OF_WATER), want: wantTotal })}`);
+    return q.cnt(VIAL_OF_WATER);
+}
+
+/** Gets vials of water (227): held empty vials filled first, then the fallback shops, without shelves recently seen drained. */
 export async function buyVialsOfWaterWithFallback(
     q: QuestPrepHandle,
     wantTotal: number,
     shops = VIAL_OF_WATER_SHOPS,
 ): Promise<number> {
-    const VIAL_OF_WATER = 227;
-    if (q.cnt(VIAL_OF_WATER) >= wantTotal) return q.cnt(VIAL_OF_WATER);
+    if (await fillEmptyVials(q, wantTotal) >= wantTotal) return q.cnt(VIAL_OF_WATER);
     const fresh = shops.filter((sh) => !isShopItemDrained(sh.pattern, VIAL_OF_WATER));
     const order = fresh.length ? fresh : shops;
     for (const sh of order) {
         if (q.cnt(VIAL_OF_WATER) >= wantTotal) break;
         await q.travel(sh.label, sh.tile);
         await buyFromNpcShop(q, sh.pattern, [{ id: VIAL_OF_WATER, pattern: /^vial of water$/i, wantTotal }]);
+        await fillEmptyVials(q, wantTotal);
     }
     return q.cnt(VIAL_OF_WATER);
 }

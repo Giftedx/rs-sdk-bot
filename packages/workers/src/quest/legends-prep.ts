@@ -85,6 +85,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     buyVialsOfWaterWithFallback,
+    emptyVialsToFill,
     closeBankChecked,
     fromBank,
     depositAllExcept,
@@ -2110,7 +2111,7 @@ export async function ensurePrayerPots(
     }
 
     if ((bank[227] ?? 0) < wantNew) {
-        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
+        await withdrawIdsChecked(q, [emptyVialsToFill(bank, wantNew), { id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
         await closeBankChecked(q);
         await buyVialsOfWaterWithFallback(q, wantNew);
         bank = await openBankChecked(q, 'post vial water bank', { x: 2616, z: 3333 });
