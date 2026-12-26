@@ -81,6 +81,9 @@ const CREST_ANTI_IDS = [2446, 175, 177, 179] as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
+/** What a full pack drops at a shop of the prep. The knife rotation of the ruby rocks still needs its logs. */
+export const crestShopJunk = (rubiesAhead: boolean): ReadonlySet<number> =>
+    rubiesAhead ? JUNK_NET_DROPS : new Set([...JUNK_NET_DROPS, NORMAL_LOGS]);
 const SHILO_GEM_JUNK = new Set([1625, 1627, 1629, 1623, 1621, 1617]);
 
 // The Shilo gems the ruby search drops: every SHILO_GEM_JUNK gem but, while Legends Quest is not complete, one of each
@@ -1184,6 +1187,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         await buyFromNpcShop(q, /^arhein$/i, [{ id: CREST_PREP_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }]);
     }
     await closeBankChecked(q);
+    const shopJunk = crestShopJunk(needMineRuby);
     if (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby)) {
         for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < needCutRubies; i++) {
             await q.guard('cut ruby');
@@ -1262,13 +1266,13 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^alfonse the waiter$/i, [
                 ...(haveTuna < 1 ? [{ id: CREST_PREP_ITEMS.tuna, pattern: /^tuna$/i, wantTotal: 1 }] : []),
                 ...(haveSwordfish < 1 ? [{ id: CREST_PREP_ITEMS.swordfish, pattern: /^swordfish$/i, wantTotal: 1 }] : []),
-            ]);
+            ], { junk: shopJunk });
         }
         const needBuy = needAntiTarget - haveAnti;
         await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
         await buyFromNpcShop(q, /^jiminua$/i, [
             { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
-        ], { junk: JUNK_NET_DROPS });
+        ], { junk: shopJunk });
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 
@@ -1303,7 +1307,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ...(guildNeedEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + guildNeedEarthRunes }] : []),
             ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
             ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
-        ], { junk: new Set([...JUNK_NET_DROPS, NORMAL_LOGS]) });
+        ], { junk: crestShopJunk(false) });
     }
 
     // Bank beside Dimintheis (Varrock East Bank via Varrock Teleport; fallback Al Kharid Bank via Lumbridge Teleport).
