@@ -101,6 +101,10 @@ export function readMiscApproval(
     return typeof raw === 'number' ? (raw >>> MISC_APPROVAL_SHIFT) & MISC_APPROVAL_MASK : undefined;
 }
 
+/** Whether a resumed quest still lacks approval: by the server's number, else by the journal, which tells it at stage 90 only. */
+export const resumeWantsApproval = (approval: number | undefined, quest: number, supported: boolean): boolean =>
+    approval !== undefined ? approval < MISC_APPROVAL_TARGET : quest === 90 && !supported;
+
 /** Enable Flower Girl burst approval on live route runs or when enough coins are carried (never on coinless presets). */
 export function shouldUseFlowerApproval(
     carriedCoins: number,
@@ -154,6 +158,14 @@ export async function openFlowerGirl(q: Pick<Awaited<ReturnType<typeof openQuest
     return q.waitUntil(() => q.dialogOpen(), 8);
 }
 
+/** The answer that ends her talk when a purchase did not land: a talk closed on her choice page has no other way out. */
+export const FLOWER_LEAVE: RegExp[] = [/^no, thank you/i];
+/** The ticks a sent purchase packet may take: a late server tick answers it, and a second send would run into its talk. */
+export const FLOWER_LATE_TICKS = 4;
+/** Whether the open page is the last one of a purchase, which the first burst ends on. */
+export const flowerSold = (dialog: { isOpen?: boolean; allComponents?: readonly { text?: string }[] } | null | undefined): boolean =>
+    !!dialog?.isOpen && !!dialog.allComponents?.some(c => /here you go/i.test(c.text ?? ''));
+
 const STAGES = ['start', 'weed', 'peace', 'pen'];
 
 export async function runQuestMisc(): Promise<void> {
@@ -180,7 +192,7 @@ try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
     const lv = () => q.lvl();
-    const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
+    const closeDlg = async (answers: RegExp[] = []) => { if (q.dialogOpen()) await q.converse(answers, () => !q.dialogOpen(), 20); };
     const stairs = (l: { id: number; x: number; z: number }) => q.findLoc((k: any) => Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1 && /stair/i.test(k.name)) ?? l;
     const climb = async (label: string, l: { id: number; x: number; z: number }, re: RegExp, toLevel: number) => {
         await q.climb(label, () => stairs(l), re, () => lv() === toLevel, 5);
@@ -420,7 +432,7 @@ try {
             await q.guard('flower girl');
             if (approvalNow() === undefined && check && bought - checked >= 12) {
                 checked = bought;
-                await closeDlg();
+                await closeDlg(FLOWER_LEAVE);
                 const stage = await readQuestJournalStage(q as never, 'misc', /Throne of Miscellania/i, miscJournalStage);
                 support = stage === 100 || (stage !== undefined && (stage % 10 & MISC_SUPPORTED) !== 0);
                 if (support) break;
@@ -434,7 +446,7 @@ try {
             }
             c.flush?.();
             await q.waitTicks(1);
-            if (!q.dialogOpen()) { stalls++; continue; }
+            if (!(await q.waitUntil(() => flowerSold(q.s.sdk.getState()?.dialog), FLOWER_LATE_TICKS))) { stalls++; await closeDlg(FLOWER_LEAVE); continue; }
             const coinsBefore = q.cnt(ITEM.coins);
             const curBefore = approvalNow();
             const chainNext = coinsBefore >= FLOWER_COST_GP * 2
@@ -452,10 +464,10 @@ try {
                 if (chainNext && n) await q.talkTo(n);
             }
             await q.waitTicks(1);
-            if (q.cnt(ITEM.coins) < coinsBefore) { bought++; stalls = 0; }
-            else { stalls++; await closeDlg(); }
+            if (await q.waitUntil(() => q.cnt(ITEM.coins) < coinsBefore, FLOWER_LATE_TICKS)) { bought++; stalls = 0; }
+            else { stalls++; await closeDlg(FLOWER_LEAVE); }
         }
-        await closeDlg();
+        await closeDlg(FLOWER_LEAVE);
         // Overflow flowers drop on the player's tile (InvOps.ts); release them so takeOverflow never picks them up.
         q.overflow.release(new Set([ITEM.flowers]));
         const endApproval = approvalNow();
@@ -465,7 +477,7 @@ try {
         q.milestone('approval');
         return true;
     };
-    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported;
+    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : resumeWantsApproval(approvalNow(), QV, supported);
     if (wantApproval && !useFlower) {
         await weed(RESUME > 0);
         approvalDone = true;
