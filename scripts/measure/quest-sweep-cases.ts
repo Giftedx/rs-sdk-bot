@@ -1611,6 +1611,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...c.bank, { id: 995, count: 60 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && c.fight.test(s),
     }) as BenchCase),
+    // The Grand Tree after the Al Kharid bank stop, including Agility 25 and both return casts.
+    { key: 'extra:grandtree-kharid', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'grandtree', 'GT_COURSE=1', 'QUEST_CHAIN_NEXT=mm', 'WALK_RESERVE_COUNTS=lawrune:8', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { position: { x: 3269, z: 3164, level: 0 }, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 1, Hitpoints: 76, Magic: 58 },
+        varps: { 111: 9 }, inventory: [], equipment: [],
+        bank: [[1329, 1], [563, 85], [556, 192], [554, 45], [329, 30], [2357, 1], [1759, 1], [995, 7328]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^GT_COURSE agility-order gnome level=25 /m.test(s) && /^NOTE demon down at \d+ casts=0 melee=[1-9]/m.test(s)
+        && (s.match(/^QUEST_TELEPORT .*varrock_teleport/gm) ?? []).length === 2 },
     // The Grand Tree black demon with a shop weapon banked in place of the bronze sword.
     ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([weapon, id]) => ({
       key: `extra:ironman-grandtree-melee-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], timeoutMs: 900_000,
