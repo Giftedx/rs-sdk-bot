@@ -6,9 +6,9 @@
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
-import { inWilderness } from '../../packages/core/src/danger/catalog';
+import { inWilderness } from '../../packages/core/src/danger';
 import { accountServer } from '../../packages/core/src/ironman-status';
-import { censusExclude, playersIn, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
+import { censusExclude, playersIn, SITE_CLEARED_ENV, siteBox } from '../../packages/core/src/site-census';
 import { objSpawns } from '../../packages/core/src/spawn-index';
 import { isInputDelayed } from '../../packages/core/src/sustain';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
@@ -146,12 +146,13 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     // The practice world has no other players and no feed.
     const yardClear = () => { visitors.accept(radar.tracks.values(), Date.now()); return !live || visitors.clear(Date.now(), radar.fresh()); };
     const own = live ? censusExclude({ site: 'bone-yard', account, owned: ownedAccounts(server) }) : new Set<string>();
+    const combat = s.sdk.getState()!.player!.combatLevel, box = siteBox('bone-yard', combat);
     let hunters: string[] = [];
     const offRadar = s.onTick(() => {
         yardClear();
         // The first sight ends the trip, also when a later frame shows nobody.
         if (hunters.length) return;
-        if (live) hunters = radar.fresh() ? playersIn([...radar.tracks.values()].map(t => [0, t.name, t.x, t.z, 0, t.combatLevel]), RESOURCE_SITES['bone-yard'], own) : [];
+        if (live) hunters = radar.fresh() ? playersIn([...radar.tracks.values()].map(t => [0, t.name, t.x, t.z, 0, t.combatLevel]), box, own) : [];
         else if (practiceHunterAt > 0 && s.tick() - start >= practiceHunterAt) { practiceHunterAt = 0; hunters = ['practice']; }
     });
     while (!result.stop && result.trips < MAX_TRIPS) {
@@ -160,7 +161,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {
-            if (hunters.length) { result.stop = nextWait(`${account}:bone-yard`, HUNTER_WAITS) > 0 ? yardHunterError(hunters) : 'visitors'; break; }
+            if (hunters.length) { result.stop = nextWait(`${account}:bone-yard`, HUNTER_WAITS) > 0 ? yardHunterError(hunters, combat) : 'visitors'; break; }
             // A death keeps the banked goods: the next trip takes new food and walks back.
             if (!/died/i.test(String(e))) { result.stop = String(e).slice(0, 300); break; }
             result.deaths++;

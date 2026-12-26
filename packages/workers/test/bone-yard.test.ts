@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { gateSiteOf, playersIn, RESOURCE_SITES, type RosterRow } from '../../core/src/site-census';
+import { gateRerunLogin, gateSiteOf, playersIn, siteBox, type RosterRow } from '../../core/src/site-census';
 import { objSpawns } from '../../core/src/spawn-index';
 import { isContestedWait, shouldWaitOffline } from '../../core/src/wait-offline';
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
@@ -51,14 +51,23 @@ describe('bone yard', () => {
     });
     test('a player who can attack stops the trip a run away, and a weak one only in the yard', () => {
         const row = (name: string, x: number, z: number, combat: number): RosterRow => [1, name, x, z, 0, combat];
-        const near = (...rows: RosterRow[]) => playersIn(rows, RESOURCE_SITES['bone-yard'], new Set(['own']));
+        const near = (...rows: RosterRow[]) => playersIn(rows, siteBox('bone-yard', 124), new Set(['own']));
         expect(near(row('Killer', 3170, 3650, 126), row('Weak', 3214, 3673, 91), row('Own', 3230, 3740, 126))).toEqual(['Killer']);
         expect(near(row('Weak', 3230, 3740, 40))).toEqual(['Weak']);
+        // A weaker account has weaker hunters.
+        expect(playersIn([row('Weak', 3214, 3673, 91)], siteBox('bone-yard', 100))).toEqual(['Weak']);
         // The place where the killers stand between two hunts, and Edgeville.
         expect(near(row('Post', 3078, 3640, 126), row('Bank', 3094, 3493, 126))).toEqual([]);
     });
-    test('the stop for a hunter waits logged out until the census finds the yard empty', () => {
-        const result = `RESULT fail ${yardHunterError(['Killer'])}`;
+    test('the stop for a hunter waits logged out until the census finds the yard empty', async () => {
+        const result = `RESULT fail ${yardHunterError(['Killer'], 124)}`;
+        let now = 0;
+        const looks: RosterRow[][] = [[[1, 'Killer', 3170, 3650, 0, 126]]];
+        const gate = await gateRerunLogin({
+            result, account: 'own', server: LIVE_SERVER, owned: () => [], sides: () => [], now: () => now,
+            sleep: async ms => { now += ms; }, read: async () => looks.shift() ?? [[1, 'Weak', 3214, 3673, 0, 91]],
+        });
+        expect([gate?.end, gate?.samples]).toEqual(['clear', 5]);
         expect([gateSiteOf(result, LIVE_SERVER), isContestedWait(result), shouldWaitOffline(result, 0)]).toEqual(['bone-yard', true, 75]);
     });
     test('a dead feed blocks the yard', () => {
