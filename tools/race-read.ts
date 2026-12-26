@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { liveRoot } from '../packages/core/src/practice-paths';
+import { prayerBonesTarget, QUEST_PRAYER_XP } from '../packages/core/src/prayer-bones';
 import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
@@ -15,7 +16,7 @@ import {
 import { deferTarget, hardNeedsMet, holdsRow, readSiteWait } from '../scripts/ironman-live-run/contested-defer';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
 import { accountLogs, boardTicks, type JoinedLogs } from '../scripts/ironman-live-run/stage-clock';
-import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
+import { XP_99, type StageState } from '../scripts/ironman-live-run/stage-receipt';
 import { readIronmanRows, type IronmanRow } from './live-rows';
 
 /** The length of a server tick. A status file does not tell it: its session starts before the login, and a login can take 21 s. */
@@ -162,15 +163,34 @@ function readRunFiles(liveDir: string, account: string, times: ReadonlyMap<strin
 
 /** A row starts at once after the row before it. The runner is offline, or an attempt has no log, when the row starts later than this. */
 const ROW_GAP_MS = 5 * 60_000;
+const lower = (counts: Record<string, number>) => Object.fromEntries(Object.entries(counts).map(([name, n]) => [name.toLowerCase(), n]));
+/** Only the two blocks that use stock need to read the item names of a receipt. */
+function stock(items: Receipt['items']) {
+    if (!items || typeof items !== 'object' || Array.isArray(items) || !Object.values(items).every(n => Number.isSafeInteger(n) && n >= 0)) return;
+    return lower(items);
+}
+
 /** What a row gave: the difference of the receipts after and before it. */
-function workOf(before: Receipt | null, after: Receipt | null): RowWork | null {
+function workOf(row: string, before: Receipt | null, after: Receipt | null): RowWork | null {
     if (!before || !after) return null;
     const xp: Record<string, number> = {};
     for (const [skill, now] of Object.entries(after.skills)) {
         const got = Math.min(now, XP_99) - Math.min(before.skills[skill] ?? 0, XP_99);
         if (got > 0) xp[skill] = got;
     }
-    return { qp: after.qp - before.qp, xp };
+    const work: RowWork = { qp: after.qp - before.qp, xp };
+    const items = row === 'mine-zoo-iron' ? stock(after.items) : row === 'legends-quest' ? stock(before.items) : undefined;
+    if (row === 'mine-zoo-iron' && items) {
+        const axe = ['rune axe', 'adamant axe', 'mithril axe', 'black axe', 'steel axe', 'iron axe', 'bronze axe'].find(name => (items[name] ?? 0) > 0);
+        work.supplies = { iron: items['iron ore'] ?? 0, axe };
+    }
+    if (row === 'legends-quest' && items && before.skills.prayer !== undefined) {
+        const reserve = Array.isArray(before.quests) && before.quests.some(q => typeof q === 'string' && q.toLowerCase() === 'watch tower') ? 0 : 1;
+        const owned = Math.max(0, (items['dragon bones'] ?? 0) - reserve);
+        const target = prayerBonesTarget({ prayerXp: before.skills.prayer, pendingXp: QUEST_PRAYER_XP['Legends Quest']!, bigBones: items['big bones'] ?? 0 });
+        work.supplies = { dragonBonesShort: Math.max(0, target - owned) };
+    }
+    return work;
 }
 /** The number of boards that are open once `closed` are complete. Overall closes with the last skill. */
 const openBoards = (closed: ReadonlySet<string>): number => BOARD_COUNT - closed.size - Number([...SKILLS].every(skill => closed.has(skill)));
@@ -199,7 +219,7 @@ function runPasses(account: string, log: JoinedLogs, rows: ReadonlyMap<string, P
         const hunts = parts.flatMap(s => s.hunts), whole = first.from > 0 && (!before || first.from <= before.at + ROW_GAP_MS || first.fresh);
         return [{
             account, row, at, open, ticks: boardTicks(parts), clean: whole && confirmed[i]! && parts.every(s => s.sure),
-            work: workOf(before ? before.state : { qp: 0, skills: {} }, state), ...hunts.length ? { hunts } : {},
+            work: workOf(row, before ? before.state : { qp: 0, skills: {} }, state), ...hunts.length ? { hunts } : {},
         }];
     });
 }
@@ -231,7 +251,7 @@ function readClock(log: JoinedLogs, row: string | undefined, status: Session | n
 }
 
 /** What a receipt shows: the Quest Points, and the XP of each skill by its board id. */
-interface Receipt { qp: number; skills: Readonly<Record<string, number>> }
+type Receipt = Pick<StageState, 'qp' | 'skills' | 'items' | 'quests'>;
 /** A passed plan row: its stage id, the time at which it passed, and its receipt. The receipt is null when the state file holds none. */
 export interface PassedRow { stage: string; at: number; state: Receipt | null }
 
@@ -305,7 +325,9 @@ function passedRows(liveDir: string, account: string): Map<string, PassedRow> {
         const stages = (readJson(join(liveDir, f)) as { stages?: Record<string, { status?: string; finishedAt?: string; receipt?: { state?: Partial<Receipt> | null } | null } | null> }).stages ?? {};
         for (const [id, s] of Object.entries(stages)) if (s?.status === 'passed') {
             const state = s.receipt?.state;
-            out.set(rowOf(id), { stage: id, at: Date.parse(s.finishedAt ?? '') || Infinity, state: state?.skills ? { qp: state.qp ?? 0, skills: Object.fromEntries(Object.entries(state.skills).map(([skill, xp]) => [skill.toLowerCase(), xp])) } : null });
+            out.set(rowOf(id), { stage: id, at: Date.parse(s.finishedAt ?? '') || Infinity, state: state?.skills ? {
+                qp: state.qp ?? 0, skills: lower(state.skills), items: state.items, quests: state.quests,
+            } : null });
         }
     }
     return out;
@@ -370,7 +392,9 @@ export function readRace(main: string, now: number): Race {
     // The plan is that of the runs in play. With none in play it is that of any run.
     const inPlay = rows.filter(r => !done.has(r.account));
     const labels = new Map((inPlay.length ? inPlay : rows.slice(0, 1)).flatMap(r => accountPlanSchedule(r.account).order.map(row => [row.id, row.label] as const)));
-    const gold = goldPasses([...labels.keys()], rows.flatMap(r => blockPasses(passesOf(r.account))));
+    const blocks = rows.flatMap(r => blockPasses(passesOf(r.account)));
+    const gold = goldPasses([...labels.keys()], blocks);
+    const peers = Map.groupBy(blocks.filter(p => p.clean && p.ticks > 0 && gold.has(p.row)).sort((a, b) => a.ticks - b.ticks), p => p.row);
     const practice = readJson(PRACTICE_TICKS_FILE) as PracticeTicks, practiceCloses = readJson(PRACTICE_CLOSES_FILE) as PracticeCloses;
     const paces = [...done].flatMap(account => practice[account] ? [shortRowTicks(practice[account]!.ticks, passesOf(account))] : []);
     const sum = (of: 'live' | 'planned') => paces.reduce((n, p) => n + p[of], 0), usualPace = sum('live') > 0 && sum('planned') > 0 ? sum('live') / sum('planned') : 1;
@@ -407,7 +431,7 @@ export function readRace(main: string, now: number): Race {
             current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
             source: own ? `practice run ${own.run}` : usual.size ? 'our last three runs' : 'the plan',
             waiting: [...r.online || r.hold ? [] : restingStage(main, r.account, r.stage?.stage, now), ...waitingRows(main, r.account, planned, started)],
-            lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels),
+            lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels, peers),
         }, snapshot, best);
     };
     // A damaged file of one run hides that run only, and the page says so: a clock with rows missing would be false.
@@ -417,6 +441,6 @@ export function readRace(main: string, now: number): Race {
     runs.sort((a, b) => Number(b.state === 'playing') - Number(a.state === 'playing') || b.clock - a.clock);
     return {
         at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, target: overallTarget(snapshot), second: overallTarget(snapshot, 2), best, gold: goldSplits(gold),
-        finished: finished.map(f => ({ ...f, lost: lostRows(blockPasses(passesOf(f.account)), gold, labels) })), runs, faults,
+        finished: finished.map(f => ({ ...f, lost: lostRows(blockPasses(passesOf(f.account)), gold, labels, peers) })), runs, faults,
     };
 }

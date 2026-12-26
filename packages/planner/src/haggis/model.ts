@@ -1,7 +1,9 @@
 // Core Haggis schedule domain types, board/trick/lever/scenario constants, lever patching, and variant selection.
 import { join } from 'node:path';
+import { RELOG_PENALTY_TICKS } from '../../../core/src/relog-cost';
 import { xpForLevel } from '../curve';
 import type { TravelModel } from '../travel';
+export { RELOG_PENALTY_TICKS };
 
 // Quest points priced by the historical activity pack. Public targets come from public-hiscores.json.
 export const MAX_QP = 145;
@@ -23,12 +25,6 @@ export interface Range { floor: number; realistic: number; evidence?: Evidence; 
 export interface Supply { item: string; count: number; itemId?: number; note?: string; from?: string }
 
 export const XP99 = xpForLevel(99);
-
-// rs-sdk server/engine/src/util/Playtime.ts RELOG_PENALTY_TICKS: every hiscore board ranks and shows playtime plus
-// this many ticks for each relog. A relog is a login after the first (World.processLogins); a takeover or a reconnect
-// is not one. Each board stamps the relog count when it reaches a level, so a relog costs every open board these
-// ticks, the same as this many more logged-in ticks.
-export const RELOG_PENALTY_TICKS = 6;
 
 export interface Activity {
     id: string;

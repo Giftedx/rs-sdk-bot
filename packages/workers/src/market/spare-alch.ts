@@ -151,14 +151,14 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Spare alchemy bank unavailable');
     const need = [...items.map(i => ({ id: i.id, amount: 1 })), { id: FIRE_RUNE, amount: items.length * FIRE_PER_CAST }, { id: NATURE_RUNE, amount: items.length }];
     const runes = atStore ? TELEPORT_RUNES : [];
-    let banked: readonly { id: number; count: number }[] = [];
+    let banked: (id: number) => number;
     try {
         await depositPack(s, i => i.id === COINS || [...need, ...runes].some(n => n.id === i.id));
         const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
         const take = [...need, ...runes, { id: COINS, amount: atStore ? countById(rows, COINS) : 0 }]
             .map(n => ({ id: n.id, amount: Math.min(countById(rows, n.id), n.id === COINS ? n.amount : n.amount - held(n.id)) })).filter(n => n.amount > 0);
         if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Spare alchemy withdrawal short');
-        banked = rows.map(i => ({ id: i.id, count: i.count - (take.find(n => n.id === i.id)?.amount ?? 0) }));
+        banked = guildBankAfter(rows, take);
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (held(FIRE_RUNE) < items.length * FIRE_PER_CAST) throw Error('Spare alchemy fire runes short');
     if (atStore) await walk(store.npcSpot!, 3);
@@ -185,7 +185,7 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     }
     if (!casts) throw Error('Spare alchemy made no cast: no nature rune on the Magic Guild shelf or in the bank');
     const gain = held(COINS) - coins;
-    const lines = order && atStore ? guildRunesShort(id => countById(banked, id) + held(id), order) : [];
+    const lines = order && atStore ? guildRunesShort(id => banked(id) + held(id), order) : [];
     const bought: { id: number; short: number; got: number }[] = [];
     if (lines.length && !over() && (await s.bot.openShop(store.npc)).success) {
         try { for (const l of lines) bought.push({ ...l, got: await buyGuildRune(s, l.id, l.short, order!.keepCoins) }); } finally { await s.bot.closeShop(); }
@@ -256,6 +256,14 @@ export function guildAlchPlan(own: (id: number) => number, gear: ReturnType<type
         }
         return { id: i.id, name: i.name, count };
     }).filter(i => i.count > 0);
+}
+
+/** Freeze the bank balance after withdrawal. Count the pack separately once the casts have spent their runes. */
+export function guildBankAfter(rows: readonly { id: number; count: number }[], take: readonly { id: number; amount: number }[]) {
+    const counts = new Map<number, number>();
+    for (const { id, count } of rows) counts.set(id, (counts.get(id) ?? 0) + count);
+    for (const { id, amount } of take) counts.set(id, (counts.get(id) ?? 0) - amount);
+    return (id: number) => counts.get(id) ?? 0;
 }
 
 /** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). The Runecraft loop
@@ -347,10 +355,10 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const own = (id: number) => countById(rows, id) + held(id);
     const staffId = SELF_FUND_FIRE_STAVES.find(id => worn(id) || own(id) > 0);
     const plan = o.alch && staffId !== undefined ? guildAlchPlan(own, spareGear(gearView(s, spareGearCounts(own)))) : [];
-    const lines = guildRunesShort(own, o);
     const take = [{ id: COINS, amount: countById(rows, COINS) },
         ...(plan.length ? [{ id: NATURE_RUNE, amount: Math.min(countById(rows, NATURE_RUNE), sumCounts(plan)) }] : []),
         ...(plan.length && staffId !== undefined && !worn(staffId) ? [{ id: staffId, amount: 1 }] : [])].filter(n => n.amount > 0);
+    const banked = guildBankAfter(rows, take);
     if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Guild runes withdrawal short');
     const notes = plan.map(i => ({ id: i.id, amount: i.count }));
     if (notes.length && !(await withdrawManyFast(s, notes, { asNote: true })).ok) throw Error('Guild runes note withdrawal short');
@@ -382,6 +390,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (item.count <= 0) left.shift();
         else if (r.casts < 1) break;
     }
+    const lines = guildRunesShort(id => banked(id) + held(id), o);
     const bought: Record<number, number> = {}, spentFrom = held(COINS);
     if (lines.length && !over() && await open()) {
         try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }

@@ -225,6 +225,16 @@ function guildNailCases(): BenchCase[] {
     const superheat = heat('', [{ id: 561, count: 7 }, { id: 554, count: 28 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], s => !smelted(s) && teleported(s));
     return [
         plain, whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900]),
+        ...[19, 0].map((natures): BenchCase => ({
+            ...plain, key: `extra:steel-nails-38-${natures ? 'superheat' : 'short'}`,
+            scriptArgs: ['38', 'LEAST=8', 'GUILD_COAL=1', 'STEEL_SUPERHEAT=1'],
+            presetConfig: {
+                ...plain.presetConfig!, skills: { ...plain.presetConfig!.skills, Magic: 99, Mining: 99, Smithing: 99 },
+                bank: [...plain.presetConfig!.bank!, { id: 554, count: 76 }, ...(natures ? [{ id: 561, count: natures }] : [])],
+            },
+            pass: s => natures ? /RESULT ok steel-nails \{"nails":38,"bars":19/.test(s) && !smelted(s) && /^MINING_PACK /m.test(s)
+                : /RESULT ok steel-nails \{"nails":8,"bars":4/.test(s) && furnace(s),
+        })),
         superheat, heat('-no-runes', [], smelted),
         ...stoppedAt(superheat, [200, 400, 600, 800], s => whole.pass!(s) && !smelted(s) && !furnace(bothEntries(s)) && teleported(bothEntries(s))),
     ];
@@ -2969,6 +2979,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { ...questPointVarps(147), 161: 10, 328: 15, 139: 75 },
         bank: [{ id: 995, count: 10_000 }, { id: 563, count: 11 }, { id: 556, count: 99 }, { id: 847, count: 21 }, { id: 1387, count: 1 },
           { id: 1409, count: 1 }, { id: 1359, count: 1 }, { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 413, count: 1 }] } },
+    // A bank with the exact nail reserve. The cast that funds the laws must be replaced in the same shop visit.
+    { key: 'extra:guild-runes-nails', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/guild-runes.ts ALCH=1 LAWS=68 RUNES_HELD=561:19 KEEP_COINS=900'], timeoutMs: 600_000,
+      pass: s => ok(s) && /GUILD_RUNES .*"casts":1,.*"id":563,"short":68,"got":68.*"id":561,"short":1,"got":1/.test(s),
+      output: /GUILD_RUNES .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Hitpoints: 99, Magic: 99 },
+        varps: { ...questPointVarps(147), 161: 10, 328: 15, 139: 75 },
+        bank: [{ id: 995, count: 1000 }, { id: 561, count: 19 }, { id: 1387, count: 1 }, { id: 1409, count: 1 }] } },
     // fight-arena (a 5-coin buy) from a fresh session with no status row, so the row has no account view. With 100 coins
     // in the pack the row needs no bank read. With none, the row reads the bank and the knight farm pays the cost (route
     // chain 50040810155 seed 9: heroes-quest failed this shape with no farm). The row's strict sources need the 3

@@ -35,5 +35,5 @@ export {
 } from './haggis/schedule';
 
 export {
-    goalRequirementsFor, overallRequirementsFor, suppliesFor,
+    goalRequirementsFor, overallInputs, overallRequirementsFor, suppliesFor,
 } from './haggis/supplies';

@@ -46,6 +46,22 @@ test('owner goals count completed quests, the declared army and fresh ranks from
     expect(g.remaining[0]).toBe('Overall rank 1 unknown; model gap unknown');
 });
 
+test('an unpriced public skill leaves the evidence and supplies of the scheduled skills visible', () => {
+    const path = join(root, 'packages/planner/src');
+    mkdirSync(path, { recursive: true });
+    for (const name of ['haggis-boards.json', 'haggis-travel.json']) {
+        copyFileSync(join(import.meta.dir, '../../planner/src', name), join(path, name));
+    }
+    write(join(root, 'research/hiscores-live.json'), { base: 'https://' + SERVER, tickMs: 400, takenAt: new Date(NOW).toISOString(),
+        boards: [{ board: 'Overall', rows: [{ rank: 1, name: 'Leader', level: 1980, ticks: 100_000 }] }] });
+    const { main, collection } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
+    expect(main.modelTicks).toBeNull();
+    expect(main.gapTicks).toBeNull();
+    expect(main.evidence.some(e => e.gap?.includes('Slayer'))).toBe(true);
+    expect(main.evidence.some(e => /^[1-9]\d* .*unmeasured/.test(e.gap ?? ''))).toBe(true);
+    expect(collection.missing.some(m => m.consumer === 'main Overall')).toBe(true);
+});
+
 test('an old Overall finish cannot set the public launch margin', () => {
     for (const level of [1881, 1980]) {
         write(join(root, 'research', 'hiscores-live.json'), { base: 'https://' + SERVER, tickMs: 400, takenAt: new Date(NOW).toISOString(),
