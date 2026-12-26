@@ -24,6 +24,7 @@ import {
     regicideBombReady,
     returnMeals,
     bakerMeal,
+    chadwellBread,
     RETURN_FLOOR,
 } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
@@ -169,16 +170,25 @@ describe('Regicide cooked rabbit', () => {
         expect(bakerMeal(2309, 157, 10)).toMatchObject({ count: 2 });
         expect(bakerMeal(2309, 165, 10)).toBeUndefined();
     });
+    test('the second pass buys the bread that Death Plateau is short of, with room and coins for it', () => {
+        expect(chadwellBread(0, 17, 400)).toMatchObject({ npc: 'Chadwell', count: 5, atLeast: 0 });
+        expect(chadwellBread(8, 17, 400)).toMatchObject({ count: 2 });
+        expect(chadwellBread(0, 21, 400)).toMatchObject({ count: 2 });
+        expect(chadwellBread(10, 17, 400)).toBeUndefined();
+        expect(chadwellBread(0, 17, 40)).toBeUndefined();
+        expect(chadwellBread(0, 23, 400)).toBeUndefined();
+    });
     test('a pack full of other items makes room for the fish of the second pass', () => {
-        // The bomb, the rabbit, the crossing kit and the runes stay, with the salmon of the pack.
+        // The bomb, the rabbit, the crossing kit, the runes and the coins for bread stay, with the salmon of the pack.
         const kit = [3219, 3228, 954, 952, 841, 884, 590, 555, 563].map(id => ({ id, count: 1 }));
-        const other = [995, 1759, 1759, 1759, 1759, 1931, 233, 556, 554, 560, 1409, 3215].map(id => ({ id, count: 1 }));
+        const coins = { id: 995, count: 1 };
+        const other = [1759, 1759, 1759, 1759, 1931, 233, 556, 554, 560, 1409, 3215].map(id => ({ id, count: 1 }));
         const salmon = Array.from({ length: 7 }, () => ({ id: 329, count: 1 }));
-        const pack = [...kit, ...other, ...salmon];
+        const pack = [...kit, coins, ...other, ...salmon];
         expect(pack).toHaveLength(28);
         expect(returnMeals(79, pack, { 329: 90 })).toEqual({ supply: 142, requests: [] });
         const kept = pack.filter(i => keepForReturn(i.id));
-        expect(kept).toEqual([...kit, ...salmon]);
+        expect(kept).toEqual([...kit, coins, ...salmon]);
         const { supply, requests } = returnMeals(79, kept, { 329: 90 });
         expect(supply + requests.reduce((n, r) => n + r.amount * 9, 0)).toBeGreaterThanOrEqual(RETURN_SUPPLY);
     });

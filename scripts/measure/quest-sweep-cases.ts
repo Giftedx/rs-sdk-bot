@@ -2384,13 +2384,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:regicide-rope-miss', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['regicide'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills, Ranged: 1 },
         inventory: PRESETS.quest_regicide!.inventory!.map(i => i.id === 884 ? { ...i, count: 12 } : i) } },
-    // The second pass with the meals of live WeeHaggis at the Ardougne bank: 3 tuna in the pack, 3 cake pieces in the bank.
-    // They are above RETURN_FLOOR (quest-regicide.ts), so the run goes with no shop trip.
+    // The second pass with the pack of live WeeHaggis beside the Baker's empty stall. The meals are above RETURN_FLOOR
+    // (quest-regicide.ts), so the run goes with no bank pass. It buys bread for Death Plateau from Chadwell on the way.
     { key: 'extra:regicide-return-few-meals', script: 'scripts/aio-quester.ts', preset: 'quest_regicide_up2', scriptArgs: ['sweep', 'regicide'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_regicide_up2!, position: { x: 2655, z: 3284, level: 0 }, equipment: [], coins: 0,
-        inventory: [[884, 1], [3219, 1], [841, 1], [590, 1], [954, 1], [3228, 1], [563, 2], [555, 2], [952, 1], [361, 1], [361, 1], [361, 1]].map(([id, count]) => ({ id: id!, count: count! })),
-        bank: [{ id: 995, count: 13_735 }, { id: 1893, count: 2 }, { id: 1895, count: 1 }, { id: 563, count: 70 }, { id: 556, count: 115 }, { id: 555, count: 75 }] },
-      pass: (s: string) => ok(s) && !/REGICIDE_BAKER |QUEST_SWEEP_BUY /.test(s) },
+      presetConfig: { ...PRESETS.quest_regicide_up2!, position: { x: 2654, z: 3313, level: 0 }, equipment: [], coins: 0,
+        inventory: [[3219, 1], [3228, 1], [884, 1], [954, 1], [841, 1], [590, 1], [952, 1], [563, 5], [995, 400], [555, 5], [361, 1], [361, 1], [361, 1], [2293, 1], [1893, 1], [1893, 1], [1895, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [{ id: 995, count: 13_335 }, { id: 563, count: 67 }, { id: 556, count: 115 }, { id: 555, count: 72 }] },
+      pass: (s: string) => ok(s) && !/REGICIDE_BAKER |REGICIDE_RETURN /.test(s) && /REGICIDE_BREAD \{"want":5,"held":5\}/.test(s) },
     // The same pass with no meal owned: the Baker sells them (bakerMeal), and no arrow is bought.
     { key: 'extra:regicide-return-no-meals', script: 'scripts/aio-quester.ts', preset: 'quest_regicide_up2', scriptArgs: ['sweep', 'regicide'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide_up2!, position: { x: 2655, z: 3284, level: 0 }, equipment: [], coins: 0,
