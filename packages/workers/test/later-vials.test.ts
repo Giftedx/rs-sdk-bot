@@ -18,15 +18,8 @@ test('an owned vial counts, and slots and coins bound the buy', () => {
     expect(at({ coins: 0 }).buys).toEqual([]);
 });
 
-test('an account with no vial of water stops at Jiminua for them, also with no other buy there', () => {
-    // Live WeeHaggis owned the spade, passed the shop and later sailed back from Ardougne for one vial.
-    for (const buys of [[], [{ ...jiminua, npcId: 587, npc: 'Jatix' }]]) {
-        expect(at({ buys }).buys.map((b) => [b.id, b.count, b.npc])).toEqual(LATER_VIALS.map((v) => [v.id, v.count, 'Jiminua']));
-        expect(at({ buys, bank: [{ id: 227, count: 1 }] }).buys).toEqual([]);
-    }
-});
-
-test('another quest or a sweep without the flag buys nothing', () => {
+test('no stop at a Karamja shop, another quest or a sweep without the flag buys nothing', () => {
+    expect(at({ buys: [{ ...jiminua, npcId: 587, npc: 'Jatix' }] }).buys).toEqual([]);
     expect(at({ quest: 'scorpion' }).buys).toEqual([]);
     expect(at({ wanted: false }).buys).toEqual([]);
 });

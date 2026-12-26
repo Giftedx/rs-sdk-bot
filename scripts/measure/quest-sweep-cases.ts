@@ -9,7 +9,7 @@ import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps } from './skiller-bench-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -1676,16 +1676,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && i.id !== 952),
           { id: 2309, count: 2 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":227,[^}]*"count":2,/.test(s) },
-    // The whole kit and food owned, so no other buy stops at Jiminua: `stop` makes the stop for the vials, `pass` is the same
-    // row without them. The tick difference is the price of the stop.
-    ...([['stop', ' QUEST_LATER_VIALS=1'], ['pass', '']] as const).map(([mode, flag]): BenchCase => ({
-      key: `extra:jungle-shilo-vials-${mode}`, script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
-      scriptArgs: [`scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen${flag}`, 'scripts/aio-quester.ts sweep zombiequeen'],
+    // The whole kit and food owned (live WeeHaggis): no stop at Jiminua, so the row's last step buys the vials at Obli.
+    { key: 'extra:jungle-shilo-vials-obli', script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+      scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen QUEST_LATER_VIALS=1', 'scripts/aio-quester.ts sweep zombiequeen', SHILO_VIAL_STEP.text],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229].includes(i.id)),
           { id: 329, count: 40 }, { id: 995, count: 500 }] },
-      pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":227,/.test(s) === (mode === 'stop') })),
+      pass: (s: string) => /ok=3 failed=0/.test(s) && /boughtTotal=3 /.test(s) },
     // The rows between the Lundail trip and craft-flax that cast teleports, with a short bank: 47 laws, as FastHaggis has
     // after its 5 casts of The Grand Tree and Monkey Madness. `full` holds the 62 Telekinetic Grab laws and so casts
     // nothing; `short` holds 23 (plan-stages.ts shortBankHolds).

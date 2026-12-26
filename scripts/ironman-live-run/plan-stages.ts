@@ -147,6 +147,17 @@ const TOBAN_BONE = [DRAGON_BONES, 2375];
 // The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
 // Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
 export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
+/**
+ * The vials of water for the Digsite Quest, Heroes' Quest and Watchtower. Shilo Village ends at the Shilo bank, 28 tiles from
+ * Obli, who had them on 35 of 36 live opens. The Jungle Potion sweep buys them only when it has another buy at a Karamja
+ * shop and room beside its food. Aemad beside Watchtower's prep was empty on 84 of 95, and that prep then sails to
+ * Karamja for one: 746 ticks live (WeeHaggis), against 224 to 322 with the vial (run 51855714391).
+ */
+export const SHILO_VIALS = 3;
+export const SHILO_VIAL_STEP: RowStep = {
+    text: `scripts/aio-market.ts ITEMS=^Vial.of.water$ STOCK_TARGET=${SHILO_VIALS} STOP_AT_TARGET=1 MAX_ITEMS=${SHILO_VIALS} MAX_SPEND=60 FLOAT=60 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy obli 600`,
+    skipIfQuest: 'Watch Tower', skipIfOwnedIds: [227], skipIfOwnedMin: SHILO_VIALS, needsCoins: 60,
+};
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
 /** The big bones and bones that respawn in the Wilderness bone yard, to Prayer 99. */
 export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
@@ -928,8 +939,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village', skipIfOwnedIds: [1794], skipIfOwnedMin: 1 },
             sweep('junglepotion', 'Jungle Potion', ['QUEST_LATER_VIALS=1']),
             sweep('zombiequeen', 'Shilo Village'),
+            SHILO_VIAL_STEP,
         ],
-        evidence: 'haggis-boards.json quests-long Shilo Village',
+        evidence: 'haggis-boards.json quests-long Shilo Village; extra:jungle-shilo-vials-obli',
     },
     'fish-3t-shilo': {
         // A resumed trip at Fishing 99 must still check the Cooking supply at the bank.
