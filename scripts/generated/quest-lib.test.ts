@@ -1394,7 +1394,8 @@ test('questRetryLine names the retry kind, step label, attempt, tick and tile', 
 test('every quest retry is counted through noteRetry, so each one prints a QUEST_RETRY line', async () => {
     const src = await Bun.file(new URL('./quest-lib.ts', import.meta.url)).text();
     expect(src.match(/stats\.retries\+\+/g)?.length).toBe(1);
-    expect(src.match(/noteRetry\('(step|talk|walk)'/g)?.length).toBe(3);
+    expect([...src.matchAll(/noteRetry\('(step|talk|walk)'/g)].map(m => m[1]).sort()).toEqual(['step', 'step', 'talk', 'walk']);
+    expect(src.slice(src.indexOf('await castUntilLanded('))).toContain("if (attempt) noteRetry('step', label, attempt)");
 });
 
 test('a quest walk passes unarmed single-way attackers and leaves for weapons, multi-way, unread worn items, spells and half hp', async () => {
