@@ -1386,11 +1386,11 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate entry failed');
         // open_and_close_door2 puts a temporary gate on the landing for three ticks. A door click here crosses
         // straight back. Walk west into the same passage as blueDungeonEntry before planning the next leg.
-        if (!stop()) {
-            await s.sdk.sendWalk(2904, 9803);
-            await waitUntil(s, () => stop() || (p()?.worldX ?? Infinity) < TAVERLEY_ROUTE.DUSTY_GATE.x - 2, { timeoutTicks: 3 });
-        }
+        await waitUntil(s, () => stop() || !!s.sdk.getState()?.nearbyLocs.some(l =>
+            l.id === TAVERLEY_ROUTE.DUSTY_GATE.id && l.x === TAVERLEY_ROUTE.DUSTY_GATE.x && l.z === TAVERLEY_ROUTE.DUSTY_GATE.z
+        ), { timeoutTicks: 3 });
         if (stop()) return;
+        await walkLocal(s, { x: 2904, z: 9803, level: 0 }, 3, stop, 30);
         if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate crossing reversed');
     }
     if (dest.z < 9780) {
