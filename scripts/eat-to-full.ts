@@ -13,7 +13,7 @@ import { stagingFoodPlan } from '../packages/workers/src/combat/trip-kit';
 
 // Cooked fish meals by hitpoints healed, the least first. The heal of each comes from the content
 // (consume_normal.dbrow, read by core/sustain.ts questFoodDefinitions).
-export const MEALS_BY_HEAL: readonly { id: number; heal: number }[] = ['trout', 'salmon', 'tuna', 'lobster', 'swordfish', 'shark']
+export const MEALS_BY_HEAL: readonly { id: number; heal: number }[] = ['trout', 'salmon', 'tuna', 'lobster', 'bass', 'swordfish', 'shark']
     .map(n => objIdByDebugName(n)!).map(id => ({ id, heal: questFoodDefinitions().get(id)!.heal })).sort((a, b) => a.heal - b.heal);
 
 // The next meal to eat: the cheapest one in the pack whose heal does not waste more than half of itself, else the
@@ -42,13 +42,15 @@ export async function eatToFull(s: Session, target?: number): Promise<{ ok: bool
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0, base = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const want = Math.min(target ?? base(), base());
     let eaten = 0;
-    for (let i = 0; i < 28 && hp() < want; i++) {
+    // The server drops a bite inside the 3-tick eat delay: send it again after 2 quiet ticks (trip-kit.ts healForStaging).
+    for (let i = 0; i < 28 * 4 && hp() < want; i++) {
         const id = nextMeal(s.sdk.getInventory(), want - hp());
         if (id === undefined) break;
         const item = s.sdk.getInventory().find(x => x.id === id)!;
-        const before = hp(), count = s.sdk.getInventory().filter(x => x.id === id).length;
-        try { await s.bot.eatFood(item); } catch { /* the HP and pack below decide */ }
-        if (await waitUntil(s, () => hp() > before || s.sdk.getInventory().filter(x => x.id === id).length < count, { timeoutTicks: 6 })) eaten++;
+        const held = () => s.sdk.getInventory().filter(x => x.id === id).length, count = held();
+        const option = item.optionsWithIndex.find(o => /^eat$/i.test(o.text))?.opIndex ?? 1;
+        await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: option, reason: 'eat to full' });
+        if (await waitUntil(s, () => held() < count, { timeoutTicks: 2 })) eaten++;
     }
     return { ok: hp() >= want, eaten, hp: hp(), detail: `hp ${hp()} of ${want} after ${eaten} meals` };
 }
@@ -73,6 +75,7 @@ if (import.meta.main) {
             }
         }
         const r = await eatToFull(s, at);
-        await finish([s], r.ok, `eat-to-full ${r.detail}`);
+        // With BANK=1 every owned meal is eaten, so a shortfall is no fault of this step: the row after it decides.
+        await finish([s], r.ok || bank, `eat-to-full ${r.detail}`);
     } catch (e) { await finish([s], false, String(e)); }
 }

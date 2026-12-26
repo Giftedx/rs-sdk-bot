@@ -2112,7 +2112,8 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'],
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok eat-to-full hp 5\d of 50/.test(s) && !/WARN retreat/.test(s),
       presetConfig: {
-        ...PRESETS.quest_hero!, position: { x: 3221, z: 3218, level: 0 }, coins: 0, equipment: [], inventory: [{ id: 1329, count: 1 }, { id: 1580, count: 1 }],
+        // The row ends with 78 quest points or more (varp 101).
+        ...PRESETS.quest_hero!, varps: { ...PRESETS.quest_hero!.varps, 101: 90 }, position: { x: 3221, z: 3218, level: 0 }, coins: 0, equipment: [], inventory: [{ id: 1329, count: 1 }, { id: 1580, count: 1 }],
         skills: { ...PRESETS.quest_hero!.skills, Hitpoints: 99, Magic: 95, Agility: 78 }, current: { Hitpoints: 1 },
         bank: [[995, 23124], [554, 70], [555, 100], [556, 200], [557, 15], [558, 1], [560, 24], [563, 107], [564, 14], [847, 261], [1387, 1], [329, 16], [333, 14]].map(([id, count]) => ({ id: id!, count: count! })),
       } },
