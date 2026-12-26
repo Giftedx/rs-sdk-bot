@@ -1,7 +1,22 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinNeed, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { regicideHandOver, regicidePrepBank, regicidePrepWants } from './regicide-prep';
+import { regicideHandOver, regicidePrepBank, regicidePrepWants, regicideMessageDelivered } from './regicide-prep';
+import { questDefinitions } from '../../packages/core/src/quest-status';
+
+test('Regicide can start during the trip to the bank without leaving a scroll in the full pack', () => {
+    const id = questDefinitions().find(d => d.name === 'Regicide')!.id;
+    let colour = 0xf80000;
+    const client = { ingame: true, ifType: (i: number) => ({ colour: i === id ? colour : 0x00f800 }) };
+    expect(regicideMessageDelivered(undefined)).toBe(false);
+    expect(regicideMessageDelivered(client)).toBe(false);
+    colour = 0xff0000;
+    expect(regicideMessageDelivered(client)).toBe(false);
+    colour = 0xf8f800;
+    expect(regicideMessageDelivered(client)).toBe(true);
+    colour = 0x00f800;
+    expect(regicideMessageDelivered(client)).toBe(true);
+});
 import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, coalKnifeKit, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, REGICIDE_FLOAT_POCKET, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires Thieving 99 and an unfunded pickaxe', () => {

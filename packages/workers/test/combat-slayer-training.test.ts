@@ -734,6 +734,19 @@ test('a poisoned account drinks one of the doses that it bought before it walks 
     expect(await trip(true, [175])).toEqual([[175], true]);
 });
 
+import { trollApproach } from '../src/combat/slayer-training';
+
+test('a bank-assisted cast or a resume beyond the west gate never backtracks through Dad', () => {
+    const at = (worldX: number, worldZ: number, level = 0) => trollApproach({ worldX, worldZ, level });
+    expect(at(2895, 3618)).toBe('west');
+    expect(at(2901, 3618)).toBe('north');
+    expect(at(2917, 3628)).toBe('north');
+    expect(at(2916, 3631)).toBe('camp');
+    expect(at(2890, 3679)).toBe('camp');
+    expect(at(2890, 3679, 1)).toBe('west');
+    expect(at(2918, 3610)).toBe('west');
+});
+
 test('a troll task keeps off the arena path when the pack or the bank holds the Trollheim Teleport', () => {
     const runes = (laws: number, fires: number) => [{ id: 563, count: laws }, { id: 554, count: fires }];
     expect(trollheimRunes(runes(2, 2), [], 61)).toBe(true);
