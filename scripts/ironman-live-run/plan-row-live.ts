@@ -49,10 +49,12 @@ import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { setLoginWait } from '../../packages/core/src/relog-chain';
+import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { gateRerunLogin, parseSiteToken } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
-import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
+import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
+import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
@@ -980,7 +982,8 @@ export const CLAIM_LEAD_MS = 90_000;
 export async function restBeforeClaim(o: { account: string; ms: number; due: (earlyMs: number) => boolean; aborted: () => boolean }): Promise<() => void> {
     const end = Date.now() + o.ms;
     await sleepOffline(o.ms - CLAIM_LEAD_MS, () => o.aborted() || o.due(CLAIM_LEAD_MS));
-    setLoginWait(o.account, () => sleepOffline(end - Date.now(), () => o.aborted() || o.due(0)));
+    // A resource due within the claim lead holds the login until it is due, also when `end` is past.
+    setLoginWait(o.account, () => sleepOffline(Math.max(end - Date.now(), o.due(CLAIM_LEAD_MS) ? CLAIM_LEAD_MS : 0), () => o.aborted() || o.due(0)));
     return () => setLoginWait(o.account, null);
 }
 
@@ -1917,7 +1920,14 @@ export interface PlanRowRunResult {
     offline?: boolean;
 }
 
+/** Ends the feed watch of the runite rocks (runite-feed.ts), or null when none runs. */
+let endRuniteFeed: (() => void) | null = null;
+
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
+    try { return await runRow(ctx, opts); } finally { endRuniteFeed?.(); endRuniteFeed = null; }
+}
+
+async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<PlanRowRunResult> {
     const row = opts.row ?? flag(process.argv, '--row');
     if (!row) throw new Error('plan-row-live.ts needs --row <planner row id>');
     const stage = planStageForRow(row);
@@ -2105,6 +2115,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (xp == null || !Number.isFinite(xp) || xp < 0) return undefined;
         return Math.min(xp, xpForLevel(trains.level), XP_99);
     });
+    /** Times the runite rocks from the world feed while this row plays, for the miner and for the logged-out wait. */
+    const watchRunite = () => {
+        const server = serverOf(ctx.account);
+        if (endRuniteFeed || !isLiveWorld(server)) return;
+        endRuniteFeed = startRuniteFeed({ ignore: new Set([ctx.account, ...ownedAccounts(server!), ...ownedAccounts(LIVE_SERVER)].map(n => n.toLowerCase())), line: emit });
+    };
     /** Rests logged out for `ms`, then holds the login while another player stands at the site that `result` names. */
     const restOffline = (result: string, ms: number) => withWaitLines(
         waitedMs => emit(`PLAN_ROW_OFFLINE_WAITING ${JSON.stringify({ stage: stage.id, waitedMs })}`), () => restQuietly(result, ms));
@@ -2115,6 +2131,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const due = (earlyMs: number) => runite && spotterWake(Date.now(), undefined, earlyMs);
         const stop = () => aborted() || due(CLAIM_LEAD_MS);
         let endHold = () => {};
+        if (runite) watchRunite();
         if (runite) endHold = await restBeforeClaim({ account: ctx.account, ms, due, aborted });
         else await sleepOffline(ms, stop);
         if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: due(CLAIM_LEAD_MS) })}`);
@@ -2130,6 +2147,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     const runStep = async (text: string, step: RowStep | null = null) => {
         markRecords(row, text.slice(0, 120));
+        if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const execute = () => recoverTrip(() => runOnce(text), step?.trains);
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).

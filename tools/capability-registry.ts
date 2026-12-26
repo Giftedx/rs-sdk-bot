@@ -215,7 +215,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         id: 'PC-8', title: 'Respawn spotters', owner: 'code audit', source: 'PR #2490',
         words: ['respawn spotter', 'spotter', 'measuredRespawn'],
         scope: 'One spotter for rocks, NPCs and ground objects (respawn-race.ts respawnSpotter).',
-        modules: ['packages/core/src/gather/respawn-race.ts'],
+        modules: ['packages/core/src/gather/respawn-race.ts', 'packages/workers/src/gather/runite-feed.ts'],
         places: [], check: 'bun test ./packages/core/test/respawn-race.test.ts ./packages/workers/test/runite-spot.test.ts ./packages/workers/test/npc-spot.test.ts', next: 'Build rockSpotter and npcSpotter on respawnSpotter',
         copies: {
             job: 'watches a respawn and records its delay',
