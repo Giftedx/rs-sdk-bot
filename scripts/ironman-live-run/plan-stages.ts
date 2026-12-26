@@ -1138,11 +1138,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-troll-chain': {
         steps: [
+            // Death Plateau takes 10 trout and no shop sells them. A run that ate its fish catches them (live WeeHaggis had 0).
+            { text: 'scripts/route/river-trout.ts 10', quest: 'Death Plateau', skipIfOwnedIds: [333], skipIfOwnedMin: 10 },
             { text: 'scripts/route/eadgar-prep.ts', quest: 'Death Plateau', skipIfOwnedIds: [2015] },
             sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'), sweep('eadgar', "Eadgar's Ruse"),
             sweep('trolllove', 'Troll Romance'),
         ],
-        evidence: 'extra:troll-chain-row and research/quest-points-board.md (the 4 quests of the row)',
+        evidence: 'extra:troll-chain-row, extra:river-trout and research/quest-points-board.md (the 4 quests of the row)',
     },
     'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
     watchtower: {

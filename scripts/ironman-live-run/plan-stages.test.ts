@@ -1511,9 +1511,13 @@ describe('the row runner rules', () => {
         const spec = planRowInfo(planStageForRow('qp-troll-chain')!.id)!.spec;
         expect('steps' in spec).toBe(true);
         if (!('steps' in spec)) return;
-        expect(upcomingChainSweeps(spec.steps, 1)).toEqual(['troll', 'eadgar', 'trolllove']);
-        expect(upcomingChainSweeps(spec.steps, 3)).toEqual(['trolllove']);
-        expect(upcomingChainSweeps(spec.steps, 4)).toEqual([]);
+        const death = spec.steps.findIndex((s) => sweepQuestName(s.text) === 'death');
+        expect(upcomingChainSweeps(spec.steps, death)).toEqual(['troll', 'eadgar', 'trolllove']);
+        expect(upcomingChainSweeps(spec.steps, death + 2)).toEqual(['trolllove']);
+        expect(upcomingChainSweeps(spec.steps, death + 3)).toEqual([]);
+        // An account with 10 trout skips the river, and one without them fishes before the prep trip that packs them.
+        expect(spec.steps.slice(0, death)).toMatchObject([
+            { text: 'scripts/route/river-trout.ts 10', skipIfOwnedIds: [333], skipIfOwnedMin: 10 }, { text: 'scripts/route/eadgar-prep.ts' }]);
     });
 });
 

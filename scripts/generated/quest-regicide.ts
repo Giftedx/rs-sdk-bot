@@ -22,6 +22,9 @@ import { openQuest, resolveQuestFood } from './quest-lib';
 import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
+import { getWorld } from '../../packages/core/src/bot';
+import type { Buy } from '../../packages/workers/src/quest/sweep-plan';
+import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, PASS_TUNNELS, passBridgeOps } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
@@ -97,14 +100,16 @@ export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 3
 export const REGICIDE_CATAPULT_WAIT_TICKS = 24;
 export const REGICIDE_CATAPULT_POST_TELEPORT_TICKS = 4;
 
+/** The bank food of a refill: the fish list, then cakes and a meat pizza. */
+const RETURN_BANK_FOOD = [...REGICIDE_FOOD, 1891, 2293, 1893, 1895];
 // Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
 export const QUICKLIME_RESERVE = 45 + 8 + 1;
 export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = RETURN_SUPPLY) {
-    // Supply counts every meal the eater takes, cakes and bread included. The bank refill keeps the fish list.
+    // Supply counts every meal the eater takes, cakes and bread included.
     const supply = hp + totalAvailableHeal(pack, resolveQuestFood(REGICIDE_FOOD));
     let short = target - supply, free = 28 - pack.length - 5;
     const requests: { id: number; amount: number }[] = [];
-    for (const id of REGICIDE_FOOD) {
+    for (const id of RETURN_BANK_FOOD) {
         const heal = foodTotalHeal(id);
         if (!heal || short <= 0 || free <= 0) continue;
         const amount = Math.min(free, bank[id] ?? 0, Math.ceil(short / heal));
@@ -121,7 +126,18 @@ export function returnMeals(hp: number, pack: readonly {id: number; count: numbe
 export const RETURN_SUPPLY = 165;
 // The items of the second pass, the catapult and the last teleport.
 const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM.bow, ITEM.arrow, ITEM.unlit, ITEM.lit, ITEM.tinderbox, 555, 563]);
-export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && REGICIDE_FOOD.includes(id));
+export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood(REGICIDE_FOOD).includes(id));
+/** Coins for the Baker's meals below. */
+const BAKER_COINS = 400;
+/**
+ * The next buy at the Baker of the Ardougne market, 30 tiles from the bank, when the bank has no more meals: cakes, then
+ * bread. An empty shelf buys nothing (`atLeast: 0`). A steal from his stall would lock his shop for 1,500 ticks, and
+ * Death Plateau buys its bread there.
+ */
+export function bakerMeal(id: 1891 | 2309, supply: number, pack: number): Buy | undefined {
+    const count = Math.min(28 - pack - 5, Math.ceil((RETURN_SUPPLY - supply) / (foodTotalHeal(id) ?? 1)));
+    return count > 0 ? { id, name: id === 1891 ? 'Cake' : 'Bread', count, npcId: 571, npc: 'Baker', tile: { x: 2654, z: 3311, level: 0 }, atLeast: 0 } : undefined;
+}
 
 // The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
 // burn it (cooking_generic.dbrow cooking_generic_rabbit: 128-512 of 256, so half the time at Cooking 1).
@@ -837,9 +853,16 @@ try {
                 if (store && await depositPack(q.s, item => keepForReturn(item.id))) bank = await openBankChecked(handle, 'return provisions');
                 const { requests } = returnMeals(q.hp(), q.inv(), bank);
                 await withdrawIdsChecked(handle, requests);
+                if (store && supply() < RETURN_SUPPLY) await withdrawIdsChecked(handle, [{ id: 995, amount: Math.min(BAKER_COINS, bank[995] ?? 0) }]);
                 await closeBankChecked(handle);
                 console.log(`REGICIDE_RETURN ${JSON.stringify({ supply: supply(), requests })}`);
             }
+        }
+        for (const id of [1891, 2309] as const) {
+            const buy = bakerMeal(id, supply(), q.inv().length);
+            if (!buy) continue;
+            const why = await buyFromShops(q.s, await getWorld(), [buy]);
+            console.log(`REGICIDE_BAKER ${JSON.stringify({ id, count: buy.count, supply: supply(), ...(why ? { why } : {}) })}`);
         }
         if (supply() < RETURN_SUPPLY) await q.fail('return trip short of food');
     }
