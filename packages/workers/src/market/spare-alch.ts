@@ -266,6 +266,14 @@ export function guildBankAfter(rows: readonly { id: number; count: number }[], t
     return (id: number) => counts.get(id) ?? 0;
 }
 
+/** The laws of the Watchtower Teleport that brings the bot from a far bank to the store. The walk takes them after the bank count. */
+export const GUILD_TRAVEL_LAWS = 2;
+/** The order of a visit whose bank count is read at `at`: a bank far from the store adds the laws of the way. */
+export function guildOrderFrom<T extends Pick<GuildRunesOrder, 'laws'>>(o: T, at: { x: number; z: number }, store: { x: number; z: number }): T {
+    const far = Math.max(Math.abs(at.x - store.x), Math.abs(at.z - store.z)) > 32;
+    return far && o.laws > 0 ? { ...o, laws: o.laws + GUILD_TRAVEL_LAWS } : o;
+}
+
 /** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). The Runecraft loop
  *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. */
 export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; short: number }[] {
@@ -358,7 +366,8 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const take = [{ id: COINS, amount: countById(rows, COINS) },
         ...(plan.length ? [{ id: NATURE_RUNE, amount: Math.min(countById(rows, NATURE_RUNE), sumCounts(plan)) }] : []),
         ...(plan.length && staffId !== undefined && !worn(staffId) ? [{ id: staffId, amount: 1 }] : [])].filter(n => n.amount > 0);
-    const banked = guildBankAfter(rows, take);
+    const banked = guildBankAfter(rows, take), at = s.sdk.getState()!.player!;
+    const order = guildOrderFrom(o, { x: at.worldX, z: at.worldZ }, store.bankSpot!);
     if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Guild runes withdrawal short');
     const notes = plan.map(i => ({ id: i.id, amount: i.count }));
     if (notes.length && !(await withdrawManyFast(s, notes, { asNote: true })).ok) throw Error('Guild runes note withdrawal short');
@@ -390,7 +399,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (item.count <= 0) left.shift();
         else if (r.casts < 1) break;
     }
-    const lines = guildRunesShort(id => banked(id) + held(id), o);
+    const lines = guildRunesShort(id => banked(id) + held(id), order);
     const bought: Record<number, number> = {}, spentFrom = held(COINS);
     if (lines.length && !over() && await open()) {
         try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }

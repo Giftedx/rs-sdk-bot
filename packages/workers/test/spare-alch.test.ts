@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildBankAfter, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -154,6 +154,16 @@ test('the Guild order replaces only the nature runes spent from the nail reserve
     expect(short(1)).toEqual([{ id: 563, short: 2 }, { id: 561, short: 2 }]);
     expect(short(3)).toEqual([{ id: 563, short: 2 }]);
     expect(rows[0]!.count).toBe(19);
+});
+
+test('a visit that counts a far bank buys the laws of the teleport to the store as well', () => {
+    const yanille = { x: 2612, z: 3093 }, ardougne = { x: 2655, z: 3283 };
+    const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:620' });
+    expect(guildOrderFrom(loop, ardougne, yanille)).toEqual({ ...loop, laws: 36 + GUILD_TRAVEL_LAWS });
+    expect(guildOrderFrom(loop, { x: 2613, z: 3092 }, yanille)).toBe(loop);
+    const noLaws = guildRunesOrder({ RUNES_HELD: '556:620' });
+    expect(guildOrderFrom(noLaws, ardougne, yanille)).toBe(noLaws);
+    expect(guildRunesShort(owned({ 563: 21, 556: 620, 1383: 1 }), guildOrderFrom(loop, ardougne, yanille))).toEqual([{ id: 563, short: 17 }]);
 });
 
 test('the Guild order buys the laws first and refuses cosmic runes', () => {
