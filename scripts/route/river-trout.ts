@@ -5,6 +5,7 @@
 import { getWorld } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
+import { dropSlotsFast } from '../../packages/core/src/tick-burst';
 import { runSessionCookingBatch } from '../../packages/workers/src/bank-artisan/cooking';
 import { foodRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { createFishingDriver, runStagedFishing } from '../../packages/workers/src/gather/fishing';
@@ -24,6 +25,12 @@ export function riverKit(own: (id: number) => number, stored: (id: number) => nu
     return kit.map(([id, count]) => ({ id, amount: Math.min(stored(id), Math.max(0, count - own(id))) })).filter((r) => r.amount > 0);
 }
 
+/** The raw salmon to drop, so that the pack has a free slot for each trout that is still short. */
+export function salmonDrops(pack: readonly { id: number; slot: number }[], short: number): number[] {
+    const over = short - (28 - pack.length);
+    return over > 0 ? pack.filter((i) => i.id === RAW_SALMON).slice(0, over).map((i) => i.slot) : [];
+}
+
 export async function runRiverTrout(account: string, want = 10): Promise<void> {
     const q = await openQuest({ name: account, cap: 1500, eatAt: 40 });
     try {
@@ -37,12 +44,15 @@ export async function runRiverTrout(account: string, want = 10): Promise<void> {
             for (const id of [ROD, TINDERBOX, LOGS]) if (!q.has(id)) await q.fail(`river trout: no item ${id}`);
             const feathers = TROUT_FEATHERS - q.cnt(FEATHER);
             const buy = feathers > 0 ? sellerBuy(FEATHER, feathers, { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() }) : null;
-            const why = buy ? await buyFromShops(q.s, await getWorld(), [{ ...buy, atLeast: want }]) : null;
+            const why = buy ? await buyFromShops(q.s, await getWorld(), [{ ...buy, atLeast: Math.min(want, feathers) }]) : null;
             if (why) await q.fail(`river trout feathers: ${why}`);
             await q.travel('to the river', { ...RIVER, level: 0, tol: 3 });
             const started = q.s.tick();
             const driver = createFishingDriver(q.s, () => false);
-            while (short() && 28 - q.inv().length > 0) {
+            while (short()) {
+                const drops = salmonDrops(q.inv(), short());
+                if (drops.length) await dropSlotsFast(q.s, drops, { waitForSettle: true });
+                if (q.inv().length >= 28) await q.fail('river trout: pack full');
                 const knife = q.has(KNIFE) && q.cnt(LOGS) > 1 ? { make1: componentId('skill_multi3:make1_a'), drop: false } : undefined;
                 await runStagedFishing(driver, { method: 'fly', amount: Math.min(short(), 28 - q.inv().length), cap: 600, maxAttempts: 100, progressTicks: 200, ...(knife ? { knife } : {}) });
             }
