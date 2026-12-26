@@ -1,6 +1,7 @@
 // Hiscore snapshot board parsing, skill supply ladders, haggis-boards.json activity loading, and QP specialist table adaptation.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { pinnedSource } from '../../../core/src/release-pin-load';
 import { xpForLevel } from '../curve';
 import { planSkill, type Method } from '../plan';
 import { BOARDS_FILE, MAX_QP, SKILLS, type Activity, type Board, type BoardId, type Skill, type Supply } from './model';
@@ -214,7 +215,7 @@ function readBoardsJson(path: string): CachedBoardsJson {
     const entry: CachedBoardsJson = {
         mtimeMs: st.mtimeMs,
         size: st.size,
-        data: JSON.parse(readFileSync(path, 'utf8')) as CachedBoardsJson['data'],
+        data: JSON.parse(pinnedSource(path)) as CachedBoardsJson['data'],
     };
     boardsJsonCache.set(path, entry);
     return entry;
