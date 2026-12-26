@@ -30,6 +30,17 @@ test('a miner that leaves the basement gives the depletion of the rock it stood 
     expect(s.observe([row('jam', STAIRS), row('bas', STAIRS), row('tree', EAST), ...others], T0 + 3 * FEED_STEP_MS)).toEqual([]);
 });
 
+test('a miner that waited at one rock and looked at the other times the rock where it waited', () => {
+    const s = runiteFeedWatch(), at = (k: number) => T0 + k * FEED_STEP_MS;
+    for (let k = 0; k <= 10; k++) s.observe([row('jam', EAST), row('tree', WEST)], at(k));
+    for (let k = 11; k <= 14; k++) expect(s.observe([row('jam', WEST), row('tree', WEST)], at(k))).toEqual([]);
+    expect(s.observe([row('jam', STAIRS), row('tree', WEST)], at(15))).toMatchObject([{ x: 2941, z: 9884 }]);
+    expect(nextSnipe(s.snapshot(at(15)), at(10))).toEqual({ x: 2941, z: 9884, dueTicks: scaledRespawn(2) });
+    // The other player waited at the west rock until it left.
+    for (let k = 16; k <= 80; k++) s.observe([row('jam', STAIRS), row('tree', WEST)], at(k));
+    expect(s.observe([row('jam', STAIRS), row('tree', STAIRS)], at(81))).toMatchObject([{ x: 2937, z: 9882 }]);
+});
+
 test('a logout, a feed gap and an own account give no depletion', () => {
     const s = runiteFeedWatch({ ignore: new Set(['mine']) });
     s.observe([row('jam', EAST), row('mine', WEST), row('gap', WEST)], T0);
