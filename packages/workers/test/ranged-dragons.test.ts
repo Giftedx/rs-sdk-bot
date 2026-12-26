@@ -7,7 +7,7 @@ import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/l
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
 import { runVisibleGroundLoot } from '../src/combat/survivability';
-import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
+import { blueTripResumes, combatAssetIssues, kitAfterHeal, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
     bonesCanWait,
@@ -114,6 +114,17 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('kitAfterHeal: the trip packs the food that the staging heal left', () => {
+        // Live WeeHaggis: HP 59 ate both trout of the kit, and the trip failed on "OWN stock missing 333:2".
+        const kit = [{ id: 884, count: 400, slot: 13 }, { id: 329, count: 3 }, { id: 333, count: 2 }, { id: 361, count: 3 }];
+        const eaten = stagingFoodPlan([{ id: 329, count: 3 }, { id: 333, count: 2 }, { id: 361, count: 3 }], 59, 70, 20).map(f => f.id);
+        expect(eaten).toEqual([333]);
+        expect(kitAfterHeal(kit, eaten, { 884: 400, 329: 3, 361: 3 })).toEqual([kit[0]!, kit[1]!, kit[3]!]);
+        // Food left over is packed in full, and a row that the heal did not touch still fails when it is short.
+        expect(kitAfterHeal(kit, eaten, { 884: 400, 329: 3, 333: 9, 361: 3 })).toEqual(kit);
+        expect(kitAfterHeal(kit, eaten, { 884: 1, 329: 3, 333: 2, 361: 3 })[0]!.count).toBe(400);
     });
 
     test('stagingFoodPlan: lift HP to the trip floor with the cheapest owned food', () => {
