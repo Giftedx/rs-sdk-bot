@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { confirmedLogout } from '../../packages/core/src/combat-end';
 import { startEatGuard } from '../../packages/core/src/eat-guard';
 import type { Session } from '../../packages/core/src/inprocess';
+import { logoutAdapter } from '../../packages/core/src/bot/monitors';
 import { logout } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -177,4 +178,33 @@ test('a step of a row with no quest starts with the eat guard on, also after a s
     expect(guard.stats().yielded).toBe(false);
     fight.cleanup();
     guard.stop();
+});
+
+describe('a step that ends with its bank open', () => {
+    /** Ends a step on a loan while the view shows the bank open for `shown` ticks after the first close. Gives the tick of the handover. */
+    async function handover(shown: number) {
+        const world = server(), closes: number[] = [];
+        const state = world.real.sdk.getState, direct = world.real.direct;
+        const open = () => !closes.length || world.tick() <= closes[0]! + shown;
+        world.real.sdk.getState = (() => ({ ...state.call(world.real.sdk), bank: { isOpen: open(), items: [] } })) as unknown as typeof state;
+        world.real.direct = ((a: { type: string }) => { if (a.type === 'closeModal') closes.push(world.tick()); return direct(a as never); }) as typeof direct;
+        const loan = borrowSession(world.real, { logoutComponentId: LOGOUT });
+        let ended: { tick: number; open: boolean } | undefined;
+        void loan.session.ended.then(() => { ended = { tick: world.tick(), open: open() }; });
+        void logout(logoutAdapter(loan.session), 15_000, { lockstep: true });
+        await flush();
+        for (let i = 0; i < 20 && !ended; i++) await world.step();
+        loan.cleanup();
+        return ended;
+    }
+
+    test('hands over after the view shows the bank closed', async () => {
+        for (const shown of [0, 1, 2, 3]) expect(await handover(shown)).toEqual({ tick: shown + 1, open: false });
+    });
+
+    test('a window that never closes does not hold the run', async () => {
+        const end = await handover(1000);
+        expect(end?.open).toBe(true);
+        expect(end!.tick).toBeLessThanOrEqual(8);
+    });
 });
