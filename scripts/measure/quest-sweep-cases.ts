@@ -2090,12 +2090,15 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The plan row heroes-quest through the live path (plan-row-live.ts: funding bank read, knight farm, hero-prep, quest)
     // from the end of flax-bowstrings at the Seers bank, with the staged partner. `no-air` is live NotHaggis's bank there
     // (STAGE_STATE plan-38-flax-bowstrings); `row-live` is live DeadHaggis's, whose Lundail trip had kept 117 air runes.
+    // `few-airs` is live WeeHaggis's: its 26 airs pay the casts up to Gerrant, so it buys more at Betty (heroSarimAirs).
     ...([['extra:hero-row-live', { 995: 1786, 563: 102, 554: 30, 556: 117 }],
+      ['extra:hero-row-live-few-airs', { 995: 3294, 563: 41, 554: 35, 555: 10, 556: 26 }],
       ['extra:hero-row-live-no-air', { 995: 1746, 563: 84, 554: 28, 555: 2 }]] as const).map(([key, stacks]): BenchCase => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero', timeoutMs: 1_200_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest'],
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
-      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s),
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s)
+        && (!key.endsWith('few-airs') || /HERO_SARIM_AIRS \{"want":\d+,"held":(?:9|1\d)/.test(s)),
       presetConfig: {
         // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row. Doric's Quest (31) and
         // Imp Catcher (160) are done, and with them the 62 quest points of the live accounts.

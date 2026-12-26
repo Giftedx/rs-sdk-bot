@@ -482,7 +482,7 @@ const WATERFALL_ROPE: Use = { quest: 'Waterfall Quest', count: 1 }, WATERFALL_RU
 export const BETTY_SHOP: Readonly<{ sell: number; buy: number; delta: number; base: number; cost: Readonly<Record<number, number>> }> =
     { sell: 1000, buy: 600, delta: 10, base: 1000, cost: { [AIR_RUNE]: 4, [EARTH_RUNE]: 4, [MIND_RUNE]: 3, [BODY_RUNE]: 3 } };
 /** What Betty asks for one rune with `stock` on the shelf: an earth rune costs 4 coins at 1,000, 8 at 876 and 24 at 500 or less. */
-const bettyAsks = (id: number, stock: number): number => shopUnitPrice(BETTY_SHOP.cost[id]!, BETTY_SHOP.sell, BETTY_SHOP.delta, stock, BETTY_SHOP.base);
+export const bettyAsks = (id: number, stock: number): number => shopUnitPrice(BETTY_SHOP.cost[id]!, BETTY_SHOP.sell, BETTY_SHOP.delta, stock, BETTY_SHOP.base);
 /** What she pays for one (shop.rs2 adjusted_item_cost_selling). A low shelf pays no more, and a full one can pay 0. */
 const bettyPays = (id: number, stock: number): number =>
     Math.floor(Math.max(100, BETTY_SHOP.buy - Math.max(0, stock - BETTY_SHOP.base) * BETTY_SHOP.delta) * BETTY_SHOP.cost[id]! / 1000);

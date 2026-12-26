@@ -29,8 +29,10 @@ import {
     heroBlackArmStage,
     heroIceWeaponId,
     heroQuestCap,
+    HERO_SARIM_KEEP, heroSarimAirs,
     HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
+import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
 import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import {
     canUseMeleeProtectFlick,
@@ -39,6 +41,7 @@ import {
     meleeFlickDue,
     meleeProtectPrayerOps,
 } from '../../packages/core/src/prayer-guard';
+import { PACK_SLOTS } from '../../packages/workers/src/logistics/stage-kit';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
@@ -273,7 +276,7 @@ const ICE_ADDS = [145, 125, 111, 64];                        // ice warrior (bot
 const AT = {
     achietties: { x: 2903, z: 3510 }, queen: { x: 2866, z: 9952 }, katrine: { x: 3186, z: 3385 }, straven: { x: 3246, z: 9780 },
     barnaby: { x: 2679, z: 3275 }, alfonse: { x: 2793, z: 3188 }, charlie: { x: 2790, z: 3191 }, trobert: { x: 2806, z: 3174 },
-    garv: { x: 2776, z: 3186 }, grip: { x: 2774, z: 3192 }, meet: { x: 2774, z: 3185 }, gerrant: { x: 3013, z: 3225 },
+    garv: { x: 2776, z: 3186 }, grip: { x: 2774, z: 3192 }, meet: { x: 2774, z: 3185 }, betty: { x: 3013, z: 3258 }, gerrant: { x: 3013, z: 3225 },
     monks: { x: 3046, z: 3235 }, entranaMonk: { x: 2835, z: 3336 }, firebird: { x: 2847, z: 3386 }, lava: { x: 2890, z: 9767 },
     jailer: { x: 2933, z: 9695 }, velrak: { x: 2931, z: 9685 }, varrockMeet: { x: 3212, z: 3426 },
 };
@@ -700,11 +703,24 @@ async function entrana(q: Q, skipLeave?: () => boolean): Promise<void> {
     }
 }
 
+/** Buys the air runes of the next teleports on the way to Gerrant (heroSarimAirs). A shop that does not open is left. */
+async function bettyAirs(q: Q): Promise<void> {
+    const want = heroSarimAirs(id => q.cnt(id), PACK_SLOTS - q.inv().length);
+    if (!want) return;
+    const from = q.T();
+    await q.walk('to betty', [{ ...AT.betty, tol: 2 }]);
+    await q.s.bot.openShop(/^betty$/i).catch(() => undefined);
+    if (q.st()?.shop?.isOpen) await buyFromNpcShop(prepHandle(q), /^betty$/i, [{ id: 556, pattern: /^air rune$/i, wantTotal: want }],
+        { coins: { keep: HERO_SARIM_KEEP, price: bettyAsks } });
+    console.log(`HERO_SARIM_AIRS ${JSON.stringify({ want, held: q.cnt(556), coins: q.cnt(995), ticks: q.T() - from })}`);
+}
+
 async function gerrant(q: Q): Promise<void> {
     await gloryDraynor(q, 'glory gerrant');
     if (under(q) || q.cheb(AT.gerrant.x, AT.gerrant.z) > 200) {
         await teleIfCastable(q, 'falador teleport (gerrant)', 'magic:falador_teleport');
     }
+    await bettyAirs(q);
     await q.walk('to gerrant', [{ x: AT.gerrant.x + 1, z: AT.gerrant.z, tol: 2 }]);
     const needRod = !q.has(ITEM.rod);
     const needBait = q.cnt(ITEM.bait) < 15;
