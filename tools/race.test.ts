@@ -488,7 +488,9 @@ test('a damaged file hides only its own run and is named; damaged hiscores hide 
         }
         writeFileSync(join(live, 'state-Bad-Mightyrod.json'), '{}');
         expect(readRace(root, 1_800_000_000_000)).toMatchObject({ faults: [], runs: [{}, {}] });
-        for (const damaged of ['', 'null', '{"takenAt":"2026-10-01T00:00:00Z"}', '{"boards":[null]}']) {
+        for (const damaged of ['', 'null', '{"takenAt":"2026-10-01T00:00:00Z"}', '{"boards":[null]}',
+            '{"boards":[{"category":0,"rows":[null]}]}', '{"boards":[{"category":0,"rows":[{"name":"good","level":1980,"ticks":"bad"}]}]}',
+            '{"boards":[],"others":[null]}', '{"boards":[],"others":[{"name":"good","boards":[null]}]}']) {
             writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), damaged);
             const race = readRace(root, 1_800_000_000_000);
             expect(race.runs).toHaveLength(2);

@@ -22,6 +22,15 @@ test('a stage over its plan says by how much, and a held run gives its reason',(
  const html=race.html(state(run({state:'held',note:'owner pause',stage:{...run().stage,ticks:260}})));
  expect(html).toContain('60 over the usual');expect(html).toContain('owner pause');expect(html).toContain('width:100.0%');
 });
+test('the stage bar and ticks cross the planned finish together between reads',()=>{
+ const s=state(run({stage:{...run().stage,ticks:199}}));
+ const bar={dataset:{},className:'rc-bar',firstElementChild:{style:{width:''}},label:'',setAttribute(_:string,value:string){this.label=value;}};
+ const status={innerHTML:''};
+ const root={querySelectorAll:(q:string)=>q==='[data-race-stage]'?[{querySelector:(sel:string)=>sel==='.rc-bar'?bar:status}]:[]};
+ race.tick(root,s,'DeadHaggis',10_800);
+ expect(bar.firstElementChild.style.width).toBe('100.0%');
+ expect(bar.className).toBe('rc-bar over');expect(status.innerHTML).toContain('1 over the usual');
+});
 test('a long stage line wraps and does not push the panel out of its pane',async()=>{
  const css=await Bun.file(new URL('./race.css',import.meta.url)).text(),rule=(selector:string)=>css.split(/\r?\n/).find(line=>line.startsWith(selector+' {'))??'';
  // A grid column without a floor of 0 grows to its longest line, and the pane then cuts the right side of every row.
@@ -246,6 +255,45 @@ const fakeView=(m:any)=>{const parts:any={},lanes=m.ids.map((id:string)=>({datas
  return {parts,lanes,style:{setProperty(k:string,v:string){parts[k]=v;}},querySelectorAll:()=>lanes,querySelector(q:string){const key=q.replace(/^\[data-rt="|"\]$/g,'');return parts[key]??={textContent:'',className:'',style:{}};}};};
 const frame=(m:any,clock:number,live=false,age=0)=>{const view=fakeView(m);race.trackFrame(view,m,clock,live,age);return view;};
 
+test('a completed run keeps its finish while the hiscores are unavailable',()=>{
+ const s={race:{at:1,target:null,runs:[],best:{account:'Champion',times:{overall:200,attack:100}}}};
+ const html=race.html(s);
+ expect(html).toContain('Overall finish');expect(html).not.toMatch(/rank [12]|NaN|undefined/i);
+ expect(race.trackHtml(race.trackModel(s))).toContain('Overall finish');
+});
+test('a forecast equal to the record still races rank 1',()=>{
+ const s={race:{at:1,target:200,second:300,runs:[{account:'Runner',state:'playing',clock:100,times:{overall:null,attack:100},forecast:{ticks:200,miss:10}}]}};
+ expect(race.trackModel(s).first.rank).toBe(1);
+ expect(race.html(s)).toContain('level with rank 1');
+});
+test('only a confirmed finish stops a live board when its forecast passes',()=>{
+ const m=race.trackModel(trackState(),'Live'),now=frame(m,110,true);
+ expect(now.parts.score.textContent).toBe('260');expect(now.parts.gap.textContent).toBe('10 ahead');
+ expect(frame(m,110.8,true).parts.score.textContent).toBe('260');
+ expect(now.lanes.map((l:any)=>l.dataset.state)).toEqual(['done','open','open']);
+ expect(frame(m,110).parts.score.textContent).toBe('250');
+});
+test('a direct link to a single new run at zero has a finite axis',()=>{
+ const s=trackState({run:{clock:0,splits:[split('overall',null)]},finished:[]});
+ s.splits.target=null;
+ const m=race.trackModel(s);
+ expect(m.end).toBeGreaterThan(0);expect(race.trackHtml(m)).not.toContain('NaN');
+ expect(race.html(s)).not.toContain('data-op="race-track"');
+});
+test('the open filter keeps the full score and returns to all boards at the finish',()=>{
+ const s=state(run()),open=race.html(s,'DeadHaggis',true);
+ expect(open).toContain('aria-pressed="true"');expect(open).toContain('1 of 3 done');
+ expect(open).not.toContain('Attack is complete');expect(open).toContain('Runecraft: forecast');
+ expect(open).toContain('Slayer is open');expect(open).toContain('5,000');
+ expect(race.html(s)).toContain('Attack is complete');
+ const done=state(run({state:'done',open:0,done:1,splits:[run().splits[0]]}));
+ expect(race.html(done,'DeadHaggis',true)).toContain('Attack is complete');
+});
+test('replay stops once per confirmed finish, including ties, and skips forecasts',()=>{
+ const m=race.trackModel(trackState({run:{splits:[split('attack',40,'done'),split('slayer',40,'done'),split('magic',85,'done'),split('overall',130)]}}));
+ expect(m.stops).toEqual([40,85]);
+ expect(race.trackModel(trackState(),'Best').stops).toEqual([50,250,300]);
+});
 test('the lanes run in the order of their finish, and an open board never ends before the clock',()=>{
  const m=race.trackModel(trackState(),'live');
  expect(m.ids).toEqual(['attack','slayer','overall']);expect(m.run.times.slayer).toBe(100);

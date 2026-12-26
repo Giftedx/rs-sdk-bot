@@ -280,6 +280,16 @@ function readSnapshot(main: string, faults: string[]): IronSnapshot | null {
     try {
         const snapshot = readJson(file) as Partial<IronSnapshot>;
         if (!Array.isArray(snapshot.boards) || !snapshot.boards.every(b => Array.isArray(b?.rows))) throw Error(`${basename(file)} holds no boards`);
+        // The race reads only the board rows. Older snapshots can lack the all-player rows and history.
+        const validTime = (r: { level: number; ticks: number }) =>
+            Number.isSafeInteger(r?.level) && r.level >= 0 && Number.isSafeInteger(r.ticks) && r.ticks >= 0;
+        if (!snapshot.boards.every(b => Number.isSafeInteger(b.category) &&
+            b.rows.every(r => typeof r?.name === 'string' && validTime(r))) ||
+            (snapshot.others != null && (!Array.isArray(snapshot.others) || !snapshot.others.every(o =>
+                typeof o?.name === 'string' && Array.isArray(o.boards) &&
+                o.boards.every(b => Number.isSafeInteger(b?.category) && validTime(b)))))) {
+            throw Error(`${basename(file)} has an invalid board row`);
+        }
         return snapshot as IronSnapshot;
     } catch (e) {
         faults.push(`No hiscore times: ${(e as Error).message}. Finished runs show as offline until the next hiscore read.`);

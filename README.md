@@ -25,11 +25,17 @@ bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 
 The first line of a run says how many ticks its Overall finish is ahead of rank 1, or behind it. That is the [time to beat](GLOSSARY.md#language).
 
-In the dashboard, open the Race panel, then **Race track**. Drag the clock to see any tick of the run, or press **Replay**. Each run can race any other run, or the best time of all our runs on each board.
+Open **Race** to see which boards still cost ticks. Once the first board finishes, **Open only** hides completed boards. The score still counts all 22.
+
+When a rival is available, open **Race track** to compare runs. You can also compare a run with our best time on each board.
+
+- Drag the clock to inspect a tick, or press **Replay**. **Pause** holds the clock while you read the gaps.
+- Use **Previous** and **Next** to step between confirmed finishes. Boards that finish together share one stop.
+- Press **Back to now** to follow the run again.
 
 ![The dashboard on a live run: the game world on the left, the Race panel on the right, with the board clock, the lead over rank 1, the stage and the 22 splits](docs/images/race-panel.webp)
 
-A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the expected ticks of each stage still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
+In **Gap**, a green minus shows ticks saved against the other run. A red plus shows ticks lost. A `~` marks an estimated finish. Each open board still costs one tick per tick of the [board clock](GLOSSARY.md#language), even after its estimate passes. See [split](GLOSSARY.md#language) for the score rules.
 
 ## Find your way
 
