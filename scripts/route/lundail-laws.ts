@@ -111,7 +111,7 @@ export function lundailTripRunes(
  * one: 16 natures are 26,000 Magic XP, the trip is about 430 ticks from Lumbridge, and the teleports of the quest rows
  * (875 to 1,525 XP each) train the same XP. An element or mind rune starts a trip only when the step names it in
  * `ordered` (RUNES_HELD, RUNES_IF_FUNDED): Aubury and Betty sell them, and the sweep of the preset buys them there. The
- * trip takes 284 to 351 ticks. Live WeeHaggis asked for it with 38 laws, for 37 fire runes of Family Crest.
+ * trip takes 284 to 351 ticks.
  */
 export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[], ordered: Readonly<Record<number, number>> = {}): boolean {
     return lawShort > 0 || runes.some((r) => r.id === NATURE ? r.short >= LUNDAIL_TOPUP_MIN : !TOWN_RUNES.has(r.id) || (ordered[r.id] ?? 0) > 0);
