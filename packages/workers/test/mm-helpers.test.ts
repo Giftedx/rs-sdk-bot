@@ -200,7 +200,9 @@ describe('Monkey Madness pure helpers', () => {
     test('the 37 HP route saves a bite for real damage and keeps two market hits plus poison covered', () => {
         const pos = { worldX: 2778, worldZ: 2785 };
         expect(atollEatAt(pos, false, 37)).toBe(30);
-        expect(atollEatAt(pos, false, 75)).toBe(44);
+        expect(atollEatAt(pos, false, 75)).toBe(47);
+        // A 15 from the jungle scorpion outside the garden trips the 30 HP flee guard.
+        expect(atollEatAt({ worldX: 2779, worldZ: 2765 }, false, 76) + 1 - 15 - 2).toBeGreaterThan(30);
         expect(atollEatAt(pos, true, 37)).toBe(0);
         expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(0);
     });

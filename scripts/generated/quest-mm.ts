@@ -2261,7 +2261,9 @@ try {
                             if (held === prayer) return;
                             cover?.release();
                             want = prayer;
-                            cover = q.protectPrayer(prayer);
+                            // The crossing needs confirmed protection while eating. A flick
+                            // between a bite and the first step can expose a guard hit.
+                            cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, prayer, 'steady') : undefined;
                             held = prayer;
                         };
                         const healed = () => q.hp() >= gardenReserve && pts() > 0;

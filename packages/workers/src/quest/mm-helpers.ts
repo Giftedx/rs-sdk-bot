@@ -169,7 +169,8 @@ export function atollEatAt(pos: { worldX: number; worldZ: number } | null | unde
     if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
         pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
     const twoHits = 2 * 14 + 2;
-    return Math.max(twoHits, Math.min(twoHits + 14, maxHp - 7));
+    // On the jungle path the scorpion hits 15 and the flee floor rises to 30.
+    return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
 }
 
 // walkStop checks its predicate both inside walkPath and before a retry.
