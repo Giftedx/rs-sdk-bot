@@ -39,6 +39,8 @@ import {
     minesInGuild,
     steelTripGoals,
     tripRunes,
+    nailGoal,
+    TELEPORT_CASTS,
 } from './steel-nails';
 import {
     SMITHING_INTERFACE,
@@ -477,7 +479,15 @@ test('the trip takes the runes of its casts and of the teleport, or none', () =>
     expect(tripRunes(7, 47, owned({ ...bank, 563: 0 })).map(r => r.id)).toEqual([561, 554]);
     expect(tripRunes(7, 47, owned({ ...bank, 561: 6 }))).toEqual([]);
     expect(tripRunes(7, 42, owned(bank))).toEqual([]);
+    // More bars than the pack holds beside the teleport runes: the trip walks out of the mine.
+    const full = { 561: 30, 554: 200, 563: 5, 556: 20, 555: 5 };
+    expect(tripRunes(TELEPORT_CASTS, 99, owned(full))).toHaveLength(5);
+    expect(tripRunes(TELEPORT_CASTS + 1, 99, owned(full)).map(r => [r.id, r.amount])).toEqual([[561, 19], [554, 76]]);
     expect(tripRunes(0, 47, owned(bank))).toEqual([]);
+});
+
+test('a trip without the runes of its bars makes the nails of the next quest only', () => {
+    expect([nailGoal(38, 8, true), nailGoal(38, 8, false), nailGoal(12, undefined, false), nailGoal(4, 8, false)]).toEqual([38, 8, 12, 4]);
 });
 
 test('a rock due back within the price of a relog is waited for in game', async () => {

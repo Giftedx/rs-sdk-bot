@@ -1655,6 +1655,9 @@ const lighthouseExit = (spec: StepRow): StepRow => {
     if (!next || spec.steps[next]?.text.endsWith('frem-ikov-misc-prep.ts sharks')) return spec;
     return { ...spec, steps: spec.steps.toSpliced(next, 0, { text: 'scripts/route/frem-ikov-misc-prep.ts exit' }) };
 };
+/** Horror from the Deep takes 8 nails and In Search of the Myreque 30. One mine trip makes the 38 with the runes of LATE_NAIL_RUNES,
+ *  and the prep of the Myreque then skips its own. Without the runes the trip makes the 8. */
+const LATE_NAILS = `38 -- QUEST=horror LEAST=${HORROR_NAILS} `;
 /** The steel nails before the other steps of the row. Scorpion Catcher can end with 87 damage of poison to come and no dose
  *  (scorpion-poison.ts). The next quest takes 12 salmon at its bank and eats them, and the nail trip carries no food. */
 const nailsFirst = (spec: StepRow): StepRow => {
@@ -1662,7 +1665,7 @@ const nailsFirst = (spec: StepRow): StepRow => {
     // Owned nails skip the step. A started Scorpion Catcher is then the first step of a new entry, and a started quest comes
     // before the coin farm (plan-row-live.ts resumeBeforeFarm). The farm banks the pack, and the sweep takes back only an
     // empty scorpion cage (stop at 15 % of the row, hosted run 51785226923).
-    const once = (s: RowStep): RowStep => ({ ...s, skipIfOwnedIds: [STEEL_NAILS], skipIfOwnedMin: HORROR_NAILS });
+    const once = (s: RowStep): RowStep => ({ ...s, text: s.text.replace(/8 -- QUEST=horror$/, LATE_NAILS + NAIL_CASTS), skipIfOwnedIds: [STEEL_NAILS], skipIfOwnedMin: HORROR_NAILS });
     return { ...spec, steps: [...spec.steps.filter(nails).map(once), ...spec.steps.filter(s => !nails(s))] };
 };
 /** The Agility potion of Tai Bwo Wannai Trio pays 200 coins for the Brimhaven arena, the ship and the vials: 257 and 342
