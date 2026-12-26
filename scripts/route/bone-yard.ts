@@ -1,17 +1,22 @@
 // Train Prayer on the bones that respawn in the Wilderness bone yard (packages/workers/src/gather/bone-yard.ts).
-// The account banks its pack and its worn items first, so a death there costs only the walk back.
+// The account banks its pack and its worn items first, so a death there costs only the walk back. It logs out while a
+// player who can attack is near (site-census.ts bone-yard), and the next login goes on from the same tile.
 // Usage: bun scripts/route/bone-yard.ts <account> [prayer level] [CAP=<ticks>] [KEEP_BONES=<count>]
 // KEEP_BONES: the plain bones that the pack holds at the end, for a later quest.
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
+import { inWilderness } from '../../packages/core/src/danger';
 import { accountServer } from '../../packages/core/src/ironman-status';
+import { censusExclude, playersIn, SITE_CLEARED_ENV, siteBox } from '../../packages/core/src/site-census';
 import { objSpawns } from '../../packages/core/src/spawn-index';
 import { isInputDelayed } from '../../packages/core/src/sustain';
+import { ownedAccounts } from '../../packages/core/src/tradeguard';
+import { nextWait } from '../../packages/core/src/wait-offline';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
-import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, PLAIN_BONES, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
+import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, PLAIN_BONES, VISITOR_CLEAR_MS, yardHunterError, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
 import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
@@ -33,10 +38,17 @@ const SLOW_XP_A_TICK = 12;
 const SLOW_WINDOW = 500;
 /** The longest wait in a row for other players to leave the yard. */
 const VISITOR_WAIT = 300;
+/** The logged-out waits for players near the yard. After them the row trains on the dragons or the giants. */
+const HUNTER_WAITS = 12;
+/** The longest wait before the login for the first frame of the feed. */
+const FEED_START_MS = 10_000;
+/** A practice run plays a hunter at this tick, one time (PRACTICE_HUNTER_AT), to prove the logout and the way back. */
+let practiceHunterAt = Number(process.env.PRACTICE_HUNTER_AT ?? 0);
 
 interface YardResult { buried: number; trips: number; deaths: number; stop: string }
 
-async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, deadline: number, result: YardResult, yardClear: () => boolean): Promise<void> {
+/** Kits the account at a bank and takes it to the yard. */
+async function goToYard(q: QuestPrepHandle, keep: number): Promise<void> {
     const s = q.s;
     const bank = await openBankChecked(q, 'bone yard bank');
     await unequipAll(q);
@@ -56,6 +68,13 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
         }
         return q.travel('to the bone yard', YARD_ENTRY);
     });
+}
+
+async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, deadline: number, result: YardResult, yardClear: () => boolean): Promise<void> {
+    const s = q.s, here = q.pos();
+    // A trip that logged out for a hunter stands near the yard with nothing to bank.
+    if (here && inWilderness(here.worldX, here.worldZ)) await q.travel('back to the bone yard', YARD_ENTRY);
+    else await goToYard(q, keep);
 
     const watch = new YardWatch(boneYardSpawns(objSpawns()));
     const spawns = watch.spawns;
@@ -114,21 +133,35 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
 }
 
 export async function runBoneYard(account: string, level = 99, cap = 12_000, keep = 0): Promise<void> {
+    const server = accountServer(account) ?? '', live = isLiveWorld(server);
+    const radar = new Radar(), closeRadar = live ? connectRadar(server, radar) : () => {};
+    // The census of the runner found the yard empty for longer than VISITOR_CLEAR_MS, and the account is logged out.
+    const cleared = live && process.env[SITE_CLEARED_ENV] === 'bone-yard';
+    delete process.env[SITE_CLEARED_ENV];
+    for (const until = Date.now() + FEED_START_MS; cleared && !radar.fresh() && Date.now() < until;) await Bun.sleep(200);
+    const visitors = new YardVisitors(Date.now() - (cleared ? VISITOR_CLEAR_MS : 0), account);
     const s = await openBot(account);
     const start = s.tick(), targetXp = xpForLevel(level), startXp = s.sdk.getSkillXp('Prayer') ?? 0;
     const result: YardResult = { buried: 0, trips: 0, deaths: 0, stop: startXp >= targetXp ? 'target' : '' };
-    const server = accountServer(account) ?? '', live = isLiveWorld(server);
-    const radar = new Radar(), visitors = new YardVisitors(Date.now(), account);
-    const closeRadar = live ? connectRadar(server, radar) : () => {};
     // The practice world has no other players and no feed.
     const yardClear = () => { visitors.accept(radar.tracks.values(), Date.now()); return !live || visitors.clear(Date.now(), radar.fresh()); };
-    const offRadar = s.onTick(() => { yardClear(); });
+    const own = live ? censusExclude({ site: 'bone-yard', account, owned: ownedAccounts(server) }) : new Set<string>();
+    const combat = s.sdk.getState()!.player!.combatLevel, box = siteBox('bone-yard', combat);
+    let hunters: string[] = [];
+    const offRadar = s.onTick(() => {
+        yardClear();
+        // The first sight ends the trip, also when a later frame shows nobody.
+        if (hunters.length) return;
+        if (live) hunters = radar.fresh() ? playersIn([...radar.tracks.values()].map(t => [0, t.name, t.x, t.z, 0, t.combatLevel]), box, own) : [];
+        else if (practiceHunterAt > 0 && s.tick() - start >= practiceHunterAt) { practiceHunterAt = 0; hunters = ['practice']; }
+    });
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
-        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...FOOD] });
+        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...FOOD], stop: () => hunters.length > 0 });
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {
+            if (hunters.length) { result.stop = nextWait(`${account}:bone-yard`, HUNTER_WAITS) > 0 ? yardHunterError(hunters, combat) : 'visitors'; break; }
             // A death keeps the banked goods: the next trip takes new food and walks back.
             if (!/died/i.test(String(e))) { result.stop = String(e).slice(0, 300); break; }
             result.deaths++;
@@ -139,6 +172,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     }
     offRadar();
     closeRadar();
+    if (hunters.length && result.stop !== 'visitors') { await finish([s], false, result.stop); return; }
     const gained = (s.sdk.getSkillXp('Prayer') ?? 0) - startXp, ticks = s.tick() - start;
     // A slow or visited yard is no failure: the next steps of the row train the rest.
     const ok = ['target', 'slow', 'cap', 'visitors'].includes(result.stop);

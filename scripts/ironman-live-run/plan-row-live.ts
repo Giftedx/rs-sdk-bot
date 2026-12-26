@@ -50,7 +50,7 @@ import { activePin, pinnedSource } from '../../packages/core/src/release-pin-loa
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
-import { gateRerunLogin, parseSiteToken } from '../../packages/core/src/site-census';
+import { gateRerunLogin, parseSiteToken, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
@@ -2140,6 +2140,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
         });
         if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
+        if (gate?.end === 'clear') process.env[SITE_CLEARED_ENV] = gate.site;
+        else delete process.env[SITE_CLEARED_ENV];
         await holdIfOfflineReleaseMoved(due(CLAIM_LEAD_MS));
         abortIfFlagged();
         clearSiteWait(ctx.account);

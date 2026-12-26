@@ -562,7 +562,7 @@ describe('ROUTE_IRONMAN: a route segment must keep Iron Man status', () => {
 test('a probe accepts the Iron Man guards and a live plan latency, and no other case setting', () => {
   for (const ok of ['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500']) expect(PROBE_SETS.test(ok)).toBe(true);
   for (const bad of ['ROUTE_SERVICE=1', 'IRONMAN_ELIGIBLE=0', 'ROUTE_PLAN_DELAY_MS=', 'ROUTE_PLAN_DELAY_MS=123456', 'X=1 ROUTE_PLAN_DELAY_MS=5']) expect(PROBE_SETS.test(bad)).toBe(false);
-  expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500'])).toBe(true);
+  expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500', 'PRACTICE_HUNTER_AT=330'])).toBe(true);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_SERVICE=1'])).toBe(false);
 });
 
