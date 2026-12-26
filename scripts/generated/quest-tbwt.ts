@@ -30,7 +30,7 @@ import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-kara
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
-import { TBWT_LATE, TBWT_MID } from '../../packages/workers/src/quest/resume';
+import { TBWT_LATE, TBWT_MID, TBWT_PENINSULA_COINS } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
 /**
@@ -134,8 +134,7 @@ export function tbwtBuyRumBeforeLubufu(usedPeninsula: boolean): boolean {
  */
 export const tbwtKeepsKnife = (packItems: number): boolean => packItems <= 24;
 
-/** Coins that send the spear hunt to the hobgoblins of the Crafting Guild peninsula: the ship there and back. */
-export const TBWT_PENINSULA_COINS = 60;
+export { TBWT_PENINSULA_COINS };
 
 /**
  * Buy the rum before the spear hunt only when the run does not sail from Musa Point for a spear: the customs officer takes

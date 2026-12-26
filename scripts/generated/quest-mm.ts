@@ -585,7 +585,8 @@ try {
     let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
-        if (want <= 0 || q.cnt(995) - travelCoins < 212 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
+        // A return crossing can be one meal short with only a crunchy (85) left in the purse.
+        if (want <= 0 || q.cnt(995) - travelCoins < 85 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -609,7 +610,7 @@ try {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
                 // Only repeated purchases of the same slot increase by shop_delta; estimate total spend per item cleanly.
                 const avgPrice = item.buyPrice * 1.05;
-                let n = Math.min(item.count, free, left, Math.floor(money / Math.max(1, Math.ceil(avgPrice))));
+                let n = Math.min(item.count, free, left, Math.max(Number(money >= item.buyPrice), Math.floor(money / Math.max(1, Math.ceil(avgPrice)))));
                 if (n <= 0) continue;
                 free -= n; left -= n; money -= Math.ceil(n * (n === 1 ? item.buyPrice : avgPrice));
                 while (n > 0) {
