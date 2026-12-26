@@ -2224,6 +2224,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 15_060], [2309, 6], [333, 298], [329, 190], [2351, 118], [1511, 4], [1947, 10], [229, 2], [946, 2], [590, 1], [233, 1], [1925, 9], [28, 1], [1939, 1],
           [1351, 1], [1329, 1], [1387, 1], [207, 1], [563, 58], [556, 85], [555, 70], [557, 73], [554, 44]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && ['death', 'troll', 'eadgar', 'trolllove'].every((q) => new RegExp(`^MILESTONE quest-sweep ${q} staged `, 'm').test(s)) },
+    // The same row from the bank of live WeeHaggis, which held no trout: the river step catches the 10 of Death Plateau.
+    { key: 'extra:troll-chain-row-no-trout', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_death', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-troll-chain'],
+      presetConfig: { ...PRESETS.quest_death!, position: { x: 2571, z: 3298, level: 0 }, inventory: [], equipment: [], coins: 0,
+        skills: { ...PRESETS.quest_death!.skills, Prayer: 84, Fishing: 99, Cooking: 99, Firemaking: 99 }, varps: { ...PRESETS.quest_death!.varps, 68: 16, 161: 10, 165: 30, 328: 15,
+          5: 10, 26: 80, 76: 6, 107: 5, 112: 7, 116: 15, 147: 6, 175: 12, 188: 15, 192: 2, 197: 30, 212: 13, 293: 65, 347: 10 },
+        bank: [[995, 13_735], [309, 1], [946, 2], [1511, 4], [590, 1], [2351, 4], [1947, 10], [229, 2], [233, 1], [1925, 9], [28, 1], [1939, 1],
+          [1351, 1], [1329, 1], [1387, 1], [207, 1], [563, 70], [556, 115], [555, 75], [557, 73], [554, 44]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /river-trout trout=1\d/.test(s) },
     // The rerun after the spiked boots stayed on Tenzing's floor (quest-death.ts spareBoots): the certificate stage (map 5)
     // with the spare climbing boots in the pack and iron bars in the bank. Dunstan puts new spikes on.
     { key: 'extra:death-spare-boots-rerun', script: 'scripts/aio-quester.ts', preset: 'quest_death', timeoutMs: 300_000,
