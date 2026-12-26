@@ -70,7 +70,6 @@ const NORTH_CHAMBER = { x: 3040, z: 9770, tiles: 14 };
 const inChamber = (t: { x: number; z: number }) =>
     Math.max(Math.abs(t.x - NORTH_CHAMBER.x), Math.abs(t.z - NORTH_CHAMBER.z)) <= NORTH_CHAMBER.tiles;
 const ADAMANTITE = MINE_SOURCES[ADAMANTITE_ORE]!, CHAMBER_ADAMANTITE = ADAMANTITE.tiles.filter(inChamber);
-const CHAMBER_IRON = MINE_SOURCES[IRON_ORE]!.tiles.filter(inChamber);
 /** mine.dbrow adamantite_rock_table rock_respawnrate, before the player count scales it. */
 const ADAMANTITE_RESPAWN_TICKS = 800;
 /** The players online that size the respawn when the world feed gives no count. */
@@ -150,6 +149,7 @@ export function steelTripGoals(count: (id: number) => number, bars: number, axe:
 export const GUILD_FIELD = { ...ORE_AREAS['coal-guild'].mine, tiles: 22 };
 const inGuildField = (t: { x: number; z: number }) =>
     Math.max(Math.abs(t.x - GUILD_FIELD.x), Math.abs(t.z - GUILD_FIELD.z)) <= GUILD_FIELD.tiles;
+const GUILD_ROCKS = MINE_SOURCES[COAL]!.tiles.filter(inGuildField);
 /** Asked for each ore, because the iron of the adamant axe lifts Mining from 56 to 70 in the same trip. */
 export const minesInGuild = (asked: boolean | undefined, id: number, mining: number) => !!asked && id === COAL && mining >= 60;
 type Stock = readonly { id: number; amount: number }[];
@@ -356,7 +356,7 @@ export async function smithAxe(s: Session, tier: AxeTier = 'mithril'): Promise<v
  * the coal has few free slots.
  */
 export async function trainMiningOnIron(s: Session, to: number, keep: number,
-    dig?: typeof mine, capTicks = MINING_LEVEL_CAP_TICKS, late = false): Promise<boolean> {
+    dig: typeof mine = mine, capTicks = MINING_LEVEL_CAP_TICKS, late = false): Promise<boolean> {
     const start = s.tick();
     const skill = () => s.sdk.getSkill('Mining');
     const oresLeft = () => Math.max(0, Math.ceil((xpForLevel(to) - (skill()?.experience ?? 0)) / IRON_ORE_XP));
@@ -367,14 +367,7 @@ export async function trainMiningOnIron(s: Session, to: number, keep: number,
         const xp = skill()?.experience ?? 0;
         const left = oresLeft();
         const count = Math.max(1, Math.min(left, 28 - s.sdk.getInventory().length));
-        const remaining = capTicks - (s.tick() - start);
-        let error: string | null = null;
-        const rotated = !dig && !stale && await mineVisiblePack(s, IRON_ORE, CHAMBER_IRON, count, remaining).catch(err => {
-            if (!(err instanceof Error && ['mining tick cap', 'mining no useful ore progress'].includes(err.message))) throw err;
-            error = err.message;
-            return true;
-        });
-        if (!rotated) error = await (dig ?? mine)(s, [{ id: IRON_ORE, count, how: 'mine' }], NORTH_CHAMBER).then(() => null, String);
+        const error = await dig(s, [{ id: IRON_ORE, count, how: 'mine' }], NORTH_CHAMBER).then(() => null, String);
         const gained = Math.round(((skill()?.experience ?? 0) - xp) / IRON_ORE_XP);
         ores += gained;
         stale = gained > 0 ? 0 : stale + 1;
@@ -407,13 +400,13 @@ const adamantiteUp = (locs: readonly { id: number; x: number; z: number }[], t: 
  * rock is back: the row runner waits and runs the step again (wait-offline.ts), and the trip goes on in the mine.
  * Practice case: extra:steel-nails-12-adamant-axe-bare-rocks.
  */
-export async function takeAdamantite(s: Session, want: { need: number; coal: number; late?: boolean }, dig?: typeof mine,
+export async function takeAdamantite(s: Session, want: { need: number; coal: number; late?: boolean }, dig: typeof mine = mine,
     respawn = adamantiteRespawn(s)): Promise<boolean> {
     const rocks = respawnSpotter<readonly { id: number; x: number; z: number }[]>({
         tiles: CHAMBER_ADAMANTITE, isUp: adamantiteUp, tickMs: 1, maxRespawnTicks: ADAMANTITE_RESPAWN_TICKS, continuityTicks: 10, trackUnknown: true,
     });
     const look = () => { rocks.observe(s.sdk.getState()?.nearbyLocs ?? [], s.tick()); return rocks.snapshot(s.tick()); };
-    const gather = (id: number, count: number) => (dig ?? mine)(s, [{ id, count, how: 'mine' }], NORTH_CHAMBER)
+    const gather = (id: number, count: number) => dig(s, [{ id, count, how: 'mine' }], NORTH_CHAMBER)
         .catch(err => console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, held: held(s, id), err: String(err) })}`));
     const key = `${s.name}:adamantite`, empty = new Set<number>();
     look();
@@ -735,12 +728,14 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                         await makeSteelSpace(s, missing, spareLog, guild ? ORE_AREAS['coal-guild'].mine : target);
                     }
                     try {
-                        await mine(s, [{ id, count: Math.min(goalOf(id) - held(s, id), hot() ? Math.max(1, 28 - s.sdk.getInventory().length) : 28), how: 'mine' }], guild ? GUILD_FIELD : axe && id === AXE_TIERS[axe].ore ? NORTH_CHAMBER : undefined);
+                        const count = Math.min(goalOf(id) - held(s, id), hot() ? Math.max(1, 28 - s.sdk.getInventory().length) : 28);
+                        if (guild && await mineVisiblePack(s, id, GUILD_ROCKS, count, MINING_LEVEL_CAP_TICKS)) continue;
+                        await mine(s, [{ id, count, how: 'mine' }], guild ? GUILD_FIELD : axe && id === AXE_TIERS[axe].ore ? NORTH_CHAMBER : undefined);
                     } catch (err) {
                         last = String(err);
                         console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal: goalOf(id), err: last })}`);
                         if (axe && id === AXE_TIERS[axe].ore && round + 1 < MINE_ROUNDS) {
-                            await trainMiningOnIron(s, 99, need(), undefined, BARE_ROCK_IRON_TICKS);
+                            await trainMiningOnIron(s, 99, need(), mine, BARE_ROCK_IRON_TICKS);
                         } else if (guild && !full()) {
                             // The guild gave no more: the last rounds take any coal rock.
                             if (round + 2 >= MINE_ROUNDS) guild = false;
@@ -758,7 +753,7 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                 if (level() < 60) {
                     await toMine();
                     // The casts take their iron from this pass.
-                    await trainMiningOnIron(s, 60, hot() ? need() : 0, undefined, MINING_LEVEL_CAP_TICKS, true);
+                    await trainMiningOnIron(s, 60, hot() ? need() : 0, mine, MINING_LEVEL_CAP_TICKS, true);
                 }
                 if (minesInGuild(true, COAL, level()) && held(s, COAL) < goalOf(COAL)) {
                     // A stop at the end of the training leaves a pack full of iron.
