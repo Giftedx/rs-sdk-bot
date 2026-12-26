@@ -54,6 +54,7 @@ import { gateRerunLogin, parseSiteToken, SITE_CLEARED_ENV } from '../../packages
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
+import { mmBankMeals, MM_RESTOCK_COINS, MM_VARROCK_CASTS, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -670,6 +671,13 @@ const EMPTY_SHELF_LAW_COINS = 240;
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
+    if (row === 'monkey-madness' && view?.bankObserved && view.ownedCounts && !view.startedQuests?.has('monkey madness')) {
+        const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
+        // At the Grand Tree the bar, wool, three Varrock Teleports and food are already paid for.
+        if (have(2357) && have(1759) && (view.skills.Magic ?? 0) >= xpForLevel(25)
+            && mmVarrockCasts(have) >= MM_VARROCK_CASTS
+            && mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have)) return Math.min(cost, MM_RESTOCK_COINS);
+    }
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
         // Price only the arrows the owned parts do not make. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.

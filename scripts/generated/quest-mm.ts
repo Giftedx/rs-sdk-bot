@@ -86,6 +86,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
+    MM_BANK_FOODS, mmBankMeals,
     tutabTravelOrder,
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
@@ -107,16 +108,6 @@ const ITEM = {
 // (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
 const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const BANK_FOODS: readonly { id: number; re: RegExp; hp: number }[] = [
-    { id: 385, re: /^shark$/i, hp: 20 },
-    { id: 373, re: /^swordfish$/i, hp: 14 },
-    { id: 365, re: /^bass$/i, hp: 13 },
-    { id: 379, re: /^lobster$/i, hp: 12 },
-    { id: 1891, re: /^cake$/i, hp: 12 },
-    { id: 361, re: /^tuna$/i, hp: 10 },
-    { id: 329, re: /^salmon$/i, hp: 9 },
-    { id: 333, re: /^trout$/i, hp: 7 },
-];
 const MEALS = [ITEM.food, 373, 379, 365, ...BOMBS, ...BOWLS, 1891, 1893, 1895, 361, 329, ...BATTAS, ...CRUNCHIES, 333];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
@@ -604,7 +595,7 @@ try {
     let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
-        if (want <= 0 || q.cnt(995) - travelCoins < 212) return;
+        if (want <= 0 || q.cnt(995) - travelCoins < 212 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -679,8 +670,9 @@ try {
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
         const projectedCoins = q.cnt(995) + takeCoins;
         let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - addedSlots - MEAL_SPARE_SLOTS));
-        for (const bf of BANK_FOODS) {
-            const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
+        const stocked = mmBankMeals(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, id => q.cnt(id) + countById(bankRows(), id));
+        for (const bf of MM_BANK_FOODS) {
+            const capSlots = stocked || bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
             if (capSlots <= 0) continue;
             const avail = countById(bankRows(), bf.id);
             const take = Math.min(avail, capSlots);

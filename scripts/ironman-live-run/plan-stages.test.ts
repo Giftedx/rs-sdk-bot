@@ -337,6 +337,23 @@ describe('the optimized-order stage plan', () => {
         expect(ironKilt.indexOf('smith-superheat-shop-99')).toBeGreaterThan(ironKilt.indexOf('smith-iron-furnace'));
     });
 
+    test('Monkey Madness counts the banked crossing kit only with food, three casts and a known bank', () => {
+        const kit = [[2357, 1], [1759, 1], [563, 3], [554, 3], [556, 9], [1891, 6], [329, 9]] as const;
+        const view = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Hitpoints', xp: xpForLevel(76) }, { name: 'Magic', xp: xpForLevel(58) }],
+            bank: kit.map(([id, count]) => ({ id, count })),
+        }, 'Solo')!;
+        const price = (v: typeof view) => purchaseCost('monkey-madness', 3885, v);
+        expect(price(view)).toBe(7 * 212);
+        expect(price({ ...view, bankObserved: false })).toBe(3885);
+        expect(price({ ...view, startedQuests: new Set(['monkey madness']) })).toBe(3885);
+        expect(price({ ...view, skills: { ...view.skills, Hitpoints: xpForLevel(37) } })).toBe(3885);
+        for (const [id, count] of kit) {
+            expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(id, count - 1) })).toBe(3885);
+        }
+        expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(329, 30) })).toBe(3885);
+    });
+
     test('smith-iron-furnace at Smithing 99 with its bars and tips owned is idle: no step and no farm for a later row', () => {
         const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
         // HaggisIron's status after plan-44-smith-superheat-shop-99: Smithing 999,372, 119 iron bars, 1,590 iron arrowtips,
