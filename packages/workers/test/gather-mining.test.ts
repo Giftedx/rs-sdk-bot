@@ -2191,6 +2191,8 @@ test('a quest pack rotates only at its own site and hands every ore back to the 
     expect(await mineVisiblePack(s, 440, ZOO.map(t => ({ ...t, level: 1 })), 4, 100)).toBe(false);
     expect(await mineVisiblePack(s, 453, ZOO, 4, 100)).toBe(false);
     expect(d.tick()).toBe(0);
+    expect(await mineVisiblePack(s, 440, ZOO, 4, 1)).toBe(true);
+    expect(d.tick()).toBe(1);
     expect(await mineVisiblePack(s, 440, ZOO, 4, 100)).toBe(true);
     expect(d.state()!.inventory.filter(i => i.id === 440)).toHaveLength(4);
     expect(d.state()!.inventory.slice(0, kit.length)).toEqual(kit);

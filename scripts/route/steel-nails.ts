@@ -709,12 +709,13 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                 let last = '';
                 const mining = level();
                 let guild = minesInGuild(plan.guildCoal, id, mining);
-                const intoGuild = async () => {
+                const intoGuild = async (fromChamber = false) => {
                     clearMiningGuildDoorBlock(s.sdk, mining);
-                    await walk(s, ORE_AREAS['coal-guild'].mine, 'Mining Guild coal');
+                    await walk(s, fromChamber ? GUILD_DOOR_SIDE : ORE_AREAS['coal-guild'].mine, 'Mining Guild coal');
                 };
                 // A guild that cannot be reached leaves the rocks outside it.
-                if (guild) await intoGuild().catch(err => { guild = false; console.log(`STEEL_NAILS_GUILD ${JSON.stringify({ err: String(err) })}`); });
+                const north = (s.sdk.getState()?.player?.worldZ ?? 0) > MINING_GUILD_DOOR.z;
+                if (guild) await intoGuild(north).catch(err => { guild = false; console.log(`STEEL_NAILS_GUILD ${JSON.stringify({ err: String(err) })}`); });
                 const mined = () => held(s, id) + held(s, STEEL_BAR) * (id === COAL ? 2 : 1);
                 let before = mined();
                 for (let round = 0; round < MINE_ROUNDS && held(s, id) < goalOf(id); round++) {
@@ -727,9 +728,10 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                         const missing = goals().reduce((sum, [item, want]) => sum + Math.max(0, want - held(s, item)), 0);
                         await makeSteelSpace(s, missing, spareLog, guild ? ORE_AREAS['coal-guild'].mine : target);
                     }
+                    const count = Math.min(goalOf(id) - held(s, id), hot() ? Math.max(1, 28 - s.sdk.getInventory().length) : 28);
+                    if (count < 1) break;
+                    if (guild && round === 0 && await mineVisiblePack(s, id, GUILD_ROCKS, count, MINING_LEVEL_CAP_TICKS)) continue;
                     try {
-                        const count = Math.min(goalOf(id) - held(s, id), hot() ? Math.max(1, 28 - s.sdk.getInventory().length) : 28);
-                        if (guild && await mineVisiblePack(s, id, GUILD_ROCKS, count, MINING_LEVEL_CAP_TICKS)) continue;
                         await mine(s, [{ id, count, how: 'mine' }], guild ? GUILD_FIELD : axe && id === AXE_TIERS[axe].ore ? NORTH_CHAMBER : undefined);
                     } catch (err) {
                         last = String(err);
