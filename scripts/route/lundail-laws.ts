@@ -39,6 +39,8 @@ import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } fro
 export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 
 const LAW = 563;
+/** Air, water, earth, fire and mind: the runes that the rune shops of the towns restock. */
+const TOWN_RUNES: ReadonlySet<number> = new Set([556, 555, 557, 554, 558]);
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 
 export { LUNDAIL_FOR_PRESETS, LUNDAIL_TOPUP_MIN };
@@ -107,10 +109,12 @@ export function lundailTripRunes(
 /**
  * Whether a bank outside the cellar starts a trip for these runes. Fewer than LUNDAIL_TOPUP_MIN natures alone do not pay for
  * one: 16 natures are 26,000 Magic XP, the trip is about 430 ticks from Lumbridge, and the teleports of the quest rows
- * (875 to 1,525 XP each) train the same XP.
+ * (875 to 1,525 XP each) train the same XP. An element or mind rune starts a trip only when the step names it in
+ * `ordered` (RUNES_HELD, RUNES_IF_FUNDED): Aubury and Betty sell them, and the sweep of the preset buys them there. The
+ * trip takes 284 to 351 ticks. Live WeeHaggis asked for it with 38 laws, for 37 fire runes of Family Crest.
  */
-export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[]): boolean {
-    return lawShort > 0 || runes.some((r) => r.id !== NATURE || r.short >= LUNDAIL_TOPUP_MIN);
+export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[], ordered: Readonly<Record<number, number>> = {}): boolean {
+    return lawShort > 0 || runes.some((r) => r.id === NATURE ? r.short >= LUNDAIL_TOPUP_MIN : !TOWN_RUNES.has(r.id) || (ordered[r.id] ?? 0) > 0);
 }
 
 /**
@@ -266,7 +270,7 @@ if (import.meta.main) {
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
-        if (inCellar || lundailTripPays(lawShort, runes)) {
+        if (inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded })) {
             // A look before the way out. A feed that fails holds no trip.
             const near = wild && !inCellar ? playersIn(await readWorldRoster().catch(() => []), RESOURCE_SITES[wild.site], wild.exclude) : [];
             if (near.length) await q.fail(wildHunterError(near));
