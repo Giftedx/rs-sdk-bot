@@ -26,6 +26,8 @@ import {
     LOCAL_NEUTRAL,
     NEUTRAL,
     PICKUP_IDLE_TICKS,
+    PICKUP_IN_VIEW_IDLE_TICKS,
+    itemInView,
     skillTarget,
     targetDistance,
     windowOpen,
@@ -308,7 +310,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (!attack && a.type === 'interactNpc') fish.markStart(now);
             return;
         }
-        if (a.type === 'pickupItem') { const item = a.itemId as number; lastEngagedNpcIndex = null; pending = { kind: 'other', type: a.type, still: 0, need: PICKUP_IDLE_TICKS, item, had: held(st0, item) }; return; }
+        if (a.type === 'pickupItem') { const item = a.itemId as number; lastEngagedNpcIndex = null; pending = { kind: 'other', type: a.type, still: 0, need: PICKUP_IDLE_TICKS, item, had: held(st0, item), itemX: a.x as number, itemZ: a.z as number }; return; }
         if (a.type === 'interactNpc' && isPickpocketAction(a, st0)) { lastPickpocketNpcIndex = typeof a.npcIndex === 'number' ? a.npcIndex : null; lastPickpocketAt = now; }
         if (o.trace && a.type === 'interactNpc') { const n = (st0?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex); o.trace(`GUARD t=${now} other interactNpc:${a.npcIndex} option=${a.optionIndex} hp=${n?.hp} lastCombat=${n?.lastCombatTick} stateTick=${st0?.tick} options=${(n?.optionsWithIndex ?? []).map((op: any) => op.text).join('/')}`); }
         lastEngagedNpcIndex = null;
@@ -586,7 +588,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (animNow && (pending.type === 'useItemOnLoc' || pending.type === 'interactLoc')) pending.animated = true;
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && !animNow ? pending.still + 1 : 0;
             const adjacentPickpocket = isPickpocketAction(pending.action, st) && targetDistance(pending.action!, st) <= 1;
-            const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.moved ? 2 : 3;
+            const clearTicks = pending.type === 'pickupItem' ? (itemInView(st, pending.item, pending.itemX, pending.itemZ) ? PICKUP_IN_VIEW_IDLE_TICKS : pending.need) : pending.moved ? 2 : 3;
             // Once a useItemOnLoc already moved and then stopped (e.g. Waterfall rock 1996 ~forcewalk2 + p_delay before
             // loc_change(1997)), or an animated loc op finished its animation, clear pending before flicking so flicks stay 0-drain without resending.
             const staleBeforeDrain = pending.type !== 'pickupItem' && pending.still >= 1 && now - flickAt >= (pending.type === 'useItemOnLoc' && pending.moved ? 2 : 3);

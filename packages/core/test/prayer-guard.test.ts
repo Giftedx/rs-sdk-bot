@@ -15,7 +15,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const w = {
         plane: 0,
         active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
-        interaction: null as string | null, most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
+        interaction: null as string | null, ground: [] as { id: number; x: number; z: number }[], most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
     };
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
@@ -23,7 +23,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const state = () => ({ tick,
         player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
-        nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
+        nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, groundItems: w.ground, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
     });
     let published = state();
@@ -660,6 +660,39 @@ test('a pickup that fails ends after 2 idle ticks', () => {
     const before = guard.stats().flicks;
     advance(6);
     expect(guard.stats().flicks).toBeGreaterThan(before);
+});
+
+test('a pickup whose walk starts late holds the prayer while the item lies on the ground', () => {
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    startPrayerGuard(s, { protect: false });
+    advance(1);
+    w.ground = [{ id: 532, x: w.x - 1, z: w.z }];
+    client.executeBotAction({ type: 'pickupItem', x: w.x - 1, z: w.z, itemId: 532 });
+    // The flick of the click itself goes first.
+    advance(1);
+    const before = w.toggles;
+    // The live client shows the walk of the click 3 ticks after it.
+    advance(2);
+    w.x -= 1;
+    advance(2);
+    expect(w.toggles).toBe(before);
+    w.ground = []; w.pack = [{ id: 532, count: 1 }];
+    advance(8);
+    expect(w.toggles).toBeGreaterThan(before);
+});
+
+test('a pickup that fails with the item in view ends after 4 idle ticks', () => {
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    startPrayerGuard(s, { protect: false });
+    advance(1);
+    w.ground = [{ id: 532, x: w.x - 1, z: w.z }];
+    client.executeBotAction({ type: 'pickupItem', x: w.x - 1, z: w.z, itemId: 532 });
+    advance(1);
+    const before = w.toggles;
+    advance(2);
+    expect(w.toggles).toBe(before);
+    advance(4);
+    expect(w.toggles).toBeGreaterThan(before);
 });
 
 test('a script that clicks a rock again and again under attack pays nothing: the flick goes right before each click', () => {
