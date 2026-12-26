@@ -22,9 +22,13 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay, wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { accountServer } from '../../packages/core/src/quest-complete';
+import { censusExclude, playersIn, readWorldRoster, RESOURCE_SITES, watchSite } from '../../packages/core/src/site-census';
+import { ownedAccounts } from '../../packages/core/src/tradeguard';
+import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
@@ -199,6 +203,9 @@ if (import.meta.main) {
     }
     // The trip's food (acquireCosmicRunes takes 4 and tops HP up before the lever) is eaten at HP 50 in the Wilderness.
     const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...LEGENDS_FOOD_PRIORITY], strictFood: true, name: parsed.account });
+    const server = accountServer(parsed.account);
+    const wild = isLiveWorld(server) ? { site: 'wild-course' as const, exclude: censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) } : undefined;
+    const watch = wild && lapsTo !== undefined ? watchSite(wild) : undefined;
     try {
         const handle: QuestPrepHandle = {
             ...q,
@@ -212,7 +219,7 @@ if (import.meta.main) {
             return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
         };
         const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
-            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings) }
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), ...(watch ? { hunters: watch.others } : {}) }
             : undefined;
         const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
         let bank = await lundailStartBank(handle, laps);
@@ -260,6 +267,9 @@ if (import.meta.main) {
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
         if (inCellar || lundailTripPays(lawShort, runes)) {
+            // A look before the way out. A feed that fails holds no trip.
+            const near = wild && !inCellar ? playersIn(await readWorldRoster().catch(() => []), RESOURCE_SITES[wild.site], wild.exclude) : [];
+            if (near.length) await q.fail(wildHunterError(near));
             let gundaiBank: Record<number, number> | undefined;
             await acquireCosmicRunes(
                 handle,
@@ -300,4 +310,5 @@ if (import.meta.main) {
         await withdrawPackKeep(q.s as any, packKeep);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
     } catch (e) { await q.fail(String(e)); }
+    finally { watch?.stop(); }
 }

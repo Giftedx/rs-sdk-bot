@@ -7,13 +7,13 @@
 // player at the Shilo gem rocks in each sample (combat 126), 0 at the Heroes' Guild runite rocks.
 import { loadOwners } from './fleet';
 import type { SpotRecord } from './gather';
-import { readWorldRoster, type RosterRow } from './roster-feed';
+import { followWorldRoster, readWorldRoster, type RosterRow } from './roster-feed';
 import { holdForSpot, isSpotSite, readSpotRecord, spotSitePath, type SpotHoldResult } from './spot-hold';
 import { isLiveWorld, LIVE_SERVER } from './websocket-proxy';
 
 export { readWorldRoster, type RosterRow };
 
-export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number };
+export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number };
 
 // Each box holds the resource tiles with 3 tiles of margin: a player close enough to take the resource on its respawn.
 // heroes-runite: HEROES_RUNITE_ROCKS 2937,9882 and 2941,9884 (workers/src/gather/mining.ts). shilo-gems: the gem rocks
@@ -26,6 +26,10 @@ export const RESOURCE_SITES = {
     'yanille-druids': { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490, level: 0 },
     'taverley-druids': { minX: 2925, maxX: 2941, minZ: 9841, maxZ: 9857, level: 0 },
     'ardougne-druids': { minX: 2556, maxX: 2564, minZ: 3350, maxZ: 3362, level: 0 },
+    // The Wilderness Agility course, the way from it to Lundail and the lever, and 110 tiles of land around the course: a
+    // running player takes 55 ticks for them, and a safe logout takes about 30. A player at combat 126 killed an Iron Man
+    // with 94 Hitpoints there in 10 s, twice.
+    'wild-course': { minX: 2880, maxX: 3250, minZ: 3820, maxZ: 3990, level: 0, minCombat: 70 },
 } as const satisfies Record<string, SiteBox>;
 export type ResourceSite = keyof typeof RESOURCE_SITES;
 
@@ -48,8 +52,9 @@ export const gateSiteOf = (result: string, server: string | undefined): Resource
 /** The names of the players in `box`, in name order. `exclude` holds lower-case names that do not count (own accounts). */
 export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: ReadonlySet<string> = new Set()): string[] {
     const out: string[] = [];
-    for (const [, name, x, z, level] of rows) {
+    for (const [, name, x, z, level, combat] of rows) {
         if (exclude.has(String(name).toLowerCase())) continue;
+        if (box.minCombat !== undefined && combat < box.minCombat) continue;
         if (level === box.level && x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ) out.push(String(name));
     }
     return out.sort();
@@ -88,7 +93,7 @@ export const SITE_GATE_INTERVAL_MS = 30_000;
  * a camper that banks is away for one census: live HaggisAgain logged in after one empty look, found the camper back and
  * lost 97 ticks. Four looks 30 seconds apart cost no board tick.
  */
-export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4 };
+export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4 };
 
 export type SiteGateEnd = 'clear' | 'timeout' | 'feed-error' | 'stopped';
 export type SiteGateResult = { end: SiteGateEnd; samples: number; waitedMs: number; others: string[]; error?: string };
@@ -132,6 +137,21 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
         if (now() - start + intervalMs > maxMs) return { end: 'timeout', samples, waitedMs: now() - start, others };
         await o.sleep(intervalMs);
     }
+}
+
+/** A roster older than this says nothing about the site. */
+const WATCH_FRESH_MS = 15_000;
+/**
+ * The other players at `site` while the account plays there: `others()` is the last roster of the world feed, and empty
+ * when the feed gives none. The feed is read beside the game, so a look takes no tick.
+ */
+export function watchSite(o: {
+    site: ResourceSite; exclude: ReadonlySet<string>; now?: () => number; follow?: (accept: (rows: RosterRow[]) => void) => () => void;
+}): { others: () => string[]; stop: () => void } {
+    const now = o.now ?? Date.now;
+    let last: string[] = [], at = -Infinity;
+    const stop = (o.follow ?? followWorldRoster)(rows => { last = playersIn(rows, RESOURCE_SITES[o.site], o.exclude); at = now(); });
+    return { others: () => (now() - at <= WATCH_FRESH_MS ? last : []), stop };
 }
 
 /**

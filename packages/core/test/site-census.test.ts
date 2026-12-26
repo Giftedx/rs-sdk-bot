@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, RESOURCE_SITES, siteToken, waitSiteClear } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, RESOURCE_SITES, siteToken, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -164,4 +164,20 @@ test('a spotter stop (runite wake or abort) skips the spotter hold', async () =>
     });
     expect(gate?.end).toBe('stopped');
     expect(gate?.spot).toBeUndefined();
+});
+
+test('the course counts the players who can kill there, and a watch holds the last roster for a short time', () => {
+    const fighter = (name: string, x: number, z: number, combat: number): RosterRow => [1, name, x, z, 0, combat];
+    let give: (rows: RosterRow[]) => void = () => {}, closed = false, now = 0;
+    const watch = watchSite({ site: 'wild-course', exclude: new Set(['own']), now: () => now, follow: accept => { give = accept; return () => { closed = true; }; } });
+    expect(watch.others()).toEqual([]);
+    give([fighter('Goondelf', 3071, 3553, 126), fighter('Low', 3000, 3940, 30), fighter('Own', 3000, 3940, 90)]);
+    expect(watch.others()).toEqual([]);
+    give([fighter('Goondelf', 3040, 3830, 126)]);
+    expect(watch.others()).toEqual(['Goondelf']);
+    // A feed that stopped says nothing.
+    now = 16_000;
+    expect(watch.others()).toEqual([]);
+    watch.stop();
+    expect(closed).toBe(true);
 });
