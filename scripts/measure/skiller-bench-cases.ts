@@ -2822,7 +2822,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Mining: 64, Hitpoints: 10 }, bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1351, count: 1 }] } },
     // The same route with one load banked for Smithing before the drop phase, and the last load after it: 25 + 24 of the 75
     // ores of Mining 64 to 72.
-    { key: 'extra:zoo-iron-route-bank', script: 'scripts/route/zoo-iron.ts', preset: 'fresh_lumbridge', scriptArgs: ['72'], env: { BANK_IRON: '49' }, timeoutMs: 600_000,
+    { key: 'extra:zoo-iron-route-bank', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: ['scripts/route/zoo-iron.ts 72 BANK_IRON=49'], timeoutMs: 600_000,
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /zoo-iron \{"ok":true,"mining":72,"ores":\d+,"banked":49,/.test(s),
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Mining: 64, Hitpoints: 10 }, bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1351, count: 1 }] } },
     // The same detour with no rune: the bar smelted at a furnace (smelting.rs2 use_furnace). Skills and kit are the plan's
