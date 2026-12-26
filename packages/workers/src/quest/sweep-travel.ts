@@ -868,8 +868,9 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
         p.level === 1 && p.worldX >= 2500 && p.worldX <= 2535 && p.worldZ >= 4610 && p.worldZ <= 4640;
     const inPreHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2435 && p.worldX <= 2455 && p.worldZ >= 4590 && p.worldZ <= 4612;
+    // The finished quest lands in 1_39_156. The player can reach z=9988 beside the ladder before handoff.
     const inBasement = (p: { level: number; worldX: number; worldZ: number }) =>
-        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 9990 && p.worldZ <= 10025;
+        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 156 * 64 && p.worldZ <= 10025;
     const inHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2504 && p.worldX <= 2514 && p.worldZ >= 3636 && p.worldZ <= 3646;
     const onIsland = (p: { level: number; worldX: number; worldZ: number }) =>

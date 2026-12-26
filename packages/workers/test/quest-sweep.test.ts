@@ -4057,6 +4057,35 @@ test('Throne of Miscellania banks on Etceteria from Rellekka and takes its coins
     expect(Object.fromEntries(miscIsleBankNeeds(base, [], [{ id: 995, count: 500 }], 95, undefined))).toEqual({ 1635: 1, 995: 30 });
 });
 
+test('the south end of the post-quest lighthouse basement needs the iron ladder', async () => {
+    const { leaveLighthouse } = await import('../src/quest/sweep-travel');
+    const player = { worldX: 2516, worldZ: 9988, level: 1 };
+    const callbacks = new Set<() => void>();
+    const locs: number[] = [];
+    let tick = 0;
+    const s = {
+        tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        sdk: { getState: () => ({ player: { ...player }, nearbyLocs: [], nearbyNpcs: [], nearbyPlayers: [],
+            skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }] }) },
+        direct: async (action: any) => {
+            if (action.type === 'walkTo') Object.assign(player, { worldX: action.x, worldZ: action.z });
+            if (action.type === 'interactLoc') {
+                locs.push(action.locId);
+                if (action.locId === 4412) Object.assign(player, { worldX: 2509, worldZ: 3637, level: 0 });
+                if (action.locId === 4577) player.worldZ = 3635;
+                if (action.locId === 4615) player.worldX = 2599;
+            }
+            return { success: true };
+        },
+    } as any;
+    const timer = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
+    try {
+        expect(await leaveLighthouse(s)).toEqual({ ok: true });
+        expect(locs).toEqual([4412, 4577, 4615]);
+    } finally { timer(); }
+});
+
 test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHouse without re-triggering inHouse', async () => {
     const { leaveLighthouse } = await import('../src/quest/sweep-travel');
     let tick = 0;
