@@ -16,7 +16,7 @@ import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTa
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
-import { messageTally } from '../../packages/core/src/message-tally';
+import { messageTally, questEndTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -907,7 +907,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // Counts every game message seen, past the client's 50-message window; the tick hook reads it each tick.
     const tally = messageTally(() => st()?.gameMessages);
-    const msgCount = tally.count;
+    // A quest that the journal shows as complete counts as its end message when the server sends none.
+    const questEnd = questEndTally(() => questFlags(lite), () => dialogOpen() || !!st()?.modalOpen);
+    const msgCount = (re: RegExp): number => questEnd.count(re, tally.count(re));
 
     const rawDirect = s.direct;
     const emptyBowAt = (a: any) => {
@@ -985,8 +987,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let wildyProtectIdx: number | undefined;
     let wildyToggleTick = -10;
     let wildyPassKey = '';
+    let questEndSaid = false;
     const off = s.onTick(() => {
         tally.pull();
+        questEnd.pull();
+        if (!questEndSaid && questEnd.quest() && tally.count(/quest complete/i) === 0) {
+            questEndSaid = true;
+            console.log(`QUEST_END_BY_JOURNAL ${JSON.stringify({ quest: questEnd.quest(), tick: s.tick() })}`);
+        }
         const p = pos();
         const h = hp();
         if (h > 0 && h < stats.hpMin) {

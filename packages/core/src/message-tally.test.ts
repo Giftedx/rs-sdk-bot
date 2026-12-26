@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { messageTally, type TallyMessage } from './message-tally';
+import { messageTally, QUEST_END_GRACE_TICKS, questEndTally, type TallyMessage } from './message-tally';
 
 const WINDOW = 50;
 // A client window: the last 50 of all messages sent so far.
@@ -49,5 +49,62 @@ describe('messageTally', () => {
     test('other message types are not counted', () => {
         const t = messageTally(() => [{ type: 2, text: 'fix it', tick: 1, observationId: 1 }]);
         expect(t.count(/fix it/)).toBe(0);
+    });
+});
+
+describe('questEndTally', () => {
+    const NAME = "Black Knight's Fortress";
+    const quest = (state = 'started') => {
+        const w = { state, open: false }, t = questEndTally(() => [{ name: NAME, state: w.state }], () => w.open);
+        t.pull();
+        return { w, t, ticks: (n: number) => { for (let i = 0; i < n; i++) t.pull(); } };
+    };
+
+    test('a quest that turns complete with no message ends after the grace ticks', () => {
+        const { w, t, ticks } = quest();
+        w.state = 'complete';
+        ticks(QUEST_END_GRACE_TICKS - 1);
+        expect(t.count(/quest complete/i, 0)).toBe(0);
+        ticks(1);
+        expect(t.count(/quest complete/i, 0)).toBe(1);
+        expect(t.quest()).toBe(NAME);
+    });
+
+    test('ticks with a window open do not count, because a queued script waits for them', () => {
+        const { w, t, ticks } = quest();
+        w.state = 'complete';
+        w.open = true;
+        ticks(20);
+        expect(t.count(/quest complete/i, 0)).toBe(0);
+        w.open = false;
+        ticks(QUEST_END_GRACE_TICKS);
+        expect(t.count(/quest complete/i, 0)).toBe(1);
+    });
+
+    test('the ticks of live WeeHaggis at Sir Amik end the quest before the second new talk', () => {
+        const { w, t } = quest();
+        w.state = 'complete';
+        // Ticks 10228 to 10232: shut, two pages of "Hello, friend!", shut, shut.
+        const counts = [false, true, true, false, false].map(open => { w.open = open; t.pull(); return t.count(/quest complete/i, 0); });
+        expect(counts).toEqual([0, 0, 0, 0, 1]);
+    });
+
+    test('a quest that was complete or unread at the start does not end', () => {
+        for (const start of ['complete', 'unknown']) {
+            const { w, t, ticks } = quest(start);
+            w.state = 'complete';
+            ticks(20);
+            expect(t.count(/quest complete/i, 0)).toBe(0);
+            expect(t.quest()).toBeUndefined();
+        }
+    });
+
+    test('a message that came is counted once, and other patterns keep their count', () => {
+        const { w, t, ticks } = quest();
+        w.state = 'complete';
+        ticks(20);
+        expect(t.count(/quest complete/i, 1)).toBe(1);
+        expect(t.count(/can't reach that/i, 0)).toBe(0);
+        expect(t.count(/can't reach that/i, 4)).toBe(4);
     });
 });
