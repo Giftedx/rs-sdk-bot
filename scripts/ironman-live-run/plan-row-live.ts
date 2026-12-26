@@ -829,7 +829,8 @@ export function rowFundingBank(spec: { fundingBank?: readonly [number, number] |
 
 export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null, stage?: string): ReturnType<typeof coinFarmStep> {
     // A knight trip can spend two 30-coin fares after the bank quote.
-    if (stage === 'rune-pickaxe' && view && view.coins < cost) cost += 60;
+    if ((stage === 'rune-pickaxe' || stage === 'curse-kit') && view && view.coins < cost
+        && (view.skills.Thieving ?? 0) >= XP_99) cost += 60;
     const row = coinFarmStep(cost, view);
     if ((row && 'error' in row) || supplyFloor <= cost) return row;
     const all = coinFarmStep(supplyFloor, view);

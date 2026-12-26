@@ -1511,6 +1511,13 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(info.coinCost, view({ coins: 20000, skills: { Thieving: XP_99 } }))).toMatchObject({ short: 12000 });
     });
 
+    test('Zaff retains both knight trip fares only when the balance is short', async () => {
+        const { rowCoinFarm } = await import('./plan-row-live');
+        const quote = (coins: number) => rowCoinFarm(1530, 0, view({ coins, skills: { Thieving: XP_99 } }), 'curse-kit');
+        expect(quote(400)).toMatchObject({ short: 1190 });
+        expect(quote(1530)).toBeNull();
+    });
+
     test('the Nurmof order covers knight travel only on a shortfall and cannot buy a lower tier', async () => {
         const { rowCoinFarm } = await import('./plan-row-live');
         const quote = (coins: number) => rowCoinFarm(32000, 0, view({ coins, skills: { Thieving: XP_99 } }), 'rune-pickaxe');

@@ -1641,6 +1641,26 @@ test('refusal() sees a send the server refused: an opFeedback count or "I can\'t
  }
 });
 
+test('a lapsed Talk-to retries after three stationary ticks and respects an active script', async () => {
+ const { talkLapse } = await import('./quest-lib');
+ let tick = 5, worldX = 2465, delayed = false, animId = -1;
+ const lapsed = talkLapse(() => tick, () => ({worldX, worldZ: 3495, delayed, animId}));
+ tick = 7;
+ expect(lapsed()).toBe(false);
+ worldX++;
+ expect(lapsed()).toBe(false);
+ tick = 9;
+ expect(lapsed()).toBe(false);
+ tick = 10;
+ delayed = true;
+ expect(lapsed()).toBe(false);
+ delayed = false;
+ animId = 828;
+ expect(lapsed()).toBe(false);
+ animId = -1;
+ expect(lapsed()).toBe(true);
+});
+
 test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a refused Talk-to', () => {
  const { readFileSync } = require('node:fs') as typeof import('node:fs');
  const { join } = require('node:path') as typeof import('node:path');
@@ -1649,12 +1669,8 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   const src = readFileSync(join(import.meta.dir, file), 'utf8');
   const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
   expect(loop).toContain('const refused = q.refusal();');
-  const retry = file === 'quest-mm.ts' ? ' || lapsed()' : '';
-  expect(loop).toContain(`await q.waitUntil(() => q.dialogOpen() || ok() || refused()${retry}, 20);`);
-  if (file === 'quest-mm.ts') {
-   expect(loop).toContain('q.T() - stillAt >= 3');
-   expect(loop).toContain('!player?.delayed');
-  }
+  expect(loop).toContain('const lapsed = talkLapse(q.T, () => q.st()?.player);');
+  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);');
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
 });

@@ -9,7 +9,7 @@
 //   70 Lumdo, Waydar orders him: chapter 2 cutscene, Ape Atoll (2801,2707)
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
 // MM_RELOG=0 waits online for the jail guard and the child toy; else those waits run logged out for the price of a relog.
-import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
+import { openQuest, fireCast, fireSpell as resolveFireSpell, talkLapse, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { relogAllowed, relogSession } from '../../packages/core/src/bot';
 import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/core/src/wait-offline';
@@ -394,18 +394,7 @@ try {
                 // A Talk-to that leaves the player still for 3 ticks with no page has lapsed: the walk landed on the
                 // npc's own tile, where neither the op nor the approach fires (PathingEntity.ts:457). Route chain
                 // 50373523891 seed 7 stood 18 t under Waydar until the 20 t resend, which opened the page at once.
-                const sentAt = q.T(), from = q.pos();
-                let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = sentAt;
-                const lapsed = (): boolean => {
-                    const p = q.pos(), player = q.st()?.player;
-                    if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
-                        lastX = p?.worldX;
-                        lastZ = p?.worldZ;
-                        stillAt = q.T();
-                        return false;
-                    }
-                    return q.T() - stillAt >= 3 && !player?.delayed && (player?.animId ?? -1) <= 0;
-                };
+                const lapsed = talkLapse(q.T, () => q.st()?.player);
                 await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }

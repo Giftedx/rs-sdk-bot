@@ -75,6 +75,25 @@ export function clickDialoguePage(sdk: DialogueClickSdk, option?: { text: string
     // to the selected visible text literally while retaining its page and component guard.
     return option ? sdk.clickDialogByText(new RegExp('^' + option.text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '$', 'i')) : sdk.sendClickDialog(0);
 }
+/** A wandering NPC can leave an accepted Talk-to stranded on the approach tile.
+ * Arm after dispatch and let the caller check for a fresh page or refusal first. */
+export function talkLapse(tick: () => number, player: () => {
+    worldX: number; worldZ: number; delayed?: boolean; animId?: number;
+} | undefined | null): () => boolean {
+    const from = player();
+    let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = tick();
+    return () => {
+        const p = player();
+        if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
+            lastX = p?.worldX;
+            lastZ = p?.worldZ;
+            stillAt = tick();
+            return false;
+        }
+        return tick() - stillAt >= 3 && !p.delayed && (p.animId ?? -1) <= 0;
+    };
+}
+
 type DialogueOption = { text: string; componentId?: number; buttonType?: number };
 const CONTINUE_TEXT = /click here to continue/i;
 // One line for each quest retry, so a stage log shows which step repeated and where the retry ticks went.
