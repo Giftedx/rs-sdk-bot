@@ -1985,17 +1985,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // Public Overall. The helper stages the tradeable kit. Haggis keeps the staff and pebble from Lost City and Waterfall.
     // Only the quest flags relevant to the task pool and camp access are set. Count the handover in the worker time.
-    ...([['dagger', 1231], ['whip', 4151], ['key', 4151]] as const).map(([name, weapon]): BenchCase => ({
+    // The key belongs to the player. Price the dusty-key trip separately. Early starts use Waterfall and Witch's House.
+    ...([['dagger', 1231], ['whip', 4151], ['key', 4151], ['early', 4151], ['early-key', 4151]] as const).map(([name, weapon]): BenchCase => ({
       key: 'extra:slayer-haggis-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
-      pass: s => ok(s) && s.includes('"level":99') && s.includes('"Defence":99,"Hitpoints":99'),
+      pass: s => ok(s) && s.includes('"level":99') && s.includes('"levels":{"Attack":99,"Strength":99,"Defence":99,"Hitpoints":99}'),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3253, z: 3420, level: 0 },
-        skills: { Attack: 99, Strength: 99, Defence: 80, Hitpoints: 90, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
+        skills: name.startsWith('early')
+          ? { Attack: 83, Strength: 83, Defence: 1, Hitpoints: 72, Prayer: 99, Magic: 45, Ranged: 1, Agility: 55, Slayer: 1 }
+          : { Attack: 99, Strength: 99, Defence: 80, Hitpoints: 90, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 65: 10, 147: 6 },
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
         bank: [{ id: 995, count: 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
-          ...(name === 'key' ? [{ id: 1590, count: 1 }, { id: 1540, count: 1 }] : []),
+          ...(name.endsWith('key') ? [{ id: 1590, count: 1 }, { id: 1540, count: 1 }] : []),
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
           { id: 385, count: 60 }, { id: 145, count: 24 }, { id: 157, count: 24 }, { id: 3853, count: 8 }] },
     })),
