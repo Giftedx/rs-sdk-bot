@@ -204,7 +204,7 @@ describe('the cuts of an account order', () => {
         // Without the nails the farm comes first, as at the start of the row.
         expect(at(7, 'scorpion catcher')).toBe(0);
         expect(at(8, 'nothing')).toBe(0);
-        expect(steps[0]!.text).toStartWith(`scripts/route/steel-nails.ts ${steps[0]!.skipIfOwnedMin} `);
+        expect(steps[0]!.text).toBe(`scripts/route/steel-nails.ts 38 -- QUEST=horror LEAST=${steps[0]!.skipIfOwnedMin} GUILD_COAL=1 STEEL_SUPERHEAT=1`);
     });
 
     test('an early Horror from the Deep leaves the lighthouse before the magic log when the Trials wait', () => {
@@ -419,7 +419,7 @@ describe('the cuts of an account order', () => {
         const cuts = loadIronmanAccountCuts('HardRockCafe');
         // With an early Horror from the Deep the nails would be made with nine boards open.
         expect(cuts).toEqual(expect.arrayContaining(['no-steel-kit', 'horror-scorpion-late']));
-        for (const [row, step] of [['qp-mid-late', 'steel-nails.ts 8 '], ['qp-fenkenstrain', 'morytania-prep.ts fenk']] as const) {
+        for (const [row, step] of [['qp-mid-late', 'steel-nails.ts 38 '], ['qp-fenkenstrain', 'morytania-prep.ts fenk']] as const) {
             expect(NEXT.indexOf(row)).toBeGreaterThan(NEXT.indexOf('herb-druids'));
             expect(texts(row, cuts).some(t => t.includes(step))).toBe(true);
         }
