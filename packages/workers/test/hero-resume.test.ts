@@ -114,8 +114,8 @@ test('the journal title of the server matches', () => {
 describe('heroSarimAirs', () => {
     const held = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
 
-    test('live WeeHaggis buys the airs of its next teleports at Betty', () => {
-        // Its pack in Varrock after the armband: 4 airs, 4 laws, 196 coins.
+    test('a pack short of airs takes those of its next teleports at Betty', () => {
+        // A pack in Varrock after the armband: 4 airs, 4 laws, 196 coins.
         const want = heroSarimAirs(held({ 556: 4, 563: 4, 995: 196 }), 8);
         expect(want).toBe(15);
         // The Falador cast out of Taverley dungeon, then the Lumbridge and Varrock casts of the Smithing row.

@@ -29,9 +29,10 @@ import {
     heroBlackArmStage,
     heroIceWeaponId,
     heroQuestCap,
-    heroSarimAirs,
+    HERO_SARIM_KEEP, heroSarimAirs,
     HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
+import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
 import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import {
     canUseMeleeProtectFlick,
@@ -709,7 +710,8 @@ async function bettyAirs(q: Q): Promise<void> {
     const from = q.T();
     await q.walk('to betty', [{ ...AT.betty, tol: 2 }]);
     await q.s.bot.openShop(/^betty$/i).catch(() => undefined);
-    if (q.st()?.shop?.isOpen) await buyFromNpcShop(prepHandle(q), /^betty$/i, [{ id: 556, pattern: /^air rune$/i, wantTotal: want }]);
+    if (q.st()?.shop?.isOpen) await buyFromNpcShop(prepHandle(q), /^betty$/i, [{ id: 556, pattern: /^air rune$/i, wantTotal: want }],
+        { coins: { keep: HERO_SARIM_KEEP, price: bettyAsks } });
     console.log(`HERO_SARIM_AIRS ${JSON.stringify({ want, held: q.cnt(556), coins: q.cnt(995), ticks: q.T() - from })}`);
 }
 

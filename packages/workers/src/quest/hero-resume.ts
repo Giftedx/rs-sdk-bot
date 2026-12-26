@@ -39,8 +39,9 @@ export function heroTeleportBill(casts: readonly string[] = HERO_TELEPORTS): Rec
 /**
  * The air runes to own when the quest leaves Port Sarim: 6 for the Lumbridge and Varrock Teleports of
  * smith-superheat-shop-99 (plan-stages.ts FORGING_TELEPORT_AIRS), 6 for the last two Falador Teleports of the quest and 3
- * spare. Live WeeHaggis left Varrock with 1 air: it walked off Entrana (171 ticks against 28 with the runes) and out of
- * Taverley dungeon (157 against 12), then both legs of the Smithing row (312 and 151 against 161 and 26). The stop is 15. Bench: extra:hero-row-live-few-airs.
+ * spare. The stop is about 15 ticks. Without the runes the quest walks off Entrana (171 ticks against 28) and out of
+ * Taverley dungeon (157 against 12), and the Smithing row walks both its legs (312 and 151 against 161 and 26).
+ * Bench: extra:hero-row-live-few-airs.
  */
 export const HERO_SARIM_AIRS = 15;
 /** The coins that Betty must leave: Gerrant's rod and bait and a margin. The ships are behind the run at this place. */
