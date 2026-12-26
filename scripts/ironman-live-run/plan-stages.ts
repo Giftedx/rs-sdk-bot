@@ -670,6 +670,11 @@ export const FIRE_MELEE_WEAPON_STEP: RowStep = {
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
 
+const FLETCH_40_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=seers WC_TREE=oak WC_BURY=0 WC_FLETCH=longbow FLETCH_TARGET=40 CAP=4000',
+    trains: { skill: 'Fletching', level: 40 },
+};
+
 /** The workers for each planner row id. */
 export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     [START_ROW]: { steps: [{ text: 'scripts/route/strict-start.ts' }], evidence: 'route ironman-strict 00-start' },
@@ -743,10 +748,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // sits 5 tiles from oak trees (625 XP/oak longbow at Fletching 25+, 8 logs/tree) and directly off Camelot Teleport
     // from Entrana (plan-38-craft-flax), withdrawing the owned axe/knife/log instead of thieving & shopping in Lumbridge.
     'fletch-40-unlock': {
-        steps: [{
-            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=seers WC_TREE=oak WC_BURY=0 WC_FLETCH=longbow FLETCH_TARGET=40 CAP=4000',
-            trains: { skill: 'Fletching', level: 40 },
-        }],
+        steps: [FLETCH_40_STEP],
         evidence: 'extra:fletch-40-unlock (Seers bank oak longbows to Fletching 40)',
     },
     'dorics-quest': { steps: [noTollSweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
@@ -1043,6 +1045,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'fletch-banked-willows': {
         steps: [
             { text: 'scripts/route/ensure-knife.ts' },
+            // Arrows can leave Fletching just short of 40. Try banked logs first, then oaks if needed.
+            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_shortbow MAX_MAKE=10 CAP=600 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=40',
+                needsLevel: { skill: 'Fletching', level: 35 }, extra: true, skipAtLevel: { skill: 'Fletching', level: 40 } },
+            FLETCH_40_STEP,
             { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_longbow MAX_MAKE=10000 CAP=6000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1', trains: { skill: 'Fletching', level: 99 } },
         ],
         evidence: 'extra:fletch-banked-willows (cuts banked Draynor willow logs into unstrung willow longbows)',
@@ -1867,18 +1873,6 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
-    // In a saved order the arrow trip can leave Fletching just short of 40.
-    // Cut only the shortbows still needed. The normal oak step covers an empty bank.
-    if (row === 'fletch-banked-willows' && order.indexOf('fletch-40-unlock') > order.indexOf(row)) {
-        const unlock = PLAN_ROWS['fletch-40-unlock']!;
-        if ('steps' in unlock) spec = { ...spec, steps: [
-            spec.steps[0]!,
-            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_shortbow MAX_MAKE=10 CAP=600 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=40',
-                needsLevel: { skill: 'Fletching', level: 35 }, extra: true, skipAtLevel: { skill: 'Fletching', level: 40 } },
-            ...unlock.steps,
-            ...spec.steps.slice(1),
-        ] };
-    }
     // In a saved order Superheat can sit after both the furnace and every customer of its stock.
     // At 99 the worker skips all three steps. Prove that the skip preserved the remaining stock.
     if (row === 'smith-superheat-shop-99' && spec.checkSaves) {
