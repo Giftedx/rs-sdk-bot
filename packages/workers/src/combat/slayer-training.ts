@@ -2444,10 +2444,16 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
             const eadgar = (questFlags(s.client) ?? []).some(f => /eadgar/i.test(f.name) && f.state === 'complete');
-            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && trollheimRunes(s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1))) {
+            if (trolls && !stop()) {
                 // The SDK walk opens the arena gates only on the way back (actions-helpers.ts isPassage). walkPath opens them.
-                await walk(TROLL_ARENA_WEST, 1);
-                if (!stop() && trollApproach(s.sdk.getState()?.player) !== 'camp') await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
+                // The middle of the arena is already within 60 tiles of camp, but still behind the north gate.
+                const approach = trollApproach(s.sdk.getState()?.player);
+                const onFoot = approach === 'west' && !near(s, site, 60)
+                    && !(eadgar && trollheimRunes(s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1));
+                if (onFoot) await walk(TROLL_ARENA_WEST, 1);
+                if ((onFoot || approach === 'north') && !stop() && trollApproach(s.sdk.getState()?.player) !== 'camp') {
+                    await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
+                }
             }
         }
         if (!stop()) await walk(site, 4);
