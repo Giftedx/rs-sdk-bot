@@ -1575,16 +1575,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     // approval at 120, so no weeding, then the peace. -40: Brand, Ghrim, Sigrid and the pen. -80-nib: Derrik's nib
     // banked, so the pen and the King. -80-low: the same at approval 90, so the King refuses, the weeding stops at the
     // journal's support line, then the King. -90-weed: the King signed with the approval at 90, so the weeding, then the
-    // King. Before the reader, the sweep refused any started Throne of Miscellania.
+    // King. -80-flowers: the pen and 2,700 coins in the pack at approval 52, so the Flower Girl comes before the King.
     ...([
         ['10-approved', 10, 120, []],
         ['40', 40, 96, []],
         ['80-nib', 80, 96, [3897]],
         ['80-low', 80, 90, [3897]],
+        ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
-    ] as const).map(([name, quest, approval, bank]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
+    ] as const).map(([name, quest, approval, bank, pack = []]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_misc', timeoutMs: 900_000, scriptArgs: ['sweep', 'misc', ...STRICT_SWEEP_CASE_ENV],
-      presetConfig: { ...PRESETS.quest_misc!, inventory: PRESETS.quest_misc_weed!.inventory,
+      presetConfig: { ...PRESETS.quest_misc!, inventory: [...PRESETS.quest_misc_weed!.inventory!.filter(i => !pack.some(p => p.id === i.id)), ...pack],
         varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (40 << 25) | (approval << 18), 362: (1 << 30) | (1 << 31) },
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + 1 + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
