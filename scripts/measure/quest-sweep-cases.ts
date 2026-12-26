@@ -2110,7 +2110,8 @@ export function buildQuestSweepCases(): BenchCase[] {
       },
     })),
     // A row after a death by a player: 1 hitpoint in Lumbridge with an empty pack (pvp_death_mark.rs2). The runner eats at the
-    // bank first (plan-row-live.ts healStep). The runes of the trip are in the bank, so the row makes no trip to Lundail. The
+    // bank first (plan-row-live.ts healStep). The laws and runes of the trip are in the bank and only a few
+    // natures are short, so the row makes no trip to Lundail (lundail-laws.ts lundailTripPays). The
     // quests of the Legends preset give the 78 quest points that the stage checks after its last step.
     { key: 'extra:row-after-pvp-death', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'],

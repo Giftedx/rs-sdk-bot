@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -565,4 +565,13 @@ test('a rich bank carries the coins for a law shelf that other runs bought down,
     expect(lundailCoinTake(100_000, lines)).toBe(lundailCoinNeed(lines) + 29 * 240);
     expect(lundailCoinTake(5_279, lines)).toBe(lundailCoinNeed(lines));
     expect(lundailCoinTake(100_000, [{ id: 561, short: 29 }])).toBe(lundailCoinNeed([{ id: 561, short: 29 }]));
+});
+
+test('a few natures alone start no trip', () => {
+    // Live WeeHaggis after its alchs: the laws and the other runes banked, 16 natures short.
+    expect(lundailTripPays(0, [{ id: 561, short: 16 }])).toBe(false);
+    expect(lundailTripPays(0, [])).toBe(false);
+    expect(lundailTripPays(0, [{ id: 561, short: LUNDAIL_TOPUP_MIN }])).toBe(true);
+    expect(lundailTripPays(0, [{ id: 561, short: 8 }, { id: 556, short: 1 }])).toBe(true);
+    expect(lundailTripPays(1, [{ id: 561, short: 8 }])).toBe(true);
 });
