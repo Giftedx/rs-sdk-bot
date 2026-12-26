@@ -108,6 +108,11 @@ describe('the cuts of an account order', () => {
         const enough = view({ Ranged: 814_000, Prayer: 336_000 }, [[884, 400]], 4_000);
         expect(stepDecision(step(['camp-99']), enough)).toEqual({ run: false, why: '400 camp arrows of 532, 4000 coins with the longbows' });
         expect(stepDecision(step([]), enough).run).toBe(true);
+        // A dropped session on the safespot goes on there with 100 arrows or more (live WeeHaggis walked out for more).
+        const at = (n: number, x = 2904, z = 9808) => ({ ...view({ Ranged: 788_475, Prayer: 330_125 }, [[884, n]], 11_619), pos: { x, z, level: 0 } }) as AccountView;
+        expect(stepDecision(step(['camp-99']), at(260))).toEqual({ run: false, why: 'at the camp with 260 arrows' });
+        expect(stepDecision(step(['camp-99']), at(60)).run).toBe(true);
+        expect(stepDecision(step(['camp-99']), at(260, 3212, 3428)).run).toBe(true);
     });
 
     test('bone-yard prices the Prayer XP that Legends leaves at the yard, so the fourth pick stays Herblore', () => {
