@@ -1,3 +1,4 @@
+import { shopRoomDrops } from '../../packages/workers/src/quest/prep-utils';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,7 @@ import {
     crestPrepMagicGuildRuneTargets,
     crestPrepStageNeeds,
     crestFireFloor,
+    crestShopJunk,
     crestPrepTeleRunes,
     shouldCrestPrepWatchtowerTele,
     SHILO_GEM_RESPAWN_TICKS,
@@ -1329,6 +1331,15 @@ test('the Shilo ruby bound mines enough gems that a call misses its rubies 1% of
         expect(below(n, need)).toBeLessThanOrEqual(0.01);
         expect(below(n - 1, need)).toBeGreaterThan(0.01);
     }
+});
+
+test('a full pack drops net junk and the spent logs for the two fish of Alfonse', () => {
+    // 27 slots: 407 oyster and 341 raw cod from the big net, 1511 logs of the cooking fire, the rest is kit.
+    const pack = [407, 341, 1511, ...Array.from({ length: 24 }, () => 329)].map((id, slot) => ({ id, slot }));
+    expect(shopRoomDrops(pack, 2, crestShopJunk(false))).toEqual([0]);
+    const logsOnly = pack.map((i) => (i.slot < 2 ? { ...i, id: 329 } : i));
+    expect(shopRoomDrops(logsOnly, 2, crestShopJunk(false))).toEqual([2]);
+    expect(shopRoomDrops(logsOnly, 2, crestShopJunk(true))).toEqual([]);
 });
 
 test('an owned Staff of fire lowers the fire runes that start a Magic Guild trip', () => {
