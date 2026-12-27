@@ -28,6 +28,7 @@ import { createEdgevilleTravel } from '../../packages/workers/src/combat/surviva
 import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, pickupFastOrBot, resolveSelfSlot, type NoTargetReason } from '../../packages/workers/src/combat/tick-combat';
 import { catchSharks } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
+import { lastUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -779,6 +780,15 @@ async function fletchAllLogs(s: Session, logId: number, slot: 'a' | 'b', deadlin
     }
 }
 
+/** The price of the last candle on the shelf of the Candle Shop (catherby.inv candleshop: 10 candles at 130%, 3% for each one sold). */
+export const CANDLE_PRICE = lastUnitPrice(3, { sell: 1300, delta: 30 }, 10);
+
+/** The coins to take from the bank for the candle: 20, or all of a smaller purse that still pays for it. Undefined: too few coins. */
+export function candleCoins(heldCoins: number, bankCoins: number): number | undefined {
+    if (heldCoins + bankCoins < CANDLE_PRICE) return undefined;
+    return Math.min(bankCoins, Math.max(0, 20 - heldCoins));
+}
+
 async function ensureLitCandle(s: Session): Promise<number> {
     await openBankAt(s, CATHERBY_BANK, 'Catherby bank candle check');
     if (held(s, LIT_CANDLE) + banked(s, LIT_CANDLE) > 0 || (banked(s, UNLIT_CANDLE) > 0 && banked(s, TINDERBOX) > 0)) {
@@ -787,11 +797,13 @@ async function ensureLitCandle(s: Session): Promise<number> {
         return laws;
     }
     await depositPack(s, i => i.id === COINS || i.id === TINDERBOX);
-    if (held(s, COINS) < 20) {
+    const take = candleCoins(held(s, COINS), banked(s, COINS));
+    if (take === undefined) throw Error(`missing coins for ikov candle: ${held(s, COINS) + banked(s, COINS)} of ${CANDLE_PRICE}`);
+    if (take > 0) {
+        const want = held(s, COINS) + take;
         const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
-        if (!coinRow || coinRow.count < 20 - held(s, COINS)) throw Error('missing coins for ikov candle');
-        if (!(await s.bot.withdrawItem(coinRow, 20 - held(s, COINS))).success) throw Error('coins withdraw refused');
-        await waitUntil(s, () => held(s, COINS) >= 20, { timeoutTicks: 4 });
+        if (!(await s.bot.withdrawItem(coinRow!, take)).success) throw Error('coins withdraw refused');
+        await waitUntil(s, () => held(s, COINS) >= want, { timeoutTicks: 4 });
     }
     if (held(s, TINDERBOX) === 0 && banked(s, TINDERBOX) > 0) {
         await withdrawOneOf(s, [TINDERBOX], 'tinderbox');
