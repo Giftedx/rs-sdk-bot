@@ -315,6 +315,8 @@ export async function rubTeleport(
         }
         await waitTicks(s, 1);
     }
+    const end = s.sdk.getState()?.player;
+    if (end && inDest(end)) return;
     throw Error(`rubTeleport failed for items ${itemIds.join(',')}`);
 }
 
