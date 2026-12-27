@@ -672,6 +672,11 @@ Findings:
 
 ### Haunted Mine
 
+At Canifis the sweep can bank the four spare Myreque lobsters when all 21 sharks are in the withdrawal.
+It keeps the filled pouch. A partial kit still needs the meals in the pack.
+In [practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52075642043), `extra:ironman-hauntedmine-lobsters`
+finished in 1,002, 1,076 and 1,039 ticks on seeds 7, 8 and 9. This case starts at Canifis and ends at the quest reward.
+
 A mine cart is an NPC and blocks its tile. A cart parked on 2794,4456 closes the short way over the z 4456 track to the
 north-east cast tile 2796,4457. `treusTrackCross` (`packages/workers/src/quest/treus.ts`) then runs the diagonal from
 2791,4455 to 2793,4457. Bench: `extra:sweep-hauntedmine-resume-8-boss` starts outside the boss door at stage 8.
