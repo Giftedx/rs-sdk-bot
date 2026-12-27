@@ -20,6 +20,7 @@ import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { componentId } from '../../packages/core/src/logout';
 import { countById } from '../../packages/core/src/inventory-count';
+import { spawnsByDistance } from '../../packages/core/src/spawn-index';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
@@ -45,10 +46,13 @@ export const ironOresFor = (barsNeeded: number, freeSlots: number) => Math.max(0
  * the foot of the Wizards' Tower where imp-catcher ends, the knife beside Bob's in Lumbridge. The nail trip after The
  * Knight's Sword and wc-3t-draynor use both again. Nothing without a bank view: the bank may hold them.
  */
-export function knifeKitGathers(packIds: Iterable<number>, bankIds: Iterable<number> | undefined): Gather[] {
+export function knifeKitGathers(packIds: Iterable<number>, bankIds: Iterable<number> | undefined, at?: { worldX: number; worldZ: number; level: number }): Gather[] {
     if (!bankIds) return [];
     const owned = new Set([...packIds, ...bankIds]);
-    return [NORMAL_LOG, KNIFE].filter(id => !owned.has(id)).map(id => ({ id, count: 1, how: 'spawn' }));
+    // A short walk to the foot of the tower pays. From Falador, crossing to Draynor and back costs more than plain mining.
+    const nearLog = !at || spawnsByDistance(NORMAL_LOG, { x: at.worldX, z: at.worldZ, level: at.level })
+        .some(t => Math.max(Math.abs(t.x - at.worldX), Math.abs(t.z - at.worldZ)) <= 32);
+    return [NORMAL_LOG, KNIFE].filter(id => !owned.has(id) && (id !== NORMAL_LOG || nearLog)).map(id => ({ id, count: 1, how: 'spawn' }));
 }
 
 // The three rocks share a mine. Reserve both inputs for each bronze bar before using spare slots for iron.
@@ -309,7 +313,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         return !!p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
     };
     const startAtVarrock = near(VARROCK_EAST_BANK, 30);
-    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id));
+    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id), pos());
     for (const g of kit) {
         // The reset only saves ticks: a refused pickup leaves plain mining.
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);
