@@ -195,6 +195,13 @@ describe('Monkey Madness pure helpers', () => {
         expect(gardenGuardThreat({ ...guard, distance: 3, targetIndex: 32771 }, 3)).toBe(true);
         expect(gardenGuardThreat({ ...guard, targetIndex: 32772 }, 3)).toBe(false);
         expect(gardenGuardThreat({ ...guard, distance: 4, targetIndex: 32771 }, 3)).toBe(false);
+        const pursuit = { ...guard, distance: 4, targetIndex: 32771, tileX: 2788, tileZ: 2783, size: 2 };
+        const turn = { worldX: 2787, worldZ: 2788 };
+        expect(gardenGuardThreat(pursuit, 3, turn)).toBe(true);
+        expect(gardenGuardThreat({ ...pursuit, targetIndex: 32772 }, 3, turn)).toBe(false);
+        expect(gardenGuardThreat({ ...pursuit, targetIndex: -1 }, 3, turn)).toBe(false);
+        expect(gardenGuardThreat({ ...pursuit, tileX: 2791, tileZ: 2787 }, 3, turn)).toBe(false);
+        expect(gardenGuardThreat({ ...pursuit, tileX: 2787, tileZ: 2786 }, 3, { worldX: 2783, worldZ: 2786 })).toBe(false);
     });
 
     test('the 37 HP route saves a bite for real damage and keeps two market hits plus poison covered', () => {

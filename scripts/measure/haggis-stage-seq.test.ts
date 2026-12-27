@@ -7,6 +7,8 @@ import {
     buildStagingPlan,
     gemJobs,
     kitchenPack,
+    druidPack,
+    woodcutReceipt,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { smithJobs } from './haggis-stage6';
@@ -14,6 +16,27 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the woodcut handoff charges the relog and requires both saved 99s', () => {
+        const bank = { playtime: 4400, relogs: 1 };
+        const end = { playtime: 8190, relogs: 2, woodcutting: 1_000_000, prayer: 1_000_000 };
+        expect(woodcutReceipt(bank, end)).toEqual({ ticks: 3790, relogs: 1, charged: 3796 });
+        for (const field of ['woodcutting', 'prayer', 'relogs', 'playtime']) {
+            expect(() => woodcutReceipt(bank, { ...end, [field]: 0 })).toThrow();
+        }
+    });
+    test('Druidic Ritual fits all four meats and uses the last charge of the original glory', () => {
+        const { stock, falador, druid: meats } = buildStagingPlan(true);
+        const druid = druidPack(meats, [{ id: 1706, count: 1 }]);
+        expect(druid.map(i => i.id).sort((a, b) => a - b)).toEqual([1706, 2132, 2134, 2136, 2138]);
+        expect(druidPack(meats, [{ id: 1708, count: 1 }])).toContainEqual({ id: 1708, amount: 1 });
+        expect(() => druidPack(meats, [{ id: 1704, count: 1 }])).toThrow('glory');
+        for (const i of druid) {
+            expect(i.amount).toBe(1);
+            expect(stock.find(s => s.id === (i.id === 1706 ? 1712 : i.id))?.count).toBeGreaterThanOrEqual(1);
+        }
+        const runes = new Set([556, 555, 563, 565]);
+        expect([...falador, ...druid].reduce((n, i) => n + (runes.has(i.id) ? 1 : i.amount), 0)).toBe(28);
+    });
     test('the same bank supplies Doric and Witch’s House with room for the quest items', () => {
         const { stock, falador: pack } = buildStagingPlan(true);
         expect(stock.find(i => i.id === 1387)?.count).toBe(1);

@@ -194,7 +194,8 @@ try {
                     if (drop) {
                         lockedWolfIndex = undefined;
                         avoidWolfIndex = undefined;
-                        releaseWolfPrayer();
+                        // Another wolf can attack during pickup. Keep melee protection through the
+                        // chisel action. The finally block releases it before making the arrows.
                         await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
                         await q.waitUntil(() => q.has(ITEM.bones), 6);
                         if (q.has(ITEM.bones)) {

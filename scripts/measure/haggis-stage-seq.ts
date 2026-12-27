@@ -32,7 +32,9 @@ import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { slayerDelivery } from './bench-case-helpers';
-import { readPracticeSave, saveClock } from '../../packages/core/src/player-save';
+import { readPracticeSave, relogsOfSave, saveClock } from '../../packages/core/src/player-save';
+import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
+import { runChild } from '../../packages/core/src/run-child';
 import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
 import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -78,7 +80,7 @@ import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-st
 import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
 import { runQuestBall } from '../generated/quest-ball';
 import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
-import { buildStage7Plan, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
+import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToDraynor, gloryToEdgeville, IMP_BEAD_IDS, impRewardReceived, runDruidicRitualLowCombat, runHaggisStage7, runImpCatcher, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
 const BANKER_SUFFIXES = ['k', 'l', 'm'] as const;
@@ -445,7 +447,8 @@ export function buildStagingPlan(opener = false) {
         // The player still wears the fire staff from Superheat.
         { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
-    return { stock, batches, vampire, falador };
+    const druid = questKit('druid');
+    return { stock, batches, vampire, falador, druid };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -535,11 +538,19 @@ async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, a
     console.log(`ANVIL travel=${smith.t0 - travel} ticks=${main.tick() - smith.t0} actions=${smith.actions} trips=${smith.bankCycles} xp=${main.sdk.getSkillXp('Smithing')}`);
 }
 
-async function faladorQuests(main: Session, pack: ReturnType<typeof buildStagingPlan>['falador'], stop: () => boolean) {
+export function druidPack(meats: ReturnType<typeof buildStagingPlan>['druid'], bank: readonly { id: number; count: number }[]) {
+    const glory = GLORY_IDS.find(id => bank.some(i => i.id === id && i.count > 0));
+    if (!glory) throw Error('No charged glory for the return to Edgeville');
+    return [...meats, { id: glory, amount: 1 }];
+}
+
+async function faladorQuests(main: Session, pack: ReturnType<typeof buildStagingPlan>['falador'], stop: () => boolean,
+    meats?: ReturnType<typeof buildStagingPlan>['druid']) {
     const start = main.tick();
     const m = meter(main, 'Mining');
     await walkWaypointsSafe(main, [[VARROCK_WEST_BANK_SPOT.x, VARROCK_WEST_BANK_SPOT.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
+    if (meats) pack = [...pack, ...druidPack(meats, main.sdk.getState()?.bank?.items ?? [])];
     const take = await withdrawItemsBatchFast(main, pack, { stop });
     if (!take.ok || !pack.every(i => countId(main, i.id) === i.amount)) throw Error('Falador pack ' + JSON.stringify(take));
     await send(main, m, { type: 'closeModal' });
@@ -556,14 +567,98 @@ async function faladorQuests(main: Session, pack: ReturnType<typeof buildStaging
     console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador';
+async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean) {
+    const m = meter(main, 'Herblore');
+    await runDruidicRitualLowCombat(main, m, 800, stop, 'taverley');
+    const back = main.tick();
+    if ((main.sdk.getSkillXp('Herblore') ?? 0) < 6250) throw Error('Missing Druidic Ritual reward');
+    console.log(`DRUID ticks=${back - m.t0} xp=${main.sdk.getSkillXp('Herblore')}`);
+    const bank = woods ? DRAYNOR_BANK : EDGEVILLE_BANK_SPOT;
+    await (woods ? gloryToDraynor : gloryToEdgeville)(main, stop);
+    await walkWaypointsSafe(main, [[bank.x, bank.z, 1]], stop);
+    await depositAllOpenBank(main, m, stop);
+    const start = main.tick();
+    await finishHerblore(main, m);
+    console.log(`HERB travel=${start - back} ticks=${main.tick() - start} xp=${main.sdk.getSkillXp('Herblore')}`);
+    if (!woods) return;
+    await depositAllOpenBank(main, m, stop);
+    const tools = [{ id: 1359, amount: 1 }, { id: 946, amount: 1 }];
+    const take = await withdrawItemsBatchFast(main, tools, { stop });
+    if (!take.ok || !tools.every(i => countId(main, i.id) === i.amount)) throw Error('Woodcut pack ' + JSON.stringify(take));
+    await send(main, m, { type: 'closeModal' });
+    await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+}
+
+type HandoffClock = { playtime: number; relogs: number };
+
+export function woodcutReceipt(bank: HandoffClock, end: HandoffClock & { woodcutting: number; prayer: number }) {
+    const ticks = end.playtime - bank.playtime, relogs = end.relogs - bank.relogs;
+    if (!(ticks > 0 && relogs >= 1 && end.woodcutting >= xpForLevel(99) && end.prayer >= xpForLevel(99))) {
+        throw Error('Incomplete woodcut handoff ' + JSON.stringify({ bank, end }));
+    }
+    return { ticks, relogs, charged: ticks + relogs * RELOG_PENALTY_TICKS };
+}
+
+async function cutAndBury(name: string) {
+    assertSafeRehearsalAccounts(name);
+    const server = serverLineOf(readFileSync(resolveBotEnvPath(name), 'utf8'));
+    if (!server || !isLocalServer(server)) throw Error('Woodcut handoff requires the practice server');
+    const path = playerSavePath(name);
+    const clock = () => {
+        const raw = readFileSync(path);
+        const stamp = relogsOfSave(raw);
+        if (!stamp) throw Error('Missing woodcut relog stamp');
+        return { playtime: saveClock(raw).playtime, relogs: stamp.relogs };
+    };
+    const bank = clock();
+    const result = await runChild(['scripts/generated/woodcutting.ts', name], {
+        ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0', WC_GIVERS: '', WC_SITE: 'draynor',
+        TARGET: '99', PRAYER_TARGET: '99', WC_BANK_BONES: '1', WC_BURY: '1', CAP: '9000',
+    });
+    if (!/^RESULT ok\b/.test(result)) throw Error(result);
+    const { skills } = readPracticeSave(path);
+    const receipt = woodcutReceipt(bank, { ...clock(), woodcutting: skills[8]?.xp ?? 0, prayer: skills[5]?.xp ?? 0 });
+    console.log('WOODS ' + JSON.stringify(receipt));
+}
+
+async function impFromTrees(name: string) {
+    const path = playerSavePath(name);
+    const before = readPracticeSave(path).skills[6]!.xp;
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick();
+    const stop = () => stopped || main.tick() - start >= 500;
+    try {
+        const m = meter(main, 'Magic');
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[DRAYNOR_BANK.x, DRAYNOR_BANK.z, 1]], stop);
+        await depositAllOpenBank(main, m, stop);
+        const beads = IMP_BEAD_IDS.map(id => ({ id, amount: 1 }));
+        const take = await withdrawItemsBatchFast(main, beads, { stop });
+        if (!take.ok || !beads.every(i => countId(main, i.id) === 1)) throw Error('Bead pack ' + JSON.stringify(take));
+        await send(main, m, { type: 'closeModal' });
+        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        await runImpCatcher(main, 500 - (main.tick() - start));
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Imp Catcher handoff') && pass) throw Error('Imp Catcher logout failed');
+    }
+    const now = readPracticeSave(path).skills[6]!.xp;
+    if (!impRewardReceived(before, now)) throw Error('Missing Imp Catcher reward in save');
+    console.log(`IMP magicGain=${now - before}`);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const anvil = mode === 'anvil' || mode === 'falador';
+    const woods = mode === 'woods' || mode === 'imp';
+    const herb = mode === 'herb' || woods;
+    const west = mode === 'falador' || herb;
+    const anvil = mode === 'anvil' || west;
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador } = buildStagingPlan(opener);
+    const { stock, batches, vampire, falador, druid } = buildStagingPlan(opener);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -595,7 +690,7 @@ async function stageBill(mode: BillMode) {
             try {
                 await tick(main, 2);
                 const m = meter(main, 'Runecraft');
-                const cap = anvil ? 4000 : opener ? 2000 : 500;
+                const cap = herb ? 5000 : anvil ? 4000 : opener ? 2000 : 500;
                 const isStopped = () => stopped || main.tick() - start >= cap;
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
@@ -624,13 +719,16 @@ async function stageBill(mode: BillMode) {
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
-                        if (mode === 'falador') await faladorQuests(main, falador, isStopped);
+                        if (west) await faladorQuests(main, falador, isStopped, herb ? druid : undefined);
+                        if (herb) await druidAndHerblore(main, isStopped, woods);
                     }
                 }
                 pass = true;
             } finally {
                 if (!await settle([main], pass, 'Overall supply handoff') && pass) throw Error('Staging logout failed');
             }
+            if (woods) await cutAndBury(mainName);
+            if (mode === 'imp') await impFromTrees(mainName);
         } finally {
             await stack.stop();
         }
@@ -641,7 +739,8 @@ async function stageBill(mode: BillMode) {
         if (opener) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
             if (kitchen && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
-            if (mode === 'falador' && ((save.skills[14]?.xp ?? 0) < xpForLevel(49) || (save.skills[3]?.xp ?? 0) < 158125)) throw Error('Missing Falador quest rewards');
+            if (west && ((save.skills[14]?.xp ?? 0) < xpForLevel(49) || (save.skills[3]?.xp ?? 0) < 158125)) throw Error('Missing Falador quest rewards');
+            if (herb && (save.skills[15]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Herblore 99');
             for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, anvil ? 99 : 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 // The saved current level includes Prayer points spent protecting the fight.
@@ -760,6 +859,9 @@ if (import.meta.main) {
         else if (name === '--isolated-kitchen' && !mode) await runIsolated('kitchen');
         else if (name === '--isolated-anvil' && !mode) await runIsolated('anvil');
         else if (name === '--isolated-falador' && !mode) await runIsolated('falador');
+        else if (name === '--isolated-herb' && !mode) await runIsolated('herb');
+        else if (name === '--isolated-woods' && !mode) await runIsolated('woods');
+        else if (name === '--isolated-imp' && !mode) await runIsolated('imp');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

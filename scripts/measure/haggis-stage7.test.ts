@@ -10,9 +10,16 @@ import {
     assertSafeStage7Account,
     buildStage7Plan,
     chargedGamesNecklace,
+    impRewardReceived,
 } from './haggis-stage7';
 
 describe('haggis-stage7', () => {
+    test('Imp Catcher must grant new XP even for a player with Magic 75', () => {
+        expect(impRewardReceived(0, 21875)).toBe(true);
+        expect(impRewardReceived(190000, 190000)).toBe(false);
+        expect(impRewardReceived(190000, 211874)).toBe(false);
+        expect(impRewardReceived(190000, 211875)).toBe(true);
+    });
     test('one Burthorpe teleport can use the seven charges left by Mining', () => {
         expect(chargedGamesNecklace([{ id: 3855, count: 1 }])).toBe(3855);
         expect(chargedGamesNecklace([{ id: 3867, count: 1 }])).toBe(3867);

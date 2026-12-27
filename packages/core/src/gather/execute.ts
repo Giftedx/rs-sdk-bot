@@ -1113,7 +1113,11 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // The server refuses an attack on an animal that another player hit in the last 8 ticks.
     const refused = gameTextWatch(() => st()?.gameMessages, /someone else is fighting that/i);
     const r: any = spell ? await cast() : await s.bot.attack(npc);
-    if (!r?.success) { await waitTicks(s, refused() ? 1 : 2); return 'continue'; }
+    if (!r?.success) {
+        tally.lost = npc.index;
+        await waitTicks(s, refused() ? 1 : 2);
+        return 'continue';
+    }
     tally.fights++;
     const currentTarget = () => st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
     const gone = () => {
@@ -1140,7 +1144,12 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     let lastSign = sign(), signAt = s.tick();
     const stale = () => {
         const now = sign();
-        if (now !== lastSign || now.startsWith('true')) { lastSign = now; signAt = s.tick(); }
+        // The client can keep the target selected behind an obstacle. Only renew a
+        // stationary lock without a hit when the NPC is actually fighting us.
+        if (now !== lastSign || (now.startsWith('true') && targetsMe(st(), currentTarget(), (s.client as { selfSlot?: unknown } | undefined)?.selfSlot))) {
+            lastSign = now;
+            signAt = s.tick();
+        }
         return !spell && s.tick() - signAt > KILL_STALE_TICKS;
     };
     // The other player's hits change the animal's health, so stale() stays false until that player has killed it: a live
@@ -1161,7 +1170,10 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             return 'continue';
         }
         if (finished() || s.tick() >= end) break;
-        if (stale() && !isAnyWindowOpen(st())) return 'continue';
+        if (stale() && !isAnyWindowOpen(st())) {
+            tally.lost = npc.index;
+            return 'continue';
+        }
         if (isAnyWindowOpen(st())) {
             if (isServiceWindowOpen(st())) return { error: 'service window blocks kill gather' };
             if (resumed) return 'continue';

@@ -1000,15 +1000,11 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
         expect(shouldSkipSlayerTask(tav, { ...rich, hasAntiDragonShield: true })).toBe(true);
         expect(shouldSkipSlayerTask(tav, { ...rich, hasDustyKey: true, hasAntiDragonShield: true })).toBe(false);
     }
-    // Bloodveld requires Slayer 60 + Nose peg (or 300 gp); Shadow warriors requires Legends' Quest; Trolls requires Troll Stronghold.
-    expect(shouldSkipSlayerTask('bloodveld', rich)).toBe(true);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 59, hasNosePeg: true })).toBe(true);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 200 })).toBe(true);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 300 })).toBe(false);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: true, coins: 0 })).toBe(false);
+    // Bloodveld requires Slayer 50 (slayer_req.enum) and no gear; Shadow warriors requires Legends' Quest; Trolls requires Troll Stronghold.
+    expect([49, 50].map(slayerLevel => shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel, coins: 0 }))).toEqual([true, false]);
     expect([44, 45].map(slayerLevel => shouldSkipSlayerTask('infernal mages', { ...rich, slayerLevel, coins: 0 }))).toEqual([true, false]);
     // Specters hit through the prayer, nechryael cost too much food, and greater demons have no camp.
-    for (const name of ['aberrant specters', 'nechryael', 'greater demons']) expect(shouldSkipSlayerTask(name, { ...rich, slayerLevel: 99, hasNosePeg: true })).toBe(true);
+    for (const name of ['aberrant specters', 'nechryael', 'greater demons']) expect(shouldSkipSlayerTask(name, { ...rich, slayerLevel: 99 })).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', rich)).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', { ...rich, hasLegendsAccess: true })).toBe(false);
     // Dagannoths need Horror from the Deep. The camp holds the 120 HP melee kinds, inside the cavern box of the exit.
@@ -1040,8 +1036,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 5 }], 45)).toBe(false); // Camelot-only not east
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);
-    expect(slayerWithdrawals([], [{ id: 4168, count: 1 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 554, count: 30 }], 62, 30))
-        .toEqual([{ id: 4168, amount: 1 }, { id: 563, amount: 30 }, { id: 556, amount: 150 }, { id: 554, amount: 30 }]);
+    expect(slayerWithdrawals([], [{ id: 4166, count: 1 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 554, count: 30 }], 62, 30))
+        .toEqual([{ id: 4166, amount: 1 }, { id: 563, amount: 30 }, { id: 556, amount: 150 }, { id: 554, amount: 30 }]);
     // Full-grind withdrawal loads up to 90 Laws + Air buffer for looted Laws + up to 4 banked Super Attack vials (respecting <= 20 slot cap).
     expect(slayerWithdrawals(
         [],

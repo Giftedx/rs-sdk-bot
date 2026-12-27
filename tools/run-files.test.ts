@@ -8,7 +8,7 @@ test('the receipt set keeps every actor and intermediate save, without the dupli
     for (const f of ['report.json', 'route-manifest.json', '01-x.bench.log', '01-x.log', '01-x.modules.json', '01-x.sav']) {
         expect(isReceiptFile('seed-17/' + f)).toBe(true);
     }
-    for (const f of ['main-2.ticks', 'other-3.ticks', 'plan-01-x.sav']) expect(isReceiptFile(dir + f)).toBe(true);
+    for (const f of ['main-2.ticks', 'other-3.ticks', 'plan-01-x.sav', 'engine.actions', 'packets-main.jsonl', 'partner-1-packets-trade.jsonl']) expect(isReceiptFile(dir + f)).toBe(true);
     for (const f of ['main.ticks.ndjson.gz', 'ticks/tool/main.ticks', 'other.sav.shops.json', '../../secret.sav']) {
         expect(isReceiptFile(dir + f)).toBe(false);
     }

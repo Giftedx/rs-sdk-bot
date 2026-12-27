@@ -2543,6 +2543,12 @@
   {
    "id": "druid",
    "label": "Druidic Ritual (6,250 Herblore)",
+   "supplies": [
+    { "item": "raw beef", "itemId": 2132, "count": 1 },
+    { "item": "raw rat meat", "itemId": 2134, "count": 1 },
+    { "item": "raw bear meat", "itemId": 2136, "count": 1 },
+    { "item": "raw chicken", "itemId": 2138, "count": 1 }
+   ],
    "serves": [
     "questpoints"
    ],

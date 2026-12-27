@@ -541,7 +541,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
             return { run: false, why: `at the camp with ${owned} arrows` };
         }
         const goal = campArrowGoal(view.skills.Ranged ?? 0, parseStep(step.text).env.CAMP_BONES === '0' ? 0 : prayerBonesShort(view));
-        const coins = view.coins + BOW_FLOOR_COINS * spareBows(view.ownedCounts.get(847) ?? 0);
+        const coins = view.coins + BOW_FLOOR_COINS * saleBows(view, step);
         if (!campArrowsPay(goal, owned, coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${coins} coins with the longbows` };
     }
     if (step.skipIfStringsCover && step.trains && view.bankObserved && view.ownedCounts) {
@@ -643,11 +643,20 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
+function saleBows(view: AccountView, step: RowStep): number {
+    return spareBows(view.ownedCounts?.get(847) ?? 0, parseStep(step.text).env.KEEP_ALCH_BOWS === '1' ? {
+        magicXp: view.skills.Magic ?? 0, plates: view.ownedCounts?.get(1115) ?? 0,
+        done: name => view.completeQuests.has(name.toLowerCase()),
+    } : undefined);
+}
+
 /** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
 function arrowSupplyCoins(view: AccountView, goal: number, sellsBows = false): number {
+    const spec = sellsBows ? planRowSpec('arrows-own', planOrder(), planCuts()) : undefined;
+    const shop = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('arrows-own.ts')) : undefined;
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
     return ironArrowSupplyCoins(goal, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins,
-        sellsBows ? BOW_FLOOR_COINS * spareBows(have(847)) : 0);
+        shop ? BOW_FLOOR_COINS * saleBows(view, shop) : 0);
 }
 
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost

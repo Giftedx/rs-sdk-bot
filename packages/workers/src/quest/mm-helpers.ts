@@ -211,10 +211,20 @@ export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
 }
 
 // A two-tile guard can be in melee range before it turns to face us.
-export function gardenGuardThreat(n: { name?: string; distance: number; targetIndex?: number }, selfSlot?: number): boolean {
-    if (!/^monkey guard$/i.test(n.name ?? '') || n.distance > 3) return false;
+export function gardenGuardThreat(
+    n: { name?: string; distance: number; targetIndex?: number; tileX?: number; tileZ?: number; size?: number },
+    selfSlot?: number, player?: { worldX: number; worldZ: number } | null,
+): boolean {
+    if (!/^monkey guard$/i.test(n.name ?? '') || n.distance > 4) return false;
     const target = n.targetIndex ?? -1;
     if (target === -1) return n.distance <= 2;
+    if (n.distance === 4) {
+        // At the yard exit the first two steps run south. A pursuing guard can close one more tile
+        // before the next prayer change. Once the runner turns west, keep the normal archer cover.
+        if (!player || Math.abs(player.worldX - 2786) > 1 || Math.abs(player.worldZ - 2788) > 1
+            || n.tileX === undefined || n.tileZ === undefined || n.size !== 2
+            || player.worldZ - (n.tileZ + 1) !== 4 || n.tileX > player.worldX + 2 || n.tileX + 1 < player.worldX - 2) return false;
+    }
     return selfSlot !== undefined && selfSlot >= 0 ? target === 32768 + selfSlot : target >= 32768;
 }
 

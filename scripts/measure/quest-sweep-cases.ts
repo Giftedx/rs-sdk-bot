@@ -87,6 +87,10 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
 ];
 const PRAYER_POTION_4 = 2434;
 const SNAPE_GRASS = 231;
+const EMPTY_VIAL = 229;
+const RANARR = 257;
+// A drained mark (shop-memory.ts) dated past every run, so Aemad's vials of water stay empty for the whole case.
+const EMPTY_VIALS_SHOPS = '.practice/sim/aio-bench/jobs/{bot}-empty-vials-shops.json';
 
 // The rune door stop of live HaggisIron plan-61 (extra:legends-wall-resume cases).
 const QUEST_SWEEP_LEGENDS_WALL = { ...PRESETS.quest_legends_c!,
@@ -120,6 +124,8 @@ const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { i
 //     lockpick in the bank, as live IronKilt started its Yanille druid trip: the chaos druid farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
 //     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
 //     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
+//   empty-vials: two ranarrs and two empty vials banked, and Aemad's shelf of vials of water marked empty, as live
+//     HaggisNew: the empty vials fill in East Ardougne, or the prep takes the boat to Jiminua for two vials.
 //   orb: a glassblowing pipe and one molten glass in place of the orb, so the prep blows it at the bank
 //     (makeFromMenu, prep-utils.ts).
 //   druid-ranarr-taverley: druid-ranarr with Agility 56, below the Yanille room's 57, so the farm starts at the Taverley
@@ -148,6 +154,9 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('orb', { x: 2615, z: 3332 }, withPots.flatMap(i => i.id === LEGENDS_ITEMS.orb
       ? [LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass].map(id => ({ id, count: 1 })) : [i])),
     prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
+    { ...prepCase('empty-vials', { x: 2615, z: 3332 }, [...LEGENDS_STRICT_BANK, { id: RANARR, count: 2 }, { id: SNAPE_GRASS, count: 2 }, { id: EMPTY_VIAL, count: 2 }], {}, IRONKILT_PLAN61_PACK),
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1', `SHOP_MEMORY_FILE=${EMPTY_VIALS_SHOPS}`],
+      jobFiles: { [EMPTY_VIALS_SHOPS]: { 'aemad:227': 4_000_000_000_000 } } },
     prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
     // Prince Ali Rescue from a started journal (resume.ts princeJournalStage), %princequest is varp 273 and
     // %prince_keystatus 274. -20-made: Osman made the key, so Leela gives it and no Keli or Osman. -20-print: Keli's
@@ -1021,7 +1030,8 @@ export function buildQuestSweepCases(): BenchCase[] {
         ] } },
     // The Watch Tower prep with no bat bones banked, so it kills a giant bat at the coal trucks, and both the adamant
     // sword and the mithril scimitar banked: the prep's weapon pick (prep-utils prepMeleeTier) decides the fight.
-    { key: 'extra:watchtower-prep-bat-sword', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['watchtower-prep', 'CAP=2400'],
+    // -empty-vial: an empty vial in place of the vial of water, which the prep fills in East Ardougne.
+    ...(['bat-sword', 'empty-vial'] as const).map((name): BenchCase => ({ key: `extra:watchtower-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['watchtower-prep', 'CAP=2400'],
       pass: s => {
         if (!ok(s)) return false;
         const m = s.match(/^RESULT ok\b.*\bat=(\d+),(\d+),0\b/m);
@@ -1032,9 +1042,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [
           { id: 995, count: 1000 }, { id: 1287, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }, { id: 1275, count: 1 },
           { id: 954, count: 2 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 },
-          { id: 199, count: 1 }, { id: 227, count: 1 }, { id: 233, count: 1 },
+          { id: 199, count: 1 }, { id: name === 'empty-vial' ? EMPTY_VIAL : 227, count: 1 }, { id: 233, count: 1 },
           { id: 36, count: 1 }, { id: 590, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 1891, count: 1 })),
-        ] } },
+        ] } })),
     { key: 'quester:mode:clue', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue', '3511', '60'], pass: ok,
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 3511, count: 1 }] } },
     { key: 'quester:mode:clue-puzzle', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue-puzzle', '2795', '400'], pass: ok,
