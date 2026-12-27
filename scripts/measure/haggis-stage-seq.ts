@@ -31,6 +31,9 @@ import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
 import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
+import { openBankOrChest } from '../../packages/core/src/bank-trip';
+import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
+import { enterBody, leaveBody } from '../../packages/workers/src/runecraft/carrier-bank';
 import { slayerDelivery } from './bench-case-helpers';
 import { readPracticeSave, relogsOfSave, saveClock } from '../../packages/core/src/player-save';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
@@ -411,7 +414,7 @@ export async function runHaggisStageSeq(
 }
 
 /** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
-export function buildStagingPlan(opener = false) {
+export function buildStagingPlan(opener = false, sendCarriers = false) {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
     const acts = haggisActivities();
@@ -425,7 +428,25 @@ export function buildStagingPlan(opener = false) {
         if (!item?.tradeable || !Number.isSafeInteger(r.count) || r.count < 1) throw Error(`Cannot stage ${r.item} x${r.count}`);
         return { id: item.id, count: r.count };
     }));
-    const slots = stock.flatMap(({ id, count }) => {
+    const player = stock.map(i => ({ ...i }));
+    const carriers: { name: string; altar: 'air' | 'body'; loads: number }[] = [];
+    if (sendCarriers) {
+        const essence = player.find(i => i.id === 1436);
+        if (!essence || essence.count % 27) throw Error('Incomplete essence loads');
+        for (const altar of ['air', 'body'] as const) {
+            const talismans = player.find(i => i.id === carrierAltar(altar).talisman);
+            const count = (talismans?.count ?? 0) - 1;
+            const loads = altar === 'air' ? 7 : essence.count / 27;
+            if (!talismans || count < 2 || count > 16 || loads < count) throw Error('Incomplete carrier bill ' + altar);
+            for (let i = 0; i < count; i++) {
+                carriers.push({ name: runBotName('hr' + altar, i + 1), altar,
+                    loads: Math.floor(loads / count) + Number(i < loads % count) });
+            }
+            talismans.count = 1;
+            essence.count -= loads * 27;
+        }
+    }
+    const slots = player.filter(i => i.count > 0).flatMap(({ id, count }) => {
         const note = certs.get(id);
         if (count === 1 || catalog.find(i => i.id === id)?.stackable) return [{ id, count }];
         if (note !== undefined) return [{ id: note, count }];
@@ -448,7 +469,7 @@ export function buildStagingPlan(opener = false) {
         { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
     const druid = questKit('druid');
-    return { stock, batches, vampire, falador, druid };
+    return { stock, batches, vampire, falador, druid, carriers };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -711,10 +732,58 @@ async function sweepFromSave(name: string, quest: string, env: Record<string, st
     return { before, after };
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert';
+async function altarFromSave(name: string, altar: 'air' | 'body', carriers: ReturnType<typeof buildStagingPlan>['carriers']) {
+    const a = carrierAltar(altar), air = altar === 'air', target = air ? 44 : 99;
+    const crew = carriers.filter(h => h.altar === altar).map(h => h.name);
+    const before = readPlaytimeTicks(name);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick();
+    const stop = () => stopped || main.tick() - start >= 500;
+    try {
+        await tick(main, 2);
+        const m = meter(main, 'Runecraft');
+        if (air) {
+            await walkWaypointsSafe(main, [[3304, 3115, 1]], stop);
+            const gate = main.sdk.getState()?.nearbyLocs.find(l => l.id === 4031);
+            if (!gate || !(await main.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
+                !await waitUntil(main, () => (main.sdk.getState()?.player?.worldZ ?? 0) >= 3118, { timeoutTicks: 10 })) {
+                throw Error('Shantay exit not confirmed');
+            }
+            await walkWaypointsSafe(main, [[3306, 3121, 1]], stop);
+            if (!(await openBankOrChest(main)).success) throw Error('Shantay chest unavailable');
+        } else {
+            await leaveBody(main, carrierAltar('air'));
+            await walkWaypointsSafe(main, [[3013, 3355, 2]], stop);
+        }
+        await depositAllOpenBank(main, m, stop);
+        const kit = [{ id: a.talisman, amount: 1 }];
+        if (air) kit.push({ id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 });
+        const take = await withdrawItemsBatchFast(main, kit, { stop });
+        if (!take.ok || !kit.every(i => countId(main, i.id) === i.amount)) throw Error('Altar pack ' + JSON.stringify(take));
+        await send(main, m, { type: 'closeModal' });
+        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        if (air && !await castTeleport(main, { spell: 'magic:falador_teleport', x: 2965, z: 3378 }, stop)) throw Error('Air altar teleport');
+        await enterBody(main, a);
+        await walkWaypointsSafe(main, [[a.crafter.x, a.crafter.z, 0]], stop);
+        if (stop()) throw Error('Altar approach stopped ' + altar);
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Ruins ' + altar) && pass) throw Error('Ruins handoff failed ' + altar);
+    }
+    const result = await runChild(['scripts/aio-skiller.ts', name, 'runecraft', 'bank-craft', ...crew, `--staged=${altar}:${target}`],
+        { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0', CAP: '2800' });
+    if (!/^RESULT ok\b/.test(result)) throw Error(result);
+    const xp = readPracticeSave(playerSavePath(name)).skills[20]!.xp, after = readPlaytimeTicks(name);
+    if (before === null || after === null || after <= before || !(xp >= xpForLevel(target))) throw Error('Incomplete altar save ' + altar);
+    console.log(`ALTAR ${altar} ticks=${after - before} xp=${xp}`);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const imp = mode === 'imp' || mode === 'desert';
+    const desert = mode === 'desert' || mode === 'altars';
+    const imp = mode === 'imp' || desert;
     const woods = mode === 'woods' || imp;
     const herb = mode === 'herb' || woods;
     const west = mode === 'falador' || herb;
@@ -722,7 +791,7 @@ async function stageBill(mode: BillMode) {
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador, druid } = buildStagingPlan(opener);
+    const { stock, batches, vampire, falador, druid, carriers } = buildStagingPlan(opener, mode === 'altars');
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -730,13 +799,23 @@ async function stageBill(mode: BillMode) {
     const created: string[] = [];
     const botDir = (name: string) => join(rsSdkRoot(), 'bots', name);
     try {
-        for (const [i, name] of [mainName, ...helpers].entries()) {
+        for (const [i, name] of [mainName, ...helpers, ...carriers.map(c => c.name)].entries()) {
             if (RESERVED_ACCOUNTS.some(n => n.toLowerCase() === name) || existsSync(botDir(name)) || existsSync(playerSavePath(name))) {
                 throw Error('Staging needs unused practice names');
             }
             const bot = await createBot(name);
             created.push(name);
             pointBotAt(bot.envPath, ISOLATED.engine, ISOLATED.gateway, 'localhost');
+            const carrier = carriers.find(c => c.name === name);
+            if (carrier) {
+                const a = carrierAltar(carrier.altar);
+                await applyPreset(name, {
+                    position: { ...a.staging, level: 0 }, varps: { 281: 1000, 173: 1 },
+                    inventory: [{ id: a.talisman, count: 1 }, ...Array.from({ length: 27 }, () => ({ id: 1436, count: 1 }))],
+                    bank: carrier.loads > 1 ? [{ id: 1436, count: (carrier.loads - 1) * 27 }] : [],
+                });
+                continue;
+            }
             await applyPreset(name, {
                 position: opener && i < 2 ? { ...pen, x: pen.x + i } : i ? DRAYNOR_BANKER_POS : DRAYNOR_BANK,
                 varps: { 281: 1000, 173: 1 }, inventory: i ? batches[i - 1]! : [], bank: [],
@@ -793,13 +872,17 @@ async function stageBill(mode: BillMode) {
             }
             if (woods) await cutAndBury(mainName);
             if (imp) await impFromTrees(mainName);
-            if (mode === 'desert') {
+            if (desert) {
                 await knightsFromArena(mainName);
                 const { before, after } = await sweepFromSave(mainName, 'desertrescue', {
                     TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1',
                 });
                 const gain = checkDesertReward(before.skills[16]!.xp, after.skills[16]!.xp, after.vars[197]);
                 console.log(`DESERT agilityGain=${gain}`);
+                if (mode === 'altars') {
+                    await altarFromSave(mainName, 'air', carriers);
+                    await altarFromSave(mainName, 'body', carriers);
+                }
             }
         } finally {
             await stack.stop();
@@ -935,6 +1018,7 @@ if (import.meta.main) {
         else if (name === '--isolated-woods' && !mode) await runIsolated('woods');
         else if (name === '--isolated-imp' && !mode) await runIsolated('imp');
         else if (name === '--isolated-desert' && !mode) await runIsolated('desert');
+        else if (name === '--isolated-altars' && !mode) await runIsolated('altars');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
