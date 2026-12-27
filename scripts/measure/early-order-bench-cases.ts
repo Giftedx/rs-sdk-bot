@@ -54,6 +54,13 @@ function unlockCases(): BenchCase[] {
     const all = UNLOCK_SUPERHEAT.slice(UNLOCK.length), casts = (s: string) => line(s, /RESULT ok smith-unlock \{.*"casts":/);
     const superheat = unlock('-superheat', all, TELEPORT, { [NATURE]: 14, [FIRE]: 99, [LAW]: 86, [AIR]: 200, [WATER]: 20 }, s => teleports(s) && casts(s));
     return [
+        // Witch's House ends at the boy in Taverley. The knife from Musa Point is banked, and there is no log.
+        chain('extra:smith-15-witch', [UNLOCK], {
+            position: { x: 2956, z: 3508, level: 0 },
+            skills: { ...LEVELS, Magic: 44, Woodcutting: 1, Firemaking: 1, Mining: 51, Hitpoints: 76 },
+            varps: { ...QUESTS_DONE, 160: 2, 226: 7 },
+            bank: items({ [COINS]: 22_297, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1 }),
+        }, done),
         unlock('', '', {}, {}),
         unlock('-teleport', ' UNLOCK_TELEPORT=1', TELEPORT, {}, teleports),
         // Settings on and no runes: the walk and the furnace, as without the settings.
