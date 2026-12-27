@@ -78,7 +78,7 @@ import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
-import { CAMP_START_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
+import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { BLUE_DRAGON_MULTI_SAFE } from '../../packages/workers/src/combat/ranged-dragons';
 import { blueTripResumes } from '../../packages/workers/src/combat/trip-kit';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
@@ -644,7 +644,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 }
 
 function saleBows(view: AccountView, step: RowStep): number {
-    return spareBows(view.ownedCounts?.get(847) ?? 0, parseStep(step.text).env.KEEP_ALCH_BOWS === '1' ? {
+    const env = parseStep(step.text).env;
+    return spareBows(view.ownedCounts?.get(847) ?? 0, env.KEEP_ALCH_BOWS === '1' ? {
+        late: parseLateQuests(env.LATE_QUESTS),
         magicXp: view.skills.Magic ?? 0, plates: view.ownedCounts?.get(1115) ?? 0,
         done: name => view.completeQuests.has(name.toLowerCase()),
     } : undefined);
@@ -655,8 +657,11 @@ function arrowSupplyCoins(view: AccountView, goal: number, sellsBows = false): n
     const spec = sellsBows ? planRowSpec('arrows-own', planOrder(), planCuts()) : undefined;
     const shop = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('arrows-own.ts')) : undefined;
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-    return ironArrowSupplyCoins(goal, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins,
+    const need = shop ? Number(parseStep(shop.text).env.ARROWS_NEED ?? IRON_ARROW_NEED) : IRON_ARROW_NEED;
+    const price = ironArrowSupplyCoins(goal, need, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins,
         shop ? BOW_FLOOR_COINS * saleBows(view, shop) : 0);
+    // When every arrow is needed the shop can spend the last coin before Hetty.
+    return price > 0 && need === goal ? price + COINS_AFTER_ARROWS : price;
 }
 
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost

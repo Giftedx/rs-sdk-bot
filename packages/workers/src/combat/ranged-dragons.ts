@@ -13,7 +13,7 @@ import { envReserveCounts } from '../../../core/src/walk-leg';
 import { BIG_BONES, pendingQuestPrayerXp, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { questFlags } from '../../../core/src/quest-status';
-import { alchBowReserve } from '../market/lundail-shelf';
+import { alchBowReserve, parseLateQuests } from '../market/lundail-shelf';
 import { runDustyKey } from '../quest/helpers';
 import { TBWT_SPEARS } from '../quest/sweep-plan';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
@@ -183,6 +183,7 @@ function campAlchBows(s: CombatSession, stock: StockMap): number {
     if (process.env.KEEP_ALCH_BOWS !== '1') return 0;
     const flags = questFlags(s.client);
     return alchBowReserve({ magicXp: s.sdk.getSkillXp('Magic') ?? 0, plates: stock[1115] ?? 0,
+        late: parseLateQuests(process.env.LATE_QUESTS),
         done: name => !flags || flags.some(f => f.name === name && f.state === 'complete') });
 }
 
