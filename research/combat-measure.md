@@ -349,6 +349,10 @@ Ranged it adds is not needed at that point.
   ends. **Conditions.** No coins and no longbows at the refill. Without the wait, live refills stopped stealing at their first
   failed pick, and HaggisBTW spent 596 ticks for 0 arrows. **Evidence.** `extra:ranged-dragons-refill-knights`, seeds 7 to 9:
   3, 9 and 6 failed picks, 400 arrows each. **Gap.** Practice only.
+- **The shelf price of a refill.** Dargaud's iron arrows cost up to 5 times the full-shelf price when the shelf is low. With
+  live-like shelves (`SIM_LIVE_SHELVES=1`) a shelf of 97 sold 35 arrows for coins that a full shelf turns into 60 or more, and a
+  shelf of 6 or 9 sold 5. The bot sells longbows for the real price, and it buys steel arrows when the iron shelf cannot fill the
+  trip. **Evidence.** `extra:ranged-dragons-refill-bows` and `extra:ranged-dragons-refill-knights`, seeds 7 to 15.
 - **Claim.** The walk from the Taverley ladder to the dusty key gate is the shortest one. **Conditions.** The waypoints of
   `blueDungeonEntry` in `packages/workers/src/combat/trip-kit.ts`. **Evidence.** They sum to 234 tiles, and the route search
   gives 233. The dungeon map has one door and one gate on the way, and no other passage.
