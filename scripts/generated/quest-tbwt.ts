@@ -179,7 +179,8 @@ export function tbwtMeleeChoice(pack: readonly { id: number; count?: number }[],
     level: (skill: string) => number): 'worn' | number | undefined {
     const items = (l: readonly { id: number; count?: number }[]) => l.map(i => ({ id: i.id, count: i.count ?? 1 }));
     if (fireMeleeWeapon(items(worn), level) !== undefined) return 'worn';
-    return fireMeleeWeapon(items(pack), level);
+    // Tamayu takes the poisoned spear from the pack. Keep it there when the bow comes off.
+    return fireMeleeWeapon(items(pack.filter(i => !KP_SPEARS.includes(i.id))), level);
 }
 
 const SPEARS = [1239, 1241, 1243, 1245, 1247];

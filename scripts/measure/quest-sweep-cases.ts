@@ -941,6 +941,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
       presetConfig: { position: { x: 2782, z: 3273, level: 0 }, skills: { Hitpoints: 60 }, varps: { 159: 12 } } },
+    // extra:tbwt-tamayu-spear has neither a spare blade nor a second vessel. The hand-in and the 20 fish must both fit.
+    { key: 'extra:tbwt-tamayu-spear', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 180_000,
+      scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2655, z: 3283, level: 0 }, coins: 0, inventory: [], equipment: [],
+        bank: [[233, 1], [3032, 1], [303, 1], [401, 1], [995, 8000], [1239, 1], [561, 3], [1387, 1], [841, 1], [884, 88],
+          [886, 135], [3142, 4], [3125, 1], [3162, 1], [3159, 1], [563, 30], [555, 20], [590, 1], [556, 200], [1333, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^TBWT_MONKEY \{"by":"bow"/m.test(s) && /^MILESTONE tamayu /m.test(s) && /^MILESTONE karambwanji /m.test(s) },
     // Tai Bwo Wannai Trio's spear loop alone: the quest_tbwt kit without its iron spear (1239), at the north end of the
     // Crafting Guild peninsula hobgoblins where the live run arrives. The run kills hobgoblins until an iron or steel
     // spear drops (4 of 128, hobgoblin.rs2) and prints TBWT_SPEAR with the loop's ticks and kills.
