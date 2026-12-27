@@ -1523,6 +1523,16 @@ export function giantTraining(skill?: string, targetLevel?: number) {
     return { skill, targetLevel };
 }
 
+// A whip has no Strength-only style. Quest fights may use its accurate attack once all melee boards are closed.
+export function questStrengthStyle(tab: StyleTab | undefined, baseLevel: (skill: string) => number) {
+    if (tab?.known && !matchCombatStyle(tab, 'Strength') &&
+        ['Attack', 'Strength', 'Defence'].every(skill => baseLevel(skill) === 99)) {
+        const accurate = matchCombatStyle(tab, 'Attack');
+        if (accurate) return accurate;
+    }
+    return giantStyle(tab, 'Strength');
+}
+
 export function giantStyle(tab: StyleTab | undefined, skill: string) {
     if (!tab?.known) throw Error('giant prerequisite: wielded weapon combat styles unknown');
     const style = matchCombatStyle(tab, skill);
