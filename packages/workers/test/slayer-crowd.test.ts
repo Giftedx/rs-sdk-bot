@@ -9,10 +9,35 @@ import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { CROWD_LOOK_MS, CROWD_MAX_LOOKS, crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK, waitCrowdGone } from '../src/combat/slayer-crowd';
 import {
     ALL_SLAYER_CAMPS, CAMP_ROOMS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
-    slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
+    slayerApproach, slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
 } from '../src/combat/slayer-training';
 
 const hounds = ALL_SLAYER_CAMPS.hellhounds;
+
+test('during a confirmed death wait, approach a distant free target without pulling it or leaving camp', () => {
+    const site = ALL_SLAYER_CAMPS['blue dragons'];
+    const player = { worldX: site.x, worldZ: site.z, level: 0 };
+    const flags = new Int32Array(104 * 104);
+    const client = { mapBuildBaseX: site.x - 50, mapBuildBaseZ: site.z - 50, collision: [{ flags }] };
+    const dead = { id: 52, index: 3, hp: 0 };
+    const next = { id: 52, index: 4, tileX: site.x + 7, tileZ: site.z, distance: 7, size: 2, hp: 50,
+        optionsWithIndex: [{ text: 'Attack', opIndex: 2 }], reachable: true, inCombat: false, targetIndex: -1 };
+    const s = { client, sdk: { getState: () => ({ player, nearbyNpcs: [dead, next] }) } } as unknown as Session;
+    const step = (left = 2) => slayerApproach(s, site, dead.index, left, new Map());
+    expect(step()).toEqual({ x: site.x + 6, z: site.z });
+    expect(step(1)).toBeUndefined();
+    dead.hp = 1;
+    expect(step()).toBeUndefined();
+    dead.hp = 0;
+    next.targetIndex = 32772;
+    expect(step()).toBeUndefined();
+    next.targetIndex = -1;
+    next.distance = 2;
+    expect(step()).toBeUndefined();
+    next.distance = 7;
+    flags.fill(0x280100);
+    expect(step()).toBeUndefined();
+});
 
 test('every camp has its hitpoints and its respawn interval from the server data', () => {
     const content = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');

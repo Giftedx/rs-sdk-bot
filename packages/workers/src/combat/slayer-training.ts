@@ -18,6 +18,7 @@ import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
+import { clientReach } from '../../../core/src/reach';
 import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
@@ -38,6 +39,7 @@ import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMoryt
 import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { meleeStand } from './npc-spot';
 import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -809,6 +811,20 @@ export function slayerTarget(
         shortest = steps;
     }
     return best;
+}
+
+/** npc_death.rs2 waits for npc_arrivedelay before giving Slayer credit. Use that wait to start a short walk.
+ *  Do not attack or clear the current victim until the task count advances. */
+export function slayerApproach(s: Session, site: Camp, victim: number, left: number, excluded: ReadonlyMap<number, number>) {
+    const state = s.sdk.getState(), p = state?.player;
+    if (!p || left <= 1 || !state.nearbyNpcs.some(n => n.index === victim && n.hp === 0)) return;
+    const next = slayerTarget(s, site, undefined, undefined, { excluded });
+    if (!next || next.inCombat !== false || next.targetIndex !== -1 || next.distance < 4 || next.distance > 12) return;
+    const spawn = { x: next.tileX ?? next.x, z: next.tileZ ?? next.z };
+    const stand = meleeStand(s, { index: next.index, spawn, size: next.size ?? 1, dueTicks: 0 }, new Set());
+    if (!stand || inWilderness(stand.x, stand.z)) return;
+    const reach = clientReach(s.client, () => ({ x: p.worldX, z: p.worldZ, level: p.level }));
+    if (reach?.({ ...stand, level: site.level }, { maxSteps: 12 })) return stand;
 }
 
 const near = (s: Session, goal: Point, radius: number) => {
@@ -2727,6 +2743,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // A dying NPC loses its target before the server queues Slayer credit. Do not pull the next
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
+                if (victim !== undefined && lostAt === now && !rooms && !burrow && !bones.pay() &&
+                    !state.dialog?.isOpen && !isInputDelayed(s, now) && !toggled) {
+                    const step = slayerApproach(s, activeSite, victim, task.left - credited, skipNpcUntil);
+                    if (step) await s.direct({ type: 'walkTo', ...step, running: true, reason: 'SDK' });
+                }
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
                 // The click waits for the credit. An attack click on the killing swing, for a target 3 or more steps away, lost ticks:
                 // the server refuses it while the dying monster holds the fight (player_in_combat_check). Ticks between kills with and
