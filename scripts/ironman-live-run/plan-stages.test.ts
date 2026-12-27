@@ -272,8 +272,12 @@ describe('the optimized-order stage plan', () => {
                 if (!('steps' in steps)) throw Error(row);
                 for (const s of steps.steps.filter(s => /arrows-own|ranged-dragons|lundail-laws/.test(s.text))) {
                     expect(s.text).toContain('Horror from the Deep');
+                    if (row === 'arrows-own') expect(parseStep(s.text).env.ARROWS_NEED).toBe('1000');
                 }
             }
+            const rich: AccountView = { skills: { Magic: 256562 }, coins: 9500, bankObserved: true, ownedCounts: new Map(), completeQuests: new Set() };
+            expect(purchaseCost('arrows-own', 0, rich)).toBe(loweArrowCost(1000) + 400);
+            expect(purchaseCost('arrows-own', 0, { ...rich, ownedCounts: new Map([[884, 1000]]) })).toBe(0);
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['river-fish', 'river-fish'] });
             expect(() => planStages()).toThrow('distinct order cuts');
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['no-such-cut'] });

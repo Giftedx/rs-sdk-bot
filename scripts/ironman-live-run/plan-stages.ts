@@ -1905,6 +1905,11 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         const beforeAlch = order.slice(0, Math.max(0, order.indexOf('magic-alch-lundail')));
         if ([row, 'smith-superheat-shop-99', 'qp-frem-ikov-misc', 'witchs-potion', 'watchtower'].every(id => beforeAlch.includes(id))) {
             const late = lateQuests(order, cuts);
+            // Without the Ranged XP of Horror and Chompy the camp spent 800 arrows
+            // before reaching 99 (hosted 52066205061). Fund the whole bow hunt and camp.
+            if (row === 'arrows-own' && late.includes('Horror from the Deep')) {
+                spec = stepReplace(spec, `ARROWS_NEED=${IRON_ARROW_NEED}`, `ARROWS_NEED=${ARROWS_OWN_GOAL}`);
+            }
             const keep = late.length ? `KEEP_ALCH_BOWS=1 ${JSON.stringify(`LATE_QUESTS=${late.join(',')}`)}` : 'KEEP_ALCH_BOWS=1';
             spec = stepSetting(spec, 'arrows-own.ts', keep);
             if (spec.steps.some(s => s.text.includes('ranged-dragons.ts'))) spec = stepSetting(spec, 'ranged-dragons.ts', keep);
