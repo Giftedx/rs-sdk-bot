@@ -279,6 +279,21 @@ describe('the cuts of an account order', () => {
         expect(bars('HaggisNew') - bars('HardRockCafe')).toBe(73);
     });
 
+    test('the gnome course can open The Grand Tree before the desert, carrying the scimitar to the demon', () => {
+        const order = ['fletch-10-unlock', 'grand-tree', 'dig-site', 'mine-zoo-iron', 'monkey-madness', 'tourist-trap'];
+        const cuts = ['two-smithing-picks'];
+        const tree = (own: string[]) => withQuestMoves(order, loadIronmanActivities(), own).find(a => a.id === 'grand-tree')!;
+        expect(tree([]).requires).toContain('tourist-trap');
+        expect(tree(cuts).requires).toContain('tree-gnome-village');
+        expect(tree(cuts).requires).not.toContain('tourist-trap');
+        const steps = (row: string) => (planRowSpec(row, order, cuts) as { steps: RowStep[] }).steps.map(s => s.text);
+        const trip = steps('grand-tree');
+        expect(trip.findIndex(t => t.includes('shop-buy zeke'))).toBeGreaterThanOrEqual(0);
+        expect(trip.at(-1)).toContain('GT_COURSE=1');
+        expect(trip.at(-1)).not.toContain('QUEST_CHAIN_NEXT=mm');
+        expect(steps('tourist-trap').some(t => t.includes('shop-buy zeke'))).toBe(false);
+    });
+
     test('two-smithing-picks trains the Agility that The Grand Tree needs and runs the rest of the pick on the Wilderness course', () => {
         const cuts = ['two-smithing-picks'];
         expect(texts('tourist-trap', cuts)).toEqual(texts('tourist-trap', []).map(t => t.replace('PICKS=agility,smithing', 'PICKS=smithing,smithing')));

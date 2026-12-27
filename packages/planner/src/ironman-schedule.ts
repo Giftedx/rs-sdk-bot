@@ -1770,7 +1770,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'two-smithing-picks': {
         rows: {
             'tourist-trap': row => ({ ...row, xp: { smithing: 2 * TOURIST_TRAP_PICK_XP } }),
-            'grand-tree': ({ minLevel: { agility, ...minLevel } = {}, ...row }) => work(GNOME_25_TICKS)(moreXp('agility', xpForLevel(25))({ ...row, minLevel })),
+            // The gnome course opens both the tree and Digsite without a desert reward.
+            'grand-tree': ({ minLevel: { agility, ...minLevel } = {}, requires, ...row }) =>
+                work(GNOME_25_TICKS)(moreXp('agility', xpForLevel(25))({ ...row, minLevel, requires: requires?.filter(id => id !== 'tourist-trap') })),
             'magic-alch-lundail': row => setup(8 * WILD_LAP_TICKS + 5 * SHORT_ROW_CASTS)(
                 moreXp('magic', SHORT_ROW_CASTS * 1_625)(moreXp('agility', TOURIST_TRAP_PICK_XP - xpForLevel(25))(row))),
         },
