@@ -1133,7 +1133,11 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
     console.log(`JOURNAL items=${plan.stock.length} deliveries=${couriers.length} qp=${points()}`);
     for (const key of plan.keys) {
         const before = points();
-        if (key === 'arrav') {
+        if (key === 'junglepotion') {
+            // Leave the Dragon Slayer kit behind. Take the Shilo supplies on the first Karamja trip.
+            await bank(DRAYNOR_BANK.x, DRAYNOR_BANK.z);
+            await sweepFromSave(name, key, { QUEST_CHAIN_NEXT: 'zombiequeen' });
+        } else if (key === 'arrav') {
             await bank(3185, 3436);
             await step('scripts/aio-quester.ts', key, name + 'p');
         } else if (key === 'hero') {

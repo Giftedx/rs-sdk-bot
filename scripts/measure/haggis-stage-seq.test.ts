@@ -41,6 +41,7 @@ describe('haggis-stage-seq', () => {
         expect(keys.indexOf('priest')).toBeLessThan(keys.indexOf('priestperil'));
         expect(keys.indexOf('arrav')).toBeLessThan(keys.indexOf('hero'));
         expect(keys.indexOf('hero')).toBeLessThan(keys.indexOf('legends'));
+        expect(keys[keys.indexOf('junglepotion') + 1]).toBe('zombiequeen');
         expect(stock.find(i => i.id === 1436)?.count).toBeGreaterThanOrEqual(50);
         expect(stock.find(i => i.id === 995)?.count).toBeGreaterThan(0);
         expect(stock.some(i => i.id === 35)).toBe(false); // Excalibur must be earned.
