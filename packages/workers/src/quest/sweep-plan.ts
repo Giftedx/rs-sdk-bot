@@ -1849,6 +1849,9 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 // budget that removed its potions.
 export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
     if (guard && quest === 'grail' && level >= 43) return 10;
+    // Elvarg can leave only six points. The Shilo crossing, Taverley jailer,
+    // earth elemental and wolves each need points for Protect from Melee.
+    if (guard && level >= 43 && ['zombiequeen', 'scorpion', 'elemental', 'chompybird'].includes(quest)) return PRAYER_MARGIN;
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
     if (!prayerCovers(quest, level, melee, guard)) return undefined;
     if (guard && quest === 'zanaris') return 75;
