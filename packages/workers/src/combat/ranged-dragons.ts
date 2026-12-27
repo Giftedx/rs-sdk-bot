@@ -677,6 +677,10 @@ export function planDargaudArrowUpgrade(o: {
 export interface EmergencyDargaudRestockPlan {
     coinsToWithdraw: number;
     bowsToSell: number;
+    /** `bowsToSell` and the spare ones: a low shelf asks up to 5 times the price. */
+    bowsToCarry: number;
+    /** The arrows that the next trip needs at least. */
+    minQty: number;
     oakBowsToSell: number;
     thieveCoinsNeeded: number;
     plannedArrowCost: number;
@@ -684,6 +688,12 @@ export interface EmergencyDargaudRestockPlan {
     useHomeTele: boolean;
     buy: DargaudArrowBuy;
 }
+
+const SPARE_RESTOCK_BOWS = 10;
+
+/** The coins to hold before the purchase: the plan priced a full shelf, and the least that the trip needs can cost more. */
+export const restockCoinGoal = (plan: Pick<EmergencyDargaudRestockPlan, 'plannedArrowCost' | 'minQty' | 'buy'>, shelf: number): number =>
+    Math.max(plan.plannedArrowCost, dargaudBuyChunkCost(plan.buy.baseCost, plan.buy.baseStock, shelf, Math.min(shelf, plan.minQty)));
 
 const DARGAUD_IRON_ARROW = { id: 884, name: 'iron_arrow' as const, baseCost: 3, baseStock: 500 } as const;
 
@@ -783,6 +793,8 @@ export function planEmergencyDargaudArrowRestock(o: {
     return {
         coinsToWithdraw,
         bowsToSell,
+        bowsToCarry: Math.min(maxWillowBows, bowsToSell + SPARE_RESTOCK_BOWS),
+        minQty: minBuy,
         oakBowsToSell,
         thieveCoinsNeeded,
         plannedArrowCost: cost,
@@ -2099,7 +2111,7 @@ export async function runRangedDragons(
     const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
         const t0 = s.tick();
         const homeRunes = TRIP_HOMES[opts.home].runes;
-        const sellWillowAsNote = restockPlan.bowsToSell > 10;
+        const sellWillowAsNote = restockPlan.bowsToCarry > 10;
         const sellOakAsNote = restockPlan.oakBowsToSell > 10;
         let boughtTotal = 0;
         await ensureHomeBank();
@@ -2113,7 +2125,7 @@ export async function runRangedDragons(
             if (needAirs > 0) reqs.push({ id: 556, amount: needAirs });
             if (needElem > 0) reqs.push({ id: homeElem.id, amount: needElem });
             if (restockPlan.coinsToWithdraw > 0) reqs.push({ id: COINS_ID, amount: restockPlan.coinsToWithdraw });
-            if (restockPlan.bowsToSell > 0 && !sellWillowAsNote) reqs.push({ id: WILLOW_LONGBOW_ID, amount: restockPlan.bowsToSell });
+            if (restockPlan.bowsToCarry > 0 && !sellWillowAsNote) reqs.push({ id: WILLOW_LONGBOW_ID, amount: restockPlan.bowsToCarry });
             if (restockPlan.oakBowsToSell > 0 && !sellOakAsNote) reqs.push({ id: OAK_LONGBOW_ID, amount: restockPlan.oakBowsToSell });
             const wd = reqs.length > 0 ? await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 6, stop }) : { ok: true };
             const withdrawNotedBows = async (itemId: number, noteId: number, qty: number): Promise<boolean> => {
@@ -2129,9 +2141,9 @@ export async function runRangedDragons(
                     }
                 }
             };
-            let willowReady = !sellWillowAsNote || restockPlan.bowsToSell <= 0;
-            if (wd.ok && sellWillowAsNote && restockPlan.bowsToSell > 0) {
-                willowReady = await withdrawNotedBows(WILLOW_LONGBOW_ID, WILLOW_LONGBOW_NOTE_ID, restockPlan.bowsToSell);
+            let willowReady = !sellWillowAsNote || restockPlan.bowsToCarry <= 0;
+            if (wd.ok && sellWillowAsNote && restockPlan.bowsToCarry > 0) {
+                willowReady = await withdrawNotedBows(WILLOW_LONGBOW_ID, WILLOW_LONGBOW_NOTE_ID, restockPlan.bowsToCarry);
             }
             let oakReady = !sellOakAsNote || restockPlan.oakBowsToSell <= 0;
             if (wd.ok && willowReady && sellOakAsNote && restockPlan.oakBowsToSell > 0) {
@@ -2213,7 +2225,9 @@ export async function runRangedDragons(
                             || i.id === OAK_LONGBOW_NOTE_ID
                             || i.id === OAK_LONGBOW_ID,
                         );
-                        for (let pass = 0; pass < 24 && heldCount(s, COINS_ID) < restockPlan.plannedArrowCost && heldBows() > 0 && !stop(); pass++) {
+                        const shelf = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === restockPlan.buy.id)?.count ?? 0;
+                        const coinGoal = restockCoinGoal(restockPlan, shelf);
+                        for (let pass = 0; pass < 24 && heldCount(s, COINS_ID) < coinGoal && heldBows() > 0 && !stop(); pass++) {
                             const bowItem = findBowItem();
                             if (!bowItem) break;
                             const isNote = bowItem.id === WILLOW_LONGBOW_NOTE_ID || bowItem.id === OAK_LONGBOW_NOTE_ID;
@@ -2323,7 +2337,8 @@ export async function runRangedDragons(
         // pray-finish gets the bones still short. A stop here failed a row whose Ranged was 99 (live HaggisAgain plan-49), and
         // a refill for 4 bones took live HaggisBTW 596 ticks. pray-finish itself runs with no quest Prayer XP to come: it refills.
         const bonesWait = !arrow && bonesCanWait({ targetReached: currentXp() >= targetXp, prayerBones: !!opts.prayerBones, dragonBones: stock[DRAGON_BONES_ID] ?? 0, dragonBonesMin: opts.dragonBonesMin ?? 0 });
-        if (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
+        // A low shelf can sell less than a trip needs, so one refill can follow another.
+        while (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
             emergencyArrowRestocks++;
             const restockPlan = planEmergencyDargaudArrowRestock({
                 alchBows: campAlchBows(s, stock),
@@ -2335,10 +2350,9 @@ export async function runRangedDragons(
                 minArrows: tripMinArrows,
                 targetXpShort: Math.max(targetXp - currentXp(), bonesNeeded() * BLUE_DRAGON_RANGED_XP),
             });
-            if (restockPlan && await runEmergencyArrowRestock(restockPlan)) {
-                arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
-                arrow = arrowChain[0];
-            }
+            if (!restockPlan || !await runEmergencyArrowRestock(restockPlan)) break;
+            arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
+            arrow = arrowChain[0];
         }
         if (!arrow) {
             bonesLater = bonesWait;

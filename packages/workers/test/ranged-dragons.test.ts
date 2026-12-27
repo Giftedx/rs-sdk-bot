@@ -74,6 +74,7 @@ import {
     planDargaudArrowUpgrade,
     FUNDED_REFILL_SHARE,
     planEmergencyDargaudArrowRestock,
+    restockCoinGoal,
     reclaimAntiDragonShieldFromDuke,
     campBlueDragonKills,
 } from '../src/combat/ranged-dragons';
@@ -2765,6 +2766,17 @@ describe('dragon off-safespot loot melee protection', () => {
         })!;
         expect(better.buys.reduce((n, b) => n + b.qty, 0)).toBeGreaterThanOrEqual(100);
         expect(CAMP_BOWS_KEPT - better.totalBowsToSell).toBeGreaterThanOrEqual(10);
+    });
+
+    test('a low shelf raises the coin goal, and spare longbows go along to pay it', () => {
+        const plan = planEmergencyDargaudArrowRestock({
+            stock: { 563: 50, 556: 90, 555: 20, 995: 0, 847: 14, 884: 0 }, magicLevel: 99, thievingLevel: 99, home: 'falador', minArrows: 60, targetXpShort: 10_000,
+        })!;
+        expect(plan.bowsToCarry).toBe(Math.min(14, plan.bowsToSell + 10));
+        expect(plan.bowsToCarry).toBeGreaterThan(plan.bowsToSell);
+        expect(restockCoinGoal(plan, 500)).toBe(plan.plannedArrowCost);
+        expect(restockCoinGoal(plan, 97)).toBe(dargaudBuyChunkCost(3, 500, 97, 60));
+        expect(restockCoinGoal(plan, 97)).toBeGreaterThan(plan.plannedArrowCost);
     });
 
     test('planEmergencyDargaudArrowRestock buys the arrows that 20 longbows pay and passes the knights by', () => {
