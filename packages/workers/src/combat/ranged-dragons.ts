@@ -696,6 +696,7 @@ export const restockCoinGoal = (plan: Pick<EmergencyDargaudRestockPlan, 'planned
     Math.max(plan.plannedArrowCost, dargaudBuyChunkCost(plan.buy.baseCost, plan.buy.baseStock, shelf, Math.min(shelf, plan.minQty)));
 
 const DARGAUD_IRON_ARROW = { id: 884, name: 'iron_arrow' as const, baseCost: 3, baseStock: 500 } as const;
+const DARGAUD_STEEL_ARROW = { id: 886, name: 'steel_arrow' as const, baseCost: 12, baseStock: 500 } as const;
 
 /** With no arrows left the camp ends well when Ranged is done and only the bones of Prayer 99 are short. */
 export const bonesCanWait = (o: { targetReached: boolean; prayerBones: boolean; dragonBones: number; dragonBonesMin: number }): boolean =>
@@ -723,6 +724,8 @@ export function planEmergencyDargaudArrowRestock(o: {
     reserve?: Readonly<Record<string, number>>;
     minArrows: number;
     targetXpShort: number;
+    /** The iron arrows on the shelf after the last visit. When they are too few, the plan buys steel arrows. */
+    ironShelf?: number;
 }): EmergencyDargaudRestockPlan | null {
     const home = TRIP_HOMES[o.home];
     const freeRunes = (id: number, name: string) => (o.stock[id] ?? 0) - (o.reserve?.[name] ?? 0);
@@ -744,12 +747,15 @@ export function planEmergencyDargaudArrowRestock(o: {
     const canThieveKnights = (o.thievingLevel ?? 1) >= 55;
 
     const ownedIron = Math.max(0, o.stock[DARGAUD_IRON_ARROW.id] ?? 0);
-    const minBuy = Math.max(10, Math.ceil(Math.max(10, o.minArrows - ownedIron) / 10) * 10);
+    const steel = o.ironShelf !== undefined && ownedIron + o.ironShelf < o.minArrows;
+    const arrow = steel ? DARGAUD_STEEL_ARROW : DARGAUD_IRON_ARROW;
+    const owned = ownedIron + (steel ? Math.max(0, o.stock[DARGAUD_STEEL_ARROW.id] ?? 0) : 0);
+    const minBuy = Math.max(10, Math.ceil(Math.max(10, o.minArrows - owned) / 10) * 10);
     const kills = Math.ceil(Math.max(0, o.targetXpShort) / 10_500);
-    const desiredTarget = Math.min(400, Math.max(minBuy, kills * 28 + o.minArrows - ownedIron));
+    const desiredTarget = steel ? minBuy : Math.min(400, Math.max(minBuy, kills * 28 + o.minArrows - ownedIron));
 
     let qty = Math.ceil(desiredTarget / 10) * 10;
-    const shelfCost = (n: number) => dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock, n);
+    const shelfCost = (n: number) => dargaudBuyChunkCost(arrow.baseCost, arrow.baseStock, arrow.baseStock, n);
     let cost = shelfCost(qty);
     let funded = qty;
     while (funded >= minBuy && shelfCost(funded) > bowBudget) funded -= 10;
@@ -801,11 +807,11 @@ export function planEmergencyDargaudArrowRestock(o: {
         useCamelotTele,
         useHomeTele,
         buy: {
-            id: DARGAUD_IRON_ARROW.id,
-            name: DARGAUD_IRON_ARROW.name,
+            id: arrow.id,
+            name: arrow.name,
             qty,
-            baseCost: DARGAUD_IRON_ARROW.baseCost,
-            baseStock: DARGAUD_IRON_ARROW.baseStock,
+            baseCost: arrow.baseCost,
+            baseStock: arrow.baseStock,
             estCost: cost,
         },
     };
@@ -2108,6 +2114,7 @@ export async function runRangedDragons(
     let emergencyArrowRestocks = 0;
     let bonesLater = false;
     const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
+    let ironShelf: number | undefined;
     const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
         const t0 = s.tick();
         const homeRunes = TRIP_HOMES[opts.home].runes;
@@ -2285,6 +2292,7 @@ export async function runRangedDragons(
                             if (gained <= 0) break;
                             boughtTotal += gained;
                         }
+                        ironShelf = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === DARGAUD_IRON_ARROW.id)?.count ?? 0;
                         await s.sdk.sendCloseModal().catch(() => undefined);
                         await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen || stop(), { timeoutTicks: 4 });
                     }
@@ -2349,6 +2357,7 @@ export async function runRangedDragons(
                 reserve: envReserveCounts(),
                 minArrows: tripMinArrows,
                 targetXpShort: Math.max(targetXp - currentXp(), bonesNeeded() * BLUE_DRAGON_RANGED_XP),
+                ironShelf,
             });
             if (!restockPlan || !await runEmergencyArrowRestock(restockPlan)) break;
             arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);

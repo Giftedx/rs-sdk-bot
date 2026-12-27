@@ -2768,6 +2768,16 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(CAMP_BOWS_KEPT - better.totalBowsToSell).toBeGreaterThanOrEqual(10);
     });
 
+    test('a refill after an empty iron shelf buys steel arrows for the rest of the trip', () => {
+        const trip = { stock: { 563: 50, 556: 90, 555: 20, 995: 0, 884: 25 }, magicLevel: 99, thievingLevel: 99, home: 'falador' as const, minArrows: 100, targetXpShort: 50_000 };
+        expect(planEmergencyDargaudArrowRestock(trip)!.buy.name).toBe('iron_arrow');
+        expect(planEmergencyDargaudArrowRestock({ ...trip, ironShelf: 90 })!.buy.name).toBe('iron_arrow');
+        const steel = planEmergencyDargaudArrowRestock({ ...trip, ironShelf: 4 })!;
+        expect(steel.buy).toMatchObject({ id: 886, qty: 80 });
+        expect(steel.thieveCoinsNeeded).toBeGreaterThan(steel.plannedArrowCost);
+        expect(selectBlueArrowChain({ 884: 25, 886: 80 }, 'iron_arrow', 100).map(a => a.name)).toEqual(['steel_arrow', 'iron_arrow']);
+    });
+
     test('a low shelf raises the coin goal, and spare longbows go along to pay it', () => {
         const plan = planEmergencyDargaudArrowRestock({
             stock: { 563: 50, 556: 90, 555: 20, 995: 0, 847: 14, 884: 0 }, magicLevel: 99, thievingLevel: 99, home: 'falador', minArrows: 60, targetXpShort: 10_000,
