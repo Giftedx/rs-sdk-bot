@@ -23,7 +23,7 @@ export function addWorld(lines: Iterable<string>, world: World, only?: ReadonlyS
     const told = new Set<string>(), locs = new Map<string, string>();
     const add = (key: string, n = 1) => { world.seen.set(key, (world.seen.get(key) ?? 0) + n); };
     for (const line of lines) {
-        if (line.startsWith('{"k":"m"')) { stage = stageName(/"row":"([^"]+)"/.exec(line)?.[1] ?? stage); continue; }
+        if (/^\{"k":"m(eta)?"/.test(line)) { stage = stageName(/"row":"([^"]+)"/.exec(line)?.[1] ?? stage); continue; }
         if (line[6] !== 's' && line[6] !== 'p') continue;
         const tick = Number(/"t":(\d+)/.exec(line)?.[1] ?? -1), passed = last >= 0 && tick > last ? Math.min(tick - last, 5) : 0;
         last = tick;
@@ -80,6 +80,31 @@ export function logsOfSeeds(files: readonly string[]): Map<string, string[]> {
     return new Map([...Map.groupBy([...logs.keys()].sort(), k => k.split('/')[0]!)].map(([seed, keys]) => [seed, keys.map(k => logs.get(k)!)]));
 }
 
+/** The ticks of each finished step of the plan rows in a log. The first step after a restart is only a part, so it is left out. */
+export function stepTicksOf(log: string): Map<string, number> {
+    const out = new Map<string, number>(), started = new Set<string>();
+    let part = false;
+    for (const line of log.split('\n')) {
+        const row = /PLAN_ROW_(START|STEP) (\{.*\})/.exec(line);
+        if (!row) continue;
+        let j: { stage: string; step: string; result: string };
+        try { j = JSON.parse(row[2]!); } catch { continue; }
+        if (row[1] === 'START') { part = started.has(j.stage); started.add(j.stage); continue; }
+        const ticks = /^RESULT ok\b.*?\bticks"?[=:](\d+)/.exec(j.result ?? '')?.[1];
+        if (ticks && !part) out.set(`${stageName(j.stage)}: ${j.step.replace(/^scripts\//, '')}`, Number(ticks));
+        if (ticks) part = false;
+    }
+    return out;
+}
+
+/** The steps of 50 live ticks or more that both games finished, with the largest difference first. */
+export function stepScores(live: ReadonlyMap<string, number>, practice: ReadonlyMap<string, number>) {
+    const steps = [...live].filter(([step, ticks]) => ticks >= 50 && practice.has(step)).map(([step, ticks]) => ({ step, live: ticks, practice: practice.get(step)! }))
+        .sort((a, b) => Math.abs(b.live - b.practice) - Math.abs(a.live - a.practice));
+    const ratios = steps.map(s => s.practice / s.live).sort((a, b) => a - b);
+    return { steps, median: ratios[ratios.length >> 1] ?? NaN, near: ratios.filter(r => Math.abs(r - 1) <= 0.1).length };
+}
+
 export interface StageScore { stage: string; live: number[]; practice: number[]; off: number }
 /** `off`: the ticks from the nearest live game to the practice range widened by `margin` on each side, 0 inside it. */
 export function stageScores(live: readonly Map<string, number>[], practice: readonly Map<string, number>[], margin = 0.1): StageScore[] {
@@ -116,6 +141,13 @@ if (import.meta.main) {
         const scores = stageScores(liveGames, games), out = scores.filter(g => g.off);
         console.log(`${scores.length - out.length} of ${scores.length} stages: a live game (${values.accounts}) is inside the range of ${games.length} practice games, with 10% on each side. Outside:`);
         for (const g of out.slice(0, Number(values.top))) console.log(`  ${String(g.off).padStart(6)}  ${g.stage.padEnd(28)} live ${g.live.join(' ')}  practice ${g.practice.join(' ')}`);
+    }
+    const text = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
+    const liveSteps = stepTicksOf(text(join(values.base, '.practice', 'swarm-logs', `${accounts[0]}.log`)));
+    for (const [seed, files] of logsOfSeeds(readdirSync(values.practice, { recursive: true }) as string[])) {
+        const { steps, median, near } = stepScores(liveSteps, stepTicksOf(files.map(f => text(join(values.practice!, f))).join('\n')));
+        console.log(`${seed}: ${near} of ${steps.length} steps are within 10% of ${accounts[0]}. The middle step takes ${median.toFixed(2)} times the live ticks. Largest differences:`);
+        for (const s of steps.slice(0, Math.min(8, Number(values.top)))) console.log(`  live ${String(s.live).padStart(6)}  practice ${String(s.practice).padStart(6)}  ${s.step.slice(0, 100)}`);
     }
     if (!practice.ticks) process.exit(0);
     const players = (w: World) => ((w.seen.get('players in view') ?? 0) / Math.max(1, w.ticks)).toFixed(2);
