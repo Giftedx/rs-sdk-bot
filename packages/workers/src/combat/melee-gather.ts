@@ -2975,7 +2975,7 @@ export function fightSiteWalkTicks(from: { x: number; z: number } | undefined, t
 
 // Bound a motionless attempt, not the path length. After a rejected click there must still be
 // time for the picker to try another side or opponent before the 25-tick session stand guard.
-export function stalledApproach(tick: () => number, player: () => { worldX: number; worldZ: number; level: number } | undefined) {
+export function stalledApproach(tick: () => number, player: () => { worldX: number; worldZ: number; level: number } | null | undefined) {
     let from = tick();
     const last = player();
     let x = last?.worldX, z = last?.worldZ, level = last?.level;
