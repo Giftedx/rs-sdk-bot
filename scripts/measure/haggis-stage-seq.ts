@@ -31,7 +31,7 @@ import { serverLineOf } from '../../packages/core/src/bot-env-server';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
 import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
-import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
+import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
@@ -418,11 +418,12 @@ export async function runHaggisStageSeq(
 }
 
 /** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
-export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false) {
+export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false, drops = false) {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
     const acts = haggisActivities();
-    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE };
+    const force = drops ? { ...REHEARSAL_ROUTE, 'crafting-method': 'craft-diamond', 'herblore-method': 'herb-drops' } : REHEARSAL_ROUTE;
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force };
     const plan = scheduleOverall(boards, acts, options);
     if (plan.blocked.length || !plan.overallFinish) throw Error('No complete Overall schedule');
     const { selected, requirements: { supplies } } = overallInputs(acts, options, plan);
@@ -642,7 +643,7 @@ async function faladorQuests(main: Session, pack: ReturnType<typeof buildStaging
     console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
 }
 
-async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean) {
+async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean, drops: boolean) {
     const m = meter(main, 'Herblore');
     await runDruidicRitualLowCombat(main, m, 800, stop, 'taverley');
     const back = main.tick();
@@ -653,7 +654,7 @@ async function druidAndHerblore(main: Session, stop: () => boolean, woods: boole
     await walkWaypointsSafe(main, [[bank.x, bank.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
     const start = main.tick();
-    await finishHerblore(main, m);
+    await finishHerblore(main, m, drops);
     console.log(`HERB travel=${start - back} ticks=${main.tick() - start} xp=${main.sdk.getSkillXp('Herblore')}`);
     if (!woods) return;
     await depositAllOpenBank(main, m, stop);
@@ -749,6 +750,8 @@ export function checkMageSave(stage: number | undefined, magic: number) {
     if (stage !== 8 || !(magic >= xpForLevel(99))) throw Error(`Incomplete Mage Arena stage=${stage} Magic=${magic}`);
 }
 
+export const mageBankFirst = (occupied: number, worn: number) => occupied + worn > 28;
+
 async function chargeFromKnights(name: string) {
     const path = playerSavePath(name);
     const before = readHandoffClock(path);
@@ -759,9 +762,14 @@ async function chargeFromKnights(name: string) {
     try {
         await tick(main, 2);
         await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
-        for (const item of main.sdk.getEquipment()) {
-            if (item.id !== 1387) await main.bot.unequipItem(item);
+        const worn = main.sdk.getEquipment().filter(item => item.id !== 1387);
+        const occupied = inv(main).length;
+        if (mageBankFirst(occupied, worn.length)) {
+            await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+            await main.bot.closeBank();
         }
+        if (!await unequipBatchFastOrBot(main, worn, { stop })) throw Error('Mage Arena equipment still worn');
+        console.log(`MAGE_BANK occupied=${occupied} removed=${worn.map(i => i.id)}`);
         await depositAllOpenBank(main, meter(main, 'Magic'), stop);
         const take = await withdrawItemsBatchFast(main, magePack, { stop });
         const missing = magePack.filter(i => countId(main, i.id) !== i.amount);
@@ -1133,7 +1141,10 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
     console.log(`JOURNAL items=${plan.stock.length} deliveries=${couriers.length} qp=${points()}`);
     for (const key of plan.keys) {
         const before = points();
-        if (key === 'junglepotion') {
+        if (key === 'dragon') {
+            // Use the route's sailing repack and Elvarg entry checks on this practice save.
+            await sweepFromSave(name, key, { IRONMAN_LIVE_STAGE: '1' });
+        } else if (key === 'junglepotion') {
             // Leave the Dragon Slayer kit behind. Take the Shilo supplies on the first Karamja trip.
             await bank(DRAYNOR_BANK.x, DRAYNOR_BANK.z);
             await sweepFromSave(name, key, { QUEST_CHAIN_NEXT: 'zombiequeen' });
@@ -1151,7 +1162,8 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
     if (points() !== publicBoards.maxQuestPoints) throw Error('Missing Quest Points finish');
 }
 
-async function stageBill(mode: BillMode, journal = false) {
+async function stageBill(mode: BillMode, option?: 'journal' | 'drops') {
+    const journal = option === 'journal', drops = option === 'drops';
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
     const wild = mode === 'wild' || mode === 'overall';
     const charge = mode === 'charge' || wild;
@@ -1167,7 +1179,7 @@ async function stageBill(mode: BillMode, journal = false) {
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, western);
+    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, western, drops);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -1269,7 +1281,7 @@ async function stageBill(mode: BillMode, journal = false) {
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
                         if (west) await faladorQuests(main, falador, isStopped, herb ? druid : undefined);
-                        if (herb) await druidAndHerblore(main, isStopped, woods);
+                        if (herb) await druidAndHerblore(main, isStopped, woods, drops);
                     }
                 }
                 pass = true;
@@ -1328,7 +1340,7 @@ async function stageBill(mode: BillMode, journal = false) {
     }
 }
 
-async function runIsolated(mode: 'sequence' | 'journal' | BillMode = 'sequence'): Promise<void> {
+async function runIsolated(mode: 'sequence' | 'journal' | 'drops' | BillMode = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -1338,7 +1350,7 @@ async function runIsolated(mode: 'sequence' | 'journal' | BillMode = 'sequence')
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
-    if (mode === 'journal') return stageBill('overall', true);
+    if (mode === 'journal' || mode === 'drops') return stageBill('overall', mode);
     if (mode !== 'sequence') return stageBill(mode);
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
@@ -1439,6 +1451,7 @@ if (import.meta.main) {
         else if (name === '--isolated-wild' && !mode) await runIsolated('wild');
         else if (name === '--isolated-overall' && !mode) await runIsolated('overall');
         else if (name === '--isolated-journal' && !mode) await runIsolated('journal');
+        else if (name === '--isolated-drops' && !mode) await runIsolated('drops');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

@@ -15,6 +15,7 @@ import {
     toRidge,
     checkMageSave,
     magePack,
+    mageBankFirst,
     slayerReceipt,
     gemJobs,
     kitchenPack,
@@ -47,6 +48,27 @@ describe('haggis-stage-seq', () => {
         expect(stock.some(i => i.id === 35)).toBe(false); // Excalibur must be earned.
         expect(batches.length).toBeGreaterThan(1);
         expect(batches.every(b => b.length <= 28)).toBe(true);
+    });
+    test('a full knight pack needs a deposit before armour can come off', () => {
+        expect(mageBankFirst(28, 1)).toBe(true);
+        expect(mageBankFirst(27, 2)).toBe(true);
+        expect(mageBankFirst(26, 2)).toBe(false);
+        expect(mageBankFirst(28, 0)).toBe(false);
+    });
+    test('the alternate bill pays for every dropped-herb recipe and cuts diamonds to 99', async () => {
+        const { HERB_DROPS, objId } = await import('../../packages/practice/src/floor-bands');
+        const { stock } = buildStagingPlan(true, true, true, true);
+        const have = new Map(stock.map(i => [i.id, i.count]));
+        for (const { band, count } of HERB_DROPS) {
+            for (const item of Object.keys(band.inputs)) {
+                const id = objId(item);
+                const left = (have.get(id) ?? 0) - count;
+                expect(left).toBeGreaterThanOrEqual(0);
+                have.set(id, left);
+            }
+        }
+        expect(gemJobs(stock).at(-1)?.band).toBe('diamond');
+        for (const id of [1631, 111, 3002, 3004]) expect(have.has(id)).toBe(false);
     });
     test('each leg from the cannon to the ridge lands on walkable ground', async () => {
         const { findLongPath, isTileWalkable } = await import('../../vendor/rs-sdk/sdk/pathfinding');

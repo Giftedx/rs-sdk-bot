@@ -60,6 +60,20 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 - The loop of rc-fire-yanille has no cut of 1,000 board ticks left. The Body altar gives the most XP a tick (25.5 against 24.7 for Fire, ESTIMATE).
 - **Gap:** 17 rows have no floor. Their live board ticks in HaggisNew are: herb-druids 30,295, legends-quest 29,634, grand-tree 29,214, heroes-quest 28,270, dig-site 28,238, tourist-trap 26,658, regicide 26,642, qp-morytania-chain 25,878, dragon-slayer 24,869, watchtower 19,000, underground-pass 18,746, holy-grail 18,228, family-crest 14,040, rune-mysteries 13,044, merlins-crystal 10,272, biohazard 9,086 and plague-city 8,616.
 
+## Early Grand Tree practice order
+
+[The practice input](ironman-early-tree.json) puts The Grand Tree before Digsite. Both rewards from The Tourist Trap go to Smithing.
+It leaves the live orders in place.
+
+[Run 52066969270](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52066969270) used commit `1ca04381ff` and seeds 7, 8 and 9.
+The audit verified 79 stages and 22 boards per seed, including packets and relogs.
+The board sums were 1,684,369 / 1,692,470 / 1,684,575.
+Defence finished at 30,818 / 31,480 / 30,978.
+
+To replay this order on a practice branch, select `ironman-plan-stages` for `route_chain` in the CI workflow.
+Use the JSON file contents for `public_plan`.
+For the local receipt check, set `IRONMAN_PUBLIC_PLAN` to the same JSON text.
+
 ## The order of the next account
 
 `HardRockCafe` in `accounts` of `packages/planner/src/ironman-seeds.json` is the order of the next fresh account. `WeeHaggis` plays it through `IRONMAN_ORDER_OF`. All numbers here are from practice. Its list in `cuts` names the changes inside the rows (`ORDER_CUTS` in `ironman-schedule.ts`, `CUT_ROWS` in `plan-stages.ts`). An account without a list plays the plain rows. It plays the 78 rows of HaggisNew with these rows in other places:

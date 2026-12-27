@@ -22,7 +22,7 @@ import { playerSavePath } from '../../packages/practice/src/save-library';
 import { GAMES_NECKLACE_IDS, GLORY_IDS } from '../fast-skills-lib';
 import { OBJ_GLORY_4, OBJ_SHARK, openBot, rubTeleport, settle } from '../gathering-specialist-lib';
 import { openQuest } from '../generated/quest-lib';
-import { HERBLORE, MAGIC, ladder, objId } from '../../packages/practice/src/floor-bands';
+import { HERBLORE, HERB_DROPS, MAGIC, ladder, objId } from '../../packages/practice/src/floor-bands';
 import {
     type Job,
     type Meter,
@@ -405,9 +405,11 @@ async function gamesRoomExit(main: Session, isStopped: () => boolean) {
     }
 }
 
-export async function finishHerblore(main: Session, hm: Meter) {
+export async function finishHerblore(main: Session, hm: Meter, drops = false) {
     const herbJobs: Job[] = [];
-    for (const st of ladder(HERBLORE, level(main, 'Herblore')).filter(s => s.band.out)) {
+    const steps = drops ? HERB_DROPS.map(({ band, count }) => ({ band, actions: count }))
+        : ladder(HERBLORE, level(main, 'Herblore')).filter(s => s.band.out);
+    for (const st of steps) {
         const [unf, sec] = Object.keys(st.band.inputs);
         for (let i = 0; i < st.actions; i++) {
             herbJobs.push({ use: objId(unf!), on: objId(sec!), level: st.band.from, band: st.band.name, xp: st.band.xp });
@@ -422,6 +424,7 @@ export async function finishHerblore(main: Session, hm: Meter) {
     });
     if (!herbOk) throw Error('haggis-stage7: Herblore bankProduction failed');
     if (level(main, 'Herblore') < 99 || xp(main, 'Herblore') < xpForLevel(99)) {
+        if (drops) throw Error('Dropped herbs did not reach Herblore 99');
         const topUp: Job[] = Array.from({ length: 2 }, () => ({
             use: 111,
             on: 247,
