@@ -3085,7 +3085,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
         varps: { ...completeQuestVarps([]), 165: 30 },
         inventory: [{ id: 995, count: 12805 }],
-        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
+        bank: [{ id: 995, count: 14_484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     // The same buy with the laps that the alch row runs when the Fremennik Trials come after Legends' Quest (plan-stages.ts
     // 'trials-late'): Agility 82 with the Agility quests from Underground Pass on still open leaves 5 laps.
     { key: 'extra:lundail-wild-laps', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
@@ -3102,7 +3102,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":32,"bought":27,"laws":3[2-4],/.test(s),
       presetConfig: { position: { x: 3092, z: 3245, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 80, Magic: 96, Thieving: 99, Agility: 99 },
-        varps: completeQuestVarps(['priestperil']),
+        varps: { ...completeQuestVarps(['priestperil']), 165: 30 },
         bank: [{ id: 995, count: 16_038 }, { id: 1329, count: 1 }, { id: 385, count: 20 }, { id: 563, count: 5 }, { id: 554, count: 80 }, { id: 555, count: 32 }, { id: 556, count: 31 }, { id: 557, count: 75 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
