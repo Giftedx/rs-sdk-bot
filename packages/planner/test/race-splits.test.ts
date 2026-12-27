@@ -132,6 +132,14 @@ describe('race splits', () => {
         expect(split(early, 'overall').ticks).toBe(550);
     });
 
+    test('with its XP share known, a slow row keeps that share of its planned ticks', () => {
+        // Half of the 200 planned ticks are left, whatever the row has played: 150 + 100.
+        for (const ticks of [50, 120, 900]) expect(split(raceRun(input({ current: { row: 'b', ticks, idlePct: null, xpLeft: 0.5 } }), snapshot({}), null), second).ticks).toBe(250);
+        const last = raceRun(input({ current: { row: 'b', ticks: 900, idlePct: null, xpLeft: 0 } }), snapshot({}), null);
+        expect(split(last, second).ticks).toBe(150);
+        expect(split(last, 'questpoints').ticks).toBe(450);
+    });
+
     test('a board of a passed row counts as done before the hiscores show it, then the hiscore time wins', () => {
         const waiting = raceRun(input({ settled: { [first]: 120 } }), snapshot({}), null);
         expect(split(waiting, first)).toMatchObject({ state: 'done', ticks: 120, rank: null });
