@@ -1047,15 +1047,18 @@ test('selectGiantArmour picks best owned armour per Defence level and quest unlo
         { id: 4087, count: 1 }, { id: 1079, count: 1 }, { id: 1201, count: 1 },
         { id: 3751, count: 1 }, { id: 1052, count: 1 },
     ];
-    // Defence 1: only neck (Amulet of strength 1725) and feet (Climbing boots 3105) have no Defence requirement.
-    expect(selectGiantArmour(stock, 1, new Set())).toEqual([{ slot: 2, id: 1725 }, { slot: 10, id: 3105 }]);
+    // Boots require Death Plateau even though they have no Defence requirement.
+    expect(selectGiantArmour(stock, 1, new Set())).toEqual([{ slot: 2, id: 1725 }]);
+    for (const quest of ['Death Plateau', 'death plateau', 'death_equiproom', 'quest_death']) {
+        expect(selectGiantArmour(stock, 1, new Set([quest]))).toEqual([{ slot: 2, id: 1725 }, { slot: 10, id: 3105 }]);
+    }
     // Defence 45 with no quests: Rune chainbody (1113) instead of Rune platebody (1127), Rune full helm (1163) instead of Berserker helm (3751).
     expect(selectGiantArmour(stock, 45, new Set())).toEqual([
-        { slot: 2, id: 1725 }, { slot: 10, id: 3105 }, { slot: 0, id: 1163 },
+        { slot: 2, id: 1725 }, { slot: 0, id: 1163 },
         { slot: 4, id: 1113 }, { slot: 7, id: 1079 }, { slot: 5, id: 1201 },
     ]);
-    // Defence 60 with Dragon Slayer, The Fremennik Trials, and Legends' Quest: Berserker helm, Rune platebody, Dragon platelegs, Cape of legends.
-    expect(selectGiantArmour(stock, 60, new Set(['dragon slayer', 'the fremennik trials', "legends' quest"]))).toEqual([
+    // Defence 60 with all four quests unlocks the full set.
+    expect(selectGiantArmour(stock, 60, new Set(['death plateau', 'dragon slayer', 'the fremennik trials', "legends' quest"]))).toEqual([
         { slot: 2, id: 1725 }, { slot: 10, id: 3105 }, { slot: 0, id: 3751 },
         { slot: 4, id: 1127 }, { slot: 7, id: 4087 }, { slot: 5, id: 1201 }, { slot: 1, id: 1052 },
     ]);

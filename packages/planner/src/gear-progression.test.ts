@@ -107,7 +107,11 @@ test('selectProgressiveLoadout picks best owned rev-289 melee kit across all 9 s
     expect(low.worn.amulet?.id).toBe(1712);
     expect(low.worn.cape?.id).toBe(1007);
     expect(low.worn.hands?.id).toBe(1495);
-    expect(low.worn.feet?.id).toBe(3105);
+    expect(low.worn.feet?.id).toBe(1061);
+    expect(low.upgrades.feet?.nextUnlock?.item.id).toBe(3105);
+    expect(low.upgrades.feet?.nextUnlock?.missingQuests).toEqual(['Death Plateau']);
+    const climbed = selectProgressiveLoadout('melee', stock, { attack: 1, strength: 1, defence: 1 }, ['Death Plateau']);
+    expect(climbed.worn.feet?.id).toBe(3105);
     expect(low.worn.helm).toBeNull();
     expect(low.worn.body).toBeNull();
     expect(low.worn.legs).toBeNull();

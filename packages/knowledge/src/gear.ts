@@ -44,6 +44,7 @@ export function parseStaffItems(files: readonly { text: string }[]): Set<string>
 
 // The quests the levelrequire labels name (levelrequire.rs2: each checks that quest's varp before the levels).
 const QUESTS: Record<string, string> = {
+    death_equiproom: 'Death Plateau',
     zanaris: 'Lost City', heroes: "Hero's Quest", regicide: 'Regicide', legends: "Legends Quest", dragon_slayer: 'Dragon Slayer', viking: 'The Fremennik Trials',
 };
 // The token "slayer" in levelrequire_dragon_slayer_quest_defence belongs to the quest.
@@ -63,6 +64,7 @@ export function parseRequirements(files: readonly { text: string; file: string }
                 const head = /^\[opheld2,(\w+)\]\s*$/.exec(line);
                 if (!head) return;
                 const inline: Gear['requires'] = { skills: {} };
+                let questSource: string | undefined;
                 for (let j = i + 1; j < lines.length && !lines[j]!.startsWith('['); j++) {
                     // Some handlers reject low stats directly, then equip without a levelrequire label.
                     if (/^\s*if\s*\(stat_base\(/.test(lines[j]!)) {
@@ -72,13 +74,18 @@ export function parseRequirements(files: readonly { text: string; file: string }
                             inline.src ??= `${file}:${j + 1}`;
                         }
                     }
-                    if (inline.src && /^\s*~equip\(last_slot\);/.test(lines[j]!)) {
+                    if ((inline.src || quest) && /^\s*~equip\(last_slot\);/.test(lines[j]!)) {
                         if (quest) inline.quest = quest;
+                        // requires.src is the level check. Quest-only gates keep their source in the note.
+                        if (!inline.src) inline.note = `Equip requires ${quest} (${questSource})`;
                         out.set(head[1]!, inline);
                         return;
                     }
                     const gate = /^\s*if\s*\(%(\w+)\s*<\s*\^\w+_complete\)/.exec(lines[j]!);
-                    if (gate) quest = QUESTS[gate[1]!];
+                    if (gate && QUESTS[gate[1]!]) {
+                        quest = QUESTS[gate[1]!];
+                        questSource = `${file}:${j + 1}`;
+                    }
                     const call = /^\s*@levelrequire_(\w+)\(([^)]*)\)/.exec(lines[j]!);
                     if (call) { m = [lines[j]!, head[1]!, call[1]!, call[2]!] as unknown as RegExpExecArray; at = j; break; }
                 }

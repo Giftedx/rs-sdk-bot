@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test';
 import { parseConfigs } from '../src/config';
+import { parseRequirements } from '../src/gear';
 import { buildItems } from '../src/items';
 import { buildShops } from '../src/shops';
 import { parseTransportHandlers, buildTransports } from '../src/transports';
@@ -129,6 +130,24 @@ test('player-relative offset edges are marked not exact and point toSrc at the m
 test('a stock line with no restock value keeps restockTicks null, not a guessed 0', () => {
     const blocks = parseConfigs('[skill_guide]\nstock1=logs,1\n', 'scripts/g.inv');
     expect(buildShops(blocks)[0]!.stock[0]!.restockTicks).toBeNull();
+});
+
+test('an equip handler can require quest completion without a stat check', () => {
+    const file = 'scripts/quests/quest_death/scripts/quest_death.rs2';
+    const text = [
+        '[opheld2,death_climbingboots]',
+        'if(%death_equiproom < ^death_complete) {',
+        '    return;',
+        '}',
+        '~equip(last_slot);',
+        '[opheld2,other]',
+        '~equip(last_slot);',
+    ].join('\n');
+    const gates = parseRequirements([{ file, text }]);
+    expect(gates.get('death_climbingboots')).toEqual({
+        skills: {}, quest: 'Death Plateau', note: `Equip requires Death Plateau (${file}:2)`,
+    });
+    expect(gates.has('other')).toBe(false);
 });
 
 test('runtime-catalog exposes all 24 playable banks and memoized shared tables', () => {
