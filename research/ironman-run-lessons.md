@@ -122,7 +122,7 @@ Remove-Item Env:IRONMAN_PUBLIC_PLAN
 - `pray-finish` and the nine late quest rows (`qp-free-late` to `qp-fenkenstrain`) come after `legends-quest`, before the Runecraft and Slayer rows.
 - `ranged-30-unlock` comes last. It skips itself at Ranged 99.
 
-On hosted practice the 22 board times of the order sum to 1,630,530 (mean of 16 seeds, 7 to 22: 51827216810, 51829021286, 51834361197). The order of HaggisNew sums to 1,854,526 (15 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551, 51804265435). The standard deviation of one seed is 17,600. The commit that passes the strict check gives 1,620,848 (seeds 7 to 12, 51855714391).
+On hosted practice the 22 board times of the order sum to 1,630,530 (mean of 16 seeds, 7 to 22: 51827216810, 51829021286, 51834361197). The order of HaggisNew sums to 1,854,526 (15 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551, 51804265435). The standard deviation of one seed is 17,600. The runs of the strict check give 1,613,390 / 1,613,222 / 1,610,622 (seeds 7, 8 and 9, 52084321665).
 
 The table gives the board ticks that each cut saves on the rows that it changes, with the standard error. The first eight rows were measured with Slayer before the late quests:
 
@@ -145,7 +145,7 @@ The table gives the board ticks that each cut saves on the rows that it changes,
 - Without Horror from the Deep before the Slayer row, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,605 ticks (25 seeds) against 59,189 with the quest before it (51 seeds). The standard error of the difference is 627.
 - The late quests cast 22 laws more than the last rows of HaggisNew, so the Magic Guild visit before the dwarf cannon buys 48 (`lateLaws` in `plan-stages.ts`). The rows from `dwarf-cannon` on take 21,798 ticks with them (51804245488) and 22,505 without (14 seeds), with one board open.
 - The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.7. Below that share the row walks to Varrock for chaos runes and leaves the mine on foot, about 900 ticks more with one board open.
-- The strict check (`tools/ironman-receipts.ts --qualify`) passes on seeds 7, 8 and 9 of 51855714391.
+- The strict check (`tools/ironman-receipts.ts --qualify`) passes on seeds 7, 8 and 9 of 52084321665.
 - **Wilderness laps, live:** a lap takes about 62 ticks and gives 14,000 Agility XP (about 225 a tick, against 62 on the gnome course). WeeHaggis gained 86,000 XP and was killed two times by a player at combat 126, who ran from Edgeville to the course in 95 s and took 94 Hitpoints in 10 s. The trip looks at the world feed before it leaves Ardougne and during the laps, and rests logged out while a player at combat 70 or more is near (`site-census.ts` `wild-course`, `watchSite`). A player who dies there comes back with 1 Hitpoint, and the row eats at a bank first (`plan-row-live.ts` `healStep`).
 - **Gap:** the watch has no live use yet, and the risk at the Bone Yard is not measured.
 
