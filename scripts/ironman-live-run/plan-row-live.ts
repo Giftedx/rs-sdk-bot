@@ -649,10 +649,11 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
  */
 export function coinRepairStep(text: string, result: string, view: AccountView | null): string | null {
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
+    const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const unpaid = /\bstop=(?:coin-reserve|bounded-purchase-unaffordable)\b/.test(result);
-    if (!missing && !unpaid) return null;
+    if (!missing && !withdraw && !unpaid) return null;
     const env = parseStep(text).env;
-    const need = missing ? Number(missing) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
+    const need = missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
     const farm = coinFarmStep(need, view);
     return farm && !('error' in farm) ? farm.text : null;
 }

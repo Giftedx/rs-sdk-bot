@@ -3271,6 +3271,7 @@ export async function buyFromShops(
             let slowWait = 0;
             let requeued = false;
             let swapped = false;
+            const noRoute = new Set<number>();
             // The first seller walk that hit the live route-plan limit, with the leg the runner plans offline.
             let timedOut: { text: string; trip: ColdTrip | undefined } | null = null;
             for (let k = 0; k < queue.length; k++) {
@@ -3331,6 +3332,7 @@ export async function buyFromShops(
                         if (!timedOut && routeTimedOut(walked)) {
                             timedOut = { text: `shop walk to ${c.npc} at ${c.tile.x},${c.tile.z} failed: ${walked.detail}`, trip: coldTripScope.getStore()?.trip };
                         } else tryAgain(c);
+                        if (/^no route\b/.test(walked.detail ?? '')) noRoute.add(c.npcId);
                         continue;
                     }
                     if (observeScorpionTravel && b.id === 175) {
@@ -3478,6 +3480,10 @@ export async function buyFromShops(
                 if (drainedWait > slowWait) return tried ? shortBuyText(held(b.id) - before, b, tried, drainedWait) : drainedBuyText(b, usableNow.length, drainedWait);
             }
             if (!tried) {
+                // A seller with no route sells nothing now. The others are only empty, and a shelf fills again.
+                const reached = usable().filter(c => !noRoute.has(c.npcId));
+                const restock = noRoute.size && reached.length ? drainedSellersWait(reached, b.id, undefined, readEmptyMs(b.id, target - held(b.id))) : 0;
+                if (restock > 0) return drainedBuyText(b, reached.length, restock);
                 return `shop walk to ${b.npc} at ${b.tile.x},${b.tile.z} and ${b.alts?.length ?? 0} more failed: ${walked.reason ? `${walked.reason} ${walked.detail}` : `no seller within ${FAR_SELLER} tiles`}`;
             }
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
