@@ -121,6 +121,7 @@ import {
     KEEP_FREE,
     knightStallDue,
     knightBakeryWaitBeforeStall,
+    knightRetryRest,
     knightEmptyTrips,
     knightSuccessesLeft,
     parseGoldfarmTargetLevel,
@@ -723,6 +724,8 @@ test('a live knight farm steals at the stall when another account empties the ba
     // the wait, then 13 bought after it.
     expect(knightBakeryWaitBeforeStall(0)).toBe(false);
     expect(knightBakeryWaitBeforeStall(38)).toBe(true);
+    // Route chain 52093861783 seed 8 bought 1 loaf before each of its waits: other players keep the shelf empty.
+    expect(knightBakeryWaitBeforeStall(1)).toBe(false);
     const source = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
     const branch = source.slice(source.indexOf('const need = foodNeed();'), source.indexOf('await stallTrip(heldHeal() + need);'));
     expect(branch).toContain('if (waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();');
@@ -730,6 +733,17 @@ test('a live knight farm steals at the stall when another account empties the ba
     // requires HP > 6" with the argument, since the farm read the live stage from the process environment only.
     expect(source).toContain("const liveStage = resolveSetting(cfg, 'IRONMAN_LIVE_STAGE') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';");
     expect(source).toContain('const waitForBakery = () => liveStage && ');
+});
+
+test('a thief that a guard drove from the stall goes back when it has no food and no safe pick', () => {
+    // Route chain 52095431766 seed 8: "STALL left: guard combat, hp=19 food=0 t=160", a failed pick at 19 Hitpoints, and
+    // "insufficient food for next knight stun" at t=199 with 161 ticks of the long rest left.
+    const v = { clock: 199, restUntil: 360, fledAt: 160, emptyTrips: 1 };
+    expect(knightRetryRest(v)).toBe(180);
+    expect(knightRetryRest({ ...v, clock: 170, restUntil: 180 })).toBe(180);
+    expect(knightRetryRest({ ...v, clock: 199, restUntil: 180 })).toBeNull();
+    expect(knightRetryRest({ ...v, emptyTrips: 3 })).toBeNull();
+    expect(knightRetryRest({ clock: 5, restUntil: 0, fledAt: -1_000_000, emptyTrips: 0 })).toBeNull();
 });
 
 test('a stall steal consumed while picking resets the count of empty trips', () => {
