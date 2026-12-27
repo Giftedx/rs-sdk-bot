@@ -9,17 +9,18 @@
 //   [UNLOCK_SUPERHEAT=1: Superheat Item makes the bars (superheatUnlock); without its level or runes the furnace does]
 //   [UNLOCK_BUCKET=1: buys the bucket for the pie of The Knight's Sword where the teleport lands]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for the casts of the quest sweep]
-import { parsePackKeep, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
+import { depositFast, parsePackKeep, withdrawFast, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { MINE_SOURCES, gatherItems, type Gather } from '../../packages/core/src/gather';
 import type { Session } from '../../packages/core/src/inprocess';
-import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { stoodIdle, waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { componentId } from '../../packages/core/src/logout';
 import { countById } from '../../packages/core/src/inventory-count';
+import { spawnsByDistance } from '../../packages/core/src/spawn-index';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
@@ -45,10 +46,13 @@ export const ironOresFor = (barsNeeded: number, freeSlots: number) => Math.max(0
  * the foot of the Wizards' Tower where imp-catcher ends, the knife beside Bob's in Lumbridge. The nail trip after The
  * Knight's Sword and wc-3t-draynor use both again. Nothing without a bank view: the bank may hold them.
  */
-export function knifeKitGathers(packIds: Iterable<number>, bankIds: Iterable<number> | undefined): Gather[] {
+export function knifeKitGathers(packIds: Iterable<number>, bankIds: Iterable<number> | undefined, at?: { worldX: number; worldZ: number; level: number }): Gather[] {
     if (!bankIds) return [];
     const owned = new Set([...packIds, ...bankIds]);
-    return [NORMAL_LOG, KNIFE].filter(id => !owned.has(id)).map(id => ({ id, count: 1, how: 'spawn' }));
+    // A short walk to the foot of the tower pays. From Falador, crossing to Draynor and back costs more than plain mining.
+    const nearLog = !at || owned.has(NORMAL_LOG) || spawnsByDistance(NORMAL_LOG, { x: at.worldX, z: at.worldZ, level: at.level })
+        .some(t => Math.max(Math.abs(t.x - at.worldX), Math.abs(t.z - at.worldZ)) <= 32);
+    return [NORMAL_LOG, KNIFE].filter(id => !owned.has(id) && (id !== NORMAL_LOG || nearLog)).map(id => ({ id, count: 1, how: 'spawn' }));
 }
 
 // The three rocks share a mine. Reserve both inputs for each bronze bar before using spare slots for iron.
@@ -98,6 +102,30 @@ export function superheatStep(bronze: number, iron: number, pack: { copper: numb
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const freeSlots = (s: Session) => 28 - s.sdk.getInventory().length;
+
+// One normal log from the nearest tree for a mining reset; the level-up dialog of the first log is closed.
+export async function cutMiningLog(s: Session, label: string) {
+    if (held(s, NORMAL_LOG) > 0) return;
+    const trees = () => (s.sdk.getState()?.nearbyLocs ?? [])
+        .filter(l => /^tree$/i.test(l.name) && l.distance <= 12 && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
+        .sort((a, b) => a.distance - b.distance);
+    for (let tries = 0; tries < 8 && held(s, NORMAL_LOG) === 0; tries++) {
+        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        const tree = trees()[0];
+        if (!tree) throw Error('no normal tree within 12 tiles of the player');
+        const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+        const sendTick = s.tick();
+        const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
+        if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
+        const idle = stoodIdle(s);
+        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)) || idle(), { timeoutTicks: 40 });
+        console.log(`${label} ${JSON.stringify({ tree: `${tree.x},${tree.z}`, logs: held(s, NORMAL_LOG) })}`);
+    }
+    if (held(s, NORMAL_LOG) === 0) throw Error('8 chops gave no normal log');
+    const dlg = s.sdk.getDialog();
+    if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
+}
 
 export async function walk(s: Session, to: { x: number; z: number; level: number }, what: string) {
     const r = await goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: 120 });
@@ -309,7 +337,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         return !!p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
     };
     const startAtVarrock = near(VARROCK_EAST_BANK, 30);
-    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id));
+    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id), pos() ?? undefined);
     for (const g of kit) {
         // The reset only saves ticks: a refused pickup leaves plain mining.
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);
@@ -343,6 +371,17 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
         const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
         if (logRow) await s.bot.withdrawItem(logRow, 1);
+        else if (!startAtVarrock && bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0) > 0) {
+            // The starter axe works at level 1. Return it for the Firemaking row and free the iron ore slot.
+            const axe = s.sdk.getState()?.bank?.items.find(i => i.id === 1351);
+            if (axe && (await withdrawFast(s, axe, 1)).success) {
+                await leaveBank(s);
+                await cutMiningLog(s, 'SMITH_LOG').catch(err => console.log('SMITH_LOG ' + String(err)));
+                if (!(await ensureBankOpen(s, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('bank after mining log unavailable');
+                const tool = s.sdk.getInventory().find(i => i.id === axe.id);
+                if (tool) await depositFast(s, tool, 1);
+            }
+        }
     }
     if (startAtVarrock) {
         const bankItems = s.sdk.getState()?.bank?.items ?? [];

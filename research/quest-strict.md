@@ -190,7 +190,8 @@ What a strict account meets on this route, and what the route does about it:
   `scripts/route/retry-safe-stop.ts` starts the worker again.
 - The Knight's Sword needs two iron bars and a redberry pie that no shop sells. smith-15-unlock smelts the bars (an
   iron smelt fails half the time, so its ticks vary most), and the sweep bakes the pie from Wydin's flour, redberries
-  and the palace kitchen.
+  and the palace kitchen. `extra:smith-15-witch` starts at Witch's House with a knife and a bronze axe in the bank.
+  It checks that the worker cuts a log near Falador west bank, uses the knife to reset mining and banks both bars.
 - The prayer altar search gives each altar a share of its budget: a far altar that ranked first spent the whole
   budget, and tree-gnome-village failed "no reachable safe prayer altar" (`packages/core/src/altar-catalog.ts`).
 - The Tourist Trap's Rowdy Guards (huntmode=cowardly, huntrange=1) attack a player within 1 tile. Three wander by the

@@ -32,6 +32,9 @@ test('the unlock picks up the knife and log only when a bank view shows that the
     expect(knifeKitGathers([1511], [995])).toEqual([knife]);
     expect(knifeKitGathers([], [946, 1511])).toEqual([]);
     expect(knifeKitGathers([1265], undefined)).toEqual([]);
+    // At the Wizards' Tower the spawn is at the stairs. The boy in Taverley is over 200 tiles from it.
+    expect(knifeKitGathers([], [946, 1351], { worldX: 3104, worldZ: 3163, level: 2 })).toEqual([log]);
+    expect(knifeKitGathers([], [946, 1351], { worldX: 2956, worldZ: 3508, level: 0 })).toEqual([]);
 });
 
 test('the Superheat unlock mines what the pack holds, casts only to make room, and leaves with the last ore', () => {

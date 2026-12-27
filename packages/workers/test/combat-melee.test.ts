@@ -9,6 +9,7 @@ function startTickPump(step: () => void): () => void {
 import {
     combatKitLine,
     combatLoadoutWanted,
+    combatTargetPicker,
     AMMO_REACH,
     AMMO_WORTH,
     CONFIGS,
@@ -745,6 +746,22 @@ function genericCombat(pack=0){
   bot:{},bankObservation:()=>null,direct:async()=>({success:true})};
  return{s,player,setTick:(n:number)=>{tick=n;}};
 }
+
+test('a rejected attack lets another wizard fight, then retries the first without starving a counterattack', () => {
+    const g = genericCombat();
+    const first = { id: 13, index: 4312, distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
+    const other = { ...first, index: 4313, distance: 3 };
+    const state = { ...g.s.sdk.getState(), nearbyNpcs: [first, other] };
+    const picker = combatTargetPicker(g.s, 'wizard');
+    expect(picker.pick(state)?.index).toBe(first.index);
+    picker.missed(first.index);
+    expect(picker.pick(state)?.index).toBe(other.index);
+    const attacking = { ...first, inCombat: true, targetIndex: 32769 };
+    expect(picker.pick({ ...state, nearbyNpcs: [other, attacking] })?.index).toBe(attacking.index);
+    expect(picker.pick({ ...state, nearbyNpcs: [first] })).toBeUndefined();
+    g.setTick(12);
+    expect(picker.pick(state)?.index).toBe(first.index);
+});
 
 test('a death skips the bank return that every input of the new life refuses, and the result says died=true',async()=>{
  const g=genericCombat();let walks=0;
@@ -1984,6 +2001,10 @@ test('generic combat skips a dead NPC at hp 0, which stays in the list until it 
     const dead = { ...live, distance: 1, hp: 0 };
     expect(genericCombatNpc('giant', [dead])).toBeUndefined();
     expect(genericCombatNpc('giant', [dead, live])).toBe(live);
+});
+
+test('the market guard kit replaces a worn skilling staff in every quest order', () => {
+    expect(CONFIGS.ardougne_guard?.reconcileLoadout).toBe(true);
 });
 
 test('a free wizard behind a closed door is the walk target when no wizard is reachable', () => {

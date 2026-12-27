@@ -100,6 +100,18 @@ export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan
     return { items, gain: gain - natureCost, natures: items.length, atStore };
 }
 
+const RUNE_PICKAXE = 1275;
+/** The inside of the Body altar, where the Runecraft loop ends, and the Ice Mountain trapdoor to Nurmof, 35 tiles from the altar's ruin and 75 from the Edgeville bank. */
+const NURMOF_SIDE = [{ x: 2523, z: 4840, reach: 32 }, { x: 3019, z: 3450, reach: 100 }] as const;
+/**
+ * Whether the rune pickaxe goes to Nurmof and not to High Alchemy. He pays the same 60% (dwarven_mine.npc: shop_buy_multiplier 600)
+ * and needs no nature rune, which other players keep off the Magic Guild shelf. Only from a place near his shop.
+ */
+export function pickaxeSaleNear(view: SpareAlchView, pos: { x: number; z: number } | undefined): boolean {
+    return !!pos && !view.ownedCounts?.get(NATURE_RUNE) && spareGear(view).some(i => i.id === RUNE_PICKAXE)
+        && NURMOF_SIDE.some(p => Math.max(Math.abs(p.x - pos.x), Math.abs(p.z - pos.z)) <= p.reach);
+}
+
 /** The runes that the shelf and the coins allow. The price climbs with each rune, so a batch leaves a fifth for that. */
 export const affordableNatures = (want: number, stock: number, price: number, coins: number): number => price <= 0 ? 0
     : Math.max(0, Math.min(want, stock, Math.max(coins >= price ? 1 : 0, Math.floor(coins / (price * 1.2)))));
@@ -194,17 +206,37 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     return { ok: true, casts, left: queue.map(i => i.id), coins: gain, bought, runeCoins: coins + gain - held(COINS), ticks: s.tick() - start };
 }
 
+/** Sells the rune pickaxe of the pack to Nurmof in the Dwarven Mine. */
+export async function runPickaxeSale(s: Session, stop: () => boolean = () => false) {
+    const start = s.tick(), store = PROFILES.nurmof!, { over, held, walk } = storeTrip(s, stop);
+    const worn = s.sdk.getEquipment().find(e => e.id === RUNE_PICKAXE);
+    if (worn) await s.bot.unequipItem(worn);
+    if (!held(RUNE_PICKAXE)) throw Error('Pickaxe sale: the pack has no rune pickaxe');
+    await walk(store.npcSpot!, 6);
+    if (over() || !(await s.bot.openShop(store.npc)).success) throw Error('Pickaxe sale: Nurmof\'s shop did not open');
+    const coins = held(COINS);
+    try {
+        await s.bot.sellToShop(s.sdk.getInventory().find(i => i.id === RUNE_PICKAXE)!, 1);
+        await waitUntil(s, () => !held(RUNE_PICKAXE) && held(COINS) > coins, { timeoutTicks: 8 });
+    } finally { await s.bot.closeShop(); }
+    const gain = held(COINS) - coins;
+    if (gain <= 0) throw Error('Pickaxe sale: Nurmof paid nothing');
+    return { ok: true, sold: RUNE_PICKAXE, coins: gain, ticks: s.tick() - start };
+}
+
 export async function runSpareAlchCli(argv: readonly string[] = process.argv.slice(2)) {
     const [account, ...args] = argv;
-    const ids = args.filter(a => /^\d+$/.test(a)).map(Number);
-    if (!account || !ids.length || ids.length !== args.length) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...]');
+    const nurmof = args.length === 2 && args[0] === String(RUNE_PICKAXE) && args[1] === 'nurmof';
+    const ids = (nurmof ? args.slice(0, 1) : args).filter(a => /^\d+$/.test(a)).map(Number);
+    if (!account || !ids.length || ids.length !== args.length - Number(nurmof)) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...] or 1275 nurmof');
     const order = guildRunesOrder(process.env);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Spare alchemy owner stop before login');
     const s = await openBot(account);
     let detail: string, ok = false;
     try {
-        const r = await runSpareAlch(s, ids, () => isStopFilePresent(account, holds), order);
+        const stop = () => isStopFilePresent(account, holds);
+        const r = nurmof ? await runPickaxeSale(s, stop) : await runSpareAlch(s, ids, stop, order);
         ok = r.ok;
         detail = JSON.stringify(r);
     } catch (e) { detail = String(e); }
