@@ -315,7 +315,7 @@ async function keepProtectedInArena(spec: Session): Promise<void> {
  }
 }
 
-export async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
+export async function reachMageArena(spec: Session, start: number, deadline: number): Promise<void> {
  const useArdy = skillLevel(spec, 'Magic') >= 51 && countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 && countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
  const teleSpell = componentId(useArdy ? 'magic:ardougne_teleport' : 'magic:camelot_teleport');
  while (spec.tick() < deadline) {
@@ -399,6 +399,10 @@ export async function completeMageArena(spec: Session, start: number, deadline: 
   await waitTicks(spec, 1);
  }
 
+}
+
+async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
+ await reachMageArena(spec, start, deadline);
  // Talk Kolodion (905) -> teleported into Arena
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) > 4500) {
   const d = spec.sdk.getDialog();

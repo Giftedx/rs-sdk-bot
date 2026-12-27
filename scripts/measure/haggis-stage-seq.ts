@@ -45,7 +45,8 @@ import { loadItems } from '../../packages/knowledge/src/catalog-items';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
 import { GLORY_IDS } from '../fast-skills-lib';
-import { completeMageArena, spamChargeTo99 } from '../magic-specialist';
+import { reachMageArena, spamChargeTo99 } from '../magic-specialist';
+import { runQuestMageArena } from '../generated/quest-magearena';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { runDeliveredBankPrep, windToDraynor } from './haggis-tt-prep';
 import { measureVampire10hp } from './haggis-stage-fast';
@@ -705,15 +706,20 @@ async function chargeFromKnights(name: string) {
     try {
         await tick(main, 2);
         await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+        for (const item of main.sdk.getEquipment()) {
+            if (item.id !== 1387) await main.bot.unequipItem(item);
+        }
         await depositAllOpenBank(main, meter(main, 'Magic'), stop);
         const take = await withdrawItemsBatchFast(main, magePack, { stop });
         const missing = magePack.filter(i => countId(main, i.id) !== i.amount);
         if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
         await main.bot.closeBank();
         const bank = main.tick();
-        await completeMageArena(main, start, deadline);
+        await reachMageArena(main, start, deadline);
+        if (stop()) throw Error('Mage Arena cellar unreachable');
+        await runQuestMageArena({ session: main, stop, keepAlive: true, stopAtStaff: true, god: 'zamorak', mode: 'pray' });
         const arena = main.tick();
-        if (stop() || !countId(main, 2417)) throw Error('Mage Arena did not award the staff');
+        if (stop() || !main.sdk.getEquipment().some(i => i.id === 2417)) throw Error('Mage Arena did not award the staff');
         await spamChargeTo99(main, 99, deadline);
         if (stop() || (main.sdk.getSkillXp('Magic') ?? 0) < xpForLevel(99)) throw Error('Charge short of 99');
         console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
