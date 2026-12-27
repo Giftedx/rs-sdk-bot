@@ -49,6 +49,7 @@ import { reachMageArena, spamChargeTo99 } from '../magic-specialist';
 import { runSpiderGrind, SPIDERS_CENTRE, walkEdgevilleToSpiders } from '../ranged-specialist';
 import { pickupCannon } from '../../packages/workers/src/combat/cannon';
 import publicBoards from '../../packages/planner/src/public-hiscores.json';
+import { onCourse, type Pos } from '../../packages/workers/src/agility/courses';
 import { runQuestMageArena } from '../generated/quest-magearena';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { runDeliveredBankPrep, windToDraynor } from './haggis-tt-prep';
@@ -933,7 +934,7 @@ function overallClocks(name: string, initial: number) {
         if (!(at > initial && at <= end.playtime && count >= 0 && count <= stamp.relogs)) throw Error('Invalid clock for ' + skill);
         finishes[skill] = at - initial + count * RELOG_PENALTY_TICKS;
     }
-    console.log('OVERALL ' + JSON.stringify({ ...finishes, Overall: Math.max(...Object.values(finishes)) }));
+    console.log('OVERALL ' + JSON.stringify({ ...finishes, Overall: Math.max(...Object.values(finishes)), qp: save.vars[101] }));
 }
 
 async function spidersFromRiver(name: string) {
@@ -973,17 +974,25 @@ async function spidersFromRiver(name: string) {
     console.log(`AGILITY ticks=${readHandoffClock(path).playtime - ridge.playtime}`);
 }
 
+export function needsRidgeExit(p: Pos | null | undefined) {
+    if (!p) throw Error('Missing position after Wilderness laps');
+    return onCourse('wilderness', p);
+}
+
 async function leaveRidge(name: string) {
     let pass = false, stopped = false;
     const main = await openBot(name, { onStop: async () => { stopped = true; } });
     const t = main.tick(), stop = () => stopped || main.tick() - t >= 650;
     try {
         await tick(main, 2);
-        await walkWaypointsSafe(main, [[2998, 3931, 2]], stop);
-        const gate = main.sdk.getState()?.nearbyLocs.find(l => l.id === 2307 || l.id === 2308);
-        if (!gate || !(await main.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
-            !await waitUntil(main, () => (main.sdk.getState()?.player?.worldZ ?? Infinity) <= 3916, { timeoutTicks: 32 })) {
-            throw Error('Wilderness gate exit unconfirmed');
+        if (needsRidgeExit(main.sdk.getState()?.player)) {
+            await walkWaypointsSafe(main, [[2998, 3931, 2]], stop);
+            const gate = main.sdk.getState()?.nearbyLocs.find(l => l.id === 2307 || l.id === 2308);
+            if (!gate || !(await main.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
+                !await waitUntil(main, st => {
+                    const p = st?.player;
+                    return !!p && !onCourse('wilderness', p) && (p.worldZ <= 3917 || p.worldX !== 2998);
+                }, { timeoutTicks: 32 })) throw Error('Wilderness gate exit unconfirmed');
         }
         await walkWaypointsSafe(main, [[3040, 3820, 5], [3100, 3690, 6], [3100, 3559, 4], [3094, 3491, 2]], stop);
         pass = true;

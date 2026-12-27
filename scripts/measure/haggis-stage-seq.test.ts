@@ -10,6 +10,7 @@ import {
     checkArdougneSave,
     wildPack,
     checkOverall,
+    needsRidgeExit,
     checkMageSave,
     magePack,
     slayerReceipt,
@@ -29,6 +30,11 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the logout walk may already have crossed the Wilderness ridge', () => {
+        expect(needsRidgeExit({ worldX: 2998, worldZ: 3916, level: 0 })).toBe(false);
+        expect(needsRidgeExit({ worldX: 3004, worldZ: 3937, level: 0 })).toBe(true);
+        expect(() => needsRidgeExit(undefined)).toThrow();
+    });
     test('one pack takes the cannon to the spiders with prayer and poison cover', () => {
         const { stock } = buildStagingPlan(true, true, true);
         expect(wildPack.reduce((n, i) => n + ([2, 892].includes(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(28);
