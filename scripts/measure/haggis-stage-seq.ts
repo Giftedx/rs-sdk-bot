@@ -757,7 +757,9 @@ async function stageBill(mode: BillMode) {
             if (woods) await cutAndBury(mainName);
             if (imp) await impFromTrees(mainName);
             if (mode === 'desert') {
-                const { before, after } = await sweepFromSave(mainName, 'desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility' });
+                const { before, after } = await sweepFromSave(mainName, 'desertrescue', {
+                    TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1',
+                });
                 const gain = checkDesertReward(before.skills[16]!.xp, after.skills[16]!.xp, after.vars[197]);
                 console.log(`DESERT agilityGain=${gain}`);
             }

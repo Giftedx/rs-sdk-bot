@@ -1,7 +1,18 @@
 import { describe, expect, test } from 'bun:test';
-import { nextPickMatcher, touristTrapPicks } from '../src/quest/tourist-trap-picks';
+import { captainStyle, nextPickMatcher, touristTrapPicks } from '../src/quest/tourist-trap-picks';
 
 describe('Tourist Trap picks', () => {
+    test('only the Strength route changes the captain fight and never selects shared XP', () => {
+        const tab = { known: true, currentStyle: 0, styles: [
+            { index: 0, trainsSkills: ['Attack'] },
+            { index: 1, trainsSkills: ['Attack', 'Strength', 'Defence'] },
+            { index: 2, trainsSkills: ['Strength'] },
+        ] };
+        expect(captainStyle(tab, false)).toBeUndefined();
+        expect(captainStyle(tab, true)).toBe(2);
+        expect(captainStyle({ ...tab, currentStyle: 2 }, true)).toBeUndefined();
+        expect(captainStyle({ ...tab, styles: tab.styles.slice(0, 2) }, true)).toBeUndefined();
+    });
     test('Agility twice when unset; the Ironman row picks Agility then Smithing', () => {
         expect(touristTrapPicks({})).toEqual(['agility', 'agility']);
         expect(touristTrapPicks({ TOURIST_TRAP_PICKS: 'agility,smithing' })).toEqual(['agility', 'smithing']);

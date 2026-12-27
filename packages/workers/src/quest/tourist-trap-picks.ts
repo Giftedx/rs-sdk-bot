@@ -1,3 +1,12 @@
+import type { StyleTab } from '../../../core/src/open-board-style';
+
+/** The assisted opening has Attack from Vampire Slayer but starts the duel at Strength 1. */
+export function captainStyle(tab: StyleTab | null | undefined, trainStrength: boolean) {
+    if (!trainStrength || !tab?.known) return undefined;
+    const target = tab.styles.find(s => s.trainsSkills.length === 1 && s.trainsSkills[0] === 'Strength');
+    return target?.index === tab.currentStyle ? undefined : target?.index;
+}
+
 /** The skills Irena offers after The Tourist Trap (irena.rs2 irena_xpreward), two picks of 46,500 XP each. */
 export const TOURIST_TRAP_SKILLS = ['fletching', 'agility', 'smithing', 'thieving'] as const;
 

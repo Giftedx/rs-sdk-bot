@@ -16,7 +16,8 @@
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
-import { nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { captainStyle, nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
 const ITEM = {
     scimitar: 1333, dShirt: 1833, dRobe: 1835, dBoots: 1837, sShirt: 1844, sRobe: 1845, sBoots: 1846, hammer: 2347,
@@ -214,6 +215,11 @@ try {
     // no key later.
     const captain = async () => {
         await q.walk('to captain', [{ x: CAPTAIN.x + 2, z: CAPTAIN.z, tol: 2 }]);
+        const tab = q.s.sdk.getState()?.combatStyle;
+        const style = captainStyle(tab, process.env.TOURIST_TRAP_STRENGTH === '1');
+        const change = (index: number) => setCombatStyleSeen(q.s, () => q.s.sdk.sendSetCombatStyle(index),
+            () => q.s.sdk.getState()?.combatStyle?.currentStyle === index);
+        if (style !== undefined && !await change(style)) await q.fail('captain Strength style unavailable');
         await q.talk('captain', /^mercenary captain$/i, [/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i],
             () => q.sawText(/guards gather around to watch the fight/i), CAPTAIN, 80);
         const hp0 = q.hp();
@@ -239,6 +245,7 @@ try {
         // Close the metal key objbox before InvButtonHandler un-equips the scimitar.
         await q.waitUntil(() => q.dialogOpen(), 3);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8, true, ['R']);
+        if (style !== undefined && tab && !await change(tab.currentStyle)) await q.fail('captain style restore failed');
     };
     // A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
     // (8, mining_slave.rs2:145-200). From 8 on he trades again for an account that does not wear his clothes (:21-26).
