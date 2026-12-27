@@ -331,7 +331,8 @@ async function measureMageArenaAndCharge(s: Session): Promise<{ arenaTicks: numb
     return { arenaTicks, kolodionXp, chargeTicks, magicLevel: level(s, 'Magic'), magicXp: xp(s, 'Magic') };
 }
 
-async function measureVampire10hp(s: Session, spellName: 'magic:fire_wave' | 'magic:fire_bolt' = 'magic:fire_wave'): Promise<{ ticks: number; attackLevel: number; attackXp: number; hpMin: number }> {
+export async function measureVampire10hp(s: Session, spellName: 'magic:fire_wave' | 'magic:fire_bolt' = 'magic:fire_wave',
+    gloryReturn?: () => boolean): Promise<{ ticks: number; attackLevel: number; attackXp: number; hpMin: number }> {
     const t0 = s.tick();
     let hpMin = s.sdk.getState()?.player?.hp ?? 10;
     const offHp = s.onTick(() => {
@@ -348,7 +349,10 @@ async function measureVampire10hp(s: Session, spellName: 'magic:fire_wave' | 'ma
         await q.talk('harlow 1', /^dr harlow$/i, [/morgan needs your help/i, /ok mate/i], () => q.sawText(/buy ush a drink anyway/i) || q.has(1549), { x: 3277, z: 3492 });
         if (!q.has(1549)) await q.talk('harlow 2', /^dr harlow$/i, [/ok mate/i], () => q.has(1549), { x: 3277, z: 3492 }, 60);
         await q.waitUntil(() => q.has(1549), 5);
-        await q.teleport('varrock teleport 2', 'magic:varrock_teleport', 3212, 3424);
+        if (gloryReturn) {
+            await rubTeleport(s, GLORY_IDS, /draynor/i,
+                p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, gloryReturn);
+        } else await q.teleport('varrock teleport 2', 'magic:varrock_teleport', 3212, 3424);
         await q.walk('to manor', [{ x: 3108, z: 3352, tol: 1 }]);
         const inManor = () => (q.pos()?.worldZ ?? 0) >= 3354 && (q.pos()?.worldZ ?? 0) < 9000;
         await q.step('manor door', () => { const d = q.findLoc(l => (l.id === 134 || l.id === 135) && l.z === 3353); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, inManor, 8, 4);

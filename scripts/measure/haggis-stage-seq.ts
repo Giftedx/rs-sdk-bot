@@ -33,12 +33,14 @@ import { slayerDelivery } from './bench-case-helpers';
 import { readPracticeSave, saveClock } from '../../packages/core/src/player-save';
 import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
 import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadItems } from '../../packages/knowledge/src/catalog-items';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
 import { GLORY_IDS } from '../fast-skills-lib';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { runDeliveredBankPrep, windToDraynor } from './haggis-tt-prep';
+import { measureVampire10hp } from './haggis-stage-fast';
 import {
     HELPER_SPAWN,
     OBJ_COINS,
@@ -427,7 +429,13 @@ export function buildStagingPlan(opener = false) {
     const batches = opener ? [slots.filter(i => starter.has(i.id))] : [];
     const bank = opener ? slots.filter(i => !starter.has(i.id)) : slots;
     for (let i = 0; i < bank.length; i += 28) batches.push(bank.slice(i, i + 28));
-    return { stock, batches };
+    const vampire = stagingRequirements(acts.find(a => a.id === 'vampire')?.supplies ?? [], catalog).map(r => {
+        if (r.itemId === undefined) throw Error(`Unresolved Vampire Slayer supply ${r.item}`);
+        return { id: r.itemId, amount: r.count };
+    });
+    // The chickens use one of the four glory charges to reach Draynor.
+    vampire.push({ id: 1710, amount: 1 });
+    return { stock, batches, vampire };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -456,9 +464,9 @@ async function bankDeliveries(main: Session, mainName: string, bankerNames: read
     }
 }
 
-async function stageBill(prayerGoal?: 43 | 99) {
+async function stageBill(prayerGoal?: 43 | 99, quest = false) {
     const opener = prayerGoal !== undefined;
-    const { stock, batches } = buildStagingPlan(opener);
+    const { stock, batches, vampire } = buildStagingPlan(opener);
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
     const helpers = batches.map((_, i) => runBotName('hpack', i + 1));
@@ -507,6 +515,16 @@ async function stageBill(prayerGoal?: 43 | 99) {
                     const prayer = await runPrayer(main, { target: prayerGoal, cap: 2000 - (main.tick() - start), maximum: 560, bone: DRAGON_BONES, held: true, reserve: 0, stop: isStopped });
                     if (!prayer.targetMet) throw Error('Prayer incomplete ' + JSON.stringify(prayer));
                     console.log(`PRAYER target=${prayerGoal} buried=${prayer.buried} xp=${prayer.finalXp} ticks=${prayer.ticks}`);
+                    if (quest) {
+                        await depositAllOpenBank(main, m, isStopped);
+                        const take = await withdrawItemsBatchFast(main, vampire, { stop: isStopped });
+                        if (!take.ok || !vampire.every(i => countId(main, i.id) === i.amount)) throw Error('Vampire pack ' + JSON.stringify(take));
+                        await send(main, m, { type: 'closeModal' });
+                        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+                        await walkWaypointsSafe(main, [[3097, 3268, 2]], isStopped);
+                        const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
+                        console.log('VAMPIRE ' + JSON.stringify(result));
+                    }
                 }
                 pass = true;
             } finally {
@@ -520,9 +538,11 @@ async function stageBill(prayerGoal?: 43 | 99) {
         if (final === null || final <= initial) throw Error('Practice clock did not advance');
         const clock = `playtime=${final} initial=${initial} loggedTicks=${final - initial}`;
         if (opener) {
+            if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
             for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
-                if (!skill || skill.level < target) throw Error(`Opening skill ${index} saved at ${skill?.level}, need ${target}`);
+                // The saved current level includes Prayer points spent protecting the fight.
+                if (!skill || skill.xp < xpForLevel(target)) throw Error(`Opening skill ${index} saved at ${skill?.xp} XP, need ${xpForLevel(target)}`);
             }
             console.log(`OPENING pass deliveries=${batches.length} ${clock}`);
             return;
@@ -539,7 +559,7 @@ async function stageBill(prayerGoal?: 43 | 99) {
     }
 }
 
-async function runIsolated(mode: 'sequence' | 'bill' | 'opening' | 'bank-prayer' = 'sequence'): Promise<void> {
+async function runIsolated(mode: 'sequence' | 'bill' | 'opening' | 'bank-prayer' | 'vampire' = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -549,7 +569,7 @@ async function runIsolated(mode: 'sequence' | 'bill' | 'opening' | 'bank-prayer'
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
-    if (mode !== 'sequence') return stageBill(mode === 'bill' ? undefined : mode === 'opening' ? 43 : 99);
+    if (mode !== 'sequence') return stageBill(mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43, mode === 'vampire');
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
     const plan = buildStageSeqPlan(wineCount);
@@ -633,6 +653,7 @@ if (import.meta.main) {
         if ((!name || name === '--isolated') && !mode) await runIsolated();
         else if (name === '--isolated-bill' && !mode) await runIsolated('bill');
         else if (name === '--isolated-opening' && !mode) await runIsolated('opening');
+        else if (name === '--isolated-vampire' && !mode) await runIsolated('vampire');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
