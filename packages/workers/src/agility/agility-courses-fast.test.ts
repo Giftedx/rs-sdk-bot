@@ -1049,8 +1049,8 @@ describe('B6: the Gnome pipes hold one player at a time', () => {
         expect(freeStepTarget(net, landing, 100, new Map([[2483, 100]]))).toMatchObject({ id: 2286, x: 2483 });
     });
 
-    /** Starts south of the pipes. Pipe 1 refuses each click until tick `until`. */
-    const course = (until: number, other?: { worldX: number; worldZ: number; name: string }) => {
+    /** Starts south of the pipes. Pipe 1 refuses each click until tick `until`, and pipe 2 until tick `until2`. */
+    const course = (until: number, until2 = 0, other?: { worldX: number; worldZ: number; name: string }) => {
         let tick = 0, xp = 0, base = 1, target: number | undefined;
         const player = { worldX: 2484, worldZ: 3429, level: 0, animId: -1 }, gameMessages: { observationId: number; tick: number; text: string }[] = [];
         const callbacks = new Set<() => void>(), sent: { tick: number; locId?: number }[] = [];
@@ -1074,7 +1074,7 @@ describe('B6: the Gnome pipes hold one player at a time', () => {
                 if (player.worldX !== x || player.worldZ !== 3430) {
                     player.worldX += Math.sign(x - player.worldX) * Math.min(2, Math.abs(x - player.worldX));
                     player.worldZ = 3430;
-                } else if (x === 2484 && tick < until) {
+                } else if (tick < (x === 2484 ? until : until2)) {
                     gameMessages.push({ observationId: tick, tick, text: 'The pipe is being used' });
                     target = undefined;
                 } else { player.worldZ = 3437; xp += 1000; base = 2; }
@@ -1094,8 +1094,18 @@ describe('B6: the Gnome pipes hold one player at a time', () => {
         } finally { f.stop(); }
     });
 
+    test('with both pipes full the player waits at one and does not run between them', async () => {
+        const f = course(400, 40);
+        try {
+            await runAgility(f.s, agilityOptions('gnome', '2', {}));
+            const pipes = f.sent.map(c => c.locId);
+            expect(pipes.filter((id, i) => i > 0 && id !== pipes[i - 1]).length).toBe(1);
+            expect(f.sent.at(-1)!.tick).toBeLessThan(46);
+        } finally { f.stop(); }
+    });
+
     test('a player seen in pipe 1 sends the first click to pipe 2', async () => {
-        const f = course(400, { worldX: 2484, worldZ: 3433, name: 'other' });
+        const f = course(400, 0, { worldX: 2484, worldZ: 3433, name: 'other' });
         try {
             await runAgility(f.s, agilityOptions('gnome', '2', {}));
             expect(f.sent.every(c => c.locId === 4058)).toBe(true);

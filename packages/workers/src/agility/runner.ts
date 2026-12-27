@@ -127,6 +127,7 @@ import {
     onCourse,
     PIPE_DEPTH,
     progressiveCourseForLevel,
+    resolveStepTarget,
     resumeStep,
     stepApproachTile,
     wildernessStarted,
@@ -286,13 +287,23 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             }
         }
     };
-    let clickedX: number | undefined;
+    let clickedX: number | undefined, refusedStep = '';
+    const refusedAt = new Set<number>();
     /** A refusal of a target that counted as free: its player entered unseen, half a lock ago on average. */
     const refusedLock = (step: Step) => {
         if (step.lock === undefined || clickedX === undefined) return;
+        refusedAt.add(clickedX);
         if ((entered.get(clickedX) ?? -Infinity) + step.lock < s.tick()) entered.set(clickedX, s.tick() - step.lock / 2);
     };
-    const targetOf = (step: Step) => freeStepTarget(step, pos(), s.tick(), entered);
+    const targetOf = (step: Step) => {
+        if (step.lock === undefined) return resolveStepTarget(step, pos());
+        const key = `${step.name} ${stepXp}`;
+        if (refusedStep !== key) { refusedStep = key; refusedAt.clear(); }
+        const all = [step, ...step.alt ?? []];
+        // Every target refused: the player waits at the last one, because the way back costs more than the lock.
+        const last = all.every(c => refusedAt.has(c.x)) ? all.find(c => c.x === clickedX) : undefined;
+        return last ? { id: last.id, x: last.x, z: last.z } : freeStepTarget(step, pos(), s.tick(), entered);
+    };
 
     const click = async (step: Step, speculative = false) => {
         if (!speculative && pending?.step === 'stones' && xp() === pending.xp
