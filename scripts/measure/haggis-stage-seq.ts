@@ -1141,7 +1141,24 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
     console.log(`JOURNAL items=${plan.stock.length} deliveries=${couriers.length} qp=${points()}`);
     for (const key of plan.keys) {
         const before = points();
-        if (key === 'dragon') {
+        if (key === 'crest') {
+            await step('scripts/route/crest-prep.ts');
+            await sweepFromSave(name, key);
+        } else if (key === 'itwatchtower') {
+            await step('scripts/aio-quester.ts', 'watchtower-prep');
+            await step('scripts/aio-quester.ts', key);
+        } else if (key === 'regicide') {
+            await step('scripts/route/regicide-prep.ts');
+            await sweepFromSave(name, key);
+        } else if (key === 'priestperil') {
+            await step('scripts/route/morytania-prep.ts');
+            await sweepFromSave(name, key);
+        } else if (key === 'legends') {
+            const result = await runChild(['scripts/aio-quester.ts', name, key, 'solo'], {
+                ...env, LEG_SOLO: '1', LEG_TRAIN: 'Prayer,Prayer,Prayer,Herblore',
+            });
+            if (!/^RESULT ok\b/.test(result)) throw Error(result);
+        } else if (key === 'dragon') {
             // Use the route's sailing repack and Elvarg entry checks on this practice save.
             await sweepFromSave(name, key, { IRONMAN_LIVE_STAGE: '1' });
         } else if (key === 'junglepotion') {
