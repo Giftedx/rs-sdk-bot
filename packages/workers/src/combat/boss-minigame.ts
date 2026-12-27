@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { walkFromBank } from '../../../core/src/bank-trip';
 import { isStopFilePresent } from '../stop';
 import type { BotWorldState, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
@@ -46,13 +45,8 @@ const loadSurvMod = (): typeof import('./survivability') => (cachedSurvMod ??= r
 const loadTripKitMod = (): typeof import('./trip-kit') => (cachedTripKitMod ??= require('./trip-kit'));
 
 const ATTACK_OP_RE = /^attack$/i;
-const BAIL_WITH_RE = /^bail-with$/i;
-const EMPTY_OP_RE = /^empty$/i;
 const INSPECT_OP_RE = /^inspect$/i;
 const FILL_OP_RE = /^fill$/i;
-const NET_RIPPED_FAIL_RE = /^You fail to repair the net in the harsh conditions\.$/;
-const NET_RIPPED_RE = /The net has ripped!/;
-const FAIL_REPAIR_RE = /fail to repair the net/;
 
 // ============================================================================
 // 1. Black Dragon Safe-Corridor Camp (Taverley Dungeon)

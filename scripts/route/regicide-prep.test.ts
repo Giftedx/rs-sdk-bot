@@ -1,7 +1,22 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinNeed, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { regicideHandOver, regicidePrepBank, regicidePrepWants } from './regicide-prep';
+import { regicideHandOver, regicidePrepBank, regicidePrepWants, regicideMessageDelivered } from './regicide-prep';
+import { questDefinitions } from '../../packages/core/src/quest-status';
+
+test('Regicide can start during the trip to the bank without leaving a scroll in the full pack', () => {
+    const id = questDefinitions().find(d => d.name === 'Regicide')!.id;
+    let colour = 0xf80000;
+    const client = { ingame: true, ifType: (i: number) => ({ colour: i === id ? colour : 0x00f800 }) };
+    expect(regicideMessageDelivered(undefined)).toBe(false);
+    expect(regicideMessageDelivered(client)).toBe(false);
+    colour = 0xff0000;
+    expect(regicideMessageDelivered(client)).toBe(false);
+    colour = 0xf8f800;
+    expect(regicideMessageDelivered(client)).toBe(true);
+    colour = 0x00f800;
+    expect(regicideMessageDelivered(client)).toBe(true);
+});
 import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, coalKnifeKit, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, REGICIDE_FLOAT_POCKET, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires Thieving 99 and an unfunded pickaxe', () => {
@@ -273,6 +288,8 @@ test('a Lundail visit buys the cheap runes before the laws and the natures after
     const ids = (rows: readonly { id: number }[]) => rows.map(r => r.id);
     expect(ids(lundailBuyOrder([{ id: 563 }], [{ id: 561 }, { id: 556 }, { id: 557 }, { id: 564 }, { id: 560 }]))).toEqual([556, 557, 564, 563, 561, 560]);
     expect(ids(lundailBuyOrder([], [{ id: 561 }]))).toEqual([561]);
+    // The few natures of the Superheat casts right after the trip say so.
+    expect(ids(lundailBuyOrder([{ id: 563 }], [{ id: 556 }, { id: 561, first: true }, { id: 560 }]))).toEqual([556, 561, 563, 560]);
 });
 
 test('the coal trip takes the knife and a log only when the bank holds both and coal is short', () => {

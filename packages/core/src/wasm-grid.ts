@@ -158,11 +158,6 @@ export function resolveDirectCollisionGrid(grid: unknown): DirectCollisionGrid |
     return direct;
 }
 
-/** Reads the raw 32-bit rsmod collision flag at `(level, x, z)` or `-1` when unallocated or out of bounds. */
-export function readCollisionFlagDirect(direct: DirectCollisionGrid, level: number, x: number, z: number): number {
-    return readRawFlag(direct.mem(), direct.baseWord, level, x, z);
-}
-
 /** Matches `!grid.isFlagged(x, z, level, CollisionFlag.WALK_BLOCKED)` directly against WASM memory. */
 export function isTileWalkableDirect(direct: DirectCollisionGrid, level: number, x: number, z: number): boolean {
     if (level < 0 || level > 3 || x < 0 || x >= MAX_COORD || z < 0 || z >= MAX_COORD) return true;

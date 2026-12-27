@@ -1,5 +1,6 @@
 // Haggis travel model loader and teleport, spirit-tree, gnome-glider, and Wilderness lever leg routing.
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
+import { pinnedSource } from '../../../core/src/release-pin-load';
 import { BANK, leg, legTicks, loadTravel, resolve, type Place, type TravelModel } from '../travel';
 import { BOARDS_FILE, type Mode } from './model';
 
@@ -95,7 +96,7 @@ export function haggisTravel(path = BOARDS_FILE, cachePath?: string): TravelMode
     const sig = `${st.mtimeMs}:${st.size}`;
     let hit = placesCacheMemo.get(path);
     if (!hit || hit.sig !== sig) {
-        const data = JSON.parse(readFileSync(path, 'utf8')) as { places?: Record<string, Place> };
+        const data = JSON.parse(pinnedSource(path)) as { places?: Record<string, Place> };
         hit = { sig, places: data.places ?? {} };
         placesCacheMemo.set(path, hit);
     }

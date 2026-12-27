@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
+import { borrowedFrom } from './relog-chain';
 import type { SessionCore as Session } from './session-types';
 
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
@@ -14,6 +15,17 @@ export function unwrapGuarded<T extends object>(value: T): T {
         current = inner;
     }
     return current as T;
+}
+
+// The stop of the work that a session is lent to, by that session. It lends itself to one step at a time.
+const borrowers = new WeakMap<object, (reason: unknown) => void>();
+
+/**
+ * Stops the work that plays on a loan of `lender`. The owner calls it before it logs `lender` out: a loop that casts or
+ * acts in each free tick delays the player again, and the server refuses the logout of a delayed player (logout.rs2).
+ */
+export function stopBorrower(lender: Session, reason: unknown): void {
+    if (!borrowedFrom(lender)) borrowers.get(unwrapGuarded(lender))?.(reason);
 }
 
 // Adapt the SDK runner/MCP execution lifetime to hosted workers. Cleanup is run
@@ -42,12 +54,15 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
             },
         });
     };
+    const stop = (reason: unknown) => { if (!controller.signal.aborted) controller.abort(reason); };
     return {
         signal: controller.signal,
         run<T>(work: () => T): T { return cleanupContext.run(false, () => executionContext.run(context, work)); },
         cleanup<T>(work: () => T): T { return executionContext.exit(() => cleanupContext.run(true, work)); },
-        stop(reason: unknown) { if (!controller.signal.aborted) controller.abort(reason); },
+        stop,
         bind(session: Session): Session {
+            const lender = borrowedFrom(session);
+            if (lender) borrowers.set(unwrapGuarded(lender), stop);
             session.sdk = guarded(session.sdk);
             session.bot = guarded(session.bot);
             const direct = session.direct.bind(session);
@@ -65,14 +80,14 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
                 const off = listen(() => {
                     if (!s0.aborted && (s1 === null || !s1.aborted)) caller ? executionContext.run(caller, cb) : cb();
                 });
-                const stop = () => {
+                const unlisten = () => {
                     off();
-                    s0.removeEventListener('abort', stop);
-                    if (s1 !== null) s1.removeEventListener('abort', stop);
+                    s0.removeEventListener('abort', unlisten);
+                    if (s1 !== null) s1.removeEventListener('abort', unlisten);
                 };
-                s0.addEventListener('abort', stop, { once: true });
-                if (s1 !== null) s1.addEventListener('abort', stop, { once: true });
-                return stop;
+                s0.addEventListener('abort', unlisten, { once: true });
+                if (s1 !== null) s1.addEventListener('abort', unlisten, { once: true });
+                return unlisten;
             };
             return session;
         },

@@ -1,64 +1,36 @@
 import { test, expect } from 'bun:test';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkObserverPatchParity, checkPin, OBSERVER_HUNKS, readGitlinkSha } from './check-pin';
+import { checkPin, readGitlinkSha } from './check-pin';
 
-function tempRepo(): { dir: string; sha: string } {
+test('checkPin names another commit and each local edit', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pin-'));
-    const run = (...args: string[]) => Bun.spawnSync(['git', '-C', dir, ...args], { stdout: 'pipe' });
-    run('init', '-q');
-    run('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
-    const sha = run('rev-parse', 'HEAD').stdout.toString().trim();
-    return { dir, sha };
-}
-
-test('checkPin reports mismatch', () => {
-    const { dir, sha } = tempRepo();
+    const run = (...args: string[]) => Bun.spawnSync(['git', '-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { stdout: 'pipe', windowsHide: true }).stdout.toString().trim();
     try {
-        const pin = join(dir, 'pin.txt');
-        writeFileSync(pin, 'b565f2d920bf6f5ec427bc6f66dc6fd64a2e15c1\n');
-        const r = checkPin(dir, pin);
-        expect(r.ok).toBe(false);
-        expect(r.expected).toBe('b565f2d920bf6f5ec427bc6f66dc6fd64a2e15c1');
-        expect(r.actual).toBe(sha);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('checkPin reports match', () => {
-    const { dir, sha } = tempRepo();
-    try {
-        const pin = join(dir, 'pin.txt');
+        const pin = join(dir, 'pin.txt'), sdk = join(dir, 'sdk.ts'), other = 'b565f2d920bf6f5ec427bc6f66dc6fd64a2e15c1';
+        run('init', '-q');
+        writeFileSync(sdk, 'one\n');
+        run('add', 'sdk.ts');
+        run('commit', '-q', '-m', 'x');
+        const sha = run('rev-parse', 'HEAD');
+        // The pin file is not in the commit: a file that git does not track is no edit.
         writeFileSync(pin, `${sha}\n`);
-        expect(checkPin(dir, pin).ok).toBe(true);
+        expect(checkPin(dir, pin)).toEqual({ ok: true, expected: sha, actual: sha, edits: [] });
+        writeFileSync(sdk, 'two\n');
+        expect(checkPin(dir, pin)).toEqual({ ok: false, expected: sha, actual: sha, edits: ['sdk.ts'] });
+        // A staged edit is an edit too.
+        run('add', 'sdk.ts');
+        expect(checkPin(dir, pin).edits).toEqual(['sdk.ts']);
+        run('reset', '-q', '--hard');
+        writeFileSync(pin, `${other}\n`);
+        expect(checkPin(dir, pin)).toEqual({ ok: false, expected: other, actual: sha, edits: [] });
     } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+}, 20_000);
 
-test('checkPin verifies gitlink and observer patch parity on the repo', () => {
+test('this repository has the pinned SDK with no local edit, and its gitlink names the same commit', () => {
     const root = resolve(import.meta.dir, '..');
     const result = checkPin(join(root, 'vendor', 'rs-sdk'), join(root, 'rs-sdk.pin'), root);
-    expect(result.ok).toBe(true);
-    expect(result.gitlink).toBe(result.expected);
+    expect(result).toEqual({ ok: true, expected: result.expected, actual: result.expected, edits: [], gitlink: result.expected });
     expect(readGitlinkSha(root)).toBe(result.expected);
-    expect(result.observerParity).toEqual({ ok: true });
-});
-
-test('checkObserverPatchParity rejects missing or diverged hunks', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'obs-patch-'));
-    try {
-        const work = join(dir, 'work.patch');
-        mkdirSync(dir, { recursive: true });
-        const obs = '--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+added\n line2\n';
-        writeFileSync(work, 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+added\n line2\n');
-        expect(checkObserverPatchParity(work, obs)).toEqual({ ok: true });
-        writeFileSync(work, 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+changed\n line2\n');
-        expect(checkObserverPatchParity(work, obs).ok).toBe(false);
-        expect(checkObserverPatchParity(join(dir, 'missing.patch'), obs).ok).toBe(false);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('the embedded observer hunks add onClient to the lite session', () => {
-    expect(OBSERVER_HUNKS).toContain('+++ b/server/webclient/src/lite/session.ts');
-    expect(OBSERVER_HUNKS).toContain('+    onClient?(client: LiteClient): void;');
-    expect(OBSERVER_HUNKS).toContain('+    try { opts.onClient?.(client); } catch (error) { connection.close(); throw error; }');
-});
+}, 20_000);

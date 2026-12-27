@@ -109,7 +109,7 @@ test('selectSupersededCaches prunes only old rolling entries while keeping newes
   expect(rollingCacheGroup('route-legs-v3-Linux-a76ece-50644421306-0')).toBe('route-legs-v3-Linux');
   expect(rollingCacheGroup('route-legs-v3-Linux-a76ece-50644421306-prep')).toBe('route-legs-v3-Linux');
   // Static and shared caches must never match a rolling group.
-  for (const keep of ['bun-cache-Linux-3a489b', 'engine-pack-v3-Linux-cdeb9e', 'route-static-v1-Linux-a76ece', 'route-chain-ironman-plan-stages-s8-50068']) {
+  for (const keep of ['bun-cache-Linux-3a489b', 'engine-pack-v4-Linux-cdeb9e', 'route-static-v1-Linux-a76ece', 'route-chain-ironman-plan-stages-s8-50068']) {
     expect(rollingCacheGroup(keep)).toBeNull();
   }
   const nowMs = Date.parse('2026-12-20T18:00:00Z');
@@ -126,7 +126,7 @@ test('selectSupersededCaches prunes only old rolling entries while keeping newes
     mk(7, 'practice-cache-v2-Windows-part6-aaa-101-1', 4),
     mk(8, 'practice-cache-v2-Windows-part6-aaa-102-1', 2),
     mk(9, 'bun-cache-Linux-3a489b', 500),
-    mk(10, 'engine-pack-v3-Linux-cdeb9e', 500),
+    mk(10, 'engine-pack-v4-Linux-cdeb9e', 500),
     mk(11, 'tsc-buildinfo-Linux-7e0f-aaa', 90),
     mk(12, 'tsc-buildinfo-Linux-7e0f-bbb', 40),
     mk(13, 'tsc-buildinfo-Linux-7e0f-ccc', 20),

@@ -5,6 +5,8 @@ import {
     FLOWER_COST_GP,
     FLOWER_FALLBACK_PURCHASES,
     FLOWER_GIRL,
+    FLOWER_GIRL_DOOR,
+    FLOWER_LEAVE,
     FLOWER_MIN_COINS,
     FLOWER_PURCHASE_PLAN,
     FLOWER_TARGET_COINS,
@@ -16,8 +18,12 @@ import {
     flowerApprovalCoinsMin,
     flowerApprovalCoinsTarget,
     flowerApprovalCoinsToWithdraw,
+    flowerSold,
+    giftGiven,
     miscExitCamelotWithdraw,
+    openFlowerGirl,
     readMiscApproval,
+    resumeWantsApproval,
     shouldMiscExitCamelotTele,
     shouldUseFlowerApproval,
 } from './quest-misc';
@@ -93,6 +99,51 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         expect(src).toContain('shouldMiscExitCamelotTele(');
     });
 
+    test('the door of the house opens before a click on a Flower Girl behind it', async () => {
+        const run = async (girl: { reachable?: boolean } | undefined) => {
+            const sent: string[] = [];
+            const q = {
+                npc: () => girl, dialogOpen: () => true, waitUntil: async (f: () => boolean) => f(),
+                walk: async (label: string) => { sent.push(label); }, talkTo: async () => { sent.push('talk'); },
+                openDoor: async (_label: string, x: number, z: number) => { sent.push(`door ${x},${z}`); },
+            } as unknown as Parameters<typeof openFlowerGirl>[0];
+            return [await openFlowerGirl(q), ...sent];
+        };
+        expect(await run({ reachable: true })).toEqual([true, 'talk']);
+        expect(await run({})).toEqual([true, 'talk']);
+        expect(await run({ reachable: false })).toEqual([true, `door ${FLOWER_GIRL_DOOR.x},${FLOWER_GIRL_DOOR.z}`, 'talk']);
+        expect(await run(undefined)).toEqual([false, 'to flower girl']);
+        // Native m39_60: the door is loc 4696 at 17,28 of the map square.
+        expect(readFileSync(join(import.meta.dir, '../../vendor/rs-sdk/server/content/maps/m39_60.jm2'), 'utf8')).toContain('0 17 28: 4696 ');
+    });
+
+    test('a late purchase waits for its last page, and a talk that must end has an answer on the choice page', () => {
+        const page = (text: string, isOpen = true) => ({ isOpen, allComponents: [{ text: 'Flower Girl' }, { text }] });
+        expect(['Thank you! Here you go.', 'Hello.'].map(text => flowerSold(page(text)))).toEqual([true, false]);
+        expect([flowerSold(page('Thank you! Here you go.', false)), flowerSold(undefined)]).toEqual([false, false]);
+        expect(['Yes, please.', 'No, thank you.'].map(text => FLOWER_LEAVE.some(re => re.test(text)))).toEqual([false, true]);
+        const src = readFileSync(join(import.meta.dir, 'quest-misc.ts'), 'utf8');
+        const loop = src.slice(src.indexOf('const buyFlowerApproval'), src.indexOf('const wantApproval'));
+        expect(loop).not.toContain('closeDlg()');
+    });
+
+    test('a resume buys the missing approval before it goes to the King', () => {
+        const low = MISC_APPROVAL_TARGET - 1;
+        expect([resumeWantsApproval(low, 80, false), resumeWantsApproval(MISC_APPROVAL_TARGET, 80, false)]).toEqual([true, false]);
+        expect([[80, false], [90, false], [90, true]].map(([quest, supported]) => resumeWantsApproval(undefined, quest as number, supported as boolean))).toEqual([false, true, false]);
+    });
+
+    test('a gift is given while a second one stays in the pack', () => {
+        expect(giftGiven(1, 0)).toBe(true);
+        // The row qp-mid-late shoots the monkey of Tai Bwo Wannai Trio with one shortbow and brings one for the princess.
+        expect(giftGiven(2, 1)).toBe(true);
+        expect(giftGiven(2, 2)).toBe(false);
+        const src = readFileSync(join(import.meta.dir, 'quest-misc.ts'), 'utf8');
+        const give = src.slice(src.indexOf('const give = async'), src.indexOf('// One Astrid talk per call'));
+        expect(give).toContain('giftGiven(held, q.cnt(item))');
+        expect(give).not.toContain('q.has(item)');
+    });
+
     test('miscExitCamelotWithdraw and shouldMiscExitCamelotTele gate throne-room Camelot exit on live stage, Magic 45, bank stock, and pack room', () => {
         expect(MISC_CAMELOT_DEST).toEqual({ x: 2757, z: 3478 });
         // Live stage with Magic 91 and spare bank runes -> withdraws 1 Law + 5 Air.
@@ -121,6 +172,7 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         })).toEqual([]);
 
         expect(shouldMiscExitCamelotTele({ magicLevel: 45, laws: 1, airs: 5 })).toBe(true);
+        expect(shouldMiscExitCamelotTele({ magicLevel: 45, laws: 1, airs: 5 }, 'boat')).toBe(false);
         expect(shouldMiscExitCamelotTele({ magicLevel: 44, laws: 1, airs: 5 })).toBe(false);
         expect(shouldMiscExitCamelotTele({ magicLevel: 99, laws: 0, airs: 5 })).toBe(false);
         expect(shouldMiscExitCamelotTele({ magicLevel: 99, laws: 1, airs: 4 })).toBe(false);

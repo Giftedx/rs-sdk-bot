@@ -8,7 +8,7 @@ import { filterFixtureRoster, hasEscortLogouts } from '../../practice/src/lava-m
 import { assessGodSpellReadiness, resolveMageArenaWorkflow, wildernessAgilityEscapeGuard } from '../../../scripts/aio-pvp';
 import type { BotWorldState, NearbyLoc } from '../../../vendor/rs-sdk/sdk/types';
 import { runGather } from '../src/gather/dispatch';
-import { essenceExitStep } from '../src/gather/mining';
+import { essenceExitStep, mineVisiblePack } from '../src/gather/mining';
 import {
     KNIFE,
     MINING_SITES,
@@ -935,6 +935,34 @@ test('our ore+XP wins over simultaneous depletion; publication can settle one ti
     } finally {
         f.close();
     }
+});
+
+test('mineItem tries another vein after a whole timeout without ore', async () => {
+    const near = rock(2099, 1), far = { ...rock(2099, 6), x: 3295 };
+    let tick = 0, ore = 0;
+    const clicks: number[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            let active = true;
+            const next = () => {
+                if (!active) return;
+                tick++;
+                if (clicks.at(-1) === far.x) ore = 1;
+                cb();
+                if (tick < 170) queueMicrotask(next);
+            };
+            queueMicrotask(next);
+            return () => { active = false; };
+        },
+        sdk: {
+            getState: () => ({ nearbyLocs: [near, far], gameMessages: [] }), getSkillXp: () => ore * 1625,
+            getInventory: () => ore ? [{ slot: 0, id: 446, name: "'perfect' gold ore", count: 1 }] : [],
+            sendInteractLoc: async (x: number) => { clicks.push(x); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await mineItem(s, { rocks: [2099], item: 446, product: /gold ore/i, want: 1, stop: () => tick >= 160 })).toBe(true);
+    expect(clicks).toEqual([near.x, far.x]);
 });
 
 test('mineItem stays at one rock past a failed swing run, and goes on to the next rock when it runs out', async () => {
@@ -2178,6 +2206,26 @@ const runRot = async (knife: boolean, rate: number, respawn: number, rocks = ZOO
     const r = (await runAtSiteMining(s.d, iron(), { maximum, cap: 5000, idleTicks: 500, rotation: { knife, drop: true, make1: MAKE1, players: 1, rocks } })) as any;
     return { per: (r.rolls.at(-1) - r.rolls[0]) / (r.rolls.length - 1), r, fletches: s.fletches() };
 };
+
+test('a quest pack rotates only at its own site and hands every ore back to the route', async () => {
+    const { d, fletches } = rotationSim({ rate: 2, respawn: 19, rocks: ZOO, start: { x: 1, z: 1 } });
+    const s = {
+        name: 'oretest', tick: d.tick,
+        sdk: { getState: d.state },
+        direct: (action: Parameters<NonNullable<MiningDriver['send']>>[0][number]) => d.send!([action]),
+        onTick: (fn: () => void) => { void d.step().then(fn); return () => {}; },
+    } as unknown as Session;
+    const kit = d.state()!.inventory;
+    expect(await mineVisiblePack(s, 440, ZOO.map(t => ({ ...t, level: 1 })), 4, 100)).toBe(false);
+    expect(await mineVisiblePack(s, 453, ZOO, 4, 100)).toBe(false);
+    expect(d.tick()).toBe(0);
+    expect(await mineVisiblePack(s, 440, ZOO, 4, 1)).toBe(true);
+    expect(d.tick()).toBe(1);
+    expect(await mineVisiblePack(s, 440, ZOO, 4, 100)).toBe(true);
+    expect(d.state()!.inventory.filter(i => i.id === 440)).toHaveLength(4);
+    expect(d.state()!.inventory.slice(0, kit.length)).toEqual(kit);
+    expect(fletches()).toBe(0);
+});
 
 test('the last load keeps ore for Smithing without a full pack or an extra swing', async () => {
     for (const maximum of [1, 15, 90]) {

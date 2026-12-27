@@ -47,7 +47,7 @@ export interface RaceRun {
     done: number;
     /** The boards that one more logged-in tick costs a point on. */
     open: number;
-    /** The run's Overall finish against the time to beat (`Race.target`); negative is ahead of rank 1. Null when either is not known. */
+    /** The run's Overall finish against the time to beat (`overallRival`); negative is ahead. Null when either is not known. */
     toBeat: number | null;
     /** The usual miss of the Overall forecast at this point of the run, in ticks. Null when Overall is finished or has no forecast. */
     miss: number | null;
@@ -62,8 +62,11 @@ export interface RaceRun {
     delta: number | null;
 }
 
-/** A row, or a block of rows, that took a run more ticks than the best clean pass. `cost` is the lost ticks times the `open` boards: each open board pays for them. */
-export interface LostRow { row: string; title: string; ticks: number; best: number; bestBy: string; open: number; cost: number }
+/**
+ * A row, or a block of rows, that took a run more ticks than the best clean pass. `cost` is the lost ticks times the `open`
+ * boards: each open board pays for them. `luck` has the lost ticks that drops took which came later than in the best pass.
+ */
+export interface LostRow { row: string; title: string; ticks: number; best: number; bestBy: string; open: number; cost: number; luck?: number }
 
 /**
  * The best clean pass of each row of the plan, and the sum of them. The key of a block joins its row ids with `+`. A row
@@ -73,10 +76,10 @@ export interface Gold { ticks: number; rows: Record<string, { ticks: number; acc
 
 /**
  * Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time.
- * `target` is rank 1 of the Overall board: the time to beat. `faults` says in plain words which file could not be read
- * and what is missing for that reason.
+ * `target` is rank 1 of the Overall board: the time to beat. `second` is rank 2: the time that the run on rank 1 is set
+ * against. `faults` says in plain words which file could not be read and what is missing for that reason.
  */
-export interface Race { at: number; snapshotAt: number | null; target: Target | null; best: FinishedRun | null; gold: Gold | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
+export interface Race { at: number; snapshotAt: number | null; target: Target | null; second: Target | null; best: FinishedRun | null; gold: Gold | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
 
 /** The account that finished Overall first, and its board time. */
 export interface Target { name: string; ticks: number }
@@ -136,14 +139,23 @@ export function rowTitle(id: string, label: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Supplies passed between blocks. A receipt without stock gives no comparison with a counted pack. */
+interface Supplies {
+    iron?: number;
+    axe?: string;
+    dragonBonesShort?: number;
+}
 /** The Quest Points and the XP of each skill that a run got in a row. XP above 99 does not count. */
-export interface RowWork { qp: number; xp: Readonly<Record<string, number>> }
+export interface RowWork { qp: number; xp: Readonly<Record<string, number>>; supplies?: Supplies }
 /**
  * One pass of a plan row by one of our runs: its ticks plus 6 for each relog in it, the time at which it passed, the
  * boards that were open in it, and its work by the receipts. A pass is `clean` when its log misses no tick. The row that
  * a run plays now is `running`: its work is what the plan gives it, so far as the plan tells it.
  */
-export interface RowPass { account: string; row: string; ticks: number; at: number; open: number; clean: boolean; work: RowWork | null; running?: boolean }
+export interface RowPass { account: string; row: string; ticks: number; at: number; open: number; clean: boolean; work: RowWork | null; running?: boolean; hunts?: readonly DropHunt[] }
+
+/** The kills and the ticks of one hunt for a drop. `item` is an id, or the name when the log gives only that. */
+export interface DropHunt { item: number | string; kills: number; drops: number; ticks: number }
 
 /**
  * Rows that share work: what one run does in the first row, another run does in the next one. Only a whole block compares.
@@ -167,27 +179,38 @@ export function blockPasses(passes: readonly RowPass[]): RowPass[] {
     return [...Map.groupBy(passes, p => blockOf(p.row))].flatMap(([row, list]) => {
         if (list.every(p => p.row === row)) return list;
         if (list.some(p => p.running)) return [];
-        const xp: Record<string, number> = {};
+        const xp: Record<string, number> = {}, hunts = list.flatMap(p => p.hunts ?? []);
         for (const p of list) for (const [skill, n] of Object.entries(p.work?.xp ?? {})) xp[skill] = (xp[skill] ?? 0) + n;
+        const supplies = list.flatMap(p => p.work?.supplies ?? []);
+        const work = list.every(p => p.work) ? {
+            qp: list.reduce((n, p) => n + p.work!.qp, 0), xp,
+            ...supplies.length ? { supplies: Object.assign({}, ...supplies) } : {},
+        } : null;
         return [{
             account: list[0]!.account, row, ticks: list.reduce((n, p) => n + p.ticks, 0), at: Math.max(...list.map(p => p.at)), open: Math.min(...list.map(p => p.open)),
-            clean: list.every(p => p.clean), work: list.every(p => p.work) ? { qp: list.reduce((n, p) => n + p.work!.qp, 0), xp } : null,
+            clean: list.every(p => p.clean), work, ...hunts.length ? { hunts } : {},
         }];
     });
 }
 
 /** The XP by which two passes with the same work can differ in a skill, when a tenth of the XP is less than this. */
 const SAME_WORK_XP = 25_000;
+const similarCount = (x?: number, y?: number) => x === y || (x !== undefined && y !== undefined && Math.abs(x - y) <= 0.1 * Math.max(x, y));
 function sameWork(a: RowWork | null, b: RowWork | null, skills = Object.keys({ ...a?.xp, ...b?.xp })): boolean {
+    const left = a?.supplies, right = b?.supplies;
+    if (left?.axe !== right?.axe || !similarCount(left?.iron, right?.iron) || !similarCount(left?.dragonBonesShort, right?.dragonBonesShort)) return false;
     return !!a && !!b && a.qp === b.qp && skills.every(skill => {
         const x = a.xp[skill] ?? 0, y = b.xp[skill] ?? 0;
         return Math.abs(x - y) <= Math.max(SAME_WORK_XP, 0.1 * Math.max(x, y));
     });
 }
 
-/** The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. `passes` come from blockPasses. */
+/**
+ * The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. A pass
+ * of no ticks is a row that the run skipped, so it shows no pace. `passes` come from blockPasses.
+ */
 export function goldPasses(plan: readonly string[], passes: readonly RowPass[]): Map<string, RowPass> {
-    const byRow = Map.groupBy(passes.toSorted((a, b) => a.ticks - b.ticks), p => p.row);
+    const byRow = Map.groupBy(passes.filter(p => p.ticks > 0).sort((a, b) => a.ticks - b.ticks), p => p.row);
     return new Map([...new Set(plan.map(blockOf))].flatMap(row => {
         const list = byRow.get(row) ?? [];
         const usual = list.map(p => list.filter(q => sameWork(p.work, q.work))).reduce((most, l) => l.length > most.length ? l : most, []);
@@ -201,15 +224,47 @@ export function goldSplits(gold: ReadonlyMap<string, RowPass>): Gold | null {
     return list.length ? { ticks: list.reduce((n, p) => n + p.ticks, 0), rows: Object.fromEntries(list.map(p => [p.row, { ticks: p.ticks, account: p.account }])) } : null;
 }
 
-const LOST_ROWS = 8;
-/** The rows of one run that cost the most board ticks against the best clean pass of the same work. `passes` come from blockPasses. */
-export function lostRows(passes: readonly RowPass[], gold: ReadonlyMap<string, RowPass>, labels: ReadonlyMap<string, string> = new Map()): LostRow[] {
-    return passes.flatMap(p => {
-        const best = gold.get(p.row), lost = best ? p.ticks - best.ticks : 0;
+/**
+ * The ticks that a pass took more than the best pass because its drops came later: the kills above those of the best pass
+ * for as many drops, at the pace of the best pass. It counts only a drop that both passes hunted.
+ */
+function dropLuck(pass: RowPass, best: RowPass): number {
+    const hunt = (p: RowPass, item: DropHunt['item']) => (p.hunts ?? []).filter(h => h.item === item)
+        .reduce((sum, h) => ({ kills: sum.kills + h.kills, drops: sum.drops + h.drops, ticks: sum.ticks + h.ticks }), { kills: 0, drops: 0, ticks: 0 });
+    let luck = 0;
+    for (const item of new Set(pass.hunts?.map(h => h.item))) {
+        const mine = hunt(pass, item), theirs = hunt(best, item);
+        if (!theirs.kills || !theirs.drops) continue;
+        const later = mine.kills - theirs.kills / theirs.drops * mine.drops;
+        luck += Math.max(0, Math.min(later * theirs.ticks / theirs.kills, mine.ticks - theirs.ticks));
+    }
+    return Math.round(Math.min(luck, pass.ticks - best.ticks));
+}
+
+/** The number of rows in a list of the costliest rows. */
+export const LOST_ROWS = 8;
+/** The cost of a lost row without the ticks that drop luck took. Better play can win this part. */
+export const costWithoutLuck = (l: LostRow): number => l.cost - (l.luck ?? 0) * l.open;
+/**
+ * The rows of one run that cost the most board ticks against the best clean pass of the same work: the first LOST_ROWS by
+ * `cost`, and each row that is among the first by its cost without luck. `passes` come from blockPasses.
+ */
+export function lostRows(passes: readonly RowPass[], gold: ReadonlyMap<string, RowPass>, labels: ReadonlyMap<string, string> = new Map(),
+    peers: ReadonlyMap<string, readonly RowPass[]> = new Map()): LostRow[] {
+    const rows = passes.flatMap(p => {
+        // The most common load sets the overall reference. A different load can have its own clean comparison.
+        const reference = gold.get(p.row);
+        const best = p.work?.supplies || reference?.work?.supplies
+            ? peers.get(p.row)?.find(q => sameWork(p.work, q.work)) ?? reference
+            : reference;
+        const lost = best ? p.ticks - best.ticks : 0;
         if (!best || lost <= 0 || !p.open || !sameWork(p.work, best.work, p.running ? Object.keys(p.work?.xp ?? {}) : undefined)) return [];
         const title = BLOCKS.find(b => blockKey(b.rows) === p.row)?.title ?? rowTitle(p.row, labels.get(p.row) ?? '');
-        return [{ row: p.row, title, ticks: p.ticks, best: best.ticks, bestBy: best.account, open: p.open, cost: lost * p.open }];
-    }).sort((a, b) => b.cost - a.cost).slice(0, LOST_ROWS);
+        const luck = dropLuck(p, best);
+        return [{ row: p.row, title, ticks: p.ticks, best: best.ticks, bestBy: best.account, open: p.open, cost: lost * p.open, ...luck > 0 ? { luck } : {} }];
+    });
+    const first = (cost: (l: LostRow) => number) => rows.toSorted((a, b) => cost(b) - cost(a)).slice(0, LOST_ROWS);
+    return [...new Set([...first(l => l.cost), ...first(costWithoutLuck)])];
 }
 
 type Row = { level: number; ticks: number; rank: number };
@@ -245,18 +300,31 @@ export function finishedRun(snapshot: IronSnapshot | null, account: string): Fin
     return { account, score, times: Object.fromEntries(times), rank: rowsOf(snapshot, account).get(boardIdOf(OVERALL_CATEGORY)!)!.rank || null };
 }
 
-/** The boards of a finished run in the order that it completed them, each against the best finished run. */
-export function finishedSplits(run: FinishedRun, best: FinishedRun | null): Pick<Split, 'id' | 'label' | 'ticks' | 'delta'>[] {
+/** The boards of a finished run in the order that it completed them, each against another finished run. */
+export function finishedSplits(run: FinishedRun, other: FinishedRun | null): Pick<Split, 'id' | 'label' | 'ticks' | 'delta'>[] {
     return ironmanBoards().map(({ board, category }) => {
         const id = boardIdOf(category)!, ticks = run.times[id]!;
-        return { id, label: board, ticks, delta: best ? ticks - best.times[id]! : null };
+        return { id, label: board, ticks, delta: other ? ticks - other.times[id]! : null };
     }).sort((a, b) => a.ticks - b.ticks);
 }
 
-/** Rank 1 of the Iron Man Overall board, when that account has completed it. */
-export function overallTarget(snapshot: IronSnapshot | null): Target | null {
-    const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[0];
+/** Rank 1 of the Iron Man Overall board, or another `rank`, when that account has completed it. */
+export function overallTarget(snapshot: IronSnapshot | null, rank = 1): Target | null {
+    const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[rank - 1];
     return top && top.level >= boardMax(OVERALL_CATEGORY) ? { name: top.name, ticks: top.ticks } : null;
+}
+
+/** The Overall time that an account is set against: rank 1, or rank 2 for the account that holds rank 1 itself. */
+export function overallRival({ target, second }: Pick<Race, 'target' | 'second'>, account: string): { rank: 1 | 2; rival: Target | null } {
+    return target?.name === account.toLowerCase() ? { rank: 2, rival: second } : { rank: 1, rival: target };
+}
+
+/** An Overall time against its rival, in words. A forecast is level with it while the difference is smaller than its usual miss. */
+export function overallWords(race: Pick<Race, 'target' | 'second'>, account: string, ticks: number, miss = 0): string {
+    const { rank, rival } = overallRival(race, account), n = (v: number) => v.toLocaleString('en-US'), first = rank === 2 ? ['rank 1'] : [];
+    if (!rival) return first.join('');
+    const diff = ticks - rival.ticks;
+    return [...first, `${!diff || Math.abs(diff) < miss ? 'level with' : `${n(Math.abs(diff))} ticks ${diff < 0 ? 'ahead of' : 'behind'}`} rank ${rank} ${rival.name} (${n(rival.ticks)})`].join(', ');
 }
 
 /** The accounts with every board complete, on the hiscores or on their receipts. */
@@ -315,7 +383,7 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         if (skills.every(s => s.state === 'done')) overall.state = 'done';
         if (best) overall.delta = overall.ticks - best.times[overall.id]!;
     }
-    const target = overallTarget(snapshot);
+    const { rival } = overallRival({ target: overallTarget(snapshot), second: overallTarget(snapshot, 2) }, input.account);
     splits.sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity));
     const next = splits.find(s => s.state !== 'done' && s.ticks !== null);
     if (next) next.state = 'next';
@@ -334,7 +402,7 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         next: left.slice(0, 3).map(r => rowTitle(r.id, r.label)),
         splits, done, open: BOARD_COUNT - done, score,
         delta: score !== null && best ? score - best.score : null,
-        toBeat: target && overall.ticks !== null ? overall.ticks - target.ticks : null,
+        toBeat: rival && overall.ticks !== null ? overall.ticks - rival.ticks : null,
         miss: overall.state !== 'done' && overall.ticks !== null ? usualMiss(input.clock, overall.ticks) : null,
         source: input.source ?? null,
         waiting: input.waiting ?? [],

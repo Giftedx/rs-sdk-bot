@@ -40,8 +40,6 @@ import {
     type RuniteSpot,
 } from '../../packages/workers/src/gather/runite-spot';
 
-/** The heroes-runite stand tile (SITE_WATCH). */
-export const SPOTTER_STAND = SITE_WATCH['heroes-runite'].stand;
 /** Write the record at least this often so the runner sees a live spotter. */
 export const SPOT_HEARTBEAT_MS = SITE_HEARTBEAT_MS;
 /** The time between two reads of the served account's row while the spotter waits logged out. */

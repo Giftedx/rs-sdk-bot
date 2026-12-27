@@ -22,7 +22,7 @@ import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
     withPublicIronmanActivities, ironmanTarget, type IronmanBoardId as BoardId,
-    liveStartFromStatus, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
+    liveStartFromStatus, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
     rankOptimizationLevers, writeIronmanAccountOrder, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
@@ -126,8 +126,10 @@ if (import.meta.main) {
         live = liveStartFromStatus(JSON.parse(readFileSync(statusFile, 'utf8')), keep, skills);
         console.error(`Live start: ${statusFile} after ${keep} rows: ${live.coins.toLocaleString('en-US')} coins, ${live.laws} laws`);
     }
+    const own = account === undefined ? undefined : loadIronmanAccountOrder(account);
+    const cuts = loadIronmanAccountCuts(account);
     const optimized = account !== undefined
-        ? optimizeIronmanTail(withQuestMoves(loadIronmanAccountOrder(account) ?? [], activities), snapshot, mode, loadIronmanAccountOrder(account) ?? seeds[0] ?? [], keep, seeds, live)
+        ? optimizeIronmanTail(withQuestMoves(own ?? [], activities, cuts), snapshot, mode, own ?? seeds[0] ?? [], keep, seeds, live)
         : optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--next') ? [...seeds, ...(loadIronmanNextOrder() ? [loadIronmanNextOrder()!] : [])] : seeds);
     if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
     if (args.includes('--write-account')) {
@@ -140,7 +142,7 @@ if (import.meta.main) {
     // The same order ranked on the all-players boards: finishes do not depend on the snapshot, only the ranks.
     const allPlayers = paths.allPlayers === null ? null : (() => {
         const snap = loadFullHiscoreBoards(paths.allPlayers!);
-        return { path: paths.allPlayers!, takenAt: snap.takenAt, result: simulateIronmanSchedule(optimized.order.map(s => s.id), activities, snap, mode, live) };
+        return { path: paths.allPlayers!, takenAt: snap.takenAt, result: simulateIronmanSchedule(optimized.order.map(s => s.id), activities, snap, mode, live, cuts) };
     })();
 
     if (args.includes('--json')) {

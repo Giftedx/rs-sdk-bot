@@ -166,7 +166,7 @@ export function verifyRangedComparison(folder:string){
  const output={ok:Object.values(checks).every(Boolean),checks,evidence:folder};
  console.log('RANGED_SAVED_PROOF '+JSON.stringify(output));return output.ok;
 }
-// 'localhost' resolves to ::1 on Windows, but the web transport binds 0.0.0.0 only.
+// 'localhost' resolves to ::1 on Windows, but the web transport binds IPv4 only.
 export function pointRangedComparisonBot(envPath:string,port:number){pointBotAt(envPath,port,port+1,RANGED_BOT_HOST);}
 async function run(template:string,mode:string,target=RANGED_COMPARISON_TARGET){
  if(!['adaptive','chickens','troopers'].includes(mode))throw Error('comparison method must be adaptive, chickens or troopers');

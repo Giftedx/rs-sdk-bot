@@ -546,6 +546,14 @@
   },
   {
    "id": "cook-35",
+   "waterfall": {
+    "label": "Finish eight Fruit Blasts and trigger the wine",
+    "ticks": {"floor": 3, "realistic": 3},
+    "evidence": "MEASURED",
+    "source": "Run 52040251707, seeds 7/8/9. extra:haggis-cook-35 reaches 12,000 Cooking XP in 3 ticks in each run. The grapes and water are in trade-start.",
+    "xp": {"cooking": 12000},
+    "supplies": [{"item": "unfinished cocktail", "itemId": 2082, "count": 8}, {"item": "lemon slices", "itemId": 2106, "count": 8}]
+   },
    "label": "Finish 8 cocktails to Cooking 35, make 1 wine",
    "serves": [
     "cooking"
@@ -1254,6 +1262,16 @@
   },
   {
    "id": "magic-anvil",
+   "waterfall": {
+    "label": "Enchant nine ruby rings and 81 diamond rings after the wine",
+    "ticks": {"floor": 298, "realistic": 298},
+    "evidence": "MEASURED",
+    "source": "Run 52040251707, seeds 7/8/9. extra:haggis-cook-35 starts with Magic 53 and gains 148,950 XP. The 301-tick ledger includes 3 ticks to cook, 294 to enchant and 4 for session overhead.",
+    "xp": {"magic": 148950},
+    "minLevel": {"magic": 53},
+    "requires": ["cook-35", "smith-20", "magic-45"],
+    "supplies": [{"item": "staff of fire", "itemId": 1387, "count": 1}, {"item": "staff of air", "itemId": 1381, "count": 1}, {"item": "tin ore", "itemId": 438, "count": 12}, {"item": "copper ore", "itemId": 436, "count": 12}, {"item": "iron ore", "itemId": 440, "count": 4}, {"item": "nature rune", "itemId": 561, "count": 16}]
+   },
    "label": "Enchant ladder to Magic 80 (Charge level), foreground",
    "serves": [
     "magic"
@@ -1305,6 +1323,14 @@
   },
   {
    "id": "superheat-stun",
+   "waterfall": {
+    "label": "Superheat only the iron still needed for Magic 80 during stuns",
+    "ticks": {"floor": 72, "realistic": 72},
+    "evidence": "MEASURED",
+    "source": "Run 52040727482, extra:haggis-arena-knights, seeds 7/8/9. 24/22/24 casts in 72/66/72 ticks. Together with Fire Wave the smallest gain was 64,962 XP. Pack for 49 casts in case the fights give less XP.",
+    "xp": {"magic": 31800, "smithing": 7500},
+    "supplies": [{"item": "iron ore", "itemId": 440, "count": 49}, {"item": "nature rune", "itemId": 561, "count": 49}]
+   },
    "label": "Superheat iron ore via courier during Ardougne knight stuns (Magic 75->80 + Smithing XP)",
    "serves": [
     "magic",
@@ -1849,6 +1875,19 @@
   },
   {
    "id": "runecraft",
+   "waterfall": {
+    "label": "Craft air to 44, then body to 99 with banking carriers",
+    "ticks": {"floor": 1751, "realistic": 1754},
+    "evidence": "MEASURED",
+    "source": "Run 52045742095, seeds 7/8/9. Air 1 to 45 in 7 loads (72/72/71 ticks). Body from the lower level 44 boundary to 99 in 194 loads (1682/1679/1682 ticks). Each of the 16 body carriers delivers 12 loads, two deliver a thirteenth. Reserve a talisman per participant at each altar.",
+    "relogs": {"count": {"floor": 1, "realistic": 1}, "evidence": "MEASURED", "source": "One handoff between the air and body cases. Travel is separate."},
+    "via": ["body-ruins"],
+    "supplies": [
+     {"item": "rune essence", "itemId": 1436, "count": 5427},
+     {"item": "air talisman", "itemId": 1438, "count": 8},
+     {"item": "body talisman", "itemId": 1446, "count": 17}
+    ]
+   },
    "label": "Craft at the highest altar, helpers trade essence in",
    "serves": [
     "runecraft"
@@ -1951,6 +1990,16 @@
   },
   {
    "id": "thieve",
+   "waterfall": {
+    "label": "Walk from Lady Servil and pickpocket knights to Thieving 99",
+    "ticks": {"floor": 1685, "realistic": 1850},
+    "evidence": "MEASURED",
+    "source": "Run 52040727482, extra:haggis-arena-knights, seeds 7/8/9. 1,685/1,682/1,850 ticks including the ore trips. Keep each cost with its relogs (2,123/2,174/2,444 charged).",
+    "at": "lady-servil",
+    "deadTicks": {"floor": 72, "realistic": 72},
+    "relogs": {"count": {"floor": 73, "realistic": 99}, "evidence": "MEASURED", "source": "72/81/98 internal relogs plus the handoff from Fight Arena."},
+    "supplies": [{"item": "lobster", "itemId": 379, "count": 40}]
+   },
    "label": "Pickpocket ladder (men, warrior women, guards, knights)",
    "serves": [
     "thieving"
@@ -2494,6 +2543,12 @@
   {
    "id": "druid",
    "label": "Druidic Ritual (6,250 Herblore)",
+   "supplies": [
+    { "item": "raw beef", "itemId": 2132, "count": 1 },
+    { "item": "raw rat meat", "itemId": 2134, "count": 1 },
+    { "item": "raw bear meat", "itemId": 2136, "count": 1 },
+    { "item": "raw chicken", "itemId": 2138, "count": 1 }
+   ],
    "serves": [
     "questpoints"
    ],
@@ -2635,6 +2690,14 @@
   },
   {
    "id": "witch",
+   "waterfall": {
+    "label": "Witch's House with Fire Wave and Protect from Melee",
+    "ticks": {"floor": 301, "realistic": 314},
+    "evidence": "MEASURED",
+    "source": "Run 52040251707, seeds 7/8/9. extra:haggis-witch ledger 301/314/304 from 10 HP and Defence 1. Four points and at least 162,892 Hitpoints XP. Keep only the fixed reward in the schedule.",
+    "minLevel": {"prayer": 43, "magic": 75},
+    "supplies": [{"item": "leather gloves", "itemId": 1059, "count": 1}, {"item": "cheese", "itemId": 1985, "count": 1}, {"item": "prayer potion(4)", "itemId": 2434, "count": 1}, {"item": "lobster", "itemId": 379, "count": 4}, {"item": "blood rune", "itemId": 565, "count": 30}, {"item": "air rune", "itemId": 556, "count": 150}]
+   },
    "label": "Witch's House (158,125 Hitpoints)",
    "serves": [
     "hitpoints",
@@ -4456,7 +4519,7 @@
   },
   {
    "id": "quests-rest",
-   "label": "Remaining 6 quests to 145 QP (all quests)",
+   "label": "Six long quests for 22 QP",
    "serves": [
     "questpoints"
    ],
@@ -4480,6 +4543,141 @@
    ],
    "evidence": "MEASURED",
    "source": "145 QP over 68 quests (quest.constant:72-139); 6 remaining very long quests measured at seeds 7, 8 and 9 (hosted-bench runs 44865391541 & 44865699954, burst: true, 18/18 PASS, 0 capped)",
+   "at": "anywhere"
+  },
+  {
+   "id": "qp-fenkenstrain",
+   "label": "Creature of Fenkenstrain",
+   "publicOnly": true,
+   "serves": ["questpoints"],
+   "requires": ["quests-medium"],
+   "minLevel": { "crafting": 20, "thieving": 25 },
+   "ticks": { "floor": 1713, "realistic": 1720 },
+   "qp": 2,
+   "xp": { "thieving": 25000 },
+   "lump": true,
+   "supplies": [
+    { "item": "spade", "itemId": 952, "count": 1 },
+    { "item": "needle", "itemId": 1733, "count": 1 },
+    { "item": "bronze wire", "itemId": 1794, "count": 3 },
+    { "item": "silver bar", "itemId": 2355, "count": 1 },
+    { "item": "thread", "itemId": 1734, "count": 5 },
+    { "item": "coins", "itemId": 995, "count": 53 }
+   ],
+   "evidence": "ESTIMATE",
+   "source": "Hosted route 50713961752, 62-qp-fenkenstrain alone, seeds 7/8/9: 1713/1720/1717 ticks, 0 relogs, 53 coins each (ironman-boards.json). Priest in Peril and Nature Spirit are in quests-medium. Haggis has not rehearsed the handoff.",
+   "at": "anywhere"
+  },
+  {
+   "id": "slayer-stage",
+   "label": "Bank the Slayer kit at Varrock East and pack for Lost City",
+   "variant": { "group": "slayer-start", "option": "waterfall" },
+   "publicOnly": true,
+   "serves": ["slayer", "overall"],
+   "requires": ["waterfall", "witch", "prayer", "magic-45"],
+   "minLevel": { "attack": 87, "strength": 83, "hitpoints": 72, "magic": 76, "agility": 77, "prayer": 99 },
+   "ticks": { "floor": 24, "realistic": 27 },
+   "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "Delivery logs out before the Lost City login." },
+   "lump": true,
+   "at": "bank:varrock-east-bank:0",
+   "endAt": "lumbridge-spawn",
+   "evidence": "MEASURED",
+   "source": "Run 52042800299, extra:slayer-haggis-delivery-dagger, player ledger 24/26/27 before the quest. The helper has its own clock.",
+   "patches": [{
+    "lever": "slayer-whip",
+    "set": { "ticks": { "floor": 25, "realistic": 32 }, "source": "Run 52042800299, extra:slayer-haggis-delivery-whip, player ledger 26/32/25. The player banks the notes and teleports to Lumbridge." }
+   }],
+   "supplies": [
+    { "item": "bronze axe", "itemId": 1351, "count": 1 },
+    { "item": "knife", "itemId": 946, "count": 1 },
+    { "item": "prayer potion(4)", "itemId": 2434, "count": 2 },
+    { "item": "lobster", "itemId": 379, "count": 6 },
+    { "item": "law rune", "itemId": 563, "count": 2 },
+    { "item": "air rune", "itemId": 556, "count": 6 },
+    { "item": "earth rune", "itemId": 557, "count": 2 },
+    { "item": "amulet of strength", "itemId": 1725, "count": 1 },
+    { "item": "coins", "itemId": 995, "count": 15000 },
+    { "item": "law rune", "itemId": 563, "count": 120 },
+    { "item": "air rune", "itemId": 556, "count": 600 },
+    { "item": "earth rune", "itemId": 557, "count": 120 },
+    { "item": "fire rune", "itemId": 554, "count": 120 },
+    { "item": "water rune", "itemId": 555, "count": 120 },
+    { "item": "shark", "itemId": 385, "count": 60 },
+    { "item": "super attack(3)", "itemId": 145, "count": 24 }
+   ]
+  },
+  {
+   "id": "slayer-early",
+   "label": "Finish melee and Slayer with a poisoned dragon dagger",
+   "variant": { "group": "slayer-start", "option": "waterfall" },
+   "publicOnly": true,
+   "serves": ["attack", "strength", "defence", "hitpoints", "slayer", "overall"],
+   "requires": ["slayer-stage", "quest-zanaris"],
+   "ticks": { "floor": 61562, "realistic": 70861 },
+   "xp": { "slayer": "to99", "attack": "to99", "strength": "to99", "defence": "to99", "hitpoints": "to99" },
+   "lump": true,
+   "at": "lumbridge-spawn",
+   "endAt": "bank:seers-village-bank:0",
+   "supplies": [
+    { "item": "dragon dagger(p)", "itemId": 1231, "count": 1 },
+    { "item": "super strength(3)", "itemId": 157, "count": 6 },
+    { "item": "super strength(4)", "itemId": 2440, "count": 5 }
+   ],
+   "evidence": "MEASURED",
+   "source": "Run 52040064807, extra:slayer-haggis-delivery-dagger, from the Lost City shed with the delivered kit in the bank. Ledger 66475/63409/61562. Run 52042800299 gives 68412/70861/68997. All five skills reach 99.",
+   "patches": [{
+    "lever": "slayer-whip",
+    "set": {
+     "label": "Earn the dusty key and finish melee and Slayer with a whip",
+     "ticks": { "floor": 50170, "realistic": 58625 },
+     "relogs": { "count": { "floor": 2, "realistic": 2 }, "evidence": "MEASURED", "source": "Two relogs between equipping at Varrock East, Velrak and Slayer." },
+     "supplies": [
+      { "item": "abyssal whip", "itemId": 4151, "count": 1 },
+      { "item": "dragonfire shield", "itemId": 1540, "count": 1 },
+      { "item": "super strength(3)", "itemId": 157, "count": 24 },
+      { "item": "games necklace(8)", "itemId": 3853, "count": 8 },
+      { "item": "shark", "itemId": 385, "count": 8 },
+      { "item": "law rune", "itemId": 563, "count": 3 },
+      { "item": "air rune", "itemId": 556, "count": 9 },
+      { "item": "water rune", "itemId": 555, "count": 1 },
+      { "item": "fire rune", "itemId": 554, "count": 2 }
+     ],
+     "source": "Run 52040064807, extra:slayer-haggis-delivery-whip, player ledger 40+403+51969 / 40+410+58175 / 40+398+49778. Run 52042800299 gives 40+404+49726 / 40+389+49787 / 40+417+52041. The return from the shed is included. See research/haggis-run.md."
+    }
+   }]
+  },
+  {
+   "id": "slayer-99",
+   "variant": { "group": "slayer-start", "option": "journal" },
+   "label": "Slayer 1 to 99 with Chaeldar and Turael",
+   "publicOnly": true,
+   "serves": ["slayer", "overall"],
+   "requires": ["quest-zanaris", "qp-fenkenstrain"],
+   "minQp": 147,
+   "minLevelSource": "Match the start of the measured full row in 51855714391. An earlier start changes the available tasks, hit rate and cost of supplies.",
+   "minLevel": {
+    "attack": 99, "strength": 99, "defence": 99, "hitpoints": 99, "prayer": 99, "magic": 99, "ranged": 99,
+    "cooking": 99, "woodcutting": 99, "fletching": 99, "fishing": 99, "firemaking": 99, "crafting": 99,
+    "smithing": 99, "mining": 99, "herblore": 99, "agility": 99, "thieving": 99, "runecraft": 99
+   },
+   "ticks": { "floor": 56638, "realistic": 62881 },
+   "xp": { "slayer": "to99" },
+   "lump": true,
+   "supplies": [
+    { "item": "coins", "itemId": 995, "count": 37300, "note": "Includes the dragon dagger purchase in Zanaris" },
+    { "item": "diamond", "itemId": 1601, "count": 1, "note": "Pay the Zanaris market gate. Keep the Dramen staff from Lost City." },
+    { "item": "law rune", "itemId": 563, "count": 120 },
+    { "item": "air rune", "itemId": 556, "count": 300 },
+    { "item": "earth rune", "itemId": 557, "count": 60 },
+    { "item": "fire rune", "itemId": 554, "count": 42 },
+    { "item": "water rune", "itemId": 555, "count": 23 },
+    { "item": "cosmic rune", "itemId": 564, "count": 2 },
+    { "item": "shark", "itemId": 385, "count": 20 },
+    { "item": "amulet of strength", "itemId": 1725, "count": 1 },
+    { "item": "weapon poison", "itemId": 187, "count": 1 }
+   ],
+   "evidence": "ESTIMATE",
+   "source": "Hosted route 51855714391 at 5f52e4651f, seeds 7 to 12. SESSION_CHECKPOINT playtime after plan-73-slayer-99 less plan-72-rc-fire-yanille: 62170/62070/62881/62775/56638/58626 ticks. No relog. All 69 quests and the other 99s precede the tasks. Includes solo preparation. Helper staging and travel need a Haggis rehearsal (research/haggis-run.md).",
    "at": "anywhere"
   },
   {
@@ -4551,7 +4749,7 @@
    "evidence": "MEASURED",
    "source": "hosted CI 45512262278 scripts/measure/haggis-stage-fast.ts vampireBolt=310 (10 HP, Attack 1, Protect from Melee, Fire Bolt): 120,625 Attack XP, 3 QP",
    "supplies": [
-    { "item": "beer", "count": 1 },
+    { "item": "beer", "itemId": 1917, "count": 1 },
     { "item": "hammer", "count": 1 },
     { "item": "garlic", "count": 1 },
     { "item": "law rune", "count": 2 },
@@ -4661,6 +4859,13 @@
   },
   {
    "id": "quest-zanaris",
+   "waterfall": {
+    "label": "Earn the Dramen staff and enter Zanaris from Lumbridge",
+    "ticks": {"floor": 622, "realistic": 833},
+    "evidence": "MEASURED",
+    "source": "Run 52040064807, extra:slayer-haggis-delivery-whip and extra:slayer-haggis-delivery-dagger. Quest ledger 757/770/646 (whip), 622/637/725 (dagger). Run 52042800299 gives 740/653/634 (whip), 753/833/693 (dagger). Three points from each.",
+    "relogs": {"count": {"floor": 1, "realistic": 1}, "evidence": "MEASURED", "source": "One handoff from Lost City to the next worker."}
+   },
    "label": "Lost City from quests-rest, MEASURED",
    "serves": [
     "questpoints"
@@ -4785,6 +4990,16 @@
   },
   {
    "id": "rival-fight-arena",
+   "waterfall": {
+    "label": "Fight Arena with Fire Wave before the knights",
+    "ticks": {"floor": 421, "realistic": 443},
+    "evidence": "MEASURED",
+    "source": "Run 52040727482, extra:haggis-arena-knights, seeds 7/8/9. 421/436/443 ticks, 54,375 Thieving XP and at least 33,162 Magic XP. Two points accounted for in quests-rest.",
+    "requires": ["slayer-early", "mine"],
+    "minLevel": {"magic": 76, "prayer": 43},
+    "xp": {"attack": 304375, "thieving": 54375, "magic": 33162},
+    "supplies": [{"item": "coins", "itemId": 995, "count": 20}, {"item": "blood rune", "itemId": 565, "count": 60}, {"item": "air rune", "itemId": 556, "count": 300}, {"item": "prayer potion(4)", "itemId": 2434, "count": 2}, {"item": "lobster", "itemId": 379, "count": 4}]
+   },
    "label": "Fight Arena (Thieving 1-57, Attack)",
    "serves": [
     "thieving",
@@ -4914,6 +5129,13 @@
   },
   {
    "id": "cocktail-wine-timer",
+   "waterfall": {
+    "label": "Finish fermenting the banked wine while enchanting",
+    "ticks": {"floor": 0, "realistic": 0},
+    "evidence": "MEASURED",
+    "source": "Run 52040251707, seeds 7/8/9. Cooking 99 landed 21 ticks into the Magic job on all three saves.",
+    "background": {"floor": 21, "realistic": 21}
+   },
    "label": "Wine timer ferments the bank (background)",
    "serves": [
     "cooking"

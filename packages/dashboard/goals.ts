@@ -2,7 +2,7 @@ import { COST_RECEIPTS,netCosts } from './net-costs';
 import { gearProgress,questProgress,batchCosts } from './goal-details';
 import { SKILLS } from '../planner/src/haggis';
 import { xpForLevel } from '../planner/src/curve';
-import type { Race } from '../planner/src/race-splits';
+import { overallRival, type Race } from '../planner/src/race-splits';
 import { COMBAT_SKILLS, type GoalEvidence, type OwnerGoals } from '../core/src/owner-goals';
 
 export {
@@ -122,14 +122,17 @@ const RUN_STATE={playing:'plays',held:'is on hold',offline:'is offline',done:'is
 
 /** The race in a few lines. The numbers are those of the race reader (packages/planner/src/race-splits.ts); the Race panel shows the rest. */
 function raceCard(race:Race|null|undefined):Lane{
- const run=race?.runs.find(r=>r.state==='playing')??race?.runs.find(r=>r.state!=='done'),best=race?.best,target=race?.target;
+ const run=race?.runs.find(r=>r.state==='playing')??race?.runs.find(r=>r.state!=='done'),target=race?.target;
+ // The hiscores name a run that ended up to an hour later. Its own files give its score at once.
+ const best=[race?.best??null,...(race?.runs??[]).filter(r=>r.state==='done')].reduce<{account:string;score:number}|null>((b,r)=>r?.score!=null&&(!b||r.score<b.score)?{account:r.account,score:r.score}:b,null);
  const card={title:'Iron Man race',opens:'race',rows:(race?.finished??[]).map((f):GoalRow=>({label:f.account,value:`score ${num(f.score)}${f.rank?` · Overall rank ${f.rank}`:''}`,source:'packages/planner/src/race-splits.ts'}))};
  if(!run)return{...card,metric:'No run is in play',meta:best?`Our best run is ${best.account}, with a score of ${num(best.score)}.`:'',blocker:'',next:'A new run shows here when it starts.'};
- const off=(n:number)=>`${num(Math.abs(n))} ticks ${n<0?'ahead of':'behind'} rank 1`,near=run.miss==null?'':`, give or take ${num(run.miss)}`;
+ const {rank}=overallRival(race!,run.account),final=run.splits.some(x=>x.id==='overall'&&x.state==='done');
+ const off=(n:number)=>`${num(Math.abs(n))} ticks ${n<0?'ahead of':'behind'} rank ${rank}`,near=run.miss==null?'':`, give or take ${num(run.miss)}`;
  const close=run.toBeat!=null&&run.miss!=null&&Math.abs(run.toBeat)<run.miss,closing=run.splits.find(x=>x.state==='next'),open=run.splits.filter(x=>x.state!=='done').map(x=>x.label);
  return{...card,metric:`${run.done} of ${run.splits.length} boards`,share:run.done/run.splits.length,
   meta:lines(`${run.account} ${RUN_STATE[run.state]}.`,
-   run.toBeat!=null&&target&&(close?`Overall is too close to call: the forecast is ${off(run.toBeat)}${near}.`:`The forecast for Overall is ${off(run.toBeat)}${near}.`),
+   run.toBeat!=null&&target&&(final?`Overall is finished${rank===2?' at rank 1':''}, ${off(run.toBeat)}.`:close?`Overall is too close to call: the forecast is ${off(run.toBeat)}${near}.`:`The forecast for Overall is ${off(run.toBeat)}${near}.`),
    run.delta!=null&&best&&`The forecast score is ${num(Math.abs(run.delta))} ${run.delta<0?'better':'worse'} than our best run, ${best.account}.`),
   blocker:open.length?`${some(open,4)}${open.length>4?' boards':''}.`:'',
   next:closing?`${closing.label} closes${closing.ticks==null?'':` at about ${num(closing.ticks)} ticks`}.`:''};
@@ -190,6 +193,12 @@ function ownerGoalCards(state:any):Lane[]|null{
 }
 
 // Pure, read-only projection. Historical receipts never become current staging or live promotion.
+/** The goal cards of the page. They read files that other programs write, and a wrong record in one must not hold the rest of the page. */
+export function goalCards(state:any,input:GoalInputs):Lane[]{
+ try{return goalProgress(state,input);}
+ catch(error){return[{title:'Goals',metric:'Not known',meta:'',blocker:`A record behind these cards is wrong: ${error instanceof Error?error.message:String(error)}`,next:'Repair the record, or the program that writes it.',rows:[]}];}
+}
+
 export function goalProgress(state:any,input:GoalInputs):Lane[]{
  const owner=ownerGoalCards(state);if(owner)return owner;
  input={...input,items:Array.isArray(input.items)?input.items:[],quests:Array.isArray(input.quests)?input.quests:[],questConstants:typeof input.questConstants==='string'?input.questConstants:'',receipts:input.receipts??{}};

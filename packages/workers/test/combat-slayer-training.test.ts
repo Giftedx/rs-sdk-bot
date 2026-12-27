@@ -8,7 +8,16 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { slayerBank } from '../src/combat/slayer-training';
+
+test('Slayer banks from the monkey camp only through open gates', () => {
+    const here = { worldX: 2920, worldZ: 3027, level: 0 };
+    const actor = { skills: {}, varps: {}, items: [] };
+    expect(slayerBank(here, () => actor)).toMatchObject({ x: 3092, z: 3243 });
+    expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
+    expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
+});
+import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -43,6 +52,7 @@ test('assignment lines cover first, repeat and gem recovery with wrapped names',
     expect(readSlayerTask("Excellent, you're doing great. Your new task is to kill 12 Kalphite.")).toEqual({ name: 'kalphite', left: 12 });
     expect(readSlayerTask("You're currently assigned to kill cave crawlers; only 8 more to go.")).toEqual({ name: 'cave crawlers', left: 8 });
     expect(readSlayerTask('You need something new to hunt.')).toBe('unassigned');
+    expect(readSlayerTask("You're still hunting something; come back when you've finished your task.")).toBe('open');
     expect(readSlayerTask('I need another assignment.')).toBeUndefined();
     expect(() => readSlayerTask('Your new task is to kill 18 Dragons.')).toThrow('unsupported');
     expect(() => readSlayerTask('Your new task is to kill 0 Bears.')).toThrow('unsupported');
@@ -73,7 +83,62 @@ test('first assignment and repeat assignment both use observed text and send a s
     }
 });
 
-test('a silent approach can reacquire Turael once without repeating any dialogue page', async () => {
+// Stop test of the Slayer row at 10%, seed 7: the account died with 85 hellhounds left and lost its gem. The master named no
+// task, and the row ended with `Slayer assignment not observed`.
+test('a master who sees an open task ends the talk, Turael with "No, thanks.", and a skip still takes the new task', async () => {
+    const talk = async (pages: { text: string; choices?: string[] }[], opts?: { skip?: boolean; master?: 'turael' | 'vannaka' }) => {
+        let tick = 0;
+        const clicks: string[] = [], at = () => pages[Math.floor(tick / 2)];
+        const session = {
+            tick: () => tick,
+            onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+            sdk: {
+                getState: () => ({ recentDialogs: [] }),
+                getDialog: () => {
+                    const page = at();
+                    return page ? { isOpen: true, text: page.text, pageId: page.text, options: (page.choices ?? ['Click here to continue']).map((text, index) => ({ index, text })) } : null;
+                },
+                clickDialogByText: async (choice: string) => { clicks.push(choice); return { success: true }; },
+                sendClickDialog: async () => ({ success: true }),
+            },
+        } as unknown as Session;
+        return { task: await readSlayerDialogue(session, false, () => false, 0, opts), clicks };
+    };
+    const ask = { text: 'Select an option', choices: ['I need another assignment.', 'Er...nothing...'] };
+    const open = "You're still hunting something; come back when you've finished your task.";
+    expect(await talk([ask, { text: open }], { master: 'vannaka' })).toEqual({ task: 'open', clicks: ['I need another assignment.'] });
+    const hard = [ask, { text: "You're still hunting something, although it's a tougher assignment than I'd normally give..." }, { text: 'Choose', choices: ['Yes, please.', 'No, thanks.'] }];
+    expect(await talk(hard)).toEqual({ task: 'open', clicks: ['I need another assignment.', 'No, thanks.'] });
+    expect(await talk([...hard, { text: 'Your new task is to kill 25 Bears.' }], { skip: true }))
+        .toEqual({ task: { name: 'bears', left: 25 }, clicks: ['I need another assignment.', 'Yes, please.'] });
+});
+
+test('a new enchanted gem comes from the shop of the master, and a held gem costs nothing', async () => {
+    const calls: unknown[] = [];
+    let pack: { id: number }[] = [], stock = [{ id: 4155, count: 50, buyPrice: 1 }], tick = 0;
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: { getInventory: () => pack, getState: () => ({ shop: { shopItems: stock } }) },
+        bot: {
+            openShop: async (shop: RegExp) => { calls.push(shop.source); return { success: true, message: '' }; },
+            buyFromShop: async (item: { id: number }, count: number) => { calls.push([item.id, count]); pack = [{ id: item.id }]; },
+            closeShop: async () => { calls.push('close'); },
+        },
+    } as unknown as Session;
+    await buySlayerGem(session, 'Vannaka', () => false);
+    expect(calls).toEqual(['^Vannaka$', [4155, 1], 'close']);
+    await buySlayerGem(session, 'Vannaka', () => false);
+    expect(calls).toHaveLength(3);
+    pack = [];
+    stock = [];
+    await expect(buySlayerGem(session, 'Vannaka', () => false)).rejects.toThrow('gem purchase unobserved');
+    expect(calls.at(-1)).toBe('close');
+});
+
+// Hosted run 51800109697 seed 8, ticks 33527 to 33592: after the second Talk the account stands diagonal to Turael, and the
+// server sends no page and no message for 57 ticks. One extra click was not enough.
+test('a silent approach clicks Turael again every 6 ticks, and never after the first page', async () => {
     let tick = 0;
     const calls: number[] = [];
     const session = {
@@ -81,13 +146,68 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
         sdk: {
             getState: () => ({ nearbyNpcs: [{ id: 70, name: 'Turael', index: 45 }], recentDialogs:
-                tick < 15 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }] }),
+                tick < 27 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }] }),
             getDialog: () => null,
             sendInteractNpc: async (index: number, op: number) => { calls.push(tick, index, op); return { success: true }; },
         },
     } as unknown as Session;
     expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
-    expect(calls).toEqual([6, 45, 1]);
+    expect(calls).toEqual([6, 45, 1, 12, 45, 1, 18, 45, 1, 24, 45, 1]);
+});
+
+// Hosted run 51772684753 seed 9, ticks 1014 to 1079: Turael walks along the wall of his house. The first Talk opens no page,
+// the second one ends with "I can't reach that!", and the master stays on the far side of the wall for two more clicks.
+test('a master behind a wall gets one more click for each refusal of the server', async () => {
+    let tick = 0;
+    const clicks: number[] = [], refusals: number[] = [];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) {
+            queueMicrotask(() => {
+                tick++;
+                if ([9, 11, 13].includes(tick)) refusals.push(tick);
+                cb();
+            });
+            return () => {};
+        },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 70, name: 'Turael', index: 5765 }],
+                gameMessages: [{ tick: -3, text: "I can't reach that!" }, ...refusals.map(t => ({ tick: t, text: "I can't reach that!" }))],
+                recentDialogs: tick < 16 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }],
+            }),
+            getDialog: () => null,
+            sendInteractNpc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
+    expect(clicks).toEqual([6, 9, 11, 13]);
+});
+
+// A skip reads no result from the page of an open task. No page is open for some ticks after it, and a refusal can come late.
+test.each(['dialog', 'list'])('the page of an open task ends the approach: no click after it (page in the %s)', async source => {
+    let tick = 0;
+    const clicks: number[] = [], pages = [{ from: 3, to: 4, text: "You're still hunting something, although it's a tougher assignment than I'd normally give..." },
+        { from: 12, to: 13, text: 'Your new task is to kill 18 Rats.' }];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 70, name: 'Turael', index: 5765 }],
+                gameMessages: tick < 7 ? [] : [{ tick: 7, text: "I can't reach that!" }],
+                recentDialogs: source === 'dialog' ? [] : pages.flatMap((p, i) => (tick < p.from ? [] : [{ observationId: 11 + i, text: [p.text] }])),
+            }),
+            getDialog: () => {
+                const i = source === 'dialog' ? pages.findIndex(p => tick >= p.from && tick <= p.to) : -1;
+                return i < 0 ? null : { isOpen: true, pageId: String(i), text: pages[i]!.text, options: [{ index: 0, text: 'Click here to continue' }] };
+            },
+            sendClickDialog: async () => ({ success: true }),
+            sendInteractNpc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10, { skip: true })).toEqual({ name: 'rats', left: 18 });
+    expect(clicks).toEqual([]);
 });
 
 test('extra:slayer-site-rats and extra:slayer-port-sarim-rats use the six Lumbridge rats on the near side of the wall', () => {
@@ -299,6 +419,44 @@ test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async
     expect(walks).toEqual([3207]);
 });
 
+// Hosted route run 51760754012 seed 7: the row began with 1 Prayer point in the store of the Magic Guild and ended there.
+test('a Prayer trip from an upper floor goes to the ground before the altar search', async () => {
+    let at = { worldX: 2592, worldZ: 3090, level: 1 };
+    const walks: number[] = [];
+    const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+    const trip = () => rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test',
+        { leave: async () => {}, recharge: async () => at.level === 0 });
+    expect(await trip()).toBe(true);
+    expect(walks).toEqual([3207]);
+    // From the ground the search takes the nearest altar itself.
+    at = { worldX: 2651, worldZ: 3290, level: 0 };
+    expect(await trip()).toBe(true);
+    expect(walks).toEqual([3207]);
+});
+
+// Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
+test('a Prayer trip from the hellhound chambers leaves by teleport', async () => {
+    const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }];
+    const trip = async (worldX: number, worldZ: number, inventory: { id: number; count: number }[]) => {
+        let at = { worldX, worldZ, level: 0 };
+        const calls: string[] = [];
+        const s = { sdk: { getState: () => ({ player: at }), getInventory: () => inventory, getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+        const ok = await rechargeSlayerPrayer(s, async p => { calls.push('walk ' + p.x + ' ' + p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test', {
+            leave: async () => { calls.push('leave'); at = { worldX: 2884, worldZ: 3398, level: 0 }; },
+            recharge: async () => at.worldZ < 6400,
+        });
+        expect(ok).toBe(true);
+        return calls;
+    };
+    expect(await trip(2860, 9840, runes)).toEqual(['walk 3243 3207']);
+    expect(await trip(2860, 9840, [])).toEqual(['leave']);
+    // The other camps of the dungeon have no spider on the way out.
+    expect(await trip(2905, 9800, runes)).toEqual(['leave']);
+    // The second way in takes the supplies of the task again: a dose, when the pack holds none.
+    const hunt = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8').split("throw Error('Slayer altar trip gave no Prayer points')")[1]!;
+    expect(hunt.slice(0, hunt.indexOf('await enterSite();'))).toContain('if (taverleyTask) await slayerSupplies(');
+});
+
 test('a dragon dagger is poisoned once and is not given up for a dropped scimitar', () => {
     for (const id of [1215, 1231, 1305, 1333, 4151]) expect(wantsDroppedScimitar(id)).toBe(false);
     for (const id of [undefined, 1287, 1289]) expect(wantsDroppedScimitar(id)).toBe(true);
@@ -377,6 +535,23 @@ test('a burst of confirmed hits can bridge a dry streak, without counting stale 
     expect(stalled(37869, [events[3]!, { ...events[2]!, sourceType: 'other_player' }])).toBe(true);
 });
 
+test('the wait for a respawn does not use up the time to kill, and a camp without credit still ends the hunt', () => {
+    const budget = slayerStallBudget('kalphite');
+    const hunt = { since: 24_914, victim: 6946, victimSince: 24_995 };
+    // extra:slayer-kalphite-pursuit: all workers in reach were dead for 81 ticks.
+    expect(slayerCreditStalled(24_999, hunt.since, hunt.victim, [], budget.maxTicks, budget.minTicks)).toBe(true);
+    expect(slayerHuntEnded({ ...hunt, now: 24_999 }, [], budget)).toBe(false);
+    expect(slayerHuntEnded({ ...hunt, now: hunt.victimSince + budget.minTicks }, [], budget)).toBe(true);
+    // Without a target: longer than the 180 ticks of a wolf.
+    expect(slayerHuntEnded({ now: 1180, since: 1000, victim: undefined, victimSince: -1 }, [], budget)).toBe(false);
+    expect(slayerHuntEnded({ now: 1200, since: 1000, victim: undefined, victimSince: -1 }, [], budget)).toBe(true);
+    // A new target for each click gives no endless hunt.
+    expect(slayerHuntEnded({ now: 1324, since: 1000, victim: 7, victimSince: 1320 }, [], budget)).toBe(false);
+    expect(slayerHuntEnded({ now: 1325, since: 1000, victim: 7, victimSince: 1320 }, [], budget)).toBe(true);
+    // A target since the last kill: the old limit.
+    expect(slayerHuntEnded({ now: 1085, since: 1000, victim: 7, victimSince: 1000 }, [], budget)).toBe(true);
+});
+
 test('a gem resume spends one attack on the assigned mob and exits on confirmed Slayer XP', async () => {
     let tick = 0, xp = 0, attacks = 0;
     const pages = [
@@ -439,6 +614,22 @@ test('Slayer takes only castable travel supplies and tops up a held stack', () =
     // One Dramen staff opens Zanaris for Chaeldar.
     expect(slayerWithdrawals([], [{ id: 772, count: 2 }])).toEqual([{ id: 772, amount: 1 }]);
     expect(slayerWithdrawals([{ id: 772, count: 1 }], [{ id: 772, count: 1 }])).toEqual([]);
+});
+
+test('Taverley supplies travel together from the existing bank stop, after food, boosts and the gem', () => {
+    const key = { id: 1590, count: 1 }, shield = { id: 1540, count: 1 }, gem = { id: 4155, count: 1 };
+    const bank = [key, shield];
+    const both = [{ id: 1590, amount: 1 }, { id: 1540, amount: 1 }];
+    expect(slayerWithdrawals([], bank)).toEqual(both);
+    expect(slayerWithdrawals([], [key])).toEqual([]);
+    expect(slayerWithdrawals([], [shield])).toEqual([]);
+    expect(slayerWithdrawals([key], bank)).toEqual(both.slice(1));
+    expect(slayerWithdrawals([shield], bank)).toEqual(both.slice(0, 1));
+    expect(slayerWithdrawals([], bank, 99, 90, [shield])).toEqual(both.slice(0, 1));
+    const crowded = Array.from({ length: 19 }, () => ({ id: 329, count: 1 }));
+    expect(slayerWithdrawals(crowded, [...bank, gem])).toEqual([{ id: 4155, amount: 1 }, ...both]);
+    expect(slayerWithdrawals([...crowded, gem], [...bank, { id: 995, count: 900 }])).toEqual([{ id: 995, amount: 900 }]);
+    expect(slayerWithdrawals(crowded, [...bank, { id: 157, count: 2 }])).toEqual([{ id: 157, amount: 1 }]);
 });
 
 test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third teleport after two Camelot casts', () => {
@@ -539,6 +730,46 @@ test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the d
     // A short shelf sells what it holds. An empty shelf stops the task.
     expect(await supplies(50, [], 2)).toEqual([2]);
     await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
+});
+
+test('a poisoned account drinks one of the doses that it bought before it walks back to the crawlers', async () => {
+    const trip = async (poisoned: boolean, ids: number[] = [], stopAtShop = false) => {
+        let tick = 0;
+        const cash = { id: 995, slot: 0, count: 15_000 };
+        const bottle = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] });
+        const inventory: { id: number; slot: number; count: number }[] = [cash, ...ids.map((id, i) => bottle(id, i + 1))];
+        const item = { id: 175, count: 10, buyPrice: 432 };
+        const session = { tick: () => tick, onTick(cb: () => void) { const timer = setInterval(() => { tick++; cb(); }, 0); return () => clearInterval(timer); },
+            sdk: { getInventory: () => inventory, getState: () => ({ player: { hp: 35 }, shop: { shopItems: [item] } }),
+                sendUseItem: async (slot: number) => { inventory.find(i => i.slot === slot)!.id += 2; return { success: true }; } },
+            bot: { openShop: async () => ({ success: true }), closeShop: async () => {},
+                buyFromShop: async (_item: unknown, amount: number) => {
+                    cash.count -= amount * item.buyPrice;
+                    for (let i = 0; i < amount; i++) inventory.push(bottle(item.id, inventory.length));
+                } } } as unknown as Session;
+        const poison = { seenTick: -1, poisoned, immuneUntil: -Infinity };
+        await slayerSupplies(session, 'cave crawlers', async () => {}, () => stopAtShop && inventory.length > 1, 4, poison);
+        return [inventory.slice(1).map(i => i.id), poison.poisoned];
+    };
+    expect(await trip(true)).toEqual([[177, 175, 175, 175], false]);
+    expect(await trip(false)).toEqual([[175, 175, 175, 175], false]);
+    // The Hitpoint rule stops the row at the shop. The dose comes first: the logout waits for the last poison hit.
+    expect(await trip(true, [], true)).toEqual([[177, 175, 175, 175], false]);
+    // Enough doses in the pack: no trip, and the camp drinks at low Hitpoints.
+    expect(await trip(true, [175])).toEqual([[175], true]);
+});
+
+import { trollApproach } from '../src/combat/slayer-training';
+
+test('a bank-assisted cast or a resume beyond the west gate never backtracks through Dad', () => {
+    const at = (worldX: number, worldZ: number, level = 0) => trollApproach({ worldX, worldZ, level });
+    expect(at(2895, 3618)).toBe('west');
+    expect(at(2901, 3618)).toBe('north');
+    expect(at(2917, 3628)).toBe('north');
+    expect(at(2916, 3631)).toBe('camp');
+    expect(at(2890, 3679)).toBe('camp');
+    expect(at(2890, 3679, 1)).toBe('west');
+    expect(at(2918, 3610)).toBe('west');
 });
 
 test('a troll task keeps off the arena path when the pack or the bank holds the Trollheim Teleport', () => {
@@ -726,6 +957,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('cockatrice', rich)).toBe(false);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 5_100 })).toBe(false);
+    const shield = { ...rich, hasMirrorShield: true, slayerLevel: 25, defenceLevel: 20 };
+    expect(shouldSkipSlayerTask('cockatrice', shield)).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', { ...shield, slayerLevel: 24 })).toBe(true);
+    expect(shouldSkipSlayerTask('cockatrice', { ...shield, defenceLevel: 19 })).toBe(true);
+    expect(shouldSkipSlayerTask('cockatrice', { ...shield, defenceLevel: 1, hasMirrorShield: false, coins: 15_000 })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', { ...shield, defenceLevel: 19, atCamp: true })).toBe(true);
     // The laws of the row come before the shield: 56 owned laws of 77 leave 21 to buy at 240 coins, beside 3,300 for the next task.
     expect(slayerCoinReserve(998_457, 99, 56)).toBe(8_340);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 13_439, keepCoins: 8_340 })).toBe(true);
@@ -763,15 +1000,11 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
         expect(shouldSkipSlayerTask(tav, { ...rich, hasAntiDragonShield: true })).toBe(true);
         expect(shouldSkipSlayerTask(tav, { ...rich, hasDustyKey: true, hasAntiDragonShield: true })).toBe(false);
     }
-    // Bloodveld requires Slayer 60 + Nose peg (or 300 gp); Shadow warriors requires Legends' Quest; Trolls requires Troll Stronghold.
-    expect(shouldSkipSlayerTask('bloodveld', rich)).toBe(true);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 59, hasNosePeg: true })).toBe(true);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 200 })).toBe(true);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 300 })).toBe(false);
-    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: true, coins: 0 })).toBe(false);
+    // Bloodveld requires Slayer 50 (slayer_req.enum) and no gear; Shadow warriors requires Legends' Quest; Trolls requires Troll Stronghold.
+    expect([49, 50].map(slayerLevel => shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel, coins: 0 }))).toEqual([true, false]);
     expect([44, 45].map(slayerLevel => shouldSkipSlayerTask('infernal mages', { ...rich, slayerLevel, coins: 0 }))).toEqual([true, false]);
     // Specters hit through the prayer, nechryael cost too much food, and greater demons have no camp.
-    for (const name of ['aberrant specters', 'nechryael', 'greater demons']) expect(shouldSkipSlayerTask(name, { ...rich, slayerLevel: 99, hasNosePeg: true })).toBe(true);
+    for (const name of ['aberrant specters', 'nechryael', 'greater demons']) expect(shouldSkipSlayerTask(name, { ...rich, slayerLevel: 99 })).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', rich)).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', { ...rich, hasLegendsAccess: true })).toBe(false);
     // Dagannoths need Horror from the Deep. The camp holds the 120 HP melee kinds, inside the cavern box of the exit.
@@ -803,8 +1036,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 5 }], 45)).toBe(false); // Camelot-only not east
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);
-    expect(slayerWithdrawals([], [{ id: 4168, count: 1 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 554, count: 30 }], 62, 30))
-        .toEqual([{ id: 4168, amount: 1 }, { id: 563, amount: 30 }, { id: 556, amount: 150 }, { id: 554, amount: 30 }]);
+    expect(slayerWithdrawals([], [{ id: 4166, count: 1 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 554, count: 30 }], 62, 30))
+        .toEqual([{ id: 4166, amount: 1 }, { id: 563, amount: 30 }, { id: 556, amount: 150 }, { id: 554, amount: 30 }]);
     // Full-grind withdrawal loads up to 90 Laws + Air buffer for looted Laws + up to 4 banked Super Attack vials (respecting <= 20 slot cap).
     expect(slayerWithdrawals(
         [],
@@ -822,6 +1055,11 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     // Boost potion withdrawals never crowd pack past 20 slots.
     const crowdedPack = Array.from({ length: 19 }, (_, i) => ({ id: 329, count: 1, slot: i }));
     expect(slayerWithdrawals(crowdedPack, [{ id: 145, count: 16 }], 99, 90)).toEqual([{ id: 145, amount: 1 }]);
+    // Both potions are staged. Make room for the damage boost even if attack alone could fill the pack.
+    const both = [{ id: 145, count: 12 }, { id: 157, count: 12 }];
+    expect(slayerWithdrawals(crowdedPack, both)).toEqual([{ id: 157, amount: 1 }]);
+    expect(slayerWithdrawals(crowdedPack.slice(0, 16), both)).toEqual([{ id: 157, amount: 3 }, { id: 145, amount: 1 }]);
+    expect(slayerWithdrawals([...crowdedPack.slice(0, 18), { id: 157, count: 1 }], both)).toEqual([{ id: 145, amount: 1 }]);
     // Boost potion selector drinks lowest-dose vial first on boost-worthy tasks and skips low-HP Turael tasks or already-boosted stats.
     expect(pickSlayerBoostPotion('bloodveld', { level: 99, baseLevel: 99 }, { level: 99, baseLevel: 99 }, [
         { slot: 4, id: 145 }, { slot: 5, id: 149 },
@@ -883,13 +1121,18 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
 
     // Tiered Slayer weapon upgrade planner (Dragon dagger -> Rune sword -> Adamant sword -> null).
-    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
+    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, craftingLevel: 1, questPoints: 147, hasLostCity: true };
     expect(chooseSlayerWeaponUpgrade(ddsReady)).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 32_500 })).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772, 1601, 1215]) })).toBeNull(); // already owns DDS
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, weaponId: 1333 })).toBeNull(); // already wears Rune scimitar
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000 })).toBe('rune_sword'); // e.g. live IronKilt ~22k gp
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772]) })).toBe('rune_sword'); // missing Diamond -> Rune sword
+    // The market door takes a cut diamond. The account cuts its own when it has a chisel and Crafting 43.
+    const uncut = { ...ddsReady, ownedIds: new Set([1329, 772, 1617, 1755]) };
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 43 })).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 42 })).toBe('rune_sword');
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 99, ownedIds: new Set([1329, 772, 1617]) })).toBe('rune_sword'); // no chisel
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 16_000 })).toBeNull(); // e.g. live IronHaggis ~16k gp keeps banked weapon
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000, questPoints: 20 })).toBe('adamant_sword'); // <32 QP -> Adamant sword
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, remainingXp: 50_000 })).toBeNull(); // near 99 -> skip trip
@@ -1557,6 +1800,8 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
     expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 2195, cost: 325, goldBar: false, wool: false, mould: false });
     expect(choose(200_000)).toBeNull();
     expect(choose(881_000, { 1601: 1 })).toBeNull();
+    // Live HaggisNew: its only diamond is uncut, and it opens the market door for the dragon dagger.
+    expect(choose(998_000, { 1601: 0, 1617: 1 })).toBeNull();
     // Both gems in stock: strength gives more damage. Legends' Quest keeps its ruby.
     expect(choose(881_000, { 1619: 2 })?.kind).toBe('amulet_of_strength');
     expect(choose(881_000, { 1619: 1 })?.kind).toBe('amulet_of_power');

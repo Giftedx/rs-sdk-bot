@@ -177,6 +177,20 @@ test('the pack after Tribal Totem gives the lake its slots: food, the totem key 
     expect(lakeDrops([{ id: 554, count: 5000 }])).toEqual([]);
 });
 
+test('the leftovers of finished quests give the lake its last slots, and an open quest keeps its items', () => {
+    // The practice pack of HaggisNew's plan after Tribal Totem (hosted run 51780264485, seed 8): 21 free slots of 22.
+    const inv = [{ id: 995, count: 677 }, { id: 563, count: 2 }, { id: 314, count: 39 }, { id: 303, count: 1 }, { id: 555, count: 2 },
+        ...Array.from({ length: 5 }, () => ({ id: 373, count: 1 })), ...Array.from({ length: 15 }, () => ({ id: 329, count: 1 })),
+        { id: 2864, count: 1 }, { id: 2871, count: 1 }, { id: 3899, count: 1 }];
+    const free = (drops: number[]) => 28 - inv.filter(i => !drops.includes(i.id)).length;
+    const open = lakeDrops(inv, () => 'started');
+    for (const id of [2864, 2871, 3899]) expect(open).not.toContain(id);
+    expect(free(open)).toBe(21);
+    const done = lakeDrops(inv, () => 'complete');
+    expect(free(done)).toBe(24);
+    expect(done).not.toContain(314);
+});
+
 test('the potion step serves Lubufu only on Karamja, before the quest starts and with the levels for a karambwan', () => {
     const ready = {
         onKaramja: true, toadflaxShort: 2, trio: 'not started', junglePotion: 'complete', nets: 1,

@@ -24,5 +24,31 @@
       "slayer": "slayer-99",
       "questpoints": "qp-fenkenstrain"
     }
+  },
+  "WeeHaggis": {
+    "run": "51855714391",
+    "closes": {
+      "attack": "knight-coins",
+      "thieving": "thieve-knights",
+      "cooking": "fish-3t-shilo",
+      "fishing": "fish-3t-shilo",
+      "woodcutting": "wc-3t-draynor",
+      "firemaking": "wc-3t-draynor",
+      "strength": "monkey-madness",
+      "hitpoints": "monkey-madness",
+      "mining": "mine-zoo-iron",
+      "defence": "dragon-slayer",
+      "crafting": "craft-flax",
+      "fletching": "fletch-willow",
+      "smithing": "smith-superheat-shop-99",
+      "ranged": "ranged-dragons",
+      "magic": "watchtower",
+      "agility": "qp-troll-chain",
+      "prayer": "pray-finish",
+      "herblore": "herb-druids",
+      "questpoints": "qp-fenkenstrain",
+      "runecraft": "rc-fire-yanille",
+      "slayer": "slayer-99"
+    }
   }
 }

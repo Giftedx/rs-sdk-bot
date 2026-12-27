@@ -2,8 +2,7 @@
 // the best owned melee weapon, the shield that goes with it (if the account owns one) and 14 HP of trout or cake from
 // the bank. The kit is the engine's choice (packages/planner/src/gear-progression.ts selectProgressiveLoadout), so any
 // weapon the account can wield serves; a stage with no wearable melee weapon, held or banked, ends missing=weapon.
-// Cow mode wears the rest of the loadout from the bank itself. The army accounts bank their kit elsewhere
-// (packages/planner/src/autopilot.ts COW_BANDS).
+// Cow mode wears the rest of the loadout from the bank itself. The army accounts bank their kit elsewhere.
 import type {Session} from '../packages/core/src/inprocess';
 import {waitUntil} from '../packages/core/src/ticks';
 import {questFlags} from '../packages/core/src/quest-status';

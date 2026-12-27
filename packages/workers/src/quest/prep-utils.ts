@@ -9,6 +9,7 @@ import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '..
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { offMap } from '../../../core/src/shop-index';
+import { waitUntil } from '../../../core/src/ticks';
 import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
@@ -457,6 +458,23 @@ export async function buyVialsOfWaterWithFallback(
     return q.cnt(VIAL_OF_WATER);
 }
 
+/**
+ * Opens a make menu with `open`, clicks its `button` and waits for the product. True when `made` holds.
+ * It waits for the button and not for any box: the kitten of Gertrude's Cat asks for food in a box of its own, and a click
+ * before the menu shows is lost. A menu that is still open gets the click with no new `open`, which would close it.
+ * Cases extra:sweep-fenk (the lightning conductor) and extra:legends-prep-orb (the unpowered orb).
+ */
+export async function makeFromMenu(s: Session, button: number, open: () => Promise<unknown>, made: () => boolean, tries = 5): Promise<boolean> {
+    const shown = () => !!s.sdk.getDialog()?.options?.some(o => o.componentId === button);
+    for (let t = 0; t < tries && !made(); t++) {
+        if (!shown()) await open();
+        if (!(await waitUntil(s, () => made() || shown(), { timeoutTicks: 6 })) || made()) continue;
+        await s.sdk.sendClickComponent(button);
+        await waitUntil(s, made, { timeoutTicks: 8 });
+    }
+    return made();
+}
+
 export async function pickupGroundItem(
     q: QuestPrepHandle,
     label: string,
@@ -635,4 +653,22 @@ export function bloomDropSlot(inv: readonly { id: number; slot: number; name?: s
 
 export function isMyrequeCutsceneLevel(level: number): boolean {
     return level === 1 || level === 2;
+}
+
+/**
+ * The visible ghast in combat at `reach` tiles or less. The charge of a druid pouch makes a ghast visible when it attacks
+ * (ghast.rs2 [ai_opplayer2,ghast_invis]), and then it strikes each 4 ticks. Each strike closes the chat box
+ * (npc_combat_melee.rs2 [proc,playerhit_n_melee]), so a talk of more than 4 ticks does not end while it fights the account.
+ */
+export function strikingGhast<T extends { index: number; name: string; combatLevel?: number; inCombat?: boolean; distance: number }>(npcs: readonly T[], reach = 2): T | undefined {
+    return npcs.filter(n => /^ghast$/i.test(n.name) && (n.combatLevel ?? 0) > 0 && !!n.inCombat && n.distance <= reach).sort((a, b) => a.distance - b.distance)[0];
+}
+
+/**
+ * The tiles of the two uncut rubies that the Skeleton Hellhound of In Search of the Myreque gives to its killer
+ * (routequest_myreque.rs2:604-605). They lie two tiles east of its south-west tile, so beside its two by two body.
+ */
+export function hellhoundRubyTiles(npc: { x: number; z: number; tileX?: number; tileZ?: number }): Array<{ x: number; z: number }> {
+    const x = (npc.tileX ?? npc.x) + 2, z = npc.tileZ ?? npc.z;
+    return [{ x, z }, { x, z: z - 1 }];
 }

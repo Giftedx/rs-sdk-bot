@@ -23,6 +23,10 @@ export const markRelogEnded = (s: Session): void => { relogEnded.add(s); };
 export const isRelogPending = (s: Session): boolean => pending.has(s);
 export const setRelogPending = (s: Session, on: boolean): void => { if (on) pending.add(s); else pending.delete(s); };
 
+/** The session that a loan (scripts/ironman-live-run/plan-row-live.ts borrowSession) was made of, or undefined for a real session. */
+export const BORROWED_FROM = Symbol.for('rsbot.borrowedFrom');
+export const borrowedFrom = <T extends Session>(s: T): T | undefined => (s as T & { [BORROWED_FROM]?: T })[BORROWED_FROM];
+
 // The logged-out wait of a relog, by account name (relogSession `beforeLogin`). The login takes it after its fleet claim
 // (inprocess/connect.ts), so the claim's own seconds pass inside the wait and do not move the login tick.
 const loginWaits = new Map<string, () => Promise<void>>();

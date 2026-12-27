@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -12,6 +12,9 @@ describe('cutPlan', () => {
     });
     test('cuts slayer-99 early and caps each second entry at two tasks', () => {
         expect(plan('slayer-99').map(c => [c.at, c.tick, c.tasks])).toEqual([[10, 6_000, 2], [30, 18_000, 2], [60, 36_000, 2]]);
+    });
+    test('a row with a percentage has that one cut', () => {
+        expect(plan('rune-axe@30', 'rune-axe@60', 'slayer-99@30').map(c => [c.row, c.at, c.tick, c.tasks])).toEqual([['rune-axe', 30, 180, 0], ['rune-axe', 60, 360, 0], ['slayer-99', 30, 18_000, 2]]);
     });
     test('has no cut for a row that only logs in, and names a row the rehearsal did not reach', () => {
         expect(plan('herb-34-unlock')).toEqual([]);
@@ -31,9 +34,10 @@ test('the shards hold each cut once and share the work', () => {
 });
 
 test('the dispatch input round-trips, and other text is refused', () => {
-    const args = { rows: ['rune-axe', 'qp-troll-chain'], at: [25, 50, 75], run: '51694684025', shards: 8, sets: ['IRONMAN_ELIGIBLE=1'] };
+    const args = { rows: ['rune-axe', 'qp-troll-chain@60'], at: [25, 50, 75], run: '51694684025', shards: 8, crash: false, sets: ['IRONMAN_ELIGIBLE=1'] };
     expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, sets: [] })).sets).toEqual([]);
+    expect(parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toEqual({ ...args, crash: true });
     for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x'])
         expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
 });
@@ -47,6 +51,15 @@ test('ci.yml plays each shard count of the sweep and keeps the one-row probe apa
     expect(yml.split('\n  route-probe:')[1]!.split('runs-on:')[0]).toContain("!contains(inputs.route_args, '--probe-cuts')");
 });
 
+test('a download that ends without its files gets one more try', () => {
+    let tries = 0;
+    expect(twice(() => { if (++tries === 1) throw Error('gh run download: no end in 180000 ms'); return 'files'; })).toBe('files');
+    expect(tries).toBe(2);
+    tries = 0;
+    expect(() => twice(() => { tries++; throw Error('gone'); })).toThrow('gone');
+    expect(tries).toBe(2);
+});
+
 describe('a finished cut', () => {
     const cut: Cut = { row: 'legends-quest', at: 50, tick: 2_000, tasks: 0, uncut: 4_000 };
     const mark = 'ROW_CUT {"at":2000,"ticks":2015,"position":[2776,9341,0],"gap":120}\n';
@@ -55,6 +68,16 @@ describe('a finished cut', () => {
         const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":true,"ticks":4300,"result":null}', mark, 9_000);
         expect(r).toMatchObject({ ok: true, ticks: 4_300, first: 2_015, position: [2776, 9341, 0], step: null, line: null });
         expect(sweepTable([r])).toContain('+300');
+    });
+
+    test('a crash shows the time alone, and a failed one shows the planned stop at the same tick', () => {
+        const crash = { stood: 501, from: [2776, 9341, 0], hp: [61, 12] as [number, number], low: 3 };
+        const died = `ROW_CUT ${JSON.stringify({ at: 2_000, ticks: 2_516, position: [3222, 3218, 0], gap: 120, crash })}\n`;
+        const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":false,"ticks":null}', died, 9_000);
+        expect(r).toMatchObject({ ok: false, first: 2_516, crash });
+        expect(sweepTable([r])).toContain('501 hp 61>12 (3) from 2776,9341,0');
+        expect(sweepTable([{ ...r, planned: { ok: true, ticks: 4_100, step: null, line: null } }])).toContain('CRASH FAILED');
+        expect(sweepTable([{ ...r, planned: { ok: false, ticks: null, step: 'x', line: 'y' } }])).toContain('BOTH FAILED');
     });
 
     test('names the failing step of the second entry, not a line of the first', () => {

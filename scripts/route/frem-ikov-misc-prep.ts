@@ -1,12 +1,14 @@
 // Strict prep for the qp-frem-ikov-misc row: raw shark (The Fremennik Trials), gold ring fallback (Throne of
 // Miscellania), and 20 limpwurt roots + Fletching 65 Yew shortbow (Temple of Ikov).
-// Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]
+// `exit` only leaves the lighthouse, where Horror from the Deep ends: no walk of another worker starts there.
+// Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov|exit> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
 import { bankOpenNow, bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { cheapestSite, siteCrowd, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
@@ -19,7 +21,7 @@ import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fle
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
 import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
-import { ikovInPlace } from '../../packages/workers/src/quest/resume';
+import { ikovInPlace, vikingSeerHouse } from '../../packages/workers/src/quest/resume';
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
@@ -258,15 +260,10 @@ export async function castTeleportTo(s: Session, comp: string, dest: { x: number
     // IfButton(teleport) in the same tick as leaveBank() is rejected with modal=5 (isComponentVisible).
     if (bankOpenNow(s)) await leaveBank(s);
     await bankShut(s);
-    await s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' });
-    return waitUntil(
-        s,
-        () => {
-            const p = s.sdk.getState()?.player;
-            return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 12;
-        },
-        { timeoutTicks: 8 },
-    );
+    return castUntilLanded(s, comp, () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 12;
+    });
 }
 
 async function openBankAt(s: Session, tile: { x: number; z: number; level: number }, label: string) {
@@ -364,7 +361,10 @@ async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: 
     await s.bot.closeInterface();
 }
 
-async function prepSharks(s: Session, deadlineTick: number) {
+export async function prepSharks(s: Session, deadlineTick: number) {
+    // Peer banks everything before his trial, and his house has no way to a bank: the quest goes on there.
+    const at = s.sdk.getState()?.player;
+    if (at && vikingSeerHouse({ x: at.worldX, z: at.worldZ, level: at.level })) return;
     await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
     const vikingState = questFlags((s as { client?: unknown }).client)?.find(q => q.name === 'The Fremennik Trials')?.state;
     const pNow = s.sdk.getState()?.player;
@@ -1420,7 +1420,8 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
     const qFlags = questFlags((s as { client?: unknown }).client) ?? [];
     const questKnown = qFlags.some(q => q.state !== 'unknown');
-    const bigBonesTarget = questKnown
+    // IKOV_BIG_BONES=0: the bone yard of a later row gives the Prayer XP, also when the hunt has raised Ranged before a stop.
+    const bigBonesTarget = process.env.IKOV_BIG_BONES === '0' ? 0 : questKnown
         ? ikovBigBonesTarget({
               prayerXp: s.sdk.getSkill('Prayer')?.experience ?? 0,
               rangedXp: s.sdk.getSkill('Ranged')?.experience ?? 0,
@@ -1647,8 +1648,8 @@ if (import.meta.main) {
     const capArg = process.argv.find(a => /^CAP=\d+$/.test(a));
     const siteArg = (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).find(k => process.argv.includes(`HOB_SITE=${k}`));
     const cap = capArg ? Number(capArg.split('=')[1]) : mode === 'ikov' ? 30000 : 12000;
-    if (!account || (mode !== 'sharks' && mode !== 'misc' && mode !== 'ikov')) {
-        throw Error('Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>] [HOB_SITE=peninsula|ice-dungeon]');
+    if (!account || (mode !== 'sharks' && mode !== 'misc' && mode !== 'ikov' && mode !== 'exit')) {
+        throw Error('Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov|exit> [CAP=<ticks>] [HOB_SITE=peninsula|ice-dungeon]');
     }
     let s: Session | undefined;
     try {
@@ -1662,7 +1663,7 @@ if (import.meta.main) {
         if (!rh.ok) throw Error(rh.detail ?? 'Rellekka low-hp recovery failed');
         if (mode === 'sharks') await prepSharks(s, deadlineTick);
         else if (mode === 'misc') await prepMisc(s, deadlineTick);
-        else await prepIkov(s, deadlineTick, siteArg);
+        else if (mode === 'ikov') await prepIkov(s, deadlineTick, siteArg);
         await finish([s], true, `frem-ikov-misc-prep ${mode} ok`);
     } catch (e) {
         if (s) await settle([s], false, String(e));

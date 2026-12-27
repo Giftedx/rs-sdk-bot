@@ -4,11 +4,96 @@ import {
     SUPER_ENERGY_IDS,
     assertSafeStageSeqAccounts,
     buildStageSeqPlan,
+    buildStagingPlan,
+    gemJobs,
+    kitchenPack,
+    druidPack,
     mergeBankStacks,
 } from './haggis-stage-seq';
+import { smithJobs } from './haggis-stage6';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
+import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('Druidic Ritual fits all four meats and uses the last charge of the original glory', () => {
+        const { stock, falador, druid: meats } = buildStagingPlan(true);
+        const druid = druidPack(meats, [{ id: 1706, count: 1 }]);
+        expect(druid.map(i => i.id).sort((a, b) => a - b)).toEqual([1706, 2132, 2134, 2136, 2138]);
+        expect(druidPack(meats, [{ id: 1708, count: 1 }])).toContainEqual({ id: 1708, amount: 1 });
+        expect(() => druidPack(meats, [{ id: 1704, count: 1 }])).toThrow('glory');
+        for (const i of druid) {
+            expect(i.amount).toBe(1);
+            expect(stock.find(s => s.id === (i.id === 1706 ? 1712 : i.id))?.count).toBeGreaterThanOrEqual(1);
+        }
+        const runes = new Set([556, 555, 563, 565]);
+        expect([...falador, ...druid].reduce((n, i) => n + (runes.has(i.id) ? 1 : i.amount), 0)).toBe(28);
+    });
+    test('the same bank supplies Doric and Witch’s House with room for the quest items', () => {
+        const { stock, falador: pack } = buildStagingPlan(true);
+        expect(stock.find(i => i.id === 1387)?.count).toBe(1);
+        expect(pack.some(i => i.id === 1387)).toBe(false);
+        const stackable = new Set([556, 555, 563, 565]);
+        expect(pack.reduce((n, i) => n + (stackable.has(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(25);
+        expect(new Set(pack.map(i => i.id)).size).toBe(pack.length);
+        for (const i of pack) expect(stock.find(s => s.id === i.id)?.count ?? 0).toBeGreaterThanOrEqual(i.amount);
+        expect(pack).toEqual(expect.arrayContaining([
+            { id: 434, amount: 6 }, { id: 436, amount: 4 }, { id: 440, amount: 2 },
+            { id: 1059, amount: 1 }, { id: 1985, amount: 1 },
+        ]));
+    });
+    test('the anvil trip takes both teleports and the hammer, then skips the bronze beginner jobs', () => {
+        expect(kitchenPack(false).map(i => i.id)).toEqual([1944, 1927, 1933, 563, 557, 556]);
+        const pack = kitchenPack(true);
+        expect(new Set(pack.map(i => i.id)).size).toBe(pack.length);
+        expect(pack).toEqual(expect.arrayContaining([
+            { id: 563, amount: 2 }, { id: 556, amount: 6 }, { id: 554, amount: 1 },
+            { id: 557, amount: 1 }, { id: 2347, amount: 1 },
+        ]));
+        expect(smithJobs(1)[0]?.band).toBe('bronze dagger');
+        expect(smithJobs(20)[0]?.band).toBe('bronze platebody');
+        expect(smithJobs(20).at(-1)?.band).toBe('adamant platebody');
+        expect(smithJobs(99)).toEqual([]);
+    });
+    test('the gem ladder uses the actual courier stocks and stops at the first possible 99', () => {
+        const { stock } = buildStagingPlan(true);
+        const jobs = gemJobs(stock);
+        expect(jobs[0]).toMatchObject({ use: 1625, on: 1755 });
+        expect(jobs.filter(j => j.use === 1625)).toHaveLength(18);
+        expect(jobs.at(-1)?.use).toBe(1631);
+        expect(jobs.filter(j => j.use === 1631).length).toBeLessThan(305);
+        expect(() => gemJobs(stock.filter(i => i.id !== 1631))).toThrow('Crafting');
+    });
+    test('a handoff at an open bank does not send another booth interaction', async () => {
+        const main = { tick: () => 30, sdk: { getState: () => ({ bank: { isOpen: true } }), getSkillXp: () => 0 } } as unknown as Parameters<typeof openBank>[0];
+        expect(await openBank(main, meter(main, 'Bank'))).toBe(0);
+    });
+    test('the Vampire Slayer pack comes from the bill and reuses the glory after one charge', () => {
+        const { stock, vampire } = buildStagingPlan(true);
+        expect(vampire).toContainEqual({ id: 1710, amount: 1 });
+        expect(vampire).toContainEqual({ id: 1917, amount: 1 });
+        expect(vampire).toContainEqual({ id: 562, amount: 50 });
+        for (const entry of vampire) {
+            expect(stock.find(i => i.id === (entry.id === 1710 ? OBJ_GLORY_4 : entry.id))?.count ?? 0).toBeGreaterThanOrEqual(entry.amount);
+        }
+    });
+    test('the opening trade and bank couriers divide one bill with no duplicate starter kit', () => {
+        const { stock, batches } = buildStagingPlan(true);
+        const first = batches[0]!;
+        expect(first.map(i => i.id).sort((a,b) => a - b)).toEqual([39,40,41,42,43,44,53,558,1381,1712]);
+        expect(first.every(i => stock.some(s => s.id === i.id && s.count === i.count))).toBe(true);
+        expect(batches.slice(1).flat().some(i => first.some(f => f.id === i.id))).toBe(false);
+        expect(batches.every(b => b.length <= 28)).toBe(true);
+        expect(stock).toEqual(buildStagingPlan().stock);
+    });
+    test('packs the public Overall bill for trade, including all carrier supplies', () => {
+        const { stock, batches } = buildStagingPlan();
+        expect(stock.length).toBeGreaterThan(100);
+        expect(stock.some(i => i.id === 1458)).toBe(false);
+        expect(stock.find(i => i.id === 1436)?.count).toBe(5427);
+        expect(batches.every(b => b.length <= 28)).toBe(true);
+        expect(batches.flat().find(i => i.id === 1437)?.count).toBe(5427);
+    });
+
     test('mergeBankStacks sums duplicate item stacks across stages cleanly', () => {
         const merged = mergeBankStacks(
             [{ id: OBJ_GLORY_4, count: 1 }, { id: 536, count: 28 }],

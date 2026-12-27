@@ -269,15 +269,16 @@ test('walkPath skips redundant runOn when already enabled and re-enables run aft
     expect(order3).toEqual(['walk', 'runOn:ok']);
 
     // Starting a walk with run off and a closed door 10 tiles ahead still activates run on tick 0 AFTER the door OpLoc.
-    let x4 = 3000, clickX4 = 3000, doorOpen4 = false, runEnabled4 = false;
+    // The button drops the pending Open and keeps the walk, so the door is clicked again in the same tick.
+    let x4 = 3000, clickX4 = 3000, doorOpen4 = false, runEnabled4 = false, pending4 = false;
     const order4: string[] = [];
     const l4 = new Set<() => void>();
     const p4 = walkPath({
         pos: () => ({ x: x4, z: 3200, level: 0 }),
         onTick: cb => { l4.add(cb); return () => l4.delete(cb); },
         walk: tx => { order4.push(`walk:${tx}`); clickX4 = tx; },
-        interactLoc: () => { order4.push('door'); clickX4 = 3010; },
-        runOn: () => { order4.push('runOn'); runEnabled4 = true; },
+        interactLoc: () => { order4.push('door'); clickX4 = 3009; pending4 = true; },
+        runOn: () => { order4.push('runOn'); runEnabled4 = true; pending4 = false; },
         runState: () => ({ enabled: runEnabled4, energy: 100 }),
         locs: () => doorOpen4 ? [] : [{ id: 1530, x: 3010, z: 3200, level: 0, name: 'Door', options: ['Open'], optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }],
         plan: (_l, f, to) => {
@@ -291,13 +292,13 @@ test('walkPath skips redundant runOn when already enabled and re-enables run aft
     for (let i = 0; i < 20 && !r4Res; i++) {
         const steps = runEnabled4 ? 2 : 1;
         for (let k = 0; k < steps && x4 !== clickX4; k++) x4 += Math.sign(clickX4 - x4);
-        if (x4 >= 3009 && !doorOpen4) doorOpen4 = true;
+        if (x4 >= 3009 && pending4) doorOpen4 = true;
         for (const cb of [...l4]) cb();
         await Promise.resolve();
     }
     const r4 = await p4;
     expect(r4.ok).toBe(true);
-    expect(order4.slice(0, 2)).toEqual(['door', 'runOn']);
+    expect(order4.filter(o => !o.startsWith('walk'))).toEqual(['door', 'runOn', 'door']);
     expect(r4.ticks).toBeLessThanOrEqual(9);
 });
 

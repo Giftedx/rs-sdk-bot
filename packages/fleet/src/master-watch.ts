@@ -4,7 +4,7 @@ export const MASTER_POLL_MS = 30_000;
 // A pass that failed runs again at the next poll. A pass that waits (for a live run, a hold, a local edit) runs again
 // after this time. While the same outcome lasts, the passes come slower: each pause is a tenth of the time so far.
 export const WAIT_RETRY_MS = 60_000;
-// A pass runs at least this often without a new head: it also puts a missing SDK patch back (reload.ts).
+// A pass runs at least this often without a new head: it also moves an SDK that is not at its pin (reload.ts).
 export const UPDATE_PASS_MS = 10 * 60_000;
 // The log gets the same line again only after this time.
 export const REPEAT_LINE_MS = 60 * 60_000;
@@ -14,7 +14,7 @@ type Outcome = 'done' | 'wait' | 'fail';
 export type LastPass = { at: number; head: string | null; outcome: Outcome; since: number };
 
 export const updateOutcome = (line: string): Outcome =>
-    !line.startsWith('RESULT ok') ? 'fail' : / live-update (?:wait|paused|vendor: .* waits )/.test(line) ? 'wait' : 'done';
+    !line.startsWith('RESULT ok') ? 'fail' : / live-update (?:wait|paused)/.test(line) ? 'wait' : 'done';
 
 export function updateDue(last: LastPass | null, head: string | null, now: number, passMs = UPDATE_PASS_MS): boolean {
     if (!last || now - last.at >= passMs) return true;

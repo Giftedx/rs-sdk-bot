@@ -1,9 +1,51 @@
 import { meleeGap, npcDead, PROTECT } from '../../../core/src/prayer-guard';
 
+/** The planks that repair the bridge to the lighthouse (quest_horror.rs2). */
+export const HORROR_PLANKS = 2;
+
+/**
+ * The planks that a visit to Razmire's store buys: the `planks` of In Search of the Myreque, and those of Horror from the Deep
+ * while that quest is open. Horror from the Deep takes two from the bank, and the next plank spawns are at the Barbarian
+ * Outpost, 650 ticks from the last quests in Morytania. A plank takes a free slot and at most 100 coins.
+ */
+export function razmireVisitPlanks(planks: number, horrorDone: boolean, freeSlots: number, coins: number): number {
+    if (planks <= 0 || horrorDone) return planks;
+    return Math.max(planks, Math.min(planks + HORROR_PLANKS, freeSlots, Math.floor(coins / 100)));
+}
+
+/** Behind the gate of the Barbarian Outpost (2545,3569): the yard with its hut, or the agility course south of the pipe (2552,3559). */
+export function barbarianOutpost(p: { x: number; z: number; level: number } | undefined): 'yard' | 'course' | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2529, 2545, 3542, 3556) || within(2546, 2553, 3542, 3555) || within(2550, 2553, 3556, 3559)) return 'course';
+    return within(2546, 2555, 3556, 3573) ? 'yard' : undefined;
+}
+export const OUTPOST_GATE = { id: 2116, x: 2545, z: 3569 } as const;
+export const OUTPOST_PIPE = { id: 2287, x: 2552, z: 3559 } as const;
+export const OUTPOST_WEST = { x: 2544, z: 3569, level: 0 } as const;
+
 // The junior's death animation is the last opportunity to switch before the
 // dialogue and spawn camera. The first active form starts in applayer2.
 export function juniorDefeated(n: any, st: any): boolean {
     return n?.id === 1347 && npcDead(n, st);
+}
+
+/** The ticks without the junior in view that end its fight when nobody saw it die. */
+export const JUNIOR_GONE_TICKS = 5;
+
+/**
+ * Whether the junior's fight is over: its death showed and it is gone, or it was out of view for JUNIOR_GONE_TICKS. One state of
+ * the spawn cutscene can lack it. In hosted run 51785175679, seed 7, the bot took that for its death, and the mother does not
+ * come while the junior lives (horror_dagannoth.rs2 spawn_dagmother).
+ */
+export function createJuniorFight(): (n: any, st: any) => boolean {
+    let dead = false, gone = 0;
+    return (n, st) => {
+        if (!n) return dead || ++gone >= JUNIOR_GONE_TICKS;
+        gone = 0;
+        dead ||= juniorDefeated(n, st);
+        return false;
+    };
 }
 
 // horror_lighthousekeeper.rs2:274-301 spawns jr1 (1344) -> jr2 (1345) -> jr3 (1346) -> jr4 (1347)
@@ -70,6 +112,10 @@ export const HORROR_BASALT_SOUTH: readonly BasaltRockStep[] = [
     [4553, 2522, 3602, (_x, z) => z <= 3599],
     [4551, 2522, 3597, (_x, z) => z <= 3594],
 ];
+
+/** On a rock between the shore north of the Barbarian Outpost and the lighthouse island (z 3619 and up). Only the jumps leave it. */
+export const onBasaltRocks = (p: { x: number; z: number; level: number } | undefined): boolean =>
+    !!p && p.level === 0 && p.x >= 2514 && p.x <= 2522 && p.z >= 3596 && p.z <= 3618;
 
 export const HORROR_BASALT_NORTH: readonly BasaltRockStep[] = [
     [4550, 2522, 3595, (_x, z) => z >= 3598],

@@ -29,8 +29,10 @@ import {
     heroBlackArmStage,
     heroIceWeaponId,
     heroQuestCap,
+    HERO_SARIM_KEEP, heroSarimAirs,
     HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
+import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
 import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import {
     canUseMeleeProtectFlick,
@@ -39,6 +41,7 @@ import {
     meleeFlickDue,
     meleeProtectPrayerOps,
 } from '../../packages/core/src/prayer-guard';
+import { PACK_SLOTS } from '../../packages/workers/src/logistics/stage-kit';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
@@ -174,6 +177,17 @@ export function heroHelperAssists(forced: boolean, heroState: string | undefined
     return forced || heroState === 'started' || heroState === 'complete';
 }
 
+/**
+ * What the assist does after its login. The main's plan comes first: with Grip dead (a main that goes on after a stop)
+ * the helper leaves from where it stands, with any kit. `prepared`: the plan row staged this helper, and one that is not
+ * at the arrow slit with its kit stops the row, since the main would wait for its walk.
+ */
+export function heroAssistStart(o: { gripDead: boolean; stage: number; staged: boolean; prepared: boolean }): 'leave' | 'black arm' | 'not staged' | 'assist' {
+    if (o.gripDead) return 'leave';
+    if (o.stage === -1) return 'black arm';
+    return o.prepared && !o.staged ? 'not staged' : 'assist';
+}
+
 /** Where the drinks cabinet sends Grip: npc_walk(0_43_49_25_62) (brimhaven_scarface_mansion.rs2 summon_grip). */
 const GRIP_LURE_TILE = { x: 2777, z: 3198 } as const;
 
@@ -234,6 +248,11 @@ export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefin
     return new Set(ids.filter(id => id !== BRONZE_PICKAXE));
 }
 
+// tele() reads a cast by a jump of more than 20 tiles, and a teleport lands within 2 tiles of its square. A run that goes
+// on beside the landing would cast until its runes are gone.
+export const teleLandingNear = (land: { x: number; z: number }, at: { x: number; z: number; level: number }): boolean =>
+    at.level === 0 && Math.max(Math.abs(at.x - land.x), Math.abs(at.z - land.z)) <= 22;
+
 export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
 // `<helper> --prepare-helper` stages the Phoenix helper alone (phoenixAssist): its kit in the pack, the helper at the
@@ -257,7 +276,7 @@ const ICE_ADDS = [145, 125, 111, 64];                        // ice warrior (bot
 const AT = {
     achietties: { x: 2903, z: 3510 }, queen: { x: 2866, z: 9952 }, katrine: { x: 3186, z: 3385 }, straven: { x: 3246, z: 9780 },
     barnaby: { x: 2679, z: 3275 }, alfonse: { x: 2793, z: 3188 }, charlie: { x: 2790, z: 3191 }, trobert: { x: 2806, z: 3174 },
-    garv: { x: 2776, z: 3186 }, grip: { x: 2774, z: 3192 }, meet: { x: 2774, z: 3185 }, gerrant: { x: 3013, z: 3225 },
+    garv: { x: 2776, z: 3186 }, grip: { x: 2774, z: 3192 }, meet: { x: 2774, z: 3185 }, betty: { x: 3013, z: 3258 }, gerrant: { x: 3013, z: 3225 },
     monks: { x: 3046, z: 3235 }, entranaMonk: { x: 2835, z: 3336 }, firebird: { x: 2847, z: 3386 }, lava: { x: 2890, z: 9767 },
     jailer: { x: 2933, z: 9695 }, velrak: { x: 2931, z: 9685 }, varrockMeet: { x: 3212, z: 3426 },
 };
@@ -381,6 +400,7 @@ const tele = async (q: Q, label: string, comp: string) => {
         if (onKaramja(q)) await leaveKaramja(q, label);
         await q.walk(`${label} (walk)`, [{ ...land!, tol: 4 }]);
     };
+    if (land && teleLandingNear(land, { x: x(q), z: z(q), level: q.pos()?.level ?? 0 })) return;
     if (land && !canTele(q, comp)) {
         await walkToLand(`cannot cast ${comp}`);
         return;
@@ -598,9 +618,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
                 }
                 const switched = n.index !== lastTarget;
                 lastTarget = n.index;
-                const comb = (q.pos() as any)?.combat;
-                const engaged = !!(comb?.inCombat && comb.targetIndex === n.index);
-                if (!q.dialogOpen() && (toggled || switched || (!engaged && q.T() - last >= 2))) {
+                if (!q.dialogOpen() && (toggled || switched || (!q.fighting(n) && q.T() - last >= 2))) {
                     last = q.T();
                     const atkOp = (n.optionsWithIndex ?? []).find((op: any) => /attack/i.test(op.text))?.opIndex ?? 2;
                     void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: atkOp, reason: 'SDK' });
@@ -685,11 +703,24 @@ async function entrana(q: Q, skipLeave?: () => boolean): Promise<void> {
     }
 }
 
+/** Buys the air runes of the next teleports on the way to Gerrant (heroSarimAirs). A shop that does not open is left. */
+async function bettyAirs(q: Q): Promise<void> {
+    const want = heroSarimAirs(id => q.cnt(id), PACK_SLOTS - q.inv().length);
+    if (!want) return;
+    const from = q.T();
+    await q.walk('to betty', [{ ...AT.betty, tol: 2 }]);
+    await q.s.bot.openShop(/^betty$/i).catch(() => undefined);
+    if (q.st()?.shop?.isOpen) await buyFromNpcShop(prepHandle(q), /^betty$/i, [{ id: 556, pattern: /^air rune$/i, wantTotal: want }],
+        { coins: { keep: HERO_SARIM_KEEP, price: bettyAsks } });
+    console.log(`HERO_SARIM_AIRS ${JSON.stringify({ want, held: q.cnt(556), coins: q.cnt(995), ticks: q.T() - from })}`);
+}
+
 async function gerrant(q: Q): Promise<void> {
     await gloryDraynor(q, 'glory gerrant');
     if (under(q) || q.cheb(AT.gerrant.x, AT.gerrant.z) > 200) {
         await teleIfCastable(q, 'falador teleport (gerrant)', 'magic:falador_teleport');
     }
+    await bettyAirs(q);
     await q.walk('to gerrant', [{ x: AT.gerrant.x + 1, z: AT.gerrant.z, tol: 2 }]);
     const needRod = !q.has(ITEM.rod);
     const needBait = q.cnt(ITEM.bait) < 15;
@@ -994,15 +1025,17 @@ const heldCounts = (q: Q): Record<number, number> => {
 async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     blockQuestDoors(q);
     const stage = await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, heroPhoenixStage);
-    if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
     const staged = stage >= 4 && inHeroSideRoom(q.pos()) && heroAssistKitMissing(heldCounts(q), magic, true).length === 0;
-    console.log(`NOTE phoenixAssist journal stage=${stage} staged=${staged}`);
-    if (!prepareOnly && process.env.IRONMAN_LIVE_STAGE === '1' && process.env.HERO_HELPER_ASSIST === '1' && !staged) {
-        await q.fail('prepared Heroes helper missing the side-room position, quest progress or kit');
-    }
+    if (!prepareOnly) await waitFlag(q, 'b-plan', 300);
+    const begin = heroAssistStart({ gripDead: flags.has('grip-dead'), stage, staged,
+        prepared: !prepareOnly && process.env.IRONMAN_LIVE_STAGE === '1' && process.env.HERO_HELPER_ASSIST === '1' });
+    console.log(`NOTE phoenixAssist journal stage=${stage} staged=${staged} start=${begin}`);
+    if (begin === 'black arm') await q.fail('helper is Black Arm Gang, cannot assist Grip');
+    if (begin === 'not staged') await q.fail('prepared Heroes helper missing the side-room position, quest progress or kit');
     const handle = prepHandle(q);
     const varrockBank = { x: 3185, z: 3436, level: 0 } as const;
+    if (begin === 'leave') return assistExit(q, handle, varrockBank);
     let spellComp = heroAssistSpell(heldCounts(q), magic) ?? 'magic:fire_blast';
     if (!staged) {
         if (inHeroSideRoom(q.pos())) await tele(q, 'assist side room exit', 'magic:varrock_teleport');
@@ -1073,12 +1106,10 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     if (prepareOnly) return;
     set('p-ready');
     q.milestone('side room');
-    // A main that resumes with Grip's keys sets grip-dead at its start (heroBlackArmPlan gripKill false): no cast then.
-    if (!(await q.waitUntil(() => flags.has('b-cabinet') || flags.has('grip-dead'), 2400))) await q.fail('partner never reached b-cabinet');
+    await waitFlag(q, 'b-cabinet', 2400);
     const spellCompId = componentId(spellComp);
     let last = -100;
     const gripDead = () => flags.has('grip-dead') || (!npcsOf(q, [NPC.grip]).length && !!ground(q, ITEM.gripKeys));
-    const resumed = flags.has('grip-dead');
     for (let t = 0; t < 600 && !gripDead(); t++) {
         await q.guard('assist grip');
         if (!at(q, { x: 2780, z: 3198 })) await q.dash('assist arrow slit', 2780, 3198, 0, 6);
@@ -1091,7 +1122,7 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     }
     if (!gripDead()) await q.fail('grip not killed from the side room');
     set('grip-dead');
-    if (!resumed) q.milestone('grip');
+    q.milestone('grip');
     await assistExit(q, handle, varrockBank);
 }
 
@@ -1143,8 +1174,9 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
     if (stage >= HERO_BLACKARM.complete) await q.fail('refused: Hero\'s Quest is complete');
     const plan = heroBlackArmPlan(stage, id => heldCounts(q)[id] ?? 0);
     console.log(`NOTE blackarm journal stage=${stage} plan=${Object.entries(plan).filter(([, v]) => v).map(([k]) => k).join(',')}`);
-    // The partner's Grip part is done: a staged assist logs in, sees this and leaves.
+    // The partner's Grip part is done: the assist logs in, sees this and leaves (heroAssistStart).
     if (!plan.gripKill) set('grip-dead');
+    set('b-plan');
     if (plan.start) await start(q);
     q.blockDoor(0, LOC.baDoor.x, LOC.baDoor.z);
     const toKatrine = async (label: string) => {

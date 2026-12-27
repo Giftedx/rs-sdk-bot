@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { CUT_GAP_TICKS, cutPassed, firstEntryLine, parseCutArgs } from './cut-row';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
+import { minEndPlaytime } from './bench-exec';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, parseCutArgs, raiseStop, standAlone } from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -9,9 +14,10 @@ const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', '
 describe('parseCutArgs', () => {
     test('splits the cut from the run-module arguments', () => {
         expect(parseCutArgs(['aiob_7', '--cut-tick', '120', '--cut-tasks', '2', ...row], bench))
-            .toEqual({ account: 'aiob_7', tick: 120, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
+            .toEqual({ account: 'aiob_7', tick: 120, crash: false, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
         expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-gap', '500', ...row], bench))
             .toMatchObject({ first: true, gap: 500, module: row });
+        expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-crash', ...row], bench)).toMatchObject({ first: true, crash: true, module: row });
     });
 
     test('refuses a run that is not a lockstep bench of a bench account', () => {
@@ -34,6 +40,48 @@ test('the bench reads START and LEDGER of the first entry, and the receipt check
     for (const line of ['START 2756 3479 0', 'LEDGER ticks=998 xp=3 bot=aiob_7']) expect(firstEntryLine(line)).toBe(line);
     for (const line of ['LOGOUT logged-out', 'STAGE_RECEIPT {"pass":true}', 'HP_FLOOR escape ', 'RESULT fail LIVE_ANOMALY_ABORT'])
         expect(firstEntryLine(line)).toBe('CUT1| ' + line);
+});
+
+describe('standAlone', () => {
+    /** An engine that keeps the account for `keep` ticks after the crash, with the given Hitpoints at each call. */
+    const engine = (keep: number, hp: readonly number[]) => {
+        let tick = 900, call = 0;
+        const end = tick + keep;
+        return (async () => {
+            const start = tick;
+            tick = Math.min(end, tick + 100);
+            return Response.json({ start, tick, standing: tick < end ? ['aiob_7'] : [], low: { aiob_7: hp[call++] ?? 9, aiob_7p: 1 } });
+        }) as unknown as typeof fetch;
+    };
+
+    test('counts the ticks until the engine takes the account out, and the lowest Hitpoints of the account', async () => {
+        expect(await standAlone(8892, 'aiob_7', engine(501, [30, 12, 25]))).toEqual({ ticks: 501, left: true, low: 9 });
+    });
+
+    test('ends when the engine keeps the account', async () => {
+        expect(await standAlone(8892, 'aiob_7', engine(1e9, []))).toEqual({ ticks: CRASH_STAND_MAX_TICKS, left: false, low: 9 });
+    });
+
+    test('names a world that does not run', async () => {
+        const busy = (async () => Response.json({ error: 'a client is connected' }, { status: 409 })) as unknown as typeof fetch;
+        await expect(standAlone(8892, 'aiob_7', busy)).rejects.toThrow('a client is connected');
+    });
+});
+
+test('the stop after the Slayer tasks makes the folder of its flag', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cut-row-'));
+    try {
+        const flag = join(root, 'ironman-live-run', 'graceful-abort-aiob_7.flag');
+        raiseStop(flag, 'practice cut, 2 Slayer tasks are done');
+        expect(readFileSync(flag, 'utf8')).toBe(`${PLANNED_STOP} practice cut, 2 Slayer tasks are done\n`);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the ledger of a killed session leaves out the sessions that logged out before it', () => {
+    const printed = ['LEDGER ticks=214 xp=89 script=rc-body-loop bot=aiob_7', 'LEDGER ticks=43 xp=19 bot=Aiob_7', 'LEDGER ticks=78 xp=4 bot=aiob_7p'];
+    expect(crashLedger(21_090, printed, 'aiob_7')).toBe('LEDGER ticks=20833 crash bot=aiob_7');
+    expect(crashLedger(842, [], 'aiob_7')).toBe('LEDGER ticks=842 crash bot=aiob_7');
+    expect(minEndPlaytime(1_000, [...printed, crashLedger(21_090, printed, 'aiob_7')].join('\n'), 'aiob_7')).toBe(1_000 + 21_090);
 });
 
 describe('cutPassed', () => {
@@ -70,6 +118,7 @@ describe('the cut segments of the plan route', () => {
             expect(!!seg.checkSaves).toBe(!!plain[i]!.checkSaves);
         }
         expect(planRouteSegments({ perRow: true, staged: true, cut: { tick: 300, tasks: 2 } }).some(s => s.checkSaves)).toBe(false);
+        expect(planRouteSegments({ perRow: true, staged: true, cut: { tick: 300, tasks: 2, crash: true } })[0]!.args.slice(0, 5)).toEqual(['--cut-tick', '300', '--cut-crash', '--cut-tasks', '2']);
     });
 
     test('the environment cuts the audit route only', () => {
@@ -77,7 +126,8 @@ describe('the cut segments of the plan route', () => {
         expect(chainRoute(IRONMAN_PLAN_STAGES, {}, env).segments.some(s => s.script.endsWith('cut-row.ts'))).toBe(false);
         expect(chainRoute(IRONMAN_PLAN_STAGES, {}, { ...env, IRONMAN_AUDIT_SAVES: '1' }).segments.every(s => s.script.endsWith('cut-row.ts'))).toBe(true);
         expect(rowCutOf({})).toBeUndefined();
-        expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_TASKS: '2' })).toEqual({ tick: 300, tasks: 2 });
+        expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_TASKS: '2', PRACTICE_CUT_CRASH: '' })).toEqual({ tick: 300, tasks: 2 });
+        expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_CRASH: '1' })).toEqual({ tick: 300, tasks: 0, crash: true });
         expect(() => rowCutOf({ PRACTICE_CUT_TICK: '-1' })).toThrow('Invalid practice cut');
     });
 });

@@ -131,7 +131,7 @@ export function stageQuestTeleRunes(
     coinsOwned: number,
     base: Map<number, number>,
     food?: Map<number, number>,
-    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean },
+    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
     if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
@@ -181,6 +181,9 @@ export function stageQuestTeleRunes(
         return;
     }
     if (quest === 'grandtree') {
+        // The preset's 250 air are for Fire Bolt. In melee the two returns below own the only
+        // air reserve. Let the trip planner price a third cast from the bank to the spirit tree.
+        if (stock?.melee) food?.delete(556);
         // Varrock Teleport from Hazelmere and from the shipyard (quest-grandtree.ts). A cast that lacks an owned rune is
         // not staged: the walk is the fallback, never a shop trip. `stock.reserve` holds the chain's exit laws only.
         const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
@@ -432,9 +435,11 @@ export function wornKitPlan(
 // The worn stacks (the ammo slot) that the quest needs in the pack beyond what the pack holds: the sweep takes them off
 // at the bank before its plan, so the plan buys or withdraws no second stack. Quest scripts count arrows in the pack
 // (quest-upass.ts fightArrows, the cloth on an iron arrow), so worn arrows do not count as held until they come off.
-export function wornStacksToPack(need: ReadonlyMap<number, number>, pack: readonly Item[], equipment: readonly Item[]): number[] {
+// A gift in GIFT_ITEMS comes off too: the bow that shot the monkey of Tai Bwo Wannai Trio is the bow for Astrid.
+const GIFT_ITEMS: Readonly<Record<string, readonly number[]>> = { misc: [841] };
+export function wornStacksToPack(need: ReadonlyMap<number, number>, pack: readonly Item[], equipment: readonly Item[], quest = ''): number[] {
     const out: number[] = [];
-    for (const [id, n] of need) if (STACKS.has(id) && countItems(pack, id) < n && countItems(equipment, id) > 0) out.push(id);
+    for (const [id, n] of need) if ((STACKS.has(id) || GIFT_ITEMS[quest]?.includes(id)) && countItems(pack, id) < n && countItems(equipment, id) > 0) out.push(id);
     return out;
 }
 
@@ -533,12 +538,22 @@ export function mealPlan(
 // out too.
 export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep', 'doric', 'imp', 'rj', 'elena']);
 
-/** Whether the pack holds too little of the food plan. With `mealsOptional` only the non-meal rows (potions) count. */
+/** Quests that an account with 99 hitpoints ends with 81 or more and no meal eaten (6 practice runs each: hosted runs
+ *  51787805757, 51788225798 and 51788850901). Demon Slayer stays out: Delrith left 63. */
+const LIGHT_DAMAGE_QUESTS: ReadonlySet<string> = new Set(['cog', 'prince', 'totem', 'hazeelcult', 'drunkmonk', 'sheepherder', 'fluffs', 'hunt', 'vampire']);
+
+/** Whether missing meals alone send the sweep to no bank: the bank trip for two salmon before Monk's Friend took 90 ticks.
+ *  A start more than 120 tiles away keeps the trip, because the bank pass plans the teleport there. */
+export function mealsOptional(quest: string, maxHp: number, hp: number, tilesToStart: number): boolean {
+    return NO_FIGHT_QUESTS.has(quest) || (LIGHT_DAMAGE_QUESTS.has(quest) && maxHp >= 90 && hp >= 80 && tilesToStart <= 120);
+}
+
+/** Whether the pack holds too little of the food plan. With `noMeals` only the non-meal rows (potions) count. */
 export function foodShort(
     food: ReadonlyMap<number, number>,
     pack: readonly Item[],
     need: ReadonlyMap<number, number> = new Map(),
-    mealsOptional = false,
+    noMeals = false,
 ): boolean {
     let meals = 0;
     let nonMeals: Map<number, number> | undefined;
@@ -556,7 +571,7 @@ export function foodShort(
         const s = countItems(pack, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
-    return (!mealsOptional && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
+    return (!noMeals && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
 // A tool that a gather uses and keeps (including the melee weapon selected for a kill) and that the quest
@@ -790,6 +805,12 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // of 99 with no food. Its entry is the worst run plus 20.
 export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130, hauntedmine: 155, zombiequeen: 89 };
 export const MEAL_HEAL = 12;
+// The Hitpoints level from which a quest's pack brings no meal. A ghast of Nature Spirit rots one meal, or takes 1 to 3
+// Hitpoints from an account with none (ghast.rs2). 30 plays at Hitpoints 99 ate nothing and lost 3 of their 4 meals each.
+export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90 };
+export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoints: number): void {
+    if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
+}
 
 // Leave room for Oziach's key and the maze drops. Collect the rest beside Ned
 // after spending the door, ship and map inputs.
@@ -1613,6 +1634,48 @@ export function miscIsleBankNeeds(
         out.set(563, Math.max(out.get(563) ?? 0, 1));
         out.set(556, Math.max(out.get(556) ?? 0, 5));
     }
+    return out;
+}
+
+const BONES = 526;
+/** The runes of Demon Slayer's Lumbridge Teleport to the bones and its Varrock Teleport from the Wizards' Tower. */
+const DEMON_CASTS: readonly Item[] = [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 554, count: 1 }, { id: 557, count: 1 }];
+/** Bones that quest-demon.ts takes from the men of Lumbridge when the bank holds fewer than 25. */
+export const DEMON_BONES_FROM_MEN = 5;
+
+/**
+ * Demon Slayer with the bones left in the bank. 25 bones from Varrock fill the pack, so the runes stay behind: the bot
+ * walks 394 tiles from Sir Prysin to the Wizards' Tower and then to Draynor for the runes of its way back. With the runes in the
+ * pack it casts to Lumbridge, takes the bones at the Draynor bank on the way (267 tiles) and casts from the tower.
+ */
+export function demonBankBoneNeeds(
+    base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], magic: number, spendableLaws: number,
+): Map<number, number> {
+    const out = new Map(base);
+    const bones = base.get(BONES) ?? 0, owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (!bones || magic < 31 || spendableLaws < 2 || countItems(pack, BONES) >= bones || bones - owned(BONES) > DEMON_BONES_FROM_MEN) return out;
+    if (DEMON_CASTS.some((r) => owned(r.id) < r.count)) return out;
+    // The runes and the bones of the men need free slots before the Draynor bank empties the pack. The bank stop makes room
+    // for the runes and for two pickups, so more missing bones need a pack with room for them.
+    const newStacks = DEMON_CASTS.filter((r) => !countItems(pack, r.id)).length, missing = Math.max(0, bones - owned(BONES));
+    if (missing > 2 && pack.length + newStacks + missing > 28) return out;
+    out.delete(BONES);
+    for (const r of DEMON_CASTS) out.set(r.id, Math.max(out.get(r.id) ?? 0, r.count));
+    return out;
+}
+
+const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
+
+/**
+ * Prince Ali Rescue's clay and pink skirt with Demon Slayer's kit. The clay rocks south-west of Varrock are 73 tiles from its
+ * west bank and Thessalia stands 13 tiles from Gypsy Aris. After the wool, the clay took a walk of 300 tiles to
+ * Rimmington and the skirt a teleport back to Varrock. With 25 bones in the pack there is no room for them.
+ */
+export function princeKitNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], upcoming: readonly string[]): Map<number, number> {
+    const out = new Map(base), owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (base.has(BONES) || countItems(pack, BONES) > 5 || !upcoming.includes('prince')) return out;
+    if (!owned(CLAY) && !owned(SOFT_CLAY)) out.set(CLAY, 1);
+    if (!owned(PINK_SKIRT)) out.set(PINK_SKIRT, 1);
     return out;
 }
 
@@ -2651,7 +2714,7 @@ export function withOwnedWeapon(
     return out;
 }
 
-// Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
+// Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
 // instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
 // open bank (beyond questWithdraw), and spend each owned copy at most once.
 export function creditSpawnInputs(
@@ -2666,7 +2729,7 @@ export function creditSpawnInputs(
     const keep = new Set<number>();
     const withdraw: Item[] = [];
     const remaining = gathers.flatMap(g => {
-        if (g.how !== 'spawn' || need.has(g.id)) return [g];
+        if (!(g.how === 'spawn' || g.how === 'pick' || g.how === 'mine') || need.has(g.id)) return [g];
         const pAvail = packLeft.get(g.id) ?? countItems(pack, g.id);
         const fromPack = Math.min(g.count, pAvail);
         if (fromPack > 0) {
@@ -3091,6 +3154,9 @@ export function morttonShadeTarget<T extends { name: string; hp?: number | null;
     return best(live.filter(n => /shade$/i.test(n.name) && onMe(n)), n => n.distance)
         ?? best(live.filter(n => n.reachable !== false && !onOther(n)), cost);
 }
+/** The attack on a shade is over: it is dead or out of view, or it walked into a house and no route leads to it. */
+export const morttonShadeLost = <T extends { hp?: number | null; reachable?: boolean }>(shade: T | undefined, onMe: (n: T) => boolean): boolean =>
+    !shade || (shade.hp ?? 1) <= 0 || (shade.reachable === false && !onMe(shade));
 
 /**
  * The planks that In Search of the Myreque still lacks, bought at Razmire's store. The quest can come many rows later
@@ -3196,6 +3262,19 @@ export function prestageRouteBuys(o: {
     return { buys: out, extraCoins };
 }
 
+/**
+ * The coins that the Agility potion step takes along from the bank stop before it: 200 for the arena, two cart fares and
+ * two vials. With under 320 it leaves for a bank first and ends off Karamja (tbwt-agility-potion.ts), 1,590 ticks
+ * against 1,310 (hosted runs 51785782861 and 51784858866).
+ */
+export const POTION_STEP_COINS = 600;
+
+/** Runes of a teleport from the end of a quest to the start of the next one. The quest ends far from a bank, so its own
+ *  bank stop brings them. Camelot Teleport out of the jungle to the boat of Rellekka: the stop at Ardougne took 124 ticks. */
+const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {
+    tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
+};
+
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
     currentQuest: string,
@@ -3205,6 +3284,7 @@ export function prestageBankHubItems(
     bank: readonly Item[],
     withdraw: readonly Item[],
     freeSlotsAfterCurrent: number,
+    magic = 1,
 ): Item[] {
     if (!upcomingQuests.length || BARE.has(currentQuest) || freeSlotsAfterCurrent < 6) return [];
     // The Agility potion step stands between this quest and Tai Bwo Wannai Trio, and it ends at a bank with the rest of
@@ -3226,6 +3306,10 @@ export function prestageBankHubItems(
             if (c > 0) want.set(id, Math.max(c, want.get(id) ?? 0));
         }
     }
+    const start = NEXT_START_RUNES[currentQuest];
+    if (start && start.next === upcomingQuests[0] && magic >= start.magic) {
+        for (const i of start.items) want.set(i.id, Math.max(i.count, want.get(i.id) ?? 0));
+    }
     const extra: Item[] = [];
     let slotsLeft = freeSlotsAfterCurrent - 4;
     for (const [id, needCount] of want) {
@@ -3243,6 +3327,16 @@ export function prestageBankHubItems(
     // The next row quest's other kit (a sickle, an amulet, a quest item) comes out of this bank too when the slots allow,
     // so its sweep needs no bank stop of its own.
     const next = upcomingQuests.find((q) => !!q && q !== currentQuest);
+    if (next && potionFirst(next)) {
+        // Its own coins come on top of what the current quest spends.
+        const taken = countItems(withdraw, COINS);
+        const take = Math.min(Math.max(0, POTION_STEP_COINS - countItems(pack, COINS)), countItems(bank, COINS) - taken);
+        const slot = countItems(pack, COINS) + taken > 0 ? 0 : 1;
+        if (take > 0 && slotsLeft >= slot) {
+            extra.push({ id: COINS, count: take });
+            slotsLeft -= slot;
+        }
+    }
     if (next) {
         for (const [id, needCount] of upcomingQuestNeeds(next, pack, bank)) {
             if (id === COINS || STACKS.has(id) || (potionFirst(next) && id !== 303)) continue;

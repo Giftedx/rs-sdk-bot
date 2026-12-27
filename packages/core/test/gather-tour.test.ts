@@ -83,6 +83,17 @@ test('a run of every-kill drops goes by the shortest tour: cow, giant rat, chick
     expect(tourCost(FALADOR_BANK, open(order), TAVERLEY)).toBe(458);
 });
 
+test('an NPC beside the quest start that sells for coins alone is asked last, any other NPC keeps its place', () => {
+    // The plan of Throne of Miscellania in Shilo Village, where Tai Bwo Wannai Trio ends: flowers, a shortbow, a sickle.
+    const list: Gather[] = [{ id: 2472, count: 1, how: 'npc' }, { id: 841, count: 1, how: 'spawn' }, { id: 3899, count: 1, how: 'npc' }];
+    const shilo = t(2783, 3087), throne = t(2506, 3865, 1);
+    const order = killTourOrder(list, shilo, throne, list.map(g => gatherTourTiles(g, [shilo, throne])));
+    expect(order[0]).toBe(1);
+    // Ned's rope in Draynor is no errand at a start in Ardougne: the straight line there and back says too little.
+    const rope: Gather[] = [{ id: 954, count: 1, how: 'npc' }, { id: 952, count: 1, how: 'spawn' }];
+    expect(killTourOrder(rope, t(0, 0), t(2540, 3305), [[t(15, 0)], [t(5, 0)]])).toEqual([0, 1]);
+});
+
 test('kill order: other gathers keep their places, a series and a lone kill keep the plan order, a tie keeps it too', () => {
     const coins: Gather = { id: 1781, count: 1, how: 'use' };
     const burn: Gather = { id: 2142, count: 1, how: 'burn' };

@@ -19,6 +19,7 @@ import {
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+import { staffMetRunes, staffWieldable } from '../../packages/workers/src/quest/cast-staff';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { CREST_JEWELLERY, crestJewelleryMade, crestJournalStage } from '../../packages/workers/src/quest/resume';
@@ -26,6 +27,7 @@ import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { mineItem, runMiningSession } from '../../packages/workers/src/gather/mining';
@@ -79,6 +81,9 @@ const CREST_ANTI_IDS = [2446, 175, 177, 179] as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
+/** What a full pack drops at a shop of the prep. The knife rotation of the ruby rocks still needs its logs. */
+export const crestShopJunk = (rubiesAhead: boolean): ReadonlySet<number> =>
+    rubiesAhead ? JUNK_NET_DROPS : new Set([...JUNK_NET_DROPS, NORMAL_LOGS]);
 const SHILO_GEM_JUNK = new Set([1625, 1627, 1629, 1623, 1621, 1617]);
 
 // The Shilo gems the ruby search drops: every SHILO_GEM_JUNK gem but, while Legends Quest is not complete, one of each
@@ -184,6 +189,12 @@ export function crestPrepMagicGuildRuneTargets(opts: {
     };
 }
 
+/** The fire runes that start a Magic Guild trip when the account holds fewer: 80 for the Varrock Teleports and the fire
+ *  blasts, or the 1 of the prep's own Varrock Teleport when an owned staff casts the rest (cast-staff.ts). */
+export function crestFireFloor(owned: (id: number) => number, canWield: (id: number) => boolean = () => true): number {
+    return staffMetRunes('crest', new Map([[CREST_PREP_ITEMS.fire, 80]]), owned, canWield).has(CREST_PREP_ITEMS.fire) ? 1 : 80;
+}
+
 /** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Watchtower to Yanille Magic Guild, Varrock to East Bank or Lumbridge fallback). */
 export function crestPrepTeleRunes(input: {
     bank: Readonly<Record<number, number>>;
@@ -213,7 +224,9 @@ export function crestPrepTeleRunes(input: {
     if (input.magicLevel >= 25 && haveLaw >= 1 && haveAir >= 3 && (haveFire >= 1 || input.willBuyFire)) {
         planned.varrock = true;
         wantLaw += 1; wantAir += 3;
-        if (!input.willBuyFire) wantFire += 1;
+        // An owned rune comes along also when the store sells more: the buy adds to that stack and needs no free slot.
+        // With no fire rune the way back is Lumbridge Teleport and the walk to the Al Kharid bank.
+        if (haveFire >= 1) wantFire += 1;
     } else if (input.magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
         planned.lumbridge = true;
         wantLaw += 1; wantAir += 3; wantEarth += 1;
@@ -818,7 +831,7 @@ async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolea
 }
 
 /** Mines at Shilo until the pack holds `want` rubies, cut or uncut, then cuts them. */
-async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>, want: number): Promise<void> {
+export async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>, want: number, checkedStall = false): Promise<void> {
     const held = () => q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby);
     if (q.cnt(CREST_PREP_ITEMS.ruby) >= want) return;
     if (!inShilo(q)) {
@@ -905,8 +918,8 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 .map(p => ({ name: p.name, x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
                 .filter(p => me && p.x !== undefined && Math.max(Math.abs(p.x - me.worldX), Math.abs(p.z - me.worldZ)) <= 12);
             console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ gems, idle: q.s.tick() - idleFrom, respawn: spot.respawnTicks ?? null, next: step.next, waitTicks: step.waitTicks, rocks: spot.rocks.map(r => [r.x, r.z, r.up, r.depletedAtMs ?? null, r.downSinceMs ?? null]), players })}`);
-            // The merchant keeps 1 ruby: walk there only when it completes the rubies.
-            if (want - held() <= 1 && await buyArdougneRuby(q, want)) break;
+            // The opening shelf still shows the one ruby we bought. Only a fresh Shilo start needs that lookup.
+            if (!checkedStall && want - held() <= 1 && await buyArdougneRuby(q, want)) break;
             await q.fail(shiloGemsEmptyText(gems, step.waitTicks));
         }
     } finally {
@@ -1026,7 +1039,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     // Only trigger a Magic Guild trip when actual post-teleport Air drops below 100 or legacy rune floors (80 Fire,
     // 12 Water, 16 Earth, 24 Death) are short; once visiting Magic Guild, top up Air/Fire to full guildTargets.
     const shortAirFloor = haveAir < 100 + teleAir;
-    const shortFireFloor = haveFire < 80;
+    const baseLevel = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+    const shortFireFloor = haveFire < crestFireFloor((id) => q.cnt(id) + (bank[id] ?? 0), (id) => staffWieldable(id, baseLevel));
     const needWaterRunes = Math.max(0, guildTargets.water - haveWater);
     const needEarthRunes = Math.max(0, guildTargets.earth - haveEarth);
     const needDeathRunes = Math.max(0, guildTargets.death - haveDeath);
@@ -1173,6 +1187,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         await buyFromNpcShop(q, /^arhein$/i, [{ id: CREST_PREP_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }]);
     }
     await closeBankChecked(q);
+    const shopJunk = crestShopJunk(needMineRuby);
     if (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby)) {
         for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < needCutRubies; i++) {
             await q.guard('cut ruby');
@@ -1251,13 +1266,13 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^alfonse the waiter$/i, [
                 ...(haveTuna < 1 ? [{ id: CREST_PREP_ITEMS.tuna, pattern: /^tuna$/i, wantTotal: 1 }] : []),
                 ...(haveSwordfish < 1 ? [{ id: CREST_PREP_ITEMS.swordfish, pattern: /^swordfish$/i, wantTotal: 1 }] : []),
-            ]);
+            ], { junk: shopJunk });
         }
         const needBuy = needAntiTarget - haveAnti;
         await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
         await buyFromNpcShop(q, /^jiminua$/i, [
             { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
-        ], { junk: JUNK_NET_DROPS });
+        ], { junk: shopJunk });
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 
@@ -1265,7 +1280,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const wantPackRubies = CREST_RUBIES - (bank[CREST_PREP_ITEMS.ruby] ?? 0);
     if (needMineRuby && q.cnt(CREST_PREP_ITEMS.ruby) < wantPackRubies) {
         await buyArdougneRuby(q, wantPackRubies);
-        await acquireShiloRuby(q, bank, wantPackRubies);
+        await acquireShiloRuby(q, bank, wantPackRubies, true);
     }
 
     if (needGuildRunes) {
@@ -1280,15 +1295,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
                 await q.s.direct({ type: 'closeModal', reason: 'crest-prep close shop before watchtower tele' });
                 await q.waitUntil(() => !q.st()?.shop?.isOpen, 4);
             }
-            await q.s.direct({
-                type: 'clickComponent',
-                componentId: componentId('magic:watchtower_teleport'),
-                reason: 'crest-prep watchtower teleport to yanille',
-            });
-            const ok = await q.waitUntil(
-                () => q.lvl() === 2 && Math.floor((q.pos()?.worldX ?? 0) / 64) === 45 && Math.floor((q.pos()?.worldZ ?? 0) / 64) === 73,
-                8,
-            );
+            const ok = await castUntilLanded(q.s, 'magic:watchtower_teleport',
+                () => q.lvl() === 2 && Math.floor((q.pos()?.worldX ?? 0) / 64) === 45 && Math.floor((q.pos()?.worldZ ?? 0) / 64) === 73);
             console.log('CREST_PREP_WATCHTOWER_TELE', JSON.stringify({ ok, at: { x: q.pos()?.worldX, z: q.pos()?.worldZ, level: q.lvl() } }));
         }
         await enterYanilleMagicGuild(q);
@@ -1299,7 +1307,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ...(guildNeedEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + guildNeedEarthRunes }] : []),
             ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
             ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
-        ], { junk: JUNK_NET_DROPS });
+        ], { junk: crestShopJunk(false) });
     }
 
     // Bank beside Dimintheis (Varrock East Bank via Varrock Teleport; fallback Al Kharid Bank via Lumbridge Teleport).

@@ -35,13 +35,16 @@ export const COFFIN_COMPLETE_PLAN = ['R', 'R', 'R'] as const;
 // Hetty then skips the Rimmington field (Wydin -> field -> range 129 against 58).
 const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
 const ONION = 1957;
-export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean } = {}) {
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean; gloves?: boolean; logs?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
+    // The stops bring the gather code, which a run without them does not load. The load starts here and ends before the first stop.
+    const stops = options.gloves || options.logs ? import('../../packages/workers/src/quest/passing-stops') : undefined;
     try {
     const inBasement = () => (q.pos()?.worldZ ?? 0) > 9000;
-    // Line 139 of restless_ghost.rs2 runs strictly after %prieststart = ^priest_spoken_ghost at line 138.
-    const ghostState = () => q.sawText(/so dull being a ghost/i);
+    // Line 139 of restless_ghost.rs2 runs strictly after %prieststart = ^priest_spoken_ghost at line 138. A ghost that told
+    // his problem before asks for his skull (:52-56), so a run that goes on after that talk does not wait for the page again.
+    const ghostState = () => q.sawText(/so dull being a ghost|finding my skull|somewhere in the tower south west/i);
     const state=()=>questFlags(q.s.client)?.find(f=>f.name==='The Restless Ghost')?.state??'unknown';
     await waitUntil(q.s,()=>state()!=='unknown',{timeoutTicks:20});
     const retained=retainedGhostSkull(state(),q.inv(),q.s.sdk.getEquipment());
@@ -92,6 +95,8 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
             await takeLumbridgeKnife(q.s, async to => { await q.walk('knife', [to]); return q.near(to.x, to.z, 3); });
         if (!q.near(3234, 3157, 6)) await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 6 }]);
         await q.openDoor('urhney door', 3234, 3156);
+        // GHOST_ROUTE_GLOVES=1: the leather gloves of Witch's House lie in this hut.
+        if (options.gloves) await (await stops)?.urhneyGlovesStop(q);
         await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
     }
     q.milestone(2);
@@ -112,6 +117,8 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
     if (!q.near(3109, 3167, 5)) await q.walk('tower', [{ x: 3109, z: 3167, tol: 5 }]);
     await q.openDoor('tower north door', 3109, 3166);
     await q.openDoor('tower inner door', 3107, 3162);
+    // GHOST_ROUTE_LOGS=1: three logs of Tree Gnome Village lie beside the ladder.
+    if (options.logs) await (await stops)?.towerLogsStop(q);
     await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, inBasement);
     await q.dash('corridor', 3109, 9560, 7);
     await q.openDoor('skull door', 3111, 9559);
@@ -155,7 +162,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSIO
     // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
     const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
-        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: process.env.GHOST_ROUTE_KNIFE === '1' || process.argv.includes('GHOST_ROUTE_KNIFE=1') });
+        const on = (name: string) => process.env[name] === '1' || process.argv.includes(`${name}=1`);
+        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: on('GHOST_ROUTE_KNIFE'), gloves: on('GHOST_ROUTE_GLOVES'), logs: on('GHOST_ROUTE_LOGS') });
         await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
     } catch (e) {
         await q.fail(String(e));

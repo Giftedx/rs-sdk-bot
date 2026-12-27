@@ -188,3 +188,23 @@ export async function withdrawManyFast(
  });
  return { ok: r.ok && missing.length === 0, withdrawn: r.withdrawn, missing };
 }
+
+/**
+ * PACK_KEEP=<item id>:<count>,...: a row ends with these items in the pack, for a later row that casts or uses them before
+ * it sees a bank.
+ */
+export function parsePackKeep(v: string | undefined): { id: number; amount: number }[] {
+ return (v ?? '').split(',').filter(Boolean).map(part => {
+  const [id, amount] = part.split(':').map(Number);
+  if (!Number.isSafeInteger(id) || id! < 1 || !Number.isSafeInteger(amount) || amount! < 1) throw Error(`PACK_KEEP=${v}: expected <item id>:<count>,...`);
+  return { id: id!, amount: amount! };
+ });
+}
+
+/** Takes what the pack lacks of the PACK_KEEP items from the open bank, as far as the bank holds it. */
+export async function withdrawPackKeep(s: BankFastSession, keep: readonly { id: number; amount: number }[]): Promise<void> {
+ if (!keep.length || !bankOpen(s)) return;
+ const lacks = keep.map(k => ({ id: k.id, amount: Math.min(count(bankRows(s), k.id), k.amount - count(invRows(s), k.id)) })).filter(k => k.amount > 0);
+ if (lacks.length) await withdrawManyFast(s, lacks);
+ console.log(`PACK_KEEP ${JSON.stringify(keep.map(k => ({ ...k, held: count(invRows(s), k.id) })))}`);
+}

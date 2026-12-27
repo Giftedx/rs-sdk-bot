@@ -41,6 +41,8 @@ export interface AgilityOptions {
     target: number;
     maxLaps: number;
     stopOnMaxLaps?: boolean;
+    /** The run goes on past the target level to the ground: no walk starts on the platforms of the gnome course. */
+    endOnGround?: boolean;
     maxTicks: number;
     progressTicks: number;
     entryTicks: number;
@@ -107,6 +109,7 @@ export interface AgilityConfig {
     targetLevel?: number;
     maxLaps?: number;
     stopOnMaxLaps?: boolean;
+    endOnGround?: boolean;
     maxTicks?: number;
     entryTicks?: number;
     progressTicks?: number;

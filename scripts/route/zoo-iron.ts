@@ -1,7 +1,9 @@
 // Mining 99 for a strict account at the six Ardougne zoo iron rocks with the knife reset (planner row mine-zoo-iron).
 // BANK_IRON=last keeps the final load after Digsite without intermediate bank trips. The knife cut sets the swing delay
 // before the mining script reads the pickaxe rate (mining.rs2:76-79,200-204), so the bronze starter pickaxe mines as fast
-// as rune here (hosted run 47657537329: 240/243/243 ticks for 75 ore against 241/239/239). BANK_IRON=1 keeps ore for Smithing.
+// as rune here (hosted run 47657537329: 240/243/243 ticks for 75 ore against 241/239/239). BANK_IRON=1 banks every load.
+// BANK_IRON=<count> banks loads until the bank holds the count with the final load, then drops the rest. A banked load costs
+// its walk and bank visit (76 ticks). The same load costs the Smithing row 156 ticks, because it mines the ore again.
 // The kit: a pickaxe, the knife (fletch-10-unlock takes it from its spawn) and one normal log, cut at a tree beside the
 // rocks with any axe. What the pack lacks comes from the Ardougne south bank, the zoo site's bank.
 // Usage: bun scripts/route/zoo-iron.ts <account> [level=99]
@@ -9,13 +11,13 @@ import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
-import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { runBankedRotationMining, runMiningSession } from '../../packages/workers/src/gather/mining';
 import { MINING_SITES } from '../../packages/workers/src/gather/mining-rotation';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { AXES } from './fm-unlock';
-import { IRON_ORE, PICKAXES, walk } from './smith-unlock';
+import { cutMiningLog, IRON_ORE, PICKAXES, walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
 export const KNIFE = 946, NORMAL_LOG = 1511;
@@ -85,32 +87,29 @@ async function takeKit(s: Session, clearPack: boolean) {
     console.log(`ZOO_IRON_KIT ${JSON.stringify({ took: need.map(ids => ids.find(id => owns(s, [id]))), pack: s.sdk.getInventory().length })}`);
 }
 
-// One normal log from the nearest tree beside the rocks; the level-up dialog of the first log is closed.
-async function cutLog(s: Session) {
-    if (held(s, NORMAL_LOG) > 0) return;
-    const trees = () => (s.sdk.getState()?.nearbyLocs ?? [])
-        .filter(l => /^tree$/i.test(l.name) && l.distance <= 12 && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
-        .sort((a, b) => a.distance - b.distance);
-    for (let tries = 0; tries < 8 && held(s, NORMAL_LOG) === 0; tries++) {
-        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-        const tree = trees()[0];
-        if (!tree) throw Error('no normal tree within 12 tiles of the zoo rocks');
-        const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
-        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
-        const sendTick = s.tick();
-        const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
-        if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
-        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)), { timeoutTicks: 40 });
-        console.log(`ZOO_IRON_LOG ${JSON.stringify({ tree: `${tree.x},${tree.z}`, logs: held(s, NORMAL_LOG) })}`);
-    }
-    if (held(s, NORMAL_LOG) === 0) throw Error('8 chops gave no normal log');
-    const dlg = s.sdk.getDialog();
-    if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
+/** What a pack holds at the end of the drop phase: 28 slots without the pickaxe, the knife, the log and the slot of the last cut. */
+export const LAST_LOAD = 24;
+
+/** The ores to bank before the drop phase: what the bank still lacks after the last load, and never more than Mining 99 needs. */
+export const oresToBank = (want: number, banked: number, ores: number): number =>
+    Math.max(0, Math.min(want - banked, ores) - LAST_LOAD);
+
+/** The bank loads of BANK_IRON=<count>. The bank row says what an earlier try of this row left there. */
+async function bankLoads(s: Session, want: number, ores: number): Promise<number> {
+    await walk(s, SITE.bank, 'Ardougne south bank');
+    if (!(await ensureBankOpen(s as any, { targetBank: SITE.bank, boundsRadius: 4 })).ok) throw Error('Ardougne south bank did not open');
+    const stock = countById(s.sdk.getState()?.bank?.items, IRON_ORE);
+    const target = oresToBank(want, stock, ores);
+    console.log(`ZOO_IRON_BANK ${JSON.stringify({ want, stock, held: held(s, IRON_ORE), ores, target })}`);
+    if (target === 0) return 0;
+    const r = await runBankedRotationMining(s, { siteKey: SITE.key, targetOres: target, cap: 800 + target * 16, stop: () => false });
+    if (!r.ok) throw Error(`zoo iron banked ${r.banked} of ${target} ores`);
+    return r.banked;
 }
 
-export async function zooIron(s: Session, level = 99, bankIron: boolean | 'last' = false) {
+export async function zooIron(s: Session, level = 99, bankIron: boolean | 'last' | number = false) {
     const start = s.tick(), xp0 = miningXp(s);
-    const ores = oresFor(xp0, level);
+    let ores = oresFor(xp0, level);
     if (ores === 0) return { ok: true, mining: s.sdk.getSkill('Mining')?.baseLevel ?? 0, ores: 0, xp: 0, ticks: 0 };
     if (bankIron === true) {
         // bankedId excludes the opening deposit. Ore already in the pack
@@ -121,10 +120,12 @@ export async function zooIron(s: Session, level = 99, bankIron: boolean | 'last'
         const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
         return { ok: r.ok && mining >= level, mining, ores: r.mined, banked: r.banked, xp: miningXp(s) - xp0, ticks: s.tick() - start };
     }
-    const last = bankIron === 'last';
-    await takeKit(s, last);
+    const last = bankIron !== false, all = ores;
+    const loads = typeof bankIron === 'number' ? await bankLoads(s, bankIron, ores) : 0;
+    if (loads > 0) ores = oresFor(miningXp(s), level);
+    await takeKit(s, last && loads === 0);
     await walk(s, ZOO_ROCKS, 'Ardougne zoo iron rocks');
-    await cutLog(s);
+    await cutMiningLog(s, 'ZOO_IRON_LOG');
     const keep = [...PICKAXES, ...AXES, KNIFE, NORMAL_LOG].join(',');
     const r = await runMiningSession(s, normalizeGatherConfig({
         skill: 'mining', method: 'at-site', args: ['iron_rock_table', String(ores), String(ores * TICKS_PER_ORE_CAP + 300)],
@@ -144,7 +145,15 @@ export async function zooIron(s: Session, level = 99, bankIron: boolean | 'last'
         if (!await waitUntil(s, () => stock() >= expected && held(s, IRON_ORE) === 0, { timeoutTicks: 5 })) throw Error('iron deposit unconfirmed');
         await s.bot.closeBank();
     }
-    return { ok: r.ok && lvl >= level, mining: lvl, ores, banked, xp: miningXp(s) - xp0, ticks: s.tick() - start };
+    return { ok: r.ok && lvl >= level, mining: lvl, ores: all, banked: loads + banked, xp: miningXp(s) - xp0, ticks: s.tick() - start };
+}
+
+export function bankIronFromEnv(value: string | undefined): boolean | 'last' | number {
+    if (value === undefined || value === '' || value === '0') return false;
+    if (value === '1' || value === 'last') return value === '1' || 'last';
+    const count = Number(value);
+    if (!Number.isSafeInteger(count) || count <= LAST_LOAD) throw Error(`BANK_IRON is not 0, 1, last or a count above ${LAST_LOAD}: ${value}`);
+    return count;
 }
 
 if (import.meta.main) {
@@ -152,7 +161,7 @@ if (import.meta.main) {
     if (!account) { console.log('RESULT fail usage: bun scripts/route/zoo-iron.ts <account> [level]'); process.exit(2); }
     const s = await openBot(account);
     try {
-        const r = await zooIron(s, Number(level), process.env.BANK_IRON === 'last' ? 'last' : process.env.BANK_IRON === '1');
+        const r = await zooIron(s, Number(level), bankIronFromEnv(process.env.BANK_IRON));
         const ok = await settle([s], r.ok, `zoo-iron ${JSON.stringify(r)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} zoo-iron ${JSON.stringify(r)}`);
         if (!ok) process.exitCode = 1;

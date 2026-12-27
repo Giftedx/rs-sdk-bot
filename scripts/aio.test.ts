@@ -3,14 +3,14 @@ import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {claimOrderJournal,settleOrderJournal} from '../packages/core/src/order-journal';
-import {defaultEatAt,questFoodDefinitions,selectQuestFood,expandFoodStages,totalAvailableHeal} from '../packages/core/src/sustain';
+import {defaultEatAt,questFoodDefinitions,selectQuestFood,expandFoodStages,oneBiteFood,totalAvailableHeal} from '../packages/core/src/sustain';
 import {bankTravelTolerance,fittingBankBatch,validateBankRouteJob,planBankTripSchedule} from '../packages/core/src/bank-trip';
 import {capabilityRevision,type ReleaseMemo} from '../packages/core/src/worker-release';
 import {
  AIO_CATEGORIES,aioCatalog,resolveAioStep,planAioPipeline,toSwarmChainJob,recommendNextAioJob,
  planProgressiveSkiller,discoverBankedProduction,planAutoFighterBand,assessBossReadiness,
  pvpCombatBracket,assessTribridReadiness,assessQuestReadiness,prioritizeQuestsForAccount,
- planGeRestockOrders,planFleetDistribution,
+ planGeRestockOrders,planFleetDistribution,routeLines,
 } from './aio';
 import {SKILLER_ROUTES,resolveSkillerStep,smeltRecipe,smithRecipe,planHeadless,LOGS,COURSES,RUNE_ALTARS,BONE_XP} from './aio-skiller';
 import {FIGHTER_PROFILES,resolveFighterStep,cowProfile,chickenTrainingProfile,qolDropSelection} from './aio-fighter';
@@ -155,6 +155,8 @@ describe('Step 2 & 3: 7 All-In-One Bot Engines & Unified Dispatcher', () => {
   // Sustain stage cache & total heal math
   expect([...expandFoodStages([1891])]).toEqual([1891, 1893, 1895]);
   expect(totalAvailableHeal([{ id: 1891, count: 2 }, { id: 385, count: 1 }], [1891, 385], { 1891: 1 })).toBe(12 + 20);
+  // One bite frees the slot of a slice of cake, a salmon and a shark. A cake, a pie and a pizza leave a piece or the dish.
+  expect(oneBiteFood([1891, 1893, 1895, 2327, 2331, 2293, 2295, 329, 385])).toEqual([1895, 2295, 329, 385]);
 
   // Bank trip schedule pre-flight
   const sched = planBankTripSchedule({
@@ -322,6 +324,13 @@ test('every AIO bench case names a catalog route once and a real preset', () => 
  // Every route is in one group: it has a case, it is blocked with a cause, its case is marked known, or it has none.
  const knownRoutes = Object.keys(coverage.known).filter(k => routes.has(k) && !cases.some(c => c.key === k && !c.known));
  expect(coverage.covered + coverage.gaps.length + Object.keys(coverage.blocked).length + knownRoutes.length).toBe(coverage.routes);
+});
+
+test('--list with words gives one line for each route and quest, also by the place or the title', () => {
+ expect(routeLines(['fishing', 'shark'])[1]).toStartWith('skiller fishing shark  scripts/aio-skiller.ts  ');
+ expect(routeLines(['shilo'])).toContain('quester zombiequeen  scripts/generated/quest-zombiequeen.ts  Shilo Village');
+ expect(routeLines(['hero-owned']).filter(l => l.startsWith('quester hero-owned '))).toHaveLength(1);
+ expect(() => routeLines(['fishng'])).toThrow(/^no route has fishng\. The nearest: skiller fishing /);
 });
 
 test('every AIO route points at a script that exists and can be started from a command line', () => {

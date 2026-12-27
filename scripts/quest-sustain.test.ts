@@ -47,6 +47,28 @@ test('a refused dispatch and a no-effect deadline surface failure rather than us
  const again=game();const r=startQuestSustain(again.s,{...policy,timeoutTicks:3,dropRetries:2});for(let n=0;n<16;n++)await again.step();
  expect(r.failure()).toContain('unobserved');expect(again.sent.length).toBe(3);
 });
+test('a click that the client holds after a landing starts its food delay and its deadline when it is sent',async()=>{
+ const g=game(snapshot(8,20,[item(379),item(379,1)]));let send=()=>{};
+ g.reply(()=>new Promise(done=>{send=()=>done({success:true});}));
+ const e=startQuestSustain(g.s,{...policy,timeoutTicks:3});await g.step();expect(g.sent.length).toBe(1);
+ // The hold lasts longer than the deadline (landing-hold.ts). The guard waits for the answer.
+ for(let n=0;n<8;n++)await g.step();
+ expect(e.failure()).toBeNull();expect(g.sent.length).toBe(1);
+ // The server takes the next bite 3 ticks after this one, so a bite after 2 ticks would be lost.
+ send();for(let n=0;n<5;n++)await Promise.resolve();
+ g.set(snapshot(8,20,[item(379,1)]));await g.step();await g.step();expect(g.sent.length).toBe(1);
+ await g.step();expect(g.sent.length).toBe(2);expect(e.failure()).toBeNull();e.stop();
+});
+test('a click with no answer fails after the longest hold, also at the end of a quest',async()=>{
+ const g=game();g.reply(()=>new Promise(()=>{}));const e=startQuestSustain(g.s,policy);await g.step();
+ for(let n=0;n<29;n++)await g.step();expect(e.failure()).toBeNull();
+ await g.step();expect(e.failure()).toContain('unobserved');expect(g.listeners()).toBe(0);
+ const last=game();let send=()=>{};last.reply(()=>new Promise(done=>{send=()=>done({success:true});}));
+ const quest=startQuestSustain(last.s,policy);await last.step();let done=false;const end=quest.settle().then(()=>{done=true;});
+ for(let n=0;n<10;n++)await last.step();expect(done).toBe(false);
+ send();for(let n=0;n<5;n++)await Promise.resolve();last.set(snapshot(12,20,[item(2331)]));await last.step();await end;
+ expect(quest.failure()).toBeNull();expect(last.sent.length).toBe(1);
+});
 test('no second eat starts at full HP, after stop or when the latest slot is no longer eligible',async()=>{
  const g=game(snapshot(20));const e=startQuestSustain(g.s,policy);await g.step();expect(g.sent.length).toBe(0);
  g.set(snapshot(8,20,[]));await g.step();expect(g.sent.length).toBe(0);e.stop();g.set(snapshot(8));await g.step();expect(g.sent.length).toBe(0);

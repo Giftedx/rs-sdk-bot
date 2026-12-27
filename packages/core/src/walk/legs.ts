@@ -1,7 +1,7 @@
 // Ordered route leg execution: bounded walk legs, long walkPath legs, transport climbs, and travel edges.
 import { atTile, checked, levelIs, type Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
-import { bankShut } from '../bank-trip';
+import { bankOpenNow, bankShut, leaveBank } from '../bank-trip';
 import { waitTicks } from '../ticks';
 import { cancellable, cheb, walkLeg, type WalkOptions, type Walker } from '../walk-leg';
 import { canonicalTransportLeg, installDoorPolicy, interactionApproach, transportAllowed, type Leg, type Tile } from '../world';
@@ -68,8 +68,14 @@ async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promis
         }
         // A bank left with no wait (bank-trip.ts leaveBank) reads open until the next tick. The server shuts it at once
         // only for a walk or a click on an NPC, a location or an object: a spell or a button sent first in that tick is
-        // dropped, and a button travel stops on the open interface. Such a leg waits for the closed state first.
-        if (leg.kind !== 'walk' && s.sdk.getState()?.bank?.isOpen) { const at = s.tick(); await bankShut(s); total += s.tick() - at; }
+        // dropped, and a button travel stops on the open interface. Such a leg closes a bank that nobody left, and waits
+        // for the closed state first.
+        if (leg.kind !== 'walk' && s.sdk.getState()?.bank?.isOpen) {
+            const at = s.tick();
+            if (bankOpenNow(s)) await leaveBank(s);
+            await bankShut(s);
+            total += s.tick() - at;
+        }
         let last: Outcome | null = null;
         let stalled = false;
         for (let attempt = 0; attempt < retries; attempt++) {

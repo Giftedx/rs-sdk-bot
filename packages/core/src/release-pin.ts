@@ -16,9 +16,8 @@ export { RELEASE_PIN_ENV, activePin, installReleasePin, pinnedEnv, pinnedSource 
 // drift: other plugins rewrite vendor modules, and live-update lands no SDK change while a live session is open.
 export const PIN_ROOTS = workerSourceRoots.filter(r => !r.startsWith('vendor/'));
 
-// JSON files that the pin serves as it serves code. Their one reader (packages/planner/src/ironman-schedule.ts) takes them
-// through pinnedSource, so a new row price or a new order stops no live row.
-export const PINNED_JSON = ['packages/planner/src/ironman-boards.json', 'packages/planner/src/ironman-seeds.json'];
+// Planner prices, places and orders read through pinnedSource. A new price need not end a live row.
+export const PINNED_JSON = ['packages/planner/src/ironman-boards.json', 'packages/planner/src/ironman-seeds.json', 'packages/planner/src/haggis-boards.json'];
 
 export const pinDir = (base: string) => join(base, '.practice', 'cache', 'release-pin');
 // A manifest that no runner has made or read for this long has no live run: no run keeps one release that long.

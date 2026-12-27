@@ -1,5 +1,5 @@
 // Unified herblore worker combining brew-potions and druid-meats.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -7,7 +7,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
-import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
@@ -39,9 +39,7 @@ import {
 } from './herblore-recipes';
 import { countById } from '../../../core/src/inventory-count';
 
-const OPEN_OP_RE = /^open$/i;
 const CLIMB_DOWN_RE = /^climb-down$/i;
-const ROUTE_FAILED_SPAWN_RE = /^route-failed \d+,\d+: no route to \d+,\d+,0( within \d+-tile hops)?$/;
 
 // ---- Brew Potions (brew-potions.ts) ----
 

@@ -8,9 +8,13 @@
 // Short patterns and multi-seed runs are automatically packed onto fewer 4-vCPU runners unless --no-batch is passed.
 // `--ref` is the code that the runners check out (default: this branch, which must be pushed). `--workflow-ref` is
 // the branch whose workflow file starts the run (default: master). The run's files are kept in .practice/hosted-bench/<run id>/.
-// Exit code 0 when every case passed, 1 when a case failed, 2 for a run that gave no result.
+// Exit code 0 when every case passed, 1 when a case failed, 2 for a run that gave no result. A pattern that no case of
+// the code matches starts no run.
 import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync} from 'node:fs';
 import {join, resolve} from 'node:path';
+import {Refusal} from '../packages/core/src/known-name';
+import type {BenchCase} from '../scripts/measure/aio-bench-cases';
+import {gitCommit, limitResetMs, refCommit} from './hosted-route';
 
 export const MAX_JOBS = 40;
 export const INITIAL_POLL_WAIT_MS = 10_000;
@@ -118,6 +122,19 @@ export function checkArgs(args: string): string[] {
     }
     return list;
 }
+/**
+ * What is wrong with the patterns of a hosted run: the first one that names no case of `cases`. Null when each names one.
+ * The bench refuses such a pattern too, but only after the start of a runner.
+ */
+export async function patternError(patterns: string, args: string, cases?: readonly BenchCase[]): Promise<string | null> {
+    const {allBenchCases, selectCases} = await import('../scripts/measure/aio-bench-cases'), flags = checkArgs(args);
+    const all = cases ?? allBenchCases();
+    for (const pattern of patterns.split(/\s+/).filter(Boolean)) {
+        try { selectCases(all, {pattern, smoke: flags.includes('--smoke'), all: flags.includes('--all')}); }
+        catch (e) { if (e instanceof Refusal) return e.message; throw e; }
+    }
+    return null;
+}
 /** Extracts workflow runner-packing flags embedded in BENCH_ARGS. */
 export function extractPlanOpts(args: string): PlanOptions {
     const list = checkArgs(args);
@@ -208,6 +225,12 @@ export type PollState =
     | { done: false }
     | { done: true; planFailed: boolean; conclusion?: string | null };
 
+/** What a failed look at the run means: an exhausted API limit waits for its reset (`waitMs`), and three other failures in a row end the wait (null). */
+export function afterFailedPoll(err: string, failures: number, resetMs: () => number = limitResetMs): {failures: number; waitMs: number} | null {
+    if (/rate limit/i.test(err)) return {failures, waitMs: Math.max(INITIAL_POLL_WAIT_MS, resetMs())};
+    return failures + 1 < 3 ? {failures: failures + 1, waitMs: 0} : null;
+}
+
 export function evaluatePollState(view: { status?: string; jobs?: { name: string; status: string; conclusion?: string | null }[] }): PollState {
     const jobs = view.jobs ?? [];
     const planJob = jobs.find(j => j.name === 'bench-plan');
@@ -282,6 +305,15 @@ if (import.meta.main) {
             process.exit(2);
         }
         const plan = benchPlan(argv[0]!, seeds, extractPlanOpts(dispatchArgs));
+        const wrong = await patternError(argv[0]!, dispatchArgs);
+        if (wrong) {
+            // The cases of this checkout are the cases of the runners only when both have the same code.
+            const sha = refCommit(ref, gitCommit);
+            const same = sha !== undefined && Bun.spawnSync(['git', '-C', root, 'diff', '--quiet', sha, '--', 'scripts', 'packages'], {windowsHide: true}).exitCode === 0;
+            console.error(`hosted-bench: ${wrong}`);
+            if (same) process.exit(2);
+            console.error(`hosted-bench: that is the case list of this checkout, and the runners get the code of ${ref}. The run starts, and the bench checks the pattern there`);
+        }
         const dispatchedAt = Date.now();
         const started = gh(['workflow', 'run', 'CI', '--ref', workflowRef, '-f', `bench_pattern=${argv[0]}`, '-f', `bench_seeds=${seeds}`, '-f', `bench_args=${dispatchArgs}`, '-f', `bench_ref=${ref}`]);
         if (!started.ok) { console.error(`hosted-bench: the run did not start: ${started.err.trim().split('\n').at(-1)}`); process.exit(2); }
@@ -295,16 +327,24 @@ if (import.meta.main) {
         process.exit(2);
     }
     // Wait for the bench jobs only: the other jobs of the workflow take longer and hold no bench result.
-    const deadline = Date.now() + 40 * 60_000;
+    let deadline = Date.now() + 40 * 60_000;
     if (startedFreshRun) await Bun.sleep(INITIAL_POLL_WAIT_MS);
     let pollFailures = 0;
     let pollIndex = 0;
     for (;;) {
         const res = gh(['run', 'view', run, '--json', 'status,jobs']);
         if (!res.ok) {
-            if (++pollFailures >= 3) {
+            const next = afterFailedPoll(res.err, pollFailures);
+            if (!next) {
                 console.error(`hosted-bench: could not inspect run ${run}: ${res.err.trim() || 'gh run view failed'}`);
                 process.exit(2);
+            }
+            pollFailures = next.failures;
+            if (next.waitMs) {
+                console.error(`hosted-bench: GitHub API rate limit reached; next check in ${Math.round(next.waitMs / 1000)} s`);
+                deadline += next.waitMs;
+                await Bun.sleep(next.waitMs);
+                continue;
             }
         } else {
             pollFailures = 0;
@@ -327,6 +367,8 @@ if (import.meta.main) {
     if (!download.ok) {
         console.error(`hosted-bench: artifact download failed for run ${run}: ${download.err.trim() || 'gh run download failed'}`);
     }
+    // One artifact for each runner. A runner with several seeds gives one result set for each seed.
+    const runners = readdirSync(dir).filter(n => n.startsWith('bench-')).length;
     const expanded = expandMultiSeedArtifacts(dir);
     const jobs = (existsSync(dir) ? readdirSync(dir) : []).filter(n => n.startsWith('bench-') && !expanded.has(n)).map(name => {
         // The artifact holds .practice/bench-cases, alone or beside the case logs.
@@ -338,6 +380,6 @@ if (import.meta.main) {
     });
     const {lines, failed, cases, noResult} = resultLines(jobs);
     console.log(lines.join('\n'));
-    console.log(`hosted-bench: run ${run}: ${cases - failed} of ${cases} cases passed${noResult ? `; ${noResult} ${noResult === 1 ? 'runner' : 'runners'} gave no result` : ''} on ${jobs.length} ${jobs.length === 1 ? 'runner' : 'runners'}; files in .practice/hosted-bench/${run}`);
+    console.log(`hosted-bench: run ${run}: ${cases - failed} of ${cases} cases passed${noResult ? `; ${noResult} ${noResult === 1 ? 'runner' : 'runners'} gave no result` : ''} on ${runners} ${runners === 1 ? 'runner' : 'runners'}; files in .practice/hosted-bench/${run}`);
     process.exit(!jobs.length ? 2 : failed || noResult ? 1 : 0);
 }

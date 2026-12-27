@@ -128,6 +128,31 @@ export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:num
 // Allow fifteen meals on the first crossing and keep the optional rune money
 // out of the balance used to decide whether a return visit needs the bank.
 export const MM_MEAL_COINS = 2800;
+export const MM_BANK_FOODS = [
+    { id: 385, hp: 20 }, { id: 373, hp: 14 }, { id: 365, hp: 13 }, { id: 379, hp: 12 },
+    { id: 1891, hp: 12 }, { id: 361, hp: 10 }, { id: 329, hp: 9 }, { id: 333, hp: 7 },
+] as const;
+const CROSSING_TARGET = 15, RETURN_MINIMUM = 8, MEAL_PRICE = 212;
+// A second trip with eight meals can top up to fifteen without another visit to the knights.
+const RESTOCK_COINS = (CROSSING_TARGET - RETURN_MINIMUM) * MEAL_PRICE;
+export const GRAND_TREE_BANK = { x: 2448, z: 3482, level: 1 } as const;
+
+/** Price the same food the bank step takes, in healing order. The crossing needs room for quest items.
+ * At the post-Shilo levels the 15 meals must cover the 10 HP per slot used by atollRestock. */
+export function mmBankMeals(maxHp: number, have: (id: number) => number) {
+    if (maxHp < 75) return;
+    let left = CROSSING_TARGET, healing = 0;
+    let mixed = false;
+    for (const { id, hp } of MM_BANK_FOODS) {
+        const count = Math.min(left, have(id));
+        // The waiter stocks three of each 15 HP meal. Twelve salmon and three of these heal 153.
+        if (left >= 3 && left - count <= 3) mixed = healing + (left - 3) * hp + 3 * 15 >= CROSSING_TARGET * 10;
+        healing += hp * count;
+        left -= count;
+    }
+    if (left === 0 && healing >= CROSSING_TARGET * 10) return { take: CROSSING_TARGET, coins: RESTOCK_COINS };
+    if (mixed) return { take: CROSSING_TARGET - 3, coins: RESTOCK_COINS + 3 * MEAL_PRICE };
+}
 
 // The demon can hit 32 in melee before the first move to range three.
 export function sigilEntryHp(maxHp: number, melee: boolean): number {
@@ -138,12 +163,14 @@ export function sigilEntryHp(maxHp: number, melee: boolean): number {
 // westward target sent the player south of the jail into overlapping attacks.
 export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 
-// The flee guard can act before a meal lands. Stay above its two-hit line
-// after a market hit (14) and poison (2), even on the west gate approach.
-export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean): number {
+// Keep two market hits plus poison covered. Allow another hit where HP
+// permits. At 37 HP, a fixed 44 spends a whole meal on each poison tick.
+export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean, maxHp = 99): number {
     if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
         pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
-    return 2 * 14 + 14 + 2;
+    const twoHits = 2 * 14 + 2;
+    // On the jungle path the scorpion hits 15 and the flee floor rises to 30.
+    return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
 }
 
 // walkStop checks its predicate both inside walkPath and before a retry.
@@ -183,6 +210,24 @@ export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
     return guardOnMe ? 14 : 13;
 }
 
+// A two-tile guard can be in melee range before it turns to face us.
+export function gardenGuardThreat(
+    n: { name?: string; distance: number; targetIndex?: number; tileX?: number; tileZ?: number; size?: number },
+    selfSlot?: number, player?: { worldX: number; worldZ: number } | null,
+): boolean {
+    if (!/^monkey guard$/i.test(n.name ?? '') || n.distance > 4) return false;
+    const target = n.targetIndex ?? -1;
+    if (target === -1) return n.distance <= 2;
+    if (n.distance === 4) {
+        // At the yard exit the first two steps run south. A pursuing guard can close one more tile
+        // before the next prayer change. Once the runner turns west, keep the normal archer cover.
+        if (!player || Math.abs(player.worldX - 2786) > 1 || Math.abs(player.worldZ - 2788) > 1
+            || n.tileX === undefined || n.tileZ === undefined || n.size !== 2
+            || player.worldZ - (n.tileZ + 1) !== 4 || n.tileX > player.worldX + 2 || n.tileX + 1 < player.worldX - 2) return false;
+    }
+    return selfSlot !== undefined && selfSlot >= 0 ? target === 32768 + selfSlot : target >= 32768;
+}
+
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
 // the same clicks changes which tiles get sampled. Each leg ends on an
 // exact tile to align the next run, even on the return trip without runes.
@@ -200,11 +245,11 @@ export function dungeonStops(direction: keyof typeof dungeonPaths) {
 export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number) {
     // The demon fight follows the zoo trip. The waiter sells the best meals first,
     // but plan for 10 HP each and check actual healing before wearing the sigil.
-    const minimum = transformed ? Math.max(1, Math.ceil((maxHp - hp) / 10)) : 8;
-    const target = transformed ? minimum + 1 : 15;
+    const minimum = transformed ? Math.max(1, Math.ceil((maxHp - hp) / 10)) : RETURN_MINIMUM;
+    const target = transformed ? minimum + 1 : CROSSING_TARGET;
     return {
         minimum, target,
-        withdraw: meals < minimum ? Math.max(0, (transformed ? 212 * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
+        withdraw: meals < minimum ? Math.max(0, (transformed ? MEAL_PRICE * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
     };
 }
 
@@ -282,10 +327,13 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
 const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
 export const MM_VARROCK_CASTS = 3;
 
+export const mmVarrockCasts = (have: (id: number) => number): number =>
+    Math.min(...VARROCK_CAST.map(([id, n]) => Math.floor(have(id) / n)));
+
 /** The banked runes to pack for the quest's Varrock Teleports. They come before a later row's rune hold (sweep-plan.ts
  *  GRAND_TREE_CASTS). `want`: the casts that the rest of the quest has a use for (mmCastsLeft). */
 export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number, want = MM_VARROCK_CASTS): { id: number; amount: number }[] {
-    const casts = Math.min(want, ...VARROCK_CAST.map(([id, n]) => Math.floor((held(id) + banked(id)) / n)));
+    const casts = Math.min(want, mmVarrockCasts(id => held(id) + banked(id)));
     return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
 }
 
@@ -1037,6 +1085,26 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     return 'mainland';
 }
 
+/** The prayer points for a pass of the tunnel to Zooknock: the 3-tick flicks use 1 or 2, and the rest is a margin. */
+export const MM_TUNNEL_POINTS = 8;
+/**
+ * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
+ * cries for 100 ticks, or until a relog, and then lends his new toy.
+ */
+export const MM_CHILD_LENDS: readonly RegExp[] = [/lost that toy/i, /can i borrow it/i, /i promise/i];
+
+/**
+ * The step before the crossing to the tunnel: the Gorilla Statue, for a human on the village side with too few points. The
+ * process of a crashed run leaves Protect on, and the points run out while the character stands alone. With no protection
+ * the tunnel costs more Hitpoints than 10 meals heal (hosted run 51764777794, seed 7).
+ */
+export function mmStatueFirst(points: number, at: { x: number; z: number; level: number }): 'no' | 'climb down' | 'walk' {
+    if (points >= MM_TUNNEL_POINTS || mmPlace(at) !== 'village') return 'no';
+    if (at.level === 0) return 'walk';
+    // The bridge: mm_bridge_ladder_top (2803,2734) is its way down (quest_mm.rs2:1040-1045).
+    return at.level === 2 && Math.abs(at.x - 2803) <= 2 && at.z >= 2727 && at.z <= 2736 ? 'climb down' : 'no';
+}
+
 /** What the journal of a started Monkey Madness says (mm_journal.rs2). `stage` is a milestone of quest-mm.ts. */
 export interface MMJournal {
     stage: number;
@@ -1048,6 +1116,8 @@ export interface MMJournal {
     talismanGiven: boolean;
     /** Zooknock holds the gold bar. */
     goldBarGiven: boolean;
+    /** Zooknock holds the monkey bones. */
+    bonesGiven: boolean;
     /** Awowogei has the zoo monkey. */
     rescued: boolean;
 }
@@ -1083,6 +1153,7 @@ export function mmJournal(body: string): MMJournal | undefined {
         stage, garkorMet, waydarMet, lumdoMet, rescued,
         talismanGiven: given(/An authentic magical monkey talisman/),
         goldBarGiven: given(/A gold bar/),
+        bonesGiven: given(/Some kind of monkey remains/),
     };
 }
 
@@ -1112,6 +1183,10 @@ export function mmResumeKit(from: number, journal: MMJournal, held: (id: number)
     if (from < 105 && !held(4021) && !held(1759)) kit.push(1759);
     return kit;
 }
+
+/** A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them. */
+export const mmLostBones = (from: number, journal: MMJournal, held: (id: number) => number): boolean =>
+    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183);
 
 /** A weapon in the pack of a session that starts with the greegree in the weapon slot: the demon fight wields it. */
 export function mmPackWeapon(pack: readonly { id: number; optionsWithIndex?: readonly { text: string }[] }[]): number | undefined {

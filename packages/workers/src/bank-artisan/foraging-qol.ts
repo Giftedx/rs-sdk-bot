@@ -23,11 +23,6 @@ const count = (s: Session, id: number) => {
     }
     return n;
 };
-const KITTEN_NAME_RE = /^Kitten$/i;
-const DROP_OP_RE = /^drop$/i;
-const CANNON_LOAD_RE = /You load the cannon with (\d+) cannonballs\./;
-const CANNON_WITH_RE = /with (\d+) cannonballs/;
-const SPECBAR_RE = /^combat_(blunt|axe|crossbow|bow|stabsword|hacksword|spiked|thrown|spear|claw|pickaxe|polearm|heavysword|unarmed):specbar$/;
 const sameEquipmentRows = (
     a: readonly { id: number; slot: number; count: number }[],
     b: readonly { id: number; slot: number; count: number }[],
@@ -42,18 +37,6 @@ const sameSkillXp = (a: readonly { experience: number }[], b: readonly number[])
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
         if (a[i]!.experience !== b[i]!) return false;
-    }
-    return true;
-};
-const samePackTotals = (inv: readonly { id: number; count: number }[], baseline: ReadonlyMap<number, number>): boolean => {
-    const cur = new Map<number, number>();
-    for (let i = 0; i < inv.length; i++) {
-        const row = inv[i]!;
-        cur.set(row.id, (cur.get(row.id) ?? 0) + row.count);
-    }
-    if (cur.size !== baseline.size) return false;
-    for (const [id, n] of baseline) {
-        if (cur.get(id) !== n) return false;
     }
     return true;
 };

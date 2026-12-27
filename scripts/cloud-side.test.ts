@@ -59,12 +59,12 @@ describe('cloud side bootstrap', () => {
 
     test('a setup mismatch stays visible and retained when later output fills the tail', () => {
         const retained: string[] = [];
-        const stdout = 'worktree-setup: submodule: present\nworktree-setup: SDK patch: MISMATCH: keep the existing vendor edits\n'
+        const stdout = 'worktree-setup: submodule: MISMATCH: save the edits that you need\n'
             + 'later install output\n'.repeat(1500) + 'worktree-setup: NOT ready\n';
         const result = cloudSide.worktreeSetupResult({ status: 1, stdout, stderr: '' }, line => retained.push(line), {});
-        expect(result).toEqual({ ok: false, detail: 'exit=1; SDK patch: MISMATCH' });
+        expect(result).toEqual({ ok: false, detail: 'exit=1; submodule: MISMATCH' });
         expect(retained).toHaveLength(1);
-        expect(retained[0]).toContain('SDK patch: MISMATCH');
+        expect(retained[0]).toContain('submodule: MISMATCH');
         expect(retained[0]).toContain('worktree-setup: NOT ready');
         expect(retained[0]).toContain('[truncated]');
         expect(retained[0]!.length).toBeLessThanOrEqual(8300);

@@ -32,6 +32,8 @@ const NATURE_MAX_PRICE = naturePrice(NATURE_STOCK);
 const TELEPORT_RUNES = [{ id: 563, amount: 6 }, { id: 557, amount: 4 }, { id: 555, amount: 4 }, { id: 556, amount: 6 }] as const;
 /** Coins that stay in the pack for a gate or a ferry on the way to Yanille. */
 const FARE = 100;
+/** The coins with which the sale can start: the first nature rune, and the fare without the runes of the Watchtower Teleport. */
+export const spareAlchStartCoins = (own: (id: number) => number): number => NATURE_MAX_PRICE + (own(563) >= 2 && own(557) >= 2 ? 0 : FARE);
 /** A smaller gain does not pay for the trip to the store: about 245 ticks of the knight farm at 20.39 coins a tick. */
 export const SPARE_ALCH_MIN_GAIN = 5_000;
 
@@ -69,6 +71,16 @@ export function spareGear(view: SpareAlchView) {
         && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
 }
 
+/** The counts that spareGear reads: its items and the weapons that they need beside them. */
+export const spareGearCounts = (own: (id: number) => number): Map<number, number> =>
+    new Map(SPARE_ALCH_ITEMS.flatMap(i => [i.id, ...(i.insteadOf ?? [])]).map(id => [id, own(id)]));
+
+/** The worn items that spareGear can sell. The guild visit reads the bank and the pack, so it takes these off first. */
+export function wornSpareGear(worn: readonly number[], view: Pick<SpareAlchView, 'skills' | 'completeQuests'>): number[] {
+    const spare = new Set(spareGear({ ...view, coins: 0, ownedCounts: spareGearCounts(() => 1) }).map(i => i.id));
+    return worn.filter(id => spare.has(id));
+}
+
 /** The fewest spare items, dearest first, that cover `short` coins, or null when the trip does not pay or cannot start. */
 export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan | null {
     const own = (id: number) => view.ownedCounts?.get(id) ?? 0;
@@ -84,8 +96,20 @@ export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan
         if (items.length > held) natureCost += naturePrice(items.length - held);
     }
     const atStore = items.length > held;
-    if (gain - natureCost < SPARE_ALCH_MIN_GAIN || (atStore && view.coins < NATURE_MAX_PRICE + FARE)) return null;
+    if (gain - natureCost < SPARE_ALCH_MIN_GAIN || (atStore && view.coins < spareAlchStartCoins(own))) return null;
     return { items, gain: gain - natureCost, natures: items.length, atStore };
+}
+
+const RUNE_PICKAXE = 1275;
+/** The inside of the Body altar, where the Runecraft loop ends, and the Ice Mountain trapdoor to Nurmof, 35 tiles from the altar's ruin and 75 from the Edgeville bank. */
+const NURMOF_SIDE = [{ x: 2523, z: 4840, reach: 32 }, { x: 3019, z: 3450, reach: 100 }] as const;
+/**
+ * Whether the rune pickaxe goes to Nurmof and not to High Alchemy. He pays the same 60% (dwarven_mine.npc: shop_buy_multiplier 600)
+ * and needs no nature rune, which other players keep off the Magic Guild shelf. Only from a place near his shop.
+ */
+export function pickaxeSaleNear(view: SpareAlchView, pos: { x: number; z: number } | undefined): boolean {
+    return !!pos && !view.ownedCounts?.get(NATURE_RUNE) && spareGear(view).some(i => i.id === RUNE_PICKAXE)
+        && NURMOF_SIDE.some(p => Math.max(Math.abs(p.x - pos.x), Math.abs(p.z - pos.z)) <= p.reach);
 }
 
 /** The runes that the shelf and the coins allow. The price climbs with each rune, so a batch leaves a fifth for that. */
@@ -139,14 +163,14 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Spare alchemy bank unavailable');
     const need = [...items.map(i => ({ id: i.id, amount: 1 })), { id: FIRE_RUNE, amount: items.length * FIRE_PER_CAST }, { id: NATURE_RUNE, amount: items.length }];
     const runes = atStore ? TELEPORT_RUNES : [];
-    let banked: readonly { id: number; count: number }[] = [];
+    let banked: (id: number) => number;
     try {
         await depositPack(s, i => i.id === COINS || [...need, ...runes].some(n => n.id === i.id));
         const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
         const take = [...need, ...runes, { id: COINS, amount: atStore ? countById(rows, COINS) : 0 }]
             .map(n => ({ id: n.id, amount: Math.min(countById(rows, n.id), n.id === COINS ? n.amount : n.amount - held(n.id)) })).filter(n => n.amount > 0);
         if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Spare alchemy withdrawal short');
-        banked = rows.map(i => ({ id: i.id, count: i.count - (take.find(n => n.id === i.id)?.amount ?? 0) }));
+        banked = guildBankAfter(rows, take);
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (held(FIRE_RUNE) < items.length * FIRE_PER_CAST) throw Error('Spare alchemy fire runes short');
     if (atStore) await walk(store.npcSpot!, 3);
@@ -173,7 +197,7 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     }
     if (!casts) throw Error('Spare alchemy made no cast: no nature rune on the Magic Guild shelf or in the bank');
     const gain = held(COINS) - coins;
-    const lines = order && atStore ? guildRunesShort(id => countById(banked, id) + held(id), order) : [];
+    const lines = order && atStore ? guildRunesShort(id => banked(id) + held(id), order) : [];
     const bought: { id: number; short: number; got: number }[] = [];
     if (lines.length && !over() && (await s.bot.openShop(store.npc)).success) {
         try { for (const l of lines) bought.push({ ...l, got: await buyGuildRune(s, l.id, l.short, order!.keepCoins) }); } finally { await s.bot.closeShop(); }
@@ -182,17 +206,37 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     return { ok: true, casts, left: queue.map(i => i.id), coins: gain, bought, runeCoins: coins + gain - held(COINS), ticks: s.tick() - start };
 }
 
+/** Sells the rune pickaxe of the pack to Nurmof in the Dwarven Mine. */
+export async function runPickaxeSale(s: Session, stop: () => boolean = () => false) {
+    const start = s.tick(), store = PROFILES.nurmof!, { over, held, walk } = storeTrip(s, stop);
+    const worn = s.sdk.getEquipment().find(e => e.id === RUNE_PICKAXE);
+    if (worn) await s.bot.unequipItem(worn);
+    if (!held(RUNE_PICKAXE)) throw Error('Pickaxe sale: the pack has no rune pickaxe');
+    await walk(store.npcSpot!, 6);
+    if (over() || !(await s.bot.openShop(store.npc)).success) throw Error('Pickaxe sale: Nurmof\'s shop did not open');
+    const coins = held(COINS);
+    try {
+        await s.bot.sellToShop(s.sdk.getInventory().find(i => i.id === RUNE_PICKAXE)!, 1);
+        await waitUntil(s, () => !held(RUNE_PICKAXE) && held(COINS) > coins, { timeoutTicks: 8 });
+    } finally { await s.bot.closeShop(); }
+    const gain = held(COINS) - coins;
+    if (gain <= 0) throw Error('Pickaxe sale: Nurmof paid nothing');
+    return { ok: true, sold: RUNE_PICKAXE, coins: gain, ticks: s.tick() - start };
+}
+
 export async function runSpareAlchCli(argv: readonly string[] = process.argv.slice(2)) {
     const [account, ...args] = argv;
-    const ids = args.filter(a => /^\d+$/.test(a)).map(Number);
-    if (!account || !ids.length || ids.length !== args.length) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...]');
+    const nurmof = args.length === 2 && args[0] === String(RUNE_PICKAXE) && args[1] === 'nurmof';
+    const ids = (nurmof ? args.slice(0, 1) : args).filter(a => /^\d+$/.test(a)).map(Number);
+    if (!account || !ids.length || ids.length !== args.length - Number(nurmof)) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...] or 1275 nurmof');
     const order = guildRunesOrder(process.env);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Spare alchemy owner stop before login');
     const s = await openBot(account);
     let detail: string, ok = false;
     try {
-        const r = await runSpareAlch(s, ids, () => isStopFilePresent(account, holds), order);
+        const stop = () => isStopFilePresent(account, holds);
+        const r = nurmof ? await runPickaxeSale(s, stop) : await runSpareAlch(s, ids, stop, order);
         ok = r.ok;
         detail = JSON.stringify(r);
     } catch (e) { detail = String(e); }
@@ -209,16 +253,26 @@ const KNIGHT_COINS = 20.5;
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * KNIGHT_COINS);
 
 /** `keepCoins` stay unspent for the row that sends the visit. */
-export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number }
+export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>> }
 
-/** The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... */
+/**
+ * The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... CARRY=<id>:<count>,...
+ * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step. KEEP_COINS=<count> stay unspent.
+ */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
     if (!Number.isSafeInteger(laws) || laws < 0 || laws > 500) throw Error(`LAWS=${env.LAWS}: expected 0..500`);
     const held = { ...parseRunesHeld(env.RUNES_HELD), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
     // The store sells no cosmic runes. Lundail does.
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
-    return { alch: env.ALCH === '1', laws, held };
+    const keepCoins = Number(env.KEEP_COINS ?? 0);
+    if (!Number.isSafeInteger(keepCoins) || keepCoins < 0) throw Error(`KEEP_COINS=${env.KEEP_COINS}: expected a count`);
+    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}) };
+}
+
+function parseCarry(text: string): Record<number, number> {
+    if (!/^\d+:[1-9]\d{0,3}(?:,\d+:[1-9]\d{0,3})*$/.test(text)) throw Error(`CARRY=${text}: expected <rune id>:<count>,...`);
+    return Object.fromEntries(text.split(',').map(p => p.split(':').map(Number) as [number, number]));
 }
 
 /** The casts that pay more than the knight farm, `gear` first and then the dearest stock, with the owned nature runes and then the shelf. */
@@ -236,6 +290,22 @@ export function guildAlchPlan(own: (id: number) => number, gear: ReturnType<type
     }).filter(i => i.count > 0);
 }
 
+/** Freeze the bank balance after withdrawal. Count the pack separately once the casts have spent their runes. */
+export function guildBankAfter(rows: readonly { id: number; count: number }[], take: readonly { id: number; amount: number }[]) {
+    const counts = new Map<number, number>();
+    for (const { id, count } of rows) counts.set(id, (counts.get(id) ?? 0) + count);
+    for (const { id, amount } of take) counts.set(id, (counts.get(id) ?? 0) - amount);
+    return (id: number) => counts.get(id) ?? 0;
+}
+
+/** The laws of the Watchtower Teleport that brings the bot from a far bank to the store. The walk takes them after the bank count. */
+export const GUILD_TRAVEL_LAWS = 2;
+/** The order of a visit whose bank count is read at `at`: a bank far from the store adds the laws of the way. */
+export function guildOrderFrom<T extends Pick<GuildRunesOrder, 'laws'>>(o: T, at: { x: number; z: number }, store: { x: number; z: number }): T {
+    const far = Math.max(Math.abs(at.x - store.x), Math.abs(at.z - store.z)) > 32;
+    return far && o.laws > 0 ? { ...o, laws: o.laws + GUILD_TRAVEL_LAWS } : o;
+}
+
 /** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). The Runecraft loop
  *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. */
 export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; short: number }[] {
@@ -251,11 +321,27 @@ const GUILD_STAFF: Readonly<Record<number, { cost: number; base: number }>> = { 
 const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000);
 const guildPrice = (id: number, stock: number) => shopUnitPrice((GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost, 1000, 10, stock, guildStock(id));
 
-/** The coins that `lines` cost from a store shelf with `laws` law runes and a full count of the others. */
-export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE)): number {
+/** The low end of the shelves that live visits emptied in part: 774 to 3,000 water runes, 1,305 to 3,000 earth runes. Live
+ *  HaggisNew paid 24 coins for each of 27 water runes, found no coins for 3 laws and lost about 450 ticks in the Runecraft loop. */
+const LOW_SHELF: Readonly<Record<number, number>> = { 555: 774, 557: 1305 };
+
+/** The counts of fire, water, air and earth runes on the store's shelf now, by the visits on record (magic_guild.inv: one back per
+ *  18 ticks). Each rune that others bought makes the next one dearer: 470 air runes cost 8,823 coins at 2,838 and 6,065 at 3,000. */
+export function guildElementShelf(seen: readonly ShopSeen[], now = Date.now()): Readonly<Record<number, number>> {
+    return Object.fromEntries([554, 555, 556, 557].flatMap(id => {
+        const count = shelfNow(seen, id, { stock: guildStock(id), refillTicks: 18, now });
+        return count === null ? [] : [[id, count]];
+    }));
+}
+export const guildElementShelfOf = (account: string) => guildElementShelf(readShopSeenFor(account, GUILD_STORE_TITLE));
+
+/** The coins that `lines` cost from a store shelf with `laws` law runes, the `shelf` counts, else the LOW_SHELF counts, and a full count of the others. */
+export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE), shelf: Readonly<Record<number, number>> = {}): number {
     return lines.reduce((sum, l) => {
-        const stock = l.id === LAW_RUNE ? laws : guildStock(l.id);
-        for (let k = 0; k < Math.min(l.short, stock); k++) sum += guildPrice(l.id, stock - k);
+        const stock = l.id === LAW_RUNE ? laws : shelf[l.id] ?? LOW_SHELF[l.id] ?? guildStock(l.id);
+        // A shelf that was looked at refills before the visit, so its price covers the units that it lacked too.
+        const units = l.id in shelf ? l.short : Math.min(l.short, stock);
+        for (let k = 0; k < units; k++) sum += guildPrice(l.id, Math.max(1, stock - k));
         return sum;
     }, 0);
 }
@@ -308,16 +394,24 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const { over, held, walk } = storeTrip(s, stop);
     const worn = (id: number) => s.sdk.getEquipment().some(e => e.id === id);
     if (!s.sdk.getState()?.bank.isOpen) await walk(store.bankSpot!, 4);
+    // Live HaggisNew came here with the dragon dagger in its hand: no cast, and 14,400 coins missing for the laws.
+    if (o.alch && !s.sdk.getState()?.bank.isOpen) {
+        for (const id of wornSpareGear(s.sdk.getEquipment().map(e => e.id), gearView(s, new Map()))) {
+            const item = s.sdk.getEquipment().find(e => e.id === id);
+            if (item && s.sdk.getInventory().length < 28) await s.bot.unequipItem(item);
+        }
+    }
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Guild runes bank unavailable');
     await depositPack(s, i => i.id === COINS);
     const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
     const own = (id: number) => countById(rows, id) + held(id);
     const staffId = SELF_FUND_FIRE_STAVES.find(id => worn(id) || own(id) > 0);
-    const plan = o.alch && staffId !== undefined ? guildAlchPlan(own, spareGear(gearView(s, new Map(SPARE_ALCH_ITEMS.map(i => [i.id, own(i.id)]))))) : [];
-    const lines = guildRunesShort(own, o);
+    const plan = o.alch && staffId !== undefined ? guildAlchPlan(own, spareGear(gearView(s, spareGearCounts(own)))) : [];
     const take = [{ id: COINS, amount: countById(rows, COINS) },
         ...(plan.length ? [{ id: NATURE_RUNE, amount: Math.min(countById(rows, NATURE_RUNE), sumCounts(plan)) }] : []),
         ...(plan.length && staffId !== undefined && !worn(staffId) ? [{ id: staffId, amount: 1 }] : [])].filter(n => n.amount > 0);
+    const banked = guildBankAfter(rows, take), at = s.sdk.getState()!.player!;
+    const order = guildOrderFrom(o, { x: at.worldX, z: at.worldZ }, store.bankSpot!);
     if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Guild runes withdrawal short');
     const notes = plan.map(i => ({ id: i.id, amount: i.count }));
     if (notes.length && !(await withdrawManyFast(s, notes, { asNote: true })).ok) throw Error('Guild runes note withdrawal short');
@@ -335,7 +429,8 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (!held(NATURE_RUNE)) {
             if (!await open()) break;
             let got = 0;
-            try { got = await buy(NATURE_RUNE, want); } finally { await s.bot.closeShop(); }
+            // A cast pays back more than its rune, so the kept coins can pay for it.
+            try { got = await buyGuildRune(s, NATURE_RUNE, want); } finally { await s.bot.closeShop(); }
             if (got < 1) break;
             natures += got;
         }
@@ -348,17 +443,23 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (item.count <= 0) left.shift();
         else if (r.casts < 1) break;
     }
+    const lines = guildRunesShort(id => banked(id) + held(id), order);
     const bought: Record<number, number> = {}, spentFrom = held(COINS);
     if (lines.length && !over() && await open()) {
         try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }
     }
     const endCoins = held(COINS);
-    // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts.
+    // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts. The carried runes come out again.
     if (!over()) {
         for (const w of s.sdk.getEquipment().filter(e => e.id === staffId)) await s.bot.unequipItem(w);
         await walk(store.bankSpot!, 4);
         if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok) throw Error('Guild runes bank unavailable after the visit');
-        try { await depositPack(s, () => false); } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        try {
+            await depositPack(s, () => false);
+            const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+            const carry = Object.entries(o.carry ?? {}).map(([id, n]) => ({ id: Number(id), amount: Math.min(n, countById(rows, Number(id))) })).filter(c => c.amount > 0);
+            if (carry.length && !(await withdrawManyFast(s, carry)).ok) console.log(`GUILD_RUNES_CARRY_SHORT ${JSON.stringify(carry)}`);
+        } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
     const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start };
     console.log('GUILD_RUNES ' + JSON.stringify(r));
@@ -366,7 +467,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyzeLiveStatus, hpEmergencyLine, stageStatusRole } from './live-watch';
+import { analyzeLiveStatus, hpEmergencyLine, stageStatusRole, watchText } from './live-watch';
 import { defaultEatAt } from '../../packages/core/src/sustain';
 import { MM_EAT_AT } from '../generated/quest-mm';
 
@@ -16,6 +16,18 @@ function baseStatus(overrides: Record<string, unknown> = {}) {
         ...overrides,
     };
 }
+
+test('the command line names the account and the age of its state, and an old state is not healthy', () => {
+    const now = 1_798_000_000_000, health = '[LIVE_HEALTH] tick=100 pos=2599,3608,0 hp=27/99';
+    const at = (age: number) => watchText('HaggisNew', baseStatus({ at: now - age }), now);
+    expect(at(4_000)).toMatchObject({ ok: true, text: expect.stringMatching(/^HaggisNew, the state of 4 s ago: \[LIVE_HEALTH\] tick=100 /) });
+    expect(at(90_000)).toMatchObject({ ok: false, text: expect.stringMatching(/^HaggisNew, the state of 90 s ago \(no worker writes it now\): /) });
+    expect(at(8_700_000).text).toStartWith(`HaggisNew, the state of 145 min ago (no worker writes it now): ${health}`);
+    expect(watchText('HaggisNew', baseStatus(), now)).toMatchObject({ ok: false, text: expect.stringMatching(/^HaggisNew, a state with no time \(no worker writes it now\): /) });
+    // An emergency in a fresh state is not healthy either.
+    const fight = baseStatus({ at: now, hp: { now: 3, max: 99 }, player: { combat: { inCombat: true } } });
+    expect(watchText('HaggisNew', fight, now)).toMatchObject({ ok: false, text: expect.stringContaining('HP_EMERGENCY') });
+});
 
 test('passive +1 HP regeneration does not reset progressTick or mask STALL_HIGH_IDLE', () => {
     const r0 = analyzeLiveStatus(baseStatus({ tick: 100, hp: { now: 27, max: 99 } }), null);

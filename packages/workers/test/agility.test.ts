@@ -436,10 +436,10 @@ test('entry and early clicks cannot stand in for a completed obstacle', () => {
     expect(wildernessStarted('pipe', { worldX: 3004, worldZ: 3937, level: 0 })).toBe(false);
     expect(wildernessStarted('log', { worldX: 2998, worldZ: 10360, level: 0 })).toBe(false);
 });
-function fixture({ level = 1, effect = true, disconnect = false, lowHp = false, at = { worldX: 2474, worldZ: 3437, level: 0 }, inventory = [] as { id: number; name: string; count: number; slot: number }[] } = {}) {
+function fixture({ level = 1, effect = true, delayTicks = 0, disconnect = false, lowHp = false, at = { worldX: 2474, worldZ: 3437, level: 0 }, inventory = [] as { id: number; name: string; count: number; slot: number }[] } = {}) {
     let tick = 0, xp = 0, current = level, actions = 0, resolveEnd!: (r: { reason: string }) => void;
     const callbacks = new Set<() => void>(), ended = new Promise<{ reason: string }>(r => { resolveEnd = r; });
-    const p = { ...at };
+    const p = { ...at, delayed: false };
     const act = async () => { actions++; return { success: true }; };
     let pump!: { stop: () => void; wake: () => void };
     const s = {
@@ -462,7 +462,8 @@ function fixture({ level = 1, effect = true, disconnect = false, lowHp = false, 
     } else {
         pump = startGatedTickPump(() => {
             tick++;
-            if (effect && actions) { xp += 100; current = 2; }
+            p.delayed = tick <= delayTicks;
+            if (effect && actions && !p.delayed) { xp += 100; current = 2; }
             for (const cb of [...callbacks]) cb();
         }, callbacks);
         stopTimer = pump.stop;
@@ -470,6 +471,13 @@ function fixture({ level = 1, effect = true, disconnect = false, lowHp = false, 
     return { s: s as unknown as Session, actions: () => actions, stop: stopTimer };
 }
 test('target rerun refuses without an action', async () => { const f = fixture({ level: 2 }); try { await expect(runAgility(f.s, agilityOptions('gnome', '2', {}))).rejects.toThrow('already at target'); expect(f.actions()).toBe(0); } finally { f.stop(); } });
+test('a gnome obstacle gets one click while the server holds the player on arrival', async () => {
+    const f = fixture({ delayTicks: 2 });
+    try {
+        await runAgility(f.s, agilityOptions('gnome', '2', {}));
+        expect(f.actions()).toBe(1);
+    } finally { f.stop(); }
+});
 test('worker records the account and client projection before its first game action', async () => {
     const f = fixture(), original = console.log, records: { line: string; actions: number }[] = [];
     const state = f.s.sdk.getState.bind(f.s.sdk), skills = Array.from({ length: 21 }, (_, i) => ({ name: String(i), experience: i, level: 1, baseLevel: 1 }));

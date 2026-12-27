@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkoutSdk, githubAuthFetchEnv, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
+import { pidAlive } from '../packages/core/src/proc';
+import { checkoutSdk, githubAuthFetchEnv, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, runAsync, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
 
 test('only headless shards can omit the SDK CLI packages and new runtime dependencies restore the install', () => {
   const dependencies = { '@inquirer/prompts': '9', '@modelcontextprotocol/sdk': '1', open: '11' };
@@ -77,5 +78,40 @@ test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse che
     expect(readFileSync(join(superRepo, 'vendor', 'rs-sdk', '.git'), 'utf8')).toContain('modules/vendor/rs-sdk');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a step over its limit ends with the helper process that holds its lock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'checkout-sdk-tree-'));
+  const lock = join(dir, 'shallow.lock');
+  const holder = join(dir, 'holder.js');
+  writeFileSync(holder, `require('node:fs').writeFileSync(${JSON.stringify(lock)}, String(process.pid)); setInterval(() => {}, 1000);`);
+  // As git fetch does: the first process waits for a child that holds the lock, and does not take it along when it ends.
+  const parent = process.platform === 'win32' ? ['cmd', '/d', '/c', process.execPath, holder] : ['sh', '-c', '"$0" "$1" & wait', process.execPath, holder];
+  try {
+    await expect(runAsync(dir, parent, process.env, 2_500)).rejects.toThrow(/did not end in 2\.5 s/);
+    expect(pidAlive(Number(readFileSync(lock, 'utf8')))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 15_000);
+
+test('a fetch that stalls is ended, and a second one gets its turn', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'checkout-sdk-stall-'));
+  let asked = 0;
+  // The first request gets no answer. The second one gets an error at once, so the test ends there.
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: () => ++asked === 1 ? new Promise<Response>(() => {}) : new Response('no', { status: 404 }) });
+  try {
+    mkdirSync(join(dir, '.git'), { recursive: true });
+    const t0 = performance.now();
+    await expect(checkoutSdk({ repoRoot: dir, url: `http://127.0.0.1:${server.port}/sdk.git`, sha: 'a'.repeat(40), fetchLimitMs: 1_500 })).rejects.toThrow(/fetch .* failed \(\d+\)/);
+    expect(asked).toBeGreaterThanOrEqual(2);
+    expect(performance.now() - t0).toBeLessThan(10_000);
+  } finally {
+    server.stop(true);
+    // The helper process of the ended git keeps the folder for a moment after the server is gone.
+    for (let i = 0; i < 40; i++) {
+      try { rmSync(dir, { recursive: true, force: true }); break; } catch { await Bun.sleep(100); }
+    }
   }
 });

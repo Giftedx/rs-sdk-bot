@@ -14,7 +14,6 @@ export const TOTEM_BUTTONS: readonly number[] = [
 export const TOTEM_REPLY_TICKS = Math.ceil(TOTEM_BUTTONS.length / 5) + 1;
 
 export const TOTEM_FARE=30;
-export const CUSTOMS_OFFICER_ARDOUGNE='npc:customs_officer:ardougne@2772,3225';
 export const BARNABY_BRIMHAVEN='npc:captain_barnaby:brimhaven@2679,3275';
 
 // wizard_cromperty.rs2:3-7 opens @multi3 (2472 = multi3:com_2 "So what have you invented?") once Rune Mysteries Quest

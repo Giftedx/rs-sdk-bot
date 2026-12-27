@@ -179,7 +179,8 @@ try {
                 for (const idx of wolfOffence) {
                     if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 }
-                if (!q.prayerGuardOn() && active?.[PFM]) {
+                // The guard flicks a prayer that a holder left on until the session ends, and each flick clears a Make X craft.
+                if (active?.[PFM]) {
                     void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 }
                 wolfHold.release();
@@ -193,7 +194,8 @@ try {
                     if (drop) {
                         lockedWolfIndex = undefined;
                         avoidWolfIndex = undefined;
-                        releaseWolfPrayer();
+                        // Another wolf can attack during pickup. Keep melee protection through the
+                        // chisel action. The finally block releases it before making the arrows.
                         await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
                         await q.waitUntil(() => q.has(ITEM.bones), 6);
                         if (q.has(ITEM.bones)) {

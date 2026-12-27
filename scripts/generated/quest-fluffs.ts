@@ -15,7 +15,6 @@ const GERTRUDE = { x: 3151, z: 3410 };
 const SHILOP = { x: 3221, z: 3434 };
 const FENCE = FLUFFS_FENCE;                               // gertrudefence 2618 at 3305,3493: climbed from 3305,3492
 const LADDER = { id: 1747, x: 3310, z: 3509 };            // laddertop 1746 on level 1
-const CAT = { x: 3306, z: 3512 };                         // level 1
 const ITEM = { milk: 1927, sardine: 1552, kitten: 1554 };
 // Optimal crate search tour from ladder (3310,3508) verified by rsmod collision without crossing any crate NPC tile.
 const CRATES: ReadonlyArray<{

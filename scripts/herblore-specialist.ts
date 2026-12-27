@@ -38,52 +38,6 @@ export const HERBLORE_BANK_HELPER_SPOT = { x: 3094, z: 3492, level: 0 } as const
 
 const GLORY_SET = new Set<number>(GLORY_IDS);
 
-export interface HerbPotionRecipe {
- name: string;
- level: number;
- xp: number;
- unf: number;
- sec: number;
- out: number;
-}
-
-export const HERB_POTION_TIERS: readonly HerbPotionRecipe[] = [
- { name: 'Attack', level: 3, xp: 625, unf: ITEM_IDS.guamvial, sec: ITEM_IDS.eye_of_newt, out: 121 },
- { name: 'Antipoison', level: 5, xp: 937.5, unf: ITEM_IDS.marrentillvial, sec: ITEM_IDS.unicorn_horn_dust, out: 175 },
- { name: 'Strength', level: 12, xp: 1250, unf: ITEM_IDS.tarrominvial, sec: ITEM_IDS.limpwurt_root, out: 115 },
- { name: 'Energy', level: 26, xp: 1687.5, unf: ITEM_IDS.harralandervial, sec: ITEM_IDS.chocolate_dust, out: 3010 },
- { name: 'Prayer', level: 38, xp: 2187.5, unf: ITEM_IDS.ranarrvial, sec: ITEM_IDS.snape_grass, out: 139 },
- { name: 'Super attack', level: 45, xp: 2500, unf: ITEM_IDS.iritvial, sec: ITEM_IDS.eye_of_newt, out: 145 },
- { name: 'Super antipoison', level: 48, xp: 2657.5, unf: ITEM_IDS.iritvial, sec: ITEM_IDS.unicorn_horn_dust, out: 181 },
- { name: 'Fishing', level: 50, xp: 2812.5, unf: ITEM_IDS.avantoevial, sec: ITEM_IDS.snape_grass, out: 151 },
- { name: 'Super energy', level: 52, xp: 2937.5, unf: ITEM_IDS.avantoevial, sec: ITEM_IDS.mortmyremushroom, out: 3018 },
- { name: 'Super strength', level: 55, xp: 3125, unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.limpwurt_root, out: 157 },
- { name: 'Weapon poison', level: 60, xp: 3437.5, unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.dragon_scale_dust, out: 187 },
- { name: 'Super restore', level: 63, xp: 3562.5, unf: ITEM_IDS.snapdragonvial, sec: ITEM_IDS.red_spiders_eggs, out: 3026 },
- { name: 'Super defence', level: 66, xp: 3750, unf: ITEM_IDS.cadantinevial, sec: ITEM_IDS.white_berries, out: 163 },
- { name: 'Antifire', level: 69, xp: 3937.5, unf: ITEM_IDS.lantadymevial, sec: ITEM_IDS.dragon_scale_dust, out: 2454 },
- { name: 'Ranging', level: 72, xp: 4062.5, unf: ITEM_IDS.dwarfweedvial, sec: ITEM_IDS.wine_of_zamorak, out: 169 },
- { name: 'Magic', level: 76, xp: 4312.5, unf: ITEM_IDS.lantadymevial, sec: ITEM_IDS.cactus_potato, out: 3042 },
- { name: 'Zamorak', level: 78, xp: 4375, unf: ITEM_IDS.torstolvial, sec: ITEM_IDS.jangerberries, out: ITEM_IDS.zamorak_brew_3 },
-];
-
-export const POTION_OUTPUT_IDS = {
- energy_3: 3010,
- prayer_3: 139,
- super_attack_3: 145,
- super_antipoison_3: 181,
- fishing_3: 151,
- super_energy_3: 3018,
- super_strength_3: 157,
- weapon_poison: 187,
- super_restore_3: 3026,
- super_defence_3: 163,
- antifire_3: 2454,
- ranging_3: 169,
- magic_3: 3042,
- zamorak_3: ITEM_IDS.zamorak_brew_3,
-} as const;
-
 export interface HerbloreNotedSupply {
  readonly id: number;
  readonly certId: number;
@@ -117,33 +71,6 @@ export const HERBLORE_DROP_NOTED_SUPPLIES: readonly HerbloreNotedSupply[] = [
  { id: ITEM_IDS.wine_of_zamorak, certId: 246, count: 208 },
 ];
 
-export const HERBLORE_BANK_CYCLES: readonly { unf: number; sec: number; out: number }[] = [
- // C1: Energy x10 (6,250 -> 23,125, Lv 45)
- { unf: ITEM_IDS.harralandervial, sec: ITEM_IDS.chocolate_dust, out: POTION_OUTPUT_IDS.energy_3 },
- // C2: Super attack x10 (23,125 -> 48,125, Lv 55)
- { unf: ITEM_IDS.iritvial, sec: ITEM_IDS.eye_of_newt, out: POTION_OUTPUT_IDS.super_attack_3 },
- // C3: Super strength x10 (48,125 -> 79,375, Lv 62)
- { unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.limpwurt_root, out: POTION_OUTPUT_IDS.super_strength_3 },
- // C4..C5: Weapon poison 2x10 (79,375 -> 148,125, Lv 71)
- ...Array.from({ length: 2 }, () => ({
-  unf: ITEM_IDS.kwuarmvial,
-  sec: ITEM_IDS.dragon_scale_dust,
-  out: POTION_OUTPUT_IDS.weapon_poison,
- })),
- // C6..C8: Antifire 3x10 (148,125 -> 266,250, Lv 79)
- ...Array.from({ length: 3 }, () => ({
-  unf: ITEM_IDS.lantadymevial,
-  sec: ITEM_IDS.dragon_scale_dust,
-  out: POTION_OUTPUT_IDS.antifire_3,
- })),
- // C9..C25: 17x10 Zamorak (266,250 -> 1,010,000, Lv 99 on 8th of C25)
- ...Array.from({ length: 17 }, () => ({
-  unf: ITEM_IDS.torstolvial,
-  sec: ITEM_IDS.jangerberries,
-  out: POTION_OUTPUT_IDS.zamorak_3,
- })),
-];
-
 export interface HerbloreBatchPlan {
  give: readonly { id: number; count: number }[];
  returnIds: readonly number[];
@@ -171,8 +98,6 @@ export const HERBLORE_DROP_NOTED_BATCH: HerbloreBatchPlan = {
  give: HERBLORE_DROP_NOTED_SUPPLIES.map(s => ({ id: s.certId, count: s.count })),
  returnIds: [],
 };
-
-export const HERBLORE_BATCHES: readonly HerbloreBatchPlan[] = [HERBLORE_NOTED_BATCH];
 
 export const HERBLORE_ALL_BATCHES: readonly HerbloreBatchPlan[] = [HERBLORE_STARTER_BATCH, HERBLORE_NOTED_BATCH];
 

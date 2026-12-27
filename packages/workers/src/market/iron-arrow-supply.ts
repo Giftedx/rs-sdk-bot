@@ -1,5 +1,6 @@
 import { XP_RATE } from '../../../core/src/content-facts';
 import { xpForLevel } from '../../../core/src/xp-curve';
+import { OFFLINE_WAIT_MAX_TICKS } from '../../../core/src/wait-offline';
 import { shopUnitPrice } from './shop-price';
 
 /**
@@ -7,7 +8,7 @@ import { shopUnitPrice } from './shop-price';
  * shop_delta 10; iron_arrow cost 3). The first unit costs 3 coins, the 500th and later 18. The shelf gets one arrow back
  * each 15 ticks. iron-arrow-supply.test.ts holds these values equal to the content.
  */
-export const LOWE_IRON_ARROWS = { base: 1500, cost: 3, sell: 1000, delta: 10 } as const;
+export const LOWE_IRON_ARROWS = { base: 1500, cost: 3, sell: 1000, delta: 10, restockTicks: 15 } as const;
 export const LOWE_SPOT = { x: 3232, z: 3423, level: 0 } as const;
 /** The price of an iron arrow from Lowe when his shelf is 500 or more arrows short: the most one arrow costs. */
 export const IRON_ARROW_TOP_PRICE = shopUnitPrice(LOWE_IRON_ARROWS.cost, LOWE_IRON_ARROWS.sell, LOWE_IRON_ARROWS.delta, 1, LOWE_IRON_ARROWS.base);
@@ -61,6 +62,19 @@ export const COINS_AFTER_ARROWS = 400;
 /** The coins to keep from an arrow buy, once the coins also pay for the `need` arrows from a full shelf. */
 export const coinsKeptFromLowe = (coins: number, need: number): number =>
     coins - loweArrowCost(need) > COINS_AFTER_ARROWS ? COINS_AFTER_ARROWS : 0;
+
+/** Logged-out waits for Lowe's shelf before the row makes the arrows still short. One wait gives up to 200 arrows. */
+export const LOWE_WAITS = 5;
+/**
+ * The logged-out ticks to wait at Lowe's empty shelf, or 0. A wait is for the arrows short of the need: a made arrow costs
+ * about 2 logged-in ticks and a feather, and live WeeHaggis had 4 iron bars for the 9 it needed. The wait then runs for the
+ * goal, as far as the coins buy: a wait costs a relog and the way from the bank, whatever its length.
+ */
+export function loweWaitTicks(o: { needShort: number; goalShort: number; coins: number }): number {
+    const arrows = Math.min(Math.max(o.needShort, o.goalShort), Math.floor(o.coins / IRON_ARROW_TOP_PRICE));
+    if (o.needShort <= 0 || arrows < Math.min(o.needShort, ARROW_BATCH)) return 0;
+    return Math.min(OFFLINE_WAIT_MAX_TICKS, arrows * LOWE_IRON_ARROWS.restockTicks);
+}
 
 export interface IronArrowStock {
     readonly arrows: number;

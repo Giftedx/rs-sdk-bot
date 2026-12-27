@@ -33,7 +33,7 @@ import {
 import { waitUntil, type TickSource } from '../../../core/src/ticks';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
 import { isPrayerWrappedAttack, type CombatSession } from './types';
-import { countById } from '../../../core/src/inventory-count';
+import { carriedItemId, countById, countWhere } from '../../../core/src/inventory-count';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 
 export { inferWeaponSpeedTicks };
@@ -867,7 +867,8 @@ export async function equipBatchFastOrBot(
     const equipped: number[] = [];
     const missing: number[] = [];
     const timeoutTicks = opts.timeoutTicks ?? 8;
-    const eqCount = (id: number) => countById(s.sdk.getEquipment(), id);
+    // Boots of lightness take another id when they go on (carriedItemId).
+    const eqCount = (id: number) => countWhere(s.sdk.getEquipment(), row => carriedItemId(row.id) === carriedItemId(id));
     const invRows = () => s.sdk.getInventory();
 
     if (!canUseFastEquipDirect(s)) {

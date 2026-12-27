@@ -160,6 +160,14 @@ export function clientHasNpcMatch(
     return hit;
 }
 
+/** Writes the indexes of the NPCs in view into `into`. It reads the client's own list, so a lazy `st.nearbyNpcs` stays unread. */
+export function npcsInView(client: unknown, st: { nearbyNpcs?: readonly { index: number }[] }, into: number[]): void {
+    const c = client as { npcCount?: unknown; npcIds?: ArrayLike<number> } | null | undefined;
+    into.length = 0;
+    if (c && typeof c.npcCount === 'number' && c.npcIds) for (let i = 0; i < c.npcCount; i++) into.push(c.npcIds[i]!);
+    else for (const n of st.nearbyNpcs ?? []) into.push(n.index);
+}
+
 type StaticLocTile = { level: number; x: number; z: number };
 const staticLocRangeCache = new WeakMap<object, Map<string, readonly StaticLocTile[]>>();
 let lastStaticIndex: unknown = null;

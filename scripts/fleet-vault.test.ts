@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readEntry, unseal } from '../packages/core/src/fleet-vault';
-import { putNames, USAGE } from './fleet-vault';
+import { putNames, unsavedLines, USAGE } from './fleet-vault';
 
 const OLD = 'SERVER=rs-sdk-demo.fly.dev\nPASSWORD=oldPass111\n';
 const NEW = 'SERVER=rs-sdk-demo.fly.dev\nPASSWORD=newPass222\n';
@@ -46,4 +46,13 @@ describe('fleet-vault put', () => {
     test('usage shows --replace', () => {
         expect(USAGE).toContain('--replace');
     });
+});
+
+test('status names each live account whose login is not in the vault, also one that is not in the fleet list', () => {
+    expect(unsavedLines(['BestRun', 'Listed'], new Map([['listed', {}]]))).toEqual([
+        'not listed     BestRun      bot.env=yes vault=no',
+        'VAULT 2 accounts have no copy of the login in the vault. If this disk fails and you have no other copy, they are lost. To seal them for the public fleet-data branch: bun scripts/fleet-vault.ts put BestRun Listed',
+    ]);
+    expect(unsavedLines([], new Map())).toEqual(['VAULT each live account of this PC has its login in the vault']);
+    expect(unsavedLines(null, new Map())).toEqual(['VAULT not known which logins are not in it: this checkout has no fleet-data folder']);
 });

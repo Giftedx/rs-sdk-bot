@@ -8,10 +8,13 @@
 // (2_46_52_40_8, general_use/scripts/cupboards.rs2:22-30). The blurite is mined on the first Thurgo visit, so the
 // second visit hands in the portrait and gets the sword.
 // SQUIRE_FROM=<%squire> starts at that stage. On a started journal the quest sweep reads the stage from the journal
-// (packages/workers/src/quest/resume.ts squireJournalStage) and the script starts there from the start tile.
+// (packages/workers/src/quest/resume.ts squireJournalStage). With the kit in the pack the script goes on where the account
+// stands (squireInPlace): on the road, under the cliff or on a floor of the castle. Else it starts from the start tile.
+// QUEST_PASSING_STOPS=1 takes three raw meats of Druidic Ritual on the way (passing-stops.ts wydinStop and ratStop).
 import { getWorld } from '../../packages/core/src/bot';
 import { gatherItems, type Gather } from '../../packages/core/src/gather';
 import { chebyshev, chooseStandAway } from '../../packages/core/src/stand-away';
+import { passingStopsOn, ratStop, wydinStop } from '../../packages/workers/src/quest/passing-stops';
 import { openQuest } from './quest-lib';
 
 const SQUIRE = { x: 2977, z: 3342 };
@@ -42,21 +45,37 @@ const WYDIN = { x: 3014, z: 3205 };
 // six seeds and cooked at Rimmington (2970,3209) instead.
 const RANGE_DOOR = { x: 3014, z: 3237 };
 const WYDIN_RESTOCK_TICKS = 110;
+const THURGO_RATS_Z = 3180;
+const FALADOR = { x: 2965, z: 3378 };                      // the landing of the teleport
 const TO_THURGO = [{ x: 3007, z: 3320, tol: 3 }, { x: 3007, z: 3220, tol: 3 }, { x: 3002, z: 3160, tol: 3 }, { x: THURGO.x + 1, z: THURGO.z + 1, tol: 2 }];
 
-const q = await openQuest({ cap: 3000, reservedFood: { [ITEM.pie]: 1 }, burst: true });
+const CHEESE = 1985;
+const q = await openQuest({ cap: 3000, reservedFood: passingStopsOn() ? { [ITEM.pie]: 1, [CHEESE]: 1 } : { [ITEM.pie]: 1 }, burst: true });
 try {
     const FROM = q.stageFrom('SQUIRE_FROM');
     console.log(`SQUIRE_FROM ${FROM}`);
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const squire = /^squire$/i, thurgo = /^thurgo$/i;
+    const underCliff = (): boolean => (q.pos()?.worldZ ?? 0) > 9000;
+    // The points to Thurgo that are still south of the account, and the last one.
+    const southward = (pts: typeof TO_THURGO): typeof TO_THURGO => pts.filter((p, i) => i === pts.length - 1 || p.z < (q.pos()?.worldZ ?? Infinity));
+    // The Falador teleport, when it lands nearer to the next place than the account stands.
+    const teleportFalador = async (label: string, to: { x: number; z: number }): Promise<boolean> => {
+        if (!q.canCast('magic:falador_teleport') || q.cheb(to.x, to.z) <= chebyshev(FALADOR, to) + 20) return false;
+        await q.teleport(label, 'magic:falador_teleport', FALADOR.x, FALADOR.z);
+        return true;
+    };
 
     // The ice dungeon under the cliff, from Thurgo's hut: one blurite ore (Mining 10, skill_mining/configs/mine.dbrow:164-173).
     const mineBlurite = async (): Promise<void> => {
-        await q.walk('to cellar', [{ x: CELLAR_DOWN.x, z: CELLAR_DOWN.z + 1, tol: 1 }]);
-        await q.climb('cellar down', () => q.findLoc(l => l.x === CELLAR_DOWN.x && l.z === CELLAR_DOWN.z), /climb-down|climb down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
-        await q.walk('to blurite', [{ x: 3030, z: 9560, tol: 3 }, { x: BLURITE[0]!.x + 1, z: BLURITE[0]!.z, tol: 2 }]);
+        const rock = [{ x: 3030, z: 9560, tol: 3 }, { x: BLURITE[0]!.x + 1, z: BLURITE[0]!.z, tol: 2 }];
+        if (underCliff()) rock.shift();
+        else {
+            await q.walk('to cellar', [{ x: CELLAR_DOWN.x, z: CELLAR_DOWN.z + 1, tol: 1 }]);
+            await q.climb('cellar down', () => q.findLoc(l => l.x === CELLAR_DOWN.x && l.z === CELLAR_DOWN.z), /climb-down|climb down/i, underCliff);
+        }
+        await q.walk('to blurite', rock);
         for (let i = 0; i < 30 && !q.has(ITEM.blurite); i++) {
             await q.guard('blurite');
             const r = q.findLoc(l => l.id === 2110 && l.distance <= 20);
@@ -69,7 +88,9 @@ try {
     };
 
     const exitCellar = async (): Promise<void> => {
-        await q.walk('to cellar ladder', [{ x: 3030, z: 9560, tol: 3 }, { x: CELLAR_DOWN.x + 1, z: CELLAR_DOWN.z + 6400, tol: 1 }]);
+        const ladder = [{ x: 3030, z: 9560, tol: 3 }, { x: CELLAR_DOWN.x + 1, z: CELLAR_DOWN.z + 6400, tol: 1 }];
+        if ((q.pos()?.worldX ?? 0) < 3030) ladder.shift();
+        await q.walk('to cellar ladder', ladder);
         await q.climb('cellar up', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 4), /climb-up|climb up/i, () => (q.pos()?.worldZ ?? 9999) < 9000);
     };
 
@@ -87,6 +108,7 @@ try {
             await q.s.bot.buyFromShop(names[id]!, 1);
             await q.waitUntil(() => q.cnt(id) > had, 3);
         }
+        await wydinStop(q);
         await q.s.bot.closeShop();
         console.log(`SQUIRE_WYDIN ${JSON.stringify(Object.fromEntries(ids.map(id => [id, q.cnt(id)])))}`);
     };
@@ -142,6 +164,9 @@ try {
         if (!q.has(ITEM.pie)) await q.fail('no redberry pie after 6 cooks');
     };
 
+    // The giant rats stand north of Thurgo's hut: a run that is past them does not walk back.
+    const passRats = async (): Promise<void> => { if (!underCliff() && (q.pos()?.worldZ ?? 0) > THURGO_RATS_Z) await ratStop(q); };
+
     // 1. The squire: "Ok, I'll give it a go." sets 1 (quest_squire.rs2:1-60).
     if (FROM < 1) {
         await q.talk('squire 1', squire, [/how is life as a squire/i, /i can make a new sword/i, /would these dwarves make another/i, /i'll give it a go/i], () => q.sawText(/best place to start should be with reldo/i), SQUIRE, 60);
@@ -162,18 +187,23 @@ try {
     // (thurgo.rs2:1-6, quest_squire.rs2:125-161). The blurite on this visit; a Falador teleport from the rock: the
     // walk back from the cellar to the castle took about 200 ticks.
     if (FROM < 4) {
-        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        await teleportFalador('falador teleport', THURGO);
         if (FROM < 3 && !q.has(ITEM.pie)) {
-            await q.walk('to port sarim', TO_THURGO.slice(0, 2));
+            await q.walk('to port sarim', southward(TO_THURGO.slice(0, 2)));
             await bakePie();
-            await q.walk('to thurgo', TO_THURGO.slice(2));
-        } else await q.walk('to thurgo', TO_THURGO);
+            await passRats();
+            await q.walk('to thurgo', southward(TO_THURGO.slice(2)));
+        } else {
+            await passRats();
+            await q.walk('to thurgo', southward(TO_THURGO));
+        }
         if (FROM < 3) await q.talk('thurgo pie', thurgo, [/would you like (a|some) redberry pie/i], () => !q.has(ITEM.pie) && q.sawText(/that was good pie/i), THURGO, 40);
         await q.talk('thurgo sword', thurgo, [], () => q.sawText(/bring me a picture or something/i), THURGO, 40);
         q.milestone(4);
+    }
+    if (FROM < 5 && (underCliff() || q.near(THURGO.x, THURGO.z, 25))) {
         if (!q.has(ITEM.blurite)) await mineBlurite();
-        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport back', 'magic:falador_teleport', 2965, 3378);
-        else await exitCellar();
+        if (!await teleportFalador('falador teleport back', SQUIRE) && underCliff()) await exitCellar();
     }
 
     // 5. Back to the squire: the portrait is in Vyvin's cupboard (5, quest_squire.rs2:75-78).
@@ -186,10 +216,14 @@ try {
     // 6. Vyvin's room: the tower ladder to level 1, the stairs to level 2, the cupboard. Vyvin within 1 tile stops
     // the search (quest_squire.rs2:209-217), so the bot searches only when he stands further off.
     if (FROM < 6 && !q.has(ITEM.portrait)) {
-        await q.walk('to tower ladder', [{ x: TOWER_LADDER.x, z: TOWER_LADDER.z - 1, tol: 1 }]);
-        await q.climb('tower ladder', () => q.findLoc(l => l.x === TOWER_LADDER.x && l.z === TOWER_LADDER.z), /climb-up|climb up/i, () => q.lvl() === 1);
-        await q.walk('to vyvin stairs', [{ x: VYVIN_STAIRS.x + 1, z: VYVIN_STAIRS.z, tol: 1 }]);
-        await q.climb('vyvin stairs', () => q.findLoc(l => l.x === VYVIN_STAIRS.x && l.z === VYVIN_STAIRS.z), /climb-up|climb up|^climb$/i, () => q.lvl() === 2);
+        if (q.lvl() === 0) {
+            await q.walk('to tower ladder', [{ x: TOWER_LADDER.x, z: TOWER_LADDER.z - 1, tol: 1 }]);
+            await q.climb('tower ladder', () => q.findLoc(l => l.x === TOWER_LADDER.x && l.z === TOWER_LADDER.z), /climb-up|climb up/i, () => q.lvl() === 1);
+        }
+        if (q.lvl() === 1) {
+            await q.walk('to vyvin stairs', [{ x: VYVIN_STAIRS.x + 1, z: VYVIN_STAIRS.z, tol: 1 }]);
+            await q.climb('vyvin stairs', () => q.findLoc(l => l.x === VYVIN_STAIRS.x && l.z === VYVIN_STAIRS.z), /climb-up|climb up|^climb$/i, () => q.lvl() === 2);
+        }
         // Vyvin's room is south of the stairs behind the door loc_1530 at 2982,3337 (maps/m46_52.jm2); shut, the search gets
         // "I can't reach that!".
         await q.openDoor('vyvin door', 2982, 3337);
@@ -223,8 +257,12 @@ try {
         await q.converse([], () => !q.dialogOpen(), 6);
         if (!q.has(ITEM.portrait)) await q.fail(`no portrait: Sir Vyvin within 1 tile of both cupboard stand tiles (last seen ${vyvinAt || 'never'})`);
         q.milestone('portrait');
+    }
+    if (q.lvl() === 2) {
         await q.openDoor('vyvin door out', 2982, 3337);
         await q.climb('vyvin stairs down', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 6), /climb-down|climb down|^climb$/i, () => q.lvl() === 1);
+    }
+    if (q.lvl() === 1) {
         await q.walk('to tower ladder 1', [{ x: TOWER_LADDER.x, z: TOWER_LADDER.z - 1, tol: 1 }]);
         await q.climb('tower ladder down', () => q.findLoc(l => l.x === TOWER_LADDER.x && l.z === TOWER_LADDER.z), /climb-down|climb down/i, () => q.lvl() === 0);
     }
@@ -232,7 +270,12 @@ try {
     // 7. Thurgo: the portrait (6), then the blurite and 2 iron bars give the sword (quest_squire.rs2:163-207). A run
     // that starts at 5 or 6 without the blurite mines it now, from Thurgo's hut.
     if (!q.has(ITEM.sword)) {
-        await q.walk('to thurgo 2', TO_THURGO);
+        if (underCliff()) {
+            if (!q.has(ITEM.blurite)) await mineBlurite();
+            await exitCellar();
+        }
+        await passRats();
+        await q.walk('to thurgo 2', southward(TO_THURGO));
         if (FROM < 6 || q.has(ITEM.portrait)) await q.talk('thurgo portrait', thurgo, [], () => !q.has(ITEM.portrait), THURGO, 60);
         if (!q.has(ITEM.blurite)) {
             await mineBlurite();
@@ -243,10 +286,10 @@ try {
         }
         await q.talk('thurgo make', thurgo, [], () => q.has(ITEM.sword), THURGO, 40);
         q.milestone(6);
-        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
     }
 
     // 8. The sword to the squire queues the completion (quest_squire.rs2:94-104).
+    await teleportFalador('falador teleport 2', SQUIRE);
     await q.walk('to squire 3', [{ x: SQUIRE.x + 1, z: SQUIRE.z, tol: 2 }]);
     await q.talk('squire 3', squire, [], () => questDone, SQUIRE, 40, true);
     await q.converse([], () => !q.dialogOpen(), 10);

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { brainPlannedJobs } from '../src/fleet-sync';
-import { brainCycleDue, clearAutoStop, DEFAULT_BRAIN_CYCLE_MS, isAutoStopText, selectBrainDispatchStep } from '../src/swarm';
+import { brainCycleDue, clearAutoStop, DEFAULT_BRAIN_CYCLE_MS, dropBrokenJobs, isAutoStopText, jobNames, parseJob, selectBrainDispatchStep, type Job } from '../src/swarm';
 import { executeBrainWorkerRequest } from '../src/brain-cycle-worker';
 import { InfraCircuitBreaker } from '../src/infra-circuit-breaker';
 import { dispatchAccountPlan } from '../src/worker-dispatch';
@@ -12,6 +12,19 @@ import { FLEET_STATE_SCHEMA_VERSION, type AccountPlan, type FleetState } from '.
 const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..');
 
 describe('root swarm.json validity and Brain throttle helpers', () => {
+    test('a broken entry of the job list costs only itself', () => {
+        const good = { account: 'Runner', script: 'scripts/aio.ts' } as Job;
+        // `delete jobs[i]` leaves null in the file. A hand edit can leave any other value.
+        const plan = { jobs: [good, null, 'Runner', [good], { account: 5, script: 'scripts/aio.ts' }, { accounts: 5, host: true, script: 'scripts/aio.ts' }, { accounts: [null, 'Kilo'], host: true, script: 'scripts/aio.ts' }] as unknown as Job[] };
+        expect(dropBrokenJobs(plan)).toEqual([2, 3, 4]);
+        expect(plan.jobs).toHaveLength(4);
+        expect(dropBrokenJobs(plan)).toEqual([]);
+        expect(plan.jobs.flatMap(jobNames)).toEqual(['Runner', 'Kilo']);
+        // The entries that stay get their fault from parseJob, and the good one runs.
+        expect(plan.jobs.map(j => { const p = parseJob(j); return 'error' in p ? p.error : p.key; }))
+            .toEqual(['Runner', 'no account', 'host job needs a non-empty "accounts" list', 'bad account name in "accounts"']);
+    });
+
     test('root swarm.json has no legacy coordination block, no deleted script refs, and keeps protected reservations', () => {
         const raw = JSON.parse(readFileSync(join(REPO_ROOT, 'swarm.json'), 'utf8')) as {
             maxBots: number;

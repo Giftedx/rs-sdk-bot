@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { attachLedger, closeWithin, setSessionLog, settle } from '../src/bot';
 import { startLedger } from '../src/ledger';
 import type { Session } from '../src/inprocess';
+import { holdSessionStop } from '../src/stop-hold';
 import { tickWaits } from '../src/tick-stream';
 
 test('an old settled session cannot hide a new owned session or its prior failure', async () => {
@@ -125,6 +126,23 @@ test('settle uses client.selfSlot so NPCs targeting out-of-view players do not t
     } as unknown as Session;
     expect(await settle([s], true, 'done', { log: l => lines.push(l) })).toBe(true);
     expect(lines.some(l => l.startsWith('SETTLE_LEAVE'))).toBe(false);
+});
+
+test('a script that gave way to the stop at a safe place gets no combat walk before the logout', async () => {
+    const lines: string[] = [];
+    const s = {
+        name: 'gaveWayBot',
+        tick: () => 10,
+        onTick: () => () => {},
+        direct: async () => ({ success: true }),
+        sdk: { getState: () => ({ tick: 10, player: { worldX: 2598, worldZ: 3160, level: 0, combat: { inCombat: false, lastDamageTick: 8 } }, nearbyNpcs: [], nearbyPlayers: [] }) },
+        ended: new Promise(resolve => setTimeout(() => resolve({ reason: 'logged-out' }), 20)),
+        close: async () => {},
+    } as unknown as Session;
+    holdSessionStop(s.sdk).release({ stay: true });
+    expect(await settle([s], false, 'stop file', { log: l => lines.push(l) })).toBe(false);
+    expect(lines.some(l => l.startsWith('SETTLE_LEAVE') || l.startsWith('WARN settle leaveCombat'))).toBe(false);
+    expect(lines).toContain('LOGOUT logged-out');
 });
 
 test('settle prints the LEDGER line after LOGOUT, with the logout ticks in its post segment', async () => {

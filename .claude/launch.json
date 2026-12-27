@@ -8,6 +8,17 @@
       "port": 3100
     },
     {
+      "name": "dashboard-preview",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["packages/dashboard/server.ts"],
+      "port": 3190,
+      "env": {
+        "DASH_ROOT": "F:/dev-on-f/osrs-rs-research/rs-sdk-bot",
+        "DASH_PORT": "3190",
+        "DASH_READ_ONLY": "1"
+      }
+    },
+    {
       "name": "fleet-command-site",
       "runtimeExecutable": "bun",
       "runtimeArgs": ["../rs-fleet-command/scripts/serve.ts"],

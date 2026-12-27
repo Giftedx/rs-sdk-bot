@@ -15,11 +15,9 @@ import {
     RING_OF_DUELING_IDS,
 } from './gathering-specialist-lib';
 
-export const OBJ_UNFERMENTED_WINE = 1995;
 export const OBJ_CERT_UNFERMENTED_WINE = 1996;
 export const OBJ_UNFINISHED_FRUIT_BLAST = 2082;
 export const OBJ_LEMON_SLICES = 2106;
-export const OBJ_FRUIT_BLAST = 2084;
 
 // wine.rs2: 1100 tenths * 25x = 2,750 XP per fermented wine; fermenting_wine fires in 15 batches.
 export const COOKING_WINE_XP_25X = 2750;

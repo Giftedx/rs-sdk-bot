@@ -42,7 +42,7 @@ export function linkSourceDirectory(target:string,path:string){
 // A scratch copy of the worker source for replays. Workers write receipts, ledgers and status under .practice;
 // a replay gets its own empty .practice with only the shared route caches linked. Source and data are copies,
 // because module paths resolve through links to the original folder.
-const REPLAY_COPY=['scripts','packages','knowledge','patches'],REPLAY_LINKS=['node_modules','vendor'];
+const REPLAY_COPY=['scripts','packages','knowledge'],REPLAY_LINKS=['node_modules','vendor'];
 export function prepareReplayRoot(source:string,parent=tmpdir(),include?:ReadonlySet<string>):string{
  const root=mkdtempSync(join(parent,'replay-root-'));
  if(include)copyIncludedFiles(source,root,REPLAY_COPY,include);

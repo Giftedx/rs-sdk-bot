@@ -15,7 +15,8 @@ const goblin = (index: number, dx: number): Npc => ({ id: GOBLIN, index, name: '
 // is refused after the state showed the target ("I'm already under attack!"): no hit ever lands.
 // A pack move (`walkTo`) fails unless `onWalk` is given: then it succeeds and `onWalk` changes the view.
 function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null, weapon?: number,
-    onWalk?: (to: { x: number; z: number }) => void, gameMessages: { text: string; tick: number; type: number }[] = []) {
+    onWalk?: (to: { x: number; z: number }) => void, gameMessages: { text: string; tick: number; type: number }[] = [],
+    blocked?: 'rejected' | 'locked') {
     const walks: { x: number; z: number; tick: number }[] = [];
     let tick = 0;
     const inv: { id: number; count: number; slot: number }[] = weapon === undefined ? [] : [{ id: weapon, count: 1, slot: 0 }];
@@ -27,7 +28,8 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
     const plans = new Map<number, { lethal: number; leaves: number; mail: boolean }>();
     const state = () => ({
         tick, inventory: inv, nearbyLocs: [], skills: [],
-        player: { worldX: VILLAGE.x, worldZ: VILLAGE.z, level: 0, index: 5, combat: { targetType: 'none', targetIndex: -1 } },
+        player: { worldX: VILLAGE.x, worldZ: VILLAGE.z, level: 0, index: 5, combat: blocked === 'locked' && attacks.at(-1)?.index === 1
+            ? { targetType: 'npc', targetIndex: 1 } : { targetType: 'none', targetIndex: -1 } },
         nearbyNpcs: npcs, groundItems: ground, gameMessages,
     });
     const session = {
@@ -60,6 +62,7 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
                 attacks.push({ index: n.index, tick });
                 const p = script(n.index, tick);
                 if (p) plans.set(n.index, p);
+                if (!p && blocked === 'rejected') return { success: false };
                 return { success: true };
             },
             pickupItem: async (item: { id: number; x: number; z: number }) => {
@@ -101,6 +104,18 @@ test('a refused attack that showed its target is left after the stale bound, not
     expect(v.attacks).toHaveLength(2);
     expect(v.attacks[1]!.tick - v.attacks[0]!.tick).toBeLessThanOrEqual(KILL_STALE_TICKS + 2);
 });
+
+for (const blocked of ['rejected', 'locked'] as const) {
+    test(`a ${blocked} attack without movement or hits yields to another free goblin`, async () => {
+        const v = village([goblin(1, 2), goblin(2, 3)], (index, t) =>
+            index === 2 ? { lethal: t + 2, leaves: t + 4, mail: true } : null, undefined, undefined, [], blocked);
+        expect(await v.run()).toBeNull();
+        // The first is available again during the second goblin's death animation.
+        expect(v.attacks.map(a => a.index)).toEqual([1, 2, 1]);
+        expect(v.inv.map(i => i.id)).toEqual([MAIL]);
+        expect(v.attacks[1]!.tick - v.attacks[0]!.tick).toBeLessThanOrEqual(KILL_STALE_TICKS + 2);
+    });
+}
 
 test('a goblin that another player hit first is left at the refusal, and the free one beside it is attacked', async () => {
     // Goblin 1 goes to the other player, whose hits change its health at each look.

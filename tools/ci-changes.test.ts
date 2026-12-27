@@ -23,7 +23,7 @@ test('isDocOnlyChange fails closed on empty lists, test-read markdown files, and
     'knowledge/BUILD.md',
     'knowledge/quests.json',
     '.github/workflows/ci.yml',
-    'patches/rs-sdk-working.patch',
+    'rs-sdk.pin',
     'packages/dashboard/README.md',
     '.claude/skills/ironman-hill-climb/reference.md',
     'package.json',
@@ -62,7 +62,7 @@ test('ci.yml inline changes classifier matches isDocOnlyChange across doc-only, 
       ['docs/plans/joined-plan.md'],
       ['AGENTS.md', 'tools/fast-tsc.mjs'],
       ['.github/workflows/ci.yml'],
-      ['patches/rs-sdk-working.patch'],
+      ['rs-sdk.pin'],
     ];
     for (const c of cases) {
       expect(run(c)).toBe(`docs_only=${isDocOnlyChange(c)}`);
@@ -176,7 +176,7 @@ test('ci.yml reuse job skips a push run only for a passed tree or a newer push, 
     ['answer for another commit', edit(passedApi, `commits/${SHA}`, v => ({ ...v, sha: TIP })), 'false'],
     ['no file list', filesOf(passedApi, []), 'false'],
     ['cut file list', filesOf(passedApi, Array.from({ length: 300 }, (_, i) => file(`a${i}.ts`))), 'false'],
-    ...['knowledge/items/a.json', '.gitmodules', 'patches/rs-sdk-working.patch', 'tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs', 'tools/test-shards.ts', 'tools/test-shards.times.json']
+    ...['knowledge/items/a.json', '.gitmodules', 'rs-sdk.pin', 'tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs', 'tools/test-shards.ts', 'tools/test-shards.times.json']
       .map((f): [string, Api, string] => [`cache input ${f}`, filesOf(passedApi, [file('a.ts'), file(f)]), 'false']),
     ['renamed cache input', filesOf(passedApi, [{ filename: 'a.json', previous_filename: 'knowledge/a.json' }]), 'false'],
     ['newer push, cache input', filesOf(newerApi, [file('bun.lock')]), 'false'],
@@ -211,7 +211,7 @@ test('ci.yml: a skipped push run needs the reuse answer, and the cache keys matc
   expect(record).toContain("if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.repository_id && needs.changes.outputs.docs_only != 'true' && needs.changes.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.route-key-parity.result == 'success' }}");
   // The files that the saved caches of the gates are keyed by. A new file here must join cacheInput of the reuse job.
   const keys = ['linux', 'windows'].flatMap(name => [...job(name).matchAll(/hashFiles\(([^)]*)\)/g)].flatMap(m => m[1]!.split(',').map(s => s.trim())));
-  expect([...new Set(keys)].sort()).toEqual(["'.gitmodules'", "'bun.lock'", "'knowledge/**/*.json'", "'package.json'", "'patches/*.patch'", "'tools/fast-tsc.mjs'", "'tsconfig.json'"]);
+  expect([...new Set(keys)].sort()).toEqual(["'.gitmodules'", "'bun.lock'", "'knowledge/**/*.json'", "'package.json'", "'rs-sdk.pin'", "'tools/fast-tsc.mjs'", "'tsconfig.json'"]);
 
   // The step runs on Linux alone, and `bash` on a Windows runner can be the WSL launcher.
   if (process.platform === 'win32') return;

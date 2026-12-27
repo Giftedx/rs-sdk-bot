@@ -7,7 +7,14 @@ import {
     grailMainWeapon,
     grailTitanAttackCapOk,
     grailTitanPrayerOps,
+    inWhistleRoom,
 } from './quest-grail';
+
+test('the tile of the whistle door is inside the whistle room of Draynor Manor', () => {
+    for (const [x, z, level, inside] of [[3106, 3361, 2, true], [3107, 3359, 2, true], [3106, 3362, 2, false], [3106, 3361, 1, false], [3112, 3361, 2, false]] as const) {
+        expect([x, z, level, inWhistleRoom({ x, z, level })]).toEqual([x, z, level, inside]);
+    }
+});
 
 describe('Holy Grail Black Knight Titan melee & zero-drain prayer helpers', () => {
     test('grailMainWeapon prefers highest-tier speed-4 scimitar and ignores unlisted weapons', () => {

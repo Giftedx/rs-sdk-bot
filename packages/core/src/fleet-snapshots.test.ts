@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { canonicalRows, canonicalSnapshots, fleetStatusRows, type SnapshotFile } from './fleet-snapshots';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { canonicalRows, canonicalSnapshots, fleetStatusRows, readSnapshotFiles, type SnapshotFile } from './fleet-snapshots';
 
 const row = (name: string, at: number, coins = 0) => ({ name, server: 'rs-sdk-demo.fly.dev', at, bank: [{ id: 995, name: 'Coins', count: coins }] });
 
@@ -17,6 +20,18 @@ describe('fleet snapshots: one row for each account', () => {
         expect(rows.get('fatstack')).toMatchObject({ side: 'local', at: 50 });
         expect(rows.get('kilo')).toMatchObject({ side: 'claude-cloud' });
         expect(rows.size).toBe(2);
+    });
+
+    test('a file of another shape is left out, and the other files still count', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'snapshots-'));
+        try {
+            const write = (name: string, value: unknown) => writeFileSync(join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
+            write('good.json', { side: 'local', accounts: [row('Kilo', 1)] });
+            write('new.json', { side: 'cloud' });
+            for (const [i, accounts] of ['x', 5, {}, null].entries()) write(`bad-${i}.json`, { side: 'claude-cloud', accounts });
+            write('null.json', null); write('torn.json', '{ "side": ');
+            expect(readSnapshotFiles(dir).map(f => f.side).sort()).toEqual(['cloud', 'local']);
+        } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 
     test('with no row in its owner\'s file, the freshest row anywhere stands', () => {

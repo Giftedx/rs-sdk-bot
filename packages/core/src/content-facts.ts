@@ -36,7 +36,6 @@ export function npcId(name:string):number{
  if(id===undefined)throw new Error(`content: no npc "${name}"`);
  return id;
 }
-export const objDebugName=(id:number)=>objPack().get(id);
 
 // Longbow ids from the .obj configs: an unstrung bow has category unstrung_bow and the display name of the strung bow
 // (the SDK matches names, so a worker finds a bow by id). The strung bow is the object without the unstrung_ prefix.

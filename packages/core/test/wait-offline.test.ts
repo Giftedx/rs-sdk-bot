@@ -15,7 +15,8 @@ import {
     nextWait,
     clearWaits,
 } from '../src/wait-offline';
-import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
+import { OFFLINE_WAIT_LINE_MS, sleepOffline, withWaitLines } from '../../../scripts/ironman-live-run/plan-row-live';
+import { STALL_MS } from '../../practice/src/supervise';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
     expect(waitOfflineText(120)).toBe('wait_offline=120');
@@ -170,4 +171,15 @@ test('a step with another way counts its logged-out waits over its reruns, by ac
     expect(nextWait('B:rock', 3)).toBe(1);
     clearWaits('A:rock');
     expect(nextWait('A:rock', 3)).toBe(1);
+});
+
+test('a long logged-out wait prints lines, so the supervisor does not end it, and stops them with the wait', async () => {
+    expect(OFFLINE_WAIT_LINE_MS * 2).toBeLessThan(STALL_MS);
+    const lines: number[] = [];
+    expect(await withWaitLines(ms => lines.push(ms), async () => { await sleepOffline(120, () => false, 10); return 'up'; }, 20)).toBe('up');
+    const seen = lines.length;
+    expect(seen).toBeGreaterThanOrEqual(2);
+    await expect(withWaitLines(ms => lines.push(ms), async () => { throw Error('abort'); }, 20)).rejects.toThrow('abort');
+    await Bun.sleep(60);
+    expect(lines.length).toBe(seen);
 });

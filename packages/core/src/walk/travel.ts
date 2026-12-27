@@ -492,8 +492,12 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
         try {
             // Teleport spells close any open modal and hold p_delay without opening a dialogue; never call
             // answerTravelDialog here or a stale pre-cast modal emits a refused same-tick ResumePauseButton.
+            // teleport.rs2 takes the runes on the tick of the cast, and drops the cast with no message when a random event is
+            // due. Runes that stay in the pack for 5 ticks end the wait, and the leg casts again.
+            const laws = () => ((st()?.inventory ?? []) as { id: number; count: number }[]).reduce((n, i) => n + (i.id === itemIdOf('lawrune') ? i.count : 0), 0);
+            const held = laws(), sent = s.tick();
             await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
-            await waitUntil(s, () => arrived() || stop(), { timeoutTicks: 12 });
+            await waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 });
         } finally {
             if (swappedPrevWeaponId !== null && !stop()) {
                 const prevInInv = (st()?.inventory ?? []).find((i: any) => i.id === swappedPrevWeaponId);

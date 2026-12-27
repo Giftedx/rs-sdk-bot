@@ -1,0 +1,389 @@
+// Fly fishing at the Lumbridge river with the cooks on the permanent fire (FISH_BANK=lumbridge). Practice proves the
+// loop (extra:fish-cook-lumbridge-fire); these tests hold its choices, and the shop states that practice does not have.
+import { afterAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gerrantCoins, gerrantWait, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
+import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
+import { xpForLevel } from '../../core/src/xp-curve';
+import { safeStop } from '../../../scripts/route/retry-safe-stop';
+// The run loads these at the shop, and Gerrant's shelf fills while a module loads.
+import '../src/bank-artisan/amulet-trip';
+import '../src/gather/foraging';
+
+const FISHING_LEFT = xpForLevel(99) - xpForLevel(74), COOKING_LEFT = xpForLevel(99) - xpForLevel(33);
+
+describe('the choice of a river spot', () => {
+    const spot = (index: number, x: number, z: number) => ({ index, id: 329, name: 'Fishing spot', x, z, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Lure' }, { opIndex: 3, text: 'Bait' }] });
+    const state = (worldX: number, worldZ: number, spots: ReturnType<typeof spot>[]): any => ({ player: { worldX, worldZ, level: 0 }, nearbyNpcs: spots, inventory: [], skills: [] });
+    const steps = (from: { x: number; z: number }) => (s: { x: number; z: number }) => Math.max(Math.abs(s.x + 1 - from.x), Math.abs(s.z - from.z));
+
+    test('counts the way to the fire while fish go there: from the middle of the river the south school wins', () => {
+        const north = spot(1, 3238, 3251), south = spot(2, 3239, 3242);
+        const at = state(3240, 3247, [north, south]);
+        expect(pickLumbridgeFishSpot(at, steps({ x: 3240, z: 3247 }), true)?.index).toBe(2);
+        expect(pickLumbridgeFishSpot(at, steps({ x: 3240, z: 3247 }), false)?.index).toBe(1);
+    });
+
+    test('stays at the spot beside the account when a move costs more steps than it saves', () => {
+        const north = spot(1, 3238, 3252), south = spot(2, 3239, 3241);
+        expect(pickLumbridgeFishSpot(state(3239, 3252, [north, south]), steps({ x: 3239, z: 3252 }), true)?.index).toBe(1);
+    });
+
+    test('takes a spot of no other water, and none without a way', () => {
+        const other = spot(3, 3104, 3424), south = spot(2, 3239, 3242);
+        expect(pickLumbridgeFishSpot(state(3240, 3247, [other]), () => 5, true)).toBeUndefined();
+        expect(pickLumbridgeFishSpot(state(3240, 3247, [south]), () => null, true)).toBeUndefined();
+    });
+});
+
+describe('the catches of a load', () => {
+    test('a first load fills the pack and takes a small part of the spare catches', () => {
+        const load = lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: FISHING_LEFT, cookingLeft: COOKING_LEFT });
+        expect(load.last).toBe(false);
+        expect(load.catches).toBeGreaterThanOrEqual(24);
+        expect(load.catches).toBeLessThanOrEqual(26);
+    });
+
+    test('without a spare catch a load is the free slots', () => {
+        expect(lumbridgeLoad({ trout: 5, salmon: 3, free: 15, fishingLeft: 600_000, cookingLeft: 960_000 })).toEqual({ catches: 15, last: false });
+    });
+
+    test('the load before the last one takes only what a full last load leaves over, so the last one is a pack of food', () => {
+        const left = { trout: 0, salmon: 0, free: 23, fishingLeft: 100_000 };
+        const before = lumbridgeLoad({ ...left, cookingLeft: 62_000 });
+        expect(before.last).toBe(false);
+        expect(before.catches).toBeGreaterThan(3);
+        expect(before.catches).toBeLessThan(12);
+        // The cooks of that load, and the last one is full: 21 or more of its 23 fish are still needed.
+        const after = 62_000 - before.catches * 1_965;
+        expect(lumbridgeLoad({ ...left, fishingLeft: 85_000, cookingLeft: after })).toEqual({ catches: Infinity, last: true });
+        expect(after / 2_250).toBeGreaterThan(20);
+    });
+
+    test('one fish is cooked before a last load that has no margin, and fish that are enough for Cooking are not', () => {
+        // 23 salmon are 51,750 XP, so one trout among them leaves Cooking 158 XP short.
+        const left = { free: 23, trout: 0, salmon: 0, fishingLeft: 89_000, cookingLeft: 51_400 };
+        expect(lumbridgeLoad(left)).toEqual({ catches: 1, last: false });
+        expect(lumbridgeLoad({ ...left, cookingLeft: 49_150 })).toEqual({ catches: Infinity, last: true });
+        expect(lumbridgeLoad({ free: 0, trout: 0, salmon: 23, fishingLeft: 20_000, cookingLeft: 51_400 })).toEqual({ catches: Infinity, last: true });
+    });
+
+    test('the load that finishes Cooking fishes on to the level', () => {
+        expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 60_000, cookingLeft: 45_000 })).toEqual({ catches: Infinity, last: true });
+        // The same cooks with too few catches left for them: a normal load.
+        expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 15_000, cookingLeft: 45_000 }).last).toBe(false);
+    });
+
+    test('one full load among the last few goes to the bank, and the very last load stays in the pack', () => {
+        const load = { toBank: 1, raw: 23, trout: 9, rawXp: 23 * 1965 };
+        expect(riverFoodLoad({ ...load, cookingLeft: 300_000 })).toBe(false);
+        // 10 trout are the food of Tenzing, so such a load may come three loads earlier.
+        expect(riverFoodLoad({ ...load, trout: 10, cookingLeft: 300_000 })).toBe(true);
+        expect(riverFoodLoad({ ...load, trout: 10, cookingLeft: 330_000 })).toBe(false);
+        expect(riverFoodLoad({ ...load, cookingLeft: 150_000 })).toBe(true);
+        expect(riverFoodLoad({ ...load, raw: 7, rawXp: 7 * 1965, cookingLeft: 100_000 })).toBe(false);
+        expect(riverFoodLoad({ ...load, cookingLeft: 40_000 })).toBe(false);
+        expect(riverFoodLoad({ ...load, toBank: 0, cookingLeft: 150_000 })).toBe(false);
+    });
+
+    test('at the Fishing level it catches only what Cooking still takes, and with Cooking done it fishes to the level', () => {
+        expect(lumbridgeLoad({ trout: 2, salmon: 0, free: 21, fishingLeft: 0, cookingLeft: 10_000 })).toEqual({ catches: 4, last: false });
+        expect(lumbridgeLoad({ trout: 0, salmon: 6, free: 17, fishingLeft: 0, cookingLeft: 10_000 })).toEqual({ catches: 0, last: true });
+        expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 5_000, cookingLeft: 0 })).toEqual({ catches: Infinity, last: true });
+        expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 0, cookingLeft: 0 }).catches).toBe(0);
+    });
+});
+
+describe('the kit', () => {
+    const pack = (items: Record<number, number>) => (id: number) => items[id] ?? 0;
+
+    test('a full kit is not fetched again, and a used one goes on without a second shop trip', () => {
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1 }), FISHING_LEFT)).toBeUndefined();
+        // Half of the XP and half of the feathers.
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 300, 946: 1, 1511: 1 }), FISHING_LEFT / 2)).toBeUndefined();
+        expect(lumbridgeKitLack(pack({}), 0)).toBeUndefined();
+    });
+
+    test('names each part that is missing', () => {
+        expect(lumbridgeKitLack(pack({ 946: 1 }), FISHING_LEFT)).toEqual({ rod: true, feathers: 598, knife: false, log: true });
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 500, 946: 1, 1511: 1 }), FISHING_LEFT)).toEqual({ rod: false, feathers: 98, knife: false, log: false });
+        // Cooking can need more fish than Fishing.
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 5, 946: 1, 1511: 1 }), 0, 40)).toEqual({ rod: false, feathers: 45, knife: false, log: false });
+    });
+
+    test('the price of the feathers rises by one coin each 50, up to 12', () => {
+        expect(gerrantCoins(50, false)).toBe(100);
+        expect(gerrantCoins(600, true)).toBe(4_455);
+        // An empty shelf is 1,000 below its stock. A shelf above it, with the feathers of players, is not cheaper here.
+        expect(gerrantCoins(10, false, 10)).toBe(120);
+        expect(gerrantCoins(10, false, 1_200)).toBe(20);
+    });
+
+    test('the wait for the shelf ends when it has the feathers at a price that the coins pay', () => {
+        expect(gerrantWait(598, 1_000, 5_000)).toBe(0);
+        expect(gerrantWait(298, 1, 20_000)).toBe(297);
+        expect(gerrantWait(10, 1_200, 100)).toBe(0);
+        // 298 feathers cost 1,336 on a full shelf and 3,576 on a short one.
+        const ticks = gerrantWait(298, 1, 1_400)!;
+        expect(gerrantCoins(298, false, 1 + ticks)).toBeLessThanOrEqual(1_400);
+        expect(gerrantCoins(298, false, ticks)).toBeGreaterThan(1_400);
+        expect(gerrantWait(298, 1, 1_335)).toBeUndefined();
+    });
+
+    test('FISH_KIT_ONLY names the next place', () => {
+        expect(parseKitOnly('3109/3167')).toEqual({ x: 3109, z: 3167, level: 0 });
+        expect(parseKitOnly(undefined)).toBeUndefined();
+        expect(() => parseKitOnly('tower')).toThrow('invalid FISH_KIT_ONLY');
+    });
+
+    test('FISH_KIT_ALSO names items of a quest on the way', () => {
+        expect(parseKitAlso('1470,1472,1474,1476')).toEqual([1470, 1472, 1474, 1476]);
+        expect(parseKitAlso(undefined)).toEqual([]);
+        expect(() => parseKitAlso('beads')).toThrow('invalid FISH_KIT_ALSO');
+    });
+});
+
+describe('Gerrant', () => {
+    const stops: (() => void)[] = [];
+    afterAll(() => { for (const stop of stops) stop(); });
+
+    /** The feathers of a kit from Fishing 74, and the least with which the row goes on. */
+    const WANT = 598, LEAST = 572;
+    const BANK = { x: 3092, z: 3243, level: 0 };
+    let accounts = 0;
+
+    /**
+     * An account at Port Sarim with a knife and a log, and Gerrant's shelf as the server plays a tick (World.ts cycle):
+     * the buys of another player, the buys of the account, the count that the client sees, and then one feather comes
+     * back. `answer` is the ticks from a buy to its effect, and `fish` the raw trout in the pack.
+     */
+    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0 } = {}) => {
+        let tick = 0, shopOpen = false, trade = false, bankOpen = false;
+        const listeners = new Set<() => void>(), walks: string[] = [], buys: { at: number; id: number; n: number }[] = [];
+        const player = { worldX: 3029, worldZ: 3217, level: 0 };
+        const inv = [{ slot: 0, id: 995, name: 'Coins', count: coins }, { slot: 1, id: 946, name: 'Knife', count: 1 }, { slot: 2, id: 1511, name: 'Logs', count: 1 },
+            ...Array.from({ length: fish }, (_, i) => ({ slot: 3 + i, id: 335, name: 'Raw trout', count: 1 }))];
+        const stock: Record<number, number> = { 309: rods, 314: feathers };
+        // The client reads the price of a full shelf at each count (StateCollector.ts), and the server takes the real one.
+        const seen = [{ slot: 2, id: 309, name: 'Fly fishing rod', count: rods, buyPrice: 5 }, { slot: 6, id: 314, name: 'Feather', count: feathers, buyPrice: 2 }];
+        const price = (id: number) => (id === 309 ? 5 : 2 + Math.min(10, Math.floor((1_000 - stock[314]!) / 50)));
+        const buy = (id: number) => {
+            const have = inv.find(i => i.id === id), cost = price(id);
+            if (stock[id]! < 1 || inv[0]!.count < cost || (!have && inv.length >= 28)) return;
+            stock[id]!--;
+            inv[0]!.count -= cost;
+            if (have) have.count++;
+            else inv.push({ slot: inv.length, id, name: seen.find(r => r.id === id)!.name, count: 1 });
+        };
+        const timer = setInterval(() => {
+            tick++;
+            if (rival) stock[314] = 0;
+            for (const b of buys.filter(b => b.at <= tick)) {
+                buys.splice(buys.indexOf(b), 1);
+                for (let i = 0; i < b.n; i++) buy(b.id);
+            }
+            for (const row of seen) row.count = stock[row.id]!;
+            if (stock[314]! < 1_000) stock[314]!++;
+            if (trade) { trade = false; shopOpen = true; }
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        stops.push(() => clearInterval(timer));
+        const gerrant = { index: 7, id: 558, name: 'Gerrant', x: 3014, z: 3224, distance: 1, optionsWithIndex: [{ opIndex: 3, text: 'Trade' }] };
+        const xp: Record<string, number> = { Fishing: xpForLevel(74), Cooking: xpForLevel(33) };
+        const skills = [{ name: 'Fishing', level: 74, baseLevel: 74, experience: xp.Fishing }, { name: 'Hitpoints', level: 75, baseLevel: 75, experience: 0 }];
+        const s: any = {
+            name: `RiverKit${++accounts}`, tick: () => tick, ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+            bankView: () => null,
+            bot: { openBank: async () => { bankOpen = true; return { success: true }; } },
+            direct: async (a: { type: string; slot?: number; amount?: number }) => {
+                if (a.type === 'closeModal') shopOpen = bankOpen = false;
+                if (a.type === 'shopBuy') buys.push({ at: tick + answer, id: seen.find(r => r.slot === a.slot)!.id, n: a.amount! });
+            },
+            sdk: {
+                getState: () => ({ tick, player, skills, inventory: inv, nearbyNpcs: [gerrant], nearbyLocs: [], bank: { isOpen: bankOpen, items: [] }, shop: { isOpen: shopOpen, shopItems: shopOpen ? seen : [] } }),
+                getInventory: () => inv,
+                getSkill: (name: string) => (name === 'Fishing' ? { level: 74, baseLevel: 74 } : name === 'Cooking' ? { level: 33, baseLevel: 33 } : { level: 75, baseLevel: 75 }),
+                getSkillXp: (name: string) => xp[name] ?? 0,
+                findNearbyNpc: () => gerrant,
+                sendInteractNpc: async () => { trade = true; return { success: true }; },
+            },
+        };
+        /** One login of the kit-only step or of the fish row: the line that the row runner reads, and the logged-in ticks. */
+        const login = async (step: 'kit' | 'row' = 'kit', stop = () => false) => {
+            const from = tick;
+            const out = await runLumbridgeFlyCooking(s, {
+                skill: 'fishing', method: 'staged', handling: 'drop', args: ['fly', '4000', '4000'],
+                env: { FISH_BANK: 'lumbridge', FISH_COOK_99: '1', ...(step === 'kit' ? { FISH_KIT_ONLY: '3109/3167' } : {}) },
+                deps: {
+                    walkTargetPersist: async (_: unknown, to: { x: number; z: number }) => { walks.push(`${to.x},${to.z}`); player.worldX = to.x; player.worldZ = to.z; return { ok: true }; },
+                    nearestBanks: () => [BANK],
+                },
+            } as any, stop);
+            shopOpen = bankOpen = false;
+            return { line: `RESULT ${out.ok ? 'ok' : 'fail'} ${out.resultLine}`, ticks: tick - from };
+        };
+        /** The world runs on while the account is logged out. */
+        const offline = (ticks: number) => {
+            stock[309] = Math.min(5, stock[309]! + Math.floor(ticks / 100));
+            stock[314] = rival ? 0 : Math.min(1_000, stock[314]! + ticks);
+        };
+        /** The step as the row runner plays it (plan-row-live.ts runStep): a new login after each wait that the line asks for. */
+        const play = async (step: 'kit' | 'row' = 'kit') => {
+            const logins = [await login(step)];
+            for (;;) {
+                const wait = shouldWaitOffline(logins.at(-1)!.line, logins.length - 1, logins.at(-2)?.line);
+                if (wait === null) return logins;
+                offline(wait);
+                logins.push(await login(step));
+            }
+        };
+        return { login, offline, play, walks, held: (id: number) => inv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) };
+    };
+
+    test('a kit-only run buys the rod and the feathers, and goes to no bank with the coins in the pack', async () => {
+        const w = atShop({ coins: 5_000 });
+        const { line, ticks } = await w.login();
+        expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(w.held(309)).toBe(1);
+        expect(w.held(314)).toBe(WANT);
+        expect(ticks).toBeLessThan(30);
+        expect(w.walks).toEqual(['3014,3224']);
+    });
+
+    test.each([300, 1, 0])('a shelf of %i feathers is bought out, and the run waits logged out for the rest', async feathers => {
+        const w = atShop({ feathers });
+        const first = await w.login();
+        // The feathers come back at one a tick, so a run that stands at the shelf takes 298 ticks or more.
+        expect(first.ticks).toBeLessThan(20);
+        const bought = w.held(314), wait = parseWaitOffline(first.line);
+        expect(bought).toBeGreaterThanOrEqual(feathers === 300 ? 300 : 0);
+        expect(wait).toBeGreaterThan(WANT - bought - 10);
+        expect(wait).toBeLessThanOrEqual(WANT - bought);
+        // The wait is no safe stop: a second start at once finds the same shelf.
+        expect(safeStop(first.line)).toBe(false);
+        w.offline(wait!);
+        const second = await w.login();
+        expect(second.line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(parseWaitOffline(second.line)).toBeNull();
+        expect(second.ticks).toBeLessThan(30);
+        expect(w.held(314)).toBeGreaterThanOrEqual(LEAST);
+    });
+
+    test('a shortfall that costs fewer ticks than a relog is bought in game, and no tick goes to spare feathers', async () => {
+        const short = atShop({ feathers: 550 });
+        const first = await short.login();
+        expect(first.line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(short.held(314)).toBeGreaterThanOrEqual(LEAST);
+        expect(short.held(314)).toBeLessThan(LEAST + 5);
+        const enough = atShop({ feathers: 575 });
+        const { line, ticks } = await enough.login();
+        expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(ticks).toBeLessThan(30);
+        expect(enough.held(314)).toBeLessThan(WANT);
+    });
+
+    test('a kit-only run ends ok after two waits for a shelf that another player keeps empty, and names what is left', async () => {
+        const logins = await atShop({ feathers: 0, rival: true }).play();
+        expect(logins.map(l => parseWaitOffline(l.line) !== null)).toEqual([true, true, false]);
+        const end = logins[2]!.line;
+        expect(end).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(end).toContain(`unmet=Gerrant's shelf is short after 2 waits, still short {"rod":false,"feathers":598}`);
+        expect(isContestedWait(end)).toBe(false);
+        for (const l of logins) expect(l.ticks).toBeLessThan(12);
+    });
+
+    test('the fish row waits for that shelf as a contested one: the same line again does not end its logins', async () => {
+        const logins = await atShop({ feathers: 0, rival: true }).play('row');
+        expect(logins).toHaveLength(OFFLINE_CONTESTED_MAX_RERUNS + 1);
+        expect(logins.every(l => l.line.startsWith('RESULT fail lumbridge_fly ') && isContestedWait(l.line))).toBe(true);
+    });
+
+    test('coins buy no more only when they do not pay for the rest on a full shelf', async () => {
+        const poor = await atShop({ coins: 600 }).login('row');
+        expect(poor.line).toMatch(/failure=next acquisition: \d coins buy no more at Gerrant, still short \{"rod":false,"feathers":\d+\}/);
+        expect(parseWaitOffline(poor.line)).toBeNull();
+        // The row of a kit-only run needs no feather, so the run goes on without them.
+        const kit = await atShop({ coins: 600 }).login();
+        expect(kit.line).toMatch(/^RESULT ok lumbridge_kit ok=true .* unmet=\d coins buy no more at Gerrant/);
+        // 5,000 coins pay for the kit on a full shelf, and an empty one costs 12 a feather: the coins stay until it is full enough.
+        const w = atShop({ feathers: 450, coins: 5_000 });
+        const first = await w.login();
+        const wait = parseWaitOffline(first.line)!;
+        expect(first.ticks).toBeLessThan(20);
+        expect(wait).toBeGreaterThan(WANT - 450);
+        w.offline(wait);
+        expect((await w.login()).line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(w.held(314)).toBeGreaterThanOrEqual(LEAST);
+    });
+
+    test('a rod that is out of stock is a wait of its 100 ticks', async () => {
+        const w = atShop({ rods: 0 });
+        const logins = await w.play();
+        expect(logins.map(l => parseWaitOffline(l.line))).toEqual([100, null]);
+        expect(logins[0]!.line).toContain('still short {"rod":true,"feathers":0}');
+        expect(logins[1]!.line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(w.held(309)).toBe(1);
+    });
+
+    test('a full pack goes to the bank first, and is named when the bank takes nothing', async () => {
+        const w = atShop({ fish: 25 });
+        const { line } = await w.login('row');
+        expect(w.walks).toEqual([`${BANK.x},${BANK.z}`, '3014,3224']);
+        expect(line).toContain('failure=next acquisition: the pack has no slot for the goods of Gerrant, still short {"rod":true,"feathers":598}');
+        expect(parseWaitOffline(line)).toBeNull();
+    });
+
+    test('a late answer is waited for, and is named when none comes', async () => {
+        const late = atShop({ answer: 6 });
+        expect((await late.login()).line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(late.held(314)).toBeGreaterThanOrEqual(WANT);
+        const none = await atShop({ answer: 1_000 }).login('row');
+        expect(none.line).toContain('failure=next acquisition: a buy at Gerrant showed no result in 4 ticks, 3 times, still short {"rod":true,"feathers":598}');
+        expect(none.ticks).toBeLessThan(40);
+    });
+
+    test('a run that is stopped gives the line of a safe stop, so the same step goes on after it', async () => {
+        const { line } = await atShop({ coins: 5_000 }).login('kit', () => true);
+        expect(line).toStartWith('RESULT fail ');
+        expect(safeStop(line), line).toBe(true);
+    });
+});
+
+describe('the box of a level', () => {
+    /** A click that lands `lands` ticks after it, or that long after the box closes. The box is open from tick `from` to `to`. */
+    const world = (from: number, to: number, lands: number) => {
+        let tick = 0, held = 0, closes = 0;
+        const listeners = new Set<() => void>();
+        const open = () => tick >= from && tick < to && closes === 0;
+        const timer = setInterval(() => { tick++; if (open()) held++; for (const cb of [...listeners]) cb(); }, 1);
+        const s: any = {
+            name: 'LevelBoxFixture', tick: () => tick, ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+            direct: async (a: { type: string }) => { if (a.type === 'closeModal') closes++; },
+            sdk: { getState: () => ({ tick, dialog: { isOpen: open() } }) },
+        };
+        return { s, landed: () => !open() && tick >= lands + held, end: () => { clearInterval(timer); return { tick, closes }; } };
+    };
+
+    test('is closed once when it opens after the click, so the click lands and no wait runs out', async () => {
+        const w = world(1, 1_000, 6);
+        await waitPastLevelBox(w.s, w.landed, 32);
+        const { tick, closes } = w.end();
+        expect(closes).toBe(1);
+        expect(tick).toBeLessThan(12);
+    });
+
+    test('of the action before the click is left to the click, which closes it', async () => {
+        const w = world(0, 1, 6);
+        await waitPastLevelBox(w.s, w.landed, 32);
+        expect(w.end().closes).toBe(0);
+    });
+});
+
+test('only FISH_BANK=lumbridge starts the river loop', () => {
+    const src = readFileSync(join(import.meta.dir, '../src/gather/fishing.ts'), 'utf8');
+    expect(src.split('return runLumbridgeFlyCooking(').length).toBe(2);
+    expect(src).toContain(`if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);`);
+});

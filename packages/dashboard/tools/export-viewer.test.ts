@@ -20,16 +20,24 @@ test('the hosted viewer keeps no source map beside a script or a style', () => {
     } finally { rmSync(viewer, { recursive: true, force: true }); }
 });
 
+const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'"/>`;
 test('the hosted viewer index loads relative files, the bridge first, and no service worker', () => {
-    const html = hostedIndex('<!doctype html><html><head><script src="/coi-serviceworker.js"></script><link rel="icon" href="/favicon.ico"/><script defer="defer" src="/static/js/main.0123abcd.js"></script><link href="/static/css/main.4567cdef.css" rel="stylesheet"></head></html>');
+    const html = hostedIndex('<!doctype html><html><head>' + POLICY + '<script src="/coi-serviceworker.js"></script><link rel="icon" href="/favicon.ico"/><script defer="defer" src="/static/js/main.0123abcd.js"></script><link href="/static/css/main.4567cdef.css" rel="stylesheet"></head></html>');
     expect(html).not.toContain('coi-serviceworker');
     expect(html).toContain('<head><script src="bridge.js"></script><link rel="stylesheet" href="client-viewer.css">');
     expect(html).toContain('src="static/js/main.0123abcd.js"');expect(html).toContain('href="favicon.ico"');
-    expect(() => hostedIndex('<head><script src="/other.js"></script>')).toThrow();
+    expect(() => hostedIndex('<head>' + POLICY + '<script src="/coi-serviceworker.js"></script><script src="/other.js"></script>')).toThrow('absolute path');
+});
+test('a viewer index without a content policy stops the export', () => {
+    const html = (policy: string) => '<head><meta charset="utf-8"/>' + policy + '<script src="/coi-serviceworker.js"></script></head>';
+    expect(hostedIndex(html(POLICY))).toContain('<meta charset="utf-8"/>' + POLICY);
+    for (const policy of ['', POLICY.replace("'none'", '*'), POLICY.replace('Content-Security-Policy', 'Content-Security-Policy-Report-Only')]) expect(() => hostedIndex(html(policy))).toThrow('no content policy');
+    // A script of the build before the policy runs without it.
+    expect(() => hostedIndex(html('<script src="/static/js/a.js"></script>' + POLICY))).toThrow('no content policy');
 });
 test('the early cache script follows the bridge, fetches only files the browser store lacks, and refuses unsafe names', async () => {
     const script = earlyCacheScript('rs-sdk-289', ['main_file_cache.dat', 'main_file_cache.idx0']);
-    const html = hostedIndex('<!doctype html><html><head><script src="/coi-serviceworker.js"></script><script defer="defer" src="/static/js/main.0123abcd.js"></script></head></html>', script);
+    const html = hostedIndex('<!doctype html><html><head>' + POLICY + '<script src="/coi-serviceworker.js"></script><script defer="defer" src="/static/js/main.0123abcd.js"></script></head></html>', script);
     expect(html).toContain('<head><script src="bridge.js"></script><link rel="stylesheet" href="client-viewer.css"><script>(async()=>');
     expect(() => earlyCacheScript('a"b', [])).toThrow('unsafe');
     expect(() => earlyCacheScript('ok', ['../x'])).toThrow('unsafe');
@@ -140,18 +148,13 @@ test('the reviewed build holds every feature, takes the hosted paths and still p
     const hash = createHash('sha256').update(manifest).digest('hex').toUpperCase();
     if (!process.env.RS_WORLD_DIR && hash !== VIEWER_MANIFEST_SHA256) return;
     expect(hash).toBe(VIEWER_MANIFEST_SHA256);
+    expect(hostedIndex(readFileSync(join(build, 'index.html'), 'utf8'))).not.toContain('unsafe');
     const main = hostedScript(true, readFileSync(join(build, viewerEntry(manifest).main.slice(1)), 'utf8'));
     expect(() => new Function(main)).not.toThrow();
     expect(main).not.toMatch(/="\/caches\/"|\.p="\/"/);
 });
-test('the wasm fallback uses the shipped asset and unknown local paths stop export', () => {
-    const wasm = 'wasm_gzip_bg.a3ce0.wasm';
-    const code = 'a="static/media/' + wasm + '"' +
-        ';b="file:///C:/build/node_modules/wasm-gzip/wasm_gzip.js".replace(/\\.js$/,"_bg.wasm")';
-    expect(hostedScript(true, BUNDLE + code)).toContain('b="static/media/' + wasm + '"');
-    expect(hostedScript(false, code)).toContain('b="../media/' + wasm + '"');
-    expect(() => hostedScript(false, code.replace(wasm, 'missing'))).toThrow('Local file URL');
-    expect(() => hostedScript(false, code + ';x="file:///tmp/other"')).toThrow('Local file URL');
+test('a path of the build machine in a script stops the export', () => {
+    for (const main of [true, false]) expect(() => hostedScript(main, BUNDLE + ';x="file:///C:/build/node_modules/a/b.js"')).toThrow('Local file URL');
 });
 test('script public paths follow where the page and the worker are served; fonts stay beside the styles', () => {
     const main = hostedScript(true, BUNDLE);

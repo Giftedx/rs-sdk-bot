@@ -316,3 +316,24 @@ test('weave mode handles already-at-destination and refuses steel coal contamina
         withCoal.close();
     }
 });
+
+test('a second batch goes on with the casts of the same walk, and needs the weave mode', async () => {
+    const run = async (over: object) => {
+        const sim = createSuperheatWalkSim({ pathLength: 80, ironCount: 10, natureCount: 10 });
+        try {
+            const res = await runWalkWeaveSuperheat(sim.session, {
+                mode: 'weave', destination: sim.dest, tolerance: 0, count: 10, cap: 300, members: true, walkerFactory: sim.walkerFactory, ...over,
+            });
+            return { res, stats: sim.stats() };
+        } finally {
+            sim.close();
+        }
+    };
+    const one = await run({}), two = await run({ count: 6, after: { recipeName: 'superheat:iron', count: 4 } });
+    expect(two.res.ok).toBe(true);
+    expect(two.res.casts).toBe(10);
+    expect(two.stats.ironBars).toBe(10);
+    expect(two.stats.droppedWhileDelayed).toBe(0);
+    expect(two.res.ticks).toBe(one.res.ticks);
+    await expect(run({ mode: 'stationary', after: { recipeName: 'superheat:iron', count: 4 } })).rejects.toThrow('weave mode');
+});

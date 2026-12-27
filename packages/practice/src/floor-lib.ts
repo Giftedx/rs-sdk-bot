@@ -103,6 +103,8 @@ export function nearestLoc(s: Session, name: RegExp, op: RegExp): { loc: any; op
 }
 
 export async function openBank(s: Session, m: Meter, cap = 40): Promise<number> {
+    // A second booth interaction can interrupt a deposit or withdrawal in the same tick.
+    if (bankOpen(s)) return 0;
     const t0 = s.tick();
     const b = nearestLoc(s, /bank booth/i, /use-quickly/i);
     if (!b) return -1;

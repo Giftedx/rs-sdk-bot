@@ -1,3 +1,4 @@
+import { shopRoomDrops } from '../../packages/workers/src/quest/prep-utils';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,6 +6,7 @@ import { join } from 'node:path';
 import {
     ARDOUGNE_RUBY_RESTOCK_TICKS,
     ardougneRubyGone,
+    acquireShiloRuby,
     ardougneRubySeen,
     lastArdougneRubyOpen,
     CREST_PREP_ITEMS,
@@ -14,6 +16,8 @@ import {
     crestPrepEntryBank,
     crestPrepMagicGuildRuneTargets,
     crestPrepStageNeeds,
+    crestFireFloor,
+    crestShopJunk,
     crestPrepTeleRunes,
     shouldCrestPrepWatchtowerTele,
     SHILO_GEM_RESPAWN_TICKS,
@@ -498,7 +502,7 @@ test('ensureCrestPrep drops big-net junk at Magic Store owner when pack is full 
         [CREST_PREP_ITEMS.air, 200],
         [CREST_PREP_ITEMS.water, 30],
         [CREST_PREP_ITEMS.earth, 40],
-        [CREST_PREP_ITEMS.fire, 56],
+        [CREST_PREP_ITEMS.fire, 0],
         [CREST_PREP_ITEMS.death, 30],
     ]);
     const stackable = new Set<number>([
@@ -1167,7 +1171,7 @@ const MINED_ROCKS = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [28
 
 // A rerun that logs in at the Shilo rocks with all 7 mined: the Ardougne gem merchant's ruby comes first, then a
 // logged-out wait for the rocks when the merchant's shelf is empty.
-async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string) {
+async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string, checkedStall = false) {
     freshSpot();
     const pos = { worldX: 2823, worldZ: 3001, level: 0 };
     const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1], [CREST_PREP_ITEMS.ruby, rubiesHeld]]);
@@ -1220,7 +1224,8 @@ async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string) 
         waitUntil: async (f: () => boolean, n = 1) => { for (let i = 0; i < n; i++) { if (f()) return true; tick++; } return f(); },
         fail: async (msg: string) => { throw Error(msg); },
     } as unknown as CrestPrepHandle;
-    const err = await ensureCrestPrep(fake).then(() => null, (e: Error) => e.message);
+    const prep = checkedStall ? acquireShiloRuby(fake, {}, 2, true) : ensureCrestPrep(fake);
+    const err = await prep.then(() => null, (e: Error) => e.message);
     clearShopItemDrained(/^gem merchant$/i, CREST_PREP_ITEMS.ruby);
     return { err, trips, banks, rubies: inv.get(CREST_PREP_ITEMS.ruby) ?? 0 };
 }
@@ -1231,6 +1236,12 @@ test('a rerun at mined-out Shilo rocks holding 1 ruby buys the merchant ruby as 
     expect(r.rubies).toBe(CREST_RUBIES);
     expect(r.err).toBe('entry bank');
     expect(r.banks).toBe(1);
+});
+
+test('the trip that took the single ruby waits at Shilo instead of walking back to the empty stall', async () => {
+    const r = await shiloRerun(0, 1, undefined, true);
+    expect(r.trips).toEqual([]);
+    expect(parseWaitOffline(r.err!)).toBe(SHILO_GEM_RESPAWN_TICKS - SNIPE_LEAD_TICKS);
 });
 
 test('a rerun at mined-out Shilo rocks holding 1 ruby waits logged out when the merchant has none, before any bank', async () => {
@@ -1330,6 +1341,22 @@ test('the Shilo ruby bound mines enough gems that a call misses its rubies 1% of
     }
 });
 
+test('a full pack drops net junk and the spent logs for the two fish of Alfonse', () => {
+    // 27 slots: 407 oyster and 341 raw cod from the big net, 1511 logs of the cooking fire, the rest is kit.
+    const pack = [407, 341, 1511, ...Array.from({ length: 24 }, () => 329)].map((id, slot) => ({ id, slot }));
+    expect(shopRoomDrops(pack, 2, crestShopJunk(false))).toEqual([0]);
+    const logsOnly = pack.map((i) => (i.slot < 2 ? { ...i, id: 329 } : i));
+    expect(shopRoomDrops(logsOnly, 2, crestShopJunk(false))).toEqual([2]);
+    expect(shopRoomDrops(logsOnly, 2, crestShopJunk(true))).toEqual([]);
+});
+
+test('an owned Staff of fire lowers the fire runes that start a Magic Guild trip', () => {
+    const STAFF_OF_FIRE = 1387;
+    expect(crestFireFloor(() => 0)).toBe(80);
+    expect(crestFireFloor((id) => (id === STAFF_OF_FIRE ? 1 : 0))).toBe(1);
+    expect(crestFireFloor((id) => (id === STAFF_OF_FIRE ? 1 : 0), () => false)).toBe(80);
+});
+
 test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge runes while respecting law reserve', () => {
     const richBank = {
         [CREST_PREP_ITEMS.law]: 20,
@@ -1387,6 +1414,20 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         { id: CREST_PREP_ITEMS.law, amount: 1 },
         { id: CREST_PREP_ITEMS.air, amount: 3 },
     ]);
+
+    // Fire runes in the bank come along although the store sells more: a full pack buys no new stack.
+    const topUp = crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.fire]: 33 },
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: false,
+        needCatherby: false,
+        needBars: false,
+        farFromCatherby: false,
+        willBuyFire: true,
+    });
+    expect(topUp.planned.varrock).toBe(true);
+    expect(topUp.withdraw).toContainEqual({ id: CREST_PREP_ITEMS.fire, amount: 1 });
 
     // With 12 laws (only 2 above CREST_PREP_KEEP_LAWS=10): budgets Lumbridge (1) + Camelot (1), skips Ardougne so bank keeps 10 laws.
     const tight = crestPrepTeleRunes({

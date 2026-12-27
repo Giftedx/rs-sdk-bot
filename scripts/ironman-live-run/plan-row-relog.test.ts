@@ -27,6 +27,16 @@ test('a contested wait ends early for the fleet claim, and the login holds the r
     const late = await restBeforeClaim({ account: 'Sniper', ms: 0, due: () => false, aborted: () => false });
     await loginWaitOf('sniper')!();
     late();
+    // The rock came due within the claim lead after the timer's end: the login still waits for it.
+    up = false;
+    const past = await restBeforeClaim({ account: 'Sniper', ms: 0, due, aborted: () => false });
+    let early = false;
+    const held = loginWaitOf('sniper')!().then(() => { early = true; });
+    await Bun.sleep(30);
+    expect(early).toBe(false);
+    up = true;
+    await held;
+    past();
 });
 
 test('release all three unbankable toads once, only after the quest is complete', async () => {

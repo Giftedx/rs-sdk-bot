@@ -1,29 +1,44 @@
 // Makes a new git worktree of this repository ready for tests, the type check and the local gate, as the CI setup
-// steps do (.github/workflows/ci.yml): the SDK submodule, the SDK patch and the installs. It also carries the owner's
-// hook switch (disableAllHooks) of the main checkout's local settings into the worktree.
+// steps do (.github/workflows/ci.yml): the SDK submodule at its pinned commit and the installs. It also carries the
+// owner's hook switch (disableAllHooks) of the main checkout's local settings into the worktree.
 import {copyFileSync,existsSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {Database} from 'bun:sqlite';
 import {dirname,join,resolve} from 'node:path';
 import {fleet} from './heavy-admission';
 
-export type PatchState='applied'|'clean'|'other';
-// The files that a patch creates. A restore of the tracked files leaves them in place, and the next apply stops on them.
-export function patchNewFiles(patch:string):string[]{
-    const out:string[]=[],lines=patch.split(/\r?\n/);
-    for(let i=0;i<lines.length-1;i++)if(lines[i]==='--- /dev/null'&&lines[i+1]!.startsWith('+++ b/'))out.push(lines[i+1]!.slice(6).trim());
-    return out;
+// Git in vendor/rs-sdk. `out` is the output, or the reason when `ok` is false.
+export type SdkGit=(...args:string[])=>{ok:boolean;out:string};
+const paths=(out:string)=>out.split('\0').filter(Boolean),reason=(out:string)=>out.replace(/\s+/g,' ').slice(0,300);
+// The files of the checked-out commit whose text on the disk is different. A file that this commit does not hold is not
+// in the list.
+const changedFiles=(git:SdkGit)=>git('diff','--name-only','-z','--diff-filter=MDT','HEAD');
+// What a move of vendor/rs-sdk to the commit `to` would lose: the changed files that do not have the text of `to`
+// either. The answer says what a person does about them. Null: nothing is lost.
+export function sdkEdits(git:SdkGit,to:string):string|null{
+    const changed=changedFiles(git);
+    const edits=changed.ok&&changed.out?git('diff','--name-only','-z',to,'--',...paths(changed.out)):changed;
+    if(!edits.ok)return `git cannot compare vendor/rs-sdk with commit ${to.slice(0,9)}: ${reason(edits.out)}`;
+    const files=paths(edits.out);
+    return files.length?`vendor/rs-sdk differs from commit ${to.slice(0,9)} in ${files.slice(0,3).join(', ')}${files.length>3?` and ${files.length-3} more`:''}. `
+        +'Save the edits that you need. Then run bun tools/worktree-setup.ts --reset-vendor, which discards them':null;
 }
-// What to do with the SDK patch. `reverseOk`: the patch comes off cleanly, so it is on. `forwardOk`: it goes on cleanly.
-export function patchState(reverseOk:boolean,forwardOk:boolean):PatchState{return reverseOk?'applied':forwardOk?'clean':'other';}
-// Restores, from the pinned commit, each file of the SDK that the commit holds and that differs here. It reads the
-// commit, not the index: a patch that is staged there would come back from the index. A file that the commit does not
-// hold is not touched, so a local file that is staged in the SDK keeps its content.
-export function restorePinned(vendor:string,run:(cwd:string,cmd:string[])=>{exitCode:number|null;stdout:{toString():string}}):boolean{
-    const differs=run(vendor,['git','diff','--name-only','-z','--diff-filter=MDT','HEAD']);
-    if(differs.exitCode!==0)return false;
-    const files=differs.stdout.toString().split('\0').filter(Boolean);
-    for(let at=0;at<files.length;at+=100)if(run(vendor,['git','restore','--source=HEAD','--worktree','--',...files.slice(at,at+100)]).exitCode!==0)return false;
-    return true;
+
+// Moves vendor/rs-sdk to the commit `to`, which its repository holds. An edit stops the move before anything changes.
+// A changed file that already has the text of `to` is staged, because git keeps a staged file that equals the new
+// commit. Its text on the disk then never changes: when git refuses the move, the old commit still has that file.
+export function moveSdk(git:SdkGit,to:string):{ok:boolean;detail:string}{
+    const edits=sdkEdits(git,to);
+    if(edits)return {ok:false,detail:edits};
+    const same=paths(changedFiles(git).out);
+    const staged=same.length?git('add','--',...same):null,moved=staged?.ok===false?staged:git('checkout','--quiet','--detach',to);
+    if(!moved.ok){
+        if(same.length)git('reset','--quiet','--',...same);
+        return {ok:false,detail:`git does not move vendor/rs-sdk to ${to.slice(0,9)}: ${reason(moved.out)}`};
+    }
+    // On Windows git goes on when a program holds a file open, and that file keeps its old text. A second try loses nothing.
+    if(sdkEdits(git,to))git('restore','--source=HEAD','--worktree','--','.');
+    const left=sdkEdits(git,to);
+    return {ok:!left,detail:left??''};
 }
 
 // The new text of the worktree's .claude/settings.local.json, or null when it needs no change. On Windows a worktree
@@ -88,26 +103,32 @@ export async function runWorktreeSetup(argv:readonly string[]=process.argv.slice
         const r=run(cwd,cmd);
         return report(name,cmd,r.exitCode,r.stderr.toString());
     };
-    const vendor=join(root,'vendor','rs-sdk'),patch=join(root,'patches','rs-sdk-working.patch');
+    const vendor=join(root,'vendor','rs-sdk');
+    const sdkGit:SdkGit=(...args)=>{const r=run(vendor,['git',...args]);return {ok:r.exitCode===0,out:(r.exitCode===0?r.stdout:r.stderr).toString().trim()};};
     const main=dirname(resolve(root,run(root,['git','rev-parse','--git-common-dir']).stdout.toString().trim()));
 
     const pinnedTree=run(root,['git','ls-tree','HEAD','vendor/rs-sdk']);
     const pinnedSha=pinnedTree.exitCode===0?pinnedTree.stdout.toString().trim().split(/\s+/)[2]??null:null;
 
-    // 1. The SDK submodule. The main checkout's copy is a local source of the objects, when it is a full clone.
+    // 1. The SDK submodule at its pinned commit. The main checkout's copy is a local source of the objects, when it is a
+    // full clone.
+    let moved=false;
     if(existsSync(join(vendor,'package.json'))){
-        const headRes=pinnedSha?run(vendor,['git','rev-parse','HEAD']):null;
-        const actualSha=headRes&&headRes.exitCode===0?headRes.stdout.toString().trim():null;
-        if(pinnedSha&&actualSha&&actualSha!==pinnedSha){
-            if(!flags.has('--reset-vendor')){step('submodule',`MISMATCH: vendor/rs-sdk is at ${actualSha.slice(0,12)}, expected ${pinnedSha.slice(0,12)}. Run again with --reset-vendor to reset.`);failed=true;}
-            else if(dry)step('submodule',`would reset vendor/rs-sdk from ${actualSha.slice(0,12)} to ${pinnedSha.slice(0,12)}`);
-            else {
-                // A failed transition must never restore tracked files or apply a patch to the previous SDK.
-                if(!act('SDK URL',root,['git','submodule','sync','--','vendor/rs-sdk']))return 1;
-                if(ok(vendor,['git','checkout','--detach',pinnedSha]))step('submodule',`reset to ${pinnedSha.slice(0,12)}`);
-                else if(!act('submodule',root,[...SDK_CHECKOUT,'--','vendor/rs-sdk']))return 1;
-            }
-        }else step('submodule','present');
+        const head=sdkGit('rev-parse','HEAD').out,to=pinnedSha??head,held=()=>sdkGit('cat-file','-e',to+'^{commit}').ok;
+        // An older clone can name another repository, so it takes the URL of this commit before the fetch.
+        if(!dry&&!held()&&!(act('SDK URL',root,['git','submodule','sync','--','vendor/rs-sdk'])&&act('SDK commit',vendor,['git','fetch','--quiet','--no-tags','origin',to])))return 1;
+        const edits=held()?sdkEdits(sdkGit,to):null;
+        if(edits&&!flags.has('--reset-vendor')){step('submodule','MISMATCH: '+edits);return 1;}
+        // The restore reads the commit, not the index, and leaves a file alone that the commit does not hold.
+        if(edits&&!act('SDK edits',vendor,['git','restore','--overlay','--source=HEAD','--staged','--worktree','--','.']))return 1;
+        if(head===to)step('submodule','present');
+        else if(dry)step('submodule',`would move from ${head.slice(0,9)} to ${to.slice(0,9)}`);
+        else{
+            const move=moveSdk(sdkGit,to);
+            step('submodule',move.ok?`moved from ${head.slice(0,9)} to ${to.slice(0,9)}`:'FAILED: '+move.detail);
+            if(!move.ok)return 1;
+            moved=true;
+        }
     }
     else{
         const reference=join(main,'vendor','rs-sdk');
@@ -115,33 +136,19 @@ export async function runWorktreeSetup(argv:readonly string[]=process.argv.slice
         if(withReference)step('submodule','done, from the main checkout');
         else act('submodule',root,[...SDK_CHECKOUT,'--depth','1','vendor/rs-sdk']);
     }
-
     if(failed)return 1;
-    // 2. The SDK patch of this commit. The gate refuses to start without it.
-    if(existsSync(join(vendor,'package.json'))){
-        const state=patchState(ok(vendor,['git','apply','--check','-R',patch]),ok(vendor,['git','apply','--check',patch]));
-        if(state==='applied')step('SDK patch','present');
-        else if(state==='clean')act('SDK patch',vendor,['git','apply',patch]);
-        else if(!flags.has('--reset-vendor')){step('SDK patch','MISMATCH: vendor/rs-sdk has edits that are not the patch of this commit. Run again with --reset-vendor to restore its tracked files and apply this patch.');failed=true;}
-        else if(dry)step('SDK patch','would restore the tracked files of vendor/rs-sdk and apply the patch');
-        else{
-            const restored=restorePinned(vendor,run);
-            for(const file of patchNewFiles(readFileSync(patch,'utf8')))rmSync(join(vendor,file),{force:true});
-            if(restored)act('SDK patch',vendor,['git','apply',patch]);else{step('SDK patch','FAILED: the restore of the changed files of vendor/rs-sdk from its pinned commit');failed=true;}
-        }
-    }else if(dry)step('SDK patch','would check after the submodule step');
 
-    // 3. The installs, all at once. The root packages go in this worktree itself: a worktree under the main checkout can
+    // 2. The installs, all at once. The root packages go in this worktree itself: a worktree under the main checkout can
     // resolve the packages of the main checkout, but the gate needs node_modules in the checkout that it tests
-    // (scripts/ci-gate.ts).
+    // (scripts/ci-gate.ts). An SDK that moved gets the packages of its new lock files.
     const installs:[string,string,string[],string][]=[
         ['root packages',root,['bun','install','--frozen-lockfile'],'node_modules/typescript'],
         ['SDK packages',vendor,['bun','install','--frozen-lockfile','--production'],'node_modules'],
         ['web client packages',join(vendor,'server','webclient'),['bun','install','--frozen-lockfile'],'node_modules'],
-        ...(flags.has('--bench')?[['engine packages',join(vendor,'server','engine'),['bun','install','--frozen-lockfile'],'node_modules'] as [string,string,string[],string]]:[]),
+        ...(flags.has('--bench')||existsSync(join(vendor,'server','engine','node_modules'))?[['engine packages',join(vendor,'server','engine'),['bun','install','--frozen-lockfile'],'node_modules'] as [string,string,string[],string]]:[]),
     ];
     await Promise.all(installs.map(async([name,cwd,cmd,made])=>{
-        if(existsSync(join(cwd,made)))step(name,'present');
+        if(existsSync(join(cwd,made))&&(cwd===root||!moved))step(name,'present');
         else if(!existsSync(cwd)){step(name,dry?'would install after the submodule step':'FAILED: '+cwd+' is missing');if(!dry)failed=true;}
         else if(dry)step(name,'would run '+cmd.join(' '));
         else{
@@ -150,7 +157,7 @@ export async function runWorktreeSetup(argv:readonly string[]=process.argv.slice
         }
     }));
 
-    // 4. The owner's hook switch (disableAllHooks) of the main checkout's .claude/settings.local.json.
+    // 3. The owner's hook switch (disableAllHooks) of the main checkout's .claude/settings.local.json.
     if(resolve(main)===resolve(root))step('hook switch','main checkout, nothing to copy');
     else{
         const local=(dir:string)=>join(dir,'.claude','settings.local.json');
@@ -162,7 +169,7 @@ export async function runWorktreeSetup(argv:readonly string[]=process.argv.slice
             else{mkdirSync(join(root,'.claude'),{recursive:true});writeFileSync(local(root),text);step('hook switch','done');}
         }catch(e){step('hook switch','FAILED: '+(e as Error).message);failed=true;}
     }
-    // 5. With --bench, the route caches of the main checkout (.practice/cache): the pathfinder snapshot, the area labels
+    // 4. With --bench, the route caches of the main checkout (.practice/cache): the pathfinder snapshot, the area labels
     // and the measured walk lengths. Without them the first route search of each trip in a new worktree measures every
     // leg again (minutes for one search). Each cache is bound to its source data and is checked on read, so a copy from
     // an older checkout is ignored, not trusted. A file that is here already is kept.

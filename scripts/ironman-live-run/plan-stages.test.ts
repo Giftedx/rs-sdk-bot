@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -32,6 +32,7 @@ import {
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
+import { fireKitSlots } from '../../packages/workers/src/gather/foraging';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
@@ -77,6 +78,18 @@ describe('the optimized-order stage plan', () => {
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
     const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 30 };
 
+    test('the fresh order earns the quest XP before alchemy and holds its bows at both arrow shops', () => {
+        const order = loadIronmanNextOrder()!;
+        expect(order.indexOf('witchs-potion')).toBe(order.indexOf('ranged-dragons') + 1);
+        expect(order.indexOf('watchtower')).toBeLessThan(order.indexOf('magic-alch-lundail'));
+        for (const row of ['arrows-own', 'ranged-dragons']) {
+            const spec = planRowSpec(row, order);
+            if (!spec || !('steps' in spec)) throw Error(row);
+            expect(spec.steps.find(s => s.text.includes('arrows-own.ts'))?.text).toContain('KEEP_ALCH_BOWS=1');
+            if (row === 'ranged-dragons') expect(spec.steps.find(s => s.text.includes('ranged-dragons.ts'))?.text).toContain('KEEP_ALCH_BOWS=1');
+        }
+    });
+
     test('each live account order and the next order hold every planner row once; played rows keep their index', () => {
         const shared = loadIronmanSeeds('realistic')[0]!;
         const rows = [...shared].sort();
@@ -85,10 +98,11 @@ describe('the optimized-order stage plan', () => {
             expect([...own].sort()).toEqual(rows);
             expect(own.slice(0, played)).toEqual(shared.slice(0, played));
         }
-        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
+        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew', 'HardRockCafe']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
         expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
+        expect(loadIronmanAccountOrder('WeeHaggis')).toEqual(loadIronmanAccountOrder('HardRockCafe')!);
         // HaggisNew starts on the first 12 rows of HaggisAgain, so their stage ids stay.
         expect(loadIronmanAccountOrder('HaggisNew')!.slice(0, 12)).toEqual(loadIronmanAccountOrder('HaggisAgain')!.slice(0, 12));
         // Witch's House gives about 160,000 Hitpoints XP. Without it Monkey Madness starts at Hitpoints 53, and the monkeys of
@@ -123,7 +137,37 @@ describe('the optimized-order stage plan', () => {
         expect(runeHolds('qp-fenkenstrain', order)).toEqual({});
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
-        expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);
+        expect(quests('qp-mid-late', order).slice(-3)).toEqual(['Throne of Miscellania', 'Throne of Miscellania', undefined]);
+        // The dwarf cannon row starts beside Yanille: the store there sells the laws of the last quests for the spare dagger.
+        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=900 LAWS=26 ');
+        // Dwarf Cannon casts 2 laws, a teleport before and after it 4, and the walker holds one back.
+        expect(texts('dwarf-cannon')[0]).toEndWith(' CARRY=563:7,555:5,556:13');
+        expect(texts('dwarf-cannon')[1]).toBe('scripts/aio-quester.ts dwarfcannon LEGS_CAST=1');
+        // A run short of coins robs the knights on the way to Tribal Totem, so the warhammer can be bought.
+        const mid = (planRowSpec('qp-mid-late', order) as { steps: RowStep[] }).steps, rob = mid.findIndex(s => s.text.includes('thieving knights'));
+        expect(mid[rob + 1]!.text).toBe('scripts/aio-quester.ts sweep totem');
+        expect(stepDecision(mid[rob]!, view({ coins: 929 })).run).toBe(true);
+        expect(stepDecision(mid[rob]!, view({ coins: 1_559 })).run).toBe(false);
+        // Two shops beside the end of a quest sell what the Morytania prep else makes or fetches.
+        expect(texts('qp-mid-late').at(-1)).toBe('scripts/route/morytania-prep.ts warhammer');
+        expect(texts('qp-mid-late').at(-2)).toBe('scripts/aio-quester.ts sweep misc MISC_EXIT=boat');
+        // One wool visit serves Sheep Shearer and Prince Ali Rescue, who ends beside Dommik.
+        const free = texts('qp-free-late'), wool = free.indexOf('scripts/route/strict-wool.ts 23 ASHES=1');
+        expect(free.slice(wool + 1, wool + 8)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3', 'scripts/aio-skiller.ts foraging spawn 1957 2 TICKS=100 HOLD=1',
+            free[0]!, 'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
+        expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
+        // 23 balls, the shears, a tinderbox and two logs: with fewer free slots the pack goes to the bank first.
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
+        // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
+        // A short stock of laws is filled before the first quest, for the laws of the later visit too.
+        expect(free[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=900 LAWS=40 ');
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[0]).toMatchObject({ skipIfOwnedMin: 13, skipIfPackHas: [1737, 1759], extra: true });
+        // A run that starts again with the wool of 23 sheep keeps it: no visit and no bank before the wheel, and the visit after Fred.
+        const late = (planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps;
+        const runs = (pack: number[]) => late.flatMap((s, i) => stepDecision(s, { ...view({ skills: { Magic: xpForLevel(99) } })!, packIds: new Set(pack), packUsed: 27, ownedCounts: new Map([[563, 4]]) }).run && (i === 0 || i === wool - 1 || i === wool || i === free.lastIndexOf(free[0]!)) ? [i] : []);
+        expect(runs([1737, 590])).toEqual([wool, free.lastIndexOf(free[0]!)]);
+        expect(runs([590])).toEqual([0, wool - 1, wool, free.lastIndexOf(free[0]!)]);
+        expect(free.slice(1, 4)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon', 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));
@@ -305,6 +349,31 @@ describe('the optimized-order stage plan', () => {
         expect(ironKilt.indexOf('smith-superheat-shop-99')).toBeGreaterThan(ironKilt.indexOf('smith-iron-furnace'));
     });
 
+    test('Monkey Madness counts the banked crossing kit only with food, three casts and a known bank', () => {
+        const kit = [[2357, 1], [1759, 1], [563, 3], [554, 3], [556, 9], [1891, 6], [329, 9]] as const;
+        const view = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Hitpoints', xp: xpForLevel(76) }, { name: 'Magic', xp: xpForLevel(58) }],
+            bank: kit.map(([id, count]) => ({ id, count })),
+        }, 'Solo')!;
+        const price = (v: typeof view) => purchaseCost('monkey-madness', 3885, v);
+        expect(price(view)).toBe(7 * 212);
+        expect(price({ ...view, bankObserved: false })).toBe(3885);
+        expect(price({ ...view, startedQuests: new Set(['monkey madness']) })).toBe(3885);
+        expect(price({ ...view, skills: { ...view.skills, Hitpoints: xpForLevel(37) } })).toBe(3885);
+        for (const [id, count] of kit) {
+            const meal = id === 1891 || id === 329;
+            expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(id, count - 1) })).toBe(meal ? 10 * 212 : 3885);
+        }
+        const fish = (count: number) => price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(329, count) });
+        expect(fish(30)).toBe(10 * 212);
+        expect(fish(12)).toBe(10 * 212);
+        expect(fish(11)).toBe(3885);
+        const route = { ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 1).set(329, 32) };
+        expect(price({ ...route, skills: { ...route.skills, Hitpoints: 195095 } })).toBe(2120);
+        expect(price({ ...route, skills: { ...route.skills, Hitpoints: xpForLevel(74) } })).toBe(3885);
+        expect(price({ ...view, ownedCounts: new Map(view.ownedCounts).set(1891, 0).set(333, 30) })).toBe(3885);
+    });
+
     test('smith-iron-furnace at Smithing 99 with its bars and tips owned is idle: no step and no farm for a later row', () => {
         const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
         // HaggisIron's status after plan-44-smith-superheat-shop-99: Smithing 999,372, 119 iron bars, 1,590 iron arrowtips,
@@ -329,9 +398,34 @@ describe('the optimized-order stage plan', () => {
         const short = at(999_372, IRON_ARROW_GOAL - 100);
         expect(coinFarmStep(purchaseCost('smith-iron-furnace', 10, short), short)).toMatchObject({ short: purchaseCost('smith-iron-furnace', 10, short) - 43 });
         // Arrows count with the tips: IRON_ARROW_GOAL arrows and no tips are the same output.
-        const arrows = parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
-            bank: [{ id: 2351, name: 'Iron bar', count: 14 }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
-        expect(rowIdle(spec.steps, arrows)).toBe(true);
+        const arrows = (count: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
+            bank: [{ id: 2351, name: 'Iron bar', count }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
+        expect(rowIdle(spec.steps, arrows(14))).toBe(false);
+        expect(rowIdle(spec.steps, arrows(17))).toBe(true);
+    });
+
+    test('late Superheat verifies the spent kit only after all consumers and an earlier Smithing finish', () => {
+        const row = 'smith-superheat-shop-99';
+        const history = ['smith-iron-furnace', 'arrows-own', 'qp-frem-ikov-misc', 'magic-curse-99', 'qp-troll-chain'];
+        const verify = (order: string[]) => {
+            const spec = planRowSpec(row, order);
+            if (!spec || !('steps' in spec) || !spec.checkSaves) throw Error('missing Superheat save check');
+            return spec.checkSaves;
+        };
+        const save = (bars = 1, arrows = 1136, level = 99) => ({
+            version: 1, position: { x: 3185, z: 3436, level: 0 }, vars: {},
+            skills: Array.from({ length: 20 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level })),
+            inventories: { 95: [{ slot: 0, id: 2351, count: bars }, { slot: 1, id: 884, count: arrows }] },
+        });
+        const late = verify([...history, row, 'rc-fire-yanille', 'slayer-99']);
+        expect(() => late(save(), save(), '')).not.toThrow();
+        expect(() => late(save(), save(0), '')).toThrow();
+        expect(() => late(save(), save(1, 1135), '')).toThrow();
+        expect(() => late(save(), save(1, 1136, 98), '')).toThrow();
+        expect(() => late(save(1, 1136, 98), save(), '')).toThrow();
+        for (const order of [[row, ...history], [...history.slice(0, -1), row, 'qp-troll-chain'], [row]]) {
+            expect(() => verify(order)(save(), save(), '')).toThrow();
+        }
     });
 
     test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', () => {
@@ -516,7 +610,7 @@ describe('the optimized-order stage plan', () => {
             const morySpec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
             expect('steps' in morySpec && morySpec.steps[1]!.text).toBe('scripts/route/morytania-prep.ts fenk');
             const shiloSpec = planRowInfo(planStageForRow('shilo-village')!.id)!.spec;
-            expect('steps' in shiloSpec && shiloSpec.steps.some(s => s.text === 'scripts/route/bronze-wire.ts 4')).toBe(true);
+            expect('steps' in shiloSpec && shiloSpec.steps.some(s => s.text === 'scripts/route/bronze-wire.ts 4' && s.skipIfOwnedMin === 4)).toBe(true);
             // Practice-only live-runner guard stays intact.
             expect(readFileSync(resolve(ROOT, 'scripts/ironman-live-run/live-runner.ts'), 'utf8'))
                 .toContain("if (process.env.IRONMAN_PUBLIC_PLAN) throw Error('Public route rehearsals are practice only')");
@@ -758,12 +852,49 @@ describe('the row runner rules', () => {
         expect(rowIdle(steps('body-talisman'), view({ skills: { Runecraft: XP_99 }, coins: 0, bankObserved: true }))).toBe(true);
     });
 
+    test('a saved order with 15,565 Fletching XP uses banked willow before the level 40 longbow', () => {
+        const row = 'fletch-banked-willows';
+        const order = ['arrows-own', row, 'fletch-willow', 'fletch-40-unlock'];
+        const spec = planRowSpec(row, order) as { steps: RowStep[] };
+        const short = spec.steps.find(s => s.text.includes('cut-bow:unstrung_willow_shortbow'))!;
+        expect(short).toBeDefined();
+        const wants = (xp: number) => stepDecision(short, view({ skills: { Fletching: xp } })).run;
+        expect(wants(15565)).toBe(true);
+        expect(wants(xpForLevel(40))).toBe(false);
+        expect(wants(xpForLevel(35) - 1)).toBe(false);
+        expect(spec.steps.at(-1)?.text).toContain('cut-bow:unstrung_willow_longbow');
+        expect(planRowSpec(row, ['fletch-40-unlock', row])).toEqual(PLAN_ROWS[row]);
+    });
+
+    test('quest XP unlocks law crafting without supplying the Runecraft loop kit', async () => {
+        const { runecraftGuildStep } = await import('./plan-row-live');
+        const step = (PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[0]!;
+        const saved = (xp: number, owned: [number, number][]) => ({
+            ...view({ skills: { Runecraft: xp }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned),
+        });
+        const bare = saved(68175, [[563, 5]]);
+        const shop = runecraftGuildStep(step, bare);
+        expect(stepDecision(shop, bare).run).toBe(true);
+        expect(shop.text).toContain('LAWS=0 WATER_STAFF=1 RUNES_HELD=555:40,556:620,561:1');
+        expect(purchaseCost('rc-fire-yanille', 21_000, bare)).toBe(1_500 + 40 * 24 + 9_630 + 20);
+        const restart = saved(68175, [[1383, 1], [556, 300]]);
+        expect(stepDecision(runecraftGuildStep(step, restart), restart).run).toBe(false);
+        const done = saved(XP_99, []);
+        expect(stepDecision(runecraftGuildStep(step, done), done).run).toBe(false);
+        expect(runecraftGuildStep(step, saved(xpForLevel(54) - 1, []))).toBe(step);
+    });
+
     test('the Runecraft row prices the runes that the bank lacks, and its laws only below level 54', () => {
         const cost = (runecraft: number, owned: [number, number][]) =>
             purchaseCost('rc-fire-yanille', 21_000, { ...view({ skills: { Runecraft: xpForLevel(runecraft) }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned) });
-        expect(cost(1, [])).toBe(1_500 + 175 + 10_590 + 36 * 240);
-        expect(cost(1, [[1383, 1], [555, 40], [556, 660], [563, 20]])).toBe(16 * 240);
-        expect(cost(54, [[1383, 1], [555, 40], [556, 660]])).toBe(0);
+        // The nature rune sells the rune pickaxe before the Slayer row.
+        expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240 + 20);
+        expect(cost(1, [[1383, 1], [555, 40], [556, 620], [561, 1], [563, 20]])).toBe(16 * 240);
+        const thin = { ...view({ skills: {}, coins: 0, bankObserved: true })!, ownedCounts: new Map([[1383, 1], [555, 40], [556, 150], [561, 1], [563, 36]]), guildShelf: { 556: 2838 } };
+        expect(purchaseCost('rc-fire-yanille', 21_000, thin)).toBe(8_823);
+        expect(cost(54, [[1383, 1], [555, 17], [556, 300]])).toBe(0);
+        // rc-body-loop.ts reads its settings from the arguments: a bare NAME=value goes to the environment.
+        expect(parseStep((PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[1]!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=100']);
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {
@@ -975,7 +1106,7 @@ describe('the row runner rules', () => {
         // The shield never adds a farm. A row with no dagger prices it, until the XP left no longer pays for it.
         expect(price(at(28_300, true, 0, true))).toBe(price(at(28_300, true, 0)));
         expect(price(at(28_300, false, 20_420))).toBe(price(live) + DRAGON_DAGGER_COINS);
-        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, questPoints: 200, hasLostCity: true });
+        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, craftingLevel: 1, questPoints: 200, hasLostCity: true });
         expect([buys(SLAYER_DAGGER_XP), buys(SLAYER_DAGGER_XP - 1)]).toEqual(['dragon_dagger', null]);
         expect(price(at(XP_99 - SLAYER_DAGGER_XP + 1, false, 0))).toBe(3_300 + 2 * 240);
         expect(price(at(XP_99, true, 0))).toBe(SLAYER_RESUME_COINS);
@@ -986,6 +1117,12 @@ describe('the row runner rules', () => {
         expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773))).toBe(30_500 + 6_800 + 21 * 240);
         expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_773))).toMatchObject({ short: 4_567 });
         expect(farm(owns(SLAYER_ROW_LAWS, 300, 42_340))).toBeNull();
+        // A sale that lacks only the first nature rune gets a short knight visit, not the farm of the whole bill.
+        const sale = (coins: number, pick: number) => parseStatusView({ name: 'Solo', skills: ['Thieving', 'Magic', 'Mining', 'Runecraft', 'Smithing'].map(name => ({ name, xp: XP_99 })),
+            inventory: [], bank: [{ id: 995, name: 'Coins', count: coins }, { id: 1275, name: 'Rune pickaxe', count: pick }, { id: 554, name: 'Fire rune', count: 75 }] }, 'Solo')!;
+        expect(spareAlchFirstFarm(sale(40, 1), { text: '', short: 39_000 })).toMatchObject({ short: 180, text: expect.stringContaining('TARGET_COINS=500') });
+        expect(spareAlchFirstFarm(sale(40, 0), { text: '', short: 39_000 })).toBeNull();
+        expect(spareAlchFirstFarm(sale(220, 1), { text: '', short: 39_000 })).toBeNull();
         expect(planRowInfo(planStageForRow('slayer-99')!.id)!.spec).toMatchObject({ spareAlch: `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:300` });
     });
 
@@ -1454,6 +1591,13 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(info.coinCost, view({ coins: 20000, skills: { Thieving: XP_99 } }))).toMatchObject({ short: 12000 });
     });
 
+    test('Zaff retains both knight trip fares only when the balance is short', async () => {
+        const { rowCoinFarm } = await import('./plan-row-live');
+        const quote = (coins: number) => rowCoinFarm(1530, 0, view({ coins, skills: { Thieving: XP_99 } }), 'curse-kit');
+        expect(quote(400)).toMatchObject({ short: 1190 });
+        expect(quote(1530)).toBeNull();
+    });
+
     test('the Nurmof order covers knight travel only on a shortfall and cannot buy a lower tier', async () => {
         const { rowCoinFarm } = await import('./plan-row-live');
         const quote = (coins: number) => rowCoinFarm(32000, 0, view({ coins, skills: { Thieving: XP_99 } }), 'rune-pickaxe');
@@ -1471,9 +1615,13 @@ describe('the row runner rules', () => {
         const spec = planRowInfo(planStageForRow('qp-troll-chain')!.id)!.spec;
         expect('steps' in spec).toBe(true);
         if (!('steps' in spec)) return;
-        expect(upcomingChainSweeps(spec.steps, 1)).toEqual(['troll', 'eadgar', 'trolllove']);
-        expect(upcomingChainSweeps(spec.steps, 3)).toEqual(['trolllove']);
-        expect(upcomingChainSweeps(spec.steps, 4)).toEqual([]);
+        const death = spec.steps.findIndex((s) => sweepQuestName(s.text) === 'death');
+        expect(upcomingChainSweeps(spec.steps, death)).toEqual(['troll', 'eadgar', 'trolllove']);
+        expect(upcomingChainSweeps(spec.steps, death + 2)).toEqual(['trolllove']);
+        expect(upcomingChainSweeps(spec.steps, death + 3)).toEqual([]);
+        // An account with 10 trout skips the river, and one without them fishes before the prep trip that packs them.
+        expect(spec.steps.slice(0, death)).toMatchObject([
+            { text: 'scripts/route/river-trout.ts 10', skipIfOwnedIds: [333], skipIfOwnedMin: 10 }, { text: 'scripts/route/eadgar-prep.ts' }]);
     });
 });
 
@@ -1612,7 +1760,7 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     expect(stepsOf('mine-zoo-iron')[0]).toBe(KNIFE_STEP);
     expect(stepDecision(KNIFE_STEP, view({ ownedIds: new Set([KNIFE]) })).run).toBe(false);
     expect(stepDecision(KNIFE_STEP, view({ ownedIds: new Set() })).run).toBe(true);
-    expect(parseStep(stepsOf('mine-zoo-iron')[1]!.text).env.BANK_IRON).toBe('last');
+    expect(parseStep(stepsOf('mine-zoo-iron')[1]!.text).env.BANK_IRON).toBe('271');
     expect(order.indexOf('mine-zoo-iron')).toBeLessThan(order.indexOf('smith-iron-furnace'));
 });
 

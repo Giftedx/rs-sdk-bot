@@ -1,12 +1,11 @@
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
 // A table that is read from thousands of content files takes about a second to build. Each worker process needs it
 // at login, so the built table is kept in `.practice/cache/knowledge/` under a key of the content version: the
-// commit of the vendor checkout and the local vendor patch. KNOWLEDGE_CACHE=0 builds the table each time.
+// commit of the vendor checkout. KNOWLEDGE_CACHE=0 builds the table each time.
 //
-// The key does not see a content file that is edited by hand and is in neither the commit nor the patch.
+// The key does not see a content file that is edited by hand and is not in the commit.
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 
 let version: string | null | undefined;
@@ -20,8 +19,7 @@ function contentVersion(): string | null {
         const gitDir = pointer ? (isAbsolute(pointer) ? pointer : resolve(vendor, pointer)) : dotGit;
         const head = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
         const commit = head.startsWith('ref: ') ? readFileSync(join(gitDir, head.slice(5)), 'utf8').trim() : head;
-        const patch = join(repoRoot, 'patches', 'rs-sdk-working.patch');
-        version = createHash('sha1').update(commit).update(existsSync(patch) ? readFileSync(patch) : '').digest('hex').slice(0, 16);
+        version = commit.slice(0, 16);
     } catch { version = null; }
     return version;
 }

@@ -303,14 +303,14 @@ describe('fleet perf cache and index invariants', () => {
         const res = worktreeSetupResult(
             {
                 status: 1,
-                stdout: '\u001b[31mworktree-setup: SDK patch: FAILED\u001b[0m\nsecret=topsecretvalue',
+                stdout: '\u001b[31mworktree-setup: SDK commit: FAILED\u001b[0m\nsecret=topsecretvalue',
                 stderr: 'Authorization: Bearer mytoken123',
             },
             (out) => { retained = out; },
             { MY_SECRET_TOKEN: 'topsecretvalue' },
         );
         expect(res.ok).toBe(false);
-        expect(res.detail).toContain('SDK patch: FAILED');
+        expect(res.detail).toContain('SDK commit: FAILED');
         expect(retained).not.toContain('topsecretvalue');
         expect(retained).not.toContain('mytoken123');
         expect(retained).toContain('[redacted]');

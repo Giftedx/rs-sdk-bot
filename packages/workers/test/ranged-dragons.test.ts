@@ -7,7 +7,7 @@ import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/l
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
 import { runVisibleGroundLoot } from '../src/combat/survivability';
-import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
+import { blueTripResumes, combatAssetIssues, kitAfterHeal, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
     bonesCanWait,
@@ -62,6 +62,7 @@ import {
     dragonHerbLoot,
     shouldPrelootDragonEadgarRanarr,
     shouldPrelootDragonWatchtowerGuam,
+    campLootGains,
     campResumeArrow,
     shouldBuryExcessDragonBones,
     excessDragonBonesCount,
@@ -114,6 +115,23 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('campLootGains: the rest of an eaten cake is no dragon loot', () => {
+        // Live WeeHaggis: one bite of a cake at the camp failed the trip on "combat asset mismatch 1893, actual 1, expected 2".
+        const before = new Map([[1891, 2], [884, 400], [536, 0]]), after = new Map([[1891, 1], [1893, 1], [1895, 1], [884, 410], [536, 1], [1751, 1]]);
+        expect(campLootGains(before, after, new Set([884]))).toEqual([[536, 1], [1751, 1]]);
+    });
+
+    test('kitAfterHeal: the trip packs the food that the staging heal left', () => {
+        // Live WeeHaggis: HP 59 ate both trout of the kit, and the trip failed on "OWN stock missing 333:2".
+        const kit = [{ id: 884, count: 400, slot: 13 }, { id: 329, count: 3 }, { id: 333, count: 2 }, { id: 361, count: 3 }];
+        const eaten = stagingFoodPlan([{ id: 329, count: 3 }, { id: 333, count: 2 }, { id: 361, count: 3 }], 59, 70, 20).map(f => f.id);
+        expect(eaten).toEqual([333]);
+        expect(kitAfterHeal(kit, eaten, { 884: 400, 329: 3, 361: 3 })).toEqual([kit[0]!, kit[1]!, kit[3]!]);
+        // Food left over is packed in full, and a row that the heal did not touch still fails when it is short.
+        expect(kitAfterHeal(kit, eaten, { 884: 400, 329: 3, 333: 9, 361: 3 })).toEqual(kit);
+        expect(kitAfterHeal(kit, eaten, { 884: 1, 329: 3, 333: 2, 361: 3 })[0]!.count).toBe(400);
     });
 
     test('stagingFoodPlan: lift HP to the trip floor with the cheapest owned food', () => {
@@ -1316,7 +1334,8 @@ describe('dragon off-safespot loot melee protection', () => {
                     const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
                     if (idx >= 0) {
                         const g = ground.splice(idx, 1)[0]!;
-                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                        // Slots 0 and 2 are reserved by the shield/bow swap in this fixture.
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 3 });
                     }
                     return { success: true };
                 },
@@ -1332,6 +1351,26 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(recovered).toBe(true);
             expect(inv.filter(i => i.id === 536).length).toBe(2);
             expect(ground.length).toBe(0);
+
+            // If the first pickup costs HP, retreat before crossing the room for another drop.
+            ground.push(...[2904, 2899].map(x => ({ id: 536, name: 'Dragon bones', x, z: 9803, count: 1, reachable: true })));
+            const pickup = s.sdk.sendPickup;
+            s.sdk.sendPickup = async (x: number, z: number, id: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                s.sdk.getSkill = () => ({ level: 70, baseLevel: 99 });
+                return pickup(x, z, id);
+            };
+            await recoverDroppedDragonLoot(s, safe, 884, [536], () => false);
+            expect(ground).toHaveLength(1);
+            expect(player.worldZ).toBe(safe.z);
+            expect(eq.some(i => i.id === MAGIC_SHORTBOW_ID)).toBe(true);
+
+            // If the return walk fails, keep the shield equipped.
+            s.sdk.sendWalk = async () => ({ success: false });
+            await recoverDroppedDragonLoot(s, safe, 884, [536], () => false);
+            expect(player.worldZ).not.toBe(safe.z);
+            expect(eq.some(i => i.id === ANTIDRAGON_SHIELD_ID)).toBe(true);
         } finally {
             clearInterval(timer);
         }
@@ -2662,6 +2701,15 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(walkOnly!.useCamelotTele).toBe(false);
         expect(walkOnly!.useHomeTele).toBe(false);
         expect(walkOnly!.buy.qty).toBeGreaterThanOrEqual(270);
+    });
+
+    test('a refill cannot spend the last 83 bows for alchemy even at high Magic', () => {
+        const trip = { stock: { 847: 83 }, magicLevel: 93, thievingLevel: 99, home: 'falador' as const,
+            minArrows: 100, targetXpShort: 200_000 };
+        expect(planEmergencyDargaudArrowRestock(trip)?.bowsToSell).toBeGreaterThan(0);
+        const restock = planEmergencyDargaudArrowRestock({ ...trip, alchBows: 83 });
+        expect(restock?.bowsToSell).toBe(0);
+        expect(restock?.thieveCoinsNeeded).toBeGreaterThan(0);
     });
 
     test('planEmergencyDargaudArrowRestock uses Oak longbows and Ardougne Knight coins for MoreHaggis Trip-2 depleted bank', () => {

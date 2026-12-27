@@ -967,6 +967,11 @@ export const inLegendsOctagram = (p: { x: number; z: number }) => (p.x >= 2789 &
 /** The Kharazi jungle with the rows of its tree belt (z 2937 to 2939). */
 export const inLegendsJungle = (p: { x: number; z: number; level?: number }) =>
     (p.level ?? 0) === 0 && p.x >= 2752 && p.x <= 2960 && p.z >= 2880 && p.z < 2940;
+/**
+ * Whether the account stands between the plants of the belt (columns 2816 to 2822). West of them the ground behind the
+ * belt is open and ends at a wall: a talk with Gujuo can end there, at 2813,2937.
+ */
+export const inKharaziBelt = (p: { x: number; z: number; level?: number }) => inLegendsJungle(p) && p.z > 2936 && p.x >= 2816;
 /** The Viyeldi caves under the winch, from the ledge at the rope to the pools south of the barrier. */
 export const inLegendsLowerCaves = (p: { x: number; z: number; level?: number }) =>
     (p.level ?? 0) === 0 && p.x >= 2368 && p.x <= 2431 && p.z >= 4672 && p.z <= 4740;

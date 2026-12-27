@@ -9,6 +9,7 @@ function startTickPump(step: () => void): () => void {
 import {
     combatKitLine,
     combatLoadoutWanted,
+    combatTargetPicker,
     AMMO_REACH,
     AMMO_WORTH,
     CONFIGS,
@@ -745,6 +746,55 @@ function genericCombat(pack=0){
   bot:{},bankObservation:()=>null,direct:async()=>({success:true})};
  return{s,player,setTick:(n:number)=>{tick=n;}};
 }
+
+test('a missed attack walks off the blocked side of a wizard and retries only from the new tile', async () => {
+    const g = genericCombat();
+    const wizard = { id: 13, index: 4312, x: 3108, z: 3161, tileX: 3111, tileZ: 3162,
+        distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
+    const state = { ...g.s.sdk.getState(), nearbyNpcs: [wizard] };
+    g.s.sdk.getState = () => state;
+    const picker = combatTargetPicker(g.s, 'wizard');
+    const walks: number[][] = [];
+    const walk = async (x: number, z: number, tol: number) => {
+        walks.push([x, z, tol]);
+        return false;
+    };
+    const site = { x: 3110, z: 3162 };
+    const skipped = new Set<string>();
+    await picker.recover(wizard.index, site, skipped, walk);
+    expect(walks).toEqual([[3111, 3161, 0]]);
+    expect(picker.pick(state)).toBeUndefined();
+    await picker.recover(wizard.index, site, skipped, walk);
+    expect(walks[1]).toEqual([3111, 3163, 0]);
+    wizard.targetIndex = 32770;
+    await picker.recover(wizard.index, site, skipped, walk);
+    expect(walks.length).toBe(2);
+    wizard.targetIndex = -1;
+    await picker.recover(wizard.index, site, skipped, async () => true);
+    expect(picker.pick(state)).toBeUndefined();
+    await picker.recover(wizard.index, site, new Set(), async (x, z) => {
+        g.player.worldX = x;
+        g.player.worldZ = z;
+        return true;
+    });
+    expect(picker.pick(state)?.index).toBe(wizard.index);
+});
+
+test('a rejected attack lets another wizard fight, then retries the first without starving a counterattack', async () => {
+    const g = genericCombat();
+    const first = { id: 13, index: 4312, distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
+    const other = { ...first, index: 4313, distance: 3 };
+    const state = { ...g.s.sdk.getState(), nearbyNpcs: [first, other] };
+    const picker = combatTargetPicker(g.s, 'wizard');
+    expect(picker.pick(state)?.index).toBe(first.index);
+    await picker.recover(first.index, { x: 3110, z: 3162 }, new Set(), async () => false);
+    expect(picker.pick(state)?.index).toBe(other.index);
+    const attacking = { ...first, inCombat: true, targetIndex: 32769 };
+    expect(picker.pick({ ...state, nearbyNpcs: [other, attacking] })?.index).toBe(attacking.index);
+    expect(picker.pick({ ...state, nearbyNpcs: [first] })).toBeUndefined();
+    g.setTick(12);
+    expect(picker.pick(state)?.index).toBe(first.index);
+});
 
 test('a death skips the bank return that every input of the new life refuses, and the result says died=true',async()=>{
  const g=genericCombat();let walks=0;
@@ -1984,6 +2034,10 @@ test('generic combat skips a dead NPC at hp 0, which stays in the list until it 
     const dead = { ...live, distance: 1, hp: 0 };
     expect(genericCombatNpc('giant', [dead])).toBeUndefined();
     expect(genericCombatNpc('giant', [dead, live])).toBe(live);
+});
+
+test('the market guard kit replaces a worn skilling staff in every quest order', () => {
+    expect(CONFIGS.ardougne_guard?.reconcileLoadout).toBe(true);
 });
 
 test('a free wizard behind a closed door is the walk target when no wizard is reachable', () => {

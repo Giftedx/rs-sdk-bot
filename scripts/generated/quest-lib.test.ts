@@ -664,6 +664,29 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
   assert.equal(directActions.length, 1);
   assert.equal(player.worldX, 3221);
   assert.equal(player.worldZ, 3218);
+  // Hazelmere: the first click is silent. The second spends a law and reports a rejected op
+  // in the same tick. A teleport takes four ticks to land.
+  player = { ...player, worldX: 2677, worldZ: 3086, level: 1 };
+  const sends = [];
+  let rejected = 0;
+  const state = session.sdk.getState;
+  session.sdk.getState = () => ({ ...state(), opFeedback: { opRejectedCount: rejected } });
+  session.direct = async action => {
+   if (action.type !== 'clickComponent' || action.componentId === 151) return { success: true };
+   sends.push(tick);
+   if (sends.length === 2) {
+    const sent = tick;
+    const land = () => {
+     if (tick === sent + 1) { rejected++; inventory = []; }
+     if (tick >= sent + 4) { player = { ...player, worldX: 3221, worldZ: 3218, level: 0 }; callbacks.delete(land); }
+    };
+    callbacks.add(land);
+   }
+   return { success: true };
+  };
+  await q.teleport('retry', 'magic:lumbridge_teleport', 3221, 3218);
+  assert.equal(sends.length, 2);
+  assert.equal(sends[1] - sends[0], 5);
   await q.dispose();
   console.log('TELEPORT_WALKTO_VERIFIED');
  } finally {
@@ -1371,7 +1394,8 @@ test('questRetryLine names the retry kind, step label, attempt, tick and tile', 
 test('every quest retry is counted through noteRetry, so each one prints a QUEST_RETRY line', async () => {
     const src = await Bun.file(new URL('./quest-lib.ts', import.meta.url)).text();
     expect(src.match(/stats\.retries\+\+/g)?.length).toBe(1);
-    expect(src.match(/noteRetry\('(step|talk|walk)'/g)?.length).toBe(3);
+    expect([...src.matchAll(/noteRetry\('(step|talk|walk)'/g)].map(m => m[1]).sort()).toEqual(['step', 'step', 'talk', 'walk']);
+    expect(src.slice(src.indexOf('await castUntilLanded('))).toContain("if (attempt) noteRetry('step', label, attempt)");
 });
 
 test('a quest walk passes unarmed single-way attackers and leaves for weapons, multi-way, unread worn items, spells and half hp', async () => {
@@ -1502,6 +1526,58 @@ test('a step sends again at once after "I can\'t reach that!", not at the end of
  }
 });
 
+test('a step opens the shut door before a loc that has no route, on its second try', async () => {
+ const { openQuest } = await import('./quest-lib');
+ // Hazeel Cult at stage 7 (bench run 51802175532): the stairs stood behind the shut door of the sitting room, and each of
+ // the four tries clicked them without a route. The door of the next room is nearer to the stairs, but it has no route.
+ let tick = 0, open = false, up = false;
+ const clicks: number[] = [];
+ const callbacks = new Set<() => void>();
+ const door = (id: number, x: number, z: number, reachable: boolean) => ({ id, name: 'Door', x, z, distance: 2, reachable, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] });
+ const stairs = { id: 1722, name: 'Staircase', x: 2568, z: 3268, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] };
+ const session: any = {
+  name: 'HallBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 2567, worldZ: 3269, level: up ? 1 : 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: [], equipment: [], nearbyNpcs: [], groundItems: [], varps: {}, gameMessages: [],
+    nearbyLocs: [stairs, door(31, 2570, 3270, false), ...(open ? [] : [door(32, 2567, 3271, true)])],
+    dialog: { isOpen: false, text: '', options: [] },
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (a: any) => {
+   if (a.type !== 'interactLoc') return { success: true };
+   clicks.push(a.locId);
+   if (a.locId === 32) { open = true; return { success: true }; }
+   if (!open) return { success: false, reason: 'cant_reach', message: 'Failed to interact with location: cant_reach' };
+   up = true;
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.climb('house stairs', () => stairs, /climb-up/i, () => q.lvl() === 1);
+  expect(clicks.filter(id => id === 32)).toEqual([32]);
+  expect(clicks).not.toContain(31);
+  expect(clicks[0]).toBe(1722);
+  expect(clicks.at(-1)).toBe(1722);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
 test('the Waterfall step and the Gnome Stronghold gate end their wait on "I can\'t reach that!"', () => {
  const { readFileSync } = require('node:fs') as typeof import('node:fs');
  const { join } = require('node:path') as typeof import('node:path');
@@ -1566,6 +1642,26 @@ test('refusal() sees a send the server refused: an opFeedback count or "I can\'t
  }
 });
 
+test('a lapsed Talk-to retries after three stationary ticks and respects an active script', async () => {
+ const { talkLapse } = await import('./quest-lib');
+ let tick = 5, worldX = 2465, delayed = false, animId = -1;
+ const lapsed = talkLapse(() => tick, () => ({worldX, worldZ: 3495, delayed, animId}));
+ tick = 7;
+ expect(lapsed()).toBe(false);
+ worldX++;
+ expect(lapsed()).toBe(false);
+ tick = 9;
+ expect(lapsed()).toBe(false);
+ tick = 10;
+ delayed = true;
+ expect(lapsed()).toBe(false);
+ delayed = false;
+ animId = 828;
+ expect(lapsed()).toBe(false);
+ animId = -1;
+ expect(lapsed()).toBe(true);
+});
+
 test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a refused Talk-to', () => {
  const { readFileSync } = require('node:fs') as typeof import('node:fs');
  const { join } = require('node:path') as typeof import('node:path');
@@ -1574,12 +1670,8 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   const src = readFileSync(join(import.meta.dir, file), 'utf8');
   const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
   expect(loop).toContain('const refused = q.refusal();');
-  const retry = file === 'quest-mm.ts' ? ' || lapsed()' : '';
-  expect(loop).toContain(`await q.waitUntil(() => q.dialogOpen() || ok() || refused()${retry}, 20);`);
-  if (file === 'quest-mm.ts') {
-   expect(loop).toContain('q.T() - stillAt >= 3');
-   expect(loop).toContain('!player?.delayed');
-  }
+  expect(loop).toContain('const lapsed = talkLapse(q.T, () => q.st()?.player);');
+  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);');
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
 });
@@ -1616,7 +1708,8 @@ test('the Dig Site drop caps the brush, gloves and ropes a workman gives, and th
     const keep = new Set([954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 973, 670]);
     expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([]);
     expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 1061: 1, 954: 2 }).length).toBe(14);
-    expect(src).toContain('for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), KEEP_MAX))');
+    expect(src).toContain('const dropJunk = async (keepFree = 4, most = KEEP_MAX)');
+    expect(src).toContain('for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), most))');
 });
 
 test('talk returns on the state before a plan last batch reaches the server (route chain 50268828597 seed 7, Mizgog t487-490)', async () => {
@@ -2363,6 +2456,50 @@ test('step() suppresses same-tick stale continue ResumePauseButton after non-OpL
  }
 });
 
+test('step() does not take the level-up box of the last action for the page that it waits for', async () => {
+ const { openQuest } = await import('./quest-lib');
+ const page = (text: string) => ({ isOpen: true, isWaiting: false, text, options: [{ index: 0, text: 'Click here to continue' }] });
+ let tick = 1, talkAt = -1;
+ let text = 'Congratulations, you just advanced a magic level.';
+ const sent: string[] = [];
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'test_step_level_up',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: { chatModalId: 6247, getDialogText: () => [text] },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { lifeId: 1, respawnCount: 0, worldX: 2963, worldZ: 3376, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+    inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {}, dialog: page(text),
+   }),
+   getInventory: () => [], getEquipment: () => [],
+   getDialog: () => page(text),
+   sendClickDialog: async () => { sent.push('click'); return { success: true }; },
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(a.type); if (a.type === 'useItemOnNpc') talkAt = tick; return { success: true }; },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (talkAt >= 0 && tick > talkAt + 1) text = 'Hi, what ales are you serving?';
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  // Outside a step the box is an open dialog, as for the loops that click pages away.
+  expect(q.dialogOpen()).toBe(true);
+  await q.step('card', () => q.dialogOpen() ? Promise.reject(Error('the box is no page')) : session.direct({ type: 'useItemOnNpc' }), () => q.dialogOpen(), 12, 2);
+  expect(sent.filter(a => a === 'useItemOnNpc')).toHaveLength(1);
+  expect(text).toContain('what ales');
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
 test('talk() withholds sendPlan when sustain OpHeld closes the chat modal on the same tick', async () => {
  const { openQuest, talkDialogIntact } = await import('./quest-lib');
  expect(talkDialogIntact(10, 10)).toBe(false);
@@ -2622,4 +2759,105 @@ test('the HP floor holds its eats and its escape while a scene locks the input',
   locked = true;
   expect(floor.isPlannedLowHp()).toBe(true);
  } finally { await q.dispose(); floor.stop(); }
+});
+
+test('an attack with a bow and an empty quiver takes the arrows of the pack, else the bow comes off first', async () => {
+ const { openQuest, emptyBow } = await import('./quest-lib');
+ const bow = { id: 841, count: 1, slot: 3 }, arrows = { id: 884, count: 5, slot: 0 }, worn = { id: 884, count: 5, slot: 13 };
+ expect(emptyBow([bow, worn], [], 99)).toBeUndefined();
+ expect(emptyBow([{ id: 1333, count: 1, slot: 3 }], [arrows], 99)).toBeUndefined();
+ expect(emptyBow([], [arrows], 99)).toBeUndefined();
+ expect(emptyBow([bow], [arrows], 99)).toEqual({ bow, arrows });
+ expect(emptyBow([bow], [{ id: 385, count: 1 }], 99)).toEqual({ bow, arrows: undefined });
+
+ let tick = 20, equipment: any[] = [], inventory: any[] = [], combat: any = { inCombat: false };
+ const sent: string[] = [];
+ const ghast = { index: 9, id: 1053, name: 'Ghast', hp: 30, combatLevel: 30, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Attack', opIndex: 2 }] };
+ const session: any = {
+  name: 'EmptyBowBot', tick: () => tick, ended: new Promise(() => {}), onTick: () => () => {},
+  bot: {
+   equipItem: async (i: any) => { sent.push(`equip ${i.id}`); equipment.push({ ...i, slot: 13 }); inventory = inventory.filter(k => k !== i); return { success: true }; },
+   unequipItem: async (i: any) => { sent.push(`off ${i.id}`); equipment = equipment.filter(k => k !== i); inventory.push(i); return { success: true }; },
+  },
+  sdk: {
+   getState: () => ({ tick, inGame: true, player: { lifeId: 1, respawnCount: 0, worldX: 3430, worldZ: 3330, level: 0, hp: 99, maxHp: 99, combat },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 998458 }], inventory, equipment, nearbyNpcs: [ghast], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {} }),
+   getInventory: () => inventory, getEquipment: () => equipment,
+   getDialog: () => ({ isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] }),
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(`${a.type} ${a.optionIndex}`); return { success: true }; },
+ };
+ const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+ const attack = async (worn: any[], pack: any[]) => { equipment = worn; inventory = pack; sent.length = 0; await q.attack(ghast); return [...sent]; };
+ expect(await attack([bow], [])).toEqual(['off 841', 'interactNpc 2']);
+ expect(await attack([bow], [arrows])).toEqual(['equip 884', 'interactNpc 2']);
+ expect(await attack([bow, worn], [])).toEqual(['interactNpc 2']);
+ expect(await attack([bow], Array.from({ length: 28 }, (_, slot) => ({ id: 385, count: 1, slot })))).toEqual(['interactNpc 2']);
+ equipment = [bow]; inventory = []; sent.length = 0;
+ await q.s.direct({ type: 'interactNpc', npcIndex: 9, optionIndex: 1, reason: 'SDK' });
+ expect(sent).toEqual(['interactNpc 1']);
+ // q.attackNpc wields a bow for its arrows only: with none left the hands stay free from blow to blow.
+ equipment = []; inventory = [bow]; sent.length = 0;
+ await q.attackNpc(ghast); await q.attackNpc(ghast);
+ expect(sent).toEqual(['interactNpc 2', 'interactNpc 2']);
+ equipment = []; inventory = [bow, arrows]; sent.length = 0;
+ await q.attackNpc(ghast);
+ expect(sent[0]).toBe('equip 841');
+ // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
+ combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
+ for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {
+  equipment = [...kit]; q.engaged(ghast);
+  expect([q.fighting(ghast), q.engaged(ghast)]).toEqual([fights, fights]);
+ }
+ expect(q.fighting({ index: 8 })).toBe(false);
+ await q.dispose();
+});
+
+for (const burst of [false, true]) test(`no step takes the box of a kitten for the page that it waits for${burst ? ', with fast talk' : ''}`, async () => {
+ const { openQuest } = await import('./quest-lib');
+ const { kittenBoxOpen } = await import('../../packages/core/src/bot');
+ const page = (text: string) => ({ isOpen: true, isWaiting: false, pageId: text, options: [{ index: 1, text: 'Click here to continue', componentId: 972 }],
+  allComponents: [{ id: 970, text: 'Bot' }, { id: 971, text }] });
+ let tick = 1, doorAt = -1, text = "I think it's feeling lonely.";
+ const sent: string[] = [];
+ const line = { id: 971, layerId: 968, text: '' };
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'test_step_kitten',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: { chatModalId: 968, getDialogText: () => [text], ifMutable: (id: number) => line.id === id ? line : null },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { lifeId: 1, respawnCount: 0, worldX: 3439, worldZ: 3337, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+    inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {}, dialog: page(text),
+   }),
+   getInventory: () => [], getEquipment: () => [],
+   // As attachKittenBox leaves it.
+   getDialog: () => kittenBoxOpen(page(text)) ? null : page(text),
+   sendClickDialog: async () => { sent.push('click'); return { success: true }; },
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(a.type); if (a.type === 'interactLoc') doorAt = tick; return { success: true }; },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (doorAt >= 0 && tick > doorAt + 1) text = 'A shifting apparition appears in front of you.';
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst, preserveAutoRetaliate: true });
+  session.client.ifMutable(971).text = text; // the packet of the box
+  // Also outside a step: the session answers this box, so no loop has to click it away.
+  expect(q.dialogOpen()).toBe(false);
+  await q.step('door', () => session.direct({ type: 'interactLoc' }), () => q.dialogOpen(), 12, 2);
+  expect(sent).toEqual(['interactLoc']);
+  expect(text).toContain('apparition');
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
 });

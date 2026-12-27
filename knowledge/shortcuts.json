@@ -6190,8 +6190,8 @@
    ],
    "conditions": [
     "npc_find(coord, brimhavencartdriver, 7, 0) = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:5)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
-    "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)",
+    "$cost < 10 [divide on unknown] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
+    "$cost > 200 [divide on unknown] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)",
     "inv_total(inv, coins) < $amount = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:35)"
    ],
    "twoWay": true,
@@ -6290,8 +6290,8 @@
    ],
    "conditions": [
     "npc_find(coord, brimhavencartdriver, 7, 0) = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:5)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
-    "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)"
+    "$cost < 10 [divide on unknown] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
+    "$cost > 200 [divide on unknown] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)"
    ],
    "twoWay": true,
    "src": "maps/m43_50.jm2:4497",
@@ -6390,7 +6390,7 @@
    ],
    "conditions": [
     "npc_find(coord, brimhavencartdriver, 7, 0) = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:5)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)"
+    "$cost < 10 [divide on unknown] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)"
    ],
    "twoWay": true,
    "src": "maps/m43_50.jm2:4497",
@@ -22550,8 +22550,8 @@
    ],
    "conditions": [
     "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
-    "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)",
+    "$cost < 10 [divide on unknown] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
+    "$cost > 200 [divide on unknown] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)",
     "inv_total(inv, coins) < $amount = false (scripts/areas/area_shilo/scripts/vigroy.rs2:27)"
    ],
    "twoWay": true,
@@ -22650,8 +22650,8 @@
    ],
    "conditions": [
     "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
-    "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)"
+    "$cost < 10 [divide on unknown] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
+    "$cost > 200 [divide on unknown] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)"
    ],
    "twoWay": true,
    "src": "maps/m44_46.jm2:5880",
@@ -22750,7 +22750,7 @@
    ],
    "conditions": [
     "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)"
+    "$cost < 10 [divide on unknown] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)"
    ],
    "twoWay": true,
    "src": "maps/m44_46.jm2:5880",
@@ -46716,8 +46716,8 @@
    "exact": true,
    "twoWay": true,
    "src": "maps/m41_156.jm2:3560",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:250",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:248"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:254",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:252"
   },
   {
    "kind": "quest",
@@ -46755,8 +46755,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m41_156.jm2:3972",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:256",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:254"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:260",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:258"
   },
   {
    "kind": "quest",
@@ -46794,8 +46794,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m41_156.jm2:4763",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:262",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:260"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:266",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:264"
   },
   {
    "kind": "quest",
@@ -46833,8 +46833,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m41_156.jm2:5220",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:268",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:266"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:272",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:270"
   },
   {
    "kind": "quest",
@@ -46872,8 +46872,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m41_156.jm2:3533",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:274",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:272"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:278",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:276"
   },
   {
    "kind": "quest",
@@ -46911,8 +46911,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m41_156.jm2:4788",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:280",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:278"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:284",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:282"
   },
   {
    "kind": "quest",
@@ -46950,8 +46950,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m41_156.jm2:5272",
-   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:286",
-   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:284"
+   "toSrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:290",
+   "handler": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:288"
   },
   {
    "kind": "quest",
@@ -47269,8 +47269,8 @@
    "exact": true,
    "twoWay": true,
    "src": "maps/m52_152.jm2:4401",
-   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:695",
-   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:693"
+   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:703",
+   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:701"
   },
   {
    "kind": "quest",
@@ -47308,8 +47308,8 @@
    "exact": true,
    "twoWay": true,
    "src": "maps/m52_153.jm2:4401",
-   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:695",
-   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:693"
+   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:703",
+   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:701"
   },
   {
    "kind": "quest",
@@ -47347,8 +47347,8 @@
    "exact": true,
    "twoWay": true,
    "src": "maps/m52_152.jm2:4620",
-   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:704",
-   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:702"
+   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:712",
+   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:710"
   },
   {
    "kind": "quest",
@@ -47386,8 +47386,8 @@
    "exact": true,
    "twoWay": true,
    "src": "maps/m52_153.jm2:4621",
-   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:704",
-   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:702"
+   "toSrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:712",
+   "handler": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:710"
   },
   {
    "kind": "quest",
@@ -47449,8 +47449,8 @@
    "exact": true,
    "twoWay": true,
    "src": "maps/m45_148.jm2:6002",
-   "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1502",
-   "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1462"
+   "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1507",
+   "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1467"
   },
   {
    "kind": "quest",
@@ -47481,7 +47481,7 @@
      {
       "name": "agility",
       "level": 15,
-      "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:532"
+      "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:531"
      }
     ],
     "skill": {
@@ -47494,7 +47494,7 @@
    "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:548",
    "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:524",
    "requireSrc": [
-    "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:532"
+    "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:531"
    ]
   },
   {
@@ -47526,7 +47526,7 @@
      {
       "name": "agility",
       "level": 15,
-      "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:532"
+      "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:531"
      }
     ],
     "skill": {
@@ -47539,7 +47539,7 @@
    "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:548",
    "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:524",
    "requireSrc": [
-    "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:532"
+    "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:531"
    ]
   },
   {
@@ -47571,7 +47571,7 @@
      {
       "name": "agility",
       "level": 15,
-      "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:532"
+      "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:531"
      }
     ],
     "skill": {
@@ -47584,7 +47584,7 @@
    "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:548",
    "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:524",
    "requireSrc": [
-    "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:532"
+    "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:531"
    ]
   },
   {
@@ -47613,8 +47613,8 @@
    "exact": true,
    "twoWay": false,
    "src": "maps/m43_146.jm2:4426",
-   "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1337",
-   "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1318"
+   "toSrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1342",
+   "handler": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1323"
   },
   {
    "kind": "shortcut",

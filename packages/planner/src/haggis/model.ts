@@ -1,7 +1,9 @@
 // Core Haggis schedule domain types, board/trick/lever/scenario constants, lever patching, and variant selection.
 import { join } from 'node:path';
+import { RELOG_PENALTY_TICKS } from '../../../core/src/relog-cost';
 import { xpForLevel } from '../curve';
 import type { TravelModel } from '../travel';
+export { RELOG_PENALTY_TICKS };
 
 // Quest points priced by the historical activity pack. Public targets come from public-hiscores.json.
 export const MAX_QP = 145;
@@ -12,8 +14,10 @@ export const SKILLS = [
     'attack', 'defence', 'strength', 'hitpoints', 'ranged', 'prayer', 'magic', 'cooking', 'woodcutting', 'fletching',
     'fishing', 'firemaking', 'crafting', 'smithing', 'mining', 'herblore', 'agility', 'thieving', 'runecraft',
 ] as const;
-export type Skill = (typeof SKILLS)[number];
-export type BoardId = Skill | 'slayer' | 'overall' | 'questpoints' | 'equipment' | 'bank' | 'runite';
+// SKILLS and MAX_QP also define the original Iron Man receipt format. Keep their order and size.
+export const PUBLIC_SKILLS = [...SKILLS, 'slayer'] as const;
+export type Skill = (typeof PUBLIC_SKILLS)[number];
+export type BoardId = Skill | 'overall' | 'questpoints' | 'equipment' | 'bank' | 'runite';
 export type Evidence = 'MEASURED' | 'CODE-READ' | 'ESTIMATE';
 export type Trick = 'loginWine' | 'stunRelog' | 'sacredOil';
 export type Mode = 'floor' | 'realistic';
@@ -24,16 +28,11 @@ export interface Supply { item: string; count: number; itemId?: number; note?: s
 
 export const XP99 = xpForLevel(99);
 
-// rs-sdk server/engine/src/util/Playtime.ts RELOG_PENALTY_TICKS: every hiscore board ranks and shows playtime plus
-// this many ticks for each relog. A relog is a login after the first (World.processLogins); a takeover or a reconnect
-// is not one. Each board stamps the relog count when it reaches a level, so a relog costs every open board these
-// ticks, the same as this many more logged-in ticks.
-export const RELOG_PENALTY_TICKS = 6;
-
 export interface Activity {
     id: string;
     label: string;
     serves: BoardId[];
+    publicOnly?: boolean;
     // Fixed foreground ticks. For a `train` activity the ticks are computed from the XP still needed.
     ticks?: Range;
     // Train one skill to a level at a flat rate. `side` = XP given to other skills per XP of the main skill.
@@ -70,6 +69,8 @@ export interface Activity {
     // Field patches that apply when a lever is on (in table order). `set` replaces fields; `addRequires` and
     // `addSide` extend the requirement list and the side XP of a `train` activity.
     patches?: LeverPatch[];
+    // What the same activity does in the measured Waterfall sequence, after lever selection.
+    waterfall?: Partial<Omit<Activity, 'id' | 'patches' | 'lever' | 'waterfall'>>;
     evidence: Evidence;
     source: string;
     supplies?: Supply[];
@@ -89,7 +90,7 @@ export interface Activity {
 }
 
 export type BoardKind =
-    | { kind: 'clock'; deadline: number; missingSkills?: readonly string[] } // skill or overall: finish tick must be < deadline
+    | { kind: 'clock'; deadline: number; publicSkills?: true; missingSkills?: readonly string[] } // skill or overall: finish tick must be < deadline
     // Quest Points ranks by points desc, then playtime asc (RankedHiscoresWorker.ts:19); the playtime is stamped when
     // the total changes (LoginServer.ts:209-213). The leader can still gain points up to maxPoints, so only reaching
     // maxPoints before leaderTicks is a secure win (the leader's own maxPoints stamp is later than leaderTicks).
@@ -141,8 +142,11 @@ export interface BoardResult {
 export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocked: string[]; idle: number; endTick: number; qp: number; chosen: string[]; travel: number; route: Record<string, string>; overallFinish: number | null; partialSkillFinish?: number; lastSkill: Skill | null; relogs: number }
 
 export const TRICKS: Trick[] = ['loginWine', 'stunRelog', 'sacredOil'];
+/** Latest tick that keeps the owner's two percent Overall margin, including the last partial tick. */
+export const overallLaunchTarget = (record: number) => record - Math.ceil(record * .02);
 // Gap-closer choices. All techniques are authorized; retired slower variants remain available for comparison.
 export const LEVERS: { id: string; owner: boolean; label: string; retired?: boolean }[] = [
+    { id: 'slayer-whip', owner: false, label: 'Early Slayer with an abyssal whip in place of a poisoned dragon dagger' },
     { id: 'magic-teleports', owner: false, label: 'Standard Magic teleports (Varrock 25, Lumbridge 31, Falador 37, Camelot 45, Ardougne 51), Amulet of glory, Ring of dueling, and Deserted Keep lever' },
     { id: 'spiders-combat', owner: false, label: 'Wilderness Poison Spiders progressive Ranged 1->55->99, pre-Overall Dragon Slayer, Doric/Plague City + Zoo mining, Air->Body altar RC' },
     { id: 'woodcut-givers', owner: false, label: 'Woodcutting 1->99 + Prayer 1->99 with bone givers at the trees (extra:woodcut-givers-block5)' },
@@ -273,10 +277,66 @@ export function rawRoute(groups: Map<string, Map<string, Activity[]>>, opts: Sch
     return route;
 }
 
+// Stage the same joined jobs as the practice cases. Keep the unrestricted search for rival methods.
+export const REHEARSAL_ROUTE = {
+    'slayer-start': 'waterfall', 'magic-smithing': 'anvil', cooking: 'cocktails', 'agility-route': 'tourist-trap',
+} as const;
+
 // Pick one option per variant group: opts.force where given, else the raw-tick choice.
 export function chooseVariants(activities: Activity[], opts: ScheduleOptions, leversAlreadyApplied = false): Activity[] {
     if (!leversAlreadyApplied) activities = applyLevers(activities, opts);
     const groups = variantGroups(activities, opts);
     const route = rawRoute(groups, opts);
-    return activities.filter(a => !a.variant || route[a.variant.group] === a.variant.option);
+    const selected = activities.filter(a => !a.variant || route[a.variant.group] === a.variant.option);
+    if (route['slayer-start'] !== 'waterfall') return selected;
+    const joined = Object.entries(REHEARSAL_ROUTE).every(([group, option]) => route[group] === option)
+        && isOn('superheat-stun', false, opts) && isOn('rival-stun-pack', false, opts)
+        && opts.tricks.has('stunRelog');
+    return selected.map(a => {
+        if (a.waterfall && (joined || a.id === 'quest-zanaris')) {
+            a = { ...a, ...a.waterfall, pending: undefined };
+            // The ledger already includes the auto-relog policy. A fixed enchant batch replaces the XP rate.
+            if (a.id === 'thieve') delete a.trickSpeedup;
+            if (a.id === 'magic-anvil') delete a.train;
+        }
+        return earlySlayerActivity(a);
+    });
+}
+
+// Resolve the same prerequisites for scheduling and staging. The early Slayer grind ends with all four melee
+// boards closed. Keep the quest rewards on the Quest Points clock and keep the top-ups as zero-work checks.
+function earlySlayerActivity(a: Activity): Activity {
+    switch (a.id) {
+        case 'prayer':
+            // Both gates precede Slayer. Only an earlier host, such as Woodcutting, can absorb this work.
+            return a.inside === 'thieve' ? { ...a, inside: undefined } : a;
+        case 'magic':
+            // The jewellery ladder starts at 7. Wind Strike or Imp Catcher supplies the first levels.
+            return { ...a, inside: a.inside === 'thieve' ? undefined : a.inside, minLevel: { ...a.minLevel, magic: 7 } };
+        case 'quest-zanaris':
+            return { ...a, requires: ['slayer-stage'], minLevel: { crafting: 31, woodcutting: 36, prayer: 43 },
+                at: 'lumbridge-spawn', endAt: 'lumbridge-spawn' };
+        case 'quests-rest':
+        case 'quests-medium':
+        case 'quests-long':
+            // Priest in Peril, Horror from the Deep, Regicide and Legends change the task draw.
+            return { ...a, requires: [...(a.requires ?? []), 'slayer-early'] };
+        case 'thieve':
+            // The stun pack needs the Hitpoints of Daero's training or the Slayer finish.
+            return { ...a, requires: a.requires?.map(id => id === 'rival-mm' ? 'slayer-early' : id) };
+        case 'dragon':
+        case 'rival-mm':
+            return { ...a, serves: ['questpoints'] };
+        case 'agility-52':
+        case 'agility-tt':
+            // There is no Defence trip to the Ranged camp to join.
+            return { ...a, requires: a.requires?.filter(id => id !== 'def-top') };
+        case 'att-top':
+        case 'str-top':
+        case 'def-top':
+        case 'hp-top':
+            return { ...a, requires: ['slayer-early'], serves: [] };
+        default:
+            return a;
+    }
 }

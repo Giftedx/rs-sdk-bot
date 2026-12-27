@@ -30,10 +30,8 @@ import {
 } from './fast-skills-lib';
 
 export const LUMBRIDGE_SAFE_SPOT = { x: 3222, z: 3222, level: 0 } as const;
-export const CAMELOT_SPOT = { x: 2757, z: 3478, level: 0 } as const;
 export const ARDOUGNE_LEVER = { x: 2561, z: 3311, level: 0 } as const;
 export const MAGE_ARENA_DOOR_AREA = { x: 3096, z: 3957, level: 0 } as const;
-export const MAGE_ARENA_LADDER = { x: 3092, z: 3957, level: 0 } as const;
 export const PROTECT_FROM_MAGIC_INDEX = 12;
 
 export interface EnchantTier {

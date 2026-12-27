@@ -4,6 +4,7 @@ import {
     BAKER_EAST_STALL,
     BAKER_EAST_TILES,
     BAKER_TUCK_TILE,
+    bakerEastSight,
     bakerSeesTile,
     guardSeesTuck,
     pickBakerEastTile,
@@ -14,7 +15,7 @@ import {
     tuckStall,
     tuckTick,
 } from '../src/gather/baker-tuck';
-import { geometricStallSight } from '../src/gather/stall-sight';
+import { geometricStallSight, tileWatchedNextTick } from '../src/gather/stall-sight';
 import { BAKERY_STALL, stallRecipes, stealStall } from '../src/gather/thieving';
 
 const stall = (x: number, z: number, name = "Baker's stall", steal = true) => ({
@@ -53,6 +54,20 @@ test('a guard in sight holds the steal; the Baker does not', () => {
     expect(guardSeesTuck([baker], sees)).toBe(false);
     // Seven tiles off: one step leaves it six off, past the 5-tile sight.
     expect(guardSeesTuck([{ ...guard, x: 2676 }], sees)).toBe(false);
+});
+
+test('a guard who steps away can open his view, so the thief looks at each step that the guard can take', () => {
+    // Practice run 51827216810, seed 8: the click left with the guard at 2664,3310. He stepped to 2663,3311 and saw the thief north of the stall.
+    const recipe = { ...stallRecipes().find(r => r.name === BAKERY_STALL)!, owners: [] };
+    const guard = { id: 32, name: 'Guard', x: 2664, z: 3310, inCombat: false };
+    const north = { x: 2668, z: 3312 };
+    expect(bakerEastSight(2664, 3310, north.x, north.z, 0)).toBe(false);
+    expect(bakerEastSight(2665, 3311, north.x, north.z, 0)).toBe(false);
+    expect(bakerEastSight(2663, 3311, north.x, north.z, 0)).toBe(true);
+    expect(tileWatchedNextTick(north, [guard], recipe, bakerEastSight)).toBe(true);
+    // The stall, the boxes and the barrel still hide the tucked tile from the same guard, and nobody looks from inside a stall.
+    expect(guardSeesTuck([guard], bakerEastSight)).toBe(false);
+    expect(bakerEastSight(2668, 3309, BAKER_TUCK_TILE.x, BAKER_TUCK_TILE.z, 0)).toBe(false);
 });
 
 test('the stall loop walks to the tucked tile, makes room, eats, and steals', () => {
@@ -217,6 +232,38 @@ test('bakerSeesTile uses east stall blockers so the west side is shielded from t
     expect(bakerSeesTile(BAKER_TUCK_TILE, bakerWest, ownerSight)).toBe(false);
 });
 
+test('the line of sight is the one of the server, with blockers on any tile', () => {
+    const rsmod = require('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const X = 1000, Z = 1000, SIZE = 12, LOC_BLOCKS_SIGHT = 131072;
+    let seed = 7;
+    const roll = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    let blind = 0, seen = 0;
+    for (let round = 0; round < 40; round++) {
+        const blockers = Array.from({ length: 6 }, () => ({ x: X + roll(SIZE), z: Z + roll(SIZE), width: 1 + roll(2), length: 1 + roll(2) }));
+        for (let x = X - 1; x <= X + SIZE + 1; x++) for (let z = Z - 1; z <= Z + SIZE + 1; z++) {
+            const on = blockers.some(b => x >= b.x && x < b.x + b.width && z >= b.z && z < b.z + b.length);
+            rsmod.__set(x, z, 0, on ? LOC_BLOCKS_SIGHT : 0);
+        }
+        for (let i = 0; i < 400; i++) {
+            const [x, z, toX, toZ] = [X + roll(SIZE), Z + roll(SIZE), X + roll(SIZE), Z + roll(SIZE)];
+            const server = rsmod.hasLineOfSight(0, x, z, toX, toZ, 1, 1, 1, 1, 0);
+            if (geometricStallSight(x, z, toX, toZ, blockers) !== server) throw Error(`${x},${z} -> ${toX},${toZ} server=${server} ${JSON.stringify(blockers)}`);
+            if (server) seen++;
+            else blind++;
+        }
+    }
+    expect(Math.min(seen, blind)).toBeGreaterThan(1_000);
+    for (let x = X - 1; x <= X + SIZE + 1; x++) for (let z = Z - 1; z <= Z + SIZE + 1; z++) rsmod.__set(x, z, 0, 0);
+});
+
+test('the Baker sees the tucked tile past the corner of the boxes', () => {
+    const sight = (x: number, z: number, toX: number, toZ: number) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
+    const baker = (x: number, z: number) => [{ id: 571, name: 'Baker', x, z, inCombat: false }];
+    expect(bakerSeesTile(BAKER_TUCK_TILE, baker(2671, 3313), sight)).toBe(true);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, baker(2672, 3314), sight)).toBe(true);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, baker(2670, 3313), sight)).toBe(false);
+});
+
 test('pickBakerEastTile prefers the tucked tile, switches to shielded west side when Baker watches, or returns null', () => {
     const sight = (x: number, z: number, toX: number, toZ: number) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
     expect(pickBakerEastTile(BAKER_TUCK_TILE, [], sight, sight)).toEqual(BAKER_TUCK_TILE);
@@ -224,6 +271,15 @@ test('pickBakerEastTile prefers the tucked tile, switches to shielded west side 
     expect(pickBakerEastTile(BAKER_TUCK_TILE, bakerOnTuck, sight, sight)).toEqual({ x: 2666, z: 3310, level: 0 });
     const guardsEverywhere = BAKER_EAST_TILES.map((t, i) => ({ id: 32, name: 'Guard', x: t.x, z: t.z + (i === 0 ? 0 : 0), inCombat: false }));
     expect(pickBakerEastTile(BAKER_TUCK_TILE, guardsEverywhere, sight, sight)).toBeNull();
+});
+
+test('three unanswered steals move the thief to a safe alternate tile before another click', async () => {
+    const m = market({ allowTiles: [{ x: 2666, z: 3310 }] });
+    try {
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 1, deadline: m.tick() + 25 });
+        expect(r).toMatchObject({ stolen: 1, refused: 3, why: 'done' });
+        expect(m.clicks.map(c => c.x)).toEqual([2669, 2669, 2669, 2666]);
+    } finally { m.dispose(); }
 });
 
 test('stealAtBakerTuck sends zero doomed clicks when Baker watches the tucked tile and steps to the shielded west tile', async () => {

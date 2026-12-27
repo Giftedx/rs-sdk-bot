@@ -193,9 +193,13 @@ test('the title bar carries the number of needs and the free memory, red when th
 
 test('the page opens on the race also when the first state comes before the end of the script', () => {
     const boot = source.split('\n').find(line => line.startsWith(" setWidth(saved('width',340))"))!;
-    const opened: string[] = [], S = { now }, race = {};
+    const first = (race: unknown) => { const opened: string[] = [];
     new Function('S', 'opened', 'race', `let raceFirst=0;const past=['fleet'],future=[],api={openPlugin:id=>opened.push(id),restoreLinkedPlugin:()=>false,selectedPlugin:()=>opened.at(-1)},isOwner=()=>true,trackLinked=false;
-      const window={atlasRace:{race:()=>race,shown:()=>true},atlasOperator:()=>true},nothing=()=>{},setWidth=nothing,saved=nothing,applyPins=nothing,statusBar=nothing,needsBadge=nothing,refreshContext=nothing,loadMeta=nothing,setInterval=nothing;
-      ${cut(' function openRaceFirst(){', '\n')}${boot.slice(0, boot.indexOf('refreshContext();'))}`)(S, opened, race);
-    expect(opened).toEqual(['fleet', 'race']);
+      const window={atlasRace:{race:()=>race},atlasOperator:()=>true},nothing=()=>{},setWidth=nothing,saved=nothing,applyPins=nothing,statusBar=nothing,needsBadge=nothing,refreshContext=nothing,loadMeta=nothing,setInterval=nothing;
+      ${cut(' function openRaceFirst(){', '\n')}${boot.slice(0, boot.indexOf('refreshContext();'))}`)({ now }, opened, race);
+    return opened; };
+    expect(first({ runs: [{}], finished: [] })).toEqual(['fleet', 'race']);
+    // With no run in play the panel shows our best finished run. With no run at all it has nothing to show.
+    expect(first({ runs: [], finished: [{}] })).toEqual(['fleet', 'race']);
+    expect(first({ runs: [], finished: [] })).toEqual(['fleet']);
 });

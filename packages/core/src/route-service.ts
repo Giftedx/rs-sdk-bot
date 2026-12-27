@@ -187,6 +187,8 @@ type PoolReply = { plan?: unknown; reason?: string; truncated?: boolean; result?
 type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };
 type Slot = {
     w: Worker;
+    // Closes the slot and answers each of its requests with the reason.
+    fail(reason: string): void;
     pending: Map<number, { priority: PlanPriority; queueMs?: number; resolve(m: PoolReply): void }>;
     sentAreas: boolean;
     served: number;
@@ -206,12 +208,18 @@ export type WorkerPoolOptions = {
     recycleRssBytes?: number;
     recycleMinRequests?: number;
     recycleCooldownMs?: number;
+    // How long a worker can hold a request with no answer before its slot is replaced (default WORKER_SILENT_MS).
+    silentMs?: number;
     now?: () => number;
     rssBytes?: () => number;
     sharedAreas?: () => SharedLabels | null;
     onAllClosed?: () => void;
     onBusyErrors?: (count: number) => void;
 };
+
+// Longer than any search: the longest measured prewarm plan takes 112 s. A slot whose worker never answers would stay busy
+// until the service restarts, and the idle stop waits for it too.
+export const WORKER_SILENT_MS = 10 * 60_000;
 
 const defaultRssBytes = (): number => {
     const m = process.memoryUsage();
@@ -235,6 +243,7 @@ export function workerPool(
     const recycleRssBytes = Math.max(0, opts.recycleRssBytes ?? 0);
     const recycleMinRequests = Math.max(0, Math.floor(opts.recycleMinRequests ?? 0));
     const recycleCooldownMs = Math.max(0, opts.recycleCooldownMs ?? 0);
+    const silentMs = opts.silentMs ?? WORKER_SILENT_MS;
     const now = opts.now ?? Date.now;
     const readRss = opts.rssBytes ?? defaultRssBytes;
     const getSharedAreas = opts.sharedAreas;
@@ -295,7 +304,10 @@ export function workerPool(
         const id = ++next;
         clearIdle(slot);
         const sharedAreas = req.attachAreas && !slot.sentAreas ? getSharedAreas?.() ?? undefined : undefined;
-        slot.pending.set(id, { priority: req.priority, ...(req.queuedAt !== undefined ? { queueMs: Math.round(performance.now() - req.queuedAt) } : {}), resolve: req.resolve });
+        const silent = setTimeout(() => slot.fail(`route worker gave no answer in ${Math.round(silentMs / 1000)} s`), silentMs);
+        (silent as { unref?(): void }).unref?.();
+        const resolve = (reply: PoolReply) => { clearTimeout(silent); req.resolve(reply); };
+        slot.pending.set(id, { priority: req.priority, ...(req.queuedAt !== undefined ? { queueMs: Math.round(performance.now() - req.queuedAt) } : {}), resolve });
         try {
             slot.w.postMessage(sharedAreas ? { ...req.msg, id, sharedAreas } : { ...req.msg, id });
             if (sharedAreas) slot.sentAreas = true;
@@ -304,7 +316,7 @@ export function workerPool(
         } catch (error) {
             slot.pending.delete(id);
             scheduleIdle(i, slot);
-            req.resolve({ error: String(error) });
+            resolve({ error: String(error) });
         }
     };
     // A warm pool keeps one idle worker with a built world ahead of demand. pool.warm() opens every warm slot, and only
@@ -392,7 +404,7 @@ export function workerPool(
         }
     };
     const open = (i: number): Slot => {
-        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null, warmed: false, warming: false };
+        const slot: Slot = { w: make(), fail: reason => fail(reason), pending: new Map(), sentAreas: false, served: 0, idleTimer: null, warmed: false, warming: false };
         const fail = (reason: string) => {
             if (slots[i] !== slot) return;
             clearIdle(slot);
@@ -527,6 +539,16 @@ export function planResponse(plan: Promise<unknown>, heartbeatMs = HEARTBEAT_MS)
     }), { headers: { 'content-type': 'application/json' } });
 }
 
+// A web page can send a form to a port of this PC, or point its own name at 127.0.0.1. The browser then sends the page's
+// Origin, or a Host that is not this service. The clients of the service are programs, and they send neither.
+export function foreignCaller(req: Request, port: number): boolean {
+    return req.headers.has('origin') || ![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.get('host') ?? '');
+}
+
+// Only the fields of a plan go to a worker: a body with `kind: 'warm'` makes it build its world and answer no plan.
+const planOf = ({ from, to, acct, stock, budgetMs }: ServicePlan): ServicePlan =>
+    ({ from, to, acct, ...(stock === undefined ? {} : { stock }), ...(budgetMs === undefined ? {} : { budgetMs }) });
+
 export const DEFAULT_QUERY_WORKERS = 1;
 export const DEFAULT_QUERY_OVERFLOW_DELAY_MS = 500;
 export const QUERY_WORKER_IDLE_MS = 30_000;
@@ -660,7 +682,8 @@ export function serveRoutes(opts: {
         hostname: '127.0.0.1',
         port: 0,
         idleTimeout: 0,
-        async fetch(req) {
+        async fetch(req, server) {
+            if (foreignCaller(req, server.port!)) return new Response('only programs of this PC can ask', { status: 403 });
             const url = new URL(req.url);
             if (req.method === 'GET' && url.pathname === '/health') {
                 return Response.json({
@@ -673,6 +696,7 @@ export function serveRoutes(opts: {
                 try { body = await req.json() as ServicePlan; } catch { return new Response('bad request', { status: 400 }); }
                 if (!body?.from || !body?.to || !body?.acct) return new Response('bad request', { status: 400 });
                 const priority: PlanPriority = body.priority === 'low' || url.searchParams.get('priority') === 'low' ? 'low' : 'normal';
+                body = planOf(body);
                 last = Date.now();
                 const startedAt = performance.now();
                 let kept: ReturnType<NonNullable<typeof plans>['get']>;
@@ -682,7 +706,7 @@ export function serveRoutes(opts: {
                     planCount++;
                     return Response.json({ ...kept, timing: { cached: true } });
                 }
-                const identity = routeRequestKey({ ...body, priority: undefined });
+                const identity = routeRequestKey(body);
                 const key = (p: PlanPriority) => p + identity;
                 const pendingKey = key(priority);
                 const pending = searching.get(pendingKey) ?? (priority === 'low' ? searching.get(key('normal')) : undefined);

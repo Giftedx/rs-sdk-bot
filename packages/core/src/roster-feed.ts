@@ -33,6 +33,28 @@ export class RosterFeed {
     }
 }
 
+/**
+ * Each roster of the live world feed, until the returned function is called. It needs no login. A socket that closes gives
+ * no more rosters: the caller looks at the age of the last one.
+ */
+export function followWorldRoster(accept: (rows: RosterRow[]) => void): () => void {
+    installGameWebSocketProxy();
+    const feed = new RosterFeed(), ws = new WebSocket(gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`));
+    let beat: ReturnType<typeof setInterval> | undefined;
+    ws.onopen = () => {
+        ws.send(JSON.stringify({ t: 'roster', on: true }));
+        beat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'ping' })); }, 30_000);
+    };
+    ws.onmessage = e => {
+        try {
+            const m = feed.expand(JSON.parse(String(e.data))) as { t?: string; p?: RosterRow[] };
+            if (m.t === 'roster' && Array.isArray(m.p)) accept(m.p);
+        } catch { /* not a roster frame */ }
+    };
+    ws.onclose = () => clearInterval(beat);
+    return () => { clearInterval(beat); try { ws.close(); } catch { /* closed */ } };
+}
+
 /** One full roster of the live world feed. It needs no login. Throws after `timeoutMs`. */
 export function readWorldRoster(timeoutMs = 15_000): Promise<RosterRow[]> {
     installGameWebSocketProxy();

@@ -107,6 +107,8 @@ import {
     type PocketOptions,
 } from '../src/gather';
 import {
+    farmFood,
+    keepFish,
     DMG,
     KNIGHT_HP_FLOOR,
     knightEatAt,
@@ -2952,6 +2954,40 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         k.stop();
     }
 
+    // A blocked market knight remains in sight. Patrol until a pick is possible instead of clicking through a wall.
+    const blocked = makeKnightSession(98);
+    try {
+        blocked.player.worldX = 2649;
+        blocked.player.worldZ = 3304;
+        const state = blocked.s.sdk.getState;
+        blocked.s.sdk.getState = () => {
+            const st = state();
+            st.nearbyNpcs[0].reachable = blocked.player.worldX !== 2649;
+            return st;
+        };
+        const out = await runGoldfarmKnights(
+            blocked.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '50', TARGET_LEVEL: '99' } }),
+            () => false,
+        );
+        expect(out.detail).toContain('thievingLevel=99');
+        expect(blocked.player.worldX).not.toBe(2649);
+    } finally {
+        blocked.stop();
+    }
+
+    const short = makeKnightSession(98);
+    try {
+        const out = await runGoldfarmKnights(
+            short.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '50', TARGET_LEVEL: '99', STUN_SUPERHEAT_IRON: 'to80' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(false);
+        expect(out.detail).toContain('stun iron needs');
+        expect(out.detail).toContain('picks=0');
+    } finally {
+        short.stop();
+    }
+
     // 2. runGoldfarmKnights stops cleanly after levelling 98 -> 99 mid-run.
     const kMid = makeKnightSession(98);
     try {
@@ -3380,4 +3416,27 @@ test('waitPickpocketCombatClear returns immediately when safe, waits until clear
     } finally {
         stuck.stop();
     }
+});
+
+test('a coin farm at Thieving 99 leaves six cooked fish in the bank, the best ones first', () => {
+    const kept = (bank: { id: number; name: string; count: number }[], keep: [number, number][] = []) =>
+        [...keepFish(re => bank.find(i => re.test(i.name)), new Map(keep))];
+    // Whole route 51817277049, seed 9: the farm before the Slayer row ate the last five fish.
+    expect(kept([{ id: 329, name: 'Salmon', count: 3 }, { id: 333, name: 'Trout', count: 2 }])).toEqual([[329, 3], [333, 2]]);
+    expect(kept([{ id: 385, name: 'Shark', count: 20 }, { id: 333, name: 'Trout', count: 9 }])).toEqual([[385, 6]]);
+    // The trout of a quest stay too.
+    expect(kept([{ id: 329, name: 'Salmon', count: 4 }, { id: 333, name: 'Trout', count: 12 }], [[333, 10]])).toEqual([[333, 10], [329, 4]]);
+    expect(kept([])).toEqual([]);
+});
+
+test('the knight farm takes the weakest food first and leaves the food of a quest in the bank', () => {
+    const bank = [{ id: 379, name: 'Lobster', count: 5 }, { id: 329, name: 'Salmon', count: 20 }, { id: 333, name: 'Trout', count: 12 }];
+    const taken = (room: number, keep: [number, number][] = []) =>
+        farmFood(re => bank.find(i => re.test(i.name)), room, new Map(keep)).map(f => [f.item.id, f.amount]);
+    expect(taken(23)).toEqual([[333, 12], [329, 11]]);
+    // Death Plateau: 10 cooked trout stay.
+    expect(taken(23, [[333, 10]])).toEqual([[333, 2], [329, 20], [379, 1]]);
+    expect(taken(Infinity, [[333, 12], [329, 30]])).toEqual([[379, 5]]);
+    expect(taken(0)).toEqual([]);
+    expect(taken(-1)).toEqual([]);
 });

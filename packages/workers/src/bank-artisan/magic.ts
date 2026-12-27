@@ -4,7 +4,7 @@ import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied, settle } from '../../../core/src/bot';
 import { bankTravelTolerance, canWriteOwnTileWalk, fittingBankBatch, ownTileWalk, validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
-import { objId } from '../../../core/src/content-facts';
+import { objId, spellFact } from '../../../core/src/content-facts';
 import { certId } from '../../../core/src/obj-pack';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
@@ -16,6 +16,7 @@ import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
 import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, walkPath, walkRoute } from '../../../core/src/walk';
 import { interactionApproach } from '../../../core/src/world';
+import { findNearestBank } from '../../../core/src/bank-trip';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
 import {
@@ -395,6 +396,8 @@ export interface WalkWeaveSuperheatOptions {
     count: number;
     cap: number;
     recipeName?: string;
+    /** Bars to cast after `count` on the same walk (mode 'weave'): iron after the bronze that gives its Smithing level. */
+    after?: { recipeName: string; count: number };
     members?: boolean;
     look?: number;
     reclickAt?: number;
@@ -426,8 +429,11 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
     if (!Number.isSafeInteger(o.count) || o.count < 1 || o.count > 10000 || !Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 100000) {
         throw Error('invalid finite superheat limits');
     }
-    const recipe = itemMagicRecipe(o.recipeName ?? 'superheat:iron');
-    if (recipe.members && !o.members) throw Error('member spell requires explicit member batch scope');
+    let recipe = itemMagicRecipe(o.recipeName ?? 'superheat:iron');
+    const after = o.after?.count ? itemMagicRecipe(o.after.recipeName) : undefined;
+    if (after && o.mode !== 'weave') throw Error('a second batch needs the weave mode');
+    const total = o.count + (after ? o.after!.count : 0);
+    if ((recipe.members || after?.members) && !o.members) throw Error('member spell requires explicit member batch scope');
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
     const counts = () => {
@@ -584,6 +590,13 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
                 canActTick = T + delayTicks + 1;
                 pendingCast = null;
                 castRetries = 0;
+                if (after && casts === o.count) {
+                    if ((s.sdk.getSkill('Smithing')?.level ?? 0) < after.smithing) {
+                        stop = 'spell skill requirement';
+                        break;
+                    }
+                    recipe = after;
+                }
             } else if (effect === 'invalid') {
                 throw Error('item spell effect invalid');
             } else if (T - pendingCast.sentTick >= 2) {
@@ -600,7 +613,7 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
             }
         }
 
-        if (casts >= o.count && arrived) {
+        if (casts >= total && arrived) {
             stop = 'target';
             break;
         }
@@ -655,7 +668,7 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
                 } else {
                     walkTargetIdx = clickIdx;
                 }
-            } else if (casts < o.count && T > lastWalkSentTick) {
+            } else if (casts < total && T > lastWalkSentTick) {
                 const ui = state();
                 const onlyContinue = !!ui?.dialog?.isOpen && (ui.dialog.options?.length ?? 0) <= 1 && !ui.interface?.isOpen;
                 if (!onlyContinue && (ui?.dialog?.isOpen || ui?.interface?.isOpen)) {
@@ -685,7 +698,7 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
 
     const arrived = atDest();
     return {
-        ok: casts === o.count && arrived,
+        ok: casts === total && arrived,
         mode: 'weave',
         stop,
         casts,
@@ -1067,6 +1080,42 @@ export async function stageTeleportRunes(s: Session, t: NativeTeleport, casts: n
     const pack = s.sdk.getInventory().map(i => ({ id: i.id, count: i.count }));
     if (spellCastsHeld(perCast, pack) >= casts) return { casts, banked: false };
     return stageSpellInputs(s, perCast, casts, { stop });
+}
+
+/** The casts of `t` that Magic `xp` lacks to `level`, and none when it lacks more than `most`. */
+export function teleportCastsTo(t: NativeTeleport, xp: number, level: number, most: number): number {
+    const casts = Math.ceil(Math.max(0, xpForLevel(level) - xp) / spellFact(`${t.name}_teleport`).xp);
+    return casts <= most ? casts : 0;
+}
+
+/**
+ * A teleport step. With `toLevel` (TELEPORT_TO_LEVEL) it closes a small gap to that Magic level: it walks to the nearest bank
+ * for its runes, and `casts` is the most it spends. A later row gives the rest of the XP, so a short stock is no failure then.
+ */
+export async function runTeleportStep(
+    s: Session,
+    t: NativeTeleport,
+    o: { casts: number; cap: number; members?: boolean; toLevel?: number; combo?: ItemMagicRecipe; stop?: () => boolean },
+): Promise<Awaited<ReturnType<typeof runTeleportMagic>>> {
+    if (o.toLevel === undefined) {
+        await stageTeleportRunes(s, t, o.casts, o.members, o.stop);
+        return runTeleportMagic(s, t, o);
+    }
+    const none = { ok: true, stop: 'level', failure: '', casts: 0, combos: 0, magicXp: 0, ticks: 0 };
+    const casts = teleportCastsTo(t, s.sdk.getSkillXp('Magic') ?? 0, o.toLevel, o.casts);
+    if (casts < 1) return none;
+    const start = s.tick(), p = s.sdk.getState()?.player;
+    const bank = p && findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord;
+    const held = spellCastsHeld(t.runes, s.sdk.getInventory().map(i => ({ id: i.id, count: i.count })));
+    if (bank && held < casts && Math.max(Math.abs(p.worldX - bank.x), Math.abs(p.worldZ - bank.z)) > 8) {
+        const ac = new AbortController(), off = s.onTick(() => { if (o.stop?.()) ac.abort(); });
+        try { await goTo(s, await getWorld(), bank, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal }); } finally { off(); }
+    }
+    if (o.stop?.()) return { ...none, ok: false, stop: 'stopped', ticks: s.tick() - start };
+    const staged = await stageTeleportRunes(s, t, casts, o.members, o.stop).catch((e: unknown) => { console.log('SPELL_STAGE_FAILED ' + String(e)); return { casts: 0 }; });
+    if (staged.casts < 1) return { ...none, stop: 'runes', ticks: s.tick() - start };
+    const r = await runTeleportMagic(s, t, { ...o, casts: staged.casts });
+    return { ...r, ok: r.ok || !o.stop?.(), ticks: s.tick() - start };
 }
 
 // ---- Standard Teleports (microbot-magic-teleport.ts) ----
@@ -3592,11 +3641,11 @@ export async function runMagicCli(
             const t = nativeTeleport(name);
             const combo = env.COMBO_ALCH ? itemMagicRecipe(env.COMBO_ALCH, env.ALCH_ITEM) : undefined;
             s = await openBot(botName, { onStop: async () => { stopped = true; } });
-            await stageTeleportRunes(s, t, Number(casts ?? 1), env.MEMBERS === '1', () => magicStopRequested(botName, stopped));
-            const r = await runTeleportMagic(s, t, {
+            const r = await runTeleportStep(s, t, {
                 casts: Number(casts ?? 1),
                 cap: Number(cap ?? 1200),
                 members: env.MEMBERS === '1',
+                toLevel: env.TELEPORT_TO_LEVEL ? Number(env.TELEPORT_TO_LEVEL) : undefined,
                 combo,
                 stop: () => magicStopRequested(botName, stopped),
             });

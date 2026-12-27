@@ -2,7 +2,7 @@
 // in place of a new account that played the same rows.
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { SKILLS, type Skill } from '../src/haggis/model';
+import { SKILLS } from '../src/haggis/model';
 import {
     fastSimulateForTest, liveStartFromStatus, loadIronmanAccountOrder, loadIronmanActivities, simulateIronmanSchedule,
 } from '../src/ironman-model';
@@ -11,7 +11,7 @@ import type { LiveStart } from '../src/ironman-schedule';
 const SNAP = { takenAt: 'none', boards: new Map() };
 
 // HaggisIron's status after its 30 played rows (cook-catherby): Magic 99,500 and 9,038 coins.
-const HAGGIS_30: Record<Skill, number> = {
+const HAGGIS_30: Record<typeof SKILLS[number], number> = {
     attack: 2021602, defence: 1420777, strength: 1715427, hitpoints: 1111210, ranged: 0, prayer: 303237, magic: 99500,
     cooking: 1000200, woodcutting: 999500, fletching: 1375, fishing: 999425, firemaking: 1000250, crafting: 103397,
     smithing: 447422, mining: 1021125, herblore: 76125, agility: 315175, thieving: 1011652, runecraft: 0,

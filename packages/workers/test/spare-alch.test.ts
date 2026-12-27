@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -35,6 +35,19 @@ test('the spare gear covers the Slayer budget, so the row needs no knight farm',
     expect(plan.atStore).toBe(true);
 });
 
+test('the guild visit takes off the worn dagger that no later row needs, and nothing before Slayer 99', () => {
+    const v = view();
+    expect(wornSpareGear([1169, 1231, 1540, 3105], v)).toEqual([1231]);
+    expect(wornSpareGear([1231], view({ skills: { Slayer: xp99 - 1 } }))).toEqual([]);
+});
+
+test('the guild visit sells the dagger beside the adamant sword that stays', () => {
+    const own = (id: number) => id === 1231 || id === 1287 ? 1 : 0;
+    expect(guildAlchPlan(own, spareGear({ ...view(), ownedCounts: spareGearCounts(own) }))).toEqual([{ id: 1231, name: 'Dragon dagger(p)', count: 1 }]);
+    const alone = (id: number) => id === 1231 ? 1 : 0;
+    expect(spareGear({ ...view(), ownedCounts: spareGearCounts(alone) })).toEqual([]);
+});
+
 test('the plan stops at the shortfall and takes the dearest item first', () => {
     expect(spareAlchPlan(view(), 20_000)!.items).toEqual([1409]);
 });
@@ -54,6 +67,9 @@ test('no plan without a gain that pays, coins for the runes, fire runes or the s
     expect(spareAlchPlan(view(), 0)).toBeNull();
     expect(spareAlchPlan(view({ own: [[1409, 0], [1275, 0], [1231, 0], [1359, 0]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ coins: 200 }), 55_000)).toBeNull();
+    // With the runes of the Watchtower Teleport no gate or ferry takes coins: the first nature rune costs 120 at most.
+    expect(spareAlchPlan(view({ coins: 120, own: [[563, 2], [557, 2]] }), 55_000)).not.toBeNull();
+    expect(spareAlchPlan(view({ coins: 119, own: [[563, 2], [557, 2]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ own: [[554, 4]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ skills: { Magic: xp99 - 1 } }), 55_000)).toBeNull();
 });
@@ -130,6 +146,54 @@ test('the Guild visit is skipped while the last look and the refill give too few
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
 });
 
+test('the Guild order replaces only the nature runes spent from the nail reserve', () => {
+    const rows = [{ id: 561, count: 19 }, { id: 563, count: 6 }];
+    const banked = guildBankAfter(rows, [{ id: 561, amount: 3 }]);
+    const order = guildRunesOrder({ LAWS: '8', RUNES_HELD: '561:19' });
+    const short = (left: number) => guildRunesShort(id => banked(id) + (id === 561 ? left : 0), order);
+    expect(short(1)).toEqual([{ id: 563, short: 2 }, { id: 561, short: 2 }]);
+    expect(short(3)).toEqual([{ id: 563, short: 2 }]);
+    expect(rows[0]!.count).toBe(19);
+});
+
+test('the rune pickaxe goes to Nurmof from the Body altar when no nature rune is owned', () => {
+    const at = { x: 2523, z: 4838 };
+    expect(pickaxeSaleNear(view(), at)).toBe(!view().ownedCounts!.get(561));
+    const none = { ...view(), ownedCounts: new Map([[1275, 1], [554, 100]]) };
+    expect(pickaxeSaleNear(none, at)).toBe(true);
+    expect(pickaxeSaleNear(none, { x: 3053, z: 3445 })).toBe(true);
+    expect(pickaxeSaleNear(none, { x: 3094, z: 3491 })).toBe(true);
+    expect(pickaxeSaleNear(none, { x: 2655, z: 3283 })).toBe(false);
+    // The altars stand 64 tiles apart on one map strip: the Fire altar is not the Body altar.
+    expect(pickaxeSaleNear(none, { x: 2576, z: 4848 })).toBe(false);
+    expect(pickaxeSaleNear(none, undefined)).toBe(false);
+    expect(pickaxeSaleNear({ ...none, ownedCounts: new Map([[1275, 1], [561, 1]]) }, at)).toBe(false);
+    expect(pickaxeSaleNear({ ...view({ skills: { Mining: 0 } }), ownedCounts: none.ownedCounts }, at)).toBe(false);
+});
+
+test('the price of the elemental runes follows the shelf of the last visit', () => {
+    const at = 1_000_000, look = { at, bot: 'x', shop: 'magic-guild-store', items: [{ id: 556, name: 'Air rune', count: 2659 }] } as never;
+    expect(guildElementShelf([])).toEqual({});
+    // 179 runes come back in 3,222 ticks of 400 ms.
+    expect(guildElementShelf([look], at + 179 * 18 * 400)[556]).toBe(2838);
+    expect(guildElementShelf([look], at + 100_000_000)[556]).toBe(3000);
+    const airs = [{ id: 556, short: 470 }];
+    expect([guildRunesCost(airs), guildRunesCost(airs, undefined, { 556: 2838 })]).toEqual([6065, 8823]);
+    expect(guildRunesCost(airs, undefined, {})).toBe(guildRunesCost(airs));
+    // An empty shelf refills before the visit: all 470 count, each at the top price.
+    expect(guildRunesCost(airs, undefined, { 556: 0 })).toBe(470 * 24);
+});
+
+test('a visit that counts a far bank buys the laws of the teleport to the store as well', () => {
+    const yanille = { x: 2612, z: 3093 }, ardougne = { x: 2655, z: 3283 };
+    const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:620' });
+    expect(guildOrderFrom(loop, ardougne, yanille)).toEqual({ ...loop, laws: 36 + GUILD_TRAVEL_LAWS });
+    expect(guildOrderFrom(loop, { x: 2613, z: 3092 }, yanille)).toBe(loop);
+    const noLaws = guildRunesOrder({ RUNES_HELD: '556:620' });
+    expect(guildOrderFrom(noLaws, ardougne, yanille)).toBe(noLaws);
+    expect(guildRunesShort(owned({ 563: 21, 556: 620, 1383: 1 }), guildOrderFrom(loop, ardougne, yanille))).toEqual([{ id: 563, short: 17 }]);
+});
+
 test('the Guild order buys the laws first and refuses cosmic runes', () => {
     const o = guildRunesOrder({ ALCH: '1', LAWS: '107', RUNES_HELD: '554:70,556:200' });
     expect(o).toEqual({ alch: true, laws: 107, held: { 554: 70, 556: 200 } });
@@ -138,6 +202,13 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:560' });
     expect(guildRunesShort(owned({ 563: 6, 556: 60 }), loop)).toEqual([{ id: 1383, short: 1 }, { id: 556, short: 500 }, { id: 563, short: 30 }]);
     expect(guildRunesCost([{ id: 1383, short: 1 }])).toBe(1500);
+    // Water and earth runes at the low shelf that a live visit found, not at the full one.
+    expect(guildRunesCost([{ id: 555, short: 27 }])).toBe(27 * 24);
     expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
     expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');
+    // The runes of the next step's teleports stay in the pack.
+    expect(guildRunesOrder({ LAWS: '31', CARRY: '563:6,555:5' })).toEqual({ alch: false, laws: 31, held: {}, carry: { 563: 6, 555: 5 } });
+    expect(guildRunesOrder({ LAWS: '45', KEEP_COINS: '900' })).toEqual({ alch: false, laws: 45, held: {}, keepCoins: 900 });
+    expect(() => guildRunesOrder({ KEEP_COINS: '-5' })).toThrow('KEEP_COINS=-5');
+    expect(() => guildRunesOrder({ CARRY: '563' })).toThrow('CARRY=563');
 });

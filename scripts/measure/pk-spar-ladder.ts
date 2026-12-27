@@ -14,7 +14,7 @@
 // Profiles: scripts/pk-spar.ts PROFILES; --opts adds fight options to the challenger, so one number can be tried with
 // no new profile: base base --opts '{"eatAt":60}'.
 // Each engine needs about 1.5 GB of free memory. Raw rows go to .practice/pk-spar/.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { waitForMemory } from './pk-spar-wait';
 
@@ -72,10 +72,12 @@ if (import.meta.main) {
     await waitForMemory(root);
     const label = key.replace(/[^a-z0-9-]/gi, '_');
     // One fight: the profile and the options of each side, on one seed.
+    // A bench that refuses to start writes no row, so each run removes the row of the run before.
     const run = (seed: number, side: 'a' | 'b', a: [string, string | undefined], b: [string, string | undefined], tag: string): Fight => {
         const out = `${dir}/${label}-${tag}-seed${seed}.json`;
         const set: Record<string, string | undefined> = { SPAR_A: a[0], SPAR_A_OPTS: a[1], SPAR_B: b[0], SPAR_B_OPTS: b[1] };
         const sets = Object.entries(set).flatMap(([k, v]) => (v === undefined ? [] : ['--set', `${k}=${v}`]));
+        rmSync(resolve(root, out), { force: true });
         const child = Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--seed', String(seed), '--parallel', '1', ...sets],
             { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
         let row: { ok: boolean; result: string | null } | undefined;
@@ -89,6 +91,7 @@ if (import.meta.main) {
         const out = `${dir}/${label}-${tag}.json`;
         const set: Record<string, string | undefined> = { SPAR_A: a[0], SPAR_A_OPTS: a[1], SPAR_B: b[0], SPAR_B_OPTS: b[1] };
         const sets = Object.entries(set).flatMap(([k, v]) => (v === undefined ? [] : ['--set', `${k}=${v}`]));
+        rmSync(resolve(root, out), { force: true });
         const child = Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--parallel', '1', '--no-keep', ...(seed === undefined ? [] : ['--seed', String(seed)]), ...sets],
             { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
         let row: { ok: boolean; result: string | null } | undefined;

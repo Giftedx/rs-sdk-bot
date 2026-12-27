@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds,
-    optimizeIronmanTail, simulateIronmanSchedule, writeIronmanAccountOrder,
+    loadIronmanAccountCuts, optimizeIronmanTail, simulateIronmanSchedule, writeIronmanAccountOrder, writeIronmanSeed,
 } from '../src/ironman-model';
 
 const SNAP = { takenAt: 'none', boards: new Map() };
@@ -60,5 +60,11 @@ test('writeIronmanAccountOrder stores one account order or the next order and ke
         expect(loadIronmanNextOrder(path)).toEqual(['c']);
         expect(loadIronmanAccountOrder('Other', path)).toEqual(['a', 'b']);
         expect(loadIronmanSeeds('realistic', path)).toEqual(loadIronmanSeeds('realistic'));
+        // Both writers keep the cuts of the accounts.
+        writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), cuts: { Other: ['x'] } }));
+        writeIronmanAccountOrder('Third', ['d'], path);
+        writeIronmanSeed('floor', ['e'], path);
+        expect(loadIronmanAccountCuts('Other', path)).toEqual(['x']);
+        expect(loadIronmanAccountCuts('Third', path)).toEqual([]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });

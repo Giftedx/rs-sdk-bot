@@ -85,6 +85,11 @@ export function actionClosesChatModal(a: Action): boolean {
 export const IDLE_TICKS = 6;
 // A pickup ends when the item count in the pack goes up, or when the player has stood idle for this many ticks.
 export const PICKUP_IDLE_TICKS = 2;
+// The same while the item still lies on its tile. A live client can show the walk of the click 3 ticks after the click.
+// A prayer button in that gap clears the pickup on the server, and the SDK waits 25 ticks before it reports a failure.
+export const PICKUP_IN_VIEW_IDLE_TICKS = 4;
+export const itemInView = (st: any, id: number | undefined, x: number | undefined, z: number | undefined): boolean =>
+    (st?.groundItems ?? []).some((g: any) => g.id === id && g.x === x && g.z === z);
 
 export const held = (st: any, id: number): number => countWhere((st?.inventory ?? []), (i: any) => i.id === id);
 

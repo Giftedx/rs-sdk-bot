@@ -127,10 +127,8 @@ export const UNNAMED_BASELINE_FILE = 'tools/unnamed-baseline.json';
 
 // The bench case keys (the AIO bench and the fishing cases) and the unnamed cases and tools of the repo.
 export async function scanUnnamed(root = REPO): Promise<Unnamed> {
-    const { benchCases } = await import('../scripts/measure/aio-bench-cases');
-    const { FISHING_BENCH_CASES } = await import('../scripts/measure/fishing-bench-cases');
-    const keys = [...benchCases(), ...FISHING_BENCH_CASES].map(c => c.key);
-    return unnamedItems(keys, corpusFiles(root), repoReader(root));
+    const { allBenchCases } = await import('../scripts/measure/aio-bench-cases');
+    return unnamedItems(allBenchCases().map(c => c.key), corpusFiles(root), repoReader(root));
 }
 
 // New unnamed items fail; listed items that gained a name are notes.

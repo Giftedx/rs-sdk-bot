@@ -10,6 +10,8 @@ test('a Tai Bwo Wannai Trio resume at stage 3 with jogre bones and no spear star
     expect(tbwtStart(3, held({ 995: 500 }))).toBeUndefined();
     expect(tbwtStart(3, held({ 3125: 1, 995: 500, 1241: 1 }))).toBeUndefined();
     expect(tbwtStart(3, held({ 3125: 1, 995: 59 }))).toBeUndefined();
+    expect(tbwtStart(3, held({ 3125: 1, 995: 89 }))).toBeUndefined();
+    expect(tbwtStart(3, held({ 3125: 1, 995: 92 }))).toEqual(TBWT_HOBGOBLINS);
     expect(tbwtStart(4, held({ 3125: 1, 995: 500 }))).toBeUndefined();
     // Lubufu done on the potion walk (an empty vessel held): Musa Point first, until the banana rum is made.
     expect(tbwtStart(3, held({ 3157: 1, 3159: 1, 995: 130 }))).toEqual(TBWT_BANANA);

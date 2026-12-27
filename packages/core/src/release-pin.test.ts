@@ -122,7 +122,7 @@ describe('release pin', () => {
         const manifest = createReleasePin('r'.repeat(64), base, { roots: ['scripts'], releaseFiles: () => [boards!, 'knowledge/k.json'] });
         const m = readPinManifest(manifest);
         expect(Object.keys(m.data)).toEqual(['knowledge/k.json']);
-        // One of the two files of PINNED_JSON is not in this checkout: the pin holds the other one.
+        // The other pinned tables are absent from this checkout.
         expect(Object.keys(m.code)).toContain(boards!);
         writeFileSync(join(base, boards!), '{"price":2}');
         expect(driftOf(m)).toEqual([]);
@@ -130,6 +130,30 @@ describe('release pin', () => {
         const code = `const { pinnedSource } = await import(${JSON.stringify(load)}); console.log(pinnedSource(${JSON.stringify(join(base, boards!))}));`;
         expect(await runChild(base, pinnedEnv(process.env, manifest), code)).toBe('{"price":1}');
         expect(await runChild(base, { ...process.env, RELEASE_PIN: undefined }, code)).toBe('{"price":2}');
+    });
+
+    test('Haggis prices and travel keep one table through a pull, while launch can see the change', async () => {
+        const base = checkout(), rel = 'packages/planner/src/haggis-boards.json';
+        mkdirSync(join(base, 'packages', 'planner', 'src'), { recursive: true });
+        const file = join(base, rel);
+        const table = (n: number) => JSON.stringify({ activities: [{ id: 'task', ticks: { realistic: n } }], places: { camp: { x: n } } });
+        writeFileSync(file, table(1));
+        const manifest = createReleasePin('h'.repeat(64), base, { roots: ['scripts'], releaseFiles: () => [rel, 'knowledge/k.json'] });
+        writeFileSync(file, table(2));
+        const src = resolve(import.meta.dir, '../../planner/src/haggis').replaceAll('\\', '/');
+        const code = `
+            const { haggisActivities } = await import(${JSON.stringify(src + '/boards.ts')});
+            const { haggisTravel } = await import(${JSON.stringify(src + '/travel.ts')});
+            const file = ${JSON.stringify(file)};
+            console.log(haggisActivities(file)[0].ticks.realistic, haggisTravel(file, file + '.legs').places.camp.x);
+        `;
+        expect(await runChild(base, pinnedEnv(process.env, manifest), code)).toBe('1 1');
+        expect(await runChild(base, { ...process.env, RELEASE_PIN: undefined }, code)).toBe('2 2');
+        const m = readPinManifest(manifest);
+        expect(changedOf(m, f => f === rel)).toEqual([rel]);
+        expect(driftOf(m)).toEqual([]);
+        writeFileSync(join(base, 'knowledge/k.json'), '{"k":20}');
+        expect(driftOf(m)).toEqual(['knowledge/k.json']);
     });
 
     test('changedOf names the pinned files that the checkout holds with other bytes, of those asked for', () => {

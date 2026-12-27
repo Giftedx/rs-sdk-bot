@@ -190,7 +190,8 @@ What a strict account meets on this route, and what the route does about it:
   `scripts/route/retry-safe-stop.ts` starts the worker again.
 - The Knight's Sword needs two iron bars and a redberry pie that no shop sells. smith-15-unlock smelts the bars (an
   iron smelt fails half the time, so its ticks vary most), and the sweep bakes the pie from Wydin's flour, redberries
-  and the palace kitchen.
+  and the palace kitchen. `extra:smith-15-witch` starts at Witch's House with a knife and a bronze axe in the bank.
+  It checks that the worker cuts a log near Falador west bank, uses the knife to reset mining and banks both bars.
 - The prayer altar search gives each altar a share of its budget: a far altar that ranked first spent the whole
   budget, and tree-gnome-village failed "no reachable safe prayer altar" (`packages/core/src/altar-catalog.ts`).
 - The Tourist Trap's Rowdy Guards (huntmode=cowardly, huntrange=1) attack a player within 1 tile. Three wander by the
@@ -198,7 +199,7 @@ What a strict account meets on this route, and what the route does about it:
   (npc_combat_melee.rs2:36). A camp or mine step ends when one attacks; the script kills it unarmed and tries again.
 - The Tourist Trap rolls skills that take items or Hitpoints on a fail. The dart takes 10 feathers a try and passes 85 of
   256 at Fletching 13, so the sweep packs 100 feathers (`rollQuestPack`). Each mine cart passes 101 of 256 at Agility 1,
-  so the script gives each cart 12 tries.
+  so the script gives each cart 24 tries.
 - Monkey Madness needs a gold bar and a ball of wool for the amulet, and no shop or spawn counts for the wool.
   `scripts/route/strict-wool.ts` spins one at Lumbridge; quest-mm.ts takes the bar and the wool from the Grand Tree
   bank and banks the rest of the pack before it buys the gnome meals.

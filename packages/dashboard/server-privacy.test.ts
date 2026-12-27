@@ -337,11 +337,15 @@ test('/api/player refuses cross-site requests before queueing a lookup', async (
     expect(foreignOrigin.status).toBe(403);
 });
 
-test('the dashboard page forbids framing by other origins', async () => {
+test('the dashboard page and the 3D viewer forbid framing by other origins', async () => {
     const fetch = createFetchHandler({ maybeScanProcs: () => {}, scanProcs: async () => {} });
     const res = await fetch(new Request('http://127.0.0.1:3100/'), { requestIP: () => ({ address: '127.0.0.1' }) });
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    for (const path of ['/viewer/?client=1', '/static/js/none.js', '/race.js', '/none']) {
+        const other = await fetch(new Request('http://127.0.0.1:3100' + path), { requestIP: () => ({ address: '127.0.0.1' }) });
+        expect(other.headers.get('content-security-policy')).toBe("frame-ancestors 'self'");
+    }
 });
 
 test('the server hides its errors, refuses a wrong method and lets only its own scripts run', async () => {

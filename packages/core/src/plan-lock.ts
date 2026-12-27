@@ -61,15 +61,6 @@ export async function withPlanWrite<T>(
         finally { unlinkSync(intent); }
     }
 }
-/** Only the single dispatcher recovers abandoned write leases; workers wait. */
-export function recoverPlanWrite(directory = planLockDir, alive = processAlive, starts: StartReader = processStartTimes, now = Date.now()) {
-    const file = lockPath(directory); if (!existsSync(file)) return false;
-    let owner: any; try { owner = JSON.parse(readFileSync(file, 'utf8')); } catch { return false; }
-    if (!Number.isSafeInteger(owner.pid) || owner.pid < 1 || !ownerGone(file, owner, alive, starts, now)) return false;
-    const archive = archivePath(directory); mkdirSync(archive, { recursive: true }); renameSync(file, join(archive, `${Date.now()}-${randomUUID()}.json`));
-    if (typeof owner.nonce === 'string' && /^[a-f0-9-]{36}$/.test(owner.nonce)) { const intent = intentPath(directory, owner.nonce); if (existsSync(intent)) unlinkSync(intent); }
-    return true;
-}
 
 /** Independent fleet-data writers compete for the dead owner's unique intent before touching the shared lock. */
 export function recoverConcurrentPlanWrite(directory: string, alive = processAlive, starts: StartReader = processStartTimes, now = Date.now()): boolean {

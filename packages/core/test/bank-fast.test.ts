@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {depositAllFast,depositFast,depositTargetIds,openBankFast,withdrawFast,withdrawManyFast} from '../src/bank-fast';
+import {depositAllFast,depositFast,depositTargetIds,openBankFast,parsePackKeep,withdrawFast,withdrawManyFast,withdrawPackKeep} from '../src/bank-fast';
 import {BANK_BATCH_MAX} from '../src/bank-trip';
 
 type Row={slot:number;id:number;name:string;count:number};
@@ -122,4 +122,16 @@ test('openBankFast makes no call when the bank is already open',async()=>{
  const h=harness({bank:[],inv:[]});
  expect(await openBankFast(h.s)).toMatchObject({ok:true,success:true});
  expect(h.slow).toEqual([]);
+});
+
+test('PACK_KEEP names the items that a row leaves in the pack, and the bank gives what it holds of them',async()=>{
+ expect(parsePackKeep(undefined)).toEqual([]);
+ expect(parsePackKeep('563:1,556:3')).toEqual([{id:563,amount:1},{id:556,amount:3}]);
+ for(const bad of['563','563:0','law:1','563:1.5'])expect(()=>parsePackKeep(bad)).toThrow('PACK_KEEP');
+ const h=harness({bank:[{slot:0,id:995,count:50},{slot:1,id:946,count:1}],inv:[{slot:0,id:995,count:8}]});
+ await h.drive(withdrawPackKeep(h.s,parsePackKeep('995:20,946:2,1275:1')));
+ expect(h.s.sdk.getState().inventory.map((i:{id:number;count:number})=>[i.id,i.count])).toEqual([[995,20],[946,1]]);
+ const packets=h.packets.length;
+ await h.drive(withdrawPackKeep(h.s,parsePackKeep('995:20,946:1')));
+ expect(h.packets.length).toBe(packets);
 });

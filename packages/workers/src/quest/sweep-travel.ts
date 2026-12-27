@@ -27,7 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
-import { basaltJumpWaitTicks, HORROR_BASALT_NORTH } from './horror';
+import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
@@ -606,6 +606,9 @@ export async function leaveFortress(
     return out ? { ok: true } : { ok: false, detail: `fortress front 3016,3512,0 unobserved at ${where()}` };
 }
 
+// The raft (loc 2849) at the hideout end drifts back to 2567,9680 at the cave mouth, where the stairs are
+// (quest_hazeelcult.rs2:11-16). No walk leads over the water.
+const HAZEEL_HIDEOUT_RAFT = { x: 2606, z: 9693 } as const;
 const inHazeelCave = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 2555 && p.worldX <= 2625 && p.worldZ >= 9655 && p.worldZ <= 9705;
 
@@ -622,6 +625,13 @@ export async function leaveHazeelCave(
     const p = pos();
     if (!p || !inHazeelCave(p)) return { ok: true };
     const log = (step: string, ok: boolean) => console.log(`QUEST_SWEEP_HAZEEL_CAVE ${JSON.stringify({ step, ok, at: where() })}`);
+    if (p.worldX > 2585) {
+        await approach([{ x: HAZEEL_HIDEOUT_RAFT.x, z: HAZEEL_HIDEOUT_RAFT.z - 1, level: 0 }]);
+        await s.direct({ type: 'interactLoc', ...HAZEEL_HIDEOUT_RAFT, locId: 2849, optionIndex: 1, reason: 'SDK' });
+        const back = await waitUntil(s, () => (pos()?.worldX ?? Infinity) <= 2585, { timeoutTicks: 20 });
+        log('hideout raft', back);
+        if (!back) return { ok: false, detail: `hazeel hideout raft to 2567,9680,0 unobserved at ${where()}` };
+    }
     const foot =
         (await approach([{ x: 2570, z: 9682, level: 0 }])).ok &&
         (() => {
@@ -848,14 +858,19 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
     const pos = () => st()?.player;
     const p0 = pos();
     if (!p0) return { ok: true };
+    if (onBasaltRocks(atTile(s))) {
+        const fault = await jumpBasalt(s, HORROR_BASALT_SOUTH, (z) => z >= 3619);
+        return fault ? { ok: false, detail: fault } : { ok: true };
+    }
     const inPreCavern = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2500 && p.worldX <= 2540 && p.worldZ >= 4625 && p.worldZ <= 4665;
     const inPreBasement = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 1 && p.worldX >= 2500 && p.worldX <= 2535 && p.worldZ >= 4610 && p.worldZ <= 4640;
     const inPreHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2435 && p.worldX <= 2455 && p.worldZ >= 4590 && p.worldZ <= 4612;
+    // The finished quest lands in 1_39_156. The player can reach z=9988 beside the ladder before handoff.
     const inBasement = (p: { level: number; worldX: number; worldZ: number }) =>
-        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 9990 && p.worldZ <= 10025;
+        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 156 * 64 && p.worldZ <= 10025;
     const inHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2504 && p.worldX <= 2514 && p.worldZ >= 3636 && p.worldZ <= 3646;
     const onIsland = (p: { level: number; worldX: number; worldZ: number }) =>
@@ -925,25 +940,45 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
     if (pos() && onIsland(pos()!)) {
         const w = await corridor([{ x: 2595, z: 3608, level: 0, tol: 0 }], 180);
         if (!w.ok) return { ok: false, detail: `Lighthouse bridge approach: ${w.detail}` };
-        const b = await useLoc('makeshift bridge', 4615, 2596, 3608, () => (pos()?.worldX ?? 0) >= 2599);
+        const b = await useLoc('makeshift bridge', 4615, 2596, 3608, () => (pos()?.worldX ?? 0) >= 2598);
         if (!b.ok) return b;
+        // The walk over the mended bridge ends on 2599. A slip in the gap of the unmended one ends on 2598, its east side.
+        await waitUntil(s, () => (pos()?.worldX ?? 0) >= 2599, { timeoutTicks: 5 });
     }
     return { ok: true };
 }
 
-/** Walk to the basalt rocks north of the Barbarian Outpost, jump them, and stop within 2 tiles of `start` on the lighthouse island. */
-export async function crossBasaltRocks(s: Session, world: World, start: { x: number; z: number }, reserve?: ReadonlyMap<number, number>): Promise<void> {
-    const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
-    if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
-    const deps = await sessionWalker(s);
+/**
+ * Out of the Barbarian Outpost: from the agility course through the pipe, then through the gate. The world router holds the
+ * gate shut, because the client cannot see the Barcrawl that opens it, so it has no route out of the yard.
+ */
+export async function leaveBarbarianOutpost(s: Session, walker = () => sessionWalker(s)): Promise<{ ok: boolean; detail?: string }> {
+    const deps = await walker();
+    const pass = async (loc: { id: number; x: number; z: number }, from: { x: number; z: number }, through: () => boolean) => {
+        for (let i = 0; i < 4 && !through(); i++) {
+            const w = await walkPath(deps, [{ ...from, tol: 1 }]);
+            if (!w.ok) return { ok: false, detail: `outpost approach ${from.x},${from.z}: ${w.detail}` };
+            await s.direct({ type: 'interactLoc', locId: loc.id, x: loc.x, z: loc.z, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(s, through, { timeoutTicks: 14 });
+        }
+        return through() ? { ok: true } : { ok: false, detail: `outpost loc ${loc.id} did not take the account through` };
+    };
+    if (barbarianOutpost(atTile(s)) === 'course') {
+        const out = await pass(OUTPOST_PIPE, { x: OUTPOST_PIPE.x, z: OUTPOST_PIPE.z - 1 }, () => barbarianOutpost(atTile(s)) !== 'course');
+        if (!out.ok) return out;
+    }
+    return pass(OUTPOST_GATE, { x: OUTPOST_GATE.x + 1, z: OUTPOST_GATE.z }, () => !barbarianOutpost(atTile(s)));
+}
+
+/** Jump the rocks that the account has not passed yet. The tide can sweep it back to the first one. Returns the fault. */
+async function jumpBasalt(s: Session, rocks: readonly BasaltRockStep[], sweptBack: (z: number) => boolean): Promise<string | undefined> {
     const st = () => s.sdk.getState() as any;
     const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
-    const rocks = HORROR_BASALT_NORTH;
     const tideWatch = () => gameTextWatch(() => st()?.gameMessages, /tide sweeps you back/i);
     for (let i = 0, slips = 0; i < rocks.length; ) {
         const [id, x, z, landed] = rocks[i]!;
         const sweep0 = tideWatch();
-        const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || sweep0());
+        const swept = () => i > 0 && ((!!pos() && sweptBack(pos()!.worldZ)) || sweep0());
         for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
             const p0 = pos();
             const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
@@ -963,8 +998,20 @@ export async function crossBasaltRocks(s: Session, world: World, start: { x: num
             i = 0;
             continue;
         }
-        throw Error(`Horror basalt rock jump failed at ${x},${z}`);
+        return `Horror basalt rock jump failed at ${x},${z}`;
     }
+    return undefined;
+}
+
+/** Walk to the basalt rocks north of the Barbarian Outpost, jump them, and stop within 2 tiles of `start` on the lighthouse island. */
+export async function crossBasaltRocks(s: Session, world: World, start: { x: number; z: number }, reserve?: ReadonlyMap<number, number>): Promise<void> {
+    if (!onBasaltRocks(atTile(s))) {
+        const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
+        if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
+    }
+    const deps = await sessionWalker(s);
+    const fault = await jumpBasalt(s, HORROR_BASALT_NORTH, (z) => z <= 3596);
+    if (fault) throw Error(fault);
     const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 80 });
     if (!r.ok) throw Error(`Horror lighthouse approach failed: ${r.detail}`);
 }
@@ -1376,7 +1423,7 @@ export type HeckelIO = {
     coins: () => number;
     gate: () => Promise<unknown>;
     travel: (to: Tile) => Promise<{ ok: boolean; detail?: string }>;
-    walk: (to: Tile) => Promise<{ ok: boolean }>;
+    walk: (to: Tile, tol?: number) => Promise<{ ok: boolean }>;
     climb: (up: boolean) => Promise<unknown>;
     open: () => Promise<boolean>;
     row: () => Item | undefined;
@@ -1417,7 +1464,6 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     const p = io.pos();
     if (!p) return fail('Stronghold entry location unobserved');
     const inStronghold = p.x >= 2369 && p.x <= 2505 && p.z >= 3385 && p.z <= 3524;
-    const landing = { x: 2466, z: 3494, level: 0 };
     // Already upstairs in the Grand Tree (the sweep's own buy from Heckel Funch ends at his counter on level 1): straight
     // to the seller, with no walk out to the south gate and back.
     const upstairs = inStronghold && p.level === 1;
@@ -1429,9 +1475,8 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
         const travelled = await io.travel(HECKEL_DUST.ground);
         if (!travelled.ok) return fail(`Stronghold ground leg to 2493,3488,0 failed: ${travelled.detail}`);
         if (!at(HECKEL_DUST.ground)) return fail('Stronghold ground arrival 2493,3488,0 unobserved');
-        if (!(await io.walk(landing)).ok || !at(landing, 0)) return fail('ladder approach 2466,3494,0 unobserved');
-        await io.climb(true);
-        if (!(await io.wait(() => at({ ...landing, level: 1 }), 20))) return fail('ladder up 2466,3495,1 unobserved');
+        const up = await ascendGrandTree(io);
+        if (!up.ok) return fail(up.detail!);
     }
     const seller = { x: 2493, z: 3488, level: 1 };
     if (!(await io.walk(seller)).ok || !at(seller)) return fail('seller leg to 2493,3488,1 unobserved');
@@ -1459,22 +1504,26 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     return exit.ok ? exit : fail(exit.detail!);
 }
 
-export async function descendGrandTree(io: Pick<HeckelIO, 'walk' | 'climb' | 'wait' | 'pos'>) {
-    const top = { x: 2466, z: 3494, level: 1 };
+type TreeLadder = Pick<HeckelIO, 'walk' | 'climb' | 'wait' | 'pos'>;
+export const ascendGrandTree = (io: TreeLadder) => climbTree(io, true);
+export const descendGrandTree = (io: TreeLadder) => climbTree(io, false);
+
+async function climbTree(io: TreeLadder, up: boolean) {
+    const top = { x: 2466, z: 3494, level: up ? 0 : 1 };
     const near = (level: number, tol: number) => {
         const p = io.pos();
         return !!p && p.level === level && Math.max(Math.abs(p.x - top.x), Math.abs(p.z - top.z)) <= tol;
     };
-    if (!(await io.walk(top)).ok || !near(1, 0)) return { ok: false, detail: 'ladder return 2466,3494,1 unobserved' };
-    await io.climb(false);
-    if (!(await io.wait(() => near(0, 2), 20))) return { ok: false, detail: 'ladder down 2466,3495,0 unobserved' };
+    if (!(await io.walk(top)).ok || !near(top.level, 0)) return { ok: false, detail: up ? 'ladder approach 2466,3494,0 unobserved' : 'ladder return 2466,3494,1 unobserved' };
+    await io.climb(up);
+    if (!(await io.wait(() => near(up ? 1 : 0, 2), 20))) return { ok: false, detail: up ? 'ladder up 2466,3495,1 unobserved' : 'ladder down 2466,3495,0 unobserved' };
     return { ok: true };
 }
 
 export function heckelIO(s: Session, world: World, reserve?: ReadonlyMap<number, number>): HeckelIO {
     const st = () => s.sdk.getState();
     const held = (id: number) => countItems(st()?.inventory ?? [], id);
-    const walk = async (to: Tile) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 150 });
+    const walk = async (to: Tile, tol = 0) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol }], { maxTicks: 150 });
     const gate = async () => {
         const initial = st()?.player;
         const live = () => {
@@ -1939,6 +1988,14 @@ async function walkFarLegs(
         if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? 'leaveMorytania failed' };
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
+    const fenced = barbarianOutpost(curPos) ? leaveBarbarianOutpost : onBasaltRocks(curPos) ? leaveLighthouse : undefined;
+    if (fenced && !barbarianOutpost(to) && !onBasaltRocks(to)) {
+        const routed = await router(to);
+        if (routed.ok || stopped() || !/no route/i.test(routed.detail ?? '')) return routed;
+        const left = await fenced(s);
+        if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? `${fenced.name} failed` };
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
+    }
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
@@ -2150,6 +2207,10 @@ export function needsJungleBoat(quest: string | undefined, here: Tile, goal: Til
     return jungleFare(quest, here, goal) > 0;
 }
 
+/** A teleport that the pack pays now and that lands within 120 tiles of `start`. */
+export const packSpellNear = (acct: Account, start: Tile): boolean => loadTravel().some(t => t.run?.how === 'spell'
+    && t.to.level === start.level && cheb(t.to, start) <= 120 && travelAllowed(t, acct));
+
 export async function reachStart(
     s: Session,
     world: World,
@@ -2181,7 +2242,9 @@ export async function reachStart(
         (p.worldZ >= 3200 || (p.worldX >= 2550 && p.worldX < 2690 && p.worldZ >= 3050));
     const observatoryEast = quest === 'itgronigen' && !!p && start.level === 0 && eastOfPass({ x: p.worldX, z: p.worldZ, level: p.level }, acct());
     const jungleBoat = p ? jungleFare(quest, atTile(s), start) : 0;
-    if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
+    if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0
+        // The two boats take about 525 ticks from Shantay Pass. The Ardougne Teleport and its walk take about 100.
+        && !packSpellNear(accountWithoutReserve(accountOf(s), reserve), start))) {
         const fares = totemMainland ? 90 : cureReturn ? 30 : jungleBoat || 60;
         const label = jungleBoat ? quest : cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
         if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < fares) throw Error(`missing 995:${fares} for ${label} boat route`);
@@ -2257,10 +2320,11 @@ export async function reachStart(
         await corridor([[2669, 3284, 2], [2644, 3293, 2], [2610, 3290, 3], [2580, 3260, 2], [2575, 3250, 0], [start.x, start.z, 2]]);
         return;
     }
-    if (quest === 'fishingcompo' && start.level === 0) {
+    const dwarf = { x: 2820, z: 3487, level: 0 };
+    if (quest === 'fishingcompo' && start.level === 0 && cheb(start, dwarf) <= 8) {
         if (p?.level !== 0) throw Error('Fishing Contest west dwarf approach requires ground entry');
         const deps = await walker();
-        const goal = { x: 2820, z: 3487, tol: 2 };
+        const goal = { x: dwarf.x, z: dwarf.z, tol: 2 };
         const near = (t: { x: number; z: number }, tol: number) => {
             const at = deps.pos();
             return !!at && at.level === 0 && Math.max(Math.abs(at.x - t.x), Math.abs(at.z - t.z)) <= tol;
@@ -2280,7 +2344,7 @@ export async function reachStart(
         console.log(`QUEST_SWEEP_DWARF ${JSON.stringify({ at: deps.pos(), observed: true })}`);
         return;
     }
-    if (quest === 'horror' && (!p || p.level !== 0 || p.worldX > 2520 || p.worldZ < 3620)) {
+    if (quest === 'horror' && start.z >= 3620 && (!p || p.level !== 0 || p.worldX > 2520 || p.worldZ < 3620)) {
         await crossBasaltRocks(s, world, start, reserve);
         return;
     }
@@ -2436,7 +2500,7 @@ export const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: nu
     p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620;
 const inNatureGrotto = (p: { worldX: number; worldZ: number; level: number }) =>
     (p.level === 0 || p.level === 1) && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 9725 && p.worldZ <= 9755;
-const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
+export const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 3330 && p.worldZ <= 3350;
 const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;
@@ -2630,6 +2694,17 @@ export function hauntedMineLightStairs(x: number): { stand: { x: number; z: numb
 }
 
 /**
+ * The way from a tile of the boss room to its door at 2799,4453. East of the crane the room has no way to the west stairs,
+ * so a stop at 2788,4454 left the walk to them at 2775,4459. Undefined outside that part. North of the cart track the way
+ * goes round it, as in the fight (quest-hauntedmine.ts exitToCenter).
+ */
+export function hauntedMineBossDoorPath(x: number, z: number): Array<{ x: number; z: number; tol: number }> | undefined {
+    if (x < 2775 || x >= 2799 || z < 4450 || z > 4470) return undefined;
+    const north: Array<[number, number]> = z < 4457 ? [] : x >= 2790 ? [[2794, 4457], [2794, 4455]] : [...(z >= 4462 ? [[2780, 4461] as [number, number]] : []), [2781, 4461], [2781, 4457]];
+    return [...north, [2791, 4454], [2798, 4453]].map(([px, pz], i) => ({ x: px!, z: pz!, tol: i < north.length ? 0 : 1 }));
+}
+
+/**
  * Exit scripted Morytania pockets (Haunted Mine, Nature Grotto level 0/1, Grotto Island) to the Morytania surface.
  * No-op when already on the Morytania surface, in the Paterdomus cellar, or outside Morytania.
  */
@@ -2643,6 +2718,13 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
             const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
             if (!w.ok) return w;
             const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
+            if (!d.ok) return d;
+        }
+        const toDoor = hauntedMineBossDoorPath(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
+        if (toDoor) {
+            const w = await morytaniaWalk(s, toDoor);
+            if (!w.ok) return w;
+            const d = await morytaniaLocStep(s, 'haunted mine boss door out', [4962], 2799, 4453, /^open$/i, () => (pos()?.worldX ?? 0) >= 2799);
             if (!d.ok) return d;
         }
         if ((pos()?.worldX ?? 0) >= 2751 && (pos()?.worldZ ?? 9999) <= 4470) {

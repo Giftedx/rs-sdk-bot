@@ -9,17 +9,23 @@ import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
+import { legFrom, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
 import {
+    LEG,
     REGICIDE_CATAPULT_POST_TELEPORT_TICKS,
     REGICIDE_CATAPULT_WAIT_TICKS,
     REGICIDE_FOOD,
-    REGICIDE_RESERVED_FOOD,
+    RETURN_SUPPLY,
     ambushBusy,
     crossingRecoveryTicks,
     regicideBankWithdrawals,
     keepForRegicide,
+    keepForReturn,
     regicideBombReady,
     returnMeals,
+    bakerMeal,
+    chadwellBread,
+    RETURN_FLOOR,
 } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
@@ -150,15 +156,50 @@ describe('Regicide cooked rabbit', () => {
         expect(returnMeals(54, [...pack,...fish], bank).requests).toEqual([{id:329,amount:7}]);
         expect(returnMeals(64, [...pack,...fish.slice(1)], bank).requests).toEqual([{id:329,amount:8}]);
     });
+    test('an account with few meals keeps its cakes and buys the rest from the Baker', () => {
+        // Live WeeHaggis: 93 Hitpoints, 3 tuna, 3 cake pieces and a banked pizza. The bank pass stored the cakes, then the row failed.
+        const pack = [3219, 3228, 954, 361, 361, 361, 1893, 1893, 1895].map(id => ({ id, count: 1 }));
+        expect(pack.every(i => keepForReturn(i.id))).toBe(true);
+        expect(keepForReturn(3226)).toBe(false);
+        expect(returnMeals(93, pack, { 2293: 1 })).toEqual({ supply: 143, requests: [{ id: 2293, amount: 1 }] });
+        // The Baker's shelf was empty live. The 157 with the pizza are enough to go.
+        const { supply } = returnMeals(93, [...pack, { id: 2293, count: 1 }], {});
+        expect(supply).toBe(157);
+        expect(supply).toBeGreaterThanOrEqual(RETURN_FLOOR);
+        expect(bakerMeal(1891, 157, 10)).toMatchObject({ npc: 'Baker', count: 1, atLeast: 0 });
+        expect(bakerMeal(2309, 157, 10)).toMatchObject({ count: 2 });
+        expect(bakerMeal(2309, 165, 10)).toBeUndefined();
+    });
+    test('the second pass buys the bread that Death Plateau is short of, with room and coins for it', () => {
+        expect(chadwellBread(0, 17, 400)).toMatchObject({ npc: 'Chadwell', count: 5, atLeast: 0 });
+        expect(chadwellBread(8, 17, 400)).toMatchObject({ count: 2 });
+        expect(chadwellBread(0, 21, 400)).toMatchObject({ count: 2 });
+        expect(chadwellBread(10, 17, 400)).toBeUndefined();
+        expect(chadwellBread(0, 17, 40)).toBeUndefined();
+        expect(chadwellBread(0, 23, 400)).toBeUndefined();
+    });
+    test('a pack full of other items makes room for the fish of the second pass', () => {
+        // The bomb, the rabbit, the crossing kit, the runes and the coins for bread stay, with the salmon of the pack.
+        const kit = [3219, 3228, 954, 952, 841, 884, 590, 555, 563].map(id => ({ id, count: 1 }));
+        const coins = { id: 995, count: 1 };
+        const other = [1759, 1759, 1759, 1759, 1931, 233, 556, 554, 560, 1409, 3215].map(id => ({ id, count: 1 }));
+        const salmon = Array.from({ length: 7 }, () => ({ id: 329, count: 1 }));
+        const pack = [...kit, coins, ...other, ...salmon];
+        expect(pack).toHaveLength(28);
+        expect(returnMeals(79, pack, { 329: 90 })).toEqual({ supply: 142, requests: [] });
+        const kept = pack.filter(i => keepForReturn(i.id));
+        expect(kept).toEqual([...kit, coins, ...salmon]);
+        const { supply, requests } = returnMeals(79, kept, { 329: 90 });
+        expect(supply + requests.reduce((n, r) => n + r.amount * 9, 0)).toBeGreaterThanOrEqual(RETURN_SUPPLY);
+    });
     const item = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
     // The rabbit cooked from a Tirannwn kill sits in a slot before the Falador sharks; hitpoints 34 of 93 at eatAt 45.
     const state = { skills: [{ name: 'Hitpoints', level: 34, baseLevel: 93 }], inventory: [item(3228, 0), item(385, 1)] };
     const food = resolveQuestFood(REGICIDE_FOOD);
 
     test('the sustain eats a shark, not the rabbit for the lazy guard', () => {
-        expect(selectQuestFood(state, { food, eatAt: 45 })?.item.id).toBe(3228);
-        expect(selectQuestFood(state, { food, eatAt: 45, reserved: REGICIDE_RESERVED_FOOD })?.item.id).toBe(385);
-        expect(selectQuestFood({ ...state, inventory: [item(3228, 0)] }, { food, eatAt: 45, reserved: REGICIDE_RESERVED_FOOD })).toBeNull();
+        expect(selectQuestFood(state, { food, eatAt: 45 })?.item.id).toBe(385);
+        expect(selectQuestFood({ ...state, inventory: [item(3228, 0)] }, { food, eatAt: 45 })).toBeNull();
     });
 
     test('the Falador bank gives its cooked rabbit even when the pack holds a raw one', () => {
@@ -180,6 +221,21 @@ describe('Regicide cooked rabbit', () => {
         expect([3226, 3228, 3214, 3220, 3219, 954, 453, 995, 563].filter(keepForRegicide)).toHaveLength(9);
         expect([385, 379, 373, 365, 361, 329, 333, 2309, 2003, 1409, 554, 560, 35, 1305, 4587, 1333].filter(keepForRegicide)).toEqual([]);
     });
+});
+
+test('each Tirannwn leg goes on from each of its tiles with what is left of it', () => {
+    // Each waypoint and landing lies in one walk area, and the leg enters each area once.
+    for (const [name, leg] of Object.entries(LEG)) {
+        const toks = leg.split(' ');
+        toks.forEach((tok, i) => {
+            const [x, z] = (tok.match(/>(.*)$/)?.[1] ?? tok).split(',').map(Number);
+            const here = { x: x!, z: z!, level: 0 };
+            expect([name, tok, tirannwnArea(here)]).not.toEqual([name, tok, undefined]);
+            // A walk that stands on a waypoint can name it again: the bot takes no step for it.
+            const left = legFrom(leg, here), after = toks.slice(i + 1).join(' ');
+            expect([name, tok, left === after || left === `${tok}${after && ' '}${after}`]).toEqual([name, tok, true]);
+        });
+    }
 });
 
 describe('Regicide spike grid replay helper', () => {
@@ -204,6 +260,38 @@ describe('Regicide spike grid replay helper', () => {
         expect(climbs).toBe(1);
         expect(path).toEqual([3, 3, 3]);
         expect(pos).toEqual({ worldX: 2466, worldZ: 9673 });
+    });
+
+    // Band 3 of each column is the path (z 9677). A step on another band drops the bot into the pit.
+    const walkGrid = (start: { worldX: number; worldZ: number }) => {
+        let pos = start, climbs = 0;
+        const walked: string[] = [];
+        const q = {
+            pos: () => pos, guard: async () => {}, waitTicks: async () => {}, waitUntil: async () => {},
+            fail: async (reason: string) => { throw Error(reason); },
+            s: { direct: async ({ x, z }: { x: number; z: number }) => {
+                walked.push(`${x},${z}`);
+                pos = x < 2477 && x > 2466 && z !== 9677 ? { worldX: 2396, worldZ: 9559 } : { worldX: x, worldZ: z };
+            } },
+        };
+        const climbOut = async () => { climbs++; pos = { worldX: 2477, worldZ: 9677 }; };
+        return { q, climbOut, walked, climbs: () => climbs };
+    };
+    test('a run that stands on a tile of its path walks what is left of the grid', async () => {
+        const run = walkGrid({ worldX: 2472, worldZ: 9677 });
+        expect(await crossSpikeGrid(run.q, run.climbOut, [3, 3, 3])).toEqual([3, 3, 3]);
+        expect(run.walked).toEqual(['2467,9677', '2466,9677', '2466,9673']);
+    });
+    test('a run on the grid with no path goes east before it searches', async () => {
+        const run = walkGrid({ worldX: 2472, worldZ: 9677 });
+        expect(await crossSpikeGrid(run.q, run.climbOut)).toEqual([3, 3, 3]);
+        expect(run.walked[0]).toBe('2477,9677');
+        expect(run.climbs()).toBe(0);
+    });
+    test('a run in the pit climbs out before it walks east', async () => {
+        const run = walkGrid({ worldX: 2396, worldZ: 9559 });
+        expect(await crossSpikeGrid(run.q, run.climbOut, [3, 3, 3])).toEqual([3, 3, 3]);
+        expect(run.climbs()).toBe(1);
     });
 
     test('all 35 compressed replays visit exactly the original tiles and turn outside the grid for the lever', () => {

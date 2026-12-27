@@ -12,9 +12,10 @@
 // bridge again; from 52 to 96 it walks through Mort Myre to the door. Benches: extra:sweep-routequest-resume-*.
 import { openQuest } from './quest-lib';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
+import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { bloomDropSlot, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, hellhoundRubyTiles, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS, strikingGhast } from '../../packages/workers/src/quest/prep-utils';
 
 const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
@@ -45,9 +46,11 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     // One dialog page per tick; on an option page the option matching the LAST pattern in `pats` that matches any
     // option is taken (so a later step beats an earlier one on a page that offers both).
-    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean): Promise<boolean> => {
-        for (let i = 0; i < maxTicks && !q.stats.died; i++) {
+    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean, stop?: (shutTicks: number) => boolean): Promise<boolean> => {
+        for (let i = 0, shut = 0; i < maxTicks && !q.stats.died; i++) {
             if (ok()) return true;
+            shut = q.dialogOpen() ? 0 : shut + 1;
+            if (stop?.(shut)) return false;
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting && !skipClick?.()) {
                 const opts: any[] = d.options ?? [];
@@ -61,12 +64,25 @@ try {
         }
         return ok();
     };
+    const ghast = () => strikingGhast(q.st()?.nearbyNpcs ?? []);
+    const killGhast = async (label: string): Promise<void> => {
+        const t0 = q.T();
+        for (let i = 0, g = ghast(); g && i < 15; i++, g = ghast()) {
+            await q.guard(label);
+            const { index } = g;
+            if (!q.fighting(g)) await q.attack(g);
+            await q.waitUntil(() => ghast()?.index !== index, 8);
+        }
+        if (q.T() > t0) console.log(`ROUTEQUEST_GHAST ${label} ticks=${q.T() - t0} gone=${!ghast()}`);
+    };
     const talkChat = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80, pick?: (o: string[]) => number | undefined): Promise<void> => {
         for (let i = 0; i < 3 && !ok(); i++) {
             await q.guard(label);
+            // A visible ghast that only stands near does not close the box, so the kill waits for a talk that lost it.
+            if (i > 0) await killGhast(label);
             if (!q.npc(re)) await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 3 }]);
             await q.step(`${label} talk`, () => { const n = q.npc(re); return n ? q.talkTo(n) : q.waitTicks(1); }, () => q.dialogOpen(), 20, 4);
-            await chat(pats, () => ok() && !q.dialogOpen(), maxTicks, pick);
+            await chat(pats, () => ok() && !q.dialogOpen(), maxTicks, pick, undefined, shut => shut > 2 && !!ghast());
         }
         if (!ok()) await q.fail(`talk ${label}`);
     };
@@ -256,7 +272,16 @@ try {
             await q.guard('hellhound');
             const h = q.npc(/^skeleton hellhound$/i);
             await q.attack(h);
-            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === h.index), 60);
+            // Its rubies fall beside its body, where the loot gate of a strict solo account expects nothing from this kill.
+            let named = '';
+            await q.waitUntil(() => {
+                const m = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === h.index);
+                if (m && named !== `${m.tileX}/${m.tileZ}`) {
+                    named = `${m.tileX}/${m.tileZ}`;
+                    for (const t of hellhoundRubyTiles(m)) ownKillLootGuardOf(q.s)?.expectScriptSpawn?.(t.x, t.z, 0, q.s.tick(), UNCUT_RUBY, 1);
+                }
+                return !m;
+            }, 60);
         }
         if (q.npc(/^skeleton hellhound$/i)) await q.fail('hellhound');
         if (FROM < 85) q.milestone(85);

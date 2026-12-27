@@ -1,0 +1,96 @@
+// The goods and XP of a live account on the save of a practice run. Each practice run has its own luck, so its bank at a
+// row edge is not the bank of the live account. A probe from this save plays the next rows with the coins, runes and
+// food that the account owns. The quests, the place and the settings of the save stay.
+import { createHash } from 'node:crypto';
+import { parsePracticeSave } from '../../packages/core/src/player-save';
+
+/** Slot, item and count. */
+type Item = [number, number, number];
+export interface LiveGoods { skills: [level: number, xp: number][]; pack: Item[]; worn: Item[]; bank: Item[] }
+type StatusItem = { id: number; count: number; slot?: number };
+export interface GoodsStatus {
+  skills: { currentLevel: number; xp: number }[];
+  inventory: StatusItem[]; equipment: StatusItem[]; bank: StatusItem[] | null; bankAt: number | null;
+}
+
+// The containers of a save (inv.pack): their id, and the size for a save that holds no such container.
+const CONTAINERS = [['pack', 93, 28], ['worn', 94, 14], ['bank', 95, 0]] as const;
+
+/** The goods in the status file of a live account (.practice/live/status). The bank is the one that it saw last. */
+export function goodsOf(status: GoodsStatus): LiveGoods {
+  if (!status.bankAt || !status.bank?.length) throw Error('the status of the account holds no bank');
+  const placed = (list: StatusItem[]): Item[] => list.map(i => [i.slot!, i.id, i.count]);
+  return checkGoods({
+    skills: status.skills.map(s => [s.currentLevel, s.xp]),
+    pack: placed(status.inventory), worn: placed(status.equipment),
+    bank: status.bank.map((i, slot) => [slot, i.id, i.count]),
+  });
+}
+
+function checkGoods(goods: LiveGoods): LiveGoods {
+  const int = (n: unknown, low: number, high: number) => Number.isSafeInteger(n) && (n as number) >= low && (n as number) <= high;
+  if (goods.skills?.length !== 21 || !goods.skills.every(([level, xp], i) => int(level, i === 3 ? 1 : 0, 255) && int(xp, 0, 200_000_000)))
+    throw Error('the goods hold no 21 skills');
+  for (const [name] of CONTAINERS) {
+    const items = goods[name];
+    if (!Array.isArray(items) || new Set(items.map(i => i[0])).size !== items.length ||
+        !items.every(([slot, id, count]) => int(slot, 0, 1999) && int(id, 0, 65_534) && int(count, 1, 2_147_483_647)))
+      throw Error(`the goods hold an invalid ${name}`);
+  }
+  return goods;
+}
+
+/** The goods as one word for a workflow input, and the short name of that word for the title of the run. */
+export const encodeGoods = (goods: LiveGoods) => Buffer.from(Bun.gzipSync(JSON.stringify(goods))).toString('base64url');
+export const goodsId = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 8);
+export function decodeGoods(text: string, id: string): LiveGoods {
+  if (goodsId(text) !== id) throw Error(`the goods are not those of ${id}`);
+  return checkGoods(JSON.parse(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(text, 'base64url')))));
+}
+
+function container(id: number, size: number, items: readonly Item[]): Buffer {
+  const bySlot = new Map(items.map(i => [i[0], i]));
+  if (items.some(i => i[0] >= size)) throw Error(`container ${id} has ${size} slots`);
+  const out: number[] = [id >> 8, id & 255, size >> 8, size & 255];
+  for (let slot = 0; slot < size; slot++) {
+    const item = bySlot.get(slot);
+    if (!item) { out.push(0, 0); continue; }
+    const [, obj, count] = item, saved = obj + 1;
+    out.push(saved >> 8, saved & 255);
+    if (count < 255) out.push(count);
+    else out.push(255, count >>> 24, count >>> 16 & 255, count >>> 8 & 255, count & 255);
+  }
+  return Buffer.from(out);
+}
+
+/** The save with the XP, the pack, the worn items and the bank of these goods. */
+export function withGoods(raw: Uint8Array, goods: LiveGoods): Uint8Array {
+  const { version } = parsePracticeSave(raw), b = Buffer.from(raw);
+  for (const [i, [level, xp]] of goods.skills.entries()) {
+    b.writeInt32BE(xp * 10, 28 + i * 5);
+    b.writeUInt8(level, 32 + i * 5);
+  }
+  // The variables stand before the containers: two bytes for the id, then 7 bits of the value in each byte. Before
+  // version 7 each one took four bytes.
+  let at = 135;
+  for (let left = b.readUInt16BE(133); left > 0; left--) {
+    at += version < 7 ? 4 : 2;
+    while (version >= 7 && b.readUInt8(at++) & 128);
+  }
+  const head = b.subarray(0, at), parts = new Map<number, Buffer>();
+  for (let left = b.readUInt8(at++); left > 0; left--) {
+    const start = at, id = b.readUInt16BE(at), size = b.readUInt16BE(at + 2);
+    at += 4;
+    for (let slot = 0; slot < size; slot++) {
+      const empty = b.readUInt16BE(at) === 0;
+      at += 2;
+      if (!empty) at += b.readUInt8(at) === 255 ? 5 : 1;
+    }
+    parts.set(id, b.subarray(start, at));
+  }
+  for (const [name, id, size] of CONTAINERS) parts.set(id, container(id, parts.get(id)?.readUInt16BE(2) ?? size, goods[name]));
+  const body = Buffer.concat([head, Buffer.from([parts.size]), ...parts.values(), b.subarray(at, -4)]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(Bun.hash.crc32(body) >>> 0);
+  return Buffer.concat([body, crc]);
+}

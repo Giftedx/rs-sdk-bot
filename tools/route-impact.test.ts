@@ -7,8 +7,8 @@ import { SAVE_FINGERPRINT_VERSION } from '../packages/core/src/player-save';
 import { DEP_CACHE_VERSION, ROUTE_QUERY_MODULE } from '../scripts/measure/dep-cache';
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import {
-  analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, DIRTY_TREE_STATUS_ARGS, dirtyTreeRefusal,
-  dispatchBatch, findModuleRunsAsync, formatCompare, formatImpact, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
+  analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, dirtyTreeRefusal,
+  dispatchBatch, findModuleRunsAsync, formatCompare, formatImpact, gitBlobDigestAt, gitTreeEntry,
   orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickContentAddressedRun, planClosureReuse,
   materializeAt, prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, staticFullChainRefusal, type ClosureCacheSnapshot,
 } from './route-impact';
@@ -159,7 +159,7 @@ test('pickContentAddressedRun reuses only a plain passing or running run of the 
   jobs[7] = jobs[8] = jobs[2]!;
   const pick = (runs: ReturnType<typeof run>[]) => pickContentAddressedRun({
     runs, route: 'strict', seeds: '7,8,9', targetSha: sha, segmentSignatures: [],
-    harnessFiles: [], sdkPatchFiles: [], conservativeClosure: new Set(),
+    harnessFiles: [], conservativeClosure: new Set(),
     jobsOf: id => jobs[id]!, artifactsOf: id => arts[id] ?? [], manifestsOf: () => null,
     diffBetween: () => [], treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk', digestAt: () => '-',
   })?.id;
@@ -188,10 +188,9 @@ test('--run refuses a branch that lacks base commits: their changes would read a
   expect(behindRefusal(0, 'claude/x', 'master')).toBeNull();
   expect(behindRefusal(4, 'claude/x', 'master')).toBe('rebase claude/x onto origin/master first: it lacks 4 commit(s) of master, whose changes would show as its own');
   expect(dirtyTreeRefusal('')).toBeNull();
-  expect(dirtyTreeRefusal(' m vendor/rs-sdk\n')).toBeNull();
   expect(dirtyTreeRefusal(' M packages/core/src/walk.ts\n')).toContain('commit and push');
-  expect(dirtyTreeRefusal(' m vendor/rs-sdk\n M packages/core/src/walk.ts\n')).toContain('commit and push');
-  expect(DIRTY_TREE_STATUS_ARGS).toContain('--ignore-submodules=dirty');
+  // An edit in the SDK is not in the pushed commit either.
+  expect(dirtyTreeRefusal(' M vendor/rs-sdk\n')).toContain('commit and push');
 });
 
 test('BUG-R1: runtime module records still mark Worker thread scripts, content packs, and bunfig.toml', () => {
@@ -217,7 +216,7 @@ test('pickContentAddressedRun reuses a head run dispatched with only --hydrate-r
   const pick = (title: string) => pickContentAddressedRun({
     runs: [{ id: 200, status: 'completed', conclusion: 'success', display_title: title, head_sha: sha, head_branch: 'agent/topic' }],
     route: 'strict', seeds: '7,8,9', targetSha: sha, segmentSignatures: [],
-    harnessFiles: [], sdkPatchFiles: [], conservativeClosure: new Set(),
+    harnessFiles: [], conservativeClosure: new Set(),
     jobsOf: () => jobs, artifactsOf: () => arts, manifestsOf: () => null,
     diffBetween: () => [], treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk', digestAt: () => '-',
   });
@@ -242,7 +241,7 @@ test('BUG-R5: pickContentAddressedRun reuses queued runs with no materialized jo
   ];
   const pick = (run: (typeof runs)[number], jobs: string[], arts: { name: string; expired: boolean }[]) => pickContentAddressedRun({
     runs: [run], route: 'strict', seeds: '7,8,9', targetSha: shaA, segmentSignatures: [],
-    harnessFiles: [], sdkPatchFiles: [], conservativeClosure: new Set(),
+    harnessFiles: [], conservativeClosure: new Set(),
     jobsOf: () => jobs, artifactsOf: () => arts, manifestsOf: () => null,
     diffBetween: () => [], treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk', digestAt: () => '-',
   })?.id;
@@ -259,29 +258,25 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   const jobs = [7, 8, 9].map(s => `route-chain strict s${s}`);
   const arts = (sha: string) => [7, 8, 9].map(s => ({ name: `route-chain-strict-s${s}-${sha}`, expired: false }));
   const segSigs = [{ key: 'r:strict:00', signature: 'sig0' }, { key: 'r:strict:01', signature: 'sig1' }];
-  const harnessFiles = ['bunfig.toml', 'scripts/measure/bench-exec.ts'];
-  const sdkPatchFiles = ['patches/rs-sdk-working.patch', 'rs-sdk.pin'];
+  const harnessFiles = ['bunfig.toml', 'rs-sdk.pin', 'scripts/measure/bench-exec.ts'];
   const conservativeClosure = new Set([
-    ...harnessFiles, ...sdkPatchFiles, 'scripts/measure/route-cases.ts', 'seg0.ts', 'seg1.ts', 'unused-branch.ts',
+    ...harnessFiles, 'scripts/measure/route-cases.ts', 'seg0.ts', 'seg1.ts', 'unused-branch.ts',
     'packages/core/src/route-worker.ts', 'vendor/rs-sdk/server/content/pack/obj.pack',
   ]);
 
   const filesBySha: Record<string, Record<string, string>> = {
     [shaBase]: {
-      'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2',
-      'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2',
+      'bunfig.toml': 'h1', 'rs-sdk.pin': 'p1', 'scripts/measure/bench-exec.ts': 'h2',
       'seg0.ts': 's0', 'seg1.ts': 's1', 'unused-branch.ts': 'u1',
       'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1',
     },
     [shaPr]: {
-      'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2',
-      'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2',
+      'bunfig.toml': 'h1', 'rs-sdk.pin': 'p1', 'scripts/measure/bench-exec.ts': 'h2',
       'seg0.ts': 's0', 'seg1.ts': 's1', 'unused-branch.ts': 'u2-changed',
       'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1',
     },
     [shaMaster]: {
-      'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2',
-      'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2',
+      'bunfig.toml': 'h1', 'rs-sdk.pin': 'p1', 'scripts/measure/bench-exec.ts': 'h2',
       'seg0.ts': 's0', 'seg1.ts': 's1', 'unused-branch.ts': 'u2-changed',
       'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1',
     },
@@ -291,8 +286,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
     ...buildRouteManifest({
       route: 'strict',
       seed,
-      harness: { 'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2' },
-      sdkAndPatches: { 'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2' },
+      harness: { 'bunfig.toml': 'h1', 'rs-sdk.pin': 'p1', 'scripts/measure/bench-exec.ts': 'h2' },
       vendorTreeDigest: 'v1',
       segments: [
         { i: 0, id: 'start', key: 'r:strict:00', signature: 'sig0', caseHash: 'c0', startFingerprint: 'new-account', endFingerprint: 'fp0', ticks: 3, ok: true, depSource: 'loaded', deps: { 'seg0.ts': 's0', 'bunfig.toml': 'h1' } },
@@ -307,7 +301,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   const crossBranch = pickContentAddressedRun({
     runs: [{ id: 100, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaPr, head_branch: 'agy/feature' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     jobsOf: () => jobs, artifactsOf: () => arts(shaPr), manifestsOf: () => null,
     diffBetween: () => ['docs/plans/joined-plan.md'],
     treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
@@ -319,7 +313,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   const inFlight = pickContentAddressedRun({
     runs: [{ id: 101, status: 'in_progress', conclusion: null, display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     jobsOf: () => jobs, artifactsOf: () => [], manifestsOf: () => null,
     diffBetween: () => ['README.md'],
     treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
@@ -331,7 +325,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   const manifestHit = pickContentAddressedRun({
     runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
     manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
     diffBetween: () => ['unused-branch.ts'],
@@ -345,7 +339,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   expect(pickContentAddressedRun({
     runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
     manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
     diffBetween: () => [],
@@ -353,12 +347,12 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
     digestAt,
   })).toBeUndefined();
 
-  // (b) 1-byte mutation in route-worker.ts or obj.pack or bunfig.toml or patches/*.patch
-  for (const mutated of ['packages/core/src/route-worker.ts', 'vendor/rs-sdk/server/content/pack/obj.pack', 'bunfig.toml', 'patches/rs-sdk-working.patch']) {
+  // (b) 1-byte mutation in route-worker.ts or obj.pack or bunfig.toml or rs-sdk.pin
+  for (const mutated of ['packages/core/src/route-worker.ts', 'vendor/rs-sdk/server/content/pack/obj.pack', 'bunfig.toml', 'rs-sdk.pin']) {
     expect(pickContentAddressedRun({
       runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
       route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-      harnessFiles, sdkPatchFiles, conservativeClosure,
+      harnessFiles, conservativeClosure,
       jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
       manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
       diffBetween: () => [mutated],
@@ -371,7 +365,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   expect(pickContentAddressedRun({
     runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
     manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s, DEP_CACHE_VERSION - 1)])),
     diffBetween: () => ['unused-branch.ts'],
@@ -385,7 +379,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   expect(pickContentAddressedRun({
     runs: [{ id: 103, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     allowCodeZeroDiff: false,
     jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
     manifestsOf: () => new Map([7, 8, 9].map(s => {
@@ -401,7 +395,7 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
   expect(pickContentAddressedRun({
     runs: [{ id: 103, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     allowCodeZeroDiff: false,
     jobsOf: () => jobs, artifactsOf: () => arts(shaBase), manifestsOf: () => null,
     diffBetween: () => ['docs/plans/joined-plan.md', 'packages/core/test/foo.test.ts'],
@@ -409,21 +403,21 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
     digestAt,
   })).toEqual({ id: '103', sha: shaBase, branch: 'master', mode: 'zero-diff' });
 
-  // (e) Finding #2: adding/deleting patches/extra.patch between candSha and targetSha must refuse even manifest reuse
-  // (cannot bypass via vendorMatched: true even if HEAD deleted patches/extra.patch from sdkPatchFiles).
+  // (e) Finding #2: a changed SDK path between candSha and targetSha must refuse even manifest reuse
+  // (cannot bypass via vendorMatched: true).
   expect(pickContentAddressedRun({
     runs: [{ id: 104, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
     route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
-    harnessFiles, sdkPatchFiles, conservativeClosure,
+    harnessFiles, conservativeClosure,
     jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
     manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
-    diffBetween: () => ['patches/extra.patch'],
+    diffBetween: () => ['vendor/rs-sdk'],
     treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
     digestAt,
   })).toBeUndefined();
 });
 
-test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry resolve real commits cleanly', () => {
+test('gitBlobDigestAt, changedFilesBetween, and gitTreeEntry resolve real commits cleanly', () => {
   const dir = mkdtempSync(join(tmpdir(), 'route-impact-git-'));
   const g = (args: string[]) => {
     const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
@@ -435,7 +429,6 @@ test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry
     g(['config', 'user.email', 'test@example.com']);
     g(['config', 'user.name', 'Test']);
     mkdirSync(join(dir, 'src'), { recursive: true });
-    mkdirSync(join(dir, 'patches'), { recursive: true });
     writeFileSync(join(dir, 'src/a.ts'), 'export const x = 1;\n');
     mkdirSync(join(dir, 'src/sub'));
     mkdirSync(join(dir, 'knowledge'));
@@ -444,21 +437,18 @@ test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry
     writeFileSync(join(dir, 'src/sub/index.ts'), "import '../a'; import '../table'; // café");
     writeFileSync(join(dir, 'src/data.json'), '{"price":7}');
     writeFileSync(join(dir, 'rs-sdk.pin'), 'abc123\n');
-    writeFileSync(join(dir, 'patches/a.patch'), 'diff1\n');
     writeFileSync(join(dir, 'README.md'), 'v1\n');
     g(['add', '.']);
     g(['commit', '-q', '-m', 'c1']);
     const c1 = g(['rev-parse', 'HEAD']);
 
     writeFileSync(join(dir, 'README.md'), 'v2\n');
-    writeFileSync(join(dir, 'patches/b.patch'), 'diff2\n');
+    writeFileSync(join(dir, 'rs-sdk.pin'), 'def456\n');
     g(['add', '.']);
     g(['commit', '-q', '-m', 'c2']);
     const c2 = g(['rev-parse', 'HEAD']);
 
-    expect(changedFilesBetween(c1, c2, dir)).toEqual(['README.md', 'patches/b.patch']);
-    expect(gitSdkPatchFilesAt(c1, dir)).toEqual(['patches/a.patch', 'rs-sdk.pin']);
-    expect(gitSdkPatchFilesAt(c2, dir)).toEqual(['patches/a.patch', 'patches/b.patch', 'rs-sdk.pin']);
+    expect(changedFilesBetween(c1, c2, dir)).toEqual(['README.md', 'rs-sdk.pin']);
     prefetchGitBlobDigestsAt(c1, ['src/a.ts', 'README.md', 'missing.ts'], dir);
     prefetchGitBlobDigestsAt(c2, ['src/a.ts', 'README.md'], dir);
     expect(gitBlobDigestAt(c1, 'src/a.ts', dir)).toBe(gitBlobDigestAt(c2, 'src/a.ts', dir));
@@ -642,7 +632,7 @@ test('planClosureReuse and classifyGitStatus hit cleanly and fail closed on ever
   });
 
   const snapshot: ClosureCacheSnapshot = {
-    version: 1,
+    version: 2,
     headSha: 'a'.repeat(40),
     vendorGitlink: '160000 commit deadbeef\tvendor/rs-sdk',
     closures: {
@@ -653,9 +643,7 @@ test('planClosureReuse and classifyGitStatus hit cleanly and fail closed on ever
       'scripts/solo.ts': ['scripts/solo.ts'],
     },
     caseEntries: ['scripts/cook.ts', 'scripts/mine.ts'],
-    harness: ['bunfig.toml', 'scripts/measure/bench-exec.ts'],
-    harnessFiles: ['bunfig.toml', 'scripts/measure/bench-exec.ts'],
-    sdkPatchFiles: ['rs-sdk.pin', 'patches/rs-sdk-working.patch'],
+    harness: ['bunfig.toml', 'rs-sdk.pin', 'scripts/measure/bench-exec.ts'],
     routeTableDeps: ['scripts/measure/route-cases.ts', 'scripts/ironman-live-run/plan-stages.ts'],
     benchCaseLoaderDeps: ['scripts/measure/aio-bench-cases.ts'],
     serviceClosure: ['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts'],
@@ -684,7 +672,7 @@ test('planClosureReuse and classifyGitStatus hit cleanly and fail closed on ever
     'scripts/measure/route-cases.ts',
     'scripts/ironman-live-run/plan-stages.ts',
     'scripts/measure/aio-bench-cases.ts',
-    'patches/rs-sdk-working.patch',
+    'rs-sdk.pin',
     'packages/core/src/worker-release/closure.ts',
     'scripts/helper-lib.ts', // top-level script not in caseEntries or cached.entries could gain import.meta.main
   ]) {

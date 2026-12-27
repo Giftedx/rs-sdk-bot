@@ -16,6 +16,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import type { Session } from '../../packages/core/src/inprocess';
 import { canFitGroundItem, canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { lootItemKey, selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
+import { aemadStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 
 const BEADS = [1470, 1472, 1474, 1476];
 const IMP = 708;
@@ -40,7 +41,8 @@ const SEE = 20;
 // stamps its level-up here and not at a later fight.
 const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
 
-// Use the combat logout window to reach the next step's bank or the boats to Wizards' Tower.
+// Use the combat logout window to reach the next step's bank or the boats to Wizards' Tower. STRICT_IMP_AEMAD=1 goes there
+// past Aemad's shop for the ropes and the wool of later quests (quest/passing-stops.ts aemadStop).
 export function impExit(camp: { x: number; z: number }, target: number, coins: number, destination?: string) {
     if (target !== 99 || camp.x !== 2625 || camp.z !== 3217) return;
     return destination !== 'bank' && coins >= 60 ? { x: 2679, z: 3275, level: 0 } : { x: 2655, z: 3283, level: 0 };
@@ -250,6 +252,7 @@ if (import.meta.main) {
         const ok = have.every(n => n >= 1) && !attackLeft();
         const exit = campAt && impExit(campAt, ATTACK_TARGET, held(995), process.env.STRICT_IMP_EXIT);
         if (ok && exit && t0 + cap - s.tick() >= 100) {
+            if (process.env.STRICT_IMP_AEMAD === '1') await aemadStop(routeHandle(s));
             const leg = await goTo(s, world, exit, accountOf(s), { legTimeoutTicks: 100 });
             if (!leg.ok) console.log(`STRICT_IMP_EXIT ${leg.detail ?? leg.reason}`);
         }

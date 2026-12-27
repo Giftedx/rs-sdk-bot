@@ -180,6 +180,15 @@ async function rubGloryDest(
     throw Error(`haggis-stage7: Glory teleport matching ${destRe.source} failed`);
 }
 
+export function gloryToEdgeville(main: Session, stop: () => boolean) {
+    return rubGloryDest(main, /edgeville/i,
+        p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
+}
+
+export function chargedGamesNecklace(items: readonly { id: number; count: number }[]) {
+    return GAMES_NECKLACE_IDS.find(id => items.some(item => item.id === id && item.count > 0));
+}
+
 async function bankAndWithdrawKit(
     main: Session,
     m: Meter,
@@ -199,7 +208,11 @@ async function bankAndWithdrawKit(
         seen.add(it.id);
         await send(main, m, { type: 'bankDeposit', slot: it.slot, amount: -1 });
     }
-    for (const req of reqs) {
+    // Mining can spend one charge on the way to the rocks. Burthorpe only needs one more.
+    const kit = reqs.map(req => req.id === OBJ_GAMES_8
+        ? { ...req, id: chargedGamesNecklace(bankItems(main)) ?? req.id }
+        : req);
+    for (const req of kit) {
         const have = countId(main, req.id);
         if (have >= req.count) continue;
         let b = bankItems(main).find(x => x.id === req.id && x.count >= req.count - have);
@@ -217,7 +230,7 @@ async function bankAndWithdrawKit(
     await send(main, m, { type: 'closeModal' });
     const ok = await waitUntil(
         main,
-        () => !bankOpen(main) && reqs.every(r => countId(main, r.id) >= r.count),
+        () => !bankOpen(main) && kit.every(r => countId(main, r.id) >= r.count),
         { timeoutTicks: 25 },
     );
     if (!ok) throw Error('haggis-stage7: bank kit withdraw timed out');
@@ -362,11 +375,70 @@ async function setProtectMelee(main: Session, wantOn: boolean, isStopped: () => 
     if (finalOn !== wantOn) throw Error(`haggis-stage7: Protect from Melee failed to reach ${wantOn}`);
 }
 
-async function runDruidicRitualLowCombat(
+async function gamesRoomExit(main: Session, isStopped: () => boolean) {
+    await rubTeleport(
+        main,
+        GAMES_NECKLACE_IDS,
+        /burthorpe/i,
+        p => p.worldZ > 4500,
+        isStopped,
+    );
+    for (let i = 0; i < 40 && !isStopped(); i++) {
+        const p = main.sdk.getState()?.player;
+        if (p && p.worldZ < 4000) break;
+        if (p?.level === 0) {
+            const st0 = (main.sdk.getState()?.nearbyLocs ?? []).find((l: any) => l.id === 4622 && l.x <= 2208);
+            if (st0) await main.direct({ type: 'interactLoc', x: st0.x, z: st0.z, locId: st0.id, optionIndex: 1, reason: 'SDK' });
+            else await main.direct({ type: 'walkTo', x: 2207, z: 4936, running: true, reason: 'SDK' });
+        } else {
+            const st1 = (main.sdk.getState()?.nearbyLocs ?? []).find((l: any) => l.id === 4627);
+            if (st1) await main.direct({ type: 'interactLoc', x: st1.x, z: st1.z, locId: st1.id, optionIndex: 1, reason: 'SDK' });
+            else await main.direct({ type: 'walkTo', x: 2206, z: 4934, running: true, reason: 'SDK' });
+        }
+        await tick(main);
+    }
+}
+
+export async function finishHerblore(main: Session, hm: Meter) {
+    const herbJobs: Job[] = [];
+    for (const st of ladder(HERBLORE, level(main, 'Herblore')).filter(s => s.band.out)) {
+        const [unf, sec] = Object.keys(st.band.inputs);
+        for (let i = 0; i < st.actions; i++) {
+            herbJobs.push({ use: objId(unf!), on: objId(sec!), level: st.band.from, band: st.band.name, xp: st.band.xp });
+        }
+    }
+    const herbOk = await bankProduction(main, hm, herbJobs, {
+        keep: /^$/,
+        pairSlots: 2,
+        perLoad: 14,
+        clear: 'close',
+        closeWhileProducing: true,
+    });
+    if (!herbOk) throw Error('haggis-stage7: Herblore bankProduction failed');
+    if (level(main, 'Herblore') < 99 || xp(main, 'Herblore') < xpForLevel(99)) {
+        const topUp: Job[] = Array.from({ length: 2 }, () => ({
+            use: 111,
+            on: 247,
+            level: 78,
+            band: 'zamorak',
+            xp: 175,
+        }));
+        await bankProduction(main, hm, topUp, {
+            keep: /^$/,
+            pairSlots: 2,
+            perLoad: 2,
+            clear: 'close',
+            closeWhileProducing: true,
+        });
+    }
+}
+
+export async function runDruidicRitualLowCombat(
     main: Session,
     m: Meter,
     capTicks: number,
     isStopped: () => boolean,
+    from: 'necklace' | 'taverley' = 'necklace',
 ): Promise<{ hpMin: number }> {
     let hpMin = main.sdk.getState()?.player?.hp ?? 10;
     const offWatch = main.onTick(() => {
@@ -381,27 +453,7 @@ async function runDruidicRitualLowCombat(
     });
 
     try {
-        await rubTeleport(
-            main,
-            GAMES_NECKLACE_IDS,
-            /burthorpe/i,
-            p => p.worldZ > 4500,
-            isStopped,
-        );
-        for (let i = 0; i < 40 && !isStopped(); i++) {
-            const p = main.sdk.getState()?.player;
-            if (p && p.worldZ < 4000) break;
-            if (p?.level === 0) {
-                const st0 = (main.sdk.getState()?.nearbyLocs ?? []).find((l: any) => l.id === 4622 && l.x <= 2208);
-                if (st0) await main.direct({ type: 'interactLoc', x: st0.x, z: st0.z, locId: st0.id, optionIndex: 1, reason: 'SDK' });
-                else await main.direct({ type: 'walkTo', x: 2207, z: 4936, running: true, reason: 'SDK' });
-            } else {
-                const st1 = (main.sdk.getState()?.nearbyLocs ?? []).find((l: any) => l.id === 4627);
-                if (st1) await main.direct({ type: 'interactLoc', x: st1.x, z: st1.z, locId: st1.id, optionIndex: 1, reason: 'SDK' });
-                else await main.direct({ type: 'walkTo', x: 2206, z: 4934, running: true, reason: 'SDK' });
-            }
-            await tick(main);
-        }
+        if (from === 'necklace') await gamesRoomExit(main, isStopped);
 
         const q = await openQuest({ session: main, burst: true, cap: capTicks, eatAt: 6, food: [OBJ_SHARK], lumbridgeOk: true });
         try {
@@ -533,12 +585,7 @@ export async function runHaggisStage7(
         await runImpCatcher(main, Math.max(400, cap - (main.tick() - t0)));
         const magicAfterImp = level(main, 'Magic');
         await clearDialogs(main, m, 'close');
-        await rubGloryDest(
-            main,
-            /edgeville/i,
-            p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515,
-            isStopped,
-        );
+        await gloryToEdgeville(main, isStopped);
         const toEdge = await goTo(
             main,
             world,
@@ -574,7 +621,7 @@ export async function runHaggisStage7(
             m,
             new Set(),
             [
-                { id: OBJ_GAMES_8, count: 1, label: 'Games necklace(8)' },
+                { id: OBJ_GAMES_8, count: 1, label: 'charged Games necklace' },
                 { id: OBJ_GLORY_4, count: 1, label: 'Amulet of glory(4)' },
                 { id: OBJ_PRAYER_POTION_4, count: 1, label: 'Prayer potion(4)' },
                 { id: OBJ_SHARK, count: 4, label: 'Shark' },
@@ -593,12 +640,7 @@ export async function runHaggisStage7(
         if (herbloreAfterDruidic < 28 || xp(main, 'Herblore') < 6_250) {
             throw Error(`haggis-stage7: Druidic Ritual ended at Herblore ${herbloreAfterDruidic} (${xp(main, 'Herblore')} xp)`);
         }
-        await rubGloryDest(
-            main,
-            /edgeville/i,
-            p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515,
-            isStopped,
-        );
+        await gloryToEdgeville(main, isStopped);
         const backEdge = await goTo(
             main,
             world,
@@ -613,37 +655,7 @@ export async function runHaggisStage7(
         const hm = meter(main, 'Herblore');
         const herbStart = main.tick();
         await depositAllInventory(main, hm, EDGEVILLE_BANK_SPOT, isStopped);
-        const herbJobs: Job[] = [];
-        for (const st of ladder(HERBLORE, level(main, 'Herblore')).filter(s => s.band.out)) {
-            const [unf, sec] = Object.keys(st.band.inputs);
-            for (let i = 0; i < st.actions; i++) {
-                herbJobs.push({ use: objId(unf!), on: objId(sec!), level: st.band.from, band: st.band.name, xp: st.band.xp });
-            }
-        }
-        const herbOk = await bankProduction(main, hm, herbJobs, {
-            keep: /^$/,
-            pairSlots: 2,
-            perLoad: 14,
-            clear: 'close',
-            closeWhileProducing: true,
-        });
-        if (!herbOk) throw Error('haggis-stage7: Herblore bankProduction failed');
-        if (level(main, 'Herblore') < 99 || xp(main, 'Herblore') < xpForLevel(99)) {
-            const topUp: Job[] = Array.from({ length: 2 }, () => ({
-                use: 111,
-                on: 247,
-                level: 78,
-                band: 'zamorak',
-                xp: 175,
-            }));
-            await bankProduction(main, hm, topUp, {
-                keep: /^$/,
-                pairSlots: 2,
-                perLoad: 2,
-                clear: 'close',
-                closeWhileProducing: true,
-            });
-        }
+        await finishHerblore(main, hm);
         const herbloreTicks = main.tick() - herbStart;
         const herbloreLevel = level(main, 'Herblore');
         const herbloreXp = xp(main, 'Herblore');

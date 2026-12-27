@@ -205,6 +205,56 @@ gives 1,957 ticks (652 rolls); at the measured 3.06 ticks a cycle, about 2,000. 
 2,257. Gap: practice preset runs to Fishing 80, not a live run from 78 to 99; spot moves over 2,000 ticks are in the
 3.06 only as far as these runs saw them.
 
+## Fish and cook at the Lumbridge river
+
+**Claim:** Fishing 74 to 99 and Cooking 33 to 99 take 142 ticks less at the Lumbridge river than at Shilo Village, and the
+river needs no quest. The bot fishes trout and salmon with the knife reset and cooks each load on the permanent fire at
+(3245,3246). It makes no fire. It drops the cooked fish, and the last load stays in the pack.
+**Conditions:** `FISH_BANK=lumbridge FISH_KNIFE=1 FISH_COOK_99=1 FISH_UNTIL_LEVEL=99`
+(`packages/workers/src/gather/fishing.ts` `runLumbridgeFlyCooking`), a knife, a normal log and 5,000 coins. Gerrant in Port
+Sarim sells the rod and 598 feathers for 4,376 coins. The south spots are 10 to 11 steps from the fire, the north spots 18
+to 21. `FISH_KIT_ONLY=<x>/<z>` only gets the kit and ends. The tile is the next place of the run: the log and the knife come
+from the spawns on the way to it. `FISH_KIT_ALSO=<id,...>` takes one of each of these items out of the bank with the kit.
+`FISH_FOOD_LOADS=<n>` banks n cooked loads for later rows, late in the row, where no cook burns. A load with 10 trout goes
+first, because Tenzing of Death Plateau takes 10.
+**Evidence:** ticks of hosted run 51771059157 (lockstep, `bun tools/hosted-bench.ts`):
+
+| Case | What it plays | Seed 7 | Seed 8 | Seed 9 |
+|---|---|---|---|---|
+| `extra:fish-cook-lumbridge-fire` | the row from the Port Sarim dock, with the shop | 4,143 | 4,068 | 4,102 |
+| `extra:fish-cook-shilo-fire` | the row at Shilo Village with the same levels (`FISH_COOK_FIRE=1`, first step) | 4,277 | 4,246 | 4,216 |
+| `extra:river-order-plain` | Sea Slug, Imp Catcher and the walk to Bob's shop, without the row | 961 | 955 | 957 |
+| `extra:river-order-kit` | the same, the kit bought before Imp Catcher and the row after it | 4,938 | 4,853 | 4,955 |
+| `extra:river-order-first` | the same, the row before Imp Catcher | 5,097 | 5,122 | 5,062 |
+| `extra:river-order-castle` | the row from the castle kitchen, the kit in the pack | 3,953 | 4,019 | 3,977 |
+| `extra:river-stops` | the row with a stop each 1,050 ticks, 6 ticks added for each of 3 relogs | 4,190 | 4,142 | 4,159 |
+| `extra:river-stop-at-fire` | a start at Fishing 96 in the shut fire house, raw and cooked fish in the pack | 898 | 865 | 972 |
+| `extra:river-short-shelf` | the kit alone and then the row, while a second account holds the shelf short; 6 ticks added for each of 4 relogs | 4,155 | 4,101 | 4,096 |
+
+One banked load costs 92 to 132 ticks: `extra:fish-cook-lumbridge-food` takes 4,240, 4,200 and 4,194 ticks, and
+`extra:fish-cook-lumbridge-fire` 4,143, 4,068 and 4,102 (run 51783443348, seeds 7, 8, 9). The plan row needs that load. With
+the last load alone (21 or 22 fish) Regicide has too little food, and Dragon Slayer steals cakes first.
+
+`extra:river-order-kit` less `extra:river-order-plain` is the price of the row with the shop and each walk: 3,977, 3,898 and
+3,998 ticks. `extra:fish-cook-lumbridge-fire` plays 22 or 23 loads: 2,220 to 2,292 ticks to fish and to walk back to the
+spots, 1,677 to 1,705 to walk to the fire and cook, and 120 to 137 from the shop to the river.
+On the live world the fire serves each player at the same time, and a spot is not used up. The spots move between the south
+and the north. The bot takes the spot with the shortest way to it and to the fire. When both schools go north while it
+stands in the south with 17 or more raw fish, it cooks them first. The door of the house at (3246,3244) shuts 500 ticks after
+each open, and the bot opens it from each side.
+
+Gerrant's shelf holds 1,000 feathers when it is full. One feather comes back each tick and a rod each 100 ticks, and other
+players buy there too. The bot buys what the shelf has. It buys a rest of up to 12 feathers in game, one a tick. A larger
+rest is a logged-out wait (`wait_offline`), because another look at the shelf costs each open board 12 ticks: the relog, the
+login and the shop. An empty shelf asks 12 coins a feather, 7,181 for the kit, so with fewer coins the bot waits until the
+shelf is full enough for them. The row itself waits as at a contested resource, up to 36 times. A run with `FISH_KIT_ONLY`
+waits two times at most, then ends ok with what it has, and the row buys the rest. In `extra:river-short-shelf` a second
+account holds the shelf at 300 feathers in the first login and empty in the next three
+(`scripts/measure/river-short-shelf.ts`). The kit is complete there after 65, 66 and 72 ticks, the 4 relogs included. A full
+shelf gives it from the same tile in 24, 24 and 27. With two accounts in the world the ticks of this case differ between
+runs of the same code: run 51769949012 has 65, 60 and 72 up to the kit.
+**Gap:** practice only. The row ends with 20 to 23 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
+
 ## Contested respawns: the take on the first state
 
 **Claim:** a bot takes a contested respawn (a ground obj such as grapes or snape grass, or a loc such as a rock or a

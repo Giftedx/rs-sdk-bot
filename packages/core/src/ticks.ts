@@ -70,6 +70,24 @@ export async function locWhenShown<L>(s: TickSource, find: () => L | undefined, 
     return find();
 }
 
+/** The ticks with no animation and no step that show a click with no effect: a swing of an axe or a pickaxe animates each 4 ticks. */
+export const IDLE_CLICK_TICKS = 6;
+
+/**
+ * A check for one wait after a click: true when the account did nothing for `ticks` ticks in a row. The server can drop a click on a
+ * tree, a rock or a fishing spot with no message (its random event roll), so a script that waits for the item alone waits to its limit.
+ */
+export function stoodIdle(s: TickSource, ticks = IDLE_CLICK_TICKS): () => boolean {
+    let since = s.tick(), x: number | undefined, z: number | undefined;
+    return () => {
+        const p = s.sdk.getState()?.player;
+        if (p?.animId !== -1 || p.worldX !== x || p.worldZ !== z) since = s.tick();
+        x = p?.worldX;
+        z = p?.worldZ;
+        return s.tick() - since >= ticks;
+    };
+}
+
 export function waitUntil(s: TickSource, pred: (st: any) => boolean, opts: { timeoutTicks: number; signal?: AbortSignal; idleMs?: number }): Promise<boolean> {
     if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
     if (opts.signal?.aborted) return Promise.resolve(false);

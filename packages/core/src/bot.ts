@@ -20,6 +20,7 @@ export {
     closeWithin,
     deathRecoveryOf,
     finishHooks,
+    kittenBoxOpen,
     ledgerIdleByOf,
     ledgerOf,
     logoutAdapter,

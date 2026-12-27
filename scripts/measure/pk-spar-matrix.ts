@@ -2,7 +2,7 @@
 // SPAR_KITS), so one run of about a minute covers every matchup once. This runs the case for each seed and prints,
 // for each matchup, side A's kills, deaths, mean net damage for each 100 ticks and the shop cost of each kit.
 // Usage: bun scripts/measure/pk-spar-matrix.ts [--case extra:spar-kits-x8[,<case>...]] [--parallel 1] [--seeds 1,2] [--a <profile>] [--b <profile>] [--a-opts <json>] [--b-opts <json>] [--kits a:b,c:d] [--wait 2]
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { benchCases } from './aio-bench-cases';
 import { kitCost } from '../../packages/planner/src/pk-kits';
@@ -64,6 +64,8 @@ if (import.meta.main) {
     for (const seed of seeds) {
         await waitForMemory(root, undefined, parallel);
         const escapedPattern = `^(${keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`;
+        // A bench that refuses to start writes no row: the row of the run before must not stand for this one.
+        rmSync(resolve(root, out), { force: true });
         Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', escapedPattern, '--parallel', String(parallel), '--no-keep', '--wait', wait, '--seed', String(seed), ...extraSets],
             { cwd: root, env: { BENCH_PORT_BASE: '21600', ...process.env, FLEET_SIDE: 'local', BENCH_OUT: out }, stdout: 'ignore', stderr: 'inherit', windowsHide: true });
         let rows: { case: string; ok: boolean; result: string | null }[] = [];

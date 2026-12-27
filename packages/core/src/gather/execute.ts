@@ -338,7 +338,13 @@ const inRatPen = (t: Tile) => t.level === 0 && t.x >= RAT_PEN.x0 && t.x <= RAT_P
 // then the Falador range and furnace: 2,249 ticks to stage. Sand, seaweed, planks is a 1,374-tile tour against 1,606.
 export const KILL_ORDER_EXACT = 6;
 const TOPO_ORDER_EXACT = 8;
-const freeKill = (g: Gather) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g));
+// An NPC beside the quest start that asks for coins alone joins it too, so its errand comes last. Throne of Miscellania
+// from Shilo Village kept its list order: flowers on Miscellania, a shortbow in Taverley, a sickle on Miscellania again.
+// That took 1,265 ticks to stage (hosted run 51757821094 seed 7), against 375 to 502 with one trip to the island.
+const START_NPC_REACH = 40;
+const soldAtStart = (g: Gather, destination: Tile | undefined) => g.how === 'npc' && !!destination && !gatherInputIds(g).length
+    && cheb(NPC_SOURCES[g.id]!.tile, destination) <= START_NPC_REACH;
+const freeKill = (g: Gather, destination: Tile | undefined) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g)) || soldAtStart(g, destination);
 function gatherInputIds(g: Gather): number[] {
     if (g.how === 'use') {
         const src = USE_SOURCES[g.id];
@@ -426,7 +432,7 @@ export function killTourOrder(gathers: readonly Gather[], start: Tile, destinati
     }
     for (let a = 0; a < gathers.length;) {
         let b = a;
-        while (b < gathers.length && freeKill(gathers[b]!)) b++;
+        while (b < gathers.length && freeKill(gathers[b]!, destination)) b++;
         if (b - a < 2 || b - a > KILL_ORDER_EXACT) {
             a = Math.max(b, a + 1);
             continue;
@@ -467,6 +473,19 @@ export function nextMineSite(
     const go = toGo ?? (() => 0);
     const site = ranked.find(t => (cheb(here, t) + go(t) - go(here)) / 2 < respawnTicks);
     return site ? { site, rest: [site, ...ranked.filter(t => t !== site)] } : null;
+}
+
+// The wait at a kill place that shows no free animal, and how far the wait sees one.
+const KILL_EMPTY_WAIT_TICKS = 30, KILL_VIEW_TILES = 15;
+
+/**
+ * The spawns of `rest` that an empty kill place in view of `here` rules out: a pen with no animal at one spawn has none
+ * at the next. None when no other place is left, or when the walk to it takes longer than the waits at these spawns.
+ */
+export function emptyKillSpawns(rest: readonly Tile[], here: Tile): Tile[] {
+    const inView = rest.filter(t => t.level === here.level && cheb(here, t) <= KILL_VIEW_TILES);
+    const next = rest.find(t => !inView.includes(t));
+    return next && cheb(here, next) / 2 < KILL_EMPTY_WAIT_TICKS * inView.length ? inView : [];
 }
 
 // Source tiles that a walk found no route to (walk/goto.ts "no route to"; a search that ran out of budget proves
@@ -1009,7 +1028,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     }
     // An animal behind a fence has no route (`reachable` false): the attack is never sent and the fight waits it out
     // (900 idle ticks beside the chickens at 3198,3355 on a strict Demon Slayer run).
-    const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false && !npcDead(n, st());
+    const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= KILL_VIEW_TILES && n.reachable !== false && !npcDead(n, st());
     const npc = killTarget(st(), ids, (s.client as { selfSlot?: unknown } | undefined)?.selfSlot)
         ?? (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => Number(a.index === tally.lost) - Number(b.index === tally.lost) || a.distance - b.distance)[0];
     tally.lost = undefined;
@@ -1038,7 +1057,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             if ((moved as {success?: boolean} | undefined)?.success && await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0 ||
                 cheb(here(), other) <= 1, {timeoutTicks: 16})) return 'continue';
         }
-        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0 || (dying && !dyingInView()), { timeoutTicks: tally.kills ? 100 : 30 });
+        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0 || (dying && !dyingInView()), { timeoutTicks: tally.kills ? 100 : KILL_EMPTY_WAIT_TICKS });
         tally.idle += s.tick() - t0;
         if (!found) return 'break';
         return 'continue';
@@ -1094,7 +1113,11 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // The server refuses an attack on an animal that another player hit in the last 8 ticks.
     const refused = gameTextWatch(() => st()?.gameMessages, /someone else is fighting that/i);
     const r: any = spell ? await cast() : await s.bot.attack(npc);
-    if (!r?.success) { await waitTicks(s, refused() ? 1 : 2); return 'continue'; }
+    if (!r?.success) {
+        tally.lost = npc.index;
+        await waitTicks(s, refused() ? 1 : 2);
+        return 'continue';
+    }
     tally.fights++;
     const currentTarget = () => st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
     const gone = () => {
@@ -1121,7 +1144,12 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     let lastSign = sign(), signAt = s.tick();
     const stale = () => {
         const now = sign();
-        if (now !== lastSign || now.startsWith('true')) { lastSign = now; signAt = s.tick(); }
+        // The client can keep the target selected behind an obstacle. Only renew a
+        // stationary lock without a hit when the NPC is actually fighting us.
+        if (now !== lastSign || (now.startsWith('true') && targetsMe(st(), currentTarget(), (s.client as { selfSlot?: unknown } | undefined)?.selfSlot))) {
+            lastSign = now;
+            signAt = s.tick();
+        }
         return !spell && s.tick() - signAt > KILL_STALE_TICKS;
     };
     // The other player's hits change the animal's health, so stale() stays false until that player has killed it: a live
@@ -1142,7 +1170,10 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             return 'continue';
         }
         if (finished() || s.tick() >= end) break;
-        if (stale() && !isAnyWindowOpen(st())) return 'continue';
+        if (stale() && !isAnyWindowOpen(st())) {
+            tally.lost = npc.index;
+            return 'continue';
+        }
         if (isAnyWindowOpen(st())) {
             if (isServiceWindowOpen(st())) return { error: 'service window blocks kill gather' };
             if (resumed) return 'continue';
@@ -1552,6 +1583,7 @@ export async function gatherItems(
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
         const bare: Tile[] = [];
+        const empty = new Set<string>();
         const gatherStart = held(g.id);
         let walks = 0, refused = 0;
         let nearBlocked: Tile | null = null, nearRetries = 0;
@@ -1563,7 +1595,7 @@ export async function gatherItems(
             if (nearBlocked && farFromNear(opts.near!, at)) continue;
             // No walk to a source for a spare alone.
             if (held(g.id) >= target || held(g.id) >= floor || walks >= SOURCE_WALKS || passingOver()) break;
-            if (bare.some(u => sameCluster(u, at))) continue;
+            if (bare.some(u => sameCluster(u, at)) || empty.has(tileKey(at))) continue;
             if (unreachable.some(u => sameCluster(u, at))) continue;
             walks++;
             const beforeTrip = scope?.trip;
@@ -1638,7 +1670,13 @@ export async function gatherItems(
                         : g.how === 'loc' ? await stepLoc(ctx, g)
                         : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1, floor);
                 if (typeof outcome === 'object') return outcome.error;
-                if (outcome === 'break') break;
+                if (outcome === 'break') {
+                    if (g.how === 'kill' && !tally.fights && !tally.kills) {
+                        const rest = sources.slice(k + 1).filter(t => !empty.has(tileKey(t)) && !unreachable.some(u => sameCluster(u, t)));
+                        for (const t of emptyKillSpawns(rest, here())) empty.add(tileKey(t));
+                    }
+                    break;
+                }
                 if (outcome === 'unreachable') {
                     if (g.how === 'spawn' && opts.near && sameCluster(at, opts.near)) {
                         nearBlocked = at;

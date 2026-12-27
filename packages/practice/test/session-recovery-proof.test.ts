@@ -1108,7 +1108,7 @@ test('the relay binds dual-stack, falls back to IPv4 loopback only on EAFNOSUPPO
 });
 
 test('the world client reaches the IPv4 world when another listener on ::1 accepts and drops the same port',async()=>{
- // The world binds 0.0.0.0 only. A ::1 listener that closes each socket gave 'socket connection was closed unexpectedly'.
+ // The world binds IPv4 only. A ::1 listener that closes each socket gave 'socket connection was closed unexpectedly'.
  const world=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>new Response(new URL(req.url).pathname)});
  let stale:{stop(closeActive?:boolean):void}|undefined;
  try{

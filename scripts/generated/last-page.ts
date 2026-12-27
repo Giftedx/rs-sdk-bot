@@ -18,7 +18,6 @@ const MAY_PAUSE = /~|@|\bp_pausebutton\b|\bp_delay\b|\bp_countdialog\b|\bif_open
 export const MIN_LITERAL_CHARS = 12;
 // A statement anywhere in a script that can show a page after the script ends.
 const QUEUES_PAGE = /\bstat_advance\b|\b(?:weak|strong|long)?queue\b/;
-const queuesPage = (b: Block): boolean => b.lines.some(l => QUEUES_PAGE.test(l));
 
 export interface Block { header: string; kind: string; name: string; lines: string[] }
 

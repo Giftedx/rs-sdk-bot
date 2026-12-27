@@ -255,10 +255,10 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     quest_horror_fight: horror({ x: 2516, z: 4634 }, { 351: HD_LIT + (63 << 16) }),
     // Beside Irena, south of the Shantay Pass (spawn 3303,3113, maps/m51_48.jm2).
     quest_desertrescue: tt({ x: 3303, z: 3112 }),
-    // Debug (TT_FROM=shabim): beside Al Shabim's tent, %desertrescue 10 (the mine guard asked for a pineapple), the
+    // Debug (TT_FROM=10): beside Al Shabim's tent, %desertrescue 10 (the mine guard asked for a pineapple), the
     // metal key (1839), the scimitar and the slave clothes in the pack.
     quest_desertrescue_shabim: tt({ x: 3170, z: 3034 }, { 197: 10 }, [1839, 1333, 1844, 1845, 1846], []),
-    // Debug (TT_FROM=ana): east of the mine cave, %desertrescue 17 (pineapple given), slave clothes worn, metal key.
+    // Debug (TT_FROM=17): east of the mine cave, %desertrescue 17 (pineapple given), slave clothes worn, metal key.
     quest_desertrescue_ana: tt({ x: 3286, z: 9415 }, { 197: 17 }, [1839, 1333], SLAVE_WORN),
     // Beside Parroty Pete at the Ardougne zoo aviary (spawn 2611,3285, maps/m40_51.jm2).
     quest_eadgar: eadgar({ x: 2612, z: 3285 }),
@@ -314,11 +314,11 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
 
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
-    // Debug (ZQ_FROM=mound): beside the mound with the quest started (%zombiequeen 1).
+    // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).
     quest_zombiequeen_mound: zq({ x: 2921, z: 2997 }, { 116: 1 }),
-    // Debug (ZQ_FROM=azr): in Ah Za Rhoon below the fissure (%zombiequeen 7), the candle and rope used.
+    // Debug (ZQ_FROM=70): in Ah Za Rhoon below the fissure (%zombiequeen 7), the candle and rope used.
     quest_zombiequeen_azr: zq({ x: 2898, z: 9401 }, { 116: 7 }, [], 14, [1755, 1794, 526, 526, 526]),
-    // Debug (ZQ_FROM=cairn): east of the Cairn Isle rocks, Ah Za Rhoon done (%zombiequeen 8, both scrolls read: bits
+    // Debug (ZQ_FROM=73): east of the Cairn Isle rocks, Ah Za Rhoon done (%zombiequeen 8, both scrolls read: bits
     // 5 and 6), Zadimus' remains and the 2 scrolls in the pack.
     quest_zombiequeen_cairn: zq({ x: 2796, z: 2979 }, { 116: 8, 117: 96 }, [610, 607, 608], 14, [1755, 1794, 526, 526, 526]),
 

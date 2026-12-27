@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { MEALS_BY_HEAL, nextMeal } from './eat-to-full';
+import { bankMeals, MEALS_BY_HEAL, nextMeal } from './eat-to-full';
 
-test('the meal heals come from the content (consume_normal.dbrow heal_7, 9, 10, 12, 14, 20)', () => {
+test('the meal heals come from the content (consume_normal.dbrow heal_7, 9, 10, 12, 13, 14, 20)', () => {
     expect(MEALS_BY_HEAL).toEqual([
-        { id: 333, heal: 7 }, { id: 329, heal: 9 }, { id: 361, heal: 10 }, { id: 379, heal: 12 }, { id: 373, heal: 14 }, { id: 385, heal: 20 },
+        { id: 333, heal: 7 }, { id: 329, heal: 9 }, { id: 361, heal: 10 }, { id: 379, heal: 12 }, { id: 365, heal: 13 }, { id: 373, heal: 14 }, { id: 385, heal: 20 },
     ]);
 });
 
@@ -24,4 +24,16 @@ test('AT comes from an argument, else from the environment, and must be a level'
     expect(parseAt(['AT=50'], '60')).toBe(50);
     expect(parseAt([], undefined)).toBeUndefined();
     expect(() => parseAt([], '0')).toThrow('not a level');
+});
+
+test('the bank gives the meals that the pack lacks', () => {
+    // Live WeeHaggis after a death by a player: 1 of 99 hitpoints, an empty pack, 14 trout and 16 salmon in the bank.
+    const bank = [{ id: 333, count: 14 }, { id: 329, count: 16 }];
+    expect(bankMeals(bank, [], 1, 50)).toEqual([{ id: 333, amount: 7 }]);
+    expect(bankMeals([{ id: 333, count: 2 }, { id: 329, count: 16 }], [], 1, 50)).toEqual([{ id: 333, amount: 2 }, { id: 329, amount: 4 }]);
+    expect(bankMeals(bank, [{ id: 385 }, { id: 385 }], 1, 50)).toEqual([{ id: 333, amount: 2 }]);
+    expect(bankMeals(bank, [{ id: 385 }], 40, 50)).toEqual([]);
+    expect(bankMeals([], [], 1, 50)).toEqual([]);
+    // Each meal that the bank gives is one that the eater knows.
+    expect(nextMeal(bankMeals([{ id: 365, count: 9 }], [], 1, 50), 49)).toBe(365);
 });

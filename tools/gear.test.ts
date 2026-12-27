@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { best, canWear, loadGear, sumBonuses } from './gear';
+import { best, canWear, gearLines, loadGear, sumBonuses } from './gear';
 
 const gear = loadGear();
 const named = (n: string) => gear.find(g => g.debugname === n)!;
@@ -17,4 +17,35 @@ test('best ranks a slot by weighted bonuses and leaves out what the account cann
     expect(best(gear, 'righthand', { stabAttack: 1 }).some(g => g.staffOnly)).toBe(false);
     expect(canWear(named('rune_platebody'), { defence: 99 }, new Set(['Lost City']))).toBe(false);
     expect(sumBonuses([named('rune_platebody'), named('rune_platelegs')]).magicAttack).toBe(-51);
+});
+
+const ranked = async (...argv: string[]) => { const [head, ...rows] = await gearLines(['best', ...argv]); return { head: head!, items: rows.map(r => r.trim().split(/\s+/)[1]!) }; };
+
+test('best ranks a weapon by strength and attack, an arrow by ranged strength, armour by defence, and says so first', async () => {
+    const weapons = await ranked('righthand');
+    expect(weapons.head).toBe('righthand: 272 items ranked by strength + rangeStrength + the highest attack bonus (the attack rate does not count)');
+    expect(weapons.items).toContain('abyssal_whip');
+    expect(weapons.items.some(i => i === 'rune_claws' || i.includes('staff'))).toBe(false);
+    expect((await ranked('quiver')).items[0]).toBe('rune_arrow');
+    expect((await ranked('torso')).head).toBe('torso: 69 items ranked by stabDefence:1,slashDefence:1,crushDefence:1,magicDefence:1,rangeDefence:1');
+    expect((await ranked('righthand', '--weights', 'rangeAttack:2,rangeStrength', '--top', '1')).head).toEndWith('ranked by rangeAttack:2,rangeStrength:1');
+    expect((await ranked('ring')).head).toStartWith('ring: each of the 20 items has the score 0 ');
+    expect((await ranked('torso', '--levels', 'defence=40', '--quests', 'lost city')).items).not.toContain('rune_platebody');
+});
+
+test('words join to one name, and a name that nobody knows is refused', async () => {
+    expect((await gearLines(['show', 'rune', 'scimitar'])).map(t => JSON.parse(t).debugname)).toEqual(['rune_scimitar']);
+    expect((await gearLines(['show', 'Rune scimitar', 'abyssal_whip'])).map(t => JSON.parse(t).debugname)).toEqual(['rune_scimitar', 'abyssal_whip']);
+    expect(await gearLines(['show', 'dragonhide', 'body'])).toHaveLength(4);
+    expect(await gearLines(['find', 'rune', 'scimitar'])).toEqual(['1333\trighthand\trune_scimitar\tRune scimitar']);
+    for (const [argv, message] of [
+        [['show', 'rune', 'scimtar'], /^No item has the name rune scimtar\. The nearest: rune_scimitar, /],
+        [['find', 'berserker ring'], /^No item has the name berserker ring\. /],
+        [['best', 'amulet'], /^No slot has the name amulet\. Known: .*front/],
+        [['best', 'torso', '--levels', 'defense=40'], /^No skill has the name defense\. Known: defence, /],
+        [['best', 'torso', '--weights', 'strenght:1'], /^No bonus has the name strenght\. The nearest: strength, /],
+        [['best', 'torso', '--quests', 'Dragon Slayr'], /^No quest has the name Dragon Slayr\. The nearest: Dragon Slayer, /],
+        [['kit'], /^Give a kit: tribrid, /],
+        [['kit', 'tribird'], /^No kit has the name tribird\. The nearest: tribrid/],
+    ] as const) await expect(gearLines(argv)).rejects.toThrow(message);
 });

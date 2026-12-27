@@ -5,7 +5,7 @@ import { directLocRouted } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
-import { componentId } from '../../../core/src/logout';
+import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
@@ -54,6 +54,12 @@ export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99),
     return 25 * Math.ceil(((goal - xp) * perXp + 2 * LOOP_TRIP_RUNES[LAW_RUNE]! + keep - laws) / (24 / 25 + LAW_XP * perXp) / 25);
 }
 
+/** A batch before the laws end pays from this essence count: its one way to the altar bank and back costs about 150 ticks. */
+const TOP_UP_ESSENCE = 75;
+/** True when a loop above Runecraft 54 has laws for its trips but not the `keep` laws of the rows after it. */
+export const lawTopUp = (xp: number, laws: number, keep: number): boolean =>
+    keep > 0 && xp < xpForLevel(99) && lawBatchEssence(xp, laws, undefined, keep) >= TOP_UP_ESSENCE;
+
 /** With too few laws below Runecraft 54: the essence to craft at the loop's own altar, from a bank, until 20 or 54. */
 export function lowBatchEssence(xp: number): number {
     const body = xp >= xpForLevel(20);
@@ -74,11 +80,7 @@ export async function castTeleport(s: Session, to: { spell: string; x: number; z
         const p = s.sdk.getState()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 12;
     };
-    for (let attempt = 0; attempt < 3 && !stop() && !near(); attempt++) {
-        await s.direct({ type: 'clickComponent', componentId: componentId(to.spell), reason: 'SDK' });
-        await waitUntil(s, () => stop() || near(), { timeoutTicks: 8 });
-    }
-    return near();
+    return castUntilLanded(s, to.spell, near, stop);
 }
 
 /** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe or a staff of water

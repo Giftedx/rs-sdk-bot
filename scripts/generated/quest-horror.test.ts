@@ -3,14 +3,26 @@ import { expect, test } from 'bun:test';
 import {
     basaltJumpWaitTicks,
     createJuniorCutsceneGate,
+    createJuniorFight,
     HORROR_BASALT_NORTH,
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
     horrorDoorEntered,
+    JUNIOR_GONE_TICKS,
     juniorDefeated,
     motherTarget,
+    razmireVisitPlanks,
 } from '../../packages/workers/src/quest/horror';
 import { chooseFluffsBoy } from './quest-fluffs';
+
+test('a visit to Razmire buys the planks of the lighthouse bridge only while Horror from the Deep is open', () => {
+    expect(razmireVisitPlanks(6, false, 20, 5000)).toBe(8);
+    expect(razmireVisitPlanks(6, true, 20, 5000)).toBe(6);
+    expect(razmireVisitPlanks(0, false, 20, 5000)).toBe(0);
+    // Free slots and coins limit the extra planks, never those of In Search of the Myreque.
+    expect(razmireVisitPlanks(6, false, 7, 5000)).toBe(7);
+    expect(razmireVisitPlanks(6, false, 20, 600)).toBe(6);
+});
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -20,6 +32,23 @@ test('only a fresh lethal hit on the final junior starts missile cover before th
     expect(juniorDefeated({ ...junior, hp: 1 }, st)).toBe(false);
     expect(juniorDefeated({ ...junior, lastCombatTick: 9420 }, st)).toBe(false);
     expect(juniorDefeated(undefined, st)).toBe(false);
+});
+
+test('one state without the junior does not end its fight, and its death ends it on the next tick', () => {
+    const over = createJuniorFight(), st = { tick: 100 };
+    const alive = { id: 1344, hp: 70, lastCombatTick: 0 };
+    expect(over(alive, st)).toBe(false);
+    expect(over(undefined, st)).toBe(false);
+    expect(over({ ...alive, id: 1345 }, st)).toBe(false);
+    // Each look at the junior starts the count again.
+    for (let i = 1; i < JUNIOR_GONE_TICKS; i++) expect(over(undefined, st)).toBe(false);
+    expect(over({ ...alive, id: 1347 }, st)).toBe(false);
+    expect(over({ id: 1347, hp: 0, lastCombatTick: 99 }, st)).toBe(false);
+    expect(over(undefined, st)).toBe(true);
+    // A death that no state showed ends the fight too.
+    const unseen = createJuniorFight();
+    expect(unseen(alive, st)).toBe(false);
+    expect(Array.from({ length: JUNIOR_GONE_TICKS }, () => unseen(undefined, st))).toEqual([...Array(JUNIOR_GONE_TICKS - 1).fill(false), true]);
 });
 
 test('the emergence animation does not trigger movement or melee protection', () => {
@@ -89,6 +118,19 @@ test('Hazeel Cult cupboard plan matches exact 28 RS2 pages and Gertrude start cl
     const fluffsSrc = readFileSync('scripts/generated/quest-fluffs.ts', 'utf8');
     expect(fluffsSrc).toContain("() => !q.dialogOpen() && q.sawText(/shilop and wilough/i)");
     expect(fluffsSrc).toContain('chooseFluffsBoy(');
+});
+
+test("Hazeel Cult reads its stage from Ceril's answer", async () => {
+    const { cerilStage } = await import('./quest-hazeelcult');
+    const at = (...pages: string[]) => cerilStage(re => pages.some(p => re.test(p)));
+    // ceril_carnillean.rs2:33 (start), :45-48 (2 and 3), :49-60 (4), :69-76 (6 without the armour), :85-88 (7).
+    expect(at("Ok. I'll see what I can do.")).toBe(2);
+    expect(at("That's SIR Ceril to you, you impudent scamp. Show a bit of respect to your betters. And shouldn't you be recovering my armour?")).toBe(2);
+    expect(at('Have you had any luck yet?')).toBe(4);
+    expect(at("I'm fine. Where's my armour?")).toBeUndefined();
+    expect(at("I'm fine. Where's my armour?", "Well what are you waiting for? I'm not paying you to blooming sight see you know!")).toBe(6);
+    expect(at('You owe me money.', "I owe you nothing you scoundrel! Now get out or I'll have Jones throw you out!")).toBe(7);
+    expect(at('Hello there.')).toBeUndefined();
 });
 
 test('chooseFluffsBoy picks the boy with directional line of sight around the Varrock oak tree and rotates on retry', () => {

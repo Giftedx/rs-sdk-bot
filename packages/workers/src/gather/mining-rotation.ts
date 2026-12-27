@@ -285,6 +285,8 @@ export interface RotationOptions {
     knife: boolean;
     drop: boolean;
     bankWhenFull?: boolean;
+    /** Give a route its partial load at the deadline so it can choose a different site. */
+    returnAtLimit?: boolean;
     keepLastLoad?: boolean;
     keep?: readonly number[];
     make1: number;
@@ -366,7 +368,7 @@ export async function runRotationMining(
         const s = d.state();
         if (!s?.player) throw Error('mining session ended');
         if (d.stop()) throw Error('mining stopped');
-        if (d.tick() - start >= o.cap) throw Error('mining tick cap');
+        if (!o.returnAtLimit && d.tick() - start >= o.cap) throw Error('mining tick cap');
         if (s.player.isDead || s.player.lifeId !== me.lifeId || s.player.level !== me.level || hpOf(s) < initialHp) {
             throw Error('mining health or life changed');
         }
@@ -472,6 +474,7 @@ export async function runRotationMining(
         prevXp = xp;
         prevInv = inv;
         if (made >= o.maximum) break;
+        if (o.returnAtLimit && (n - start >= o.cap || n - progress >= o.idleTicks)) break;
         if (n - progress >= o.idleTicks) throw Error('mining no useful ore progress');
         for (const r of rocks) {
             const k = key(r);

@@ -247,7 +247,7 @@ export const EXCLUDED: ExcludedSpec[] = [
     { npc: 'grandtree_foreman', at: { file: `${S}quests/quest_grandtree/scripts/foreman.rs2`, needle: 'p_teleport(0_46_47_11_25);' }, reason: 'Grand Tree quest step (office cutscene).' },
     { npc: 'general_khazard', at: { file: `${S}quests/quest_arena/scripts/general_khazard.rs2`, needle: 'p_teleport(0_40_49_45_5);' }, reason: 'Fight Arena quest jail.' },
     { npc: 'captain_siad', at: { file: `${S}quests/quest_desertrescue/scripts/captain_siad.rs2`, needle: 'p_teleport(^desertrescue_prison_coord);' }, reason: 'Desert mining camp jail.' },
-    { npc: 'desertminingmercenary2', at: { file: `${S}quests/quest_desertrescue/scripts/camp_guard.rs2`, needle: 'p_teleport(^desertrescue_underground_prison_coord);' }, reason: 'Desert mining camp jail.' },
+    { npc: 'desertminingmercenary2', at: { file: `${S}quests/quest_desertrescue/scripts/camp_guard.rs2`, needle: '~desertrescue_teleport_to_cell;' }, reason: 'Desert mining camp jail.' },
     { npc: 'bedabin_guard', at: { file: `${S}quests/quest_desertrescue/scripts/bedabin_nomad_guard.rs2`, needle: 'p_teleport(0_49_47_33_38);' }, reason: 'Tent doorway step.' },
     { npc: 'grandtree_glough', at: { file: `${S}quests/quest_grandtree/scripts/glough.rs2`, needle: 'p_telejump(^grandtree_jail_coord);' }, reason: 'Grand Tree quest jail.' },
     { npc: 'grandtree_narnode', at: { file: `${S}quests/quest_grandtree/scripts/king_narnode.rs2`, needle: 'p_telejump(movecoord(coord, -1, 0, 6399));' }, reason: 'Grand Tree quest trapdoor step.' },

@@ -1,14 +1,27 @@
 # rs-sdk-bot
 
-A team of bots that speedruns a 2004 RuneScape world. **One clock, 22 boards.**
+A team of bots built to win records, finish every quest, earn the best gear and hold the Wilderness in a 2004 RuneScape world.
 
-An Iron Man run is one account that plays alone, with no help from another account. It races 22 hiscore boards at the same time: Overall, 20 skills and Quest Points.
+**One clock, 22 boards.** An Iron Man earns everything alone. One run races Overall, 20 skills and Quest Points at the same time. Each board stops on its own finish tick.
 
-Its clock counts each tick (0.4 seconds) that the account is logged in, and each tick counts on every board that is still open. At the start of a run, one wasted minute costs 150 ticks on 22 boards: 3,300 in all. So the project has one question for each change: does it save ticks?
+Every logged-in tick (0.4 seconds) costs one tick on each open board. Each relog adds six more to each open board. The score is the sum of all 22 finish times. A minute at the start costs 3,300 board ticks. With four boards left it costs 600.
 
-The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
+The hard part is knowing what a tick buys. The miner who stops to bank iron can save a Smithing trip. The smith who makes a better axe can save hundreds of ticks at the willows. Follow the supplies through to the last account or quest that needs them.
 
 ![The race track of a live run: 22 lanes, one for each board, and one white clock line. An open board burns like a fuse up to the clock. Green is ahead of our best run, red is behind it, and the flag is rank 1](docs/images/race-track.webp)
+
+## What the team plays for
+
+There are two attempts at Overall. The [Iron Man runner](scripts/ironman-live-run/) must keep its solo status from the first login. **Haggis** races the all-player record with supplies staged by helpers. Its [launch plan](docs/plans/joined-plan.md#scoreboards) needs a fresh record, a priced margin of at least 2%, supplies and a rehearsal. Only a hiscore proves the win.
+
+| Goal | What counts |
+|---|---|
+| Win skill boards | Give a [specialist](packages/core/src/specialist-boards.ts) a fresh clock when its route can beat the record. Check the rank after the run. |
+| Complete every quest | Read the journals across owned accounts. The [public boards](packages/planner/src/public-hiscores.json) require 147 Quest Points for a single runner. |
+| Collect useful items and best-in-slot gear | Trace each item to a route, unlock or combat kit. The [supply bill](packages/planner/src/supply-bill.ts) covers named needs. The full collection is wider. |
+| Hold the Wilderness | Max the army's seven combat skills and fight with melee, Ranged and Magic. At the Lava Maze, protect access to the two runite rocks and get the ore home. Count kills and control separately. |
+
+The [Fleet Brain](packages/brain/src/) chooses work for these goals. Gold pays for that work. The [controllers](packages/fleet/src/) assign accounts, enforce holds and keep a running stage on its release. The [workers](packages/workers/src/) play the same actions on practice and live. Check the [scoreboard](packages/brain/src/scoreboard.ts) for what the team can prove and the [owner decisions](docs/plans/joined-plan.md#owner-decisions) for why.
 
 ## See the race
 
@@ -18,18 +31,26 @@ On the PC that runs the bots, these commands show more:
 
 ```
 bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards
-bun tools/race.ts DeadHaggis      # all 22 splits of one run, live or finished
+bun tools/race.ts HaggisNew       # all 22 splits of one run, live or finished
 bun tools/race.ts --lost          # the plan rows that cost each live run the most board ticks
 bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```
 
 The first line of a run says how many ticks its Overall finish is ahead of rank 1, or behind it. That is the [time to beat](GLOSSARY.md#language).
 
-In the dashboard, open the Race panel, then **Race track**. Drag the clock to see any tick of the run, or press **Replay**. Each run can race any other run, or the best time of all our runs on each board.
+Open **Race** to see which boards still cost ticks. Once the first board finishes, **Open only** hides completed boards. The score still counts all 22.
+
+Use `--lost` to find work worth reviewing. It groups rows that share work and compares similar receipts. For example, the mining comparison checks iron and axe stock. Legends’ Quest checks the Prayer shortfall after three rewards and owned bones. The gap still includes differences in luck, competition and travel. Test a change on the same seeds before counting a saving.
+
+When a rival is available, open **Race track** to compare runs. You can also compare a run with our best time on each board.
+
+- Drag the clock to inspect a tick, or press **Replay**. **Pause** holds the clock while you read the gaps.
+- Use **Previous** and **Next** to step between confirmed finishes. Boards that finish together share one stop.
+- Press **Back to now** to follow the run again.
 
 ![The dashboard on a live run: the game world on the left, the Race panel on the right, with the board clock, the lead over rank 1, the stage and the 22 splits](docs/images/race-panel.webp)
 
-A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the expected ticks of each stage still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
+In **Gap**, a green minus shows ticks saved against the other run. A red plus shows ticks lost. A `~` marks an estimated finish. Each open board still costs one tick per tick of the [board clock](GLOSSARY.md#language), even after its estimate passes. See [split](GLOSSARY.md#language) for the score rules.
 
 ## Find your way
 
@@ -38,7 +59,7 @@ A split is green when it is faster than our best finished run and red when it is
 | Work on the project | [The working guide](AGENTS.md), then the [current plan](docs/plans/joined-plan.md) |
 | Write or reuse a script | [The script contract](docs/script-contract.md), for scripts, account admission, progress and recovery |
 | Run or repair the fleet | [The operations runbook](docs/fleet-operations.md) |
-| See how the parts connect | [The fleet system map](docs/fleet-system-map.html), in a browser: control paths, job choices, recovery and shared data |
+| See how the parts connect | [The fleet system map](docs/fleet-system-map.html): control paths, job choices, recovery and shared data. GitHub shows its source, so open the file of your clone in a browser |
 | Look up a finding | [The research map](research/INDEX.md) |
 | Look up a word | [The glossary](GLOSSARY.md) |
 
@@ -49,7 +70,7 @@ The project uses the MIT-licensed rs-sdk for [Max Bittker’s live server](GLOSS
 Prerequisites: Bun 1.4.5 (`.bun-version`), Git for Windows (or any Git); Node is not required.
 
 ```
-git -c core.autocrlf=false -c core.eol=lf clone --recurse-submodules <this repo>
+git -c core.autocrlf=false -c core.eol=lf clone --recurse-submodules https://github.com/Giftedx/rs-sdk-bot.git
 cd rs-sdk-bot
 git -C vendor/rs-sdk config core.autocrlf false
 git -C vendor/rs-sdk config core.eol lf
@@ -57,9 +78,9 @@ bun tools/worktree-setup.ts --bench
 bun run check-pin
 ```
 
-Setup installs the dependencies, applies the bot's session observer and prepares the practice server. Without it, each command stops with `Cannot find module '../../../vendor/rs-sdk/...'`. The SDK needs LF line endings for the content pack and local accounts.
+Setup installs the dependencies and prepares the practice server. Without it, each command stops with `Cannot find module '../../../vendor/rs-sdk/...'`. The SDK needs LF line endings for the content pack and local accounts.
 
-For an existing clone, preserve any local edits before switching SDK commits. Run `git submodule sync -- vendor/rs-sdk` to use the fork. See the [SDK notes](patches/rs-sdk.md) for the upgrade steps.
+In an existing clone or worktree, run `bun tools/worktree-setup.ts` after each update that moves the SDK. It moves `vendor/rs-sdk` to the pinned commit and installs its packages again. If a file of the SDK has a local edit, setup names the file and stops. See the [SDK notes](patches/rs-sdk.md) for the upgrade steps.
 
 ## Play your first bot
 
@@ -69,7 +90,7 @@ bun run bench skiller:woodcutting:fresh45
 
 This starts a practice server on your PC and plays a new account from level 1 to 45 Woodcutting. It needs no login and touches no live account. The last table shows the logged-in ticks, the number that every change here tries to lower. The first run also builds the server, which takes about 2 minutes. It needs 5 GB of free memory.
 
-To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a quest name to `bun run bench`.
+To choose another case, run `bun run bench --list <word>`, for example `bun run bench --list fishing`. Then pass the key of the case to `bun run bench`.
 
 ## Commands
 
@@ -78,12 +99,13 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
 | `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run. `--lost` prints the plan rows that cost the most board ticks |
 | `bun tools/typecheck-narrow.ts` | Checks the types of the changed files, their importers and all that these import, in about 8 s with 1.4 GB of memory (CI checks all files) |
-| `bun test <changed-files>` | Runs the unit tests of the changed files (CI runs all tests on each pull request) |
+| `bun tools/test-shards.ts --changed origin/master --list` | Names the test files nearest to your change, for a first local check (CI runs all tests) |
+| `bun test ./<test file>` | Runs one test file. The `./` makes it a path: without it, `bun` searches all folders (CI runs all tests on each pull request) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
-| `bun run check-pin` | Checks `vendor/rs-sdk` commit, gitlink, and observer patch parity against `rs-sdk.pin` |
+| `bun run check-pin` | Checks that `vendor/rs-sdk` has the commit of `rs-sdk.pin` and of the gitlink, with no local edit |
 | `bun packages/brain/src/shadow-cli.ts` | Full-fleet offline Fleet Brain shadow verification (zero live logins) |
-| `bun packages/fleet/src/watchdog.ts` | Runs one watchdog pass (status pruning, controller health, standalone session recovery) |
+| `schtasks /Run /TN rs-sdk-coordinator-watchdog` | Runs one watchdog pass (status pruning, controller health, standalone session recovery). Started by hand, `bun packages/fleet/src/watchdog.ts` makes each controller that it starts a child of your shell, and the controller ends with it |
 | `bun packages/fleet/src/hygiene.ts` | Scans stale auto-stops, expired holds, and dead locks (`--apply` cleans safe findings) |
 
 The Fleet Brain (`packages/brain/`) plans each account, the supplies and the live slots of all fleet sides. The controllers in [Fleet operations](#fleet-operations) run the plan with the nine worker engines in `packages/workers/`. See [fleet-brain-architecture.md](docs/plans/fleet-brain-architecture.md) and [script-contract.md](docs/script-contract.md).
@@ -121,6 +143,7 @@ Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains categor
 Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
 
 A run with `--ready-only` plays a row only after its practice proof is in `scripts/ironman-live-run/ready-rows.json`. It waits logged out at the first row that is not ready.
+An account whose order has `cuts` in `packages/planner/src/ironman-seeds.json` also needs its own whole practice route in `orders` of that file.
 Use `bun tools/ironman-receipts.ts <artifact-parent> <commit> 7,8,9 --qualify` to check the source, saves and clocks.
 Check the action and packet traces separately. Qualification never starts a live run.
 
@@ -130,13 +153,13 @@ Merge upstream changes into the fork. Keep our optimizations and customizations 
 If a change conflicts with revision 289, resolve the conflict before release.
 
 For each bot build, the Git submodule entry and `rs-sdk.pin` identify the exact SDK commit.
-CI and practice use that commit and the same local patch.
+CI, practice and live play use that commit without a local change. Each change to the SDK goes into the fork.
 Advance both references together when the next SDK build passes its checks.
 
 The [submodule configuration](.gitmodules) identifies the repository that supplies the commit.
-The [SDK notes](patches/rs-sdk.md) describe the local changes.
-Check both before an upgrade. When the fork supplies a local change, remove the duplicate patch after testing it.
-Run `bun run check-pin` to check the selected commit and observer patch.
+The [SDK notes](patches/rs-sdk.md) describe our changes and the upgrade steps.
+Check both before an upgrade.
+Run `bun run check-pin` to check the selected commit.
 Compare the fork with upstream separately to find missing changes.
 
 ## Fleet operations

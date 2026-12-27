@@ -418,7 +418,7 @@ _Avoid_: playtime (it has no relog cost), wall time
 _Source_: `tools/race-read.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
 
 **Split**:
-One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the expected ticks of each row still to play. A run with its own order expects the ticks of the practice run of that order. Another run expects the usual ticks of a row: the middle one of its last three passes by our runs. The difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
+One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the expected ticks of each row still to play. A run with its own order expects the ticks of the practice run of that order, at the pace of our finished runs against their practice and then more and more at its own. Another run expects the usual ticks of a row: the middle one of its last three passes by our runs. The difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
 _Avoid_: lap, milestone
 _Source_: `packages/planner/src/race-splits.ts`
 
@@ -428,9 +428,9 @@ _Avoid_: board (a hiscore board), timeline
 _Source_: `openTrack` in `packages/dashboard/race.js`
 
 **Time to beat**:
-The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower.
+The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower. The run that holds rank 1 itself is set against rank 2.
 _Avoid_: target, record (the rank 1 time of a specialist board)
-_Source_: `overallTarget` in `packages/planner/src/race-splits.ts`
+_Source_: `overallTarget` and `overallRival` in `packages/planner/src/race-splits.ts`
 
 **Usual miss**:
 The mean difference between the Overall forecast and the later finish, over our finished runs at the same part of the run. The forecast shows it as "give or take". A run is level with rank 1 while the difference is smaller than the usual miss.
@@ -438,7 +438,7 @@ _Avoid_: error bar, confidence
 _Source_: `usualMiss` in `packages/planner/src/race-splits.ts`
 
 **Best clean pass**:
-The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
+The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. A run that skipped the row gives no pass. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
 _Avoid_: gold split, sum of best segments
 _Source_: `goldPasses` and `lostRows` in `packages/planner/src/race-splits.ts`
 
@@ -463,7 +463,7 @@ _Avoid_: lost Iron Man
 _Source_: `packages/core/src/ironman-status.ts`
 
 **Tick waste**:
-The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. The design is one count, `summarize` in `packages/core/src/ledger.ts`, that every report calls. The three reports sum the line with their own code, and that is debt: `scripts/ironman-live-run/stage-table.ts` (Ironman live logs), `tools/route-ledger.ts` (hosted practice route runs) and `tools/tick-waste.ts` (swarm logs). The PC-12 ratchet of `tools/check-architecture.ts` counts the copies, and the count can only go down.
+The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. The design is one count, `summarize` in `packages/core/src/ledger.ts`, that every report calls. The three reports sum the line with their own code, and that is debt: `scripts/ironman-live-run/stage-table.ts` (live logs of finished runs), `tools/route-ledger.ts` (hosted practice route runs) and `tools/tick-waste.ts` (swarm logs). The PC-12 ratchet of `tools/check-architecture.ts` counts the copies, and the count can only go down. The logs in an account's own folder have one reader, `scripts/ironman-live-run/stage-clock.ts`, for the stage table, the stage review, the stage audit and `tools/race.ts`.
 _Avoid_: lag, downtime
 _Source_: `packages/core/src/ledger.ts`, `tools/tick-waste.ts`, `tools/route-ledger.ts`
 
@@ -478,7 +478,7 @@ _Avoid_: audit (`tools/ironman-stage-audit.ts` checks the open stages of one acc
 _Source_: `tools/ironman-stage-review.ts`
 
 **Ready gate**:
-The stop of an Iron Man run with `--ready-only` before the first stage of its order whose plan row is not in `scripts/ironman-live-run/ready-rows.json`. Each row there names its review PRs and its practice proof. The run stops logged out and ends with `RESULT ok`. The swarm keeps the stop row in the end record and does not log the account in while the row is not ready. When a later `ready-rows.json` holds the row, the swarm starts the job again with the same args (`packages/core/src/ironman-ready-rows.ts`, the reader that the runner also uses).
+The stop of an Iron Man run with `--ready-only` before the first stage of its order whose plan row is not in `scripts/ironman-live-run/ready-rows.json`. Each row there names its review PRs and its practice proof. An account whose order has cuts also needs an entry in `orders`, with its whole practice route and the cuts of that route. Without it the run stops before the first row that the order plays in another way. The run stops logged out and ends with `RESULT ok`. The swarm keeps the stop row in the end record and does not log the account in while the row is not ready. When a later `ready-rows.json` holds the row, the swarm starts the job again with the same args (`packages/core/src/ironman-ready-rows.ts`, the reader that the runner also uses).
 _Avoid_: whitelist
 _Source_: `scripts/ironman-live-run/ready-gate.ts`
 
@@ -488,7 +488,7 @@ _Avoid_: pre-plan, warm cache
 _Source_: `tools/route-prewarm.ts`, `packages/fleet/src/live-update/prewarm.ts`, `packages/core/src/route-plan.ts`
 
 **Relog**:
-A login after the first login of an account. Each relog adds `RELOG_PENALTY_TICKS` (6) to every open board. A takeover and a reconnect are not relogs. A stun relog logs out during a pickpocket stun. `STUN_RELOG` in the thieving worker sets when it does that. The planner counts the charge. No worker reads the constant.
+A login after the first login of an account. Each relog adds `RELOG_PENALTY_TICKS` (6) to every open board. A takeover and a reconnect are not relogs. A stun relog logs out during a pickpocket stun. `STUN_RELOG` in the thieving worker sets when it does that. The planner counts the charge, and a worker that can wait logged out compares the wait with it (`packages/core/src/relog-cost.ts`).
 _Avoid_: log out thing, reconnect (for a relog)
 _Source_: `vendor/rs-sdk/server/engine/src/util/Playtime.ts`, `packages/planner/src/haggis/model.ts`, `packages/workers/src/gather/thieving.ts`, `packages/core/src/bot/relog.ts`
 
@@ -523,7 +523,7 @@ _Avoid_: guide (without the name)
 _Source_: [Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)
 
 **Run lessons**:
-The board-ticks that the Ironman live runs lost, by cause, and the fixes for the next run in order of board-ticks saved. The Master Guide also lists the IrnBru losses. Put a new loss in the run lessons.
+The document of where the ticks of the Ironman live runs go, the open cuts for the next account in order of board-ticks, and the ideas that gave no gain. The Master Guide also lists the IrnBru losses. Put a new loss or a new cut in the run lessons.
 _Avoid_: lessons list, lost wins
 _Source_: `research/ironman-run-lessons.md`
 
@@ -540,7 +540,7 @@ _Avoid_: kit (for a training loadout)
 _Source_: `scripts/gear-reconcile.ts`, `packages/planner/src/gear-progression.ts`, `packages/core/src/open-board-style.ts`
 
 **Best-in-slot**:
-The best item for one equipment slot under given levels and stat weights. `bun tools/gear.ts best <slot>` queries `knowledge/gear.json`. No full best-in-slot target table exists.
+The best item for one equipment slot under given levels and stat weights. `bun tools/gear.ts best <slot>` ranks `knowledge/gear.json`: a weapon by strength and its highest attack bonus, an arrow by ranged strength, another item by its five defence bonuses. Its first line gives the weights, and `--weights` sets others. The attack rate does not count. No full best-in-slot target table exists.
 _Avoid_: BiS (in new text)
 _Source_: `packages/knowledge/src/gear-query.ts`, `tools/gear.ts`
 

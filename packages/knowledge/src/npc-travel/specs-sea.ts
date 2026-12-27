@@ -136,7 +136,7 @@ export const SEA_SPECS: Spec[] = [
         trigger: { file: F.hajedy, needle: '[opnpc1,brimhavencartdriver]' },
         options: ["Yes please, I'd like to go to Shilo Village."], optionsFile: F.hajedy,
         to: { at: { file: F.hajedy, needle: 'p_teleport(0_44_46_18_7);' } },
-        fare: { coins: null, rule: '5% of carried coins, minimum 10, maximum 200 (calc_shilocart_cost).', at: [{ file: F.hajedy, needle: 'def_int $cost = calc((inv_total(inv, coins) * 5) / 100);' }, { file: F.hajedy, needle: '$cost = 10;' }, { file: F.hajedy, needle: '$cost = 200;' }] },
+        fare: { coins: null, rule: '5% of carried coins, minimum 10, maximum 200 (calc_shilocart_cost).', at: [{ file: F.hajedy, needle: 'def_int $cost = divide(inv_total(inv, coins), 20);' }, { file: F.hajedy, needle: '$cost = 10;' }, { file: F.hajedy, needle: '$cost = 200;' }] },
         requires: [{ varp: 'zombiequeen', op: '>=', constant: 'zombiequeen_complete', at: { file: F.hajedy, needle: 'if(%zombiequeen < ^zombiequeen_complete) {' } }],
         notes: ['The brimhavencart loc op2 starts the same dialogue when Hajedy is within 7 tiles.'],
     },
@@ -145,7 +145,7 @@ export const SEA_SPECS: Spec[] = [
         trigger: { file: F.vigroy, needle: '[opnpc1,shilocartdriver]' },
         options: ["Yes please, I'd like to go to Brimhaven."], optionsFile: F.vigroy,
         to: { at: { file: F.vigroy, needle: 'p_teleport(0_43_50_24_14);' } },
-        fare: { coins: null, rule: '5% of carried coins, minimum 10, maximum 200 (calc_shilocart_cost in hajedy.rs2).', at: [{ file: F.hajedy, needle: 'def_int $cost = calc((inv_total(inv, coins) * 5) / 100);' }, { file: F.hajedy, needle: '$cost = 10;' }, { file: F.hajedy, needle: '$cost = 200;' }] },
+        fare: { coins: null, rule: '5% of carried coins, minimum 10, maximum 200 (calc_shilocart_cost in hajedy.rs2).', at: [{ file: F.hajedy, needle: 'def_int $cost = divide(inv_total(inv, coins), 20);' }, { file: F.hajedy, needle: '$cost = 10;' }, { file: F.hajedy, needle: '$cost = 200;' }] },
         notes: ['The shilocart loc op2 starts the same dialogue when Vigroy is within 7 tiles. The handler checks no quest varp.'],
     },
 ];

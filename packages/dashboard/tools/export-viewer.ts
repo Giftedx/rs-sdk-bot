@@ -20,6 +20,9 @@ export function earlyCacheScript(cacheName: string, files: string[]) {
     return `<script>(async()=>{const g=globalThis,m=v=>!!(v&&typeof v.has==='function'&&typeof v.get==='function'&&typeof v.set==='function'&&typeof v.delete==='function');let p;try{p=g.parent&&g.parent.__atlasCachePrefetch}catch{}const f=m(p&&p.files)?p.files:(m(g.__atlasCachePrefetch&&g.__atlasCachePrefetch.files)?g.__atlasCachePrefetch.files:new Map());const s=g.__atlasCachePrefetch={files:f,ready:null};const r=(async()=>{try{if(p&&p.ready)await p.ready;const b=new URL(${JSON.stringify(`caches/${cacheName}/`)},document.baseURI).pathname,c=await caches.open(${JSON.stringify(cacheName)});for(const n of ${JSON.stringify(files)}){const u=b+n;if(f.has(u)||await c.match(u))continue;const q=fetch(u).then(async d=>{if(d&&d.ok&&d.status===200&&(!d.headers||!d.headers.get('Content-Range'))){if(c.put)await c.put(u,d);return true}f.delete(u);return false},()=>{f.delete(u);return false});f.set(u,q)}}catch{}})();s.ready=r;await r})()</script>`;
 }
 export function hostedIndex(html: string, early = '') {
+    // A policy covers only what stands after it, so nothing of the build may load before it.
+    const policy = html.search(/<meta http-equiv="Content-Security-Policy" content="\s*default-src 'none';/);
+    if (policy < 0 || /<(?:script|link|style)/.test(html.slice(0, policy))) throw Error('viewer index.html has no content policy before its first file');
     html = once(html, /<script src="\/coi-serviceworker\.js"><\/script>/, '', 'coi service worker');
     html = html.replaceAll('href="/favicon.ico"', 'href="favicon.ico"').replaceAll('src="/static/', 'src="static/').replaceAll('href="/static/', 'href="static/');
     if (/(?:src|href)="\//.test(html)) throw Error('viewer index.html still has an absolute path');
@@ -29,14 +32,8 @@ export function hostedIndex(html: string, early = '') {
 // the site root, so its public path and its cache path become relative to where each script runs. main is true for
 // the entry script that asset-manifest.json names; that script must hold every feature the page drives.
 export function hostedScript(main: boolean, text: string) {
-    // Webpack inlines the build machine's import.meta.url in wasm-gzip's fallback.
-    // Use the emitted WASM asset, relative to the page or the worker script.
-    if (text.includes('file:///')) {
-        const wasm = text.match(/"static\/media\/(wasm_gzip_bg\.[a-f0-9]+\.wasm)"/)?.[1];
-        if (wasm) text = text.replace(/"file:\/\/\/[^"\r\n]+\/node_modules\/wasm-gzip\/wasm_gzip\.js"/g,
-            JSON.stringify((main ? 'static/media/' : '../media/') + wasm));
-        if (text.includes('file:///')) throw Error('Local file URL in the viewer build');
-    }
+    // Webpack writes the build machine's path in place of import.meta.url.
+    if (text.includes('file:///')) throw Error('Local file URL in the viewer build');
     if (main) {
         text = once(text, /\b([A-Za-z_$][\w$]*)\.p="\/"/, '$1.p=new URL(".",document.baseURI).pathname', 'main public path');
         text = once(text, /\b([A-Za-z_$][\w$]*)="\/caches\/"/, '$1=new URL("caches/",document.baseURI).pathname', 'cache path');

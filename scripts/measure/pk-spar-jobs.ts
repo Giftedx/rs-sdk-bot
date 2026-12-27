@@ -62,6 +62,8 @@ if (import.meta.main) {
             for (let i = 0; i < 30 && procs < 2; i++) { await Bun.sleep(10_000); procs = procsFor(freemem() / 2 ** 30); }
             if (procs < 2) { console.log(`JOB ${process.argv[2 + n]} not run: ${(freemem() / 2 ** 30).toFixed(1)} GB free`); continue; }
             const sets = [`SPAR_A=${job.a}`, `SPAR_B=${job.b}`, `SPAR_PROCS=${procs}`, ...(job.swap ? ['SPAR_SWAP=1'] : []), ...(job.optsA ? [`SPAR_A_OPTS=${job.optsA}`] : []), ...(job.optsB ? [`SPAR_B_OPTS=${job.optsB}`] : [])];
+            // A bench that refuses to start writes no row: the row of the run before must not stand for this one.
+            rmSync(out, { force: true });
             Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', `^${job.key}$`, '--parallel', '1', '--no-keep', '--seed', job.seed, ...sets.flatMap(s => ['--set', s])],
                 { cwd: root, env: { BENCH_PORT_BASE: '21700', ...process.env, BENCH_OUT: out }, stdout: 'ignore', stderr: 'ignore', windowsHide: true });
             let line = 'no row';

@@ -202,6 +202,12 @@ describe('skills perf pass 4 parity and lazy-loading', () => {
         const quests = new Set(['Dragon Slayer', 'Monkey Madness']);
 
         const melee = selectCombatLoadout('melee', stock, levels, quests);
+        const whip = [{ id: 4151, count: 1 }];
+        const strength = { trainSkill: 'Strength', requireWeapon: true };
+        const shared = { ...strength, allowSharedXp: true };
+        expect(selectCombatLoadout('melee', whip, { Attack: 87 }, quests, strength).worn.weapon).toBeNull();
+        expect(selectCombatLoadout('melee', whip, { Attack: 87 }, quests, shared).worn.weapon?.id).toBe(4151);
+        expect(selectCombatLoadout('melee', whip, { Attack: 69 }, quests, shared).worn.weapon).toBeNull();
         expect(melee.worn.weapon?.id).toBe(1333);
         expect(melee.worn.body?.id).toBe(1127);
         expect(melee.worn.shield?.id).toBe(1201);

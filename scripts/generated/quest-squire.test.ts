@@ -8,7 +8,7 @@ describe('quest-squire pie', () => {
         // back to Wydin for 495 ticks, and a second burn failed the row.
         const source = readFileSync('scripts/generated/quest-squire.ts', 'utf8');
         const step = source.slice(source.indexOf('if (FROM < 4) {'), source.indexOf("q.milestone(4);"));
-        expect(step.indexOf("await q.walk('to port sarim', TO_THURGO.slice(0, 2));")).toBeGreaterThan(0);
+        expect(step.indexOf("await q.walk('to port sarim', southward(TO_THURGO.slice(0, 2)));")).toBeGreaterThan(0);
         expect(step.indexOf('await bakePie();')).toBeGreaterThan(step.indexOf("'to port sarim'"));
         expect(step.indexOf("'thurgo pie'")).toBeGreaterThan(step.indexOf('await bakePie();'));
         // The cook is the shared gather step (range, burn, remake), and a burn buys the redberries from Wydin first.

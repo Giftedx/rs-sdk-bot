@@ -15,7 +15,7 @@ import type { GearSources, NpcGate } from '../../knowledge/src/gear-sources';
 
 const ROOT = resolve(import.meta.dir, '..', '..', '..');
 
-/** The highest market ask, in multiples of the item's content value, that counts as obtainable (scripts/autopilot.ts gearLimit). */
+/** The highest market ask, in multiples of the item's content value, that counts as obtainable. */
 export const GEAR_ASK_LIMIT = 5;
 /** The lowest market ask, in multiples of the item's content value, that is a real seller: an ask of 1 coin never fills. */
 export const GEAR_ASK_FLOOR = 0.2;

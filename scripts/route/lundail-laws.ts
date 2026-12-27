@@ -4,9 +4,17 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
+//   The trip buys the elemental, cosmic and nature runes of RUNES_HELD before the laws: a dear law shelf costs laws only.
 //   [MAGIC_PENDING_XP=quests: NATURES_TO_LEVEL counts the Magic XP that open quests still pay]
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
+//   [LAPS_TO_AGILITY=<level>: laps of the Wilderness Agility course on the way out, less the Agility XP of open quests]
+//   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
+//   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
+// Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
+// extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
+// extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast.
+import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
     depositAllExcept,
@@ -14,18 +22,25 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCellar, lundailExitLaws, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay, wildHunterError } from '../../packages/workers/src/quest/legends-prep';
+import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { accountServer } from '../../packages/core/src/quest-complete';
+import { censusExclude, playersIn, readWorldRoster, RESOURCE_SITES, watchSite } from '../../packages/core/src/site-census';
+import { ownedAccounts } from '../../packages/core/src/tradeguard';
+import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
 import { lundailLawTrip } from './regicide-prep';
-import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
 export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 
 const LAW = 563;
+/** Air, water, earth, fire and mind: the runes that the rune shops of the towns restock. */
+const TOWN_RUNES: ReadonlySet<number> = new Set([556, 555, 557, 554, 558]);
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 
 export { LUNDAIL_FOR_PRESETS, LUNDAIL_TOPUP_MIN };
@@ -65,8 +80,8 @@ export function lundailNaturesShort(
 }
 
 /** One stock line for each rune: the largest shortfall that any list gives it. */
-export function mergeRuneShort(...lists: { id: number; pattern: RegExp; short: number }[][]): { id: number; pattern: RegExp; short: number }[] {
-    const byId = new Map<number, { id: number; pattern: RegExp; short: number }>();
+export function mergeRuneShort(...lists: LundailLine[][]): LundailLine[] {
+    const byId = new Map<number, LundailLine>();
     for (const r of lists.flat()) if ((byId.get(r.id)?.short ?? 0) < r.short) byId.set(r.id, r);
     return [...byId.values()];
 }
@@ -83,12 +98,23 @@ export function lundailTripRunes(
     naturesTo: number | undefined,
     held: Readonly<Record<number, number>>,
     items?: number,
-): { id: number; pattern: RegExp; short: number }[] {
+): LundailLine[] {
     return mergeRuneShort(
         Object.keys(held).length ? [] : lundailRunesShort(bank, presets),
         lundailNaturesShort(bank, magicXp, naturesTo, items),
         lundailHeldShort(bank, held),
     );
+}
+
+/**
+ * Whether a bank outside the cellar starts a trip for these runes. Fewer than LUNDAIL_TOPUP_MIN natures alone do not pay for
+ * one: 16 natures are 26,000 Magic XP, the trip is about 430 ticks from Lumbridge, and the teleports of the quest rows
+ * (875 to 1,525 XP each) train the same XP. An element or mind rune starts a trip only when the step names it in
+ * `ordered` (RUNES_HELD, RUNES_IF_FUNDED): Aubury and Betty sell them, and the sweep of the preset buys them there. The
+ * trip takes 284 to 351 ticks.
+ */
+export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[], ordered: Readonly<Record<number, number>> = {}): boolean {
+    return lawShort > 0 || runes.some((r) => r.id === NATURE ? r.short >= LUNDAIL_TOPUP_MIN : !TOWN_RUNES.has(r.id) || (ordered[r.id] ?? 0) > 0);
 }
 
 /**
@@ -140,6 +166,14 @@ export function parseNaturesToLevel(v: string | undefined): number | undefined {
     return n;
 }
 
+/** LAPS_TO_AGILITY, or undefined when the trip runs no laps. The ridge of the course needs Agility 52. */
+export function parseLapsToAgility(v: string | undefined): number | undefined {
+    if (v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isSafeInteger(n) || n < 53 || n > 99) throw Error(`LAPS_TO_AGILITY=${v}: expected 53..99 (the course needs Agility 52)`);
+    return n;
+}
+
 export function parseLundailLawArgs(args: readonly string[]): { account: string; want: number } {
     const [account, want] = args;
     const n = Number(want);
@@ -153,12 +187,17 @@ if (import.meta.main) {
     let held: Record<number, number>;
     let funded: Record<number, number>;
     let topUp: ReturnType<typeof parseSuperheatTopUp>;
+    let lapsTo: number | undefined;
+    const late = parseLateQuests(process.env.LATE_QUESTS);
+    let packKeep: ReturnType<typeof parsePackKeep>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
         held = parseRunesHeld(process.env.RUNES_HELD);
         funded = parseRunesHeld(process.env.RUNES_IF_FUNDED);
         topUp = parseSuperheatTopUp(process.env);
+        lapsTo = parseLapsToAgility(process.env.LAPS_TO_AGILITY);
+        packKeep = parsePackKeep(process.env.PACK_KEEP);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -168,6 +207,9 @@ if (import.meta.main) {
     }
     // The trip's food (acquireCosmicRunes takes 4 and tops HP up before the lever) is eaten at HP 50 in the Wilderness.
     const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...LEGENDS_FOOD_PRIORITY], strictFood: true, name: parsed.account });
+    const server = accountServer(parsed.account);
+    const wild = isLiveWorld(server) ? { site: 'wild-course' as const, exclude: censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) } : undefined;
+    const watch = wild && lapsTo !== undefined ? watchSite(wild) : undefined;
     try {
         const handle: QuestPrepHandle = {
             ...q,
@@ -176,14 +218,35 @@ if (import.meta.main) {
             waitTicks: (ticks = 1) => q.waitTicks(ticks),
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
-        let bank = await openBankChecked(handle, 'lundail laws start');
+        const questDone = () => {
+            const flags = questFlags(q.s.client);
+            return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
+        };
+        const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), ...(watch ? { hunters: watch.others } : {}) }
+            : undefined;
+        const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
+        let bank = await lundailStartBank(handle, laps);
+        const inCellar = inLundailCellar(q.pos());
+        const worn = (): { id: number }[] => (q.st()?.equipment ?? []).filter((e: any) => typeof e?.id === 'number');
+        const addCounts = (to: Readonly<Record<number, number>>, items: readonly { id: number; count?: number }[]) => {
+            const out: Record<number, number> = { ...to };
+            for (const i of items) out[i.id] = (out[i.id] ?? 0) + (i.count ?? 1);
+            return out;
+        };
+        // Read before the deposit, which turns the notes of a trip that stopped into items.
+        const owned = addCounts(bank, [...q.inv(), ...worn()]);
         // A knight farm or Staff-of-fire buy just before this step can leave coins, the fire staff, or alchables in
         // pack/equipment, and lundailLawTrip / lundailSelfFundPlan size from bank counts (route chain 50026144190 s7).
         const hasHeldSelfFund = !topUp && naturesTo !== undefined && (
             SELF_FUND_FIRE_STAVES.some((id) => q.cnt(id) > 0 || (q.st()?.equipment ?? []).some((e: any) => e?.id === id))
             || SELF_FUND_ALCH_ITEMS.some((it) => q.cnt(it.id) > 0)
         );
-        if (q.cnt(995) > 0 || hasHeldSelfFund) {
+        if (inCellar) {
+            await depositAllExcept(handle, new Set());
+            // The trip goes on with what is worn: the staff of its casts, or the weapon that cut the webs.
+            bank = addCounts(bankCounts(q.s), worn());
+        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0)) {
             if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
                 await unequipAll(handle);
             }
@@ -192,20 +255,25 @@ if (import.meta.main) {
         }
         const rawLawShort = lundailRawLawShort(bank, parsed.want);
         const flags = process.env.MAGIC_PENDING_XP === 'quests' ? questFlags(q.s.client) : null;
-        const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp((name) => flags.some((f) => f.name === name && f.state === 'complete')) : 0);
+        const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp(questDone(), late) : 0);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         let runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
-        const travelLaws = lundailTravelLaws(bank);
-        const selfFundOtherCost = (rawLawShort > 0 ? lundailShelfCost(LAW, rawLawShort + travelLaws) : 0)
+        const lawLine = rawLawShort + lundailExitLaws(cellarTeleportKnown(handle), !!laps);
+        const selfFundOtherCost = (lawLine > 0 ? lundailShelfCost(LAW, lawLine + lundailTravelLaws(bank)) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
         const selfFund = !topUp && naturesTo !== undefined
-            ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank, otherRunesCost: selfFundOtherCost })
+            ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank: owned, otherRunesCost: selfFundOtherCost })
             : undefined;
         if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(bank, funded), selfFund.endCoins));
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
-        if (lawShort > 0 || runes.length > 0) {
+        // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
+        if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
+        if (inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded })) {
+            // A look before the way out. A feed that fails holds no trip.
+            const near = wild && !inCellar ? playersIn(await readWorldRoster().catch(() => []), RESOURCE_SITES[wild.site], wild.exclude) : [];
+            if (near.length) await q.fail(wildHunterError(near));
             let gundaiBank: Record<number, number> | undefined;
             await acquireCosmicRunes(
                 handle,
@@ -213,19 +281,21 @@ if (import.meta.main) {
                 0,
                 lawShort,
                 runes,
-                selfFund?.eligible
-                    ? {
+                {
+                    ...(selfFund?.eligible ? {
                         selfFundAlch: {
                             toLevel: naturesTo!,
                             totalNatures: selfFund.naturesNeeded,
+                            heldNatures: selfFund.naturesHeld,
                             seedCoins: selfFund.seedCoins,
                             alchPlan: selfFund.alchPlan,
                         },
-                        onGundaiBanked: (info) => {
-                            gundaiBank = info.bank;
-                        },
-                    }
-                    : {},
+                    } : {}),
+                    onGundaiBanked: (info) => {
+                        gundaiBank = info.bank;
+                    },
+                    ...(laps ? { laps } : {}),
+                },
             );
             if (gundaiBank) {
                 bank = gundaiBank;
@@ -237,6 +307,12 @@ if (import.meta.main) {
             }
         }
         console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: lawShort, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
+        // A trip that went on after a stop can bank at Gundai, and then no bank is open here.
+        if (!q.st()?.bank?.isOpen && !inLundailCellar(q.pos()) && packKeep.some((k) => q.cnt(k.id) < Math.min(k.amount, bank[k.id] ?? 0))) {
+            await openBankChecked(handle, 'lundail laws pack', ARDOUGNE_NORTH_BANK);
+        }
+        await withdrawPackKeep(q.s as any, packKeep);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
     } catch (e) { await q.fail(String(e)); }
+    finally { watch?.stop(); }
 }

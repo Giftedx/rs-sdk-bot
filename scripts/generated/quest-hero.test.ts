@@ -4,6 +4,7 @@ import {
     HERO_ASSIST_CASTS,
     heroAssistExit,
     heroAssistKitMissing,
+    heroAssistStart,
     heroAssistSpell,
     heroCastTarget,
     heroHelperAssists,
@@ -15,7 +16,18 @@ import {
     isArdougneTeleportUnlocked,
     pickPreEntranaBank,
     shouldTeleCamelotForIceQueen,
+    teleLandingNear,
 } from './quest-hero';
+
+// A crash one tick after the cast left the main at 3211,3404. The resumed run cast again, the player moved less than the
+// 21 tiles that tele() waits for, and the retries spent the law runes of the later teleports.
+test('a run that goes on beside the landing of a teleport does not cast it again', () => {
+    const varrock = { x: 3212, z: 3424 };
+    expect(teleLandingNear(varrock, { x: 3211, z: 3404, level: 0 })).toBe(true);
+    expect(teleLandingNear(varrock, { x: 3190, z: 3384, level: 0 })).toBe(false);
+    expect(teleLandingNear(varrock, { x: 3211, z: 3404, level: 1 })).toBe(false);
+    expect(teleLandingNear(varrock, { x: 3211, z: 9804, level: 0 })).toBe(false);
+});
 
 test('before the furnace, Black Arm banks only the bronze pickaxe and keeps the ship fare and quest kit', () => {
     const kit = [995, 1265, 1165, 1125, 1077, 563];
@@ -36,6 +48,18 @@ describe('heroCastTarget', () => {
         expect(heroCastTarget(q, candidates)?.index).toBe(12);
         expect(heroCastTarget(q, [{ index: 11 }])?.index).toBe(11);
         expect(heroCastTarget(q, [])).toBeUndefined();
+    });
+});
+
+describe('heroAssistStart', () => {
+    test('with Grip dead the helper leaves, also from the bank with no kit', () => {
+        // After Grip the helper banks its kit at Varrock. The main stopped later, in the treasure room, and went on.
+        const after = { stage: 5, staged: false, prepared: true };
+        expect(heroAssistStart({ ...after, gripDead: true })).toBe('leave');
+        expect(heroAssistStart({ ...after, gripDead: false })).toBe('not staged');
+        expect(heroAssistStart({ ...after, gripDead: false, prepared: false })).toBe('assist');
+        expect(heroAssistStart({ ...after, gripDead: false, staged: true })).toBe('assist');
+        expect(heroAssistStart({ gripDead: false, stage: -1, staged: false, prepared: false })).toBe('black arm');
     });
 });
 

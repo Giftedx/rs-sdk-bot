@@ -1,11 +1,12 @@
 // Shared helpers for the hand-authored quest scripts in `scripts/generated/` (`quest-*.ts`, `dwarfcannon.ts`, `waterfall.ts`):
 // walkPath first (it opens doors; SDK collision treats doors as open), clicks sent again when the server drops them
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
-import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
+import { openBot, finish, getWorld, accountOf, kittenBoxOpen } from '../../packages/core/src/bot';
 import { crossesSea } from '../../packages/core/src/spawn-index';
-import { hasSessionPrayerGuard, holdSessionPrayer, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { scriptStopHolds } from '../../packages/core/src/stop-hold';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, defaultEatAt, resolveQuestFood } from '../../packages/core/src/sustain';
 export { resolveQuestFood } from '../../packages/core/src/sustain';
@@ -15,7 +16,7 @@ import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTa
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
-import { messageTally } from '../../packages/core/src/message-tally';
+import { messageTally, questEndTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -33,6 +34,7 @@ import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting,
 import { objPack } from '../../packages/core/src/obj-pack';
 import { guardGatedSession } from '../../packages/core/src/loot';
 import { countById } from '../../packages/core/src/inventory-count';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
 import { delayedModalTable, messageHoldDelay } from '../../packages/core/src/landing-hold';
@@ -73,6 +75,25 @@ export function clickDialoguePage(sdk: DialogueClickSdk, option?: { text: string
     // to the selected visible text literally while retaining its page and component guard.
     return option ? sdk.clickDialogByText(new RegExp('^' + option.text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '$', 'i')) : sdk.sendClickDialog(0);
 }
+/** A wandering NPC can leave an accepted Talk-to stranded on the approach tile.
+ * Arm after dispatch and let the caller check for a fresh page or refusal first. */
+export function talkLapse(tick: () => number, player: () => {
+    worldX: number; worldZ: number; delayed?: boolean; animId?: number;
+} | undefined | null): () => boolean {
+    const from = player();
+    let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = tick();
+    return () => {
+        const p = player();
+        if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
+            lastX = p?.worldX;
+            lastZ = p?.worldZ;
+            stillAt = tick();
+            return false;
+        }
+        return tick() - stillAt >= 3 && !p.delayed && (p.animId ?? -1) <= 0;
+    };
+}
+
 type DialogueOption = { text: string; componentId?: number; buttonType?: number };
 const CONTINUE_TEXT = /click here to continue/i;
 // One line for each quest retry, so a stage log shows which step repeated and where the retry ticks went.
@@ -490,7 +511,7 @@ export const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', '
 // A fight for a drop the quest needs (Scorpion Catcher's Jailer and its jail key) uses the method the account can use
 // now. The order is: the worn bow with fitting arrows in the ammo slot; the bow and fitting arrows from the pack, wielded
 // first; the strongest strike spell whose runes the pack and a staff cover for one cast (magicKit), one cast every five
-// ticks; then melee: a worn weapon that is not a bow, a melee weapon from the pack (wielded first), or the fists of an
+// ticks; then melee: the best melee weapon of the hand and the pack (wielded first), or the fists of an
 // unarmed account, attacked on the bow's cadence. The fight chooses the method again each tick, so an empty quiver turns
 // it to the strike spell or the blade. With the target in view and no usable method (a worn bow with no arrows, no strike
 // runes and no melee weapon in the pack), the fight returns a refusal. The bows are GIANT_BOWS: the core BOWS list of attackNpc
@@ -518,6 +539,8 @@ export function createQuestEngagement() {
 export type DropFightGround = { x: number; z: number; id: number };
 export type DropFightIO = {
     tick(): number; worn(): DropFightItem[]; pack(): DropFightItem[]; ranged(): number; magic(): number;
+    /** The best of `owned` for melee that the account can wield (sweep-plan.ts fireMeleeWeapon, which this file does not load). */
+    blade?(owned: readonly DropFightItem[]): number | undefined;
     target(): DropFightTarget | undefined; engaged(target: DropFightTarget): boolean;
     drop(): DropFightGround | undefined; held(): boolean;
     equip(item: DropFightItem): Promise<void>; attack(target: DropFightTarget): Promise<void>;
@@ -536,7 +559,7 @@ const objName = (id: number): string => objPack().get(id) ?? '';
 const isRangedWeapon = (id: number): boolean => bowLevel(id) !== undefined || wornWeaponStyle(id) === 'ranged';
 const isMeleeWeapon = (id: number): boolean => !objName(id).startsWith('cert_') && !isRangedWeapon(id) && MELEE_NAME.test(objName(id));
 const bowLevel = (id: number): number | undefined => GIANT_BOWS.find(t => (t.ids as readonly number[]).includes(id))?.level;
-export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly DropFightItem[], ranged: number, magic: number): DropFightMethod | null {
+export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly DropFightItem[], ranged: number, magic: number, best?: number): DropFightMethod | null {
     const weapon = worn.find(i => i.slot === WEAPON_SLOT);
     const ammo = worn.find(i => i.slot === AMMO_SLOT && i.count > 0);
     const wornLevel = weapon ? bowLevel(weapon.id) : undefined;
@@ -559,12 +582,27 @@ export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly D
         const staff = kit.staff !== undefined && !worn.some(i => i.id === kit.staff) ? pack.find(i => i.id === kit.staff) : undefined;
         return staff ? { kind: 'magic', kit, wield: staff } : { kind: 'magic', kit };
     }
-    // Melee: a worn weapon that is not a bow, else a melee weapon from the pack, else the fists of an unarmed account.
-    // A worn bow with no ammunition cannot hit, so only a pack weapon gives it melee.
-    if (weapon && !isRangedWeapon(weapon.id)) return { kind: 'melee' };
-    const blade = pack.find(i => i.count > 0 && isMeleeWeapon(i.id));
+    // Melee: the `best` weapon when the pack holds it, else a worn weapon that is not a bow, else a melee weapon from the
+    // pack, else the fists of an unarmed account. The first melee weapon of the pack can be a pickaxe for a later quest: the
+    // Jailer took 51 to 216 ticks with it (mean 136) and 51 to 63 with a scimitar. A worn bow with no ammunition cannot hit,
+    // so only a pack weapon gives it melee.
+    const better = weapon?.id === best ? undefined : pack.find(i => i.count > 0 && i.id === best);
+    if (weapon && !isRangedWeapon(weapon.id) && !better) return { kind: 'melee' };
+    const blade = better ?? pack.find(i => i.count > 0 && isMeleeWeapon(i.id));
     if (blade) return { kind: 'melee', wield: blade };
     return weapon ? null : { kind: 'melee' };
+}
+/**
+ * A worn bow with an empty quiver, and the arrows of the pack that it fires. The server answers its attack only with
+ * "There is no ammo left in your quiver.", so the account wields the arrows, or takes the bow off and hits with its hands
+ * (extra:sweep-druidspirit-empty-bow).
+ */
+export function emptyBow(worn: readonly DropFightItem[], pack: readonly DropFightItem[], ranged: number): { bow: DropFightItem; arrows?: DropFightItem } | undefined {
+    const bow = worn.find(i => i.slot === WEAPON_SLOT);
+    const level = bow && bowLevel(bow.id);
+    if (!bow || level === undefined || worn.some(i => i.slot === AMMO_SLOT && i.count > 0)) return undefined;
+    const id = selectGiantArrows(pack, ranged, level);
+    return { bow, arrows: id === undefined ? undefined : pack.find(i => i.id === id && i.count > 0) };
 }
 // The fight takes the drop from the ground every third tick. It ends when the drop is held, on a refusal or after `ticks`.
 export async function fightForDrop(io: DropFightIO, ticks: number): Promise<DropFightResult> {
@@ -575,7 +613,7 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
         const g = io.drop(), n = io.target();
         if (g) { if (t % 3 === 0) await io.pickup(g); }
         else if (n) {
-            const m = dropFightMethod(io.worn(), io.pack(), io.ranged(), io.magic());
+            const worn = io.worn(), pack = io.pack(), m = dropFightMethod(worn, pack, io.ranged(), io.magic(), io.blade?.([...worn, ...pack]));
             if (!m) return { ok: false, detail: DROP_FIGHT_REFUSAL, methods, ticks: io.tick() - t0 };
             if (methods[methods.length - 1] !== m.kind) methods.push(m.kind);
             if (m.wield) {
@@ -722,11 +760,12 @@ export function isDyingNpcAttackAction(
     if (!action || (action.type !== 'interactNpc' && action.type !== 'spellOnNpc') || typeof action.npcIndex !== 'number') return false;
     const live = (state?.nearbyNpcs ?? []).find((m: any) => m.index === action.npcIndex);
     if (!live || !npcDead(live, state)) return false;
-    if (action.type === 'spellOnNpc') return true;
-    const opts = live.optionsWithIndex as readonly { text?: string; opIndex?: number }[] | undefined;
-    const opt = opts?.find((o) => o.opIndex === action.optionIndex);
-    return opt ? /^attack$/i.test(opt.text ?? '') : action.optionIndex === 2;
+    return action.type === 'spellOnNpc' || isAttackOption(live, action.optionIndex);
 }
+const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
+    const opt = (npc?.optionsWithIndex as readonly { text?: string; opIndex?: number }[] | undefined)?.find((o) => o.opIndex === optionIndex);
+    return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
+};
 
 export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
@@ -766,7 +805,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const checkEngagement = createQuestEngagement();
     const engaged = (n: DropFightTarget) => {
         const state = s.sdk.getState();
-        return checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+        return !bowEmpty() && checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+    };
+    const bowEmpty = (): boolean => !!emptyBow(s.sdk.getEquipment?.() ?? [], [], 1);
+    // The account has this NPC as its target, with a weapon that can hit it. A foe that hits back keeps the target of an
+    // empty bow in the client (StateCollector.ts), but the server sends no shot: the script must click again.
+    const fighting = (n: { index: number }): boolean => {
+        const c = s.sdk.getState()?.player?.combat;
+        return !!c?.inCombat && c.targetIndex === n.index && !bowEmpty();
     };
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -776,6 +822,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const slot = (id: number): number | undefined => inv().find(i => i.id === id)?.slot;
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };
     const near = (x: number, z: number, r: number): boolean => cheb(x, z) <= r;
+    // A teleport helps only when its landing is nearer to the target than the account. A resumed account can stand past the
+    // landing: it then walks on and keeps the law rune. 12 tiles are the ticks of the cast.
+    const nearer = (landing: { x: number; z: number }, dest: { x: number; z: number }): boolean =>
+        Math.max(Math.abs(landing.x - dest.x), Math.abs(landing.z - dest.z)) + 12 < cheb(dest.x, dest.z);
     const lvl = (): number => pos()?.level ?? -1;
     // Q_BURST and talk plans: a page whose text arrived after the last answer still waits for one, even before the SDK state
     // shows it open (the recorder reads packets, the SDK state lags a tick). When the client exposes chatModalId, a closed
@@ -791,9 +841,18 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // The state of a continue click on a script's last page (TALK_EARLY): the page reads closed on it.
     let closedAt = -1;
+    // The box "Congratulations, you just advanced a magic level." belongs to no script, and the next command closes it on
+    // the server. Inside a step it counts as closed: a step that waits for an NPC's page would end on the box of the
+    // teleport before it, with nothing sent (the Rising Sun barmaid after the Falador Teleport, bench case
+    // extra:sweep-scorpion-level-up-box).
+    let steps = 0;
+    const levelUpBox = (): boolean => levelUpDialog({ dialog: { isOpen: true }, recentDialogs: st()?.recentDialogs }, -Infinity, lite);
     const dialogOpen = (): boolean => {
         if (closedAt === s.tick()) return false;
         if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
+        if (steps > 0 && levelUpBox()) return false;
+        // The session answers the box of a kitten by itself (attachKittenBox): no step ends on it, and no loop clicks it away.
+        if (kittenBoxOpen(st()?.dialog)) return false;
         return !!s.sdk.getDialog()?.isOpen || pagePending();
     };
     const delayedModals = delayedModalTable();
@@ -868,12 +927,27 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // Counts every game message seen, past the client's 50-message window; the tick hook reads it each tick.
     const tally = messageTally(() => st()?.gameMessages);
-    const msgCount = tally.count;
+    // A quest that the journal shows as complete counts as its end message when the server sends none.
+    const questEnd = questEndTally(() => questFlags(lite), () => dialogOpen() || !!st()?.modalOpen);
+    const msgCount = (re: RegExp): number => questEnd.count(re, tally.count(re));
 
     const rawDirect = s.direct;
-    const guardedDirect = ((a: any) => isDyingNpcAttackAction(a, st())
-        ? Promise.resolve({ success: false, message: 'npc dying' })
-        : rawDirect.call(s, a)) as typeof s.direct;
+    const emptyBowAt = (a: any) => {
+        const npc = a?.type === 'interactNpc' && (st()?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex);
+        if (!npc || !isAttackOption(npc, a.optionIndex)) return undefined;
+        const pack = st()?.inventory ?? [];
+        const empty = emptyBow(s.sdk.getEquipment(), pack, s.sdk.getSkill('Ranged')?.level ?? 1);
+        return empty && (empty.arrows || pack.length < 28) ? empty : undefined;
+    };
+    const rearm = async ({ bow, arrows }: NonNullable<ReturnType<typeof emptyBow>>): Promise<void> => {
+        const done: any = await (arrows ? s.bot.equipItem(arrows as any) : s.bot.unequipItem(bow as any));
+        console.log(`QUEST_EMPTY_BOW ${JSON.stringify({ bow: bow.id, arrows: arrows?.id ?? null, ok: done?.success ?? null, tick: s.tick() })}`);
+    };
+    const guardedDirect = ((a: any) => {
+        if (isDyingNpcAttackAction(a, st())) return Promise.resolve({ success: false, message: 'npc dying' });
+        const empty = emptyBowAt(a);
+        return empty ? rearm(empty).then(() => rawDirect.call(s, a)) : rawDirect.call(s, a);
+    }) as typeof s.direct;
     try { if (typeof rawDirect === 'function') s.direct = guardedDirect; } catch {}
 
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
@@ -933,8 +1007,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let wildyProtectIdx: number | undefined;
     let wildyToggleTick = -10;
     let wildyPassKey = '';
+    let questEndSaid = false;
     const off = s.onTick(() => {
         tally.pull();
+        questEnd.pull();
+        if (!questEndSaid && questEnd.quest() && tally.count(/quest complete/i) === 0) {
+            questEndSaid = true;
+            console.log(`QUEST_END_BY_JOURNAL ${JSON.stringify({ quest: questEnd.quest(), tick: s.tick() })}`);
+        }
         const p = pos();
         const h = hp();
         if (h > 0 && h < stats.hpMin) {
@@ -1002,7 +1082,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let cancelPlan: (() => void) | null = null;
     const clearPacedPlan = () => { cancelPlan?.(); cancelPlan = null; };
     void s.ended?.then(clearPacedPlan, () => {});
-    const dispose = async () => { clearPacedPlan(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    // Fights in a closed room, which a stop of the session must not cut (packages/core/src/stop-hold.ts).
+    const stopHolds = scriptStopHolds(s, () => fail('stopped'));
+    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1125,10 +1207,13 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
 
     let locSentAt = -1;
+    // The loc of the last click, when the client found no route to it: a shut door stands between. `step` opens it.
+    let noRouteTo: { x: number; z: number } | undefined;
     const opLoc = async (l: Loc, op = 1) => {
         const at = s.tick();
-        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' });
-        if ((result as { success?: boolean } | null)?.success === true) locSentAt = at;
+        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }) as { success?: boolean; reason?: string } | null;
+        if (result?.success === true) locSentAt = at;
+        noRouteTo = result?.reason === 'cant_reach' ? { x: l.x, z: l.z } : undefined;
         return result;
     };
     const locs = (): any[] => st()?.nearbyLocs ?? [];
@@ -1202,10 +1287,18 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // Sends, then waits up to `ticks` for `ok`; retries. A stray dialog page is clicked through between tries.
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
+        steps++;
+        try { await stepTries(label, send, ok, ticks, tries); } finally { steps--; }
+    };
+    const stepTries = async (label: string, send: () => unknown, ok: () => boolean, ticks: number, tries: number): Promise<void> => {
         for (let i = 0; i < tries; i++) {
             await guard(label);
             if (ok()) return;
-            if (i > 0) noteRetry('step', label, i);
+            if (i === 0) noRouteTo = undefined;
+            else {
+                noteRetry('step', label, i);
+                if (noRouteTo) await openDoorNear(noRouteTo, label);
+            }
             // The engine refuses an action sent while it holds the player (the tick after a gate, a placement, a
             // knockback) and sends no message. opFeedback counts the refusal. Without this the step waited its whole
             // bound: the trace showed 10 to 15 lost ticks each time. The step waits 2 ticks for an effect, because an
@@ -1497,6 +1590,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return arrived(walkedEarly ?? await corridor());
     };
     // reserve: item ids and counts the router may not spend on a teleport (a law-rune farm keeps the runes it farms).
+    const stopAsked = opts.stop;
     const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts: { reserve?: ReadonlyMap<number, number> } = {}): Promise<void> => {
         await guard(label);
         const target = { x: to.x, z: to.z, level: to.level ?? 0 };
@@ -1507,7 +1601,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         for (let attempt = 0; attempt < (opts.reserve ? 2 : 1); attempt++) {
             const t1 = T(), ac = new AbortController();
             routing = true;
-            const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+            const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP || stopAsked?.()) ac.abort('quest guard'); });
             try { const [world, { walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]); routed = await walkFar(s, world, target, 150, routeOpts(ac.signal, opts.reserve)); }
             catch (e) { routed = { ok: false, reason: String(e), detail: String(e) }; }
             finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
@@ -1528,9 +1622,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
 
     // Talk until ok(); then wait until the dialog closes (3 shut ticks). The NPC list covers about 15 tiles, so the
     // bot walks toward `home` first when the NPC is not in it.
-    // The shut door or gate closest to an unreachable target, within 10 tiles of it.
+    // The shut door or gate closest to an unreachable target, within 10 tiles of it, and with a route from the player.
     const openDoorNear = async (target: { x: number; z: number }, label: string): Promise<void> => {
-        const d = locs().filter((l: any) => /door|gate/i.test(l.name ?? '') && Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z)) <= 10
+        const d = locs().filter((l: any) => /door|gate/i.test(l.name ?? '') && l.reachable !== false && Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z)) <= 10
             && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
             .sort((a: any, b: any) => Math.max(Math.abs(a.x - target.x), Math.abs(a.z - target.z)) - Math.max(Math.abs(b.x - target.x), Math.abs(b.z - target.z)))[0];
         if (!d) return;
@@ -1759,15 +1853,23 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (staff !== undefined) await wieldStaff(staff);
         const xp0 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         const unlearnt0 = comp === 'magic:ardougne_teleport' ? msgCount(/haven't learnt how to cast/i) : 0;
-        if (comp === 'magic:ardougne_teleport') {
-            await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6) || msgCount(/haven't learnt how to cast/i) > unlearnt0, 8, 3);
-            if (!near(x, z, 6) && msgCount(/haven't learnt how to cast/i) > unlearnt0) {
-                ardyScrollLocked = true;
-                await walkFallback('Plague City scroll unread');
-                return;
-            }
-        } else {
-            await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6), 8, 3);
+        const unlearnt = () => comp === 'magic:ardougne_teleport' && msgCount(/haven't learnt how to cast/i) > unlearnt0;
+        // A rejected op can belong to the prayer guard. Only retry when the law rune stays in the pack.
+        steps++;
+        try {
+            await castUntilLanded(s, comp, () => near(x, z, 6),
+                () => unlearnt() || stats.died || retreating || !!sustain.failure(), async attempt => {
+                    await guard(label);
+                    if (attempt) noteRetry('step', label, attempt);
+                    lastCastAt = T();
+                });
+            await guard(label);
+        } finally { steps--; }
+        if (!near(x, z, 6)) {
+            if (!unlearnt()) await fail(`step ${label}`);
+            ardyScrollLocked = true;
+            await walkFallback('Plague City scroll unread');
+            return;
         }
         // The landing names the spell the click cast: a Magic XP gain with the player elsewhere is another teleport's.
         const xp1 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
@@ -1798,9 +1900,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
 
     // A bow account wields the bow and the arrows in its pack before a fight the quest script runs itself (Prince Ali's
     // jail guard, Hazeel Cult's Alomone): at a low Attack its hands cut nothing down. The sweep brings them as
-    // QUEST_ARROWS; a pack without them wields nothing and the fight goes on as it stands.
+    // QUEST_ARROWS; a pack without them wields nothing and the fight goes on as it stands. A bow with no arrow left in
+    // the quiver or the pack is no weapon.
     const BOWS = [841, 839, 843, 845], ARROWS = [884, 886, 882];
+    const bowReady = (): boolean => {
+        const worn: any[] = s.sdk.getEquipment(), held = [...worn, ...(st()?.inventory ?? [])];
+        return held.some((i: any) => BOWS.includes(i.id)) && (worn.some((i: any) => i.slot === AMMO_SLOT) || held.some((i: any) => ARROWS.includes(i.id)));
+    };
     const wieldBow = async (): Promise<void> => {
+        if (!bowReady()) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         for (const ids of [BOWS, ARROWS]) {
             if (ids.some(id => worn().includes(id))) continue;
@@ -1823,7 +1931,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         if (isDyingNpc(n)) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
-        const hasBow = BOWS.some(id => worn().includes(id) || (st()?.inventory ?? []).some((i: any) => i.id === id));
+        const hasBow = bowReady();
         const kit = hasBow ? null : strikeKit();
         if (kit) {
             if (kit.staff !== undefined && !worn().includes(kit.staff)) { const staff = (st()?.inventory ?? []).find((i: any) => i.id === kit.staff); if (staff) { await s.bot.equipItem(staff); await waitUntil(s, () => worn().includes(kit.staff!), { timeoutTicks: 5 }); } }
@@ -1932,8 +2040,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     return {
         stageFrom, stageName,
         waitNpcContact: waitContact,
-        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
-        prayerGuardOn, protectPrayer, holdPrayer,
+        s, st, pos, engaged, fighting, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
+        prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],

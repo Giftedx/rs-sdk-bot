@@ -321,6 +321,14 @@ export function stagingFoodPlan(bank: readonly { id: number; count: number }[], 
     return out;
 }
 
+/** The kit after the staging heal ate from the same bank: a food row of `eaten` keeps what `stock` still holds. */
+export function kitAfterHeal(kit: readonly CombatKit[], eaten: readonly number[], stock: Readonly<Record<number, number>>): readonly CombatKit[] {
+    return kit.flatMap(row => {
+        const count = eaten.includes(row.id) ? Math.min(row.count, stock[row.id] ?? 0) : row.count;
+        return count > 0 ? [{ ...row, count }] : [];
+    });
+}
+
 // Both the session HP guard and the worker can eat. Match new game messages
 // against pack changes so an unreported loss or deposit cannot count as a meal.
 export function tripMeals(read: () => { inventory: readonly { id: number; name: string; count: number }[]; gameMessages?: readonly MessageLike[] }) {
@@ -494,13 +502,14 @@ export async function combatTrip(
     let result: Awaited<ReturnType<typeof fight>> | undefined;
     // A trip that starts under HP70 (an earlier flee) eats owned bank food to the floor instead of failing staging:
     // natural regen is 1 HP a minute. It eats before the trip's asset snapshot, so the food is not a kit loss.
-    const healForStaging = async (floor: number) => {
+    const healForStaging = async (floor: number): Promise<number[]> => {
         const hpNow = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-        if (hpNow() >= floor) return;
+        if (hpNow() >= floor) return [];
         const plan = stagingFoodPlan(s.bankObservation?.()?.items ?? [], hpNow(), floor, 28 - s.sdk.getInventory().length);
-        if (plan.length === 0) return;
+        if (plan.length === 0) return [];
+        const eaten = plan.map(f => f.id);
         for (const { id, n } of plan) {
-            if (over()) return;
+            if (over()) return eaten;
             await withdrawFireOwned(s, id, n);
         }
         await close();
@@ -521,6 +530,7 @@ export async function combatTrip(
         }
         mark('healed ' + hpNow());
         await open();
+        return eaten;
     };
     try {
         if (resumed) {
@@ -532,9 +542,11 @@ export async function combatTrip(
         } else {
             if (over()) throw Error('combat trip stopped at bank');
             await open();
-            await healForStaging(70);
+            const eaten = await healForStaging(70);
             initial = totals();
-            const kit = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
+            const wanted = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
+            // The caller chose the food before the heal. The safespot camp starts with less food, a boss trip does not.
+            const kit = kind === 'blue' ? kitAfterHeal(wanted, eaten, initial) : wanted;
             const needs = combatKitTotals(kit);
             const requirements = validateCombatKit(kit);
             for (const r of requirements) {

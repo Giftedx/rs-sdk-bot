@@ -1,9 +1,10 @@
+import {readFileSync} from 'node:fs';
 import {expect,test,spyOn} from 'bun:test';
 import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,questEntryHitpoints,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -955,4 +956,45 @@ test('a cook job leaves Morytania before its first planned walk',async()=>{
   leave.mockResolvedValue({ok:false,detail:'pipe east trapdoor'});
   await expect(leaveMorytaniaFirst(at(3549,3552))).rejects.toThrow('Morytania exit failed: pipe east trapdoor');
  }finally{leave.mockRestore();}
+});
+
+test('a fight with a bow may spend arrows, and no other worn item may change',()=>{
+ const bow={id:841,count:1,slot:3},arrows=(count:number,id=884)=>({id,count,slot:13});
+ const before=snapshot({equipment:[bow,arrows(6)]});
+ for(const checks of [hettyJobChecks,cookJobChecks]){
+  const worn=(equipment:CookJobSnapshot['equipment'])=>(checks as (b:CookJobSnapshot,a:CookJobSnapshot,p:any[])=>{equipment:boolean})(before,snapshot({equipment}),[]).equipment;
+  expect(worn([bow,arrows(6)])).toBe(true);
+  expect(worn([bow,arrows(4)])).toBe(true); // two shots at the rat: hosted run 51786872084, seed 7
+  expect(worn([bow])).toBe(true);
+  expect(worn([bow,arrows(7)])).toBe(false);
+  expect(worn([bow,arrows(6,886)])).toBe(false);
+  expect(worn([arrows(6)])).toBe(false);
+ }
+ expect(hettyJobChecks(snapshot(),snapshot({equipment:[arrows(1)]}),[]).equipment).toBe(false);
+});
+
+test('a bow with no arrow left may go into the pack, and the arrows of the pack may go into the quiver',()=>{
+ const bow={id:841,count:1,slot:3},held={id:841,count:1},arrows=(count:number)=>({id:884,count}),quiver=(count:number)=>({...arrows(count),slot:13});
+ for(const checks of [hettyJobChecks,cookJobChecks]){
+  const kept=(before:Partial<CookJobSnapshot>,after:Partial<CookJobSnapshot>)=>{
+   const r=(checks as (b:CookJobSnapshot,a:CookJobSnapshot,p:any[])=>{equipment:boolean;assets:boolean})(snapshot({pack:[],...before}),snapshot({pack:[],...after}),[]);
+   return r.equipment&&r.assets;
+  };
+  expect(kept({equipment:[bow]},{pack:[held]})).toBe(true);
+  expect(kept({equipment:[bow,quiver(1)]},{pack:[held]})).toBe(true);
+  expect(kept({equipment:[bow],pack:[arrows(5)]},{equipment:[bow,quiver(3)]})).toBe(true);
+  expect(kept({equipment:[bow,quiver(1)],pack:[arrows(5)]},{equipment:[bow,quiver(5)]})).toBe(true);
+  expect(kept({equipment:[bow],pack:[arrows(2)]},{pack:[held]})).toBe(true);
+  expect(kept({equipment:[bow]},{})).toBe(false); // the bow is gone
+  expect(kept({equipment:[bow],pack:[arrows(5)]},{equipment:[bow,quiver(6)]})).toBe(false);
+  expect(kept({equipment:[bow,quiver(6)]},{pack:[held],equipment:[quiver(6)]})).toBe(false);
+  expect(kept({equipment:[{...bow,id:1265}]},{pack:[{id:1265,count:1}]})).toBe(false); // no bow
+ }
+});
+
+test('a new account that a rat hit once starts the Cook and Hetty; a hurt strong account does not',()=>{
+ expect([10,12,20,40,99].map(questEntryHitpoints)).toEqual([5,6,10,10,10]);
+ expect(questEntryHitpoints(undefined)).toBe(10);
+ const source=readFileSync(new URL('../src/quest/cook-job.ts',import.meta.url),'utf8');
+ expect(source).toContain('if (p.hp < least || p.isDead)');expect(source).toContain('if (entry.hp < least)');expect(source).not.toMatch(/hp < 10\b/);
 });

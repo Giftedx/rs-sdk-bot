@@ -2,13 +2,14 @@ import { expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countedTicks, countFile, countLog, emptyCount, RUNNER_SCRIPT, withKeptCounts } from './live-rows';
+import { countedTicks, countFile, countLog, countText, emptyCount, joinLogs, stageLedger, stageLogNames, sumParts, withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
+import { RUNNER_SCRIPT } from './live-rows';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
+import { boardIdOf, boardMax, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, confirmedRows, joinLogs, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, stageLogNames, usualTicks, withPracticeRows,
+    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, usualTicks, withPracticeRows,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
@@ -53,6 +54,17 @@ test('a worker that logs in again and again hides its sessions: the line of its 
     expect(joinLogs([{ stage: 'plan-08', count: coins }]).clock).toBe(817 + 300 + 200 + 97 + 6 * (1 + 10 + 1 + 5 + 1));
     // A wrapper that never got in has no ticks.
     expect(countedTicks(read([head('01:00:00', 'plan-09'), 'RETRY_SAFE_STOP attempt=1 RESULT fail login: Error: paused', ''].join('\n')))).toBe(0);
+});
+
+test('the log tells the kills of each hunt for a drop: those of a quest, and those of a fighter', () => {
+    const fighter = (held: boolean) => `RESULT ${held ? 'ok' : 'fail'} ticks=1467 kills=85 looted=1 bankTrips=2 walkTicks=261 hp=57 targetMet=${held} maximum=600 until=fire talisman held=${held} endTicks=0`;
+    const { hunts } = read([
+        head('01:00:00', 'plan-34'), 'QUEST_SWEEP_KILLS {"item":288,"fights":69,"kills":66,"drops":3,"ticks":782}', fighter(false), fighter(true),
+        // The step line says the result again. A fight with no item to wait for is no hunt, and a cut line tells nothing.
+        `PLAN_ROW_STEP {"step":"scripts/aio-fighter.ts","result":"${fighter(true)}"}`, 'RESULT ok ticks=500 kills=40 looted=9 bankTrips=0 walkTicks=10 hp=57 targetMet=true maximum=40', 'QUEST_SWEEP_KILLS {"item":288,"kil', '',
+    ].join('\n'));
+    // The walk of a fighter is no part of the hunt: it takes as long for 5 kills as for 85.
+    expect(hunts).toEqual([{ item: 288, kills: 66, drops: 3, ticks: 782 }, ...[0, 1].map(drops => ({ item: 'fire talisman', kills: 85, drops, ticks: 1_206 }))]);
 });
 
 test('a board that a later row completed adds no missed ticks to the clock', () => {
@@ -122,12 +134,19 @@ test('the usual ticks of a row are the middle one of its last three passes', () 
 });
 
 test('a run with its own practice expects the practice ticks, and its own pace only on the short rows', () => {
-    const practice = { quests: 1_000, slayer: 60_000, runes: 40_000, herbs: 5 };
-    // This run took 10% more ticks than practice. Its row `other` has no practice ticks, so it sets no pace.
-    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'other', ticks: 9_000 }])).toEqual(new Map([['quests', 1_100], ['slayer', 60_000], ['runes', 40_000], ['herbs', 6]]));
+    const practice = { start: 3, quests: 9_000, dungeon: 8_000, skills: 3_000, slayer: 60_000, runes: 40_000, herbs: 1_000 };
+    const expected = (pace: number) => new Map(Object.entries(practice).map(([row, ticks]) => [row, ticks < 10_000 ? Math.round(ticks * pace) : ticks]));
+    expect(ownOrderTicks(practice, [])).toEqual(expected(1));
+    // The login took 6 ticks and not 3. The other rows do not take double for that.
+    expect(ownOrderTicks(practice, [{ row: 'start', ticks: 6 }]).get('quests')).toBe(9_001);
+    // After 20,000 practice ticks at 20% more, half of that counts. The row `other` has no practice ticks, so it sets no pace.
+    const slow = [{ row: 'quests', ticks: 10_800 }, { row: 'dungeon', ticks: 9_600 }, { row: 'skills', ticks: 3_600 }];
+    expect(ownOrderTicks(practice, [...slow, { row: 'other', ticks: 9_000 }])).toEqual(expected(1.1));
     // A long row that ran at half the ticks says nothing about the short rows.
-    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'slayer', ticks: 30_000 }]).get('herbs')).toBe(6);
-    expect(ownOrderTicks(practice, [])).toEqual(new Map(Object.entries(practice)));
+    expect(ownOrderTicks(practice, [...slow, { row: 'slayer', ticks: 30_000 }])).toEqual(expected(1.1));
+    // The pace starts at that of our finished runs.
+    expect(ownOrderTicks(practice, [], 1.05)).toEqual(expected(1.05));
+    expect(ownOrderTicks(practice, slow, 1.05)).toEqual(expected(1.125));
 });
 
 test('a helper bot in the same log starts no session of the account', () => {
@@ -189,6 +208,57 @@ test('the total of a stage tells the tick at which it hands its session on', () 
     expect(joinedStages(['plan-01', ['START 1 1 0', health(150), total('plan-01', 270, 'Helper')]]).clock).toBe(150);
 });
 
+/** A STAGE_LEDGER line as packages/core/src/ledger.ts stageLedgerLine writes it. */
+const stageTotal = (stage: string, ticks: number, idle: number, move: number, idleBy: Record<string, number>, standStill?: number) =>
+    `STAGE_LEDGER ${JSON.stringify({ stage, bot: 'Runner', ticks, idle, idlePct: 1, ...standStill === undefined ? {} : { standStill }, counts: { xp: 1, move, idle }, idleBy })}`;
+const byStage = (logs: Parameters<typeof joinLogs>[0]) => [...Map.groupBy(joinLogs(logs).parts, p => p.stage)].map(([stage, parts]) => { const { ticks, logins, relogs, split } = sumParts(parts); return { stage, ticks, logins, relogs, split }; });
+
+test('the lines of the logs tell what the ticks of each stage went to, also in a session of more stages', () => {
+    const logs = [
+        // The session goes on into the next stage, and the last part of it has the rest of its LEDGER line.
+        { stage: 'plan-01', count: read([head('01:00:00', 'plan-01'), 'START 1 1 0', health(90), stageTotal('plan-01', 100, 30, 50, { combat: 20, 'after:walkTo': 10 }, 5), ''].join('\n')) },
+        { stage: 'plan-02', count: read([head('02:00:00', 'plan-02'), health(150), 'LEDGER ticks=300 idle=90 move=110 xpGain=5 idleBy=combat:20,after:walkTo:70 standStill=45 standStillPct=1 bot=Runner', health(299), stageTotal('plan-02', 199, 60, 60, { 'after:walkTo': 60 }), ''].join('\n')) },
+        // A login, a relog, and the total of the last session only.
+        { stage: 'plan-03', count: read([head('03:00:00', 'plan-03'), 'START 1 1 0', health(40), 'LEDGER ticks=60 idle=6 move=20 idleBy=bank:6 standStill=6 bot=Runner', 'START 1 1 0', health(30), stageTotal('plan-03', 40, 4, 10, { bank: 4 }, 4), ''].join('\n')) },
+        // The session ends in the first step of the next stage. The wrapped sessions of its second step have a sum of ticks and no split.
+        { stage: 'plan-04', count: read([head('04:00:00', 'plan-04'), 'LEDGER ticks=50 idle=9 move=11 idleBy=bank:9 standStill=9 bot=Runner', 'PLAN_ROW_STEP {"step":"a"}', health(3), 'RETRY_SAFE_STOP attempt=1 RESULT ok ticks=500 relogs=2', ''].join('\n')) },
+    ];
+    expect(byStage(logs)).toEqual([
+        { stage: 'plan-01', ticks: 100, logins: 1, relogs: 0, split: { ticks: 100, idle: 30, move: 50, standStill: 5, idleBy: { combat: 20, 'after:walkTo': 10 } } },
+        // The line after the end of the session tells of the session that the stage took over. It has no standStill.
+        { stage: 'plan-02', ticks: 200, logins: 0, relogs: 0, split: { ticks: 199, idle: 60, move: 60, idleBy: { 'after:walkTo': 60 } } },
+        { stage: 'plan-03', ticks: 100, logins: 2, relogs: 2, split: { ticks: 100, idle: 10, move: 30, standStill: 10, idleBy: { bank: 10 } } },
+        { stage: 'plan-04', ticks: 510, logins: 3, relogs: 3, split: { ticks: 10, idle: 5, move: 1, standStill: 5, idleBy: { bank: 5 } } },
+    ]);
+    const clock = joinLogs(logs);
+    expect(clock.parts.reduce((n, p) => n + p.ticks + 6 * p.relogs, 0)).toBe(clock.clock);
+    expect([stageLedger('STAGE_LEDGER {"stage":"plan-01","bot":"Runner","ticks":7,"id'), stageLedger('LEDGER ticks=7')]).toEqual([null, null]);
+    expect(stageLedger('STAGE_LEDGER {"stage":"plan-01","bot":"Runner","ticks":7}')).toEqual({ stage: 'plan-01', bot: 'Runner', ticks: 7, split: null });
+});
+
+test('the ticks of a stage come from the clock of the session, not from the first and the last health line of its log', () => {
+    const before = (tick: number) => ({ stage: 'plan-01', count: read([head('01:00:00', 'plan-01'), 'START 1 1 0', health(50), health(tick), total('plan-01', tick), ''].join('\n')) });
+    const ticks = (lines: string[], from: number) => byStage([before(from), { stage: 'plan-02', count: read([head('02:00:00', 'plan-02'), ...lines, ''].join('\n')) }])[1];
+    // The total goes past the last health line.
+    expect(ticks([health(409), health(5_653), total('plan-02', 5_455)], 350)).toMatchObject({ ticks: 5_455, logins: 0 });
+    // A health line after the LEDGER line does not hide the end of the session.
+    expect(ticks([health(5_521), 'LEDGER ticks=7751 bot=Runner', health(7_751), total('plan-02', 2_422)], 5_329)).toMatchObject({ ticks: 2_422 });
+    // The START line of a worker inside the session is no login, and a snapshot that comes late is no new session.
+    expect(ticks(['START 1 1 0', health(3_351), 'START 1 1 0', health(3_505), health(4_705)], 5_000)).toMatchObject({ ticks: 4_705, logins: 1, relogs: 1 });
+    expect(ticks(['START 1 1 0', health(120), health(22_590), health(22_623), 'LEDGER ticks=22973 bot=Runner', health(22_969)], 5_000)).toMatchObject({ ticks: 22_973, logins: 1 });
+});
+
+test('a shared log gives the sections of one account', () => {
+    const log = [
+        '=== [2026-12-16T05:00:00Z] START plan-07 account=OtherIron release=x ===', 'START 1 2 0', 'LEDGER ticks=9999 idle=1 move=1 standStill=1 bot=OtherIron',
+        head('05:00:00', 'plan-07'), 'START 3 4 0', health(150), 'LEDGER ticks=400 idle=40 move=100 standStill=20 idleBy=bank:40 bot=Runner', 'LEDGER ticks=777 idle=7 move=7 standStill=7 bot=SomeAlt',
+        '=== [2026-12-17T06:00:00Z] START plan-07 account=OtherIron release=x ===', health(900),
+        head('07:00:00', 'plan-07'), 'START 5 6 0', health(80),
+    ].join('\n');
+    expect(byStage([{ stage: 'plan-07', count: countText(log, 'runner') }])).toEqual([{ stage: 'plan-07', ticks: 480, logins: 2, relogs: 1, split: { ticks: 400, idle: 40, move: 100, standStill: 20, idleBy: { bank: 40 } } }]);
+    expect(countText(log, 'Nobody').spans).toEqual([]);
+});
+
 test('the ticks of a stage are not sure when a session broke off, or when only a health line shows its end', () => {
     const end = 'LEDGER ticks=400 xp=1', login = 'START 1 1 0';
     // The first session of plan-01 has no end line, so its ticks after the last health line are lost.
@@ -205,7 +275,7 @@ test('the ticks of a stage are not sure when a session broke off, or when only a
 });
 
 test('the text names each run, and says so when there is none', () => {
-    const race: Race = { at: 0, snapshotAt: null, target: null, best: null, gold: null, finished: [], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: null, second: null, best: null, gold: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No run has the name Nobody. Live: none. Finished: none.');
 });
@@ -215,7 +285,7 @@ test('the forecast comes with its usual miss, and a lead inside the miss is leve
         account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [], lost: [],
         splits: [{ id: 'overall', label: 'Overall', state, ticks: overall, delta: null, rank: null, leader: null }],
     });
-    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best: null, gold: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
+    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, second: null, best: null, gold: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
     expect(say(run(700, 200))).toBe('  Overall forecast at 700, give or take 200: 300 ticks ahead of rank 1 rival (1,000)');
     expect(say(run(801, 200))).toBe('  Overall forecast at 801, give or take 200: level with rank 1 rival (1,000)');
     expect(say(run(1_150, 200))).toBe('  Overall forecast at 1,150, give or take 200: level with rank 1 rival (1,000)');
@@ -227,12 +297,17 @@ test('the forecast comes with its usual miss, and a lead inside the miss is leve
 test('a finished run shows its board times in the order it completed them, against our best run and rank 1', () => {
     const run = (account: string, overall: number) => ({ account, score: overall + 21 * 100, times: Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? overall : 100])) });
     const best = run('Best', 900), slow = run('Slow', 1_200);
-    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best, gold: null, finished: [best, slow], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, second: null, best, gold: null, finished: [best, slow], runs: [], faults: [] };
     const lines = raceText(race, 'slow').split('\n');
     expect(lines.slice(0, 2)).toEqual(['Slow  finished  score 3,300 (+300 against Best)', '  Overall at 1,200: 200 ticks behind rank 1 rival (1,000)']);
     expect(lines).toHaveLength(2 + 22);
     expect(lines.at(-1)).toMatch(/x Overall +1,200 +\+300$/);
-    expect(raceText(race, 'Best')).toContain('(our best)\n  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
+    // Our best run is set against the next best: against itself each difference is 0.
+    expect(raceText(race, 'Best')).toContain('(our best, -300 against Slow)\n  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
+    expect(raceText(race, 'Best')).toMatch(/x Overall +900 +-300$/);
+    expect(raceText({ ...race, finished: [best] }, 'Best')).toMatch(/\(our best\)\n[^]*x Overall +900 *$/);
+    // Our own run on rank 1 is not set against itself.
+    expect(raceText({ ...race, target: { name: 'best', ticks: 900 }, second: { name: 'rival', ticks: 1_000 } }, 'Best')).toContain('\n  Overall at 900: rank 1, 100 ticks ahead of rank 2 rival (1,000)\n');
 });
 
 test('the stage logs come in plan order and without the logs of a helper', () => {
@@ -369,6 +444,20 @@ test('a run names the source of its row ticks, and a run with its own order need
     expect(practiceFault('A', ['x', 'y'], { run: '7', ticks: { start: 1, x: 1, z: 2 } })).toBe('The practice run 7 of A has other rows than its order (not in practice: y; not in the order: z), so the forecast of those rows is not from practice.');
 });
 
+test('the pace of a new run starts at that of our finished run against its own practice', () => {
+    const practice = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as PracticeTicks, [done, next] = ['HaggisNew', 'WeeHaggis'] as const;
+    const ticks = practice[done]!.ticks['cooks-assistant']!, stages = (n: number) => [{ row: 'cooks-assistant', log: ['START 1 1 0', health(50), `LEDGER ticks=${n} xp=1`] }];
+    const boards = Object.fromEntries(ironmanBoards().map(b => [b.board, [boardMax(b.category), 90_000] as [number, number]]));
+    const overall = (live: number) => withRuns([{ account: done, stages: stages(live), boards }, { account: next, stages: [] }], race => {
+        expect([race.finished.map(f => f.account), race.runs.map(r => r.account)]).toEqual([[done], [next]]);
+        return splitOf(race, 'overall').ticks;
+    });
+    // Overall ends with the last skill, so the rows after Slayer do not count.
+    const rows = Object.entries(practice[next]!.ticks).filter(([row]) => row !== 'start'), sum = (pace: number) => rows.slice(0, rows.findIndex(([row]) => row === 'slayer-99') + 1)
+        .reduce((n, [, x]) => n + (x < 10_000 ? x * pace : x), 0);
+    expect([overall(ticks), overall(ticks * 2)]).toEqual([sum(1), sum(2)]);
+});
+
 test('each stored practice run has the rows of the order that its account plays, and its closing rows are of the same run', () => {
     const ticks = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as PracticeTicks, closes = JSON.parse(readFileSync(PRACTICE_CLOSES_FILE, 'utf8')) as PracticeCloses;
     expect(Object.keys(closes)).toEqual(Object.keys(ticks));
@@ -399,7 +488,9 @@ test('a damaged file hides only its own run and is named; damaged hiscores hide 
         }
         writeFileSync(join(live, 'state-Bad-Mightyrod.json'), '{}');
         expect(readRace(root, 1_800_000_000_000)).toMatchObject({ faults: [], runs: [{}, {}] });
-        for (const damaged of ['', 'null', '{"takenAt":"2026-10-01T00:00:00Z"}', '{"boards":[null]}']) {
+        for (const damaged of ['', 'null', '{"takenAt":"2026-10-01T00:00:00Z"}', '{"boards":[null]}',
+            '{"boards":[{"category":0,"rows":[null]}]}', '{"boards":[{"category":0,"rows":[{"name":"good","level":1980,"ticks":"bad"}]}]}',
+            '{"boards":[],"others":[null]}', '{"boards":[],"others":[{"name":"good","boards":[null]}]}']) {
             writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), damaged);
             const race = readRace(root, 1_800_000_000_000);
             expect(race.runs).toHaveLength(2);
@@ -427,10 +518,10 @@ test('the race has the best clean pass of each row, and the rows that cost a run
         ];
         expect(race.runs.map(r => [r.account, r.lost])).toEqual(expect.arrayContaining([['RaceTest', cost], ['Best', []]]));
         expect(lostText(race, 'racetest').split('\n')).toEqual([
-            'RaceTest  the rows that cost the most board ticks (ticks over our best clean pass x open boards)',
-            '      2,640  Waterfall Quest                         626 ticks, 120 over Best (506), 22 boards open',
-            "        880  Cook's Assistant                        340 ticks, 40 over Best (300), 22 boards open",
-            'The best clean pass of each row, all together: 1,012 ticks',
+            'RaceTest  the rows that cost the most board ticks (ticks over our best clean pass, without drop luck, x open boards)',
+            '      2,640  Waterfall Quest                         626 ticks, 120 over Best (506), 22 boards open: waterfall',
+            "        880  Cook's Assistant                        340 ticks, 40 over Best (300), 22 boards open: cooks-assistant",
+            'The best clean pass of each row, all together: 1,012 ticks. A row with no such pass is in no list: bun scripts/ironman-live-run/stage-table.ts <account> shows each stage',
         ]);
         expect(lostText(race)).toContain('Best  no row took more ticks than our best clean pass\n');
         expect(lostText(race, 'Nobody')).toBe(raceText(race, 'Nobody'));
@@ -444,6 +535,45 @@ test('the race has the best clean pass of each row, and the rows that cost a run
     expect(rows(best([{ ...cook, log: null }, ...clean.slice(1)], 706))).toEqual({ 'monkey-madness': 206 });
     // A row counts under each number that it had in the plan.
     expect(rows(best([clean[0]!, { ...waterfall, failed: true, log: session(90) }, ...clean.slice(1)], 1_108))).toEqual({ 'cooks-assistant': 300, waterfall: 602, 'monkey-madness': 206 });
+});
+
+test('race losses compare the ore and axe kept for later rows, including runs with no stock receipt', () => {
+    const trip = (account: string, ticks: number, items?: Record<string, number>): FakeRun => ({
+        account, boards: { Mining: [99, ticks + 106] },
+        stages: [
+            { row: 'knights-sword', state: { qp: 1, skills: {} }, log: ['START 1 1 0', health(90), 'LEDGER ticks=100 xp=1'] },
+            { row: 'mine-zoo-iron', state: { qp: 1, skills: { Mining: xpForLevel(99) }, items },
+                log: ['START 1 1 0', health(10), health(ticks - 10), `LEDGER ticks=${ticks} xp=1`] },
+        ],
+    });
+    const mine = trip('Mine', 600, { 'Iron ore': 271, 'Adamant axe': 1 });
+    const small = trip('Small', 300, { 'Iron ore': 24, 'Adamant axe': 1 });
+    const axe = trip('Axe', 350, { 'Iron ore': 271, 'Mithril axe': 1 });
+    const old = trip('Old', 250);
+    const losses = (runs: FakeRun[]) => withRuns(runs, r => r.runs.find(a => a.account === 'Mine')!.lost);
+    const damaged = trip('Damaged', 100, { 'Iron ore': 271, 'Adamant axe': 1, 'Dragon bones': -1 });
+    for (const other of [small, axe, old, damaged]) expect(losses([other, mine])).toEqual([]);
+    expect(losses([old, trip('Mine', 600)])).toMatchObject([{ bestBy: 'Old' }]);
+    const peer = trip('Peer', 500, { 'iron ore': 266, 'ADAMANT AXE': 1 });
+    expect(losses([small, trip('Common', 290, { 'Iron ore': 23, 'Adamant axe': 1 }), axe, old, peer, mine])).toMatchObject([{ bestBy: 'Peer', cost: 2_200 }]);
+});
+
+test('a Legends reward that finishes Prayer cannot price a trip that still needs bones', () => {
+    const run = (account: string, prayer: number, ticks: number, bones = 0): FakeRun => ({
+        account, boards: { Prayer: [99, ticks + (prayer + 573_750 >= xpForLevel(99) ? 106 : 212)] },
+        stages: [
+            { row: 'ranged-dragons', state: { qp: 1, skills: { Prayer: prayer }, items: { 'Dragon bones': bones }, quests: ['Watch Tower'] },
+                log: ['START 1 1 0', health(90), 'LEDGER ticks=100 xp=1'] },
+            { row: 'legends-quest', state: { qp: 5, skills: { Prayer: prayer + 573_750 } },
+                log: ['START 1 1 0', health(10), health(ticks - 10), `LEDGER ticks=${ticks} xp=1`] },
+            { row: 'pray-finish', state: { qp: 5, skills: { Prayer: xpForLevel(99) } },
+                log: ['START 1 1 0', health(10), health(90), 'LEDGER ticks=100 xp=1'] },
+        ],
+    });
+    const losses = (peer: FakeRun) => withRuns([peer, run('Mine', 391_100, 600)], r => r.runs.find(a => a.account === 'Mine')!.lost);
+    expect(losses(run('Peer', 427_100, 300))).toEqual([]);
+    expect(losses(run('Peer', 391_100, 300, 19))).toEqual([]);
+    expect(losses(run('Peer', 391_100, 300))).toMatchObject([{ bestBy: 'Peer' }]);
 });
 
 test('each block of rows that share work has only rows of the plan', () => {

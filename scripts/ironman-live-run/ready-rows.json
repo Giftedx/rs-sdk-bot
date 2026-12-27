@@ -178,7 +178,7 @@
     "#2622"
    ],
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2293/2280/2305 t",
-   "method": "KEEP: zoo iron to Mining 99, 2286-2300 t, 1% spread; Mining action 2020-2033 t"
+   "method": "TAKE: BANK_IRON=271 banks the ore of smith-superheat-shop-99. Matched runs on seeds 7/8/10, account HardRockCafe (hosted routes 51885973518, 51885227619 and 51885973518 against 51855714391): zoo-iron 2,733/2,709/2,738 t against 1,966/1,941/1,962 t, and smith-iron-furnace 2,206/2,480/2,199 t against 3,768/4,036/3,886 t. Both rows together: 795/788/911 t less"
   },
   "fish-3t-shilo": {
    "reviews": [
@@ -790,6 +790,30 @@
    ],
    "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7/7/8 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
    "method": "KEEP: aio-skiller magic own-curse 99; auto-skips in 7-8 t when Magic is already 99 from magic-alch-lundail, sealing all 22 public boards (20x99 skills + 147 QP)."
+  }
+ },
+ "orders": {
+  "HardRockCafe": {
+   "practice": "hosted route chain 51855714391 (commit 5f52e4651f of #3688, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet frames of 442/442 sessions complete, clocks 236539/237594/239137 t)",
+   "cuts": [
+    "camp-99",
+    "bone-yard",
+    "horror-scorpion-late",
+    "trials-late",
+    "chompy-late",
+    "small-reserve",
+    "no-steel-kit",
+    "two-smithing-picks",
+    "forging-laws",
+    "all-strings",
+    "pirate-early",
+    "sheep-herder-early",
+    "monks-friend-early",
+    "river-fish",
+    "early-lundail",
+    "first-quests-carry",
+    "glass-relog"
+   ]
   }
  }
 }

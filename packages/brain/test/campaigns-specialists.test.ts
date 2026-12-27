@@ -573,7 +573,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         }
     });
 
-    test('unpriced Slayer keeps the chosen supply ladders without a fabricated Overall margin, including cache hits', () => {
+    test('the public Slayer estimate sets a margin and supplies but cannot authorize a launch, including cache hits', () => {
         const planner = join('packages', 'planner', 'src');
         mkdirSync(join(tempRoot, planner), { recursive: true });
         for (const file of ['haggis-boards.json', 'haggis-travel.json'])
@@ -588,7 +588,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         writeJson(join(tempRoot, '.practice', 'haggis-readiness.json'), { ready: true, go: true, at: NOW });
         const read = () => loadCampaignManifests({ root: tempRoot, now: NOW, includeSpecialists: false })[0]!;
         const first = read();
-        expect(first.hiscoreMargin).toBeNull();
+        expect(first.hiscoreMargin?.ourTicks).toBeGreaterThan(62881);
+        expect(first.hiscoreMargin?.meetsMargin).toBe(true);
+        expect(first.requiredSupplies.find(s => s.itemId === 563)?.count).toBeGreaterThanOrEqual(120);
         expect(first.state).toBe('staging');
         expect(first.requiredSupplies.find(s => s.itemName === 'Rune arrowtips')?.count).toBeGreaterThan(0);
         expect(first.requiredSupplies.find(s => s.itemName === 'Uncut dragonstone')?.count).toBeGreaterThan(0);

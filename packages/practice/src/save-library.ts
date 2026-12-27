@@ -114,12 +114,6 @@ export async function onlineState(account: string, port = DEFAULT_SAVE_PORT): Pr
     return await r.json() as {tick: number; online: boolean; pendingLogout: boolean};
 }
 
-export async function endpointTick(port = DEFAULT_SAVE_PORT): Promise<number> {
-    const r = await fetch(`${endpointBase(port)}/tick`);
-    if (!r.ok) throw new Error(`save endpoint /tick answered ${r.status}`);
-    return ((await r.json()) as {tick: number}).tick;
-}
-
 export function playerSavePath(account: string, root = rsSdkRoot()): string {
     if (!isFleetAccountName(account)) throw new Error(`invalid practice account ${account}`);
     return join(root, 'server/engine/data/players/main', `${account.toLowerCase()}.sav`);

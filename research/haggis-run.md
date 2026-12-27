@@ -1,8 +1,57 @@
 > Current authority: all gameplay techniques are authorized. Wine, cocktails, pyre oil, Charge, relogs and tick manipulation need no further approval. Missing supplies create acquisition work, never a route exclusion. See [AGENTS.md](../AGENTS.md).
 
-> The [current plan](../docs/plans/joined-plan.md) owns the Overall gap. The snapshot covers 21 time-ranked boards, including Quest Points. See [boards-special](boards-special.md) for value-board targets and tie limits.
+> The [current plan](../docs/plans/joined-plan.md) owns the Overall gap. See [boards-special](boards-special.md) for value-board targets and tie limits.
 
-# Haggis run: 24-board schedule
+# Haggis run
+
+## Public Overall
+
+The target is level 1,980 across 20 skills. Quest Points has its own clock. Compare starts with `bun packages/planner/src/haggis-cli.ts --slayer --supplies` on a public snapshot. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
+
+Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpoints. The courier meets the runner at Varrock East with 18 points. Lost City opens Chaeldar and gives the Dramen staff. Use `--slayer --order` for the whip rehearsal and omit `--slayer` for the unrestricted search.
+
+| Player ledger on practice | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| Trade, Lost City, pack, key, Slayer with whip | 31 + 757 + 40 + 403 + 51,969 | 30 + 770 + 40 + 410 + 58,175 | 35 + 646 + 40 + 398 + 49,778 |
+| Total including four relogs | 53,224 | 59,449 | 50,921 |
+| Trade, Lost City, Slayer with dagger | 28 + 622 + 66,475 | 28 + 637 + 63,409 | 32 + 725 + 61,562 |
+| Total including two relogs | 67,137 | 64,086 | 62,331 |
+
+[Courier and Slayer](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040064807) uses `extra:slayer-haggis-delivery-whip` and `extra:slayer-haggis-delivery-dagger`. Each player keeps one save from the trade to five 99s. Count only the player's ledger. The helper has a separate clock. The realistic model takes the high cost of each leg, including the quest across both kits. Task draws can exceed this sample.
+
+The [courier-first run](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52042800299) charges 50,960 / 50,925 / 53,181 ticks with the whip and 69,201 / 71,732 / 69,729 with the dagger. The model prices delivery from this run and keeps the full spread across both runs for Lost City, the key and Slayer.
+
+[Cooking and Magic](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040251707) share 301 ticks in each seed. The wine lands 21 ticks into the enchantments. [Fight Arena and the knights](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040727482) take 2,544 / 2,610 / 2,887 ticks including 73 / 82 / 99 relogs. Fire Wave leaves 24 / 22 / 24 iron casts to reach Magic 80 during stuns.
+
+If the bank already holds the wine at login, finish the eight cocktails first. The login timer starts at 20 ticks (`login.rs2`, `wine.rs2`). Waiting through Superheat can spend the banked wine at Cooking 1. [The joined practice cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52048043537) start with 600 banked wines, Cooking 1 and Smithing 1. Both finish at Cooking 99, Smithing 20 and Magic 75. On seeds 7, 8 and 9, `extra:haggis-bank-1-75` took 491, 491 and 492 ticks including Wind Strike at the chickens and a glory to Draynor. `extra:haggis-bank-7-75` took 463 ticks each from Magic 7 at the bank. The cases start with supplies in place. They do not time the trade or tutorial.
+
+These are separate practice starts. The [fresh seven-stage sequence](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52042152040) uses a different order and stops at Herblore. Only a fresh full run checks the missing journeys, supplies and board clocks.
+
+The following comparisons start with a stocked bank.
+
+| Practice case | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| Whip, earn the key then train Slayer (ledger ticks) | 415 + 52,601 | 396 + 51,378 | 396 + 59,765 |
+| Whip without the key (ledger ticks) | 65,878 | 50,386 | 56,076 |
+| Poisoned dragon dagger without the key (ledger ticks) | 68,588 | 62,720 | 69,623 |
+| Dagger without the key or games necklaces, 38 Strength doses (ledger ticks) | 64,567 | 61,982 | 65,219 |
+
+The [joined whip case](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52030020932) starts on controlled with an amulet of strength. Haggis earns the untradeable key from Velrak. The next login starts beside the ladder with the same save. Sum the two `LEDGER ticks` lines in each log and charge six ticks for that relog. The [separate cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52028864953) start Slayer at Varrock East.
+
+The [direct dagger route](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52033399466) starts in Lumbridge with 18 points, Defence 1 and the kit in the bank. Lost City takes 710 / 726 / 671 ticks. Starting Slayer at the shed on the same save takes 65,414 / 65,354 / 64,685. With one relog the leg costs 66,130 / 66,086 / 65,362. This leg includes the quest. Count it only once. The Varrock model keeps its own approach and start.
+
+Disable `slayer-whip` to price the last row. It needs six three-dose and five four-dose super strength potions. The other cases use 24 three-dose potions and eight games necklaces. Task draws vary. Three seeds do not establish a guaranteed margin. Verify stock, both walks at Lost City, the helper trade and the last camp on a full rehearsal before launch.
+
+| Input in `haggis-boards.json` | Practice ticks | Conditions |
+|---|---|---|
+| Slayer 1 to 99 | 62,170 / 62,070 / 62,881 / 62,775 / 56,638 / 58,626 | [Run 51855714391](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51855714391), seeds 7 to 12. Subtract the `SESSION_CHECKPOINT` playtime of `plan-72-rc-fire-yanille` from that of `plan-73-slayer-99`. Each starts with 69 completed quests, all other skills at 99 and zero Slayer XP. Preparation and the trip from the fire altar count. No relog. |
+| Creature of Fenkenstrain | 1,713 / 1,720 / 1,717 | [Run 50713961752](https://github.com/Giftedx/rs-sdk-bot/actions/runs/50713961752), seeds 7 to 9, row 62 in `ironman-boards.json`. No relog. This row isolates the two points. The medium quest group already pays for Nature Spirit, In Search of the Myreque and Haunted Mine. |
+
+The model uses the shortest sample for the floor and the longest for the realistic price. The full journal estimate includes solo supply work. Its helper bill includes a diamond for the Zanaris market and coins for the dagger. Task draws can change the bill.
+
+An earlier Slayer start could leave some quests for after Overall. [Run 51706275123](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51706275123) reached Slayer 99 in 64,605 / 63,777 / 60,732 ticks from 112 points and 49 quests (seeds 7 to 9, rows 64 and 65). The weapon, bank and task pool differ. Those runs do not measure a saving from moving quests.
+
+## Historical 19-skill schedule
 
 Model: `packages/planner/src/haggis.ts` with travel (`packages/planner/src/travel.ts`). Inputs:
 `packages/planner/src/haggis-boards.json` (each number has `evidence` and `source`; each row has a place) and the leg
@@ -236,7 +285,9 @@ a helper's pack, next to the Lumbridge tutorial exit, before the first login:
 3. **Trade loop for Herblore:** 644 unf potions and 644 secondaries, 14 + 14 per trade.
 4. **Logs, bones, bars, law runes and the staff of air:** packed per inventory, one helper per board, each standing at the next
    bank or anvil before Haggis arrives.
-5. **Runecraft:** 4,213 essence and a rotation of about 8 helpers, plus all talismans in Haggis's pack.
+5. **Runecraft for the Waterfall route:** Stage 7 air loads and 194 body loads of 27 essence each. Each air carrier needs one load. Give each of the 16 body carriers 12 loads and the first two one more load each. Supply a talisman for the crafter and each carrier at each altar. The law talisman is a personal quest reward.
+
+   [Practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52045742095) measured the crafter on seeds 7, 8 and 9. `extra:rune-carriers-air-1-44` took 72, 72 and 71 ticks and reached 45. `extra:rune-carriers-body-44-99` took 1,682, 1,679 and 1,682 ticks from the level 44 threshold with 13 loads available per carrier. The two cases use separate saves. Charge six ticks for the handoff. Travel between altars and the joined finish still need a rehearsal.
 6. **Gear:** rune axe, rune pickaxe, fly rod, knife, tinderbox, hammer, cannon, armour, 610 lobsters in total.
 
 Wine supply is the hardest part: no shop sells grapes, and the live GE had 0 sellers (`cooking-board.md`).

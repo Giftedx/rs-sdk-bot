@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { goalPlan,goalProgress,questPointObservation,type GoalInputs,type OwnerGoals } from './goals';
+import { goalCards,goalPlan,goalProgress,questPointObservation,type GoalInputs,type OwnerGoals } from './goals';
 import { healthObservation,remoteBots } from './fleet-view';
 test('dashboard goals come from the current plan, not the historical request ledger', () => {
     const text=readFileSync(new URL('../../docs/plans/joined-plan.md',import.meta.url),'utf8');
@@ -36,7 +36,7 @@ function ownerLedger():OwnerGoals{
 }
 const split=(label:string,state:'done'|'next'|'open',ticks:number|null=null)=>({id:label.toLowerCase(),label,state,ticks,delta:null,rank:null,leader:null});
 const run=(over:any={})=>({account:'Racer',state:'playing',note:null,clock:900,stage:null,next:[],splits:[split('Attack','done',500),split('Agility','next',1200),split('Overall','open',5000)],done:1,open:2,toBeat:-400,miss:100,score:9000,delta:-1000,source:null,waiting:[],...over});
-const race=(...runs:any[])=>({at:now,snapshotAt:now,target:{name:'rival',ticks:5400},best:{account:'Winner',score:10_000,times:{}},finished:[{account:'Winner',score:10_000,times:{},rank:2}],runs,faults:[]});
+const race=(...runs:any[])=>({at:now,snapshotAt:now,target:{name:'rival',ticks:5400},second:{name:'next',ticks:5600},best:{account:'Winner',score:10_000,times:{}},finished:[{account:'Winner',score:10_000,times:{},rank:2}],runs,faults:[]});
 const cardsOf=(over:any={},ledger:any=ownerLedger())=>goalProgress({...state(),objectives:{paused:false},scoreboard:{available:true,goals:ledger},...over},inputs());
 test('the goal cards read the goal ledger, not wealth, the best skills of the fleet or the boards that a model wins',()=>{
  const cards=cardsOf({race:{wins:24,rows:[{id:'overall',real:{finish:9999,slack:-9999},deadline:1}]}});
@@ -47,15 +47,31 @@ test('the goal cards read the goal ledger, not wealth, the best skills of the fl
  expect(JSON.stringify(cards)).not.toMatch(/unknown|null|undefined|\bms\b|24 boards|Fleet & wealth/i);
  expect(goalProgress({...state(),scoreboard:{available:true,goals:{...ownerLedger(),version:2}}},inputs())[0]!.title).toBe('Fleet & wealth');
 });
+test('a wrong record behind the goal cards costs only these cards',()=>{
+ const ledger=ownerLedger();delete (ledger.specialists.targets[0] as any).account;
+ const wrong={...state(),objectives:{paused:false},scoreboard:{available:true,goals:ledger}};
+ expect(()=>goalProgress(wrong,inputs())).toThrow();
+ const cards=goalCards(wrong,inputs());
+ expect(cards).toHaveLength(1);
+ expect(cards[0]).toMatchObject({title:'Goals',metric:'Not known',next:'Repair the record, or the program that writes it.',rows:[]});
+ expect(cards[0]!.blocker).toContain('A record behind these cards is wrong: ');
+ expect(goalCards(state(),inputs())).toEqual(goalProgress(state(),inputs()));
+});
 test('the race stands first with its boards, the forecast against rank 1 and against our best run',()=>{
  const first=(...runs:any[])=>cardsOf({splits:race(...runs)})[0]!;
  expect(first(run())).toMatchObject({metric:'1 of 3 boards',share:1/3,opens:'race',blocker:'Agility, Overall.',next:'Agility closes at about 1,200 ticks.',
   meta:'Racer plays.\nThe forecast for Overall is 400 ticks ahead of rank 1, give or take 100.\nThe forecast score is 1,000 better than our best run, Winner.'});
  expect(first(run({state:'held',toBeat:50,delta:200})).meta).toBe('Racer is on hold.\nOverall is too close to call: the forecast is 50 ticks behind rank 1, give or take 100.\nThe forecast score is 200 worse than our best run, Winner.');
  expect(first(run({toBeat:null,delta:null})).meta).toBe('Racer plays.');
+ // Overall is finished while other boards are open. A run that holds rank 1 is set against rank 2.
+ const closed={splits:[split('Overall','done',5000),split('Agility','next',6000)],miss:null,delta:null};
+ expect(first(run(closed)).meta).toBe('Racer plays.\nOverall is finished, 400 ticks ahead of rank 1.');
+ expect(cardsOf({splits:{...race(run({...closed,toBeat:-600})),target:{name:'racer',ticks:5000}}})[0]!.meta).toBe('Racer plays.\nOverall is finished at rank 1, 600 ticks ahead of rank 2.');
  // A run that plays goes before one that waits, and a finished run is not in play.
  expect(first(run({account:'Waits',state:'held'}),run()).meta).toStartWith('Racer plays.');
- expect(first(run({state:'done'}))).toMatchObject({metric:'No run is in play',meta:'Our best run is Winner, with a score of 10,000.'});
+ // A run that ended a moment ago is our best run when its score is lower, before the hiscores name it.
+ expect(first(run({state:'done'}))).toMatchObject({metric:'No run is in play',meta:'Our best run is Racer, with a score of 9,000.'});
+ expect(first(run({state:'done',score:11_000}))).toMatchObject({metric:'No run is in play',meta:'Our best run is Winner, with a score of 10,000.'});
  expect(first().rows).toMatchObject([{label:'Winner',value:'score 10,000 · Overall rank 2'}]);
  expect(cardsOf()[0]).toMatchObject({metric:'No run is in play',meta:'',rows:[]});
 });

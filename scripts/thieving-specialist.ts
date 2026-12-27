@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { FLEE_HP } from '../packages/core/src/hp-floor';
 import {
     openBot,
     finish,
@@ -151,7 +152,10 @@ const MARKET_STALLS: readonly MarketStallSpec[] = [
         offsets: [[2, 0]],
     },
 ];
-const MARKET_STALL_LOOT_IDS = new Set<number>(MARKET_STALLS.flatMap(s => s.lootIds));
+
+// Stall goods need a free slot. Keep room for the first coin from a pick when the pack has no coins yet.
+export const canTakeStallLoot = (pack: readonly { id: number }[]) =>
+    pack.length < 27 || (pack.length === 27 && pack.some(i => i.id === 995));
 
 export function selectPickpocketTier(level: number): PickpocketTier {
     for (let i = ARDOUGNE_PICKPOCKET_TIERS.length - 1; i >= 0; i--) {
@@ -252,6 +256,7 @@ export async function runArdougneStunRelogThieving(opts: {
     cap: number;
     initialTicks?: number;
     goalLevel?: number;
+    refill?: (session: Session, stop: () => boolean) => Promise<boolean>;
     relogSession: (current: Session) => Promise<Session>;
     isStopped: () => boolean;
 }): Promise<StunRelogThievingResult> {
@@ -372,24 +377,26 @@ export async function runArdougneStunRelogThieving(opts: {
             continue;
         }
 
-        // Emergency food restock only when completely out of food and HP is at stun threshold.
+        // A failed pick at 4/10 HP can put the player on the flee line before the relog.
+        const minSafeHp = Math.floor(st.player.maxHp * FLEE_HP) + tier.stunDamage;
         const bites = foodBitesCount(main);
-        const needRestock = bites === 0 && st.player.hp <= tier.stunDamage;
+        if (opts.refill && bites <= 2 && st.player.hp > minSafeHp && !st.player.combat?.inCombat &&
+            await opts.refill(main, () => opts.isStopped() || elapsedNow() >= opts.cap)) {
+            lastPickTick = -99;
+            pickPending = false;
+            continue;
+        }
+        const needRestock = bites === 0 && st.player.hp <= minSafeHp;
         if (needRestock && elapsedNow() >= stallCooldownUntil) {
             const restocked = await stealEmergencyStallFood(main, () => opts.isStopped() || elapsedNow() >= opts.cap, 6, 4);
             if (!restocked) {
                 stallCooldownUntil = elapsedNow() + 6;
             }
-            if (foodBitesCount(main) >= 1 && st.player.hp <= tier.stunDamage) {
-                await eatAnyFood(main);
-            }
             lastPickTick = -99;
             if (restocked) continue;
         }
 
-        // Eat only when HP <= stunDamage so 11-HP Pineapple pizza halves heal efficiently without wasting food.
         // OpHeld1 heals synchronously in processClientsIn() before OpNpc/OpLoc runs in processPlayers(), so proceed on the same tick.
-        const minSafeHp = tier.stunDamage;
         if (st.player.hp <= minSafeHp) {
             const ate = await eatAnyFood(main);
             if (!ate) {
@@ -400,7 +407,8 @@ export async function runArdougneStunRelogThieving(opts: {
         }
 
         // Lv 5..54: steal from Ardougne Market stalls (0 stun, 0 relog, 3t cycle) before Knights at 55.
-        if (lvl >= 5 && lvl < 55 && process.env.THIEVING_STALLS !== '0' && st.nearbyLocs.some(l => /stall$/i.test(l.name))) {
+        if (lvl >= 5 && lvl < 55 && canTakeStallLoot(main.sdk.getInventory()) &&
+            process.env.THIEVING_STALLS !== '0' && st.nearbyLocs.some(l => /stall$/i.test(l.name))) {
             const spec = MARKET_STALLS.find(m => lvl >= m.minLevel);
             if (spec?.recipeName === 'stealing_bakery_stall') {
                 // The baker's stall: steal from the tucked tile in slices of up to 100 ticks, so the checks above run
@@ -410,9 +418,9 @@ export async function runArdougneStunRelogThieving(opts: {
                 const t0 = main.tick();
                 try {
                     const r = await stealAtBakerTuck(main, {
-                        done: () => stopped() || (main.sdk.getSkill('Thieving')?.baseLevel ?? 0) !== lvl,
+                        done: () => stopped() || !canTakeStallLoot(main.sdk.getInventory()) || (main.sdk.getSkill('Thieving')?.baseLevel ?? 0) !== lvl,
                         deadline: main.tick() + 100,
-                        hpLow: () => (main.sdk.getState()?.player?.hp ?? 0) <= tier.stunDamage,
+                        hpLow: () => (main.sdk.getState()?.player?.hp ?? 0) <= minSafeHp,
                         walkTo: t => walkWaypointsSafe(main, [[2662, 3305, 2], [t.x, t.z, 1]], stopped),
                     });
                     attempts += r.stolen + r.refused;

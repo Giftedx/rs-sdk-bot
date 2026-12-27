@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'bun:test';
 import {benchCases, benchCoverage, BENCH_JOB_FILES, type BenchCase} from './aio-bench-cases';
 import {computeCaseHash} from './aio-practice-bench';
-import {benchHarnessFiles, resolveCaseEntries, sdkAndPatchesFiles} from './bench-exec';
+import {benchHarnessFiles, resolveCaseEntries} from './bench-exec';
 import {FISHING_BENCH_CASES} from './fishing-bench-cases';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -367,17 +367,14 @@ describe('benchCases lazy cache invariants', () => {
     expect(sweepEntries.some(e => e.includes('quest-cook.ts'))).toBe(true);
   });
 
-  test('benchHarnessFiles excludes case manifests and budgets while sdkAndPatchesFiles covers pin and all patches', () => {
+  test('benchHarnessFiles covers the engine stack and the SDK pin, and excludes case manifests and budgets', () => {
     const harness = benchHarnessFiles();
     expect(harness).toContain('packages/practice/src/stack.ts');
+    expect(harness).toContain('rs-sdk.pin');
     expect(harness).not.toContain('scripts/measure/aio-bench-cases.ts');
     expect(harness).not.toContain('scripts/measure/bench-start-check.ts');
     expect(harness).not.toContain('scripts/measure/bench-budget.ts');
     expect(harness).not.toContain('packages/practice/src/presets.ts');
-
-    const sdkTargets = sdkAndPatchesFiles().map(p => p.replace(/\\/g, '/'));
-    expect(sdkTargets.some(p => p.endsWith('/rs-sdk.pin'))).toBe(true);
-    expect(sdkTargets.some(p => p.endsWith('/patches/rs-sdk-working.patch'))).toBe(true);
   });
 
   test('all jobFiles paths live under .practice/sim/aio-bench/ and benchCoverage accounts for FISHING_BENCH_CASES', () => {

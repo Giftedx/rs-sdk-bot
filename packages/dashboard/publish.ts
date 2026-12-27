@@ -334,7 +334,7 @@ const SITE_PUSH_FILE=join(DIR,'site-push-at');
 export function sitePushAt(file:string,now=Date.now()):number{
  try{const at=Number(readFileSync(file,'utf8'));return at>0&&at<=now?at:0;}catch{return 0;}
 }
-let lastSitePush=sitePushAt(SITE_PUSH_FILE),lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0;
+let lastSitePush=sitePushAt(SITE_PUSH_FILE),lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0,skew=0;
 let pagesWatch:PagesWatch|null=null;
 export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[]};
 const STATIC_TEXT_EXT=/\.(html|css|js)$/i;
@@ -478,6 +478,16 @@ export function watchPush(watch:PagesWatch|null,commit:string,now:number,publicH
  const push={commit,at:now,...(publicHash?{publicHash}:{})};
  return watch?{...watch,pushes:[...watch.pushes,push]}:{pushes:[push],dueAt:now+PAGES_CHECK_MS,rebuilt:false};
 }
+// What the clock of this PC is short of the clock of the server that serves the page, in ms, or null without an answer.
+// A Date header holds whole seconds, so its time counts as the middle of that second.
+const askHead=(url:string)=>fetch(url,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(5000)});
+export async function serverSkew(repo:string,ask:(url:string)=>Promise<Response>=askHead,clock=Date.now):Promise<number|null>{
+ const [owner='',name='']=repo.split('/'),asked=clock();
+ try{
+  const at=Date.parse((await ask(`https://${owner.toLowerCase()}.github.io/${name}/`)).headers.get('date')??'');
+  return Number.isFinite(at)?Math.round(at+500-(asked+clock())/2):null;
+ }catch{return null;}
+}
 type Api=(...args:string[])=>Promise<{ok:boolean;out:string}>;
 const readPublished=(commit:string)=>fetch('https://ha.ggis.xyz/runelite/public.json?verify='+encodeURIComponent(commit),{redirect:'error',signal:AbortSignal.timeout(6000)});
 export async function checkPages(watch:PagesWatch|null,now:number,api:Api,repo:string,readSite=readPublished):Promise<{watch:PagesWatch|null;note:string}>{
@@ -566,9 +576,11 @@ const takePage=async(now:number)=>REPO?followPage({run,root,page:[...IMPORT_PAGE
 async function sendPublic(state:any,now:number):Promise<string>{
  let note='';
  Bun.gc(true);
+ // Only a file that is pushed needs the clock of the server. Without an answer the last measure stays.
+ if(REPO&&now-lastSitePush>=PUBLIC_MS){skew=await serverSkew(REPO)??skew;if(Math.abs(skew)>=2000)note+=` pc-clock=${(-skew/1000).toFixed(1)}s`;}
  // The public view refuses a state that still names the main account.
  let pubObj:any=null,pub:string|null=null,pubError:unknown=null;
- try{pubObj=publicView(state,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
+ try{pubObj=publicView(state,getExpectedDrops(),skew);pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
  const pubLen=pub?.length??0;
  if(pub!==null)writeAtomic(join(DIR,'out','public.json'),pub);
  if(REPO){

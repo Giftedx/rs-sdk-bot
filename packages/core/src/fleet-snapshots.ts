@@ -12,10 +12,13 @@ import { loadOwners } from './fleet';
 export type SnapshotFile = { side: string; at?: number; accounts?: any[] };
 export type OwnerOf = (name: string) => string | undefined;
 
+/** A snapshot comes from another computer, maybe with older code. A file of another shape is left out. */
+export const isSnapshotFile = (s: any): s is SnapshotFile => typeof s?.side === 'string' && (s.accounts === undefined || Array.isArray(s.accounts));
+
 export function readSnapshotFiles(dir: string): SnapshotFile[] {
     if (!existsSync(dir)) return [];
     return readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => {
-        try { const s = JSON.parse(readFileSync(join(dir, f), 'utf8')); return typeof s?.side === 'string' ? [s as SnapshotFile] : []; } catch { return []; }
+        try { const s = JSON.parse(readFileSync(join(dir, f), 'utf8')); return isSnapshotFile(s) ? [s] : []; } catch { return []; }
     });
 }
 

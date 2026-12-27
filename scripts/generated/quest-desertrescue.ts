@@ -11,7 +11,8 @@
 // ana.rs2:56-89, camp_guard.rs2:177-206, mine_cart_driver.rs2); Irena 27-30.
 // Every skill roll here (Thieving lock 20/250, Smithing 61/245, Fletching 61/254, Agility 100/250) can fail at 99 with
 // a small chance; the bot repeats the action.
-// TT_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
+// TT_FROM=<%desertrescue> starts at a debug preset (packages/practice/src/presets-long.ts). For a started quest the sweep
+// gives the stage of its journal (packages/workers/src/quest/resume.ts); the place and the pack say the rest.
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
@@ -47,19 +48,31 @@ const UP_BARREL = { id: 2680, x: 3278, z: 3017 };
 const CART = { id: 2682, x: 3287, z: 3023 };
 const ANA = { x: 3302, z: 9466 };
 // Each mine cart rolls stat_random(agility, 100, 250) and costs 2 Hitpoints on a fail (quest_desertrescue.rs2:820-824):
-// 101 of 256 at Agility 1, so 5 tries failed 1 cart in 12 (hosted run 47500416878, seed 7). 12 tries leave 1 in 400.
-const CART_TRIES = 12;
+// 101 of 256 at Agility 1. 12 tries miss 1 cart in 400 (hosted run 51749075537, seed 8), 24 tries 1 in 170,000.
+// 24 misses cost 48 of the 75 Hitpoints of the row.
+const CART_TRIES = 24;
 
-const FROM = process.env.TT_FROM ?? 'start';
-const STAGES = ['start', 'shabim', 'ana'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+const SHANTAY_PASS = 1854;
+const SLAVE_CLOTHES = [ITEM.sShirt, ITEM.sRobe, ITEM.sBoots];
+// The steps of the way with Ana, from the empty barrel to Irena.
+const ANA_WAY = ['barrel', 'ana', 'load', 'ride', 'find', 'lift', 'exit', 'winch', 'cart', 'driver', 'irena'] as const;
+type AnaStep = typeof ANA_WAY[number];
 
 const q = await openQuest({ cap: 6000, eatAt: 50, food: [385], burst: true });
 try {
+    const FROM = q.stageFrom('TT_FROM');
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
+    const under = () => z() > 9000;
+    const north = () => !under() && z() >= 3117;
+    // Captain Siad's building: the curtain is on the south edge of 3291,3031 and the office on level 1.
+    const office = () => q.lvl() === 1;
+    const indoors = () => x() >= 3285 && x() <= 3292 && z() >= 3031 && z() <= 3037;
+    const inTent = () => x() >= 3167 && x() <= 3172 && z() >= 3046 && z() <= 3049;
+    // The three parts of the mine: the way in to the caves, the barrel room east of them, and Ana's side by cart.
+    const minePart = () => (x() <= 3283 ? 'west' : z() >= 9428 || x() >= 3310 ? 'ana' : 'barrels');
     const exitTent = async () => {
         await q.step('tent out', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
         // bedabin_nomad_guard.rs2 teleports before p_delay(3). Movement resumes on the fourth tick.
@@ -129,18 +142,23 @@ try {
     // a player in any slave clothes jails him (:110-118), so the slave clothes come off first.
     const gateIn = async () => {
         if (inCamp()) return;
+        if (!q.has(ITEM.metalKey)) await captain();
+        // The camp guards jail a player with a weapon.
+        await removeAll([ITEM.scimitar, ...SLAVE_CLOTHES]);
         await q.walk('to gate', [{ x: 3272, z: 3029, tol: 0 }]);
         await q.step('gate in', () => q.opLoc(loc(GATE), 1), () => x() >= 3274, 12, 4);
     };
     const gateOut = async () => {
-        await removeAll([ITEM.sShirt, ITEM.sRobe, ITEM.sBoots]);
+        await removeAll(SLAVE_CLOTHES);
         if (!inCamp()) return;
         await q.walk('to gate inside', [{ x: 3274, z: 3029, tol: 0 }]);
         await q.step('gate out', () => q.opLoc(loc(GATE), 1), () => x() <= 3273, 12, 4);
     };
-    const slaveClothes = () => wearAll([ITEM.sShirt, ITEM.sRobe, ITEM.sBoots]);
     const mineIn = async () => {
-        await slaveClothes();
+        if (under()) return;
+        await gateIn();
+        if (!SLAVE_CLOTHES.every(id => worn(id) || q.has(id))) await slave();
+        await wearAll(SLAVE_CLOTHES);
         await q.walk('to mine doors', [{ x: MINE_IN.x, z: MINE_IN.z - 1, tol: 0 }]);
         await q.step('mine doors', () => q.opLoc(loc(MINE_IN), 1), () => z() > 9000, 12, 4);
         await q.waitUntil(() => z() >= 9427 || q.dialogOpen(), 3);
@@ -149,7 +167,7 @@ try {
     // opened the door itself, landed on the surface and then walked off toward the underground goal.)
     const mineOut = async () => {
         // Cross the bend by walk click. A door interaction from the cave competes with the prayer guard's movement.
-        await q.dash('mine bend', 3277, 9458, 1, 35);
+        if (x() < 3275 || z() < 9427) await q.dash('mine bend', 3277, 9458, 1, 35);
         await q.step('mine exit', () => q.opLoc(loc(MINE_OUT), 1), () => z() < 4000, 25, 4);
     };
     // Rowdy Guards (desertrescue.npc:364-400, huntmode=cowardly, huntrange=1) attack a player within 1 tile; three
@@ -174,8 +192,7 @@ try {
             }
             const n = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === foe.index);
             if (!n || n.hp === 0) break;
-            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-            if (!engaged && t - last >= 4) { last = t; await q.attack(n); }
+            if (!q.fighting(n) && t - last >= 4) { last = t; await q.attack(n); }
             await q.waitTicks(1);
         }
         await q.waitTicks(1);
@@ -191,13 +208,11 @@ try {
     };
     const shabim = (label: string, pats: RegExp[], ok: () => boolean) => q.talk(label, /^al shabim$/i, pats, ok, SHABIM, 80);
 
-    if (from('start')) {
-        // 1. Irena: "Is there a reward if I get her back?", then "Okay Irena, calm down." sets 1 (irena.rs2:1-66).
-        await q.talk('irena', /^irena$/i, [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i], () => q.sawText(/red silk scarf/i), IRENA, 80);
-        q.milestone(1);
-        // 2. The Mercenary Captain: the talk sets 3; "It's a funny captain who can't fight his own battles!" starts a
-        // duel (npc_retaliate, mercenary_captain.rs2:62-67). An attack before he hits first asks "Are you sure" and
-        // sends the guards (:218-241), so the bot waits for his first swing; his death sets 4 and adds the key (:193-216).
+    // The Mercenary Captain: "It's a funny captain who can't fight his own battles!" starts a duel (npc_retaliate,
+    // mercenary_captain.rs2:62-67). An attack before he hits first asks "Are you sure" and sends the guards (:218-241),
+    // so the bot waits for his first swing; his death sets 4 and adds the key (:193-216), also for an account that has
+    // no key later.
+    const captain = async () => {
         await q.walk('to captain', [{ x: CAPTAIN.x + 2, z: CAPTAIN.z, tol: 2 }]);
         await q.talk('captain', /^mercenary captain$/i, [/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i],
             () => q.sawText(/guards gather around to watch the fight/i), CAPTAIN, 80);
@@ -217,36 +232,73 @@ try {
             }
             const n = q.npc(/^mercenary captain$/i);
             if (!n) { await q.waitTicks(2); continue; }
-            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-            if (!engaged) await q.attack(n);
+            if (!q.fighting(n)) await q.attack(n);
             await q.waitUntil(() => q.has(ITEM.metalKey) || q.dialogOpen() || !q.npc(/^mercenary captain$/i), 6);
         }
         if (!q.has(ITEM.metalKey)) await q.fail('no metal key');
         // Close the metal key objbox before InvButtonHandler un-equips the scimitar.
         await q.waitUntil(() => q.dialogOpen(), 3);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8, true, ['R']);
-        q.milestone(4);
-        // 3. The scimitar off (the camp guards jail a player with a weapon); the gate sets 5.
-        await removeAll([ITEM.scimitar]);
-        await gateIn();
-        q.milestone(5);
-        // 4. A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
-        // (8, mining_slave.rs2:145-200).
-        // Each failed pick of his lock counts; from the third fail on, a fail with a Mercenary within 10 tiles sends the
-        // player to the cell (mining_slave.rs2:111-126; route run 47659957265 seed 8 at Thieving 1). After two fails the
-        // bot picks again only with no Mercenary within 13 tiles (the mesbox between the choice and the roll lets a guard
-        // walk in); otherwise it tries something different and waits for the guards to move before the next talk.
+    };
+    // A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
+    // (8, mining_slave.rs2:145-200). From 8 on he trades again for an account that does not wear his clothes (:21-26).
+    // Each failed pick of his lock counts; from the third fail on, a fail with a Mercenary within 10 tiles sends the
+    // player to the cell (mining_slave.rs2:111-126; route run 47659957265 seed 8 at Thieving 1). After two fails the
+    // bot picks again only with no Mercenary within 13 tiles (the mesbox between the choice and the roll lets a guard
+    // walk in); otherwise it tries something different and waits for the guards to move before the next talk.
+    const slave = async () => {
         const fails0 = q.msgCount(/^you fail!$/i);
         const guardNear = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^mercenary$/i.test(n.name) && n.distance <= 13);
         const pickSafe = () => q.msgCount(/^you fail!$/i) - fails0 < 2 || !guardNear();
         const again = { test: (t: string) => /give it another go/i.test(t) && pickSafe() } as unknown as RegExp;
         const stepBack = { test: (t: string) => /try something different/i.test(t) && !pickSafe() } as unknown as RegExp;
-        await campTalk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, again, stepBack, /yes, i'll trade/i],
-            () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots), SLAVE, 120, async () => {
+        // The recorded plan has the pages of 5: at 6 and later his talk starts elsewhere.
+        await campTalk(FROM < 6 ? 'slave' : 'slave again', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, again, stepBack, /yes, i'll trade/i],
+            () => SLAVE_CLOTHES.every(worn), SLAVE, 120, async () => {
                 await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
                 if (!pickSafe()) await q.waitUntil(pickSafe, 40);
             }, 15);
+    };
+    // The curtain (loc_1528 at 3291,3031) closes Siad's building and the planner treats it as open (rs-stun-toolkit
+    // `q-the-tourist-trap.ts`, MIT, research/stun-toolkit-LICENSE.txt).
+    const curtain = async () => {
+        const shut = () => q.findLoc((l: any) => l.id === 1528 && l.x === 3291 && l.z === 3031);
+        if (!shut()) return;
+        await q.step('curtain', () => { const c = shut(); return c ? q.opLoc(c, 1) : q.waitTicks(1); }, () => !shut(), 12, 4);
+    };
+    // Out of the camp from the mine, from Siad's office or from the ground.
+    const campOut = async () => {
+        if (under()) await mineOut();
+        if (office()) {
+            await q.walk('to ladder top', [{ x: LADDER_TOP.x, z: LADDER_TOP.z - 1, tol: 0 }]);
+            await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down|^climb/i, () => q.lvl() === 0);
+        }
+        if (indoors()) {
+            await q.dash('to curtain inside', 3291, 3031, 0, 14);
+            await curtain();
+            await q.dash('out of curtain', 3291, 3029, 1, 8);
+        }
+        await gateOut();
+    };
+
+    if (FROM < 1) {
+        // 1. Irena: "Is there a reward if I get her back?", then "Okay Irena, calm down." sets 1 (irena.rs2:1-66).
+        await q.talk('irena', /^irena$/i, [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i], () => q.sawText(/red silk scarf/i), IRENA, 80);
+        q.milestone(1);
+    }
+    if (FROM < 4) {
+        // 2. The Mercenary Captain: the talk sets 3 and his death 4, with the metal key.
+        await captain();
+        q.milestone(4);
+    }
+    if (FROM < 8) {
+        // 3. The gate sets 5. 4. The slave: 6, his lock 7, the clothes 8.
+        await gateIn();
+        q.milestone(5);
+        await slave();
         q.milestone(8);
+    }
+    if (FROM < 10) {
         // 5. The mine doors (9); the mine guard by the caves names the pineapple (10, camp_guard.rs2:3-17,105-121; the
         // player must stand in 0_51_147_10_5..20_15).
         await mineIn();
@@ -254,29 +306,27 @@ try {
         await campTalk('cave guard', /^mercenary$/i, [/mine in a different area/i, /you're quite right sir/i, /we understand each other perfectly/i], () => q.sawText(/winks at you knowingly/i), { x: 3280, z: 9415 }, 60,
             () => q.walk('to cave guard', [{ x: 3280, z: 9415, tol: 1 }]));
         q.milestone(10);
-        await mineOut();
-        await gateOut();
     }
-    if (from('shabim')) {
+    if (FROM < 11) {
+        await campOut();
         // 6. Al Shabim: "I am looking for a pineapple." gives the Bedabin key (11, al_shabim.rs2:117-141).
         await shabim('shabim key', [/looking for a pineapple/i, /yes, i'm interested/i], () => q.has(ITEM.bedKey));
         q.milestone(11);
+    }
+    if (FROM < 12) {
         // 7. Captain Siad (level 1 of the camp office): the bookcase's sailing books open "So, you're interested in
         // sailing?"; "the cut of your jib" distracts him; the chest opens with the key while he is distracted
         // (captain_siad.rs2:43-81, quest_desertrescue.rs2:308-351) (12).
-        await gateIn();
-        // The curtain (loc_1528 at 3291,3031) closes Siad's building and the planner treats it as open (rs-stun-toolkit
-        // `q-the-tourist-trap.ts`, MIT, research/stun-toolkit-LICENSE.txt).
-        const curtain = async () => {
-            if (!q.findLoc((l: any) => l.id === 1528 && l.x === 3291 && l.z === 3031)) return;
-            await q.step('curtain', () => { const c = q.findLoc((l: any) => l.id === 1528 && l.x === 3291 && l.z === 3031); return c ? q.opLoc(c, 1) : q.waitTicks(1); },
-                () => !q.findLoc((l: any) => l.id === 1528 && l.x === 3291 && l.z === 3031), 12, 4);
-        };
-        await q.walk('to curtain', [{ x: 3291, z: 3030, tol: 0 }]);   // the curtain is on the south edge of its tile (maps/m51_47.jm2 `0 27 23: 1528 0 3`)
-        await curtain();
-        await q.dash('through curtain', 3291, 3032, 0, 8);
-        await q.dash('to ladder', LADDER.x, LADDER.z - 1, 1, 12);
-        await q.climb('ladder up', () => q.locAt(LADDER.x, LADDER.z) ?? LADDER, /climb-up|^climb/i, () => q.lvl() === 1);
+        if (!office()) {
+            if (!indoors()) {
+                await gateIn();
+                await q.walk('to curtain', [{ x: 3291, z: 3030, tol: 0 }]);   // the curtain is on the south edge of its tile (maps/m51_47.jm2 `0 27 23: 1528 0 3`)
+                await curtain();
+                await q.dash('through curtain', 3291, 3032, 0, 8);
+            }
+            await q.dash('to ladder', LADDER.x, LADDER.z - 1, 1, 12);
+            await q.climb('ladder up', () => q.locAt(LADDER.x, LADDER.z) ?? LADDER, /climb-up|^climb/i, () => q.lvl() === 1);
+        }
         await q.walk('to bookcase', [{ x: 3285, z: 3032, tol: 0 }]);
         await locTalk('bookcase', () => { const b = loc(BOOKCASE); return q.opLoc(b, q.opIndex(b, /search/i) === 1 ? 2 : q.opIndex(b, /search/i)); }, [], () => q.sawText(/subject of sailing/i), 4, 20);
         for (let i = 0; i < 4 && !q.has(ITEM.plans); i++) {
@@ -285,17 +335,53 @@ try {
         }
         if (!q.has(ITEM.plans)) await q.fail('no plans');
         q.milestone(12);
-        await q.walk('to ladder top', [{ x: LADDER_TOP.x, z: LADDER_TOP.z - 1, tol: 0 }]);
-        await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down|^climb/i, () => q.lvl() === 0);
-        await q.dash('to curtain inside', 3291, 3031, 0, 14);
-        await curtain();
-        await q.dash('out of curtain', 3291, 3029, 1, 8);
-        await gateOut();
+    }
+    if (FROM < 13) {
+        await campOut();
         // 8. Al Shabim sees the plans; the bar and 10 feathers in the pack lead to "Yes, I'm kind of curious." (13).
         await shabim('shabim plans', [/yes, i'm very interested/i, /kind of curious/i], () => q.sawText(/anvil in the other tent/i));
         q.milestone(13);
-        // 9. [opnpcu,bedabin_guard] with thcaptplans from 3169,3045 teleports 1 tile north (3169,3046) inside the tent
-        // with zero p_delay after 1 chat page (bedabin_nomad_guard.rs2:79-91).
+    }
+
+    // The Shantay Pass north and south, with the bank and Shantay's shop on its north side.
+    const passLoc = () => q.findLoc((l: any) => /shantay pass/i.test(l.name ?? '')) ?? { id: 2693, x: 3304, z: 3116 };
+    const northward = async () => {
+        if (north()) return;
+        if (inTent()) await exitTent();
+        await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
+        await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
+    };
+    const shantayStock = async (itemId: number, want: number, shopPat?: RegExp) => {
+        await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
+        if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
+            const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === itemId && b.count > 0);
+            if (row) {
+                await q.s.bot.withdrawItem(row, Math.min(want, row.count), { asNote: false });
+                await q.waitTicks(2);
+            }
+            await q.s.bot.closeBank();
+            await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+        }
+        if ((shopPat && q.cnt(itemId) < want) || !q.has(SHANTAY_PASS)) {
+            const shopRes = await q.s.bot.openShop(/^shantay$/i);
+            if (shopRes.success) {
+                if (shopPat && q.cnt(itemId) < want) await q.s.bot.buyFromShop(shopPat, want - q.cnt(itemId));
+                if (!q.has(SHANTAY_PASS)) await q.s.bot.buyFromShop(/^shantay pass$/i, 1);
+                await q.s.bot.closeShop();
+            }
+        }
+    };
+    const southward = async () => {
+        if (!north()) return;
+        if (!q.has(SHANTAY_PASS)) await shantayStock(SHANTAY_PASS, 1);
+        await q.walk('to shantay pass south', [{ x: 3304, z: 3119, tol: 1 }]);
+        await locTalk('pass south', () => q.opLoc(passLoc(), 1), [/that poster doesn't scare me/i], () => z() <= 3115, 4, 25);
+    };
+    // 9. [opnpcu,bedabin_guard] with thcaptplans from 3169,3045 teleports 1 tile north (3169,3046) inside the tent
+    // with zero p_delay after 1 chat page (bedabin_nomad_guard.rs2:79-91).
+    const toTent = async () => {
+        if (inTent()) return;
+        await southward();
         await q.walk('to bedabin guard', [{ x: 3169, z: 3045, tol: 0 }]);
         const bedGuard = q.npc(/^bedabin nomad guard$/i);
         if (bedGuard && q.has(ITEM.plans)) {
@@ -304,41 +390,13 @@ try {
             if (q.dialogOpen()) await q.converse([], () => z() >= 3046, 8, true, ['R']);
         }
         if (z() < 3046) await q.talk('bedabin guard', /^bedabin nomad guard$/i, [], () => z() >= 3046, BED_GUARD, 30);
+    };
+    if (FROM < 14) {
         // 10. A bar on the anvil (14; a failed roll wastes the bar), 10 feathers on the tip (15; a failed roll wastes them).
         // The bar goes first and the roll lands about 8-12 ticks after "Yes" (quest_desertrescue.rs2:608-633), so each try
         // waits for the tip or the waste message: a click sent while the forge runs burns another bar.
         // The waste message counts only after this try's bar is gone (inv_del comes first): the last try's message lands on
         // the tick the next try starts, which ended tries 2-5 with no click (hosted run 47490625856 seed 9).
-        const passLoc = () => q.findLoc((l: any) => /shantay pass/i.test(l.name ?? '')) ?? { id: 2693, x: 3304, z: 3116 };
-        const shantayRestock = async (itemId: number, want: number, shopPat?: RegExp, gatherNorth?: () => Promise<void>) => {
-            await exitTent();
-            await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
-            await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
-            await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
-            if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
-                const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === itemId && b.count > 0);
-                if (row) {
-                    await q.s.bot.withdrawItem(row, Math.min(want, row.count), { asNote: false });
-                    await q.waitTicks(2);
-                }
-                await q.s.bot.closeBank();
-                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
-            }
-            if ((shopPat && q.cnt(itemId) < want) || !q.has(1854)) {
-                const shopRes = await q.s.bot.openShop(/^shantay$/i);
-                if (shopRes.success) {
-                    if (shopPat && q.cnt(itemId) < want) await q.s.bot.buyFromShop(shopPat, want - q.cnt(itemId));
-                    if (!q.has(1854)) await q.s.bot.buyFromShop(/^shantay pass$/i, 1);
-                    await q.s.bot.closeShop();
-                }
-            }
-            if (gatherNorth && q.cnt(itemId) < want) await gatherNorth();
-            if (q.cnt(itemId) === 0) return;
-            await q.walk('to shantay pass south', [{ x: 3304, z: 3119, tol: 1 }]);
-            await locTalk('pass south', () => q.opLoc(passLoc(), 1), [/that poster doesn't scare me/i], () => z() <= 3115, 4, 25);
-            await q.walk('to tent restock', [{ x: 3169, z: 3045, tol: 0 }]);
-            await q.step('tent in restock', () => q.opLoc(loc(TENT_DOOR), 1), () => z() >= 3046, 10, 4);
-        };
         const forgeTip = async () => {
             for (let i = 0; i < 12 && !q.has(ITEM.tip) && q.has(ITEM.bar); i++) {
                 const wasted = () => q.msgCount(/waste the bronze bar/i);
@@ -354,15 +412,21 @@ try {
                 console.log(`NOTE anvil try ${i + 1}: tip=${q.has(ITEM.tip)} bars=${q.cnt(ITEM.bar)}`);
             }
         };
-        await forgeTip();
-        for (let trip = 0; trip < 2 && !q.has(ITEM.tip) && !q.has(ITEM.bar); trip++) {
-            await shantayRestock(ITEM.bar, 5, /^bronze bar$/i);
+        for (let trip = 0; trip < 3 && !q.has(ITEM.tip); trip++) {
+            if (!q.has(ITEM.bar)) {
+                await northward();
+                await shantayStock(ITEM.bar, 5, /^bronze bar$/i);
+            }
             if (!q.has(ITEM.bar)) break;
+            await toTent();
             await forgeTip();
         }
         if (!q.has(ITEM.tip)) await q.fail('no dart tip');
         q.milestone(14);
-        // [opheldu,thprotodarttip] triggers on tip-on-feather first (quest_desertrescue.rs2:643-673); OpHeldUHandler clears L633.
+    }
+    if (FROM < 15) {
+        // [opheldu,thprotodarttip] triggers on tip-on-feather first (quest_desertrescue.rs2:643-673); OpHeldUHandler clears
+        // L633. It has no test of the place.
         const fletchDart = async () => {
             for (let i = 0; i < 25 && !q.has(ITEM.dart) && q.cnt(ITEM.feather) >= 10; i++) {
                 await q.guard('feathers');
@@ -391,14 +455,20 @@ try {
             if (q.cnt(ITEM.feather) < target) await q.fail(`feather refill short: ${q.cnt(ITEM.feather)}/${target}`);
         };
         await fletchDart();
-        for (let trip = 0; trip < 2 && !q.has(ITEM.dart) && q.cnt(ITEM.feather) < 10; trip++) {
-            await shantayRestock(ITEM.feather, featherTarget(), undefined, gatherLumbridgeFeathers);
-            if (q.cnt(ITEM.feather) < 10) break;
+        // The rolls go on beside the chickens: a miss there costs no second crossing. A stop can leave the account on the
+        // way to them, past the bank and the shop at the pass.
+        for (let trip = 0; trip < 3 && !q.has(ITEM.dart); trip++) {
+            await northward();
+            if (q.near(3306, 3121, 15)) await shantayStock(ITEM.feather, featherTarget());
+            if (q.cnt(ITEM.feather) < featherTarget()) await gatherLumbridgeFeathers();
             await fletchDart();
         }
         if (!q.has(ITEM.dart)) await q.fail('no dart');
         q.milestone(15);
-        await exitTent();
+    }
+    if (FROM < 16) {
+        await southward();
+        if (inTent()) await exitTent();
         // 11. Al Shabim takes the dart and plans via [opnpcu,al_shabim] (al_shabim.rs2:35-75), skipping 2 greeting pages
         // and the post-pineapple objbox (L74), split across the L55 p_delay(2).
         let shabimNpc = q.npc(/^al shabim$/i);
@@ -419,85 +489,157 @@ try {
         }
         if (!q.has(ITEM.pineapple)) await shabim('shabim dart', [], () => q.has(ITEM.pineapple));
         q.milestone(16);
+    }
+    if (FROM < 17) {
+        // At 16 Al Shabim gives another pineapple to an account that owns none (al_shabim.rs2:4-11,108-115).
+        if (!q.has(ITEM.pineapple)) {
+            await campOut();
+            await shabim('shabim pineapple', [/looking for a pineapple/i], () => q.has(ITEM.pineapple));
+        }
         // 12. Back in: the mine guard takes the pineapple (17, camp_guard.rs2:149-156).
-        await gateIn();
         await mineIn();
         await campTalk('pineapple', /^mercenary$/i, [], () => !q.has(ITEM.pineapple) && q.sawText(/a deal's a deal/i), { x: 3280, z: 9415 }, 60,
             () => q.walk('to cave guard', [{ x: 3280, z: 9415, tol: 1 }]));
         q.milestone(17);
-        // 13. The cave east (quest_desertrescue.rs2:471-489).
-        await q.walk('to cave', [{ x: CAVE_W.x - 1, z: CAVE_W.z, tol: 0 }]);
-        await q.step('cave east', () => q.opLoc(loc(CAVE_W), 1), () => x() >= 3285, 12, 4);
     }
-    if (from('ana')) {
-        // 14. An empty barrel by the lower cart; the cart to Ana's side (18, quest_desertrescue.rs2:741-778,808-835).
-        await q.walk('to barrels', [{ x: 3302, z: 9418, tol: 1 }]);
-        await locTalk('empty barrel', () => { const b = q.findLoc((l: any) => l.id === 2681 && Math.abs(l.x - 3303) <= 3 && Math.abs(l.z - 9417) <= 3) ?? LOW_BARREL; return q.opLoc(b, q.opIndex(b, /search|take/i) === 1 ? 2 : q.opIndex(b, /search|take/i)); }, [/yeah, cool/i], () => q.has(ITEM.barrel));
-        await locTalk('low cart', () => { const c = loc(LOW_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() >= 9428 && x() >= 3310, CART_TRIES, 40, true);
-        q.milestone(18);
-        // 15. The barrel on Ana: [opnpcu,ana] opens chatnpc before inv_add(thanainabarrel) (ana.rs2:75-87).
-        await q.walk('to ana', [{ x: ANA.x, z: ANA.z - 1, tol: 3 }]);
-        for (let i = 0; i < 4 && !q.has(ITEM.ana); i++) {
-            await q.guard('ana barrel');
-            if (i > 0) q.stats.retries++;
-            const n = q.npc(/^ana$/i);
-            if (!n) { await q.waitTicks(1); continue; }
-            await q.useOnNpc(ITEM.barrel, n);
-            await q.waitUntil(() => q.dialogOpen() || q.has(ITEM.ana), 10);
-            if (q.dialogOpen()) await q.converse([], () => q.has(ITEM.ana), 8, true, ['R']);
+
+    // Where Ana is after a stop: the text of the journal is the same from 19 to 26.
+    const anaStep = (): AnaStep => {
+        if (FROM >= 27) return 'irena';
+        const ana = q.has(ITEM.ana);
+        if (under() && minePart() === 'ana') return ana ? 'load' : q.has(ITEM.barrel) ? 'ana' : 'ride';
+        if (FROM < 19) return 'barrel';
+        if (under()) return ana ? 'lift' : minePart() === 'barrels' && x() >= 3298 ? 'find' : 'exit';
+        if (inCamp()) return ana ? 'cart' : 'winch';
+        return ana ? 'irena' : 'barrel';
+    };
+    const search = (l: { id: number; x: number; z: number }, re = /search/i) => { const c = loc(l); return q.opLoc(c, q.opIndex(c, re) === 1 ? 2 : q.opIndex(c, re)); };
+    const lowBarrel = () => search(q.findLoc((l: any) => l.id === 2681 && Math.abs(l.x - 3303) <= 3 && Math.abs(l.z - 9417) <= 3) ?? LOW_BARREL, /search|take/i);
+    const rode = () => q.has(ITEM.ana) && x() < 3270;
+    const rescue = async (at: AnaStep): Promise<void> => {
+        const first = at;
+        const due = (step: AnaStep) => ANA_WAY.indexOf(at) <= ANA_WAY.indexOf(step);
+        if (due('barrel')) {
+            // 13. The cave east (quest_desertrescue.rs2:471-489).
+            await mineIn();
+            if (minePart() === 'west') {
+                await q.walk('to cave', [{ x: CAVE_W.x - 1, z: CAVE_W.z, tol: 0 }]);
+                await q.step('cave east', () => q.opLoc(loc(CAVE_W), 1), () => x() >= 3285, 12, 4);
+            }
+            // 14. An empty barrel by the lower cart; the cart to Ana's side (18, quest_desertrescue.rs2:741-778,808-835).
+            await q.walk('to barrels', [{ x: 3302, z: 9418, tol: 1 }]);
+            await locTalk('empty barrel', lowBarrel, [/yeah, cool/i], () => q.has(ITEM.barrel));
+            await locTalk('low cart', () => search(LOW_CART), [/yes, of course/i], () => z() >= 9428 && x() >= 3310, CART_TRIES, 40, true);
+            q.milestone(18);
         }
-        if (!q.has(ITEM.ana)) await q.fail('step ana barrel');
-        q.milestone(19);
-        // ana.rs2 adds the barrel before p_delay(1). The next chat page marks the end of the delay.
-        await q.waitUntil(() => q.dialogOpen(), 2);
+        if (due('ana')) {
+            // 15. The barrel on Ana: [opnpcu,ana] opens chatnpc before inv_add(thanainabarrel) (ana.rs2:75-87).
+            await q.walk('to ana', [{ x: ANA.x, z: ANA.z - 1, tol: 3 }]);
+            for (let i = 0; i < 4 && !q.has(ITEM.ana); i++) {
+                await q.guard('ana barrel');
+                if (i > 0) q.stats.retries++;
+                const n = q.npc(/^ana$/i);
+                if (!n) { await q.waitTicks(1); continue; }
+                await q.useOnNpc(ITEM.barrel, n);
+                await q.waitUntil(() => q.dialogOpen() || q.has(ITEM.ana), 10);
+                if (q.dialogOpen()) await q.converse([], () => q.has(ITEM.ana), 8, true, ['R']);
+            }
+            if (!q.has(ITEM.ana)) await q.fail('step ana barrel');
+            q.milestone(19);
+            // ana.rs2 adds the barrel before p_delay(1). The next chat page marks the end of the delay.
+            await q.waitUntil(() => q.dialogOpen(), 2);
+        }
         // 16. Ana in the cart (20); the cart back; the barrel by the lower cart (21).
-        await q.walk('to ana cart', [{ x: 3319, z: 9431, tol: 1 }]);
-        await q.step('ana in cart', () => q.useOnLoc(ITEM.ana, loc(ANA_CART)), () => !q.has(ITEM.ana), 12, 3);
-        await locTalk('cart back', () => { const c = loc(ANA_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() <= 9420, CART_TRIES, 40);
-        await locTalk('ana barrel 2', () => { const b = q.findLoc((l: any) => l.id === 2681 && Math.abs(l.x - 3303) <= 3 && Math.abs(l.z - 9417) <= 3) ?? LOW_BARREL; return q.opLoc(b, q.opIndex(b, /search|take/i) === 1 ? 2 : q.opIndex(b, /search|take/i)); }, [], () => q.has(ITEM.ana));
-        q.milestone(21);
-        // 17. The barrel on the lift; the guard helps (22, camp_guard.rs2:177-206).
-        await q.walk('to lift', [{ x: LIFT.x, z: LIFT.z - 1, tol: 1 }]);
-        await locTalk('lift', () => q.useOnLoc(ITEM.ana, loc(LIFT)), [/yes please/i, /very gregarious/i], () => !q.has(ITEM.ana) && q.sawText(/no one operating the lift/i));
-        q.milestone(22);
-        // 18. The cave west, the mine exit; the winch (23) and the barrel up top (24).
-        await q.walk('to cave back', [{ x: CAVE_E.x + 1, z: CAVE_E.z, tol: 0 }]);
-        await q.step('cave west', () => q.opLoc(loc(CAVE_E), 1), () => x() <= 3279, 12, 4);
-        await mineOut();
-        await q.walk('to winch', [{ x: 3280, z: 3018, tol: 0 }]);
-        const winchStone0 = q.msgCount(/heavy barrel filled with stone/i);
-        await locTalk('winch', () => { const w = loc(WINCH); return q.opLoc(w, q.opIndex(w, /operate|pull|use/i) === 1 ? 2 : q.opIndex(w, /operate|pull|use/i)); }, [], () => q.sawText(/get me out of here|barrel seems quite heavy/i) || q.msgCount(/heavy barrel filled with stone/i) > winchStone0);
-        await locTalk('up barrel', () => { const b = loc(UP_BARREL); return q.opLoc(b, q.opIndex(b, /search/i) === 1 ? 2 : q.opIndex(b, /search/i)); }, [], () => q.has(ITEM.ana));
-        q.milestone(24);
-        // 19. Ana on the cart (25, inv_del runs before L397 mesbox); the driver's riot story; the ride out (26).
-        await q.walk('to cart', [{ x: CART.x - 1, z: CART.z, tol: 1 }]);
-        await locTalk('ana on cart', () => q.useOnLoc(ITEM.ana, loc(CART)), [], () => !q.has(ITEM.ana), 4, 20);
-        q.milestone(25);
-        await campTalk('driver', /^mine cart driver$/i, [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
-            () => q.sawText(/jump in the cart then/i), { x: 3287, z: 3022 }, 80);
-        await locTalk('ride out', () => { const c = loc(CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, i'll get on/i], () => q.has(ITEM.ana) && x() < 3270, 4, 40, true);
-        q.milestone(26);
-        // 20. Irena (27) -> Ana (key + p_delay(2)) -> Irena's two skill picks, TOURIST_TRAP_PICKS (Agility twice when
-        // unset; irena.rs2:22-24,73-102; ana.rs2:3-17).
-        await q.walk('to irena', [{ x: IRENA.x, z: IRENA.z - 1, tol: 2 }]);
-        const advanced0 = q.msgCount(/you advance your stat in/i);
-        const pick = nextPickMatcher(touristTrapPicks(process.env), () => q.msgCount(/you advance your stat in/i) - advanced0);
-        const irenaNpc = q.npc(/^irena$/i);
-        if (irenaNpc && q.has(ITEM.ana)) {
-            await q.talkTo(irenaNpc);
-            await q.waitUntil(() => q.dialogOpen() || questDone, 15);
-            if (!questDone && q.dialogOpen()) {
-                await q.converse([pick], () => !q.dialogOpen() || questDone, 25);
+        if (due('ride')) await q.walk('to ana cart', [{ x: 3319, z: 9431, tol: 1 }]);
+        if (due('load')) await q.step('ana in cart', () => q.useOnLoc(ITEM.ana, loc(ANA_CART)), () => !q.has(ITEM.ana), 12, 3);
+        if (due('ride')) await locTalk('cart back', () => search(ANA_CART), [/yes, of course/i], () => z() <= 9420, CART_TRIES, 40);
+        if (due('find')) {
+            // The offer of an empty barrel says that Ana left with the lift (quest_desertrescue.rs2:741-773).
+            const gone = () => first === 'find' && q.sawText(/you may be able to carry one/i);
+            await locTalk('ana barrel 2', lowBarrel, [], () => q.has(ITEM.ana) || gone(), 4, 40, first === 'find');
+            if (q.has(ITEM.ana)) q.milestone(21);
+            else { await closeDlg(); at = 'exit'; }
+        }
+        if (due('lift')) {
+            // 17. The barrel on the lift; the guard helps (22, camp_guard.rs2:177-206).
+            await q.walk('to lift', [{ x: LIFT.x, z: LIFT.z - 1, tol: 1 }]);
+            await locTalk('lift', () => q.useOnLoc(ITEM.ana, loc(LIFT)), [/yes please/i, /very gregarious/i], () => !q.has(ITEM.ana) && q.sawText(/no one operating the lift/i));
+            q.milestone(22);
+        }
+        if (due('exit')) {
+            // 18. The cave west, the mine exit; the winch (23) and the barrel up top (24).
+            if (minePart() !== 'west') {
+                await q.walk('to cave back', [{ x: CAVE_E.x + 1, z: CAVE_E.z, tol: 0 }]);
+                await q.step('cave west', () => q.opLoc(loc(CAVE_E), 1), () => x() <= 3279, 12, 4);
             }
-            await q.waitUntil(() => q.dialogOpen() || questDone, 15);
-            if (!questDone && q.dialogOpen()) {
-                await q.converse([pick], () => questDone, 25);
+            await mineOut();
+        }
+        const toCart = () => q.walk('to cart', [{ x: CART.x - 1, z: CART.z, tol: 1 }]);
+        if (due('winch')) {
+            const stone0 = q.msgCount(/heavy barrel filled with stone/i), empty0 = q.msgCount(/you search the mine cart/i);
+            const stone = () => q.msgCount(/heavy barrel filled with stone/i) > stone0;
+            const noAna = () => q.msgCount(/you search the mine cart/i) > empty0;
+            // A look at the driver's cart: "You can see the barrel with Ana in it", or a seat when the driver is ready.
+            const onCart = async (): Promise<boolean> => {
+                await toCart();
+                await locTalk('cart look', () => search(CART), [/yes, i'll get on/i], () => rode() || noAna() || q.sawText(/see the barrel with ana in it on the cart/i));
+                return !noAna();
+            };
+            const winch = async (): Promise<boolean> => {
+                await q.walk('to winch', [{ x: 3280, z: 3018, tol: 0 }]);
+                await locTalk('winch', () => search(WINCH, /operate|pull|use/i), [], () => q.sawText(/get me out of here|barrel seems quite heavy/i) || stone());
+                if (stone()) {
+                    // The lift was empty: Ana can be in the barrel beside the winch, which gives no answer without her.
+                    await search(UP_BARREL);
+                    if (!await q.waitUntil(() => q.dialogOpen(), 6)) return false;
+                }
+                await locTalk('up barrel', () => search(UP_BARREL), [], () => q.has(ITEM.ana));
+                q.milestone(24);
+                return true;
+            };
+            const cartFirst = first === 'winch' && q.near(CART.x - 1, CART.z, 3);
+            if (cartFirst && await onCart()) at = 'driver';
+            else if (!await winch()) {
+                if (cartFirst || !await onCart()) return rescue('barrel');
+                at = 'driver';
             }
         }
-        if (!questDone) {
-            await q.talk('irena end', /^irena$/i, [pick], () => questDone, IRENA, 80);
-            await q.converse([pick], () => questDone, 20);
+        if (due('cart')) {
+            // 19. Ana on the cart (25, inv_del runs before L397 mesbox); the driver's riot story; the ride out (26).
+            await toCart();
+            await locTalk('ana on cart', () => q.useOnLoc(ITEM.ana, loc(CART)), [], () => !q.has(ITEM.ana), 4, 20);
+            q.milestone(25);
         }
+        if (due('driver') && !rode()) {
+            await campTalk('driver', /^mine cart driver$/i, [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
+                () => q.sawText(/jump in the cart then/i), { x: 3287, z: 3022 }, 80);
+            await locTalk('ride out', () => search(CART), [/yes, i'll get on/i], rode, 4, 40, true);
+            q.milestone(26);
+        }
+    };
+    await rescue(anaStep());
+    // 20. Irena (27) -> Ana (key + p_delay(2)) -> Irena's two skill picks, TOURIST_TRAP_PICKS (Agility twice when
+    // unset; irena.rs2:22-24,73-102; ana.rs2:3-17).
+    await q.walk('to irena', [{ x: IRENA.x, z: IRENA.z - 1, tol: 2 }]);
+    const advanced0 = q.msgCount(/you advance your stat in/i);
+    // At 28 she offers one more skill: a stop came after the first pick (irena.rs2:37-39).
+    const made = () => Math.max(q.msgCount(/you advance your stat in/i) - advanced0, q.sawText(/knowledge in one of the following areas/i) ? 1 : 0);
+    const pick = nextPickMatcher(touristTrapPicks(process.env), made);
+    const irenaNpc = q.npc(/^irena$/i);
+    if (irenaNpc && q.has(ITEM.ana)) {
+        await q.talkTo(irenaNpc);
+        await q.waitUntil(() => q.dialogOpen() || questDone, 15);
+        if (!questDone && q.dialogOpen()) {
+            await q.converse([pick], () => !q.dialogOpen() || questDone, 25);
+        }
+        await q.waitUntil(() => q.dialogOpen() || questDone, 15);
+        if (!questDone && q.dialogOpen()) {
+            await q.converse([pick], () => questDone, 25);
+        }
+    }
+    if (!questDone) {
+        await q.talk('irena end', /^irena$/i, [pick], () => questDone, IRENA, 80);
+        await q.converse([pick], () => questDone, 20);
     }
     await q.waitUntil(() => questDone, 10);
     q.milestone(100);

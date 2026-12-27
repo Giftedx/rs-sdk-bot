@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { lawBatchEssence, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
+import { lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -24,6 +24,15 @@ describe('Runecraft teleport loop', () => {
             expect(xpForLevel(from) + (n - 1) * xp).toBeLessThan(xpForLevel(to));
         }
     });
+    test('a loop with laws for its own trips makes the kept laws only when a batch pays its way', () => {
+        const xp = 193_500, own = loopLaws(xp, goal);
+        expect(lawTopUp(xp, own, 100)).toBe(true);
+        expect(lawTopUp(xp, own + 100, 100)).toBe(false);
+        expect(lawTopUp(xp, own + 60, 100)).toBe(false);
+        expect(lawTopUp(xp, own, 0)).toBe(false);
+        expect(lawTopUp(goal, 0, 100)).toBe(false);
+        expect(lawTopUp(xpForLevel(54) - 1, 0, 100)).toBe(false);
+    });
     test('a law batch pays every later trip, and none runs below 54 or with enough laws', () => {
         expect(lawBatchEssence(xpForLevel(54) - 1, 0)).toBe(0);
         expect(lawBatchEssence(goal - 9_000, 6)).toBe(0);
@@ -38,4 +47,36 @@ describe('Runecraft teleport loop', () => {
         // The laws that a row buys to reach the Law altar.
         expect(loopLaws(0, xpForLevel(54))).toBe(30);
     });
+});
+
+test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {
+    const { castUntilLanded } = await import('../../core/src/teleport-cast');
+    const play = async (drops: number) => {
+        let tick = 0, laws = 3, landing = Infinity;
+        const casts: number[] = [];
+        const session = {
+            tick: () => tick,
+            onTick(callback: () => void) {
+                let active = true;
+                const step = () => { if (active) { tick++; callback(); queueMicrotask(step); } };
+                queueMicrotask(step);
+                return () => { active = false; };
+            },
+            sdk: { getState: () => ({}), getInventory: () => [{ id: 563, count: laws, slot: 0 }] },
+            direct: async () => {
+                casts.push(tick);
+                if (casts.length > drops) { laws--; landing = tick + 4; }
+                return { success: true };
+            },
+        } as any;
+        return { landed: await castUntilLanded(session, 'magic:varrock_teleport', () => tick >= landing), casts, laws };
+    };
+    const once = await play(0), again = await play(1), never = await play(9);
+    expect(once).toMatchObject({ landed: true, laws: 2 });
+    expect(once.casts).toHaveLength(1);
+    expect(again).toMatchObject({ landed: true, laws: 2 });
+    expect(again.casts).toHaveLength(2);
+    expect(again.casts[1]! - again.casts[0]!).toBeLessThan(8);
+    expect(never).toMatchObject({ landed: false, laws: 3 });
+    expect(never.casts).toHaveLength(3);
 });

@@ -13,7 +13,7 @@ import { stopFilePaths } from '../../../core/src/practice-paths';
 import { waitUntil } from '../../../core/src/ticks';
 import { withdrawFastOrBot } from '../combat/tick-combat';
 import { isStopFilePresent } from '../stop';
-import { SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES } from './lundail-shelf';
+import { SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, alchBowReserve } from './lundail-shelf';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 import { storeTrip } from './spare-alch';
@@ -59,7 +59,10 @@ const WILLOW_LONGBOW = 847;
  */
 export const CAMP_BOWS_KEPT = 60;
 /** The owned willow longbows that Lowe's arrows may cost. */
-export const spareBows = (owned: number): number => Math.max(0, owned - CAMP_BOWS_KEPT);
+export function spareBows(owned: number, alch?: Parameters<typeof alchBowReserve>[0]): number {
+    // Dargaud can spend the entire camp allowance before the trip to Lundail.
+    return Math.max(0, owned - CAMP_BOWS_KEPT - (alch ? alchBowReserve(alch) : 0));
+}
 /** The willow longbows to sell for `short` coins, priced at the floor. The store takes any number of notes. */
 export const bowsForCoins = (short: number, owned: number): number => Math.min(owned, Math.ceil(Math.max(0, short) / BOW_FLOOR_COINS));
 

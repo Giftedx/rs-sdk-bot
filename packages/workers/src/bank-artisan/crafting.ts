@@ -3,15 +3,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
-import { accountOf, countItems, finish, getWorld, logoutSession, openBot, settle } from '../../../core/src/bot';
+import { accountOf, borrowedFrom, chainTick, countItems, finish, getWorld, isRelogEnded, logoutSession, openBot, relogAllowed, relogSession, settle } from '../../../core/src/bot';
 import { disembark, sail } from '../../../core/src/boat';
 import { bankCargo } from '../../../core/src/cargo';
 import { onEntrana } from '../../../core/src/danger';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { gatherItems } from '../../../core/src/gather';
 import { componentId } from '../../../core/src/logout';
+import { RELOG_PENALTY_TICKS, relogBeatsWait } from '../../../core/src/relog-cost';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { offlineClock, RESPAWN_MARGIN_TICKS, type OfflineClock } from '../../../core/src/wait-offline';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isServiceWindowOpen } from '../../../core/src/windows';
@@ -2876,6 +2878,9 @@ export const ENTRANA_SEAWEED_TOUR = [
 const ENTRANA_PIPE_TILE = { x: 2822, z: 3355 };
 export const ENTRANA_RANGE_STAND = { x: 2821, z: 3352 };
 export const ENTRANA_RANGE_LOC = { id: 2728, x: 2822, z: 3351 };
+/** The range of the south-east house, whose west side is open: shore, range and sandpit are 7 tiles closer than by the range above, and no door is on the way. */
+export const ENTRANA_HOUSE_RANGE_STAND = { x: 2856, z: 3335 };
+export const ENTRANA_HOUSE_RANGE_LOC = { id: 2728, x: 2856, z: 3334 };
 export const ENTRANA_SANDPIT_STAND = { x: 2816, z: 3340 };
 export const ENTRANA_SANDPIT_LOC = { id: 2645, x: 2816, z: 3341 };
 export const ENTRANA_FURNACE_STAND = { x: 2832, z: 3351 };
@@ -2891,11 +2896,14 @@ const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 
 // Two of the ten tour spawns (2803,3382 and 2804,3385) lie on water tiles whose side neighbours are water too
 // (m43_52.jm2 flag f1), so no pickup reaches them. Telekinetic Grab (Magic 33, one law and one air rune) takes them.
 const TELEGRAB_MAGIC = 33;
+/** World ticks from the pick of a ground seaweed to its respawn, at most: the default respawnrate 100, which World.ts scaleByPlayerCount shortens. */
+export const SEAWEED_RESPAWN_TICKS = 100;
 const ENTRANA_SHORE_STANDS = new Map<string, { x: number; z: number }>([
     ['2809,3388', { x: 2809, z: 3387 }],
     ['2807,3386', { x: 2807, z: 3385 }],
     ['2805,3384', { x: 2806, z: 3384 }],
 ]);
+const ENTRANA_SLOW_SPAWNS: ReadonlySet<string> = new Set([...ENTRANA_SHORE_STANDS.keys(), '2803,3382', '2804,3385']);
 
 export type EntranaGlassOptions = {
     maximum?: number;
@@ -2910,6 +2918,14 @@ export type EntranaGlassOptions = {
     lawReserve: number;
     /** Wait at the seaweed for respawns until the batch is full (SEAWEED_WAIT=1). */
     waitRespawn: boolean;
+    /**
+     * Log out at the empty shore until the picked seaweed is back, then fill the batch (SEAWEED_RELOG=1). The loop then
+     * sweeps the shore from its east end and cooks on the range of the open house. Bench: extra:craft-entrana-glass-relog-99
+     * against extra:craft-entrana-glass-99 and extra:craft-entrana-glass-telegrab-99.
+     */
+    relogRespawn: boolean;
+    /** Seaweed a cycle (SEAWEED_BATCH, default BUCKETS). More than the buckets hold goes to the sandpit and the furnace again. */
+    seaweedBatch: number;
     /** Keep one blown Unpowered orb (567) at completion so Legends' Quest skips a second Entrana trip (default true when targetLevel >= 46). */
     keepOrb: boolean;
     /** Keep one unblown Molten glass (1775) at completion so Horror from the Deep skips cross-world glassmaking (default true when targetLevel >= 46). */
@@ -2944,6 +2960,57 @@ export function entranaSeaweedTake(
     return canTelegrab ? 'telegrab' : 'skip';
 }
 
+/** Logged-out waits in a row that may end with no seaweed at the shore: another player took it, so one more try, then the pack goes on. */
+export const EMPTY_SEAWEED_RELOGS = 2;
+
+/**
+ * What to do when no seaweed lies at the shore and the batch is not full. A relog costs each open board 6 ticks plus the
+ * login and the wait before it is free, so it beats a respawn wait in game and a walk of 134 ticks with a short batch.
+ * `cook` goes on with the pack.
+ */
+export function entranaEmptyShore(o: {
+    held: number;
+    want: number;
+    /** The session may log out here (SEAWEED_RELOG=1, an open release gate, a clock for the logged-out wait). */
+    relog: boolean;
+    /** Relogs since the last pick. */
+    emptyRelogs: number;
+    /** Ticks until the last own pick is back. */
+    respawnIn: number;
+    /** SEAWEED_WAIT=1, or the last cycle of the row. */
+    waitInGame: boolean;
+}): 'relog' | 'wait' | 'cook' {
+    if (o.relog && o.emptyRelogs < EMPTY_SEAWEED_RELOGS && relogBeatsWait(o.respawnIn)) return 'relog';
+    if (o.relog) return o.held > 0 ? 'cook' : 'wait';
+    return !o.waitInGame && o.held >= Math.min(o.want, 6) ? 'cook' : 'wait';
+}
+
+/** The seaweed that one sweep of the shore gives with no Telekinetic Grab. */
+export const ENTRANA_SHORE_SPAWNS = 8;
+
+/**
+ * Seaweed for the next cycle. Each whole sweep past the first costs one relog, and so does a part of a sweep. The last
+ * cycles take whole sweeps when they hold all that is left: the same number of cycles with fewer relogs.
+ */
+export function entranaCycleSeaweed(total: number, batch: number): number {
+    const whole = Math.floor(batch / ENTRANA_SHORE_SPAWNS) * ENTRANA_SHORE_SPAWNS;
+    return Math.max(0, Math.min(total, whole > 0 && total <= Math.ceil(total / batch) * whole ? whole : batch));
+}
+
+/**
+ * The seaweed to take next on one sweep along the shore, from its east or its west end. The spawns that a pick takes from
+ * beside, or with a spell, cost at least one tick more, so a sweep that needs fewer than lie there leaves those first.
+ */
+export function entranaSweepTarget<T extends { x: number; z: number }>(spots: readonly T[], need: number, fromEast: boolean): T | undefined {
+    const rank = (g: T) => {
+        const gap = ENTRANA_SEAWEED_TOUR.map(t => Math.max(Math.abs(g.x - t.x), Math.abs(g.z - t.z)));
+        return gap.indexOf(Math.min(...gap)) * (fromEast ? 1 : -1);
+    };
+    const slow = (g: T) => (ENTRANA_SLOW_SPAWNS.has(`${g.x},${g.z}`) ? 1 : 0);
+    const taken = [...spots].sort((a, b) => slow(a) - slow(b) || rank(a) - rank(b)).slice(0, Math.max(1, need));
+    return taken.sort((a, b) => rank(a) - rank(b))[0];
+}
+
 /** Law (and air) runes to take from the bank: two casts a cycle for the glass left, plus one spare cycle, less the laws a later row holds. */
 export function entranaTelegrabRunes(remaining: number, bucketCount: number, magicLevel: number, banked: number, reserve = 0): number {
     if (magicLevel < TELEGRAB_MAGIC || remaining <= 0 || bucketCount < 1) return 0;
@@ -2955,6 +3022,7 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
     const targetLevel = env.TARGET_LEVEL !== undefined ? Number(env.TARGET_LEVEL) : undefined;
     const cap = Number(env.CAP ?? 90000);
     const bucketCount = Number(env.BUCKETS ?? 10);
+    const seaweedBatch = Number(env.SEAWEED_BATCH ?? bucketCount);
     if (
         (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1))
         || (targetLevel !== undefined && (!Number.isSafeInteger(targetLevel) || targetLevel < 2 || targetLevel > 99))
@@ -2964,6 +3032,10 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         || bucketCount < 1
         // Each bucket needs one seaweed slot beside it, plus the pipe and coins: 2*13 + 2 = 28.
         || bucketCount > 13
+        // The pipe, the buckets and the seaweed share 28 slots.
+        || !Number.isSafeInteger(seaweedBatch)
+        || seaweedBatch < 1
+        || seaweedBatch + bucketCount > 27
     ) {
         throw Error('invalid entrana glass options');
     }
@@ -2977,6 +3049,8 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         telegrab: env.TELEGRAB === '1',
         lawReserve: envReserveCounts(env)?.lawrune ?? 0,
         waitRespawn: env.SEAWEED_WAIT === '1',
+        relogRespawn: env.SEAWEED_RELOG === '1',
+        seaweedBatch,
         keepOrb: env.KEEP_ORB !== undefined ? env.KEEP_ORB === '1' : (targetLevel !== undefined && targetLevel >= 46),
         keepMoltenGlass: env.KEEP_MOLTEN_GLASS !== undefined ? env.KEEP_MOLTEN_GLASS === '1' : (targetLevel !== undefined && targetLevel >= 46),
     };
@@ -3048,12 +3122,15 @@ export function entranaProductsToDrop<T extends { id: number; slot: number }>(
 
 /** True when the player is unobstructed and close enough to pipeline a direct OpLocU approach without settling first. */
 export function entranaCanApproachLocDirect(
-    kind: 'range' | 'sandpit' | 'furnace',
+    kind: 'range' | 'house-range' | 'sandpit' | 'furnace',
     p: { worldX: number; worldZ: number; level: number } | null | undefined,
 ): boolean {
     if (!p || p.level !== 0) return false;
     if (kind === 'range') {
         return p.worldX >= 2819 && p.worldX <= 2822 && p.worldZ >= 3351 && p.worldZ <= 3354;
+    }
+    if (kind === 'house-range') {
+        return p.worldX >= 2850 && p.worldX <= 2858 && p.worldZ >= 3335 && p.worldZ <= 3341;
     }
     if (kind === 'sandpit') {
         return p.worldX >= 2812 && p.worldX <= 2822 && p.worldZ >= 3336 && p.worldZ <= 3345;
@@ -3097,22 +3174,33 @@ export function entranaWalkBlowAction(state: {
     return state.droppableCount > 0 ? 'drop' : 'wait';
 }
 
-export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: () => boolean = () => false) {
+export async function runEntranaGlass(
+    s: Session,
+    o: EntranaGlassOptions,
+    stop: () => boolean = () => false,
+    // A lockstep bench runs the world through its save port, so the clock follows SIM_LOCKSTEP. A test gives its own.
+    deps: { clock?: (tick: () => number) => OfflineClock | null } = {},
+) {
     if (!o.members) throw Error('entrana glass refused: MEMBERS=1 required');
-    const start = s.tick();
+    // SEAWEED_RELOG replaces `s`, whose ticks count from 0 again: chainTick counts on.
+    const root = s;
+    const start = chainTick(root);
+    const elapsed = () => chainTick(root) - start;
+    const deadline = () => s.tick() + o.cap - elapsed();
+    let relogs = 0;
     const first = s.sdk.getState()?.player;
     const initialHp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
     const minSafeHp = Math.max(5, Math.ceil(initialHp / 2));
     const initialXp = s.sdk.getSkillXp('Crafting') ?? 0;
     const ac = new AbortController();
     const parent = executionContext.getStore();
-    const life = watchProductionLife(s, stop, { allowDamage: true });
+    let life = watchProductionLife(s, stop, { allowDamage: true });
     const check = () => {
         const why = life.reason();
         if (why) throw Error('entrana glass ' + why);
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
         if (hp < minSafeHp) throw Error(`entrana glass hp ${hp} below safe floor ${minSafeHp}`);
-        if (s.tick() - start >= o.cap) throw Error('entrana glass CAP reached');
+        if (elapsed() >= o.cap) throw Error('entrana glass CAP reached');
         ac.signal.throwIfAborted();
     };
     const guard = () => {
@@ -3122,7 +3210,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             ac.abort(e);
         }
     };
-    const off = s.onTick(guard);
+    let off = s.onTick(guard);
     const cancel = () => ac.abort(parent?.signal.reason);
     parent?.signal.addEventListener('abort', cancel, { once: true });
     if (parent?.signal.aborted) cancel();
@@ -3135,7 +3223,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     const walker = () => (cachedWalker ??= sessionWalker(s));
     const wait = async (test: () => boolean, timeoutTicks = 12) => {
         check();
-        return waitUntil(s, () => over() || test(), { timeoutTicks: Math.min(timeoutTicks, Math.max(1, o.cap - (s.tick() - start))), signal: ac.signal });
+        return waitUntil(s, () => over() || test(), { timeoutTicks: Math.min(timeoutTicks, Math.max(1, o.cap - elapsed())), signal: ac.signal });
     };
     const walkLocal = async (
         to: { x: number; z: number; level?: number },
@@ -3145,7 +3233,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         check();
         if (atGlassStop(s.sdk.getState()?.player, to, tol) || stopEarly?.()) return;
         const r = await walkPath(await walker(), [{ x: to.x, z: to.z, tol }], {
-            maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))),
+            maxTicks: Math.min(200, Math.max(10, o.cap - elapsed())),
             stop: () => over() || Boolean(stopEarly?.()),
         });
         check();
@@ -3175,6 +3263,39 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             await dismissDialogs(s, over);
         }
     };
+    const newClock = deps.clock ?? ((tick: () => number) => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick }));
+    /**
+     * Logs out at the shore for `ticks` world ticks and goes on with the new session: every closure here reads `s`, and the
+     * watches move to it. False when the server refused the logout: the old session goes on. A login that failed ends the run.
+     */
+    const relogFor = async (clock: OfflineClock, ticks: number): Promise<boolean> => {
+        const old = s, bank = old.bankView?.() ?? null;
+        off();
+        let next: Session;
+        try {
+            next = await relogSession(old, {
+                beforeLogin: async () => {
+                    await clock.wait(Math.max(0, ticks - clock.elapsed()));
+                    if (stop()) throw Error('entrana glass stop requested logged out');
+                },
+            });
+        } catch (error) {
+            // A row lends its session, and the relog marks the lender's (plan-row-live.ts lendRelog).
+            if (isRelogEnded(borrowedFrom(old) ?? old)) throw error;
+            console.log('GLASS_ENTRANA_RELOG refused ' + String(error).slice(0, 160));
+            off = s.onTick(guard);
+            return false;
+        }
+        s = next;
+        relogs++;
+        cachedWalker = undefined;
+        // The bank stays as it is while the account is logged out: without this view the next step opens the bank to read it.
+        const view = s.bankView;
+        if (bank) s.bankView = () => view?.() ?? bank;
+        life = watchProductionLife(s, stop, { allowDamage: true });
+        off = s.onTick(guard);
+        return true;
+    };
     const targetReached = () => o.targetLevel !== undefined && craftingLvl() >= o.targetLevel;
     const keepMoltenGlass = o.keepMoltenGlass === true;
     const needReserveGlass = () => keepMoltenGlass && held(1775) < 1;
@@ -3187,6 +3308,18 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     let cycles = 0;
     let failure = '';
     const blowsDone = () => targetReached() || (o.maximum !== undefined && made >= o.maximum);
+    /** Slots for seaweed and soda ash. The glass products are dropped on the way to the shore. */
+    const seaweedRoom = () => 28 - inv().filter(i => i.id !== 401 && i.id !== 1781 && !ENTRANA_GLASS_PRODUCT_IDS.has(i.id)).length;
+    const cookAt = o.relogRespawn
+        ? { kind: 'house-range' as const, stand: ENTRANA_HOUSE_RANGE_STAND, loc: ENTRANA_HOUSE_RANGE_LOC }
+        : { kind: 'range' as const, stand: ENTRANA_RANGE_STAND, loc: ENTRANA_RANGE_LOC };
+    const nearEast = () => {
+        const p = s.sdk.getState()?.player;
+        const [east, west] = [ENTRANA_SEAWEED_TOUR[0]!, ENTRANA_SEAWEED_TOUR[7]!].map(t => (p ? Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) : 0));
+        return west! > 8 || east! <= west!;
+    };
+    /** Where a visit to the shore starts. The west end is 4 tiles farther from the furnace and from both ranges. */
+    const shoreEnd = () => ENTRANA_SEAWEED_TOUR[o.relogRespawn && nearEast() ? 0 : 7]!;
     const remainingTargetCount = () => {
         if (o.targetLevel !== undefined) {
             const remXp = xpForLevel(o.targetLevel) - craftingXp();
@@ -3360,7 +3493,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         });
         try {
             const r = await walkPath(blowDeps, [{ x: to.x, z: to.z, tol }], {
-                maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))),
+                maxTicks: Math.min(200, Math.max(10, o.cap - elapsed())),
                 stop: () => over() || Boolean(stopEarly?.()),
             });
             check();
@@ -3465,7 +3598,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         }
         const curPos = s.sdk.getState()?.player;
         if (curPos && curPos.level === 1 && Math.abs(curPos.worldX - 2834) <= 10 && Math.abs(curPos.worldZ - 3331) <= 10) {
-            if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) throw Error('entrana glass disembark failed');
+            if (!(await disembark(s, { stop: over, deadline: deadline(), before: check })).ok) throw Error('entrana glass disembark failed');
         }
         const pAfter = s.sdk.getState()?.player;
         if (!pAfter || !onEntrana({ x: pAfter.worldX, z: pAfter.worldZ, level: pAfter.level })) {
@@ -3595,23 +3728,28 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 attempts: 3,
                 converseTicks: 80,
                 stop: over,
-                deadline: start + o.cap,
+                deadline: deadline(),
                 before: check,
             });
             if (!sailRes.ok) throw Error('entrana glass outward boat ' + sailRes.detail);
-            if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) {
+            if (!(await disembark(s, { stop: over, deadline: deadline(), before: check })).ok) {
                 throw Error('entrana glass outward disembark failed');
             }
         }
-        if (held(1785) < 1) {
+        // The island has one pipe. Another player can take it first; it is back after the same time as a seaweed.
+        for (let misses = 0; held(1785) < 1 && !over(); misses++) {
+            if (misses > 2) throw Error('entrana glassblowingpipe pickup failed');
+            const pipe = () => s.sdk.getState()?.groundItems.find(i => i.id === 1785);
             await walkLocal(ENTRANA_PIPE_TILE, 1);
-            await wait(() => !!s.sdk.getState()?.groundItems.find(i => i.id === 1785), 115);
-            const pipeGround = s.sdk.getState()?.groundItems.find(i => i.id === 1785);
-            if (!pipeGround) throw Error('entrana glassblowingpipe spawn unobserved');
-            await s.bot.pickupItem(pipeGround);
-            if (!(await wait(() => held(1785) >= 1, 10)) || held(1785) < 1) {
-                throw Error('entrana glassblowingpipe pickup failed');
+            await wait(() => !!pipe(), 3);
+            if (!pipe()) {
+                const clock = o.relogRespawn && await relogAllowed(s) ? newClock(() => s.tick()) : null;
+                const away = clock !== null && await relogFor(clock, SEAWEED_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS);
+                await wait(() => !!pipe(), away ? 3 : 115);
+                if (!pipe() && !away) throw Error('entrana glassblowingpipe spawn unobserved');
             }
+            const ground = pipe();
+            if (ground && (await s.bot.pickupItem(ground)).success) await wait(() => held(1785) >= 1, 10);
         }
         while (!over() && (!blowsDone() || needReserveGlass())) {
             if (held(1775) > 0 && !blowsDone()) {
@@ -3619,7 +3757,9 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 if (over() || (blowsDone() && !needReserveGlass())) break;
             }
             const totalNeed = totalNeededUnits();
-            const wantBatch = Math.min(o.bucketCount, totalNeed);
+            const wantBatch = o.relogRespawn
+                ? Math.min(entranaCycleSeaweed(totalNeed, o.seaweedBatch), seaweedRoom())
+                : Math.min(o.seaweedBatch, totalNeed);
             if (wantBatch <= 0) break;
             const keepOrbOnShore = o.keepOrb && blowsDone();
             if (held(401) + held(1781) < wantBatch) {
@@ -3630,29 +3770,61 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     && held(AIR_RUNE) >= 1
                     && inv().length < 28;
                 const skipTiles = new Set<string>();
-                const spot = () =>
-                    (s.sdk.getState()?.groundItems ?? [])
-                        .filter(
-                            i =>
-                                i.id === 401
-                                && entranaSeaweedTake(i as { x: number; z: number; reachable?: boolean }, canTelegrab()) !== 'skip'
-                                && !skipTiles.has(`${i.x},${i.z}`)
-                                && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
-                        )
-                        .sort((a, b) => a.distance - b.distance)[0];
+                // The live gate reads files, so it is asked before the walk and not at the empty shore.
+                let mayRelog = o.relogRespawn ? relogAllowed(s) : Promise.resolve(false);
+                let emptyRelogs = 0;
+                let lastPick = chainTick(root);
+                const picked = () => { lastPick = chainTick(root); emptyRelogs = 0; };
+                const end = shoreEnd();
+                let fromEast = end === ENTRANA_SEAWEED_TOUR[0];
+                const spot = () => {
+                    const spots = (s.sdk.getState()?.groundItems ?? []).filter(
+                        i =>
+                            i.id === 401
+                            && entranaSeaweedTake(i as { x: number; z: number; reachable?: boolean }, canTelegrab()) !== 'skip'
+                            && !skipTiles.has(`${i.x},${i.z}`)
+                            && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
+                    );
+                    return o.relogRespawn
+                        ? entranaSweepTarget(spots, wantBatch - held(401) - held(1781), fromEast)
+                        : spots.sort((a, b) => a.distance - b.distance)[0];
+                };
                 const shoreReady = () => {
                     if (entranaProductsToDrop(inv(), keepOrbOnShore).length > 0) return false;
                     const p = s.sdk.getState()?.player;
-                    if (!atGlassStop(p, ENTRANA_SEAWEED_TOUR[7]!, 6)) return false;
+                    if (!atGlassStop(p, end, 6)) return false;
                     const g = spot();
                     return !!g && entranaSeaweedTake(g as { x: number; z: number; reachable?: boolean }, canTelegrab()) === 'pickup';
                 };
-                await walkWithPendingDrops(ENTRANA_SEAWEED_TOUR[7]!, 3, hasDirectChannel(s) ? shoreReady : undefined);
+                await walkWithPendingDrops(end, 3, hasDirectChannel(s) ? shoreReady : undefined);
                 while (held(401) + held(1781) < wantBatch && !over()) {
                     let ground = spot();
                     if (!ground) {
                         const finishFinalCycle = wantBatch >= 9 && wantBatch <= o.bucketCount && totalNeed === wantBatch;
-                        if (!o.waitRespawn && !finishFinalCycle && held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
+                        const clock = o.relogRespawn && await mayRelog ? newClock(() => s.tick()) : null;
+                        const respawnIn = lastPick + SEAWEED_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS - chainTick(root);
+                        const step = entranaEmptyShore({
+                            held: held(401) + held(1781),
+                            want: wantBatch,
+                            relog: clock !== null,
+                            emptyRelogs,
+                            respawnIn,
+                            waitInGame: o.waitRespawn || finishFinalCycle,
+                        });
+                        if (step === 'cook') break;
+                        if (step === 'relog' && clock) {
+                            if (await relogFor(clock, respawnIn)) {
+                                emptyRelogs++;
+                                skipTiles.clear();
+                                mayRelog = relogAllowed(s);
+                                lastPick = chainTick(root);
+                                fromEast = nearEast();
+                                await wait(() => Boolean(spot()), 3);
+                            } else mayRelog = Promise.resolve(false);
+                            continue;
+                        }
+                        // Another player can be first at each spawn. The wait must see the next seaweed of those tiles too.
+                        if (o.relogRespawn) skipTiles.clear();
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
                     }
@@ -3671,6 +3843,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         if (!(await wait(() => held(401) > beforeWeed, timeout)) || held(401) <= beforeWeed) skipTiles.add(key);
                         else {
                             gatheredSeaweed += held(401) - beforeWeed;
+                            picked();
                             telegrabbed++;
                             // telegrab.rs2:75-77 runs obj_takeitem(inv) then p_delay(1); let the trailing delay
                             // expire so the next walk/pickup packet is never refused while delayed.
@@ -3699,9 +3872,12 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         await reserveUserEvents(s, 1);
                         await s.direct({ type: 'pickupItem', x: ground.x, z: ground.z, itemId: 401, reason: 'SDK' }).catch(() => undefined);
                         const timeout = Math.max(4, Math.min(18, Math.ceil((ground.distance ?? 2) / 2) + 3));
-                        const picked = await wait(() => held(401) > beforeWeed, timeout);
-                        if (!picked || held(401) <= beforeWeed) skipTiles.add(key);
-                        else gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                        const taken = await wait(() => held(401) > beforeWeed, timeout);
+                        if (!taken || held(401) <= beforeWeed) skipTiles.add(key);
+                        else {
+                            gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                            picked();
+                        }
                     } else {
                         const pickRes = await s.bot.pickupItem(ground);
                         if (!pickRes.success) {
@@ -3710,6 +3886,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         }
                         await wait(() => held(401) > beforeWeed, 8);
                         gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                        picked();
                     }
                 }
             } else if (entranaProductsToDrop(inv(), keepOrbOnShore).length) {
@@ -3742,17 +3919,15 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 return Math.max(0, held(outputId) - beforeOut);
             };
             if (held(401) > 0 && !over()) {
+                const rangeNear = () => s.sdk.getState()?.nearbyLocs.find(l => l.id === cookAt.loc.id && l.x === cookAt.loc.x && l.z === cookAt.loc.z);
                 await walkLocal(
-                    ENTRANA_RANGE_STAND,
+                    cookAt.stand,
                     0,
-                    hasDirectChannel(s)
-                        ? () => entranaCanApproachLocDirect('range', s.sdk.getState()?.player)
-                            && Boolean(s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_RANGE_LOC.id && l.x === ENTRANA_RANGE_LOC.x && l.z === ENTRANA_RANGE_LOC.z))
-                        : undefined,
+                    hasDirectChannel(s) ? () => entranaCanApproachLocDirect(cookAt.kind, s.sdk.getState()?.player) && Boolean(rangeNear()) : undefined,
                 );
                 while (held(401) > 0 && !over()) {
                     const weed = inv().find(i => i.id === 401);
-                    const range = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_RANGE_LOC.id && l.x === ENTRANA_RANGE_LOC.x && l.z === ENTRANA_RANGE_LOC.z);
+                    const range = rangeNear();
                     if (!weed || !range) throw Error('entrana range or seaweed missing');
                     const beforeWeed = held(401);
                     const beforeAsh = held(1781);
@@ -3769,39 +3944,51 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     cooked += Math.max(0, held(1781) - beforeAsh);
                 }
             }
-            if (held(1925) > 0 && held(1783) < activeBatch && !over()) {
-                await walkLocal(
-                    ENTRANA_SANDPIT_STAND,
-                    0,
-                    hasDirectChannel(s)
-                        ? () => entranaCanApproachLocDirect('sandpit', s.sdk.getState()?.player)
-                            && Boolean(s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z))
-                        : undefined,
-                );
-                while (held(1925) > 0 && held(1783) < activeBatch && !over()) {
-                    const pit = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z);
-                    if (!pit) throw Error('entrana sandpit missing');
-                    const delta = await stepUseOnLoc(1925, pit, 1783, ENTRANA_SANDPIT_STAND);
-                    if (delta === 0 && !inv().some(i => i.id === 1925)) break;
-                    filled += delta;
+            // The glass of an earlier load is blown on the way. A batch that the buckets hold takes one load.
+            const walkLoad: typeof walkLocal = (to, tol = 1, stopEarly) =>
+                held(1775) > 0 && !blowsDone() && fastLevelUp() ? walkWhileBlowingAndDropping(to, tol, stopEarly, false) : walkLocal(to, tol, stopEarly);
+            const moreLoads = () => o.seaweedBatch > o.bucketCount && held(1781) > 0 && (!blowsDone() || needReserveGlass()) && !over();
+            for (let left = activeBatch, load = 0; load === 0 || (left > 0 && moreLoads()); load++) {
+                const sand = load === 0 ? left : Math.min(left, held(1781));
+                const smeltedBefore = smelted, madeBefore = made, glassBefore = held(1775);
+                if (held(1925) > 0 && held(1783) < sand && !over()) {
+                    await walkLoad(
+                        ENTRANA_SANDPIT_STAND,
+                        0,
+                        hasDirectChannel(s)
+                            ? () => entranaCanApproachLocDirect('sandpit', s.sdk.getState()?.player)
+                                && Boolean(s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z))
+                            : undefined,
+                    );
+                    while (held(1925) > 0 && held(1783) < sand && !over()) {
+                        const pit = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z);
+                        if (!pit) throw Error('entrana sandpit missing');
+                        const delta = await stepUseOnLoc(1925, pit, 1783, ENTRANA_SANDPIT_STAND);
+                        if (delta === 0 && !inv().some(i => i.id === 1925)) break;
+                        filled += delta;
+                    }
                 }
-            }
-            if (held(1783) > 0 && held(1781) > 0 && !over()) {
-                await walkLocal(
-                    ENTRANA_FURNACE_STAND,
-                    0,
-                    hasDirectChannel(s)
-                        ? () => entranaCanApproachLocDirect('furnace', s.sdk.getState()?.player)
-                            && Boolean(s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z))
-                        : undefined,
-                );
-                while (held(1783) > 0 && held(1781) > 0 && !over()) {
-                    const furnace = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z);
-                    if (!furnace) throw Error('entrana furnace missing');
-                    const delta = await stepUseOnLoc(1783, furnace, 1775, ENTRANA_FURNACE_STAND);
-                    if (delta === 0 && !inv().some(i => i.id === 1783)) break;
-                    smelted += delta;
+                if (held(1783) > 0 && held(1781) > 0 && !over()) {
+                    await walkLoad(
+                        ENTRANA_FURNACE_STAND,
+                        0,
+                        hasDirectChannel(s)
+                            ? () => entranaCanApproachLocDirect('furnace', s.sdk.getState()?.player)
+                                && Boolean(s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z))
+                            : undefined,
+                    );
+                    while (held(1783) > 0 && held(1781) > 0 && !over()) {
+                        const furnace = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z);
+                        if (!furnace) throw Error('entrana furnace missing');
+                        const delta = await stepUseOnLoc(1783, furnace, 1775, ENTRANA_FURNACE_STAND);
+                        if (delta === 0 && !inv().some(i => i.id === 1783)) break;
+                        smelted += delta;
+                    }
                 }
+                left -= smelted - smeltedBefore;
+                // A glass that was blown between the end of a walk and the next use of a loc.
+                made += Math.max(0, glassBefore + smelted - smeltedBefore - (made - madeBefore) - held(1775));
+                if (smelted === smeltedBefore) break;
             }
             if (held(1775) > 0 && !over()) {
                 const needBlows = remainingBlowCount();
@@ -3809,17 +3996,18 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 const moreCyclesAfter = moreBlowsAfter || (keepMoltenGlass && held(1775) - needBlows < 1);
                 const keepOrbNow = o.keepOrb && !moreBlowsAfter;
                 if (fastLevelUp() && moreCyclesAfter) {
+                    const end = shoreEnd();
                     const shoreDone = () => {
                         if ((!blowsDone() && held(1775) > 0) || entranaProductsToDrop(inv(), keepOrbNow).length > 0) return false;
                         const p = s.sdk.getState()?.player;
-                        if (!atGlassStop(p, ENTRANA_SEAWEED_TOUR[7]!, 6)) return false;
+                        if (!atGlassStop(p, end, 6)) return false;
                         return (s.sdk.getState()?.groundItems ?? []).some(
                             i => i.id === 401
                                 && entranaSeaweedTake(i as { x: number; z: number; reachable?: boolean }, false) === 'pickup'
                                 && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
                         );
                     };
-                    await walkWhileBlowingAndDropping(ENTRANA_SEAWEED_TOUR[7]!, 3, shoreDone, keepOrbNow);
+                    await walkWhileBlowingAndDropping(end, 3, shoreDone, keepOrbNow);
                 } else if (fastLevelUp() && o.returnPort) {
                     await walkWhileBlowingAndDropping(ENTRANA_RETURN_DOCK, 2, undefined, o.keepOrb);
                 }
@@ -3831,11 +4019,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             }
             cycles++;
             if (cycles % 20 === 0 || targetReached() || (o.maximum !== undefined && made >= o.maximum)) {
-                const elapsed = Math.max(1, s.tick() - start);
+                const ticks = Math.max(1, elapsed());
                 const xpGain = craftingXp() - initialXp;
                 console.log(
                     'GLASS_ENTRANA_MILESTONE '
-                        + JSON.stringify({ cycles, made, smelted, level: craftingLvl(), xpGain, xpPerTick: +(xpGain / elapsed).toFixed(2), ticks: elapsed }),
+                        + JSON.stringify({ cycles, made, smelted, level: craftingLvl(), xpGain, xpPerTick: +(xpGain / (ticks + relogs * RELOG_PENALTY_TICKS)).toFixed(2), ticks, relogs }),
                 );
             }
         }
@@ -3851,11 +4039,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     attempts: 3,
                     converseTicks: 80,
                     stop: over,
-                    deadline: start + o.cap,
+                    deadline: deadline(),
                     before: check,
                 });
                 if (!retSail.ok) throw Error('entrana glass return boat ' + retSail.detail);
-                if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) {
+                if (!(await disembark(s, { stop: over, deadline: deadline(), before: check })).ok) {
                     throw Error('entrana glass return disembark failed');
                 }
             }
@@ -3868,9 +4056,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         off();
         parent?.signal.removeEventListener('abort', cancel);
     }
-    const ticks = Math.max(1, s.tick() - start);
+    const ticks = elapsed();
+    // Each open board also counts the penalty of each relog.
+    const boardTicks = ticks + relogs * RELOG_PENALTY_TICKS;
     const xpGain = craftingXp() - initialXp;
-    const xpPerTick = +(xpGain / ticks).toFixed(2);
+    const xpPerTick = +(xpGain / Math.max(1, boardTicks)).toFixed(2);
     const ok = !failure && (o.targetLevel !== undefined ? targetReached() : o.maximum === undefined || made >= o.maximum);
     const result = {
         ok,
@@ -3884,7 +4074,9 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         level: craftingLvl(),
         xpGain,
         xpPerTick,
-        ticks: s.tick() - start,
+        ticks,
+        relogs,
+        boardTicks,
         failure: failure || '-',
     };
     console.log('GLASS_ENTRANA_RESULT ' + JSON.stringify(result));

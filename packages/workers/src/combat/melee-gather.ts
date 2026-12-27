@@ -46,7 +46,7 @@ import {
     weaveCooldownTick,
     withdrawFastOrBot,
 } from './tick-combat';
-import { awaitRespawn, watchNpcRespawns } from './npc-spot';
+import { awaitRespawn, meleeStand, watchNpcRespawns } from './npc-spot';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { watchFightTicks } from './swing-gaps';
 import {
@@ -608,6 +608,39 @@ export function genericCombatNpc<T extends { id: number; distance: number; reach
                 || (target === 'dark_wizard' ? Number(b.id === 172) - Number(a.id === 172) : 0)
                 || a.distance - b.distance,
         )[0];
+}
+
+// The reachability flag can outlive the route to a moving NPC. Do not keep clicking it while other
+// targets are free. Both the regular loop and its tick callback must respect the same retry window.
+export function combatTargetPicker(s: CombatSession, target: string) {
+    const retry = new Map<number, number>();
+    return {
+        async recover(index: number, site: { x: number; z: number }, failed: Set<string>,
+            walk: (x: number, z: number, tol: number) => Promise<boolean>) {
+            retry.set(index, s.tick() + 12);
+            const st = s.sdk.getState(), p = st?.player;
+            const npc = st?.nearbyNpcs.find(n => n.index === index);
+            if (!p || p.combat?.inCombat || !npc || npc.hp === 0 || npc.inCombat !== false || npc.targetIndex !== -1
+                || !genericCombatNpcIds(target).has(npc.id) || isNpcTargetingOtherPlayer(st, npc, resolveSelfSlot(st, s.client))) return;
+            // A second click from the same side cannot cross a wall or table. Try a different side once.
+            const spawn = { x: npc.tileX ?? npc.x, z: npc.tileZ ?? npc.z };
+            const skip = new Set(failed).add(`${p.worldX},${p.worldZ}`);
+            const stand = meleeStand(s, { index, spawn, size: npc.size ?? 1, dueTicks: 0 }, skip);
+            if (!stand || Math.max(Math.abs(site.x - stand.x), Math.abs(site.z - stand.z)) > 14) return;
+            const arrived = await walk(stand.x, stand.z, 0);
+            const after = s.sdk.getState()?.player;
+            if (arrived && after?.worldX === stand.x && after.worldZ === stand.z) retry.delete(index);
+            else failed.add(`${stand.x},${stand.z}`);
+        },
+        pick(st: ReturnType<CombatSession['sdk']['getState']>) {
+            const self = resolveSelfSlot(st, s.client);
+            const npcs = st?.nearbyNpcs ?? [];
+            const now = s.tick();
+            for (const [index, until] of retry) if (until <= now) retry.delete(index);
+            const ready = retry.size ? npcs.filter(n => !retry.has(n.index) || isNpcTargetingMe(st, n, self)) : npcs;
+            return genericCombatNpc(target, ready, self, st);
+        },
+    };
 }
 
 // A free target behind a closed door. The client routefinder marks it `reachable: false`, so genericCombatNpc skips it
@@ -2676,6 +2709,7 @@ export const CONFIGS: Record<
         spot: { x: 2660, z: 3306 },
         bankSpot: { x: 2655, z: 3283 },
         drops: /^body talisman$/i,
+        reconcileLoadout: true,
     },
     giant: {
         npc: /^(?:hill )?giant$/i,
@@ -2939,6 +2973,24 @@ export function fightSiteWalkTicks(from: { x: number; z: number } | undefined, t
     return 10 + 3 * Math.min(d, 20);
 }
 
+// Bound a motionless attempt, not the path length. After a rejected click there must still be
+// time for the picker to try another side or opponent before the 25-tick session stand guard.
+export function stalledApproach(tick: () => number, player: () => { worldX: number; worldZ: number; level: number } | null | undefined) {
+    let from = tick();
+    const last = player();
+    let x = last?.worldX, z = last?.worldZ, level = last?.level;
+    return () => {
+        const p = player();
+        if (!p || p.worldX !== x || p.worldZ !== z || p.level !== level) {
+            from = tick();
+            x = p?.worldX;
+            z = p?.worldZ;
+            level = p?.level;
+        }
+        return tick() - from >= 6;
+    };
+}
+
 async function combatGroundWalk(
     s: CombatSession,
     x: number,
@@ -2952,14 +3004,17 @@ async function combatGroundWalk(
 ): Promise<boolean> {
     const pos = () => s.sdk.getState()?.player;
     const a = s.tick();
-    for (let i = 0; i < (siteTicks !== undefined ? 1 : 3) && !travelStop(); i++) {
+    const stalled = siteTicks !== undefined && stalledApproach(() => s.tick(), pos);
+    const stop = () => travelStop() || (stalled && stalled());
+    for (let i = 0; i < (siteTicks !== undefined ? 1 : 3) && !stop(); i++) {
         if (pos()?.level !== 0) await combatDescend(s, travelStop);
         const p = pos();
         if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
         const via = p && p.level === 0 ? surfaceWaypointsFor({ x: p.worldX, z: p.worldZ }, { x, z }, tol) : undefined;
         if (via) {
-            const localRes = await walkPath(await localSurfaceWalker(s), via, { stop: travelStop, maxTicks: 300 });
-            if (localRes.ok || travelStop()) {
+            const localRes = await walkPath(await localSurfaceWalker(s), via, { stop, maxTicks: siteTicks ?? 300 });
+            if (stop()) break;
+            if (localRes.ok) {
                 const afterLocal = pos();
                 if (afterLocal && Math.max(Math.abs(afterLocal.worldX - x), Math.abs(afterLocal.worldZ - z)) <= tol) break;
             }
@@ -2974,7 +3029,7 @@ async function combatGroundWalk(
         const cur = pos();
         const dist = cur ? Math.max(Math.abs(cur.worldX - x), Math.abs(cur.worldZ - z)) : Infinity;
         const walker = dist <= 48 ? await localSurfaceWalker(s) : await sessionWalker(s as Session);
-        const r = await walkPath(walker, [{ x, z, tol }], { stop: travelStop, maxTicks: siteTicks ?? 500 });
+        const r = await walkPath(walker, [{ x, z, tol }], { stop, maxTicks: siteTicks ?? 500 });
         if (!r.ok) {
             if (logWalkFail) console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
             await waitTicks(s, 1);
@@ -3029,7 +3084,7 @@ async function engageGenericCombatTarget(
         /** strikeOnSight sent the attack already, in the tick callback that showed the target. */
         sent?: boolean;
     },
-): Promise<{ dead: boolean; leaveFight: boolean }> {
+): Promise<{ dead: boolean; leaveFight: boolean; missed?: boolean }> {
     const startXp = combatTotalXp(s);
     const a = ctx.sent ? { success: true, engaged: false } : await attackNpcNonBlocking(s, monster, {
         xp: () => combatTotalXp(s),
@@ -3037,12 +3092,13 @@ async function engageGenericCombatTarget(
     });
     if (!a.success) {
         await waitTicks(s, 1);
-        return { dead: false, leaveFight: false };
+        return { dead: false, leaveFight: false, missed: true };
     }
     const attackOp = findAttackOp(monster);
     const attackRef = attackOp !== undefined ? { npcIndex: monster.index, optionIndex: attackOp } : undefined;
     const budget = new TickInputBudget(() => s.tick());
     const began = s.tick();
+    const stalled = stalledApproach(() => s.tick(), () => s.sdk.getState()?.player);
     let engaged = a.engaged;
     let idleTicks = 0;
     let dead = false;
@@ -3069,6 +3125,10 @@ async function engageGenericCombatTarget(
             break;
         }
         const active = !!st?.player?.combat?.inCombat || !!npc?.inCombat;
+        if (!active && !engaged && !xpGain && stalled()) {
+            idleTicks = 2;
+            break;
+        }
         if (active) idleTicks = 0;
         else if (engaged || ((npc?.distance ?? 99) <= 2 && s.tick() - began >= 2) || s.tick() - began >= 15) idleTicks++;
 
@@ -3127,7 +3187,7 @@ async function engageGenericCombatTarget(
         await waitTicks(s, 1);
     }
     clearPendingPostDelayAction(s);
-    return { dead, leaveFight };
+    return { dead, leaveFight, missed: !dead && !leaveFight && idleTicks >= 2 && combatTotalXp(s) === startXp };
 }
 
 export async function runGenericCombatSession(
@@ -3456,6 +3516,7 @@ export async function runGenericCombatSession(
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
+        const targets = combatTargetPicker(s, TARGET_KEY);
         await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY}`);
         try {
             while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
@@ -3550,7 +3611,7 @@ export async function runGenericCombatSession(
             if (maximum !== undefined && kills >= maximum) break;
             if (prayerGoalMet(s, prayerGoal)) break;
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
-            let monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
+            let monster = targets.pick(s.sdk.getState());
             let sent = false;
             if (!monster) {
                 const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
@@ -3565,7 +3626,7 @@ export async function runGenericCombatSession(
                     failedStands,
                     site: conf.spot,
                     step: (x, z) => siteWalk(x, z, 0),
-                    pick: st => genericCombatNpc(TARGET_KEY, st?.nearbyNpcs ?? [], resolveSelfSlot(st, s.client), st),
+                    pick: targets.pick,
                     strike: !idle || idle.verdict === 'admit',
                     stop: () => over() || stopCheck() || lifeDied(),
                 });
@@ -3604,6 +3665,7 @@ export async function runGenericCombatSession(
                 sent,
             });
             if (res.dead) kills++;
+            if (res.missed && !travelStop() && !lifeDied()) await targets.recover(monster.index, conf.spot, failedStands, siteWalk);
             if (res.leaveFight) await bankUntil();
         }
         } finally {
@@ -4099,6 +4161,7 @@ export async function runMeleeGatherCli(
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
+        const targets = combatTargetPicker(s, TARGET_KEY);
         if (TARGET_KEY !== 'cow') await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY}`);
         try {
             while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
@@ -4192,7 +4255,7 @@ export async function runMeleeGatherCli(
             if (prayerGoalMet(s, prayerGoal)) break;
 
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
-            let monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
+            let monster = targets.pick(s.sdk.getState());
             let sent = false;
             if (!monster) {
                 const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
@@ -4207,7 +4270,7 @@ export async function runMeleeGatherCli(
                     failedStands,
                     site: conf.spot,
                     step: (x, z) => siteWalk(x, z, 0),
-                    pick: st => genericCombatNpc(TARGET_KEY, st?.nearbyNpcs ?? [], resolveSelfSlot(st, s.client), st),
+                    pick: targets.pick,
                     strike: !idle || idle.verdict === 'admit',
                     stop: () => over() || cowStop.stop() || lifeDied(),
                 });
@@ -4245,6 +4308,7 @@ export async function runMeleeGatherCli(
                 sent,
             });
             if (res.dead) kills++;
+            if (res.missed && !travelStop() && !lifeDied()) await targets.recover(monster.index, conf.spot, failedStands, siteWalk);
             if (res.leaveFight) await bankUntil();
         }
         } finally {

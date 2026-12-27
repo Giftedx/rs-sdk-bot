@@ -43,6 +43,9 @@ test('a Ranged level that can miss the rope takes spare owned arrows', () => {
     expect(withSpareBridgeArrows(base, [{ id: 884, count: 3 }], 1).get(884)).toBe(3);
     expect(withSpareBridgeArrows(base, [], 1).get(884)).toBe(2);
     expect(withSpareBridgeArrows(base, [{ id: 884, count: 40 }], SURE_PASS_ROLL_LEVEL).get(884)).toBe(2);
+    // Live WeeHaggis went on at stage 11 with one arrow left, and only the second crossing was ahead.
+    expect(withSpareBridgeArrows(base, [{ id: 884, count: 1 }], 99, 11).get(884)).toBe(1);
+    expect(withSpareBridgeArrows(base, [{ id: 884, count: 1 }], 99, 10).get(884)).toBe(2);
     // A stage past the bridges needs no arrow.
     expect(withSpareBridgeArrows(new Map(), [{ id: 884, count: 40 }], 1).has(884)).toBe(false);
 });

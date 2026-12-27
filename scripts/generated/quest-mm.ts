@@ -9,7 +9,7 @@
 //   70 Lumdo, Waydar orders him: chapter 2 cutscene, Ape Atoll (2801,2707)
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
 // MM_RELOG=0 waits online for the jail guard and the child toy; else those waits run logged out for the price of a relog.
-import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
+import { openQuest, fireCast, fireSpell as resolveFireSpell, talkLapse, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { relogAllowed, relogSession } from '../../packages/core/src/bot';
 import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/core/src/wait-offline';
@@ -29,6 +29,7 @@ import {
     atollEatAt,
     gardenCrossingReady,
     gardenWalkPrayer,
+    gardenGuardThreat,
     auntGardenExitTicks,
     auntLoginWait,
     auntTicksToGarden,
@@ -51,7 +52,6 @@ import {
     opClickDropped,
     opPageClosedByHit,
     JAIL_FALLBACK_ITER,
-    planTempleEscape,
     ropeExitMove,
     childTalkTicks,
     backpackMonkeyPage,
@@ -66,16 +66,19 @@ import {
     TEMPLE_POCKET_TICKS,
     TEMPLE_REROLL_STILL,
     mmPlace,
+    mmStatueFirst,
+    MM_TUNNEL_POINTS,
+    MM_CHILD_LENDS,
     mmJournal,
     mmResumeFrom,
     mmCastsLeft,
     mmResumeKit,
+    mmLostBones,
     mmPackWeapon,
     MM_QUEST_ITEMS,
     type MMJournal,
     type MMPlace,
     restockTripFits,
-    templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
     tutabTravelBudget,
@@ -84,6 +87,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
+    MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
@@ -105,16 +109,6 @@ const ITEM = {
 // (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
 const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const BANK_FOODS: readonly { id: number; re: RegExp; hp: number }[] = [
-    { id: 385, re: /^shark$/i, hp: 20 },
-    { id: 373, re: /^swordfish$/i, hp: 14 },
-    { id: 365, re: /^bass$/i, hp: 13 },
-    { id: 379, re: /^lobster$/i, hp: 12 },
-    { id: 1891, re: /^cake$/i, hp: 12 },
-    { id: 361, re: /^tuna$/i, hp: 10 },
-    { id: 329, re: /^salmon$/i, hp: 9 },
-    { id: 333, re: /^trout$/i, hp: 7 },
-];
 const MEALS = [ITEM.food, 373, 379, 365, ...BOMBS, ...BOWLS, 1891, 1893, 1895, 361, 329, ...BATTAS, ...CRUNCHIES, 333];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
@@ -130,7 +124,6 @@ const HANGAR = { x: 2393, z: 9892 };                   // 0_37_154_25_36 (mm_dae
 const PANEL = { x: 2394, z: 9883 };                    // bunker_controlpanal
 const HANGAR_ON = { x: 2649, z: 4507 };                // 0_41_70_25_27, powered hangar (mm_puzzle.rs2:190)
 const CRASH_ISLAND = { x: 2893, z: 2725 };             // 0_45_42_13_37 (mm_waydar.rs2:116)
-const ATOLL = { x: 2801, z: 2707 };                    // 0_43_42_49_19 (quest_mm.rs2:12)
 const PUZZLE_COM = componentId('reinitialisation_puzzle:com_3');
 const GLIDER_GANDIUS = 'glidermap:com_21';
 const GLIDER_TREE = 'glidermap:com_22';
@@ -245,7 +238,7 @@ try {
         sharks = -1;
         if (mealBusy() || locOpPending) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
-        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree()));
+        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
         nextBite = q.T() + EAT_TICKS; sharks = meals();
@@ -402,18 +395,7 @@ try {
                 // A Talk-to that leaves the player still for 3 ticks with no page has lapsed: the walk landed on the
                 // npc's own tile, where neither the op nor the approach fires (PathingEntity.ts:457). Route chain
                 // 50373523891 seed 7 stood 18 t under Waydar until the 20 t resend, which opened the page at once.
-                const sentAt = q.T(), from = q.pos();
-                let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = sentAt;
-                const lapsed = (): boolean => {
-                    const p = q.pos(), player = q.st()?.player;
-                    if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
-                        lastX = p?.worldX;
-                        lastZ = p?.worldZ;
-                        stillAt = q.T();
-                        return false;
-                    }
-                    return q.T() - stillAt >= 3 && !player?.delayed && (player?.animId ?? -1) <= 0;
-                };
+                const lapsed = talkLapse(q.T, () => q.st()?.player);
                 await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
@@ -603,7 +585,8 @@ try {
     let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
-        if (want <= 0 || q.cnt(995) - travelCoins < 212) return;
+        // A return crossing can be one meal short with only a crunchy (85) left in the purse.
+        if (want <= 0 || q.cnt(995) - travelCoins < 85 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -617,12 +600,17 @@ try {
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - travelCoins, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
-        for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
+        // With a small HP bar and a short purse, poison costs bites. Buy
+        // enough for both crossings when the pack has room for them.
+        const stretch = (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) < 44 &&
+            money < MEAL_COINS && Math.min(free, want) >= 15;
+        const menu = stretch ? [BATTAS, CRUNCHIES, BOWLS, BOMBS] : [BOMBS, BOWLS, BATTAS, CRUNCHIES];
+        for (const ids of menu) {
             for (const item of shelf) {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
                 // Only repeated purchases of the same slot increase by shop_delta; estimate total spend per item cleanly.
                 const avgPrice = item.buyPrice * 1.05;
-                let n = Math.min(item.count, free, left, Math.floor(money / Math.max(1, Math.ceil(avgPrice))));
+                let n = Math.min(item.count, free, left, Math.max(Number(money >= item.buyPrice), Math.floor(money / Math.max(1, Math.ceil(avgPrice)))));
                 if (n <= 0) continue;
                 free -= n; left -= n; money -= Math.ceil(n * (n === 1 ? item.buyPrice : avgPrice));
                 while (n > 0) {
@@ -643,7 +631,6 @@ try {
     // bank is on floor 1 with the waiter. The pack items this script does not use go into the bank first: run 47507799411
     // carried 23 items from earlier quests, the waiter sold no meals into 2 free slots, and the bot died at 0 HP in the
     // dungeon after Zooknock at seeds 7, 8 and 9.
-    const KIT_BANK = { x: 2448, z: 3482 };
     const KEEP = new Set<number>([...Object.values(ITEM).flat(), 995, ...Array.from({ length: 13 }, (_, i) => 554 + i), ...ANTIPOISON, ...MEALS]);
     const stageKit = async (): Promise<void> => {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
@@ -678,8 +665,11 @@ try {
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
         const projectedCoins = q.cnt(995) + takeCoins;
         let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - addedSlots - MEAL_SPARE_SLOTS));
-        for (const bf of BANK_FOODS) {
-            const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
+        const plan = mmBankMeals(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, id => q.cnt(id) + countById(bankRows(), id));
+        const stocked = plan && projectedCoins >= plan.coins && projectedCoins < MEAL_COINS && lawsReady >= MM_VARROCK_CASTS;
+        if (stocked) foodFree = Math.min(foodFree, Math.max(0, plan.take - meals()));
+        for (const bf of MM_BANK_FOODS) {
+            const capSlots = stocked || bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
             if (capSlots <= 0) continue;
             const avail = countById(bankRows(), bf.id);
             const take = Math.min(avail, capSlots);
@@ -754,7 +744,28 @@ try {
         await toVillageTree();
         await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
     };
-    if (journal && FROM < 70) await toStronghold('resume');
+    // The glider of the Grand Tree to Gandius on Karamja, and the way back.
+    const toGandius = async (): Promise<void> => {
+        await treeTo(3);
+        await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
+        await glide('gandius', PILOT, GLIDER_GANDIUS, GANDIUS, 0);
+        q.milestone('gandius');
+    };
+    const fromGandius = async (): Promise<void> => {
+        await walk('to gandius pilot', [{ x: GANDIUS_PILOT.x, z: GANDIUS_PILOT.z - 2, tol: 2 }]);
+        await setPfm(false);
+        await glide('tree', GANDIUS_PILOT, GLIDER_TREE, PILOT, 3);
+    };
+    /** A resume that died before Zooknock got the monkey bones takes new ones on the way to Daero. */
+    const resumeBones = async (): Promise<void> => {
+        if (!journal || place() !== 'stronghold' || !mmLostBones(FROM, journal, id => q.cnt(id))) return;
+        await toGandius();
+        if ((q.st()?.prayers?.prayerPoints ?? 0) > 0) await setPfm(true);
+        await monkeyBones();
+        await fromGandius();
+        q.milestone('bones');
+    };
+    if (journal && FROM < 70) { await toStronghold('resume'); await resumeBones(); }
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
     // Finish the trailing objbox + 2 chatnpc pages and wait out L136 p_delay(0) before treeTo(3) sends MoveClick.
@@ -768,12 +779,7 @@ try {
     // 20. Glider to Gandius; the shipyard worker sees the seal and opens the gate (mm_caranock.rs2:45-61); Caranock.
     const inShipyard = (): boolean => (q.pos()?.worldX ?? 0) >= SHIP_GATE.x && z() >= 3012 && z() < 3100;
     if (FROM < 20) {
-        if (place() !== 'yard') {
-            await treeTo(3);
-            await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
-            await glide('gandius', PILOT, GLIDER_GANDIUS, GANDIUS, 0);
-            q.milestone('gandius');
-        }
+        if (place() !== 'yard') await toGandius();
         // Jungle spiders and jogres on the way (melee; a spider poisoned the bot 35 -> 20 HP in a test run).
         await setPfm(true);
         if (!q.has(ITEM.bones)) await monkeyBones();
@@ -803,9 +809,7 @@ try {
                 await walk('to shipyard gate inside', [{ x: SHIP_GATE.x + 1, z: SHIP_GATE.z, tol: 1 }]);
                 await q.step('shipyard gate out', () => { const g = q.findLoc(l => /gate/i.test(l.name) && near3(l, SHIP_GATE, 1)); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 9999) < SHIP_GATE.x, 10, 4);
             }
-            await walk('to gandius pilot', [{ x: GANDIUS_PILOT.x, z: GANDIUS_PILOT.z - 2, tol: 2 }]);
-            await setPfm(false);
-            await glide('tree', GANDIUS_PILOT, GLIDER_TREE, PILOT, 3);
+            await fromGandius();
         }
         await treeTo(0);
         await talkChoose('narnode orders', /^king narnode/i, () => -1, () => q.has(ITEM.orders), 80, NARNODE);
@@ -1641,6 +1645,7 @@ try {
     const resumeAtoll = async (): Promise<void> => {
         if (!journal || !offAtoll() || q.has(ITEM.backpackMonkey)) return;
         await toStronghold('resume');
+        await resumeBones();
         if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !q.cnt(563))) {
             await treeTo(1);
             await resumeBank(KIT_BANK);
@@ -1789,6 +1794,12 @@ try {
         };
         // The jungle north of 2727 is on the landing's side of the ravine: no bridge to cross.
         const northSide = (): boolean => z() < 6400 && z() > 2727 && place() !== 'landing';
+        const me = q.pos(), statueFirst = me ? mmStatueFirst(pts(), { x: me.worldX, z: me.worldZ, level: me.level }) : 'no';
+        if (statueFirst !== 'no') {
+            console.log(`NOTE ${label} points=${pts()} at=${me!.worldX},${me!.worldZ},${me!.level}: the statue first`);
+            if (statueFirst === 'climb down') await locOp(`${label} bridge ladder down`, { x: 2803, z: 2734 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10, 8, false);
+            await prayAtStatue(MM_TUNNEL_POINTS);
+        }
         for (let k = 0; k < 8 && northSide(); k++) {
           try {
             if (inCell()) { rejails++; await knockout(`${label} jail`, reentry); }
@@ -2245,14 +2256,15 @@ try {
                         // hp-floor stop). While one targets the bot, the wait and the walk hold Protect from Melee
                         // (gardenWalkPrayer); Missiles go on for the archers when the guard is off.
                         const selfSlot = (q.s.client as any)?.selfSlot;
-                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^monkey guard$/i.test(n.name ?? '') && n.distance <= 3
-                            && (typeof selfSlot === 'number' && selfSlot >= 0 ? n.targetIndex === 32768 + selfSlot : n.targetIndex >= 32768));
+                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => gardenGuardThreat(n, selfSlot, q.pos()));
                         let held = -1;
                         const hold = (prayer: number) => {
                             if (held === prayer) return;
                             cover?.release();
                             want = prayer;
-                            cover = q.protectPrayer(prayer);
+                            // The crossing needs confirmed protection while eating. A flick
+                            // between a bite and the first step can expose a guard hit.
+                            cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, prayer, 'steady') : undefined;
                             held = prayer;
                         };
                         const healed = () => q.hp() >= gardenReserve && pts() > 0;
@@ -2382,7 +2394,9 @@ try {
         if (!leg.toyReady) {
             if (q.cnt(ITEM.banana) < 5) await q.fail(`bananas: ${q.cnt(ITEM.banana)}`);
             void relogReady();
-            await childTalk('child', [/monkey's uncle/i, /how many bananas/i], () => !q.has(ITEM.banana) || q.has(ITEM.talisman), 10);
+            // The child who lent the talisman before cries for a lost one, and lends a new one after the same time.
+            const cries = () => q.msgCount(/monkey child begins to cry/i) > 0;
+            await childTalk('child', [/monkey's uncle/i, /how many bananas/i, ...MM_CHILD_LENDS], () => !q.has(ITEM.banana) || q.has(ITEM.talisman) || cries(), 10);
         }
         // A stopped run can have given the bananas: the child then hands the toy over at the first talk.
         const toyHeld = q.has(ITEM.talisman);
@@ -2417,7 +2431,7 @@ try {
         }
         console.log(`NOTE extra bananas ${picked}`);
         await q.waitUntil(() => q.T() - gaveAt >= 100, 110);
-        await childTalk('child toy', [], () => q.has(ITEM.talisman), 6);
+        await childTalk('child toy', [...MM_CHILD_LENDS], () => q.has(ITEM.talisman), 6);
         auntWatch = false;
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
@@ -2440,6 +2454,7 @@ try {
         try {
             // mm_zooknock.rs2:131-136,216-228: 3 'R' -> if_close + p_delay(4) -> inv_add(greegree) + queue(mm_ch3_cutscene),
             // then 4 'R' to close L225-228 so the queued Ch3 cutscene starts immediately.
+            await giveZooknock('bones', ITEM.bones, () => true);   // a stop between the two spells can leave them in the pack
             await giveZooknock('talisman', ITEM.talisman, () => inCut3() || sawCut3, [R(3), R(4)], 10);
             // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
             // (mm_zooknock.rs2:282-284, both parts are already his). stopOpen=true prevents burst past :285's choice.

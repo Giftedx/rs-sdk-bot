@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { doorThresholdStep, farFromNear, gatherItems, NEAR_BLOCKED, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
+import { doorThresholdStep, emptyKillSpawns, farFromNear, gatherItems, NEAR_BLOCKED, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
@@ -388,6 +388,36 @@ test('a kill gather upstairs with no way down in view walks to a ground source',
     expect(result).toContain('gathered 0 of 5 item 2138 (kill)');
     expect(walks.length).toBeGreaterThan(0);
     expect(walks.every(w => w.level === 0)).toBe(true);
+});
+
+test('a kill gather leaves an empty pen for the next one instead of waiting at each of its spawns', async () => {
+    let ticks = 0, at = { x: 3204, z: 3277, level: 0 };
+    const session = {
+        sdk: {
+            getState: () => ({ inventory: [], player: { worldX: at.x, worldZ: at.z, level: 0 }, groundItems: [], nearbyLocs: [], nearbyNpcs: [] }),
+            getEquipment: () => [],
+            getSkill: () => ({ level: 50, baseLevel: 50 }),
+        },
+        tick: () => ticks,
+        onTick: (fn: () => void) => { const t = setInterval(() => { ticks++; fn(); }, 1); return () => clearInterval(t); },
+        bot: {},
+    } as unknown as Session;
+    const walks: { x: number; z: number }[] = [];
+    await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: 314, count: 14, how: 'kill' }],
+        async to => { walks.push(to); at = { ...to }; return { ok: true }; });
+    // The pen of the first walk is 40 tiles west of the second one: a walk of 20 ticks, against 30 at each spawn.
+    const [first, second] = walks;
+    expect(first!.x).toBeLessThan(3195);
+    expect(Math.abs(second!.x - first!.x)).toBeGreaterThan(15);
+});
+
+test('the spawns of an empty pen stay when no other place is near', () => {
+    const t = (x: number) => ({ x, z: 3277, level: 0 });
+    const here = t(3185), pen = [t(3187), t(3191)];
+    expect(emptyKillSpawns([...pen, t(3225)], here)).toEqual(pen);
+    expect(emptyKillSpawns(pen, here)).toEqual([]);
+    // 2 waits of 30 ticks against a walk of 157 ticks.
+    expect(emptyKillSpawns([...pen, t(3500)], here)).toEqual([]);
 });
 
 test('kill gather with active OwnKillLootGuard skips pre-existing unowned drops and kills for own drop', async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BREAD, fightMeals, fightMealsShort, withJungleChainBread } from '../src/quest/sweep-plan';
+import { BREAD, dropSpareMeals, fightMeals, fightMealsShort, MEALS, needs, presetFor, withJungleChainBread } from '../src/quest/sweep-plan';
 
 const HEAL: Record<number, number> = { [BREAD]: 4, 385: 20, 1891: 12 };
 const heal = (id: number) => HEAL[id] ?? 0;
@@ -32,4 +32,12 @@ test('the zombiequeen sweep counts the 10 bread as its fight meals', () => {
     expect(fightMeals('zombiequeen', 99)).toBe(4);
     expect(fightMealsShort(fightMeals('zombiequeen', 99), [{ id: BREAD, count: 10 }], [])).toBe(0);
     expect(fightMealsShort(fightMeals('zombiequeen', 99), [{ id: BREAD, count: 2 }], [])).toBe(2);
+});
+
+test('Nature Spirit takes no meal into the swamp at high Hitpoints, because its ghasts rot them', () => {
+    const plan = (quest: string, hitpoints: number) => { const food = needs(presetFor(quest), true, quest); dropSpareMeals(food, quest, hitpoints); return MEALS.reduce((n, id) => n + (food.get(id) ?? 0), 0); };
+    expect(plan('druidspirit', 50)).toBe(4);
+    expect(plan('druidspirit', 99)).toBe(0);
+    // The mine keeps its meals.
+    expect(plan('hauntedmine', 99)).toBeGreaterThan(0);
 });

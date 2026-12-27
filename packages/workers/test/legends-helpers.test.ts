@@ -18,6 +18,7 @@ import {
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
+    inKharaziBelt,
     KHARAZI_JUNGLE_RECLICK_TICKS,
     LEGENDS_BOULDER_RECLICK_TICKS,
     guildLawTarget,
@@ -133,8 +134,20 @@ test('a pickup interrupts only the outgoing camp attack and permits a bounded re
     expect(pick({}, 'none', 219)).toEqual(npc);
     expect(pick({}, 'none', 220)).toBeUndefined();
     for (const target of ['npc', 'player']) expect(pick({}, target)).toBeUndefined();
-    for (const patch of [{ index: 6060 }, { hp: 0 }, { reachable: false }, { x: 2569 }, { name: 'Guard' }, { targetIndex: 32770 }])
+    for (const patch of [{ hp: 0 }, { reachable: false }, { x: 2569 }, { name: 'Guard' }, { targetIndex: 32770 }])
         expect(pick(patch)).toBeUndefined();
+});
+
+test('with no target of its own the camp fights the druid that hits the account, its last target first', () => {
+    const box = { x0: 2607, x1: 2618, z0: 9481, z1: 9490 };
+    const camp = { label: 'room', npc: /^chaos druid$/i, npcBox: box, lootBox: box, home: { x: 2613, z: 9485 } };
+    const druid = (index: number) => ({ index, hp: 8, x: 2615, z: 9486, reachable: true, name: 'Chaos druid', targetIndex: 32769, inCombat: true });
+    const pick = (last: number | undefined, npcs: ReturnType<typeof druid>[], held: Array<[number, number]> = []) => interruptedCampTarget(
+        { player: { combat: { inCombat: true, targetType: 'none' } }, nearbyNpcs: npcs }, camp, last, 1, 100, new Map(held))?.index;
+    expect(pick(undefined, [druid(2411)])).toBe(2411);
+    expect(pick(2409, [druid(2411)])).toBe(2411);
+    expect(pick(2411, [druid(2409), druid(2411)])).toBe(2411);
+    expect(pick(undefined, [druid(2411)], [[2411, 101]])).toBeUndefined();
 });
 
 test('a stale hit bar does not hold the druid camp after the kill', () => {
@@ -187,47 +200,59 @@ test('Legends entry requires a gate landing even when the guard wanders north', 
     expect(legendsGateLanding(2729, 3350)).toBe(true);
 });
 
-test('a funded Shilo recharge casts before trying a cross-island walk and checks the landing', async () => {
-    const calls: string[] = [];
+/** The part of a session that a teleport cast reads: ticks that go on by themselves, and the law runes in the pack. */
+const castSession = (laws: () => number, cast: (componentId: number) => void) => {
+    let tick = 0;
+    return {
+        tick: () => tick,
+        onTick(callback: () => void) {
+            let active = true;
+            const step = () => { if (active) { tick++; callback(); queueMicrotask(step); } };
+            queueMicrotask(step);
+            return () => { active = false; };
+        },
+        sdk: { getSkill: () => ({ baseLevel: 99 }), getState: () => ({}), getInventory: () => [{ id: LEGENDS_ITEMS.law, count: laws(), slot: 0 }] },
+        direct: async (a: any) => { cast(a.componentId); return { success: true }; },
+    };
+};
+
+test('a funded Shilo recharge casts before trying a cross-island walk, checks the landing and casts a dropped spell again', async () => {
+    const casts: number[] = [];
     let worldZ = 2956;
     const q = {
         pos: () => ({ worldX: worldZ === 2956 ? 2853 : 2758, worldZ }),
         cnt: (id: number) => id === 563 ? 3 : id === 556 ? 25 : 0,
-        s: { sdk: { getSkill: () => ({ baseLevel: 99 }) }, direct: async (a: any) => calls.push(a.type) },
-        waitUntil: async (ok: () => boolean) => {
-            expect(ok()).toBe(false);
-            worldZ = 3477;
-            expect(ok()).toBe(true);
-        },
+        s: castSession(() => 3, id => { if (casts.push(id) === 2) worldZ = 3477; }),
     };
+    expect(await leaveKaramjaForAltar(q as any)).toBe('camelot');
     await leaveKaramjaForAltar(q as any);
-    await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual(['clickComponent']);
+    expect(casts).toEqual([componentId('magic:camelot_teleport'), componentId('magic:camelot_teleport')]);
 });
 
 test('the cave wall runes are the server wall order, and a recharge before the wall leaves its 2 laws', async () => {
     // quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, law, law.
     expect([...LEGENDS_RUNE_WALL]).toEqual([[566, 1], [558, 1], [557, 1], [563, 2]]);
     // Live HaggisIron plan-61 held only the 2 wall laws; a Camelot Teleport spent one and the wall refused the second.
-    const calls: string[] = [];
+    const shilo = { worldX: 2853, worldZ: 2956 };
+    let casts = 0, pos = shilo;
     let keep: ReadonlyMap<number, number> | undefined = LEGENDS_RUNE_WALL;
     let laws = 2;
     const q = {
-        pos: () => ({ worldX: 2853, worldZ: 2956 }),
+        pos: () => pos,
         cnt: (id: number) => id === 563 ? laws : id === 556 ? 25 : 0,
         keptForQuest: () => keep,
-        s: { sdk: { getSkill: () => ({ baseLevel: 99 }) }, direct: async (a: any) => calls.push(a.type) },
-        waitUntil: async () => true,
+        s: castSession(() => laws, () => { casts++; pos = { worldX: 2757, worldZ: 3478 }; }),
     };
     await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual([]);
+    expect(casts).toBe(0);
     laws = 3;
     await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual(['clickComponent']);
+    expect(casts).toBe(1);
+    pos = shilo;
     laws = 2;
     keep = undefined;
     await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual(['clickComponent', 'clickComponent']);
+    expect(casts).toBe(2);
 });
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -273,6 +298,15 @@ describe('createTrainingPicker', () => {
         xp.Hitpoints! += 30_000;
         expect(picker.isSatisfied()).toBe(true);
     });
+});
+
+test('the pocket west of the plants is not the belt: a run there goes round to a column that opens', () => {
+    // Whole route 51817277049, seed 11: the talk with Gujuo ended at 2813,2937, and the run waited for a plant at 2813,2940.
+    expect(inKharaziBelt({ x: 2813, z: 2937 })).toBe(false);
+    expect(inKharaziBelt({ x: 2816, z: 2937 })).toBe(true);
+    expect(inKharaziBelt({ x: 2819, z: 2939 })).toBe(true);
+    expect(inKharaziBelt({ x: 2816, z: 2936 })).toBe(false);
+    expect(inKharaziBelt({ x: 2816, z: 2940 })).toBe(false);
 });
 
 describe('decideKharaziBeltStep', () => {
@@ -568,12 +602,14 @@ describe('ensurePrayerPots', () => {
     // Yanille dungeon; the scene walk (legendsDruidWalk.sceneGround) does.
     type FarmSite = 'yanille' | 'taverley' | 'ardougne';
     // faceRefused: as on live, the account keeps facing the refused druid and the rival's hits keep inCombat true.
-    const druidFarm = (contested: ReadonlySet<FarmSite>, levels = { thieving: 60, agility: 50 }, faceRefused = false) => {
+    const druidFarm = (contested: ReadonlySet<FarmSite>, levels = { thieving: 60, agility: 50 }, faceRefused = false, farPickup = false) => {
         let tick = 0;
         let xp = 0;
         let obs = 0;
         let deadUntil = -1;
         const attacks = { yanille: 0, taverley: 0, ardougne: 0 };
+        const attackTicks: number[] = [];
+        let onUs = false;
         const moves: Array<{ label: string; x: number; z: number; tick: number }> = [];
         let bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
             { id: 1523, name: 'Lockpick', count: 1, slot: 0 },
@@ -607,7 +643,8 @@ describe('ensurePrayerPots', () => {
         };
         Object.defineProperty(state, 'nearbyNpcs', {
             // A killed druid shows hp 0 for its death ticks.
-            get: () => [{ ...druidAt[site()], id: 181, name: 'Chaos druid', distance: 1, inCombat: false, reachable: true, hp: tick < deadUntil ? 0 : 20 }],
+            get: () => [{ ...druidAt[site()], id: 181, name: 'Chaos druid', distance: 1, reachable: true, hp: tick < deadUntil ? 0 : onUs ? 8 : 20,
+                inCombat: onUs, targetIndex: onUs ? 32769 : -1 }],
         });
         const dungeonTravels: string[] = [];
         const sceneMoves: Array<{ x: number; z: number }> = [];
@@ -688,6 +725,11 @@ describe('ensurePrayerPots', () => {
                     pickupItem: async (g: any) => {
                         state.groundItems = state.groundItems.filter((it: any) => it !== g);
                         addInv(g.id, 1, g.name);
+                        if (farPickup) {
+                            // The first click on the drop was refused, and it ended our attack on the druid.
+                            state.gameMessages.push({ text: "I can't reach that!", observationId: ++obs, tick });
+                            state.player.combat = { inCombat: true, targetType: 'none', targetIndex: -1 };
+                        }
                         return { success: true };
                     },
                     interactLoc: async (loc: any) => {
@@ -770,12 +812,21 @@ describe('ensurePrayerPots', () => {
             attackNpc: async (npc: { index: number }) => {
                 const here = site();
                 attacks[here]++;
+                attackTicks.push(tick);
                 if (contested.has(here)) {
                     state.gameMessages.push({ text: 'Someone else is fighting that.', observationId: ++obs, tick });
                     if (faceRefused) state.player.combat = { inCombat: true, targetType: 'npc', targetIndex: npc.index };
                     return { success: true };
                 }
                 xp += 40;
+                if (farPickup && !onUs) {
+                    // One hit; an older drop lies beside the fight.
+                    onUs = true;
+                    state.player.combat = { inCombat: true, targetType: 'npc', targetIndex: npc.index };
+                    state.groundItems.push({ id: 207, name: 'Herb', x: state.player.worldX, z: state.player.worldZ, distance: 1, count: 1 });
+                    return { success: true };
+                }
+                onUs = false;
                 deadUntil = tick + 3;
                 state.groundItems.push({ id: 207, name: 'Herb', x: state.player.worldX, z: state.player.worldZ, distance: 1, count: 1 });
                 return { success: true };
@@ -798,7 +849,7 @@ describe('ensurePrayerPots', () => {
             Object.assign(state.player, { worldX: gx, worldZ: gz });
             return true;
         };
-        return { q, moves, attacks, listeners, sceneGround, sceneMoves, dungeonTravels };
+        return { q, moves, attacks, attackTicks, listeners, sceneGround, sceneMoves, dungeonTravels };
     };
     const FARM_BANK = { 1523: 1, 385: 10, 1333: 1, 227: 2, 231: 2 };
 
@@ -944,6 +995,20 @@ describe('ensurePrayerPots', () => {
             expect(outBank[139]).toBe(2);
         } finally {
             console.log = log;
+            h.listeners.clear();
+        }
+    });
+
+    test('a refused click on a drop does not end the fight with the druid that hits the account', async () => {
+        const h = druidFarm(new Set(), undefined, false, true);
+        h.q.s.client = { selfSlot: 1 };
+        try {
+            // Two herbs: the drop beside the fight, then the drop of the druid that still fights.
+            const outBank = await ensurePrayerPots(h.q, FARM_BANK, 3);
+            expect(outBank[139]).toBe(2);
+            expect(h.attackTicks.length).toBe(2);
+            for (let i = 1; i < h.attackTicks.length; i++) expect(h.attackTicks[i]! - h.attackTicks[i - 1]!).toBeLessThanOrEqual(12);
+        } finally {
             h.listeners.clear();
         }
     });
@@ -1489,15 +1554,18 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
             scimitar,
         ], []);
-        q.useOnItem = async () => { state.modalInterface = 1; };
-        const direct = q.s.direct;
-        q.s.direct = async (cmd: any) => {
-            if (cmd.type === 'clickComponent' && state.modalInterface === 1) {
-                state.modalInterface = -1;
+        // The glass menu is a chat box (chat.rs2 skill_multi3): its buttons are options of the dialog, not a modal window.
+        const orbButton = componentId('skill_multi3:make1_c');
+        let menu = false;
+        q.useOnItem = async () => { menu = true; };
+        q.s.sdk.getDialog = () => ({ isOpen: menu, options: menu ? [{ text: 'Orb', componentId: orbButton }] : [] });
+        q.s.sdk.sendClickComponent = async (id: number) => {
+            if (menu && id === orbButton) {
+                menu = false;
                 rmInv(LEGENDS_ITEMS.moltenGlass, 1);
                 addInv(LEGENDS_ITEMS.orb, 1, 'Unpowered orb');
             }
-            return direct(cmd);
+            return { success: true };
         };
         q.s.sdk.getSkill = () => ({ baseLevel: 99, level: 99 });
         q.s.bot.equipItem = async (item: any) => {
@@ -1879,14 +1947,12 @@ describe('Legends prep route & altar optimizations', () => {
             cnt: (id: number) => id === LEGENDS_ITEMS.law ? lawCount : id === LEGENDS_ITEMS.water ? waterCount : id === LEGENDS_ITEMS.air ? 45 : 0,
             s: {
                 client: { ingame: true, ifType: (id: number) => ({ colour: id === plagueId ? 0x00f800 : 0xf80000 }) },
-                sdk: { getSkill: () => ({ baseLevel: 99 }) },
-                direct: async (a: any) => {
-                    castComps.push(a.componentId);
-                    if (a.componentId === ardyComp) pos = { worldX: 2661, worldZ: 3301 };
+                ...castSession(() => lawCount, id => {
+                    castComps.push(id);
+                    if (id === ardyComp) pos = { worldX: 2661, worldZ: 3301 };
                     else pos = { worldX: 2757, worldZ: 3478 };
-                },
+                }),
             },
-            waitUntil: async (ok: () => boolean) => ok(),
         };
         const landedArdy = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
         expect(landedArdy).toBe('ardougne');

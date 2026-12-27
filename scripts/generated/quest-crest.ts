@@ -242,6 +242,8 @@ try {
             const slot = (q.s as any).client?.selfSlot;
             const foe = () => findAttackerNpc(q.st() ?? {}, Number.isSafeInteger(slot) ? 32768 + slot : undefined, chz()?.index);
             let xp = q.xp('Hitpoints'), progress = q.T();
+            // The staff of the last teleport or fire blast is still in the hand: fight with the weapon that it replaced.
+            if (foe()) await q.wieldWeaponBack();
             for (let t = 0; t < 120; t++) {
                 const n = foe();
                 if (!n || n.distance > 6 || q.T() - progress >= 16) break;
@@ -266,19 +268,31 @@ try {
             if (q.inv().length >= 28) break;
             await q.step(`remove ${slot}`, () => q.s.direct({ type: 'useEquipmentItem', slot, optionIndex: 1, reason: 'SDK' }), () => !(q.st()?.equipment ?? []).some((e: any) => e.slot === slot && e.id > 0), 3, 3);
         }
+        // A cast takes its death rune at once and holds the next one for 5 ticks (player_magic.rs2 action_delay). A spell
+        // sent inside that hold does not land, so each cast goes out on the first tick after it, a splash's retry too.
+        let ready = 0;
+        const cast = async (n: any, blast: (typeof BLASTS)[number]): Promise<boolean> => {
+            const deaths = q.cnt(560), sent = q.T();
+            await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(blast.comp), reason: 'SDK' });
+            await q.waitUntil(() => q.cnt(560) < deaths || lastMsg(/already under attack|do not have enough/i) > blocked, 1);
+            if (q.cnt(560) >= deaths) return false;
+            ready = sent + 5;
+            return true;
+        };
         for (let b = 0; b < BLASTS.length; b++) {
             let ok = false;
-            for (let t = 0; t < 12 && !ok; t++) {
+            const w0 = lastMsg(/chronozon weakens/i);
+            for (let t = 0; t < 80 && !ok; t++) {
                 await q.guard(`blast ${b}`);
                 const n = chz();
                 if (!n) { await q.waitTicks(1); continue; }
-                const w0 = lastMsg(/chronozon weakens/i);
                 await q.wieldCastStaff(BLASTS[b]!.runes);
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(BLASTS[b]!.comp), reason: 'SDK' });
-                await q.waitUntil(() => lastMsg(/chronozon weakens/i) > w0 || lastMsg(/already under attack|do not have enough/i) > blocked, 8);
+                await q.waitUntil(() => q.T() >= ready || lastMsg(/chronozon weakens/i) > w0, 5);
+                const landed = lastMsg(/chronozon weakens/i) <= w0 && await cast(n, BLASTS[b]!);
                 if (lastMsg(/do not have enough/i) > blocked) await q.fail(`blast ${b}: out of runes`);
                 ok = lastMsg(/chronozon weakens/i) > w0;
-                if (!ok) { console.log(`WARN blast ${b} no weaken at ${q.T()}`); await clearAttackers(); }
+                if (landed && !ok) console.log(`WARN blast ${b} no weaken at ${q.T()}`);
+                if (!ok) await clearAttackers();
             }
             if (!ok) await q.fail(`blast ${b}`);
         }
@@ -291,11 +305,12 @@ try {
             await q.guard('kill chronozon');
             const n = chz();
             const fireLeft = q.cnt(560) >= 1 && q.castsWith(FIRE_BLAST.runes);
-            if (n && t % 5 === 0) {
-                if (fireLeft && await q.wieldCastStaff(FIRE_BLAST.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(FIRE_BLAST.comp), reason: 'SDK' });
-                else { await q.wieldWeaponBack(); await attack(n); }
+            if (n && fireLeft && await q.wieldCastStaff(FIRE_BLAST.runes)) {
+                if (q.T() < ready || !await cast(n, FIRE_BLAST)) await q.waitTicks(1);
+            } else {
+                if (n && t % 5 === 0) { await q.wieldWeaponBack(); await attack(n); }
+                await q.waitTicks(1);
             }
-            await q.waitTicks(1);
             await clearAttackers();
             if (lastMsg(/chronozon regenerates/i) > regen0) await q.fail('chronozon regenerates');
         }

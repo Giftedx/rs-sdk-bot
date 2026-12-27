@@ -54,8 +54,9 @@ const keyOf = (x: number, z: number, id: number) => `${x},${z},${id}`;
 /**
  * An own pile that leaves the list while the player is farther than this from it left the view, not the world: it stays
  * the account's own until its drop window ends (the Holy Grail sword on the Port Sarim dock during the Entrana trip).
+ * The game state lists a ground item at 15 tiles and not at 16.
  */
-export const OUT_OF_VIEW_TILES = 16;
+export const OUT_OF_VIEW_TILES = 15;
 
 /**
  * Ticks a reveal mark stays when the account never sees the pile. A dropped item lies for at most a few hundred ticks,

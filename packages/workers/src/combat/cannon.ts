@@ -37,7 +37,6 @@ const ATTACK_OP_RE = /^attack$/i;
 const CANNON_NAME_RE = /cannon/i;
 const PICKUP_OP_RE = /pick-?up/i;
 const DWARF_CANNON_RE = /^dwarf multicannon$/i;
-const SETUP_OP_RE = /set-?up/i;
 const FIRE_OP_RE = /^fire$/i;
 const LEVEL_PAIR_RE = /^([A-Za-z]+)=(\d+)$/;
 const DIGITS_RE = /^\d+$/;

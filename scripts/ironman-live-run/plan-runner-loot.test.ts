@@ -3,15 +3,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
-import { assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
+import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
+import type { LogoutProof } from '../../packages/core/src/session-lifecycle';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
 import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
+import { abortFlagPath } from './live-flags';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     liveHold, livePair, PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageNoRoute,
@@ -39,6 +42,8 @@ function makeFakeSession(opts: {
     onDirect?: (action: unknown) => Promise<{ success: boolean; message: string }>;
     onClose?: () => Promise<void>;
     questJournalReady?: boolean;
+    /** The skills that the session shows, as name and XP. */
+    skills?: Record<string, number>;
 } = {}) {
     let resolveEnd!: (e: { reason: string }) => void;
     const ended = opts.endedPromise ?? new Promise<{ reason: string }>(r => { resolveEnd = r; });
@@ -52,12 +57,13 @@ function makeFakeSession(opts: {
         clickDialogByText: async () => ({ success: true }),
         getState: () => ({
             player: { x: 3222, z: 3218, worldX: 3222, worldZ: 3218, level: 0, combatLevel: 3, runEnergy: 100 },
-            skills: [],
+            skills: Object.keys(opts.skills ?? {}).map(name => ({ name })),
             inventory: [],
             equipment: [],
             quests: opts.questJournalReady ? [{ name: 'Rune Mysteries Quest', stage: 0 }] : [],
         }),
         getSkill: () => ({ name: 'Hitpoints', baseLevel: 10, level: 10, experience: 1154 }),
+        getSkillXp: (name: string) => opts.skills?.[name] ?? 0,
         getInventory: () => [],
         getEquipment: () => [],
     };
@@ -265,6 +271,52 @@ describe('Druidic Ritual combat logout', () => {
             }) });
             expect(walked).toBe(npc === cow);
         }
+    });
+    // The Shilo Village row ends at its bank a few ticks after the last hit on the road, and the banker faces the player. A
+    // teleport there sent the next row off from Camelot, 158 ticks away.
+    test('an account that was hit and has no attacker near stays where it is, and a real danger still moves it', async () => {
+        const banker = { id: 494, name: 'Banker', x: 2852, z: 2953, index: 77, distance: 2, hp: null, targetIndex: 32768 + 3, inCombat: true,
+            optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Bank', opIndex: 3 }] };
+        const spider = { ...banker, id: 134, name: 'Poison spider', optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const moves = async (npcs: any[], player: any = {}, combat: any = {}) => {
+            const inputs: string[] = [];
+            const { session } = makeFakeSession({ onDirect: async (action: any) => { inputs.push(action.type); return { success: true, message: 'sent' }; } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            Object.assign(session, { tick: () => 100 });
+            session.sdk.getState = () => ({ player: { ...at, worldX: 2852, worldZ: 2955, hp: 91, maxHp: 99, ...player,
+                combat: { inCombat: true, targetType: 'none', targetIndex: -1, lastDamageTick: 89, ...combat } }, nearbyNpcs: npcs, skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return true as any; } });
+            return inputs.includes('leave');
+        };
+        expect(await moves([])).toBe(false);
+        expect(await moves([banker])).toBe(false);
+        expect(await moves([{ ...spider, targetIndex: -1 }])).toBe(false);
+        expect(await moves([spider])).toBe(true);
+        expect(await moves([{ ...spider, targetIndex: -1 }], {}, { targetType: 'npc', targetIndex: 77 })).toBe(true);
+        expect(await moves([{ ...spider, targetIndex: -1 }], { hp: 40 })).toBe(true);
+        expect(await moves([], { hp: 40 }, { inCombat: false, lastDamageTick: -1 })).toBe(false);
+        expect(await moves([], { worldX: 3100, worldZ: 3560 })).toBe(true);
+        expect(await moves([], {}, { targetType: 'player', targetIndex: 9 })).toBe(true);
+    });
+    // A tripwire of Tirannwn and the poison of the Underground Pass took the Hitpoints below half with no attacker near. The
+    // teleport then cost the whole pass again, about 1,100 ticks.
+    test('a trap or poison that took the Hitpoints below half moves nobody', async () => {
+        const guard = { id: 9, name: 'Guard', x: 2852, z: 2953, index: 77, distance: 5, hp: null, targetIndex: -1, inCombat: true,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const moves = async (npcs: any[], poisonHit: boolean) => {
+            const inputs: string[] = [];
+            const { session } = makeFakeSession({ onDirect: async (action: any) => { inputs.push(action.type); return { success: true, message: 'sent' }; } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            Object.assign(session, { tick: () => 100, [Symbol.for('rs-sdk.hpFloor')]: { poisonHit: () => poisonHit } });
+            session.sdk.getState = () => ({ player: { ...at, worldX: 2217, worldZ: 3163, hp: 47, maxHp: 99,
+                combat: { inCombat: true, targetType: 'none', targetIndex: -1, lastDamageTick: 96 } }, nearbyNpcs: npcs, skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return true as any; } });
+            return inputs.includes('leave');
+        };
+        expect(await moves([], false)).toBe(false);
+        expect(await moves([{ ...guard, inCombat: false }], false)).toBe(false);
+        expect(await moves([guard], true)).toBe(false);
+        expect(await moves([guard], false)).toBe(true);
     });
     for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
         const events: string[] = [];
@@ -775,6 +827,19 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             expect(openCalls).toBe(1);
             expect(res3.session).not.toBeNull();
 
+            // A step that needs a level is judged on the session: the status file of a practice world can miss the last row.
+            const kitLines: string[] = [], before = process.env[PLAN_ACCOUNT_ENV];
+            writeFileSync(statusPath, JSON.stringify({ name: account, quests: [], skills: [{ name: 'Fishing', xp: xpForLevel(80) }], inventory: [{ id: 995, count: 9_000 }], bank: [] }));
+            try {
+                usePlanAccount('HardRockCafe');
+                const { session } = makeFakeSession({ questJournalReady: true, skills: { Fishing: xpForLevel(73) } });
+                await runPlanRow(ctx, { row: 'imp-catcher', session: Object.assign(session, { name: account }), onLine: l => kitLines.push(l), statusRoot });
+            } finally {
+                if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+                else process.env[PLAN_ACCOUNT_ENV] = before;
+            }
+            expect(kitLines.filter(l => l.includes('FISH_KIT_ONLY')).join()).toContain(`Fishing ${xpForLevel(73)} XP < level 74`);
+
             openCalls = 0;
             const startLines: string[] = [];
             const resStart = await runPlanRow(ctx, { row: 'start', onLine: l => startLines.push(l), statusRoot });
@@ -786,6 +851,94 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             rmSync(statusRoot, { recursive: true, force: true });
         }
     });
+});
+
+// Stop test of the Slayer row at 10%, seed 7: the account died alone at the hellhounds and lost its purse. The row read
+// the purse in the status file, ran no coin farm, and ended with `Slayer bank lacks fare and supply reserve`.
+describe('the first decision of a row after a session with no confirmed logout', () => {
+    const CHEESE = { id: 1985, count: 1 }, PURSE = { id: 995, count: 900_000 }, REACHED = 'the step has the session';
+    const status = (inventory: { id: number; count: number }[]) => ({
+        inventory, quests: [{ name: 'Waterfall Quest', state: 'complete' }], skills: [{ name: 'Thieving', xp: 13_034_431 }],
+    });
+    /** Plays `row` on a status file and a session with `pack`. It ends at the first step to run: at the start of the step with `stop`, else where the step takes its session. */
+    const play = async (row: string, lastLogout: LogoutProof['state'], opts: {
+        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login';
+    }) => {
+        const account = `End${lastLogout.slice(0, 2)}${Date.now().toString(36)}`;
+        const statusRoot = mkdtempSync(join(tmpdir(), 'unclean-end-')), statusPath = statusFileFor(account, statusRoot), flag = abortFlagPath(account);
+        for (const file of [statusPath, flag]) mkdirSync(join(file, '..'), { recursive: true });
+        writeFileSync(statusPath, JSON.stringify({ name: account, bank: [], ...opts.status }));
+        const lines: string[] = [], pack = opts.pack ?? [];
+        let logins = 0, asked = 0, crash: string | undefined;
+        const open = () => {
+            const { session } = makeFakeSession({ questJournalReady: opts.journal }), state = session.sdk.getState()!;
+            Object.assign(session, { name: account });
+            Object.assign(session.sdk, {
+                getInventory: () => pack, getSkillXp: () => null, getState: () => ({ ...state, inventory: pack }),
+                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; throw Error(REACHED); },
+            });
+            setEquipmentObserved((session as unknown as { client: object }).client, true);
+            return session;
+        };
+        const ctx = {
+            account, alt: 'Mightyrod', root: ROOT, settle: async () => true,
+            openBot: async () => {
+                logins++;
+                if (opts.stop === 'login') writeFileSync(flag, 'stopped');
+                return open();
+            },
+        } as unknown as RunnerContext;
+        try {
+            if (opts.stop === 'now') writeFileSync(flag, 'stopped');
+            const session = opts.carried ? open() : null;
+            const result = await runPlanRow(ctx, {
+                row, session, onLine: l => lines.push(l), statusRoot, lastLogout: () => { asked++; return lastLogout; },
+            }).then(r => ({ ...r, error: '' }), e => ({ session: null, offline: false, error: (e as Error).message }));
+            return { logins, asked, session, result, crash, said: (tag: string) => lines.filter(l => l.startsWith(`${tag} `)) };
+        } finally {
+            rmSync(flag, { force: true });
+            rmSync(statusRoot, { recursive: true, force: true });
+        }
+    };
+
+    test('a purse lost in the time alone is farmed again, and a clean end prices the status file with no login', async () => {
+        const lost = await play('slayer-99', 'held', { status: status([PURSE]), stop: 'login' });
+        expect(lost.logins).toBe(1);
+        expect(lost.said('PLAN_ROW_FARM')).toHaveLength(1);
+        const clean = await play('slayer-99', 'confirmed', { status: status([PURSE]), stop: 'now' });
+        expect(clean).toMatchObject({ logins: 0, result: { error: 'LIVE_ANOMALY_ABORT: stopped' } });
+        expect(clean.said('PLAN_ROW_FARM')).toEqual([]);
+    }, 20_000);
+
+    test('the first step keeps the login: one login at both ends', async () => {
+        for (const end of ['held', 'confirmed'] as const) {
+            const r = await play('waterfall', end, { status: status([PURSE]), pack: [PURSE] });
+            expect(r.result.error).toContain(REACHED);
+            expect(r.logins).toBe(1);
+            expect(r.said('PLAN_ROW_UNCLEAN_END')).toHaveLength(end === 'held' ? 1 : 0);
+            // The quest sweep of the row reads this (sweep.ts afterCrash). The clean row after it does not keep it.
+            expect(r.crash).toBe(end === 'held' ? '1' : undefined);
+        }
+    }, 20_000);
+
+    test('a row with no step to run logs in only after an unclean end, and a carried session answers itself', async () => {
+        const opts = { status: status([PURSE, CHEESE]), pack: [PURSE, CHEESE], journal: true };
+        for (const end of ['confirmed', 'none', 'invalid'] as const) {
+            expect(await play('waterfall', end, opts)).toMatchObject({ logins: 0, result: { session: null, offline: true } });
+        }
+        const held = await play('waterfall', 'held', opts);
+        expect(held.logins).toBe(1);
+        expect(held.result.session).not.toBeNull();
+        const carried = await play('waterfall', 'held', { ...opts, carried: true });
+        expect(carried).toMatchObject({ logins: 0, asked: 0 });
+        expect(carried.result.session).toBe(carried.session);
+    }, 20_000);
+
+    test('a row whose first step logs out before its work gets no early login', async () => {
+        const r = await play('regicide', 'held', { status: status([PURSE]), stop: 'now' });
+        expect(r.logins).toBe(0);
+        expect(r.said('PLAN_ROW_UNCLEAN_END')[0]).toContain('"login":false');
+    }, 20_000);
 });
 
 describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () => {

@@ -288,14 +288,14 @@
   },
   "2225:2": {
    "loc": "zqwaterfallrocks",
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41",
    "dialogDelay": 1,
    "dialogFree": true
   },
   "2226:2": {
    "loc": "zqtableraft",
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41",
    "dialogDelay": 0
   },
@@ -307,14 +307,14 @@
   },
   "2234:2": {
    "loc": "zqrocks",
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:640",
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:619",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:641",
    "dialogDelay": 1,
    "dialogFree": true
   },
   "2236:1": {
    "loc": "zqhandholds",
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1318",
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1323",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100",
    "delay": 0
   },
@@ -334,8 +334,8 @@
   },
   "2257:1": {
    "loc": "zq_rashrocks",
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1462",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1480",
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1467",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1485",
    "delay": 2
   },
   "2259:1": {
@@ -657,56 +657,56 @@
   },
   "2675:1": {
    "loc": "thttmineentrancel",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:406",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "delay": 0,
    "free": true
   },
   "2676:1": {
    "loc": "thttmineentrancer",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:403",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:407",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "delay": 0,
    "free": true
   },
   "2677:1": {
    "loc": "captain_siads_chest_closed",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:308",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:312",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "dialogDelay": 0,
    "dialogFree": true
   },
   "2677:u": {
    "loc": "captain_siads_chest_closed",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:324",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:328",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "dialogDelay": 0,
    "dialogFree": true
   },
   "2690:1": {
    "loc": "thttmineexitl",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:408",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:412",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "delay": 0,
    "free": true
   },
   "2691:1": {
    "loc": "thttmineexitr",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:409",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:413",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "delay": 0,
    "free": true
   },
   "2698:1": {
    "loc": "thminecaver",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "delay": 0,
    "free": true
   },
   "2699:1": {
    "loc": "thminecavel",
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96",
    "delay": 0,
    "free": true
@@ -1466,50 +1466,50 @@
   },
   "4150:1": {
    "loc": "vt_mazeportal_1",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:248",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:251",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:252",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:255",
    "delay": 0
   },
   "4151:1": {
    "loc": "vt_mazeportal_2",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:254",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:257",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:258",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:261",
    "delay": 0
   },
   "4152:1": {
    "loc": "vt_mazeportal_3",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:260",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:263",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:264",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:267",
    "delay": 0
   },
   "4153:1": {
    "loc": "vt_mazeportal_4",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:266",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:269",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:270",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:273",
    "delay": 0
   },
   "4154:1": {
    "loc": "vt_mazeportal_5",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:272",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:275",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:276",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:279",
    "delay": 0
   },
   "4155:1": {
    "loc": "vt_mazeportal_6",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:278",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:281",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:282",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:285",
    "delay": 0
   },
   "4156:1": {
    "loc": "vt_mazeportal_7",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:284",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:287",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:288",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:291",
    "delay": 0
   },
   "4157:1": {
    "loc": "vt_mazeportal_wrong",
-   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:163",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:168",
+   "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:167",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:172",
    "delay": 0
   },
   "4159:1": {
@@ -2288,8 +2288,8 @@
   },
   "... dart tip.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:630"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:580",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:633"
   },
   "... you slip and fall.": {
    "delay": 1,
@@ -2298,8 +2298,8 @@
   },
   "...And plough through it!": {
    "delay": 5,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:731"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:732"
   },
   "...The temple walls begin to collapse in...": {
    "delay": 1,
@@ -2363,13 +2363,13 @@
   },
   "A guard comes over and takes the barrel off you.": {
    "delay": 11,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:504"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:508"
   },
   "A guard notices you and approaches...": {
    "delay": 4,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:451"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:406",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:455"
   },
   "A guard notices you as you try to slip past...": {
    "delay": 1,
@@ -2423,8 +2423,8 @@
   },
   "Ana's outburst attracts the guards, they come running over.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:95",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:114"
+   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:99",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:118"
   },
   "Ana: Hey, watch it with the hands buster.": {
    "delay": 2,
@@ -2433,8 +2433,8 @@
   },
   "Ana: How rude! Why I ought to teach you a lesson.": {
    "delay": 7,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:512"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:516"
   },
   "Ana: I could have told you that we wouldn't get away with it! Now look at": {
    "delay": 2,
@@ -2453,8 +2453,8 @@
   },
   "And after a long time of careful work.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:619"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:580",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:622"
   },
   "And although fear stabs at your heart.": {
    "delay": 1,
@@ -2581,12 +2581,12 @@
   "Guard: I heard that! So you managed to sneak in did you!": {
    "delay": 5,
    "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:174"
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:177"
   },
   "Guard: I heard that! So you used a key did you?!": {
    "delay": 1,
    "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:150"
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:153"
   },
   "Guard: I'd better check this out.": {
    "delay": 2,
@@ -2596,7 +2596,7 @@
   "Guard: Right, we'll have that key off you!": {
    "delay": 3,
    "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:156"
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:159"
   },
   "Guard: What are you doing in here?": {
    "delay": 3,
@@ -3024,8 +3024,8 @@
   },
   "Soon the cart moves out of sight and then it returns.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:837",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:846"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:840",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:849"
   },
   "Soon the tree stops growing.": {
    "delay": 1,
@@ -3115,8 +3115,8 @@
   },
   "The captain spots you before you manage to open the chest...": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:308",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:320"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:312",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:324"
   },
   "The cat runs off and hides.": {
    "delay": 2,
@@ -3175,8 +3175,8 @@
   },
   "The doors open with some effort!": {
    "delay": 0,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:430"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:406",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:434"
   },
   "The dwarf child runs off into the caverns.": {
    "delay": 4,
@@ -3225,13 +3225,13 @@
   },
   "The guards drag Ana away and then throw you into a cell.": {
    "delay": 4,
-   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:95",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:123"
+   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:99",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:127"
   },
   "The guards drag Ana off and then throw you into a cell.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:522"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:526"
   },
   "The guards drag Ana off into the distance.": {
    "delay": 1,
@@ -3245,8 +3245,8 @@
   },
   "The guards kick the barrel open!": {
    "delay": 8,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:516"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:520"
   },
   "The guards prise the lid off the barrel...": {
    "delay": 3,
@@ -3261,7 +3261,7 @@
   "The guards search you!": {
    "delay": 1,
    "src": "scripts/areas/area_mage_arena/scripts/god_gear.rs2:1",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:552"
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:556"
   },
   "The infamous Iban has finally gone to rest.": {
    "delay": 1,
@@ -3345,7 +3345,7 @@
   },
   "The raft soons breaks up.": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
   },
   "The ref throws the ball into the air.": {
@@ -3557,7 +3557,7 @@
   "You are roughed up by the guards and manhandled into a cell.": {
    "delay": 3,
    "src": "scripts/areas/area_mage_arena/scripts/god_gear.rs2:1",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:568"
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:572"
   },
   "You attempt to balance on the stepping stone.": {
    "delay": 2,
@@ -3596,8 +3596,8 @@
   },
   "You begin experimenting in forging the weapon...": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:613"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:580",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:616"
   },
   "You bind the temple's power into <db_getfield($data, runecraft_table:name, 0)> Runes.": {
    "delay": 3,
@@ -3616,8 +3616,8 @@
   },
   "You board the raft!": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:692"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:693"
   },
   "You board the row boat.": {
    "delay": 2,
@@ -3671,8 +3671,8 @@
   },
   "You carefully place Ana in the barrel into the mine cart.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:837",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:844"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:840",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:847"
   },
   "You carefully place the bloated toad bait.": {
    "delay": 0,
@@ -3816,13 +3816,13 @@
   },
   "You climb your way out of the cavern into the heat of the Jungle.": {
    "delay": 0,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1046"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1047"
   },
   "You climb your way out of the cavern into the heat of the jungle.": {
    "delay": 0,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1054"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1055"
   },
   "You clutch your chest.": {
    "delay": 2,
@@ -3831,8 +3831,8 @@
   },
   "You come to a huge waterfall...": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:725"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:726"
   },
   "You consider pouring the brew over the grave...": {
    "delay": 2,
@@ -3888,8 +3888,8 @@
   },
   "You dig a hole for the remains.": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:961"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:951",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:962"
   },
   "You dig a hole in the ground...": {
    "delay": 0,
@@ -4039,8 +4039,8 @@
   },
   "You feel an unearthly compunction to bury this corpse!": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:955"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:951",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:956"
   },
   "You feel like you're drowning...": {
    "delay": 1,
@@ -4084,8 +4084,8 @@
   },
   "You finally manage to forge a sharp, pointed...": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:627"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:580",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:630"
   },
   "You find a small narrow tunnel that goes for some distance.": {
    "delay": 1,
@@ -4119,8 +4119,8 @@
   },
   "You follow the plans carefully.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:616"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:580",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:619"
   },
   "You get cramped in the tiny space and start to suffocate.": {
    "delay": 1,
@@ -4220,13 +4220,13 @@
   },
   "You have to wrench yourself free to get out.": {
    "delay": 2,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:636"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:619",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:637"
   },
   "You hear a loud bang from outside. It echoes through the drain.": {
    "delay": 0,
-   "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:211",
-   "delaySrc": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:226"
+   "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:215",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:230"
   },
   "You hear a loud creak.": {
    "delay": 2,
@@ -4311,8 +4311,8 @@
   },
   "You lay the remains of Zadimus to rest.": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:964"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:951",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:965"
   },
   "You look amongst the junk on the floor.": {
    "delay": 2,
@@ -4337,7 +4337,7 @@
   "You lower yourself into the shaft.": {
    "delay": 1,
    "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:583",
-   "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:625"
+   "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:629"
   },
   "You make an Elemental Shield.": {
    "delay": 3,
@@ -4351,13 +4351,13 @@
   },
   "You manage to bend the bar and climb out of the window.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:188",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:225"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:192",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:229"
   },
   "You manage to bend the bar!": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:188",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:219"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:192",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:223"
   },
   "You manage to catch the toad and inflate it with the swamp gas.": {
    "delay": 3,
@@ -4366,18 +4366,18 @@
   },
   "You manage to climb back out again!": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1318",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1336"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1323",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1341"
   },
   "You manage to get yourself stuck.": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:634"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:619",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:635"
   },
   "You manage to pull yourself out, but are hurt in the process.": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:640"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:619",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:641"
   },
   "You might just be able to crawl through it...": {
    "delay": 1,
@@ -4426,8 +4426,8 @@
   },
   "You place it carefully on the water!": {
    "delay": 1,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:690"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:691"
   },
   "You place the elemental ore and four heaps of coal into the furnace.": {
    "delay": 3,
@@ -4496,8 +4496,8 @@
   },
   "You pull on the winch.": {
    "delay": 3,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:883",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:885"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:886",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:888"
   },
   "You pull open the large doors.": {
    "delay": 0,
@@ -4516,13 +4516,13 @@
   },
   "You push off!": {
    "delay": 9,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:694"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:695"
   },
   "You push the door.": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:423"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:406",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:427"
   },
   "You push your way through the tunnel.": {
    "delay": 0,
@@ -4656,8 +4656,8 @@
   },
   "You search the gallows...": {
    "delay": 2,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:927",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:933"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:928",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:934"
   },
   "You search the gate.": {
    "delay": 2,
@@ -4807,8 +4807,8 @@
   },
   "You start carefully edging along the slippery path...": {
    "delay": 0,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:998"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:999"
   },
   "You start digging...": {
    "delay": 1,
@@ -5062,8 +5062,8 @@
   },
   "You use the key in the chest.": {
    "delay": 0,
-   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:780",
-   "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:785"
+   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:792",
+   "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:797"
   },
   "You use the metal key to unlock the gates.": {
    "delay": 2,
@@ -5092,13 +5092,13 @@
   },
   "You walk into the dark of the cavern...": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:486"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:490"
   },
   "You walk into the darkness of the cavern...": {
    "delay": 2,
-   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
-   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:528"
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:532"
   },
   "You walk out of the tent.": {
    "delay": 3,
@@ -5152,8 +5152,8 @@
   },
   "You're pumelled as the thrashing water throws you against the rocks.": {
    "delay": 0,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1017"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1018"
   },
   "You're spun around mid air and hit the floor heavily.": {
    "delay": 2,
@@ -5286,8 +5286,8 @@
   },
   "you against the rocks.": {
    "delay": 0,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1035"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1036"
   },
   "you unlock the chest with your key...": {
    "delay": 3,

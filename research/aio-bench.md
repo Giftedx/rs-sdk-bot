@@ -67,7 +67,11 @@ keeps last-run estimates. It is not a receipt ledger for concurrent writes to di
 
 ## The engine drops a skill action when an AFK event is ready
 
-**Claim:** the pinned engine sets `afkEventReady` for a player on a roll every 500 ticks. The next cooking, mining or other skill script that tests `afk_event` then returns with no message and no effect. With `NODE_RANDOM_EVENTS` off, no event spawns, so the action is lost for nothing. The local patch makes `afk_event` false when `NODE_RANDOM_EVENTS` is off. **Conditions:** lockstep, seed 7, `quester:mode:tbwt-owned`. **Evidence:** `.practice/aio-bench/trace/quester_mode_tbwt-owned.actions` shows `OpLocU` at tick 806 and `ran=true` at tick 807, and the bot gets no cook message; `vendor/rs-sdk/server/content/scripts/skill_cooking/scripts/cooking.rs2` returns after `afk_event`; with the patch the case passes in 1346 ticks. **Gap:** a server without this patch still drops the action, so a worker must send a skill action again when it has no effect; 35 content scripts test `afk_event`.
+**Claim:** the pinned engine sets `afkEventReady` for a player on a roll every 500 ticks. The next cooking, mining or other skill script that tests `afk_event` then returns with no message and no effect. With `NODE_RANDOM_EVENTS` off, no event spawns, so the action is lost for nothing. The local patch makes `afk_event` false when `NODE_RANDOM_EVENTS` is off. **Conditions:** lockstep, seed 7, `quester:mode:tbwt-owned`. **Evidence:** `.practice/aio-bench/trace/quester_mode_tbwt-owned.actions` shows `OpLocU` at tick 806 and `ran=true` at tick 807, and the bot gets no cook message; `vendor/rs-sdk/server/content/scripts/skill_cooking/scripts/cooking.rs2` returns after `afk_event`; with the patch the case passes in 1346 ticks. **Gap:** a server without this patch, such as the live one, still drops the action, so a worker must send a skill action again when it has no effect; 35 content scripts test `afk_event`. High Level Alchemy alone loses nothing, because `alchemy.rs2` goes on after the test.
+
+**Claim:** the last nine rows of HaggisNew stand a drop in each 25 ticks. **Conditions:** lockstep, seeds 7, 8 and 9, the bank of the live account, `--set SIM_DROP_EVERY=25` (`packages/practice/src/drop-actions.ts`). **Evidence:** run 51834056814: all three seeds end, in 18,569, 18,457 and 18,290 ticks against 17,506, 17,366 and 17,699 without drops (run 51832342854). A dropped teleport costs 5 ticks, a mining swing 3, a cooked fish or a spin 10. **Gap:** these rows hold no pickpocket, stall, chest, smelting, Telekinetic Grab, Superheat, enchantment or buried bone.
+
+**Claim:** a whole route of the next account stands a drop in each 200 ticks and takes 1.4% more board ticks. **Conditions:** lockstep, seeds 7 to 12, the order of HardRockCafe, `--set SIM_DROP_EVERY=200`, which makes about 1,000 drops in a route. The live server makes 20 to 40. **Evidence:** all six seeds end: 1,653,169, 1,642,065, 1,650,188, 1,681,844, 1,650,434 and 1,651,713 board ticks (runs 51837605152 and 51840724274) against 1,626,879, 1,643,373, 1,624,297, 1,655,011, 1,634,008 and 1,608,170 without drops (runs 51827216810 and 51829021286). A dropped teleport costs 5 ticks in the middle and 24 at most. In run 51834659869 the scripts cast a lone teleport one time only: 8 ticks in the middle, 2,444 at most, and 30,501 board ticks more on average over seeds 8, 11 and 12. **Gap:** a run stopped at the food limit of the Haunted Mine boss (`TREUS_EXIT_RESERVE`) and one after a bite that the client held after a landing (`HELD_CLICK_TICKS` in `packages/core/src/sustain.ts`). Both end with these repairs, but a changed tick changes each later roll, so they are no exact replay.
 
 ## The action trace
 
@@ -131,6 +135,25 @@ keeps last-run estimates. It is not a receipt ledger for concurrent writes to di
 ## Every quest case at three seeds
 
 **Claim:** each of the 69 quest cases passes at seeds 7, 8 and 9. A run of all 69 at seeds 8 and 9 found four that passed at seed 7 and failed at seed 9. Each had a cause in the game rules, not in the roll alone: `fluffs` (a route through a crate npc that the engine refuses), `eadgar` (thrower trolls on the plateau path, 99 to 47 hp with no prayer), `legends` (the bowl blessing fails 98 in 100 at 99 prayer points and 59 in 100 at 42, `gujuo.rs2`), `mm` (the monkey minder walks away from the cage for more than 100 ticks). **Conditions:** lockstep, a new engine for each case. **Evidence:** `bun run bench '^quester:quest:' --all --seeds 8,9`; then each of the four at `--seeds 7,8,9` after its change: `fluffs` 327, 322, 374 ticks; `eadgar` 1987, 2049, 1988; `legends` 4330, 3708, 4202; `mm` 4620, 4571, 4371. **Gap:** the other 65 quests ran at seeds 8 and 9 before these four changes and at seed 7 for the baseline, not in one run of three seeds; three seeds do not prove a quest safe at every roll.
+
+## Haggis bank and quest jobs
+
+**Claim.** The wine finishes during the enchantment job. The Witch's House and Fight Arena kits pass on the Waterfall route's combat levels.
+**Conditions.** The jobs start at the Draynor bank booth, the boy or Lady Servil with the kit in place. Random events are off.
+**Evidence.** [Hosted practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040251707) at `e5b0beee94`. Each cell gives worker ticks and ledger ticks.
+
+| Case | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| `extra:haggis-cook-35` with Magic | 3 + 294 / 301 | 3 + 294 / 301 | 3 + 294 / 301 |
+| `extra:haggis-magic-anvil` alone | 286 / 290 | 286 / 290 | 286 / 290 |
+| `extra:haggis-witch` | 299 / 301 | 312 / 314 | 302 / 304 |
+| `extra:haggis-arena-whip` | 406 / 408 | 391 / 393 | 438 / 440 |
+| `extra:haggis-arena-dagger` | 425 / 427 | 441 / 443 | 454 / 456 |
+
+Eight Fruit Blasts give 12,000 XP. One jug starts the timer with 600 wines in the bank. Cooking 99 lands 21 ticks into Magic on all three seeds. From Magic 53 the worker enchants 9 ruby rings and 81 diamond rings for 148,950 XP. Use the joined time when the worker must also clear the Cooking level page and bank the drinks.
+
+Fire Wave at Magic 75, Prayer 43, Defence 1 and 10 Hitpoints gives 4 quest points and 162,892 / 162,897 / 162,897 Hitpoints XP including the quest reward. Fight Arena at max melee gives 2 points and 54,375 Thieving XP with either weapon.
+**Gap.** The walks, supply handoffs and full fresh clock need a rehearsal.
 
 ## Planner quest rows
 

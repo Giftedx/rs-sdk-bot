@@ -13,6 +13,7 @@ import { envReserveCounts } from '../../../core/src/walk-leg';
 import { BIG_BONES, pendingQuestPrayerXp, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { questFlags } from '../../../core/src/quest-status';
+import { alchBowReserve } from '../market/lundail-shelf';
 import { runDustyKey } from '../quest/helpers';
 import { TBWT_SPEARS } from '../quest/sweep-plan';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
@@ -47,8 +48,17 @@ export const BLUE_DRAGON_FOOD_TIERS: readonly { id: number; native: string }[] =
     { id: 333, native: 'trout' },
     { id: 1891, native: 'cake' },
 ];
-const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id));
+/** The camp's food, with the 2/3 cake and the slice that a bite of a cake leaves. */
+const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set([...BLUE_DRAGON_FOOD_TIERS.map(t => t.id), 1893, 1895]);
 export const BLUE_DRAGONHIDE_ID = 1751;
+
+/** What the pack gained as dragon loot: not the arrows, the kit or the food, whose bites tripMeals counts. */
+export function campLootGains(before: ReadonlyMap<number, number>, after: ReadonlyMap<number, number>, arrows: ReadonlySet<number>): [number, number][] {
+    return [...after]
+        .filter(([id]) => !(arrows.has(id) || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID))
+        .map(([id, n]): [number, number] => [id, n - (before.get(id) ?? 0)])
+        .filter(([, gain]) => gain > 0);
+}
 /** The dragon bone that Watch Tower gives Toban, kept from every burial. */
 const WATCHTOWER_BONES = 1;
 /** Mithril spear (blue_dragon.rs2:23) — backup pre-loot for Tai Bwo Wannai Trio when Hobgoblins drop none. */
@@ -168,6 +178,13 @@ export const BLUE_ARROW_SPECS: readonly { id: number; name: BlueArrowName }[] = 
 ];
 
 export type StockMap = Record<number, number>;
+
+function campAlchBows(s: CombatSession, stock: StockMap): number {
+    if (process.env.KEEP_ALCH_BOWS !== '1') return 0;
+    const flags = questFlags(s.client);
+    return alchBowReserve({ magicXp: s.sdk.getSkillXp('Magic') ?? 0, plates: stock[1115] ?? 0,
+        done: name => !flags || flags.some(f => f.name === name && f.state === 'complete') });
+}
 
 export type RangedDragonsOptions = {
     targetLevel: number;
@@ -472,6 +489,7 @@ export function selectBlueDragonExtraWorn(
  */
 export function planRangingGuildArmourTrip(o: {
     stock: StockMap;
+    alchBows?: number;
     rangedLevel: number;
     defenceLevel: number;
     magicLevel: number;
@@ -506,7 +524,7 @@ export function planRangingGuildArmourTrip(o: {
     if (shortCoins > 0) {
         // Dargaud's Bow and Arrows (ranging.npc: shop_buy_multiplier=500, shop_delta=10, willow_longbow cost=320, base=20).
         let proceeds = 0;
-        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - willowLongbowReserve(o.magicLevel)));
+        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - Math.max(willowLongbowReserve(o.magicLevel), o.alchBows ?? 0)));
         while (bowsToSell < maxBows && proceeds < shortCoins) {
             const mult = Math.max(100, 500 - 10 * bowsToSell);
             proceeds += Math.floor((320 * mult) / 1000);
@@ -571,6 +589,7 @@ export interface DargaudArrowBuy {
  */
 export function planDargaudArrowUpgrade(o: {
     stock: StockMap;
+    alchBows?: number;
     magicLevel: number;
     armourTotalCost: number;
     armourCoinsToWithdraw: number;
@@ -587,7 +606,7 @@ export function planDargaudArrowUpgrade(o: {
     if (o.preferredArrow === 'mithril_arrow' || o.preferredArrow === 'adamant_arrow' || o.preferredArrow === 'rune_arrow') return null;
     const alreadyUpgraded = (o.stock[888] ?? 0) + (o.stock[890] ?? 0) + (o.stock[892] ?? 0) + (o.stock[886] ?? 0);
     if (alreadyUpgraded >= 150) return null;
-    const reserve = willowLongbowReserve(o.magicLevel);
+    const reserve = Math.max(willowLongbowReserve(o.magicLevel), o.alchBows ?? 0);
     const maxTotalBows = Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserve);
     if (maxTotalBows <= o.armourBowsToSell) return null;
 
@@ -686,6 +705,7 @@ export const FUNDED_REFILL_SHARE = 0.6;
  */
 export function planEmergencyDargaudArrowRestock(o: {
     stock: StockMap;
+    alchBows?: number;
     magicLevel: number;
     thievingLevel?: number;
     home: TripHome;
@@ -706,7 +726,7 @@ export function planEmergencyDargaudArrowRestock(o: {
         && freeRunes(homeElem.id, homeElem.name) >= homeElemCost;
 
     const availCoins = Math.max(0, o.stock[COINS_ID] ?? 0);
-    const reserveBows = o.magicLevel >= 90 ? 0 : WILLOW_LONGBOW_RESERVE;
+    const reserveBows = Math.max(o.magicLevel >= 90 ? 0 : WILLOW_LONGBOW_RESERVE, o.alchBows ?? 0);
     const maxWillowBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserveBows));
     const maxOakBows = Math.min(20, Math.max(0, o.stock[OAK_LONGBOW_ID] ?? 0));
     const bowBudget = availCoins + dargaudWillowSellProceeds(maxWillowBows) + dargaudOakSellProceeds(maxOakBows);
@@ -1043,7 +1063,9 @@ export async function recoverDroppedDragonLoot(
     stop: () => boolean,
 ): Promise<boolean> {
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const danger = () => stop() || hp() < 35 || !!s.sdk.getState()?.player?.isDead;
+    // Return under the shield after a hit. Crossing to a second pile can spend the last food.
+    const startHp = hp();
+    const danger = () => stop() || hp() < startHp || !!s.sdk.getState()?.player?.isDead;
     if (hp() < CAMP_WALK_MIN_HP || s.sdk.getInventory().length >= 28) return false;
     // A pile the own-kill guard refuses is not walked to: the walk itself is the risk.
     const targets = findRecoverableDragonLoot(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, wantedIds);
@@ -1083,7 +1105,7 @@ export async function recoverDroppedDragonLoot(
                 await s.sdk.sendWalk(safe.x, safe.z);
                 await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
             }
-            if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            if (onSafe() && !returnStop() && !s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
                 const reEquip = [MAGIC_SHORTBOW_ID, ...(heldCount(s, arrowId) > 0 ? [arrowId] : [])];
                 const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
                 if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
@@ -1191,7 +1213,8 @@ export async function collectCampArrows(
     const total = () => heldCount(s, arrowId) + (s.sdk.getEquipment().find(i => i.slot === 13 && i.id === arrowId)?.count ?? 0);
     const before = total();
     console.log('RANGED_DRAGONS_ARROW_PICK start ' + JSON.stringify({ piles: piles().length, before }));
-    const danger = () => stop() || hp() < 40 || !!s.sdk.getState()?.player?.isDead;
+    const startHp = hp();
+    const danger = () => stop() || hp() < startHp || !!s.sdk.getState()?.player?.isDead;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
     if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) <= 0) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
     const meleeProtect = startDragonLootProtect(s);
@@ -1225,7 +1248,7 @@ export async function collectCampArrows(
                 await s.sdk.sendWalk(safe.x, safe.z);
                 await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
             }
-            if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            if (onSafe() && !returnStop() && !s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
                 const reEquip = [MAGIC_SHORTBOW_ID, ...(s.sdk.getInventory().some(i => i.id === arrowId) ? [arrowId] : [])];
                 const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
                 if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
@@ -1344,6 +1367,8 @@ export async function campBlueDragonKills(
     let arrowId = selectActiveArrowId();
     const initialRetaliate = s.sdk.getState()?.autoRetaliateEnabled;
     const equipBowAndArrows = async () => {
+        const p = s.sdk.getState()?.player;
+        if (!p || p.worldX !== campProfile.safe.x || p.worldZ !== campProfile.safe.z || o.stop()) return;
         arrowId = selectActiveArrowId();
         const want: number[] = [];
         if (!s.sdk.getEquipment().some(e => e.id === MAGIC_SHORTBOW_ID && e.slot === 3) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
@@ -1584,7 +1609,10 @@ export async function campBlueDragonKills(
             } catch (e) {
                 if (!isCampStagingError(e)) throw e;
                 console.log('RANGED_DRAGONS_CAMP_RESTAGE ' + JSON.stringify({ error: String(e) }));
-                await returnToCampSafe(s, campProfile.safe, o.stop);
+                if (!await returnToCampSafe(s, campProfile.safe, o.stop)) {
+                    failure = 'could not reach safespot to re-equip bow';
+                    break;
+                }
                 await equipBowAndArrows();
                 try {
                     res = await runRangedCamp(s, campProfile, campOpts);
@@ -1606,13 +1634,9 @@ export async function campBlueDragonKills(
             }
             const after = snapshotCarried(s);
             let gainedBones = 0;
-            for (const [id, n] of after) {
-                if (allArrowIdSet.has(id) || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
-                const gain = n - (before.get(id) ?? 0);
-                if (gain > 0) {
-                    drops[id] = (drops[id] ?? 0) + gain;
-                    if (id === DRAGON_BONES_ID) gainedBones += gain;
-                }
+            for (const [id, gain] of campLootGains(before, after, allArrowIdSet)) {
+                drops[id] = (drops[id] ?? 0) + gain;
+                if (id === DRAGON_BONES_ID) gainedBones += gain;
             }
             if (!res.ok) {
                 const p = s.sdk.getState()?.player;
@@ -1876,7 +1900,9 @@ export async function runRangedDragons(
         // plus zero-coin Mithril + Steel arrow upgrade right inside the same open Dargaud shop window using surplus
         // noted Willow longbows above reserve.
         const magicLevelNow = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+        const alchBows = campAlchBows(s, stock);
         const armourPlan = planRangingGuildArmourTrip({
+            alchBows,
             stock,
             rangedLevel: currentLevel(),
             defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
@@ -1887,6 +1913,7 @@ export async function runRangedDragons(
         });
         if (armourPlan && !stop()) {
             const arrowUpgrade = planDargaudArrowUpgrade({
+                alchBows,
                 stock,
                 magicLevel: magicLevelNow,
                 armourTotalCost: armourPlan.totalCost,
@@ -2298,6 +2325,7 @@ export async function runRangedDragons(
         if (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
             emergencyArrowRestocks++;
             const restockPlan = planEmergencyDargaudArrowRestock({
+                alchBows: campAlchBows(s, stock),
                 stock,
                 magicLevel: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
                 thievingLevel: s.sdk.getSkill('Thieving')?.baseLevel ?? 1,

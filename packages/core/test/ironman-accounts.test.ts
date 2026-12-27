@@ -15,7 +15,7 @@ const RUNNER_WIN = 'F:\\dev-on-f\\rs-sdk-bot\\scripts\\ironman-live-run\\live-ru
 describe('Iron Man login gate', () => {
     test('the ground gate and the login gate read one set of names', () => {
         expect(GROUND_GATE_ACCOUNTS).toBe(PROTECTED_IRONMAN_ACCOUNTS);
-        for (const name of ['MoreHaggis', ' haggisiron ', 'IRONKILT', 'DeadHaggis', 'NotHaggis', 'FastHaggis', 'HaggisAgain', 'HaggisBTW', 'HaggisNew']) expect(isProtectedIronmanName(name)).toBe(true);
+        for (const name of ['MoreHaggis', ' haggisiron ', 'IRONKILT', 'DeadHaggis', 'NotHaggis', 'FastHaggis', 'HaggisAgain', 'HaggisBTW', 'HaggisNew', 'WeeHaggis']) expect(isProtectedIronmanName(name)).toBe(true);
         expect(isProtectedIronmanName('Mightyrod')).toBe(false);
     });
 

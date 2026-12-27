@@ -46,12 +46,14 @@ export type StartFacts = {
 };
 
 // The heavy script that a bun process runs, or null: the first argument that is not an option, after `run`.
-// A script name later in the command line is an argument (a type check of ci-gate.ts is not a gate).
+// A script name later in the command line is an argument (a type check of ci-gate.ts is not a gate). With `--list` the bench and
+// the test shards print names and start nothing.
 export function heavyScript(proc: Pick<Proc, 'name' | 'commandLine'>): string | null {
     if (!/^bun(\.exe)?$/i.test(proc.name)) return null;
     const tokens = (proc.commandLine.match(/"[^"]*"|\S+/g) ?? []).map(t => t.replace(/^"|"$/g, ''));
     // The program is the first token that ends in `bun` or `bun.exe`: a path with a space and no quotes is two tokens.
     const program = tokens.findIndex(t => /(^|[\\/])bun(\.exe)?$/i.test(t));
+    if (tokens.includes('--list')) return null;
     const entry = tokens.slice(program + 1).find(t => !t.startsWith('-') && t !== 'run');
     const file = entry?.split(/[\\/]/).pop();
     return HEAVY_SCRIPTS.find(s => s === file) ?? null;

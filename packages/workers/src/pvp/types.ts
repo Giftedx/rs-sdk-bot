@@ -46,7 +46,6 @@ export const PVP_MODES_LIST = [
 ] as const;
 
 export type PvpMode = (typeof PVP_MODES_LIST)[number];
-export type PvpOperation = PvpMode;
 
 export interface PvpModeSpec {
     mode: PvpMode;

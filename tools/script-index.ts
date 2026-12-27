@@ -6,7 +6,7 @@
 // (packages/core/src/worker-release.ts).
 import {readdirSync,readFileSync,existsSync} from 'node:fs';
 import {dirname,join,relative,resolve} from 'node:path';
-import {aioCatalog,AIO_CATEGORIES,type AioCategory} from '../scripts/aio';
+import {aioRoutes,AIO_CATEGORIES,type AioCategory,type AioRoute} from '../scripts/aio';
 import {listGeneratedQuestScripts} from '../scripts/aio-quester';
 import {SCRIPT_DESCRIPTIONS} from './script-descriptions';
 import {entryById,entryStatus,expand,OWNER_WORDS_FILE,OWNER_WORDS_HEADING,rank,repoReader,search,tableRows,TASK_MAP_FILE,TASK_MAP_HEADING,terms,type SearchDoc} from './capabilities';
@@ -60,26 +60,6 @@ function tree(root: string, folder: string): string[] {
  if (!existsSync(join(root, folder))) return [];
  return readdirSync(join(root, folder), {withFileTypes: true}).flatMap(e =>
   e.name === 'node_modules' ? [] : e.isDirectory() ? tree(root, `${folder}/${e.name}`) : isScript(e.name) ? [`${folder}/${e.name}`] : []);
-}
-
-export interface AioRoute {
- category: AioCategory;
- name: string;
- script: string;
- description: string;
-}
-
-export function aioRoutes(): AioRoute[] {
- const c = aioCatalog().categories;
- return [
-  ...c.skiller.routes.map(r => ({category: 'skiller' as const, name: `${r.skill}:${r.method}`, script: r.script, description: r.description})),
-  ...c.fighter.profiles.map(r => ({category: 'fighter' as const, name: r.target, script: r.script, description: r.description})),
-  ...c.boss.encounters.map(r => ({category: 'boss' as const, name: r.boss, script: r.script, description: r.description})),
-  ...c.pvp.modes.map(r => ({category: 'pvp' as const, name: r.mode, script: r.script, description: r.description})),
-  ...c.quester.modes.map(r => ({category: 'quester' as const, name: r.mode, script: r.script, description: r.description})),
-  ...c.market.modes.map(r => ({category: 'market' as const, name: r.mode, script: r.script, description: r.description})),
-  ...c.logistics.roles.map(r => ({category: 'logistics' as const, name: r.role, script: r.script, description: r.description})),
- ];
 }
 
 // The scripts in `folders` that a route reaches. A script is reached when a route names it, or when a reached script

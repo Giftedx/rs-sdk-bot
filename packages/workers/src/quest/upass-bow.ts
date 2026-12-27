@@ -54,10 +54,15 @@ export const ROPE_MISS_RE = /just misses the rope/i;
 // A shot uses up the lit arrow, also a miss. Below the sure level a crossing takes spare arrows from the owned ones.
 // Bench: extra:regicide-rope-miss.
 export const BRIDGE_ARROWS = 5;
-export function withSpareBridgeArrows(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[], ranged: number): Map<number, number> {
+// Regicide crosses the bridge twice, and its journal stage 11 comes after the first crossing. A run that goes on there with
+// one arrow must not buy a second: the seller stands by Seers Village.
+export function withSpareBridgeArrows(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[], ranged: number, stage = 0): Map<number, number> {
     const out = new Map(base), arrow = 884;
-    const need = out.get(arrow);
-    if (need === undefined || ranged >= SURE_PASS_ROLL_LEVEL) return out;
+    const kit = out.get(arrow);
+    if (kit === undefined) return out;
+    const need = stage >= 11 ? Math.min(1, kit) : kit;
+    out.set(arrow, need);
+    if (ranged >= SURE_PASS_ROLL_LEVEL) return out;
     const held = countById(owned, arrow);
     out.set(arrow, Math.max(need, Math.min(BRIDGE_ARROWS, held)));
     return out;

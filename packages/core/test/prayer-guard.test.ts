@@ -15,7 +15,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const w = {
         plane: 0,
         active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
-        interaction: null as string | null, most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
+        interaction: null as string | null, ground: [] as { id: number; x: number; z: number }[], most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
     };
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
@@ -23,7 +23,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const state = () => ({ tick,
         player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
-        nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
+        nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, groundItems: w.ground, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
     });
     let published = state();
@@ -660,6 +660,39 @@ test('a pickup that fails ends after 2 idle ticks', () => {
     const before = guard.stats().flicks;
     advance(6);
     expect(guard.stats().flicks).toBeGreaterThan(before);
+});
+
+test('a pickup whose walk starts late holds the prayer while the item lies on the ground', () => {
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    startPrayerGuard(s, { protect: false });
+    advance(1);
+    w.ground = [{ id: 532, x: w.x - 1, z: w.z }];
+    client.executeBotAction({ type: 'pickupItem', x: w.x - 1, z: w.z, itemId: 532 });
+    // The flick of the click itself goes first.
+    advance(1);
+    const before = w.toggles;
+    // The live client shows the walk of the click 3 ticks after it.
+    advance(2);
+    w.x -= 1;
+    advance(2);
+    expect(w.toggles).toBe(before);
+    w.ground = []; w.pack = [{ id: 532, count: 1 }];
+    advance(8);
+    expect(w.toggles).toBeGreaterThan(before);
+});
+
+test('a pickup that fails with the item in view ends after 4 idle ticks', () => {
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    startPrayerGuard(s, { protect: false });
+    advance(1);
+    w.ground = [{ id: 532, x: w.x - 1, z: w.z }];
+    client.executeBotAction({ type: 'pickupItem', x: w.x - 1, z: w.z, itemId: 532 });
+    advance(1);
+    const before = w.toggles;
+    advance(2);
+    expect(w.toggles).toBe(before);
+    advance(4);
+    expect(w.toggles).toBeGreaterThan(before);
 });
 
 test('a script that clicks a rock again and again under attack pays nothing: the flick goes right before each click', () => {
@@ -1354,6 +1387,69 @@ test('prayer inputs sent under a hold leave automatic and forced protection on a
     guard.stop();
 });
 
+test('attack prayers that a fight loop leaves on go off after its hold, also when the loop presses them once more', () => {
+    for (const again of [false, true]) {
+        const { w, s, client, advance } = world({ level: 47 });
+        const guard = startPrayerGuard(s, { offence: true });
+        const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+        advance(4);
+        const press = (...prayers: number[]) => { for (const prayerIndex of prayers) client.executeBotAction({ type: 'togglePrayer', prayerIndex }); };
+        const held = holdSessionPrayer(s.sdk);
+        press(10, 11);
+        advance(3);
+        expect(on(w)).toEqual([10, 11, PROTECT.melee]);
+        // The kill opens a box, so the loop sends no button before its release.
+        w.window = true;
+        held.release();
+        advance();
+        w.window = false;
+        advance();
+        if (again) {
+            // The guard turned both off in this tick, and the state still shows them on.
+            const second = holdSessionPrayer(s.sdk);
+            press(10, 11);
+            second.release();
+        }
+        advance(12);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        const drains = w.drains;
+        client.executeBotAction({ type: 'interactLoc', x: 1, z: 1, locId: 2186, optionIndex: 1 });
+        advance(12);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        expect(w.drains - drains).toBeLessThanOrEqual(3);
+        // The next fight gets an attack prayer from the guard again.
+        w.npcs = [cow(32768 + 7)];
+        advance();
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        advance(3);
+        expect(w.active[10]).toBe(true);
+        scope.release();
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        guard.stop();
+    }
+});
+
+test('a holder turns its protection prayer off before the release: the guard flicks one that is left on to the end', () => {
+    for (const left of [true, false]) {
+        const { w, s, client, advance } = world({ level: 45 });
+        const guard = startPrayerGuard(s);
+        advance(2);
+        const held = holdSessionPrayer(s.sdk);
+        const toggle = () => client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.melee });
+        toggle();
+        advance(3);
+        if (!left) toggle();
+        held.release();
+        advance(40);
+        expect(w.active[PROTECT.melee]).toBe(left);
+        const count = w.toggles;
+        advance(40);
+        expect(w.toggles > count).toBe(left);
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        guard.stop();
+    }
+});
+
 test('monkey greegree suppresses Ape Atoll monkey hunter threat in prayer-guard', () => {
     const archerHunters = new Map<number, Hunter>([[1457, { range: 15, wander: 2, level: 86, tooStrong: false }]]);
     const { w, s, advance } = world({ equipment: [{ id: 4024, count: 1, name: 'Monkey greegree' }] });
@@ -1798,6 +1894,46 @@ test('guard records a protectable hit once with its event tick, observed tile an
         candidate: { id: 81, index: 3, name: 'Cow' }, worn: -1, believed: -1, needed: 14, reason: 'protectable',
     });
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
+});
+
+test.each(['You slip and fall to the pit below.', 'You slip and fall onto the spikes below.', '...You lose your footing and fall into the lava.'])(
+    'a fall on the Wilderness course is no attack of a player: %s', text => {
+        const lines: string[] = [];
+        const { w, s, advance } = world({ points: 50 });
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        w.x = 3002; w.z = 3945;
+        advance(3);
+        w.messages.push({ tick: 4, text });
+        w.events = [{ tick: 4, type: 'damage_taken', targetType: 'player', damage: 15 }];
+        advance(3);
+        expect(w.toggles).toBe(0);
+        // The same damage with no such text is a player killer: it counts, and the guard answers it.
+        w.events = [...w.events, { tick: 7, type: 'damage_taken', targetType: 'player', damage: 9 }];
+        advance(3);
+        expect(w.toggles).toBeGreaterThan(0);
+        guard.stop();
+        expect(lines.filter(line => line.startsWith('PRAYER_DAMAGE '))).toHaveLength(1);
+        expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length))).toMatchObject({ taken: 24, protectableTaken: 9, takenFrom: { 'fall/none': 15, 'player/none': 9 } });
+    });
+
+test('a hit of an NPC in the tick that it spawns beside the player is not protectable, and the same hit one tick later is', () => {
+    const run = (seenTicks: number, step: number) => {
+        const lines: string[] = [];
+        const { w, s, advance } = world();
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        advance(3);
+        if (seenTicks) { w.npcs = [{ ...cow(-1), name: 'Vampire', distance: 1 }]; advance(seenTicks); }
+        w.x += step;
+        w.npcs = [{ ...cow(32768 + 7), name: 'Vampire', distance: 1 }];
+        w.events = [{ tick: 4 + seenTicks, type: 'damage_taken', targetType: 'player', damage: 2 }];
+        advance(1);
+        guard.stop();
+        return JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken;
+    };
+    expect(run(0, 2)).toBe(0);
+    expect(run(1, 2)).toBe(2);
+    // After a teleport or a staircase the script chooses the prayer before it arrives.
+    expect(run(0, 40)).toBe(2);
 });
 
 test('packet-counted practice keeps same-tick unknown hits separate without inventing an attacker', () => {

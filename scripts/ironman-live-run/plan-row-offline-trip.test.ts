@@ -1,7 +1,7 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
+import { healStep, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -102,4 +102,24 @@ test('a kit step runs again until the journal shows that the quest took each of 
     expect(runs(2)).toEqual([true, true, true]);
     expect(runs(3)).toEqual([true, true, false]);
     expect(runs(4)).toEqual([false, false, false]);
+});
+
+describe('healStep', () => {
+    const status = (now: number, bank?: object[]) => parseStatusView({ name: 'Iron', skills: [{ name: 'Hitpoints', level: 99, currentLevel: now, xp: 1_000_000 }], inventory: [], ...(bank ? { bank } : {}) }, 'Iron')!;
+
+    test('an account that a player killed eats at a bank before its row', () => {
+        expect(healStep(status(1))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
+        expect(healStep(status(25))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
+    });
+
+    test('no meal above a quarter of the hitpoints, and none with no reading', () => {
+        expect(healStep(status(26))).toBeNull();
+        expect(healStep(parseStatusView({ name: 'Iron' }, 'Iron'))).toBeNull();
+        expect(healStep(null)).toBeNull();
+    });
+
+    test('the session reading replaces the one of the status file', () => {
+        expect(healStep(observedAccountView(status(99), status(1, [])))).toBeNull();
+        expect(healStep(observedAccountView(status(1), status(99, [])))).not.toBeNull();
+    });
 });

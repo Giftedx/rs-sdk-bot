@@ -1,17 +1,24 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, measureMemoryRefusal, packetCommand, packetReport, packetSum, readRecordLines, recordRowSpans,
-    segmentRowPieces, recordsIn, recordView, recordSpansByRow,
+    costText, forEachRecordLine, hostedPracticeRows, localBenchRows, logAttempts, logCauses, logLineCauses, longestIdles, measureMemoryRefusal, packetCommand, packetReport, packetSum, recordRowSpans,
+    reviewNames, rowRecordViews, segmentRowPieces, recordsIn, recordView, recordSpansByRow, splitText,
 } from './ironman-stage-review';
+import type { TickSplit } from '../scripts/ironman-live-run/stage-clock';
 import { measureSpan, rowSpans } from './ironman-row-measure';
 
 const head = (stage: string, account: string, at: string) => `=== [${at}] START ${stage} account=${account} release=aaaaaaaaaaaa freeGB=9 ===`;
 const ledger = (ticks: number, idle: number, bot: string, longest: string) =>
     `LEDGER ticks=${ticks} xp=0 inventory=0 move=${ticks - idle} anim=0 dialog=0 stun=0 idle=${idle} idlePct=0 xpGain=0 longestIdle=${longest} idleBy=walkTo:${idle} standStill=${idle} bot=${bot}`;
+
+/** The lines of a tick record file, and whether the record is whole. */
+async function linesOf(file: string) {
+    const lines: any[] = [], { complete } = await forEachRecordLine(file, l => lines.push(l));
+    return { lines, complete };
+}
 
 describe('ironman stage review', () => {
     test('attempts are the sections of the account at the row, under any stage number', () => {
@@ -26,21 +33,40 @@ describe('ironman stage review', () => {
         expect(a[0]!.text.split('\n').slice(1)).toEqual(['START 1 1 0', 'A']);
     });
 
-    test('the ledger of an attempt counts only sessions that logged in there, and reads tiles in longestIdle', () => {
+    test('the longest idles are of the sessions that the account opened in the attempt', () => {
         const text = [
             ledger(1805, 226, 'HaggisIron', '12@t549(3248,3193)'),
             'START 3195 3515 0',
             ledger(100, 20, 'HaggisIron', '16@t2(3222,3222),1@t1(3094,3106)'),
             'START 3195 3515 0',
             ledger(50, 5, 'IronKilt', '40@t9(1,1)'),
+            ledger(60, 5, 'HaggisIron', '20@t9'),
         ].join('\n');
-        const v = ledgerView(text, 'HaggisIron')!;
-        expect(v).toMatchObject({ ticks: 100, idle: 20, carriedTicks: 1805 });
-        expect(v.longestIdles).toEqual([{ ticks: 16, at: 't2(3222,3222)' }, { ticks: 1, at: 't1(3094,3106)' }]);
-        expect(ledgerView('no ledger', 'HaggisIron')).toBeNull();
+        expect(longestIdles(text, 'haggisiron')).toEqual(['20@t9', '16@t2(3222,3222)', '1@t1(3094,3106)']);
+        expect(longestIdles('no ledger', 'HaggisIron')).toEqual([]);
     });
 
-    test('a tick record gives commands per tick, refusals, repeats and the longest waits; an open record reads its whole lines', () => {
+    test('the cost of a row is its ticks on the clock of the race times the open boards, with what the ledger covers', () => {
+        const split = (ticks: number, idle: number, standStill?: number): TickSplit => ({ ticks, idle, move: 20, ...standStill === undefined ? {} : { standStill }, idleBy: { combat: idle - 4, 'after:walkTo': 4 } });
+        const part = (ticks: number, relogs: number, s: TickSplit | null) => ({ stage: 'plan-34-qp-early-xp', at: 1, ticks, logins: relogs, relogs, split: s });
+        expect(costText([part(2_301, 1, split(2_301, 459, 100))], 12, true)).toBe(
+            '2,301 ticks + 6 x 1 relog, 12 boards open = 27,684 board ticks; idle 459 (20%), move 20 (1%), standing still 100 (4%); idle by combat 455, after:walkTo 4');
+        // A session with no end line gives an estimate, and the ledger covers a part of the ticks.
+        expect(costText([part(400, 0, null), part(100, 0, split(100, 10))], 20, false)).toBe(
+            'about 500 ticks, 20 boards open = 10,000 board ticks; of the 100 ticks that the ledger covers: idle 10 (10%), move 20 (20%); idle by combat 6, after:walkTo 4');
+        expect(splitText(null, 300)).toBe('no ledger line tells what they went to');
+    });
+
+    test('a row and accounts in any case and order; a name that nobody knows is refused with the nearest', () => {
+        const accounts = ['HaggisNew', 'NotHaggis'], rows = ['qp-early-xp', 'waterfall', 'fletch-willow', 'fletch-banked-willows'];
+        expect(reviewNames(['haggisnew', 'plan-34-qp-early-xp', 'NotHaggis'], accounts, rows)).toEqual({ row: 'qp-early-xp', accounts: ['HaggisNew', 'NotHaggis'] });
+        expect(reviewNames(['waterfall'], accounts, rows)).toEqual({ row: 'waterfall', accounts: [] });
+        expect(() => reviewNames(['willows'], accounts, rows)).toThrow('No row or account has the name willows. Known: fletch-banked-willows, fletch-willow, ');
+        expect(() => reviewNames(['waterfall', 'HagisNew'], accounts, rows)).toThrow('No row or account has the name HagisNew. Known: HaggisNew, ');
+        expect(() => reviewNames(['waterfall', 'qp-early-xp'], accounts, rows)).toThrow('Give one row, not 2: waterfall, qp-early-xp');
+    });
+
+    test('a tick record gives commands per tick, refusals, repeats and the longest waits; an open record reads its whole lines', async () => {
         const lines = [
             { k: 'meta', v: 1, account: 'HaggisIron', server: 's', script: 'scripts/route/x.ts', argv: [], startedAt: 1 },
             { k: 'a', t: 1, i: 0, a: { type: 'walkTo', x: 1, z: 1, reason: 'SDK' } }, { k: 'r', t: 1, i: 0, r: { success: true } },
@@ -50,7 +76,9 @@ describe('ironman stage review', () => {
             { k: 'end', t: 40, reason: 'logout', ticks: 40, rawBytes: 1, cpuMs: 1 },
         ];
         const text = lines.map(l => JSON.stringify(l)).join('\n') + '\n';
-        const whole = readRecordLines(gzipSync(text));
+        const dir = mkdtempSync(join(tmpdir(), 'stage-review-record-')), file = join(dir, 'r.gz');
+        writeFileSync(file, gzipSync(text));
+        const whole = await linesOf(file);
         expect(whole.complete).toBe(true);
         const v = recordView('r.gz', whole.lines, whole.complete);
         expect(v).toMatchObject({ script: 'scripts/route/x.ts', ticks: 40, commands: 3, perTick: 3 / 40, noResult: 1, cut: false });
@@ -59,25 +87,58 @@ describe('ironman stage review', () => {
         expect(v.waits).toEqual([{ ticks: 28, from: 2, to: 30, next: 'interactLoc' }, { ticks: 10, from: 30, to: 40, next: 'end (logout)' }]);
         // A record still being written: the gzip stream has no end and the last line may be cut.
         const full = gzipSync(text.slice(0, text.indexOf('"k":"end"') + 4));
-        const open = readRecordLines(full.subarray(0, full.length - 8));
+        writeFileSync(file, full.subarray(0, full.length - 8));
+        const open = await linesOf(file);
+        rmSync(dir, { recursive: true, force: true });
         expect(open.complete).toBe(false);
         expect(open.lines.length).toBeGreaterThan(3);
     });
 
-    test('records are found by account and start time in any script folder', () => {
+    test('a record that goes on over the end of a stage counts for a row between its marks only', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'stage-review-marks-')), file = join(dir, 'r.gz');
+        type Line = { k: string; t: number; [key: string]: unknown };
+        const walk = (t: number): Line[] => [{ k: 'a', t, i: t, a: { type: 'walkTo', x: t, z: 1 } }, { k: 'r', t, i: t, r: { success: t !== 90, message: 'no path' } }];
+        const record = (marks: Line[]) => {
+            const lines: Line[] = [{ k: 's', t: 1, d: {} }, ...marks, ...[5, 90, 100, 104, 130, 300].flatMap(walk), { k: 'end', t: 400, reason: 'logout', ticks: 400 }];
+            const meta = { k: 'meta', v: 1, account: 'HaggisNew', script: 'scripts/route/x.ts', startedAt: 1 };
+            writeFileSync(file, gzipSync([meta, ...lines.sort((a, b) => a.t - b.t)].map(l => JSON.stringify(l)).join('\n') + '\n'));
+        };
+        try {
+            record([{ k: 'm', t: 1, row: 'waterfall' }, { k: 'm', t: 98, row: 'fight-arena' }, { k: 'm', t: 150, row: 'waterfall' }]);
+            const views = await rowRecordViews(file, 'r.gz', 'fight-arena', true);
+            expect(views.map(v => [v.from, v.to])).toEqual([[98, 150]]);
+            expect(views[0]!.view).toMatchObject({ script: 'scripts/route/x.ts', ticks: 52, commands: 3, refused: { count: 0 } });
+            // The wait of 170 ticks before the walk at t300 is of the other row.
+            expect(views[0]!.view.waits[0]).toEqual({ ticks: 26, from: 104, to: 130, next: 'walkTo' });
+            expect((await rowRecordViews(file, 'r.gz', 'waterfall', false)).map(v => [v.from, v.to, v.view.commands, v.view.refused.count])).toEqual([[1, 98, 2, 1], [150, 400, 1, 0]]);
+            expect(await rowRecordViews(file, 'r.gz', 'holy-grail', true)).toEqual([]);
+            // A record with no mark is all of one row, or of a row that nobody can name.
+            record([]);
+            expect((await rowRecordViews(file, 'r.gz', 'waterfall', true)).map(v => v.view.commands)).toEqual([6]);
+            expect(await rowRecordViews(file, 'r.gz', 'waterfall', false)).toEqual([]);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('the records of an attempt are those of the account with ticks in it, in any script folder', () => {
         const dir = mkdtempSync(join(tmpdir(), 'stage-review-ticks-'));
         try {
             mkdirSync(join(dir, 'aio-skiller'));
             mkdirSync(join(dir, 'lundail-laws'));
             for (const f of ['aio-skiller/ironkilt-1000.ticks.ndjson.gz', 'lundail-laws/ironkilt-2000.ticks.ndjson.gz', 'lundail-laws/haggisiron-1500.ticks.ndjson.gz', 'aio-skiller/ironkilt-9000.ticks.ndjson.gz']) writeFileSync(join(dir, f), '');
-            expect(recordsIn(dir, 'IronKilt', 1000, 5000).map(f => f.replace(dir, '').replace(/\\/g, '/'))).toEqual(['/aio-skiller/ironkilt-1000.ticks.ndjson.gz', '/lundail-laws/ironkilt-2000.ticks.ndjson.gz']);
+            // The first record starts before the attempt and goes on into it. The second one ends before it.
+            for (const [f, end] of [['aio-skiller/ironkilt-1000.ticks.ndjson.gz', 3], ['lundail-laws/ironkilt-2000.ticks.ndjson.gz', 2.1]] as const) utimesSync(join(dir, f), end, end);
+            const found = (from: number, to: number) => recordsIn(dir, 'IronKilt', from, to).map(f => f.replace(dir, '').replace(/\\/g, '/'));
+            expect(found(2500, 5000)).toEqual(['/aio-skiller/ironkilt-1000.ticks.ndjson.gz']);
+            expect(found(1000, 5000)).toEqual(['/aio-skiller/ironkilt-1000.ticks.ndjson.gz', '/lundail-laws/ironkilt-2000.ticks.ndjson.gz']);
             expect(recordsIn(join(dir, 'none'), 'IronKilt', 0, 1)).toEqual([]);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
     });
 
-    test('practice rows come from hosted route reports, newest run first, and from the local bench file', () => {
+    test('practice rows come from hosted route reports, newest run first, and from the local bench file, with the time that they were played', () => {
         const dir = mkdtempSync(join(tmpdir(), 'stage-review-runs-'));
         try {
             const sha = 'a'.repeat(40);
@@ -86,20 +147,24 @@ describe('ironman stage review', () => {
                 mkdirSync(seed, { recursive: true });
                 writeFileSync(join(seed, 'report.json'), JSON.stringify({ rows: [
                     { id: 'start', ok: true, ticks: 20 },
-                    { id: 'waterfall', ok: run === '200', ticks: Number(run), ledger: { ticks: 99, idle: 9 }, cached: run === '100' },
+                    { id: 'waterfall', key: 'extra:route:ironman-plan-stages:04-waterfall', ok: run === '200', ticks: Number(run), ledger: { ticks: 99, idle: 9 }, cached: run === '100' },
                 ] }));
+                // The log of a cached row is that of the run which played it.
+                if (run === '100') writeFileSync(join(seed, '04-waterfall.log'), 'LEDGER ticks=9 bot=x at=1798000000000\nLEDGER ticks=99 bot=x at=1798000600000\n');
             }
             expect(hostedPracticeRows(dir, 'waterfall')).toEqual([
-                { source: 'hosted run 200 seed-7 aaaaaaaaaa', ok: true, ticks: 200, idle: 9, ledgerTicks: 99 },
-                { source: 'hosted run 100 seed-7 aaaaaaaaaa', ok: false, ticks: 100, idle: 9, ledgerTicks: 99, cached: true },
+                { source: 'hosted run 200 seed-7 aaaaaaaaaa', at: null, ok: true, ticks: 200, idle: 9, ledgerTicks: 99 },
+                { source: 'hosted run 100 seed-7 aaaaaaaaaa', at: 1_798_000_600_000, ok: false, ticks: 100, idle: 9, ledgerTicks: 99, cached: true },
             ]);
+            expect(hostedPracticeRows(dir, 'waterfall', 1).map(r => r.ticks)).toEqual([200]);
             const last = join(dir, 'last.json');
             writeFileSync(last, JSON.stringify({ rows: [
                 { case: 'extra:route:ironman-plan-stages:04-waterfall', ok: true, savedTicks: 2063, ledgerTicks: [2000, 62] },
                 { case: 'extra:route:ironman-plan-stages:05-fight-arena', ok: false, savedTicks: 35, ledgerTicks: [35] },
                 { ok: true },
             ] }));
-            expect(localBenchRows(last, 'waterfall')).toMatchObject([{ ok: true, ticks: 2063, ledgerTicks: 2062 }]);
+            utimesSync(last, 1_798_000_000, 1_798_000_000);
+            expect(localBenchRows(last, 'waterfall')).toMatchObject([{ at: 1_798_000_000_000, ok: true, ticks: 2063, ledgerTicks: 2062 }]);
             expect(localBenchRows(join(dir, 'none.json'), 'waterfall')).toEqual([]);
         } finally {
             rmSync(dir, { recursive: true, force: true });
@@ -211,7 +276,7 @@ describe('streamed record spans', () => {
             const text = bigRecord(400, 60);
             const file = join(dir, 'a.ticks.ndjson.gz');
             writeFileSync(file, gzipSync(text));
-            const lines = readRecordLines(gzipSync(text)).lines;
+            const { lines } = await linesOf(file);
             const info = { source: 'a', account: 'Mem', row: 'small', file, login: false, startedAt: 1, endedAt: 0 };
             const whole = rowSpans(lines).filter(s => s.row === 'small').map(s => measureSpan(lines, s.from, s.to, info));
             const streamed = (await recordRowSpans(file, 'small', 'a', 'Mem', false)).map(s => ({ ...s, endedAt: 0 }));
@@ -225,7 +290,7 @@ describe('streamed record spans', () => {
             expect((await recordRowSpans(file, 'small', 'a', 'Mem', false))[0]?.ticks.length).toBe(60);
             const cut = gzipSync('{"k":"meta","row":"small"}\n{"k":"s","t":1,"d":{}}\n{"k":"cut","t":2}\n{"k":"end","t":400}\n');
             writeFileSync(file, cut);
-            expect(readRecordLines(cut).complete).toBe(false);
+            expect((await linesOf(file)).complete).toBe(false);
             await expect(recordSpansByRow(file, 'a', 'Mem', null)).rejects.toThrow('cut at tick 2');
             await expect(recordRowSpans(file, 'small', 'a', 'Mem', false)).rejects.toThrow('cut at tick 2');
             expect(await recordRowSpans(file, 'unrelated', 'a', 'Mem', false)).toEqual([]);

@@ -258,7 +258,9 @@ test('buyFromShops skips restock waits for slow-restock runes and stops after on
         let shopOpen = false;
         const inv: { id: number; count: number }[] = [{ id: 995, count: 5000 }];
         const shopItems = [{ id: item.id, count: 0, name: item.name }];
+        // The clock moves only while the code waits for a tick, so the ticks up to the end of the mark are exact on a slow machine.
         const timer = setInterval(() => {
+            if (!listeners.size) return;
             tick++;
             for (const fn of [...listeners]) fn();
         }, 1);

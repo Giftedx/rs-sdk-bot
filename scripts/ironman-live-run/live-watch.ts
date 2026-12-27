@@ -1,8 +1,9 @@
 // Reads the live status file of an account and reports anomalies (no progress, combat stagnation, HP emergency) that
 // make live-runner.ts abort a stage.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { oneName, Refusal, runTool, toolArgs } from '../../packages/core/src/known-name';
 import { activePlannedWait } from '../../packages/core/src/planned-wait';
 
 export type AnomalyCode =
@@ -410,18 +411,28 @@ export function shouldAbortForAnomalies(
     return consecutiveAnomalies >= 2;
 }
 
+// packages/core/src/status.ts statusHeartbeatMs: a worker writes the state of its account every 5 s.
+const STATE_FRESH_S = 60;
+
+/** What the command line says of one account: its name, the age of its state and the health line. An old state is not `ok`. */
+export function watchText(account: string, raw: any, now: number): { ok: boolean; text: string } {
+    const report = analyzeLiveStatus(raw, null), old = Math.round((now - Number(raw?.at)) / 1000), fresh = old < STATE_FRESH_S;
+    const age = Number.isNaN(old) ? 'a state with no time' : `the state of ${old < 120 ? `${old} s` : `${Math.round(old / 60)} min`} ago`;
+    return { ok: report.ok && fresh, text: `${account}, ${age}${fresh ? '' : ' (no worker writes it now)'}: ${report.summaryLine}` };
+}
+
 if (import.meta.main) {
-    const args = process.argv.slice(2);
-    const accIdx = args.indexOf('--account');
-    const account = accIdx >= 0 && args[accIdx + 1] ? args[accIdx + 1]! : 'IrnBru';
-    const root = resolve(import.meta.dir, '..', '..');
-    const statusPath = resolve(root, '.practice', 'live', 'status', `${account}.json`);
-    if (!existsSync(statusPath)) {
-        console.error(`[LIVE_WATCH] Status file not found: ${statusPath}`);
-        process.exit(1);
-    }
-    const raw = JSON.parse(readFileSync(statusPath, 'utf8'));
-    const report = analyzeLiveStatus(raw, null);
-    console.log(report.summaryLine);
-    process.exit(report.ok ? 0 : 2);
+    void runTool(() => {
+        const args = toolArgs({ values: ['--account'], switches: ['--help'] });
+        const usage = 'Usage: bun scripts/ironman-live-run/live-watch.ts <account>. Exit code 0: healthy. 1: an anomaly or an old state. 2: refused.';
+        if (args.has('--help')) return console.log(usage);
+        const dir = resolve(import.meta.dir, '..', '..', '.practice', 'live', 'status');
+        const known = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).map(f => f.slice(0, -'.json'.length)) : [];
+        if (!known.length) throw new Refusal(`${dir} has the state of no account. Run the tool of the main checkout.`);
+        const account = oneName('account', [...args.list('--account'), ...args.names], known);
+        if (!account) throw new Refusal(usage);
+        const { ok, text } = watchText(account, JSON.parse(readFileSync(join(dir, `${account}.json`), 'utf8')), Date.now());
+        console.log(text);
+        process.exit(ok ? 0 : 1);
+    });
 }

@@ -7,6 +7,7 @@ import { openHooks } from '../../packages/core/src/bot';
 import { installIronmanGroundGate } from '../../packages/core/src/ironman-ground-gate';
 import type { Session } from '../../packages/core/src/inprocess';
 import { markRelogEnded } from '../../packages/core/src/relog-chain';
+import { awaitStopHold, holdSessionStop } from '../../packages/core/src/stop-hold';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { questJournalNames } from '../../packages/core/src/quest-status';
@@ -172,6 +173,51 @@ describe('runStageModule', () => {
             });
             await expect(run).rejects.toThrow(/LIVE_ANOMALY_ABORT: test anomaly .*did not return/);
             expect(Date.now() - started).toBeLessThan(5_000);
+        } finally {
+            openHooks.delete(account.toLowerCase());
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a danger in the abort flag ends the wait of a planned stop for a fight', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
+        const account = `RunModHold${Date.now().toString(36)}`;
+        const fake = {
+            name: account, tick: () => 0, onTick: () => () => {}, sdk: { getState: () => ({ tick: 0 }) }, ended: new Promise(() => {}),
+            [Symbol.for('rs-sdk.hpFloor')]: { safe: () => true },
+        } as unknown as Session;
+        const flag = join(dir, 'graceful-abort.flag'), settled: string[] = [];
+        writeFileSync(join(dir, 'stage.ts'), [
+            'export async function run(ctx: { openBot: (name: string) => Promise<unknown> }) {',
+            `    await ctx.openBot(${JSON.stringify(account)});`,
+            `    await Bun.write(${JSON.stringify(flag)}, 'planned stop: the owner restarts the PC');`,
+            '    await new Promise(() => {});',
+            '}',
+        ].join('\n'));
+        openHooks.set(account.toLowerCase(), async () => fake);
+        holdSessionStop(fake.sdk);
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        try {
+            const run = runStageModule({
+                args: ['--script', join(dir, 'stage.ts'), '--account', account],
+                keepSessionOpen: true,
+                skipProcessHooks: true,
+                abortFlagPath: flag,
+                abortPollMs: 10,
+                abortGraceMs: 10,
+                onLine: () => {},
+                settleSessions: async ([s], _, detail) => { settled.push('asked'); await awaitStopHold(s!, detail); settled.push('goes on'); return true; },
+            });
+            const ended = run.catch((e: Error) => e.message);
+            while (!settled.length) await Bun.sleep(5);
+            await Bun.sleep(100);
+            expect(settled).toEqual(['asked']);
+            writeFileSync(flag, '[LIVE_ANOMALY] HP_EMERGENCY(hp=9/50)\n');
+            expect(await ended).toMatch(/LIVE_ANOMALY_ABORT: planned stop/);
+            expect(settled).toEqual(['asked', 'goes on']);
         } finally {
             openHooks.delete(account.toLowerCase());
             if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;

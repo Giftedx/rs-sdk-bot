@@ -118,7 +118,7 @@ Paths below are repository-relative search entry points from the saved trees. Ro
 | open-osrs/runelite | Client events, plugin lifecycle, interaction abstractions | Reference; no client migration or duplicate framework |
 | runelite/plugin-hub | `plugins/*`: repository URL + commit discovery | Follow the manifest to actual source; hub is not the plugin code |
 | runelite/runelite | Skill/item managers, events, cache definitions; the dashboard's plugins | Reference; modern IDs, XP and UI differ. Dashboard parts: [runelite-parity](runelite-parity.md) |
-| MaxBittker/rs-sdk | `sdk`, `learnings`, `server/content`, SDK tests | First choice; use our pinned checkout and patches, not upstream HEAD blindly |
+| MaxBittker/rs-sdk | `sdk`, `learnings`, `server/content`, SDK tests | First choice; use the pinned checkout of our fork, not upstream HEAD blindly |
 | dennisdev/rs-map-viewer | `src/rs/pathfinder`, `src/rs/scene/CollisionMap.ts`: collision and map inspection | Reference; a rendered tile does not prove reachability |
 | Explv/Explv.github.io | `js/model`, `js/controls`: coordinates, regions, planes, route overlays | Reference; port coordinate model, validate map origin/zoom |
 | Explv/osrs_map_tiles | Tile hierarchy: map background and offline visual checks | Reference; huge/truncated index, wrong-era tiles possible; fetch only needed regions |
@@ -306,7 +306,7 @@ Deferred work needs its own useful scope. Compose altar restoration (`packages/c
 
 ### 1. Native foundation and same-environment work
 
-- **Keep:** MaxBittker/rs-sdk; MaxBittker/rsmod-pathfinder; MaxBittker/rs-world; dennisdev/rs-map-viewer; LostCityRS/Engine-TS, LostCityRS/Content, LostCityRS/Client-TS, LostCityRS/Server and LostCityRS/RuneScriptTS. Use the pinned rev289 content with engine, patches and target configuration; separate LostCity clones may be rev274. Viewer/setup projects are not game mechanics.
+- **Keep:** MaxBittker/rs-sdk; MaxBittker/rsmod-pathfinder; MaxBittker/rs-world; dennisdev/rs-map-viewer; LostCityRS/Engine-TS, LostCityRS/Content, LostCityRS/Client-TS, LostCityRS/Server and LostCityRS/RuneScriptTS. Use the pinned rev289 content with engine and target configuration; separate LostCity clones may be rev274. Viewer/setup projects are not game mechanics.
 - **Keep + targeted trial:** UberMouse/rs-sdk. Nearest-bank data already has a consumer in `packages/planner/src/travel.ts`; review only missing reach/connectors, route requirements, scenarios or model assumptions. Do not repeat the old full-import proposal.
 - **Unavailable:** bleugreen/rs-sdk returns 404; `rival-gap-list.md` at `3bd2ab0a` is the last read. Its process record is bleugreen/rune.fast (no license, facts only); see [other teams' setups](community-and-upstream.md#8-other-teams-setups-tooling-and-process-against-ours).
 - **Trial (process):** UberMouse/rs-sdk conductor (MIT): save library with live snapshots, tick recordings with replay, guards at every tick wait. MaxBittker/rs-sdk `db0cc51e` takeover commits. Supalosa/rs-sdk `codex/lockstep-clock` (MIT). Table below.

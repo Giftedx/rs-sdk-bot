@@ -2,9 +2,10 @@
 // assets (models, synth, songs, jingles, sprites, textures, fonts, title, wordenc) so CI check and test runners write
 // ~53% fewer files on NTFS/ext4 while keeping every script, map, pack, engine, webclient, and SDK file intact.
 //
-// Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--root <dir>]
+// Usage: bun tools/checkout-sdk.ts [--sparse] [--install] [--root <dir>]
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { killTree } from '../packages/core/src/proc';
 import { readGitlinkSha } from './check-pin';
 import { windowsDirectGitEnv } from './test-shards';
 
@@ -94,11 +95,20 @@ function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv): void {
   if (r.exitCode !== 0) throw new Error(`git ${args.slice(0, 4).join(' ')} failed (${r.exitCode})`);
 }
 
-async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv): Promise<void> {
+/** Over the limit, the whole process tree ends: the helper processes of a stopped git keep its lock file open on Windows. */
+export async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv, limitMs?: number): Promise<void> {
   const p = Bun.spawn(cmd, { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+  let stopped: Promise<void> | undefined;
+  const timer = limitMs ? setTimeout(() => { stopped = killTree(p.pid); }, limitMs) : undefined;
   const code = await p.exited;
+  clearTimeout(timer);
+  await stopped;
+  if (stopped && limitMs) throw new Error(`${cmd.join(' ')} in ${cwd} did not end in ${limitMs / 1000} s`);
   if (code !== 0) throw new Error(`${cmd.join(' ')} in ${cwd} failed (${code})`);
 }
+
+/** A fetch of the SDK takes 1 to 9 s in CI. One that stalls must leave time for a second try inside the minute of the step. */
+const FETCH_LIMIT_MS = 20_000;
 
 // Headless tests use the bot and webclient installs. SDK prompts, MCP and browser launch are separate entry points.
 // Fall back to the full frozen install when a new dependency could be needed by the in-process client.
@@ -117,10 +127,11 @@ export function needsSdkRuntime(manifest: {
 export async function checkoutSdk(opts: {
   repoRoot: string;
   sparse?: boolean;
-  applyPatch?: boolean;
   install?: boolean;
   url?: string;
   sha?: string;
+  /** The time limit of the first fetch (default FETCH_LIMIT_MS). */
+  fetchLimitMs?: number;
 }): Promise<void> {
   const t0 = performance.now();
   const repoRoot = resolve(opts.repoRoot);
@@ -150,18 +161,17 @@ export async function checkoutSdk(opts: {
   }
   const tFetch = performance.now();
   const fetchEnv = githubAuthFetchEnv(env, url);
+  const fetch = ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha];
   try {
-    await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], fetchEnv);
-  } catch {
-    await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], env);
+    await runAsync(vendorDir, fetch, fetchEnv, opts.fetchLimitMs ?? FETCH_LIMIT_MS);
+  } catch (error) {
+    console.log(`checkout-sdk: second fetch, because ${error instanceof Error ? error.message : error}`);
+    // A stopped git leaves its lock.
+    rmSync(join(moduleGitDir, 'shallow.lock'), { force: true });
+    await runAsync(vendorDir, fetch, env);
   }
   const tCo = performance.now();
   await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD'], env);
-  const tPatch = performance.now();
-  if (opts.applyPatch) {
-    const patch = join(repoRoot, 'patches', 'rs-sdk-working.patch');
-    runGit(vendorDir, ['apply', patch], env);
-  }
   const tInst = performance.now();
   if (opts.install) {
     // Check jobs import client source directly. Bundling and linting belong to the SDK build.
@@ -177,14 +187,14 @@ export async function checkoutSdk(opts: {
   }
   const tEnd = performance.now();
   console.log(
-    `checkout-sdk: sparse=${!!opts.sparse} fetch=${Math.round(tCo - tFetch)}ms checkout=${Math.round(tPatch - tCo)}ms patch=${Math.round(tInst - tPatch)}ms install=${Math.round(tEnd - tInst)}ms total=${Math.round(tEnd - t0)}ms`,
+    `checkout-sdk: sparse=${!!opts.sparse} fetch=${Math.round(tCo - tFetch)}ms checkout=${Math.round(tInst - tCo)}ms install=${Math.round(tEnd - tInst)}ms total=${Math.round(tEnd - t0)}ms`,
   );
 }
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log('Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--install] [--root <dir>]');
+    console.log('Usage: bun tools/checkout-sdk.ts [--sparse] [--install] [--root <dir>]');
     process.exit(0);
   }
   const rootIdx = argv.indexOf('--root');
@@ -192,7 +202,6 @@ if (import.meta.main) {
   await checkoutSdk({
     repoRoot,
     sparse: argv.includes('--sparse'),
-    applyPatch: argv.includes('--apply-patch'),
     install: argv.includes('--install'),
   });
 }

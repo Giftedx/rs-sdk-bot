@@ -312,7 +312,9 @@ try {
         }
         // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
         // 8: six ropes refused at the open door under guard hits).
-        if (FROM < 50) {
+        // Keli is back 100 ticks after the rope (draynor.npc respawnrate), and the cell door stays shut while she is within
+        // 10 tiles (quest_prince.rs2 [oplocu,alidoor]). So a resume from 50 ties her again.
+        if (FROM < 50 || q.npc(/^lady keli$/i)) {
             await shutJail([/^lady keli$/i]);
             const ropes = q.cnt(ITEM.rope);
             const tied = () => q.cnt(ITEM.rope) < ropes;
@@ -338,6 +340,12 @@ try {
             if (!tied()) await q.fail('rope keli');
             if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
             q.milestone(50);
+        }
+        // Keli can leave the jail and take the rope outside (3131,3242). From there no route leads to the cell door while the
+        // jail door is shut, and the client sends no use at all (hosted run 51769042475, seed 8).
+        if (!inJail(x(), z())) {
+            await jailDoor();
+            await q.walk('into jail to the cell', [{ x: 3128, z: 3245, tol: 0 }]);
         }
         // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
         await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);

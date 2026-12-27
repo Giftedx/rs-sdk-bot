@@ -2,14 +2,19 @@
 // account takes a bone, buries it where it stands and runs to the next one. World spawns keep Iron Man status
 // (rs-sdk Obj.ironmanReasonFor: a respawning item has no disqualify reason).
 import { XP_RATE } from '../../../core/src/content-facts';
+import { combatToken, siteToken } from '../../../core/src/site-census';
+import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
 
 export interface YardSpawn { x: number; z: number; id: number; xp: number; respawn: number }
 
 export const BONE_YARD = { minX: 3200, maxX: 3285, minZ: 3720, maxZ: 3755 } as const;
 
+/** The plain bones. Demon Slayer takes 25 of them for Traiborn's key. */
+export const PLAIN_BONES = 526;
+
 /** Prayer XP and respawn ticks (bones.obj bone_exp and respawnrate, 100 by default) of the bones in the yard. */
 const YARD_BONES: Readonly<Record<number, { xp: number; respawn: number }>> = {
-    526: { xp: 4.5 * XP_RATE, respawn: 100 },
+    [PLAIN_BONES]: { xp: 4.5 * XP_RATE, respawn: 100 },
     532: { xp: 15 * XP_RATE, respawn: 50 },
 };
 
@@ -19,9 +24,30 @@ export function boneYardSpawns(spawns: ReadonlyMap<number, readonly { x: number;
         .map(t => ({ x: t.x, z: t.z, id: Number(id), ...bone })));
 }
 
+/** The Prayer XP short of the goal, for each wanted bone, at which the pack starts to keep plain bones. */
+const KEEP_FROM_XP = 300;
+/**
+ * The plain bones that stay in the pack now, of the `keep` that a later quest takes. They come last, so the pack is light for
+ * most of the time: 25 bones take about 56 ticks more, against 428 and 1,296 for a chicken pen (hosted run 51764915080). One
+ * slot stays free for the next burial until `shortXp` is 0.
+ */
+export const bonesToKeep = (keep: number, shortXp: number): number =>
+    shortXp <= 0 ? keep : shortXp <= keep * KEEP_FROM_XP ? Math.max(0, keep - 1) : 0;
+
+/** Each of the 34 plain bones is back within 100 ticks. A trip at its Prayer level that gets none for so long leaves the rest to the quest. */
+const KEEP_WAIT_TICKS = 100;
+export const keepWaitOver = (shortXp: number, ticksWithoutBone: number): boolean => shortXp <= 0 && ticksWithoutBone >= KEEP_WAIT_TICKS;
+
 /** How far from the yard another player still counts as a visitor, and how long after its last sight nothing is taken. */
 const VISITOR_MARGIN = 16;
 export const VISITOR_CLEAR_MS = 60_000;
+
+/** The logged-out wait for a player who can attack, before the census of the site holds the login (gateRerunLogin). */
+const HUNTER_OFFLINE_TICKS = 75;
+/** A killer reads the same feed, so it comes to the yard after the account. The trip goes on after the wait. `combat` is
+ *  the level of the account: the census counts the players who can attack it. */
+export const yardHunterError = (players: readonly string[], combat: number): string =>
+    `bone-yard: ${players.join(',')} near the yard ${waitOfflineText(HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${combatToken(combat)} ${siteToken('bone-yard')}`;
 
 /**
  * Other players in the yard, from the world feed. A bone that another player dropped on a spawn tile ends Iron Man status

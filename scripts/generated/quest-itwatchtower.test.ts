@@ -137,3 +137,17 @@ test('watchtower opLocUntil, crest furnace jewellery, and murder search guard ag
  const murder=readFileSync('scripts/generated/quest-murder.ts','utf8');
  expect(murder).toContain('await q.waitUntil(() => ok() || (q.T() > t0 && q.dialogOpen()), 8);');
 });
+
+test('a skavid that the account talked to before ends his cave at once',()=>{
+ const server=readFileSync(base+'scripts/quests/quest_itwatchtower/scripts/skavid.rs2','utf8');
+ const script=readFileSync('scripts/generated/quest-itwatchtower.ts','utf8');
+ const regex=(name:string)=>new RegExp(new RegExp(`const ${name} = \\(m0: number\\) => seen\\(/(.*?)/i, m0\\);`).exec(script)![1]!,'i');
+ const taught=regex('taught'),understood=regex('understood');
+ const scared=server.slice(server.indexOf('[opnpc1,scared_skavid]'),server.indexOf('[opnpc1,mad_skavid]'));
+ const pages=[...scared.matchAll(/~chatnpc\("<p,\w+>([^"]*)"\)/g)].map(m=>m[1]!.replace(/\|/g,' '));
+ expect(pages.filter(p=>taught.test(p))).toEqual(['Master, my kinsmen tell me you have learned skavid. You should speak to the mad ones in their cave.','Master, how are you doing learning our language?','Those will gets you started...']);
+ expect(server.match(/mes\("You have already talked to this skavid\."\)/g)!.length).toBe(4);
+ expect(understood.test('You have already talked to this skavid.')).toBe(true);
+ expect(understood.test('It seems the skavid understood you.')).toBe(true);
+ expect(understood.test('It seems that was the wrong reply.')).toBe(false);
+});

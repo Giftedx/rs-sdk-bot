@@ -180,6 +180,17 @@ test('Mortton takes a near Loar Shadow before the shades that another player wok
     expect(pick(n(1, 'Loar Shade', 1, 198), n(2, 'Loar Shadow', 1, -1, 0))).toBeUndefined();
 });
 
+test('Mortton leaves a shadow that walks into a house, and stays on a shade that fights the player', async () => {
+    const { morttonShadeLost } = await import('../src/quest/sweep-plan');
+    const lost = (n: { hp?: number; reachable?: boolean; target?: number } | undefined) => morttonShadeLost(n, x => x.target === 352);
+    expect(lost({ reachable: true })).toBe(false);
+    // Whole route 51795641525, seed 7: the shadow stood behind the wall at 3475,3287 and the attack waited 25 ticks.
+    expect(lost({ reachable: false })).toBe(true);
+    expect(lost({ reachable: false, target: 352 })).toBe(false);
+    expect(lost({ reachable: true, hp: 0 })).toBe(true);
+    expect(lost(undefined)).toBe(true);
+});
+
 test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
     const { razmirePlanks } = await import('../src/quest/sweep-plan');
     const coins = { id: 995, count: 900 }, plank = { id: 960, count: 1 };
@@ -361,6 +372,63 @@ test('the bank pass takes the next row quest\'s kit when the slots allow: Nature
     expect(taken).toEqual(bank);
     // Too few free slots: nothing.
     expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
+});
+
+test('Tribal Totem takes the coins of the Agility potion step from its own bank stop', async () => {
+    const { prestageBankHubItems } = await sweep();
+    const bank = [{ id: 995, count: 3_380 }, { id: 303, count: 1 }], at = { x: 2443, z: 3425, level: 1 };
+    const coins = (pack: { id: number; count: number }[], rows = bank) =>
+        prestageBankHubItems('totem', ['tbwt', 'misc'], at, pack, rows, pack.length ? [] : [{ id: 995, count: 90 }], 12).filter(i => i.id === 995);
+    // 90 for the quest and 600 for the potion step, which refuses the way around Karamja below 320.
+    expect(coins([])).toEqual([{ id: 995, count: 600 }]);
+    expect(coins([{ id: 995, count: 3_000 }])).toEqual([]);
+    // An owned potion needs no arena.
+    expect(coins([], [...bank, { id: 3032, count: 1 }])).toEqual([]);
+});
+
+test('Tai Bwo Wannai Trio brings the Camelot runes for Throne of Miscellania, and its bow is the gift there', async () => {
+    const { prestageBankHubItems, wornStacksToPack } = await sweep();
+    const at = { x: 2853, z: 2956, level: 0 }, bank = [{ id: 563, count: 21 }, { id: 556, count: 200 }];
+    const runes = (magic: number, next = 'misc') => prestageBankHubItems('tbwt', [next], at, [], bank, [{ id: 563, count: 2 }], 12, magic)
+        .filter(i => i.id === 563 || i.id === 556);
+    // The two laws of the Ardougne Teleport pay the Camelot Teleport.
+    expect(runes(99)).toEqual([{ id: 556, count: 5 }]);
+    expect(runes(44)).toEqual([]);
+    expect(runes(99, 'hazeelcult')).toEqual([]);
+    const need = new Map([[841, 1]]), worn = [{ id: 841, count: 1 }];
+    expect(wornStacksToPack(need, [], worn, 'misc')).toEqual([841]);
+    expect(wornStacksToPack(need, [{ id: 841, count: 1 }], worn, 'misc')).toEqual([]);
+    expect(wornStacksToPack(need, [], worn, 'tbwt')).toEqual([]);
+});
+
+test('Demon Slayer leaves its bones in the bank when the runes of both teleports are owned', async () => {
+    const { demonBankBoneNeeds } = await sweep();
+    const base = new Map([[526, 25], [995, 1]]);
+    const bank = (bones: number, laws = 9) => [{ id: 526, count: bones }, { id: 563, count: laws }, { id: 556, count: 50 }, { id: 554, count: 9 }, { id: 557, count: 9 }];
+    expect([...demonBankBoneNeeds(base, [], bank(23), 99, 9)]).toEqual([[995, 1], [563, 2], [556, 6], [554, 1], [557, 1]]);
+    // Too few bones, one law to spend, a low Magic level, no runes, or the bones in the pack: the bones stay in the kit.
+    expect(demonBankBoneNeeds(base, [], bank(19), 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [], bank(25), 99, 1)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [], bank(25), 30, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [], [{ id: 526, count: 25 }, { id: 563, count: 9 }], 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [{ id: 526, count: 25 }], bank(0), 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(new Map([[995, 1]]), [], bank(25), 99, 9)).toEqual(new Map([[995, 1]]));
+    // The bank stop makes room for two bones of the men in any pack. Four rune stacks and three bones need seven free slots.
+    const other = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 }));
+    expect(demonBankBoneNeeds(base, other(27), bank(23), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(21), bank(22), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(22), bank(22), 99, 9)).toEqual(base);
+});
+
+test('Demon Slayer brings the clay and the skirt of Prince Ali Rescue from Varrock when its bones stay in the bank', async () => {
+    const { princeKitNeeds } = await sweep();
+    const base = new Map([[995, 1], [563, 2]]);
+    expect([...princeKitNeeds(base, [], [], ['sheep', 'prince'])]).toEqual([[995, 1], [563, 2], [434, 1], [1013, 1]]);
+    expect(princeKitNeeds(base, [{ id: 1761, count: 1 }], [{ id: 1013, count: 1 }], ['prince'])).toEqual(base);
+    expect(princeKitNeeds(base, [], [], ['sheep', 'cog'])).toEqual(base);
+    const bones = new Map([[526, 25]]);
+    expect(princeKitNeeds(bones, [], [], ['prince'])).toEqual(bones);
+    expect(princeKitNeeds(base, Array.from({ length: 25 }, () => ({ id: 526, count: 1 })), [], ['prince'])).toEqual(base);
 });
 
 test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {

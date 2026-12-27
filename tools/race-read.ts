@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { liveRoot } from '../packages/core/src/practice-paths';
+import { prayerBonesTarget, QUEST_PRAYER_XP } from '../packages/core/src/prayer-bones';
 import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
@@ -14,13 +15,12 @@ import {
 } from '../packages/planner/src/race-splits';
 import { deferTarget, hardNeedsMet, holdsRow, readSiteWait } from '../scripts/ironman-live-run/contested-defer';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
-import { stageLogDir } from '../scripts/ironman-live-run/stage-logs';
-import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
-import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
+import { accountLogs, boardTicks, type JoinedLogs } from '../scripts/ironman-live-run/stage-clock';
+import { XP_99, type StageState } from '../scripts/ironman-live-run/stage-receipt';
+import { readIronmanRows, type IronmanRow } from './live-rows';
 
-const RELOG_TICKS = 6;
 /** The length of a server tick. A status file does not tell it: its session starts before the login, and a login can take 21 s. */
-const TICK_MS = 400;
+export const TICK_MS = 400;
 /** The passes of a row, newest first, that set its usual ticks. */
 const USUAL_PASSES = 3;
 /** A row that ran in more than one attempt starts earlier than its end less its ticks, by about this much. */
@@ -34,64 +34,6 @@ const LONG_ROW_TICKS = 10_000;
 
 /** The last session of a status file: its start, its tick, and the time of that tick. */
 interface Session { started: number; tick: number; at: number }
-/**
- * A stage in the joined logs: its ticks, its relogs, the board clock at its end, and the time of its first attempt.
- * `fresh` is set when no session was open at that time. `sure` is false when a session of the stage broke off with no
- * end line, or when only a health line tells where the stage took over its session or handed it on. A health line can be
- * 150 ticks away from that place.
- */
-interface StageCount { ticks: number; relogs: number; end: number; from: number; fresh: boolean; sure: boolean }
-/** The ticks that some stages add to each open board. */
-const boardTicks = (stages: readonly StageCount[]): number => stages.reduce((n, s) => n + s.ticks + RELOG_TICKS * s.relogs, 0);
-
-/** The logs of one account as one clock. `starts` has the clock at the start of each stage attempt, `loginAt` the attempt of the last login. */
-interface JoinedLogs { clock: number; last: number | undefined; loginAt: number; starts: { at: number; clock: number }[]; stages: Map<string, StageCount> }
-
-/**
- * Joins the stage logs of one account in time order. A stage that takes over the session of the stage before it goes on
- * from that stage's last tick, so the ticks between the two logs count too. `last` is the newest session tick.
- */
-export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): JoinedLogs {
-    const spans = logs.flatMap(l => l.count.spans.map(s => ({ ...s, stage: l.stage }))).sort((a, b) => a.at - b.at);
-    const stages = new Map<string, StageCount>();
-    const starts: JoinedLogs['starts'] = [];
-    let ticks = 0, logins = 0, loginAt = 0, last: number | undefined, closed = false;
-    // The part of the open session before this one: its stage, its attempt, and whether its last tick is the end of its stage.
-    let open: { stage: StageCount; at: number; known: boolean } | undefined;
-    const clock = () => ticks + RELOG_TICKS * Math.max(0, logins - 1);
-    for (const s of spans) {
-        if (s.at !== starts.at(-1)?.at) starts.push({ at: s.at, clock: clock() });
-        // A login line proves a new session only after the end of the session before it: a helper logs in too. A tick
-        // that falls always proves one, and so does a stage total with no session open.
-        const login: boolean = last === undefined ? s.login : closed && (s.login || s.first === undefined && !!s.own) || s.first !== undefined && s.first < last;
-        let stage = stages.get(s.stage);
-        if (!stage) stages.set(s.stage, stage = { ticks: 0, relogs: 0, end: 0, from: s.at, fresh: closed, sure: true });
-        // The open session broke off: a login follows it, or its stage starts again.
-        if (open && (login || open.stage === stage && open.at !== s.at)) open.stage.sure = false;
-        else if (open && open.stage !== stage && !open.known) open.stage.sure = stage.sure = false;
-        if (login) {
-            stage.relogs += (logins ? 1 : 0) + (s.relogs ?? 0);
-            logins += 1 + (s.relogs ?? 0);
-            last = 0; loginAt = s.at; closed = false;
-        }
-        const from = last ?? s.first, counted = from !== undefined && (s.first !== undefined || s.own !== undefined);
-        if (counted) {
-            const seen = s.first === undefined ? from : s.last;
-            const to = s.closed || last === undefined ? seen : Math.max(seen, from + (s.own ?? 0));
-            ticks += to - from;
-            stage.ticks += to - from;
-            last = to;
-            closed = s.closed;
-        }
-        // An attempt with no login and no tick, while no session is open, opens none.
-        if (closed) open = undefined;
-        else if (open || login || counted) open = { stage, at: s.at, known: s.own !== undefined };
-        stage.end = clock();
-    }
-    if (open && !open.known) open.stage.sure = false;
-    return { clock: clock(), last, loginAt, starts, stages };
-}
-
 /**
  * The most that the logged clock can show at time `at`. A stage attempt adds at most one tick for each tick length after
  * its start, and at most the ticks up to the next attempt.
@@ -137,17 +79,6 @@ export function confirmedRows(rows: readonly { end: number; times: readonly numb
 /** What the hiscores say of one account: the times of its complete skill boards, its newest time, and when they were read. */
 interface Observed { complete: ReadonlyMap<string, number>; newest: number; at: number }
 
-/** The stage logs of a folder in plan order: a folder can list its files in any order, and a log can have no start time. */
-export const stageLogNames = (names: readonly string[]): string[] =>
-    names.filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')).sort();
-
-function accountLogs(liveDir: string, account: string): JoinedLogs {
-    const dir = stageLogDir(liveDir, account);
-    let files: string[] = [];
-    try { files = stageLogNames(readdirSync(dir)); } catch { /* no log yet */ }
-    return joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
-}
-
 /**
  * The practice run of one account's own order (tools/ironman-calibrate.ts --practice): the ticks of each row, and the row
  * that closed each board. The ticks lie in scripts/, where a worker release holds them. The closing rows lie in tools/.
@@ -157,16 +88,27 @@ export const PRACTICE_CLOSES_FILE = join(import.meta.dir, 'ironman-practice-clos
 export type PracticeTicks = Readonly<Record<string, { run: string; ticks: Readonly<Record<string, number>> } | undefined>>;
 export type PracticeCloses = Readonly<Record<string, { run: string; closes: Readonly<Record<string, string>> } | undefined>>;
 
+/** The short rows that a run passed: their ticks in the run, and in the practice of its own order. */
+export function shortRowTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[]): { live: number; planned: number } {
+    const short = passes.filter(p => practice[p.row] !== undefined && practice[p.row]! < LONG_ROW_TICKS);
+    return { live: short.reduce((n, p) => n + p.ticks, 0), planned: short.reduce((n, p) => n + practice[p.row]!, 0) };
+}
+
+/**
+ * The practice ticks of short rows after which the pace of a run itself counts as much as the pace that it starts with.
+ * The first rows tell little: `start` takes 3 ticks in practice and 6 live, which is no sign that a quest takes double.
+ */
+const PACE_TICKS = 20_000;
+
 /**
  * The ticks to expect of each row in the order of one account: its practice ticks, and for a short row times the pace of
- * this run against practice over the short rows that it passed. The other runs do not tell this. They play the same row
+ * this run against practice. The pace starts at `usual`, that of our finished runs against their own practice, and the
+ * short rows that the run passed move it. The row ticks of the other runs do not tell this. They play the same row
  * at another place: Herblore takes them 22,000 ticks or more before Slayer and 5 ticks after it, because the Slayer kills
  * drop the herbs, and a quest that moves to another row takes its ticks along.
  */
-export function ownOrderTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[]): Map<string, number> {
-    const short = passes.filter(p => practice[p.row] !== undefined && practice[p.row]! < LONG_ROW_TICKS);
-    const live = short.reduce((n, p) => n + p.ticks, 0), planned = short.reduce((n, p) => n + practice[p.row]!, 0);
-    const pace = live > 0 && planned > 0 ? live / planned : 1;
+export function ownOrderTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[], usual = 1): Map<string, number> {
+    const { live, planned } = shortRowTicks(practice, passes), pace = (live + PACE_TICKS * usual) / (planned + PACE_TICKS);
     return new Map(Object.entries(practice).map(([row, ticks]) => [row, ticks < LONG_ROW_TICKS ? Math.round(ticks * pace) : ticks]));
 }
 
@@ -221,18 +163,42 @@ function readRunFiles(liveDir: string, account: string, times: ReadonlyMap<strin
 
 /** A row starts at once after the row before it. The runner is offline, or an attempt has no log, when the row starts later than this. */
 const ROW_GAP_MS = 5 * 60_000;
+const lower = (counts: Record<string, number>) => Object.fromEntries(Object.entries(counts).map(([name, n]) => [name.toLowerCase(), n]));
+/** Only the two blocks that use stock need to read the item names of a receipt. */
+function stock(items: Receipt['items']) {
+    if (!items || typeof items !== 'object' || Array.isArray(items) || !Object.values(items).every(n => Number.isSafeInteger(n) && n >= 0)) return;
+    return lower(items);
+}
+
 /** What a row gave: the difference of the receipts after and before it. */
-function workOf(before: Receipt | null, after: Receipt | null): RowWork | null {
+function workOf(row: string, before: Receipt | null, after: Receipt | null): RowWork | null {
     if (!before || !after) return null;
     const xp: Record<string, number> = {};
     for (const [skill, now] of Object.entries(after.skills)) {
         const got = Math.min(now, XP_99) - Math.min(before.skills[skill] ?? 0, XP_99);
         if (got > 0) xp[skill] = got;
     }
-    return { qp: after.qp - before.qp, xp };
+    const work: RowWork = { qp: after.qp - before.qp, xp };
+    const items = row === 'mine-zoo-iron' ? stock(after.items) : row === 'legends-quest' ? stock(before.items) : undefined;
+    if (row === 'mine-zoo-iron' && items) {
+        const axe = ['rune axe', 'adamant axe', 'mithril axe', 'black axe', 'steel axe', 'iron axe', 'bronze axe'].find(name => (items[name] ?? 0) > 0);
+        work.supplies = { iron: items['iron ore'] ?? 0, axe };
+    }
+    if (row === 'legends-quest' && items && before.skills.prayer !== undefined) {
+        const reserve = Array.isArray(before.quests) && before.quests.some(q => typeof q === 'string' && q.toLowerCase() === 'watch tower') ? 0 : 1;
+        const owned = Math.max(0, (items['dragon bones'] ?? 0) - reserve);
+        const target = prayerBonesTarget({ prayerXp: before.skills.prayer, pendingXp: QUEST_PRAYER_XP['Legends Quest']!, bigBones: items['big bones'] ?? 0 });
+        work.supplies = { dragonBonesShort: Math.max(0, target - owned) };
+    }
+    return work;
 }
 /** The number of boards that are open once `closed` are complete. Overall closes with the last skill. */
 const openBoards = (closed: ReadonlySet<string>): number => BOARD_COUNT - closed.size - Number([...SKILLS].every(skill => closed.has(skill)));
+/** The number of boards that were open when an account played `row`: no row that passed before it had closed them. */
+export function openBoardsAt(liveDir: string, account: string, row: string): number {
+    const passed = [...passedRows(liveDir, account)], at = passed.find(([id]) => id === row)?.[1].at ?? Infinity;
+    return openBoards(new Set(closedBoards([], new Map(passed.filter(([id, p]) => id !== row && p.at <= at))).keys()));
+}
 
 /**
  * The passes of one run, in the order played. A pass counts each attempt under each stage id of its row. It is clean when
@@ -250,10 +216,10 @@ function runPasses(account: string, log: JoinedLogs, rows: ReadonlyMap<string, P
         const first = parts[0];
         // A row with no log here has no ticks to show.
         if (!first) return [];
-        const whole = first.from > 0 && (!before || first.from <= before.at + ROW_GAP_MS || first.fresh);
+        const hunts = parts.flatMap(s => s.hunts), whole = first.from > 0 && (!before || first.from <= before.at + ROW_GAP_MS || first.fresh);
         return [{
             account, row, at, open, ticks: boardTicks(parts), clean: whole && confirmed[i]! && parts.every(s => s.sure),
-            work: workOf(before ? before.state : { qp: 0, skills: {} }, state),
+            work: workOf(row, before ? before.state : { qp: 0, skills: {} }, state), ...hunts.length ? { hunts } : {},
         }];
     });
 }
@@ -285,7 +251,7 @@ function readClock(log: JoinedLogs, row: string | undefined, status: Session | n
 }
 
 /** What a receipt shows: the Quest Points, and the XP of each skill by its board id. */
-interface Receipt { qp: number; skills: Readonly<Record<string, number>> }
+type Receipt = Pick<StageState, 'qp' | 'skills' | 'items' | 'quests'>;
 /** A passed plan row: its stage id, the time at which it passed, and its receipt. The receipt is null when the state file holds none. */
 export interface PassedRow { stage: string; at: number; state: Receipt | null }
 
@@ -334,6 +300,16 @@ function readSnapshot(main: string, faults: string[]): IronSnapshot | null {
     try {
         const snapshot = readJson(file) as Partial<IronSnapshot>;
         if (!Array.isArray(snapshot.boards) || !snapshot.boards.every(b => Array.isArray(b?.rows))) throw Error(`${basename(file)} holds no boards`);
+        // The race reads only the board rows. Older snapshots can lack the all-player rows and history.
+        const validTime = (r: { level: number; ticks: number }) =>
+            Number.isSafeInteger(r?.level) && r.level >= 0 && Number.isSafeInteger(r.ticks) && r.ticks >= 0;
+        if (!snapshot.boards.every(b => Number.isSafeInteger(b.category) &&
+            b.rows.every(r => typeof r?.name === 'string' && validTime(r))) ||
+            (snapshot.others != null && (!Array.isArray(snapshot.others) || !snapshot.others.every(o =>
+                typeof o?.name === 'string' && Array.isArray(o.boards) &&
+                o.boards.every(b => Number.isSafeInteger(b?.category) && validTime(b)))))) {
+            throw Error(`${basename(file)} has an invalid board row`);
+        }
         return snapshot as IronSnapshot;
     } catch (e) {
         faults.push(`No hiscore times: ${(e as Error).message}. Finished runs show as offline until the next hiscore read.`);
@@ -349,7 +325,9 @@ function passedRows(liveDir: string, account: string): Map<string, PassedRow> {
         const stages = (readJson(join(liveDir, f)) as { stages?: Record<string, { status?: string; finishedAt?: string; receipt?: { state?: Partial<Receipt> | null } | null } | null> }).stages ?? {};
         for (const [id, s] of Object.entries(stages)) if (s?.status === 'passed') {
             const state = s.receipt?.state;
-            out.set(rowOf(id), { stage: id, at: Date.parse(s.finishedAt ?? '') || Infinity, state: state?.skills ? { qp: state.qp ?? 0, skills: Object.fromEntries(Object.entries(state.skills).map(([skill, xp]) => [skill.toLowerCase(), xp])) } : null });
+            out.set(rowOf(id), { stage: id, at: Date.parse(s.finishedAt ?? '') || Infinity, state: state?.skills ? {
+                qp: state.qp ?? 0, skills: lower(state.skills), items: state.items, quests: state.quests,
+            } : null });
         }
     }
     return out;
@@ -377,6 +355,7 @@ function waitingRows(main: string, account: string, order: readonly PlannedRow[]
 const SITE_WANTS: Readonly<Record<ResourceSite, string>> = {
     'heroes-runite': 'runite ore', 'shilo-gems': 'the gem rocks of Shilo Village', 'yanille-druids': 'the chaos druids at Yanille',
     'taverley-druids': 'the chaos druids at Taverley', 'ardougne-druids': 'the chaos druids at Ardougne',
+    'wild-course': 'an empty Wilderness Agility course', 'bone-yard': 'an empty Wilderness bone yard',
 };
 /** Why a logged-out run is no fault: its stage rests until a contested place is ready again (contested-defer.ts SiteWait). */
 function restingStage(main: string, account: string, stage: string | undefined, now: number): string[] {
@@ -413,8 +392,12 @@ export function readRace(main: string, now: number): Race {
     // The plan is that of the runs in play. With none in play it is that of any run.
     const inPlay = rows.filter(r => !done.has(r.account));
     const labels = new Map((inPlay.length ? inPlay : rows.slice(0, 1)).flatMap(r => accountPlanSchedule(r.account).order.map(row => [row.id, row.label] as const)));
-    const gold = goldPasses([...labels.keys()], rows.flatMap(r => blockPasses(passesOf(r.account))));
+    const blocks = rows.flatMap(r => blockPasses(passesOf(r.account)));
+    const gold = goldPasses([...labels.keys()], blocks);
+    const peers = Map.groupBy(blocks.filter(p => p.clean && p.ticks > 0 && gold.has(p.row)).sort((a, b) => a.ticks - b.ticks), p => p.row);
     const practice = readJson(PRACTICE_TICKS_FILE) as PracticeTicks, practiceCloses = readJson(PRACTICE_CLOSES_FILE) as PracticeCloses;
+    const paces = [...done].flatMap(account => practice[account] ? [shortRowTicks(practice[account]!.ticks, passesOf(account))] : []);
+    const sum = (of: 'live' | 'planned') => paces.reduce((n, p) => n + p[of], 0), usualPace = sum('live') > 0 && sum('planned') > 0 ? sum('live') / sum('planned') : 1;
     const readRun = (r: IronmanRow) => {
         const file = files.get(r.account)!;
         if (file instanceof Error) throw file;
@@ -426,7 +409,7 @@ export function readRace(main: string, now: number): Race {
         const session = readSession(main, r.account);
         const current = r.stage && r.stage.status !== 'passed' ? rowOf(r.stage.stage) : undefined;
         const own = practice[r.account], ownOrder = loadIronmanAccountOrder(r.account);
-        const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes)]) : usual;
+        const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes, usualPace)]) : usual;
         const planned = plannedRows(r.account, expected), passed = new Set(file.rows.keys());
         const closed = closedBoards(planned, file.rows);
         const { clock, stageTicks, endOf } = readClock(file.log, current, session, closed, seen);
@@ -436,9 +419,11 @@ export function readRace(main: string, now: number): Race {
         const fault = ownOrder?.some(row => !passed.has(row)) ? practiceFault(r.account, ownOrder, own) : null;
         if (fault) faults.push(fault);
         const row = accountPlanSchedule(r.account).order.find(x => x.id === current), receipt = [...file.rows.values()].sort(inTime).at(-1)?.state ?? null;
+        const hunts = [...file.log.stages].flatMap(([id, s]) => row && rowOf(id) === row.id ? s.hunts : []);
         const running: RowPass[] = row ? [{
             account: r.account, row: row.id, ticks: stageTicks, at: now, open: openBoards(new Set(closed.keys())), clean: false, running: true,
             work: { qp: row.qpGained, xp: Object.fromEntries(row.skillsCompletedHere.map(skill => [skill, Math.max(0, XP_99 - (receipt?.skills[skill] ?? 0))])) },
+            ...hunts.length ? { hunts } : {},
         }] : [];
         return raceRun({
             account: r.account, state: stateOf(r), note: r.hold, clock, order, passed,
@@ -446,7 +431,7 @@ export function readRace(main: string, now: number): Race {
             current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
             source: own ? `practice run ${own.run}` : usual.size ? 'our last three runs' : 'the plan',
             waiting: [...r.online || r.hold ? [] : restingStage(main, r.account, r.stage?.stage, now), ...waitingRows(main, r.account, planned, started)],
-            lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels),
+            lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels, peers),
         }, snapshot, best);
     };
     // A damaged file of one run hides that run only, and the page says so: a clock with rows missing would be false.
@@ -455,7 +440,7 @@ export function readRace(main: string, now: number): Race {
     });
     runs.sort((a, b) => Number(b.state === 'playing') - Number(a.state === 'playing') || b.clock - a.clock);
     return {
-        at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, target: overallTarget(snapshot), best, gold: goldSplits(gold),
-        finished: finished.map(f => ({ ...f, lost: lostRows(blockPasses(passesOf(f.account)), gold, labels) })), runs, faults,
+        at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, target: overallTarget(snapshot), second: overallTarget(snapshot, 2), best, gold: goldSplits(gold),
+        finished: finished.map(f => ({ ...f, lost: lostRows(blockPasses(passesOf(f.account)), gold, labels, peers) })), runs, faults,
     };
 }

@@ -22,6 +22,7 @@ import {
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { HERO_ARMOUR, HERO_COIN_RESERVE, HERO_DEFER_GERRANT_MIN_COINS, HERO_POST_ARMOUR_COINS, HERO_PRICE_MARGIN, HERO_VIALS, heroHerbDeferred, heroIceWeaponId, heroResumeKitHeld, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 
 export const HERO_PREP_ITEMS = {
@@ -61,6 +62,8 @@ export function buildHeroPrepPackRequests(
     bank: Record<number, number>,
     opts?: { attackLevel?: number; herbVial?: number },
 ): Array<{ id: number; amount: number }> {
+    // The laws of a later row stay in the bank (WALK_RESERVE_COUNTS).
+    const laws = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) - (envReserveCounts()?.lawrune ?? 0);
     const packRequests: Array<{ id: number; amount: number }> = [
         { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
         { id: opts?.herbVial ?? HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
@@ -80,9 +83,7 @@ export function buildHeroPrepPackRequests(
     if ((bank[HERO_PREP_ITEMS.dustyKey] ?? 0) > 0) {
         packRequests.push({ id: HERO_PREP_ITEMS.dustyKey, amount: 1 });
     }
-    if ((bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0) {
-        packRequests.push({ id: HERO_PREP_ITEMS.lawRune, amount: Math.min(bank[HERO_PREP_ITEMS.lawRune] ?? 0, 10) });
-    }
+    if (laws > 0) packRequests.push({ id: HERO_PREP_ITEMS.lawRune, amount: Math.min(laws, 10) });
     if ((bank[HERO_PREP_ITEMS.airRune] ?? 0) > 0) {
         packRequests.push({ id: HERO_PREP_ITEMS.airRune, amount: Math.min(bank[HERO_PREP_ITEMS.airRune] ?? 0, 60) });
     }

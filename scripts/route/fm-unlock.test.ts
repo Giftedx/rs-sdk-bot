@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { dangerTiles } from '../../packages/core/src/danger';
-import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, kitMoves, kitTarget, logsFor, pickChopTree, selectChopZone, starterRoom, starterWear } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -63,6 +63,40 @@ test('chop does not spin on stale dialog.isOpen within the same tick as sendInte
     try {
         await chop(s, 1);
         expect(interacts).toBe(1);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('a tree click that the server drops goes out again after 6 idle ticks', async () => {
+    let tick = 0, logs = 0;
+    const clicks: number[] = [], listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        if (clicks.length > 1 && tick - clicks[1]! >= 3) logs = 1;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const pack = () => (logs ? [{ id: 1511, count: logs, slot: 0 }] : []);
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => ({
+                player: { worldX: TREE_STAND.x, worldZ: TREE_STAND.z, level: 0, animId: clicks.length > 1 ? 879 : -1 },
+                inventory: pack(),
+                nearbyLocs: [{ id: 1278, name: 'Tree', x: 3085, z: 3243, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] }],
+                modalOpen: false,
+            }),
+            getInventory: pack,
+            getDialog: () => ({ isOpen: false }),
+            sendInteractLoc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as any;
+    try {
+        await chop(s, 1);
+        expect(clicks).toHaveLength(2);
+        expect(clicks[1]! - clicks[0]!).toBeLessThanOrEqual(8);
     } finally {
         clearInterval(timer);
     }
@@ -133,4 +167,105 @@ test('every chop stand the zones allow and the north corridor lie outside the re
 test('a held knife keeps one log for the 3-tick mining of the next row', () => {
     expect(chopGoal(8, true)).toBe(9);
     expect(chopGoal(8, false)).toBe(8);
+});
+
+test('the spare logs of a later quest hold the log of the 3-tick mining', () => {
+    expect(chopGoal(8, true, 6)).toBe(14);
+    expect(chopGoal(8, false, 6)).toBe(14);
+    expect(chopGoal(1, true, 6)).toBe(7);
+    // The bank holds the six: only the log of the next row is cut.
+    expect(chopGoal(8, true, 6 - 6)).toBe(9);
+    expect(chopGoal(8, false, 6 - 9)).toBe(8);
+});
+
+test('the kit settings are off without the environment of the row', () => {
+    expect(fmUnlockKit({})).toEqual({ spareLogs: 0, keep: null, waterfall: false, cheese: false });
+    const kit = fmUnlockKit({ FM_UNLOCK_SPARE_LOGS: '6', FM_UNLOCK_KEEP: '946,1511,995' });
+    expect(kit.spareLogs).toBe(6);
+    expect(fmUnlockKit({ FM_UNLOCK_WATERFALL: '1' })).toMatchObject({ waterfall: true, cheese: false });
+    expect(fmUnlockKit({ FM_UNLOCK_WATERFALL: '1', FM_UNLOCK_CHEESE: '1' }).cheese).toBe(true);
+    expect([...kit.keep!.keys()]).toEqual([946, 1511, 995]);
+    expect(() => fmUnlockKit({ FM_UNLOCK_SPARE_LOGS: '28' })).toThrow('invalid FM_UNLOCK_SPARE_LOGS');
+});
+
+test('a full pack wears the starter sword and shield for the logs', () => {
+    const pack = [{ id: 1277 }, { id: 1171 }, { id: 1511 }];
+    // 16 items after Cook's Assistant and 3 logs of the Wizards' Tower: 11 more logs are 2 slots short.
+    expect(freeSlotsShort(19, 3, 14, true)).toBe(2);
+    expect(starterWear(2, pack, [])).toEqual([1277, 1171]);
+    expect(starterWear(1, pack, [])).toEqual([1277]);
+    expect(starterWear(2, pack, [{ slot: 3 }])).toEqual([1171]);
+    expect(starterWear(0, pack, [])).toEqual([]);
+});
+
+test('the kitchen pack stays on the Lumbridge route through a delayed shield or one lost equip click', async () => {
+    for (const delay of [1, 3, 'lost', 'blocked'] as const) {
+        let tick = 0;
+        const clicks: number[] = [];
+        const worn: { slot: number }[] = [];
+        const pack = [{ id: 1277, slot: 0 }, { id: 1171, slot: 1 }];
+        const listeners = new Set<() => void>();
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async ({ slot }: { slot: number }) => { clicks.push(slot); },
+            sdk: { getInventory: () => pack, getEquipment: () => worn, getState: () => ({}) },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            if (tick === 1) { pack.shift(); worn.push({ slot: 3 }); }
+            if (tick === delay || (delay === 'lost' && clicks.length === 3)) { pack.pop(); worn.push({ slot: 5 }); }
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        try {
+            await starterRoom(s as unknown as Parameters<typeof starterRoom>[0], () => pack.length);
+            expect(pack.length).toBe(delay === 'blocked' ? 1 : 0);
+            expect(clicks).toEqual(typeof delay === 'number' ? [0, 1] : [0, 1, 1]);
+            expect(tick).toBeLessThanOrEqual(6);
+        } finally { clearInterval(timer); }
+    }
+});
+
+test('the bank stop takes out what the pack keeps and lacks', () => {
+    expect(kitTarget(1511, 6, [])).toBe(6);
+    // Runes and coins are stacks, the pickaxe is one item, and a worn sword needs no second one.
+    expect(kitTarget(556, 6, [])).toBe(Infinity);
+    expect(kitTarget(995, 6, [])).toBe(Infinity);
+    expect(kitTarget(1265, 6, [])).toBe(1);
+    expect(kitTarget(1277, 6, [{ id: 1277 }])).toBe(0);
+});
+
+test('an impossible fit goes to the bank without eating, and an unconfirmed bite is never repeated', async () => {
+    const clicks: number[] = [];
+    let tick = 0;
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            const timer = setInterval(() => { tick++; cb(); }, 1);
+            return () => clearInterval(timer);
+        },
+        direct: async ({ slot }: { slot: number }) => { clicks.push(slot); },
+        sdk: { getInventory: () => [{ id: 315, slot: 7 }], getEquipment: () => [], getState: () => ({}) },
+    } as unknown as Parameters<typeof starterRoom>[0];
+    await starterRoom(s, () => 2);
+    expect(clicks).toEqual([]);
+    expect(tick).toBe(0);
+    await starterRoom(s, () => 1);
+    expect(clicks).toEqual([7]);
+    expect(tick).toBe(3);
+});
+
+test("the pack brings the starter runes for Betty's shelf, and one mind rune stays in the bank for Legends' Quest", () => {
+    const keep = new Map([946, 1511, 995].map(id => [id, 1])), purse = [{ id: 558, leave: 1 }, { id: 559, leave: 0 }];
+    const of = (row: Record<number, number>) => (id: number) => row[id] ?? 0;
+    const moves = (bank: Record<number, number>, pack: Record<number, number>, runes = purse) => kitMoves(keep, runes, 6, of(bank), of(pack), []);
+    // The runes are in the pack: one mind rune goes in, and nothing of them comes out.
+    expect(moves({ 995: 25 }, { 946: 1, 1511: 6, 558: 15, 559: 2 })).toEqual({ ids: new Set([946, 1511, 995, 558, 559]), take: [{ id: 995, amount: 25 }], give: [{ id: 558, amount: 1 }] });
+    // The whole pack went to the bank before the chop.
+    expect(moves({ 946: 1, 995: 25, 558: 15, 559: 2 }, { 1511: 6 })).toMatchObject({ take: [{ id: 946, amount: 1 }, { id: 995, amount: 25 }, { id: 558, amount: 14 }, { id: 559, amount: 2 }], give: [] });
+    // A second start finds the one in the bank, and a single mind rune is not split.
+    expect(moves({ 558: 1 }, { 946: 1, 1511: 6, 995: 25, 558: 14, 559: 2 })).toMatchObject({ take: [], give: [] });
+    expect(moves({}, { 558: 1 }).give).toEqual([]);
+    // Waterfall Quest lacks no earth rune, or its stop is off: the runes go to the bank with the rest.
+    expect(moves({ 995: 25 }, { 558: 15, 559: 2 }, []).ids).toEqual(new Set([946, 1511, 995]));
 });

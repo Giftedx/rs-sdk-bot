@@ -17,6 +17,16 @@ export function wantsEntranaVial(heroState: string | undefined, vialsHeld: numbe
     return heroState !== 'complete' && vialsHeld === 0 && packUsed <= ENTRANA_VIAL_MAX_PACK;
 }
 
+// The altar of the Entrana church (maps/m44_52.jm2 LOC 0 37 20), about 20 tiles from the gangplank.
+export const ENTRANA_ALTAR = { id: 409, x: 2853, z: 3348 } as const;
+/**
+ * The cave monk takes 95% of the Prayer level, not of the points left (cave_monk.rs2 stat_sub(prayer, 0, 95)): 76 at level
+ * 81. A flicked Protect from Melee spends no point but needs one, so an account that would keep fewer than two prays first.
+ */
+export function entranaAltarWanted(points: number, base: number): boolean {
+    return points < base && points - Math.trunc((base * 95) / 100) < 2;
+}
+
 export function lostCityRoute(value: string | undefined) {
     if (value === undefined) return defaultRoute;
     if (value === 'wind-bolt') return windBoltRoute;

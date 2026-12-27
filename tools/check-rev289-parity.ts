@@ -779,7 +779,7 @@ export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev
             const rel = relative(repoRoot, p).replace(/\\/g, '/');
             let data: unknown;
             try { data = JSON.parse(readFileSync(p, 'utf8')); } catch { continue; }
-            const scanJson = (v: unknown, jsonPath: string) => {
+            const scanJson = (v: unknown, jsonPath: string, supplyId?: unknown) => {
                 if (Array.isArray(v)) {
                     v.forEach((x, idx) => {
                         if (typeof x === 'number' && /(?:^|\.)items$/i.test(jsonPath) && !baseline.objById.has(x)) {
@@ -813,10 +813,13 @@ export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev
                     if (typeof o.locId === 'number' && !baseline.locById.has(o.locId)) {
                         issues.push({ scope, file: `${rel}:${jsonPath}.locId`, detail: `non-rev-289 loc ID ${o.locId}` });
                     }
-                    for (const [k, val] of Object.entries(o)) scanJson(val, jsonPath ? `${jsonPath}.${k}` : k);
+                    for (const [k, val] of Object.entries(o)) {
+                        scanJson(val, jsonPath ? `${jsonPath}.${k}` : k, k === 'item' ? o.itemId ?? o.objId : undefined);
+                    }
                 } else if (typeof v === 'string' && BANNED_ITEM_PHRASES_COMBINED_RE.test(v)) {
-                    for (const { phrase, re } of BANNED_ITEM_PHRASE_MATCHERS) {
-                        if (baseline.objNames.has(phrase)) continue;
+                    for (const { phrase, id, re } of BANNED_ITEM_PHRASE_MATCHERS) {
+                        if (id === undefined ? baseline.objNames.has(phrase)
+                            : (supplyId === undefined || supplyId === id) && baseline.objNameById.get(id)?.toLowerCase() === phrase) continue;
                         if (re.test(v)) {
                             issues.push({ scope, file: `${rel}:${jsonPath}`, detail: `post-rev-289 item phrase "${phrase}"` });
                         }

@@ -14,6 +14,8 @@ const fleet = new Set(['mybot']);
 
 test('hiscore player rows keep skill boards above level 1', () => {
     const html = '<td>Overall</td> <td>12</td> <td>1,881</td> <td>3h 58m 1s</td> <td>Attack</td> <td>1,234</td> <td>75</td> <td>3h 2m 1s</td> <td>Defence</td> <td>9</td> <td>1</td> <td>5s</td>';
+    // The page of the game calls the board Overall "Maxed".
+    expect(hiscoreRows(html.replace('Overall', 'Maxed'), ['Overall'])).toEqual([{ board: 'Overall', rank: 12, level: 1881, time: '3h 58m 1s' }]);
     expect(hiscoreRows(html, ['Overall', 'Attack', 'Defence', 'Magic'])).toEqual([{ board: 'Overall', rank: 12, level: 1881, time: '3h 58m 1s' }, { board: 'Attack', rank: 1234, level: 75, time: '3h 2m 1s' }]);
 });
 test('the roster lists players seen in the last 30 seconds', () => {

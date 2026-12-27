@@ -31,9 +31,18 @@ test('the owner overlay shows current goal evidence without a target for every b
  expect(fleetOverlay({...goals,main:{rank:null,rankAt:null}})).not.toContain('Main Overall');
 });
 
+test('both overlays count the Iron Man boards that we lead beside the main boards',()=>{
+ const now=Date.now(),ironmanRivals=[{board:'Overall',ours:{rank:1}},{board:'Attack',ours:{rank:3}},{board:'Fishing',ours:null},{board:'Quest Points',ours:{rank:1}}];
+ const goals={version:1,main:{rank:2,rankAt:now-1000},quests:{complete:45,total:68}};
+ for(const owner of [true,false]){
+  const text=fleetOverlay(goals,owner,{now,ironmanRivals}).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+  expect(text).toContain('Iron Man #1s 2 / 4');expect(text.includes('Main boards at #1 1')).toBe(!owner);
+ }
+});
+
 test('the public overlay uses observed fleet hiscores and omits private owner goals',()=>{
  const html=fleetOverlay({version:1,main:{rank:2},quests:{complete:45,total:68}},false);
- expect(html).toContain('Fleet hiscores');expect(html).toContain('Boards at #1');
+ expect(html).toContain('Fleet hiscores');expect(html).toContain('Main boards at #1');expect(html).not.toContain('Iron Man #1s');
  expect(html).not.toContain('Project goals');expect(html).not.toContain('45 / 68');
  expect(html).not.toContain('Race to #1');expect(html).not.toContain(' / 1');
 });
@@ -113,14 +122,16 @@ test('dialog keyboard events leave the bank and game tabs behind them unchanged'
  const start=shell.lastIndexOf("  window.addEventListener('keydown',e=>{");
  const code=shell.slice(start,shell.indexOf('  window.atlasClient=',start));
  const run=(modal:boolean,key:string)=>{
-  const removed:string[]=[];let listener:any,tabChanges=0;
+  const removed:string[]=[];let listener:any,tabChanges=0,prevented=false;
   const window={atlasWallOn:()=>false,addEventListener:(_type:string,fn:any)=>listener=fn};
   new Function('window','document','focus','focusOpen','wallEnd','context','hud','gamePanel',`let selectedTab='inventory';${code}`)(window,{body:{}},{classList:{contains:()=>false}},()=>{},()=>false,null,{querySelector:(s:string)=>({remove:()=>removed.push(s)}),classList:{remove:()=>{}}},()=>tabChanges++);
-  listener({key,target:{tagName:'BUTTON',closest:()=>modal?{}:null},preventDefault:()=>{},stopPropagation:()=>{}});
-  return {removed,tabChanges};
+  listener({key,target:{tagName:'BUTTON',closest:()=>modal?{}:null},preventDefault:()=>{prevented=true;},stopPropagation:()=>{}});
+  return {removed,tabChanges,prevented};
  };
  expect(run(true,'Escape').removed).toEqual([]);expect(run(true,'F2').tabChanges).toBe(0);
- expect(run(false,'Escape').removed).toContain('.game-bank');expect(run(false,'F2').tabChanges).toBe(1);
+ expect(run(false,'Escape').removed).toContain('.game-bank');expect(run(false,'F2')).toMatchObject({tabChanges:1,prevented:true});
+ // F5 reloads the page.
+ expect(run(false,'F5')).toMatchObject({tabChanges:0,prevented:false});
 });
 
 test('an open bank redraws newer observations and closes when its account changes',()=>{
@@ -2445,7 +2456,7 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  // Unreported sa_energy and prayers stay unknown rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
  const minimal=run({name:'Tribrid',inWorld:true,combat:90,pos:{x:3090,z:3536,level:0},equipment:[{slot:3,name:'Magic shortbow'}]},false);
  expect(minimal.pvpHtml).toContain('class="pvp-single"');
- expect(minimal.pvpHtml).toContain('Magic shortbow (35% spec, energy unknown)');
+ expect(minimal.pvpHtml).toContain('Magic shortbow: 35% special');expect(minimal.pvpHtml).toContain('The account does not report the energy that is left.');
  expect(minimal.pvpHtml).toContain('Overhead unknown');
  expect(minimal.pvpHtml).toContain('Freeze timer unknown');
  expect(minimal.diagHidden).toBe(true);
@@ -2564,6 +2575,25 @@ test('Prayer tab names, levels and drains are the values of the content prayer t
 });
 
 // A run with no goal text ends as "stopped", not "stopped:" with nothing after it.
+// The page has no race in the first seconds after a start of its server.
+test('chat: a line that is not from today shows its day',()=>{
+ const code=shell.split('\n').find(l=>l.startsWith('  const stamp=at=>'))!,now=new Date(2026,11,25,8,5);
+ class Clock extends Date{constructor(...a:any[]){super(...(a.length?a:[now.getTime()]) as [number]);}}
+ const stamp=new Function('Date',`${code};return at=>stamp(at).replace(/<[^>]+>/g,'');`)(Clock);
+ expect(stamp(new Date(2026,11,25,0,33).getTime())).toBe('[00:33] ');
+ expect(stamp(new Date(2026,11,24,23,59).getTime())).toBe('[24 Dec 23:59] ');
+ expect(stamp(new Date(2025,11,25,8,5).getTime())).toBe('[25 Dec 08:05] ');
+ expect(stamp(null)).toBe('');
+});
+test('chat: a finished stage of a run stays out before the page has the race',()=>{
+ const code=shell.slice(shell.indexOf('  function chatFeed(){'),shell.indexOf('  // Desktop notifications'));
+ const pushed:any[]=[];
+ const S:any={events:[],results:[{at:1,name:'HaggisNew',ok:true,text:'plan-64',run:true},{at:2,name:'HaggisNew',ok:false,text:'died',run:true},{at:3,name:'Woodpecker',ok:true,text:'aio logistics'}]};
+ const window:any={atlasOperator:()=>false,atlasHousekeeping:()=>false,atlasJobName:(t:any)=>String(t??'')};
+ new Function('S','window','seen','safeName','toBrowserAt','pushChat',`let welcomed=true;${code};chatFeed();`)(S,window,new Set(),String,(n:number)=>n,(...items:any[])=>pushed.push(...items));
+ expect(pushed.map(i=>i.name+': '+i.text)).toEqual(['HaggisNew: stopped: died','Woodpecker: finished: aio logistics']);
+});
+
 test('chat: a run result with no goal text has no dangling colon',()=>{
  const code=shell.slice(shell.indexOf('  function chatFeed(){'),shell.indexOf('  // Desktop notifications'));
  const pushed:any[]=[];

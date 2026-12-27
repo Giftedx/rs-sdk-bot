@@ -18,6 +18,8 @@ describe('heavyScript', () => {
         expect(heavyScript(proc(1, 0, 0, `${BUN} scripts/typecheck-narrow.ts scripts/ci-gate.ts`))).toBeNull();
         expect(heavyScript(proc(1, 0, 0, `${BUN} test ./scripts/measure/aio-practice-bench.test.ts`))).toBeNull();
         expect(heavyScript(proc(1, 0, 0, `${BUN} run bench cook`))).toBeNull();
+        expect(heavyScript(proc(1, 0, 0, `${BUN} scripts/measure/aio-practice-bench.ts --list cook`))).toBeNull();
+        expect(heavyScript(proc(1, 0, 0, `${BUN} tools/test-shards.ts --list tools/race.ts`))).toBeNull();
         expect(heavyScript(proc(1, 0, 0, 'rg aio-practice-bench.ts scripts', 'rg.exe'))).toBeNull();
     });
 });

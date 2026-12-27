@@ -75,7 +75,7 @@ runs:
       if: inputs.bench == 'true'
       id: pack-key
       shell: bash
-      run: bun tools/pack-cache-key.ts --os "${{ runner.os }}" --github-output
+      run: echo "key=engine-pack-v4-${{ runner.os }}-$(git rev-parse HEAD:vendor/rs-sdk)" >> "$GITHUB_OUTPUT"
     - name: Restore packed game assets
       if: inputs.bench == 'true'
       id: pack-cache

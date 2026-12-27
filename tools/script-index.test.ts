@@ -4,9 +4,9 @@ import {test,expect} from 'bun:test';
 import {existsSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
-import {AIO_CATEGORIES} from '../scripts/aio';
+import {AIO_CATEGORIES,aioRoutes} from '../scripts/aio';
 import {SCRIPT_DESCRIPTIONS} from './script-descriptions';
-import {OUTSIDE_CATALOG,SCRIPT_GROUPS,aioRoutes,formatScriptIndex,headerSentence,packageCommands,scriptIndex,sourceCounts,staleDescriptions} from './script-index';
+import {OUTSIDE_CATALOG,SCRIPT_GROUPS,formatScriptIndex,headerSentence,packageCommands,scriptIndex,sourceCounts,staleDescriptions} from './script-index';
 
 const root = resolve(import.meta.dir, '..');
 const index = scriptIndex();

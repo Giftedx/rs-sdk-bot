@@ -3,7 +3,7 @@
 // benchHarnessHash() only invalidates cached bench rows when execution code changes.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
@@ -123,14 +123,14 @@ export function isHashableEnvKey(key: string, setKeys: readonly string[] = []): 
 const fileDigestCache = new Map<string, { sig: string; bytes: Buffer }>();
 const releaseMemo: ReleaseMemo = new Map();
 let harnessHashCache: { sigs: [string, string][]; digest: string } | undefined;
-let sdkPatchesCache: { sigs: [string, string][]; digest: string } | undefined;
+let sdkDigestCache: { pin: string | null; digest: string } | undefined;
 const closureDigestCache = new Map<string, { sigs: [string, string][]; digest: string }>();
 
 export function resetBenchHashCaches(): void {
   fileDigestCache.clear();
   releaseMemo.clear();
   harnessHashCache = undefined;
-  sdkPatchesCache = undefined;
+  sdkDigestCache = undefined;
   closureDigestCache.clear();
 }
 
@@ -288,6 +288,7 @@ export function benchHarnessFiles(): string[] {
   const direct = [
     'scripts/measure/aio-practice-bench.ts',
     'scripts/measure/bench-exec.ts',
+    'rs-sdk.pin',
     ...(existsSync(resolve(root, 'bunfig.toml')) ? ['bunfig.toml'] : []),
   ];
   return [...new Set([...closure, ...direct])].filter(f => !isHarnessExcluded(f)).sort();
@@ -318,14 +319,6 @@ export function benchHarnessHash(statOf: (absPath: string) => string | null = st
   return digest;
 }
 
-export function sdkAndPatchesFiles(): string[] {
-  const patchDir = resolve(root, 'patches');
-  const patchFiles = existsSync(patchDir)
-    ? readdirSync(patchDir).filter(f => f.endsWith('.patch')).sort().map(f => join(patchDir, f))
-    : [];
-  return [resolve(root, 'rs-sdk.pin'), ...patchFiles].filter(existsSync);
-}
-
 const VENDOR_DIGEST_PATHS = [
   'sdk',
   'server/engine/src',
@@ -335,14 +328,14 @@ const VENDOR_DIGEST_PATHS = [
 ] as const;
 
 // Digest of the live vendor/rs-sdk working tree (submodule HEAD, tracked diff, and untracked source/content files),
-// catching unapplied patches or local edits under engine/content/sdk/webclient.
+// so a local edit under engine/content/sdk/webclient gives another digest than the commit.
 export function vendorWorkingTreeDigest(vendorDir = resolve(root, 'vendor', 'rs-sdk')): string {
   if (!existsSync(join(vendorDir, '.git'))) return 'uninitialized';
   const head = spawnSync('git', ['-C', vendorDir, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
   if (head.status !== 0) return 'unreadable';
   const h = createHash('sha256');
   h.update('head\0' + head.stdout.trim() + '\0');
-  // Full blob IDs keep the SDK patch identity independent of clone depth and core.abbrev.
+  // Full blob IDs keep the digest of an edit independent of clone depth and core.abbrev.
   const diff = spawnSync('git', ['-C', vendorDir, 'diff', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', ...VENDOR_DIGEST_PATHS], {
     maxBuffer: 64 * 1024 * 1024,
     windowsHide: true,
@@ -367,22 +360,11 @@ export function vendorWorkingTreeDigest(vendorDir = resolve(root, 'vendor', 'rs-
   return h.digest('hex');
 }
 
-export function sdkAndPatchesDigest(): string {
-  const targets = sdkAndPatchesFiles();
-  if (sdkPatchesCache && sdkPatchesCache.sigs.length === targets.length && sdkPatchesCache.sigs.every(([f, s], i) => f === targets[i] && statSig(f) === s)) {
-    return sdkPatchesCache.digest;
-  }
-  const h = createHash('sha256');
-  const sigs: [string, string][] = [];
-  for (const abs of targets) {
-    sigs.push([abs, statSig(abs) ?? '']);
-    h.update(posix(abs.slice(root.length + 1)) + '\0');
-    h.update(fileBytes(abs));
-  }
-  h.update('vendor\0' + vendorWorkingTreeDigest());
-  const digest = h.digest('hex');
-  sdkPatchesCache = { sigs, digest };
-  return digest;
+// vendorWorkingTreeDigest for the key of each case. A new rs-sdk.pin makes it read the SDK again.
+function sdkDigest(): string {
+  const pin = statSig(resolve(root, 'rs-sdk.pin'));
+  if (!sdkDigestCache || sdkDigestCache.pin !== pin) sdkDigestCache = { pin, digest: vendorWorkingTreeDigest() };
+  return sdkDigestCache.digest;
 }
 
 export type CaseHashEnv = {
@@ -459,7 +441,7 @@ export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv, opts: { clos
     }
     return sig;
   };
-  const h = caseHashPrefix(c, ctx, benchHarnessHash(statOf), sdkAndPatchesDigest());
+  const h = caseHashPrefix(c, ctx, benchHarnessHash(statOf), sdkDigest());
   if (opts.closure !== false) {
     h.update(caseClosureDigest(c, statOf));
   }

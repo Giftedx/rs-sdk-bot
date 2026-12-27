@@ -5,6 +5,7 @@
 // normal-log shafts with the 3-tick knife reset, Make-X shafts, 5/t bursting and walk-weaving.
 // Usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578] [needArrows=targetArrows] (or ARROWS_NEED=)
 //        bun scripts/route/arrows-own.ts <account> camp   (buys at Lowe what the blue dragon camp needs, with the coins held; makes none)
+//        CAMP_BONES=0: a camp that ends at Ranged 99 buys no arrows for the dragon bones of Prayer 99.
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -17,7 +18,6 @@ import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import {
     burstUseItemOnItem,
     depositItemsBatchFast,
-    dismissDialogs,
     ensureFreshBankOpen,
     hasDirectChannel,
     reserveUserEvents,
@@ -27,7 +27,8 @@ import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/wo
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
-import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { nextWait, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, LOWE_WAITS, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, loweWaitTicks, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
 import { bowsForCoins, sellBowNotes, spareBows } from '../../packages/workers/src/market/stock-staff';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
@@ -54,11 +55,6 @@ export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
 const COINS = 995, WILLOW_LONGBOW = 847;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
-export const DRAYNOR_TREES_SPOTS = [
-    { x: 3079, z: 3268, level: 0 },
-    { x: 3090, z: 3282, level: 0 },
-    { x: 3069, z: 3255, level: 0 },
-] as const;
 export const DRAYNOR_JAIL_GUARD = { x: 3109, z: 3237, r: 12 } as const;
 export const DRAYNOR_BOX = { x0: 3060, x1: 3110, z0: 3224, z1: 3288 } as const;
 export const AXES_DESC = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
@@ -365,9 +361,14 @@ export async function makeArrowsOwn(
     });
     const toBuy = opts.shopOnly ? Math.max(0, goalArrows - total(IRON_ARROW)) : arrowsToBuy(goalArrows, stockNow());
     let activeBank: { x: number; z: number; level: number } = inspectBank;
-    let shoppedAtLowe = false;
+    let shoppedAtLowe = false, shelfEmpty = false;
     // The store beside Lowe buys the spare longbows, so the row farms fewer coins (plan-row-live.ts purchaseCost).
-    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spareBows(bankCount(WILLOW_LONGBOW)));
+    const flags = process.env.KEEP_ALCH_BOWS === '1' ? questFlags(s.client) : undefined;
+    const spare = spareBows(bankCount(WILLOW_LONGBOW), flags === undefined ? undefined : {
+        magicXp: s.sdk.getSkillXp('Magic') ?? 0, plates: bankCount(1115),
+        done: name => !flags || flags.some(f => f.name === name && f.state === 'complete'),
+    });
+    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spare);
     const needToBuy = opts.shopOnly ? CAMP_START_ARROWS : arrowsToBuy(needArrows, stockNow());
     let bought = 0;
     if (toBuy > 0 && total(COINS) + bows > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
@@ -399,6 +400,7 @@ export async function makeArrowsOwn(
                 cap: left(),
             }, over);
             bought = res.boughtTotal;
+            shelfEmpty = res.stop === 'stock-wait';
             console.log(`ARROW_SHOP ${JSON.stringify({ want: toBuy, bought: res.boughtTotal, spent: res.spentTotal, stop: res.stop, ticks: res.ticks })}`);
         }
         // The camp's own bank visit in Falador takes the arrows: no walk to a bank of Varrock on the way.
@@ -406,6 +408,13 @@ export async function makeArrowsOwn(
             activeBank = postLoweBank(inspectBank, shoppedAtLowe);
             await openTargetBank(activeBank);
         }
+    }
+    // Another player emptied the shelf: it fills while the account is logged out, and that takes no tick of a board.
+    const needShort = arrowsToBuy(needArrows, stockNow());
+    const wait = shelfEmpty && !opts.shopOnly && !over()
+        ? loweWaitTicks({ needShort, goalShort: arrowsToBuy(goalArrows, stockNow()), coins: total(COINS) - coinsKeptFromLowe(total(COINS), needShort) }) : 0;
+    if (wait > 0 && nextWait(`${accountOf(s)}:lowe-iron-arrows`, LOWE_WAITS) > 0) {
+        throw Error(`arrows-own ${needShort} iron arrows short, Lowe's shelf is empty ${waitOfflineText(wait)}`);
     }
     // The maker gathers only for the arrows short of the need: Lowe's arrows past it are a margin, not worth the chickens.
     // The owned parts still make their arrows up to the goal.
@@ -769,7 +778,7 @@ if (import.meta.main) {
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     try {
-        const bonesArrows = (owned: (id: number) => number) => campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, Math.max(0, prayerBonesTarget({
+        const bonesArrows = (owned: (id: number) => number) => campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, process.env.CAMP_BONES === '0' ? 0 : Math.max(0, prayerBonesTarget({
             prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: pendingQuestPrayerXp(questFlags(s.client)), bigBones: owned(BIG_BONES),
         }) - owned(DRAGON_BONES)));
         const r = await makeArrowsOwn(s, { targetArrows, ...(camp ? { shopOnly: true, bonesArrows } : {}), ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });

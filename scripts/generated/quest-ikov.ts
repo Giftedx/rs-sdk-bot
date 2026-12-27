@@ -317,8 +317,7 @@ try {
                     }
                     const n = fw();
                     if (!n) break;
-                    const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-                    if (!engaged) {
+                    if (!q.fighting(n)) {
                         if (n.distance > 7) await walkPath(await sessionWalker(q.s as any), [{ x: n.x, z: n.z, tol: 6 }], { maxTicks: 15 });
                         await q.attack(fw() ?? n);
                     }
@@ -393,8 +392,7 @@ try {
             await q.step('lucien door', () => q.opLoc(q.findLoc((l: any) => l.id === LUCIEN_DOOR.id && l.x === LUCIEN_DOOR.x && l.z === LUCIEN_DOOR.z) ?? LUCIEN_DOOR, 1), () => inHouse(), 8, 4);
         }
         const cur = q.npc(/^lucien$/i) ?? n;
-        const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
-        if (!engaged) {
+        if (!q.fighting(cur)) {
             if (cur.distance > 2) await walkPath(await sessionWalker(q.s as any), [{ x: cur.x, z: cur.z, tol: 2 }], { maxTicks: 10 });
             await q.attack(q.npc(/^lucien$/i) ?? cur);
         }

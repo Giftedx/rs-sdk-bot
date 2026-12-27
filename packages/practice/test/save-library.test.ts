@@ -4,7 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import {advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, observeWorldPhases, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
+import {advanceWhileAlone, advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, observeWorldPhases, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
 
 test('practice timing preserves engine order, isolates warm cases and tolerates a closed sink', () => {
     let time = 0;
@@ -155,6 +155,25 @@ test('only the idle lockstep world can advance a logged-out respawn', () => {
     world.loginRequests.size = 0;
     expect(advanceWhileOffline(world, 102, true).ok).toBe(true);
     expect(world.currentTick).toBe(173);
+});
+
+test('a character with a dead client keeps the parked world running until the engine takes it out', async () => {
+    const player = { username: 'aiob_7', levels: new Uint8Array(21).fill(40), client: { state: 1 } };
+    const world: SaveWorld = {
+        currentTick: 100, players: [undefined, player], getPlayerByUsername: () => undefined,
+        cycle() {
+            this.currentTick++;
+            player.levels[3] = this.currentTick === 105 ? 7 : 20;
+            if (this.currentTick === 130) this.players = [undefined, undefined];
+        },
+    };
+    expect(advanceWhileAlone(world, 10, false).ok).toBe(false);
+    expect(advanceWhileAlone(world, 1001, true).ok).toBe(false);
+    expect(advanceWhileAlone(world, 10, true).ok).toBe(false);
+    expect(world.currentTick).toBe(100);
+    player.client = { state: 0 };
+    expect(await advanceWhileAlone(world, 10, true).json()).toEqual({ start: 100, tick: 110, standing: ['aiob_7'], low: { aiob_7: 7 } });
+    expect(await advanceWhileAlone(world, 100, true).json()).toEqual({ start: 110, tick: 130, standing: [], low: { aiob_7: 20 } });
 });
 import {checkExpect, pointBotAt, TickWindow} from '../src/rehearse';
 import {pidsFile} from '../src/stack';

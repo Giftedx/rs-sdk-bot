@@ -15,10 +15,11 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadeLost, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { razmireVisitPlanks } from '../../packages/workers/src/quest/horror';
 
 const ITEM = {
     book: 3395, remains: 3396, serum: [3414, 3412, 3410, 3408], tarromin: 253, vial: 227, ashes: 592, unf: 95,
@@ -224,7 +225,10 @@ try {
             await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
             const idx = t.index;
             const lootReady = (dist: number) => short() && (q.st()?.groundItems ?? []).some((g: any) => g.distance <= dist && mine(g));
-            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || lootReady(3), 40);
+            const prey = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.index === idx && /loar/i.test(n.name));
+            await q.waitUntil(() => morttonShadeLost(prey(), onMe) || lootReady(3), 40);
+            const left = prey();
+            if (left && (left.hp ?? 1) > 0 && !lootReady(3)) continue;
             kills++;
             // The remains drop after the death animation (obj_add after npc_death, mortton_shades.rs2:7-13).
             if (short()) await q.waitUntil(() => lootReady(4), 6);
@@ -506,7 +510,9 @@ try {
 
     // Razmire sells the planks of In Search of the Myreque: the next plank spawns are at the Barbarian Outpost.
     const nextQuestPlanks = async () => {
-        const planks = razmirePlanks(questFlags((q.s as any).client)?.find(f => /^in search of the myreque$/i.test(f.name))?.state === 'complete', q.inv(), q.s.bankView?.());
+        const complete = (quest: RegExp) => questFlags((q.s as any).client)?.find(f => quest.test(f.name))?.state === 'complete';
+        const planks = razmireVisitPlanks(razmirePlanks(complete(/^in search of the myreque$/i), q.inv(), q.s.bankView?.()),
+            complete(/^horror from the deep$/i), 28 - q.inv().length, q.cnt(ITEM.coins));
         if (!planks || (q.T() >= curedUntil.razmire && !serum())) return;
         const had = q.cnt(ITEM.plank);
         await open('Myreque planks', 'razmire', 4);

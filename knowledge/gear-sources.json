@@ -301,109 +301,109 @@
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat1",
    "id": 2978,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:583"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:588"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat2",
    "id": 2979,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:593"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:598"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat3",
    "id": 2980,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:603"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:608"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat4",
    "id": 2981,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:613"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:618"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat5",
    "id": 2982,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:623"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:628"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat6",
    "id": 2983,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:633"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:638"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat7",
    "id": 2984,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:643"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:648"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat8",
    "id": 2985,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:653"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:658"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat9",
    "id": 2986,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:663"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:668"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat10",
    "id": 2987,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:673"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:678"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat11",
    "id": 2988,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:683"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:688"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat12",
    "id": 2989,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:693"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:698"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat13",
    "id": 2990,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:703"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:708"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat14",
    "id": 2991,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:713"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:718"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat15",
    "id": 2992,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:723"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:728"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat16",
    "id": 2993,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:733"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:738"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat17",
    "id": 2994,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:743"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:748"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat18",
    "id": 2995,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:753"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:758"
   },
   {
    "quest": "Family Crest",
@@ -625,7 +625,7 @@
    "quest": "Pirate's Treasure",
    "item": "gold_ring",
    "id": 1635,
-   "src": "scripts/quests/quest_hunt/scripts/dig.rs2:21"
+   "src": "scripts/quests/quest_hunt/scripts/dig.rs2:25"
   },
   {
    "quest": "Temple of Ikov",
@@ -919,7 +919,7 @@
    "quest": "The Fremennik Trials",
    "item": "viking_strung_lyre",
    "id": 3689,
-   "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:478"
+   "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:482"
   },
   {
    "quest": "The Fremennik Trials",
@@ -943,7 +943,7 @@
    "quest": "Shilo Village",
    "item": "zqdeadbeads",
    "id": 616,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1281"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1286"
   }
  ],
  "clue": [

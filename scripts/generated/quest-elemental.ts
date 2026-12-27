@@ -7,7 +7,7 @@
 // queues completion (:246-268).
 // The sweep's resume (packages/workers/src/quest/resume.ts elementalJournalStage) or ELEMENTAL_FROM=<stage> skips the
 // parts the journal shows done: the water, the bellows, the furnace and the bar. Benches: extra:sweep-elemental-resume-*.
-import { ELEMENTAL_BELLOWS, ELEMENTAL_FURNACE, ELEMENTAL_INSIDE, ELEMENTAL_WATER } from '../../packages/workers/src/quest/resume';
+import { ELEMENTAL_BELLOWS, ELEMENTAL_FURNACE, ELEMENTAL_INSIDE, ELEMENTAL_WATER, elementalInPlace } from '../../packages/workers/src/quest/resume';
 import { openQuest } from './quest-lib';
 
 const BOOKCASE = { id: 3389, x: 2716, z: 3481 };
@@ -80,23 +80,28 @@ try {
     const FROM = q.stageFrom('ELEMENTAL_FROM');
     const done = (flag: number) => FROM >= ELEMENTAL_INSIDE && ((FROM - ELEMENTAL_INSIDE) & flag) !== 0;
     const inside = FROM >= ELEMENTAL_INSIDE;
+    // A resumed run can stand past the odd wall already.
+    const at = q.pos();
+    const pastWall = !!at && elementalInPlace(ELEMENTAL_INSIDE, { x: at.worldX, z: at.worldZ }) !== undefined;
 
     // 1. The bookcase gives the book; read it (bit 1), close it; the knife on the book gives the key (bit 2). A resume
     // takes a new book or key only when it holds none (both check the inventory only).
-    if (!q.has(ITEM.book)) await q.step('bookcase', () => q.opLoc(loc(BOOKCASE), 1), () => q.has(ITEM.book), 10, 4);
+    if (!pastWall && !q.has(ITEM.book)) await q.step('bookcase', () => q.opLoc(loc(BOOKCASE), 1), () => q.has(ITEM.book), 10, 4);
     if (FROM < 1) {
         await q.step('read book', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' }), () => msg(/flip the book open/i), 4, 3);
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     }
-    if (!q.has(ITEM.key)) await q.step('cut book', () => q.useOnItem(ITEM.knife, ITEM.book), () => q.has(ITEM.key), 4, 3);
+    if (!pastWall && !q.has(ITEM.key)) await q.step('cut book', () => q.useOnItem(ITEM.knife, ITEM.book), () => q.has(ITEM.key), 4, 3);
     q.milestone(2);
 
     // 2. Out of the house (door 2713,3483), the key on the odd wall north, the stairs down.
-    await q.openDoor('house door', 2713, 3483);
-    await q.walk('to odd wall', [{ x: 2713, z: 3482, tol: 0 }, { x: 2709, z: 3494, tol: 0 }]);
-    // The key p_teleports the bot through the double door (open_and_close_double_doors.rs2:63-116); trial 1 stopped on
-    // the door tile 2709,3495, so the step repeats until the bot is north of the wall.
-    await q.step('key on wall', () => q.useOnLoc(ITEM.key, loc(ODDWALL)), () => z() >= 3496, 8, 5);
+    if (!pastWall) {
+        await q.openDoor('house door', 2713, 3483);
+        await q.walk('to odd wall', [{ x: 2713, z: 3482, tol: 0 }, { x: 2709, z: 3494, tol: 0 }]);
+        // The key p_teleports the bot through the double door (open_and_close_double_doors.rs2:63-116) and can leave it on
+        // the door tile 2709,3495, so the step repeats until the bot is north of the wall.
+        await q.step('key on wall', () => q.useOnLoc(ITEM.key, loc(ODDWALL)), () => z() >= 3496, 8, 5);
+    }
     await q.step('stairs down', () => q.opLoc(loc(STAIRS_DOWN), 1), () => z() > 9000, 10, 4);
     q.milestone(13);
 

@@ -49,6 +49,7 @@ export const MISC_APPROVAL_MASK = 0x7f;
 export const MISC_APPROVAL_TARGET = 96;                     // ^MISC_APPROVAL_75_PERCENT (quest_misc.constant)
 export const MISC_BANK = { x: 2619, z: 3895, level: 0 } as const; // inside Etceteria bank (2 tiles west of misc_banker 1360 at 2621,3895 across banktable 590)
 export const FLOWER_GIRL = { x: 2514, z: 3866 } as const;   // misc_flowergirl (1378), 10 tiles SE of STAIRS_N
+export const FLOWER_GIRL_DOOR = { x: 2513, z: 3868 } as const; // the house north of her stand (m39_60, loc 4696)
 export const FLOWER_COST_GP = 15;                           // flower_girl.rs2:24-29 (50% +1 approval, 0 p_delay)
 export const FLOWER_MIN_COINS = 2250;                       // 150 purchases (~97% coverage for +64 approval)
 export const FLOWER_TARGET_COINS = 3300;                    // 220 purchases (>6σ coverage for +64 approval)
@@ -87,8 +88,9 @@ export function miscExitCamelotWithdraw(o: {
     return out;
 }
 
-export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }): boolean {
-    return o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
+/** MISC_EXIT=boat: the next step buys at the Rellekka dock, and casts the teleport from there. */
+export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }, exit = process.env.MISC_EXIT): boolean {
+    return exit !== 'boat' && o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
 }
 
 /** Read live %misc_approval (0..127) from transmitted varp 361 (misc_varbit_1), or undefined if unavailable. */
@@ -98,6 +100,10 @@ export function readMiscApproval(
     const raw = client?.varServ?.[MISC_APPROVAL_VARP] ?? client?.var?.[MISC_APPROVAL_VARP];
     return typeof raw === 'number' ? (raw >>> MISC_APPROVAL_SHIFT) & MISC_APPROVAL_MASK : undefined;
 }
+
+/** Whether a resumed quest still lacks approval: by the server's number, else by the journal, which tells it at stage 90 only. */
+export const resumeWantsApproval = (approval: number | undefined, quest: number, supported: boolean): boolean =>
+    approval !== undefined ? approval < MISC_APPROVAL_TARGET : quest === 90 && !supported;
 
 /** Enable Flower Girl burst approval on live route runs or when enough coins are carried (never on coinless presets). */
 export function shouldUseFlowerApproval(
@@ -137,6 +143,29 @@ export function flowerApprovalCoinsToWithdraw(
     return Math.min(bankCoins, target - carriedCoins);
 }
 
+/** Princess Astrid takes one gift. The pack can hold another: the bow that shot the monkey of Tai Bwo Wannai Trio. */
+export const giftGiven = (before: number, now: number): boolean => now < before;
+
+/**
+ * Clicks the Flower Girl and waits for her first page. She also walks through the house north of her stand. While its door
+ * is shut no route leads to her, and the click gets no answer, so the door opens first.
+ */
+export async function openFlowerGirl(q: Pick<Awaited<ReturnType<typeof openQuest>>, 'npc' | 'walk' | 'openDoor' | 'talkTo' | 'waitUntil' | 'dialogOpen'>): Promise<boolean> {
+    const girl = q.npc(/flower girl/i);
+    if (!girl) { await q.walk('to flower girl', [{ ...FLOWER_GIRL, tol: 2 }]); return false; }
+    if (girl.reachable === false) await q.openDoor('flower girl door', FLOWER_GIRL_DOOR.x, FLOWER_GIRL_DOOR.z);
+    await q.talkTo(girl);
+    return q.waitUntil(() => q.dialogOpen(), 8);
+}
+
+/** The answer that ends her talk when a purchase did not land: a talk closed on her choice page has no other way out. */
+export const FLOWER_LEAVE: RegExp[] = [/^no, thank you/i];
+/** The ticks a sent purchase packet may take: a late server tick answers it, and a second send would run into its talk. */
+export const FLOWER_LATE_TICKS = 4;
+/** Whether the open page is the last one of a purchase, which the first burst ends on. */
+export const flowerSold = (dialog: { isOpen?: boolean; allComponents?: readonly { text?: string }[] } | null | undefined): boolean =>
+    !!dialog?.isOpen && !!dialog.allComponents?.some(c => /here you go/i.test(c.text ?? ''));
+
 const STAGES = ['start', 'weed', 'peace', 'pen'];
 
 export async function runQuestMisc(): Promise<void> {
@@ -163,7 +192,7 @@ try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
     const lv = () => q.lvl();
-    const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
+    const closeDlg = async (answers: RegExp[] = []) => { if (q.dialogOpen()) await q.converse(answers, () => !q.dialogOpen(), 20); };
     const stairs = (l: { id: number; x: number; z: number }) => q.findLoc((k: any) => Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1 && /stair/i.test(k.name)) ?? l;
     const climb = async (label: string, l: { id: number; x: number; z: number }, re: RegExp, toLevel: number) => {
         await q.climb(label, () => stairs(l), re, () => lv() === toLevel, 5);
@@ -223,11 +252,13 @@ try {
         await closeDlg();
     };
     const give = async (label: string, item: number, reply: RegExp) => {
-        if (!q.has(item)) await q.fail(`missing ${label} item ${item}`);
+        const held = q.cnt(item);
+        if (!held) await q.fail(`missing ${label} item ${item}`);
+        const given = () => giftGiven(held, q.cnt(item));
         await q.step(label, async () => { await closeDlg(); const n = q.npc(/princess astrid/i); return n ? q.useOnNpc(item, n) : q.walk('astrid', [{ ...ASTRID, tol: 2 }]); },
-            () => q.dialogOpen() || !q.has(item), 10, 4);
-        await q.converse([/^yes$/i], () => !q.has(item) && q.sawText(reply) && !q.dialogOpen(), 30);
-        if (q.has(item)) await q.fail(label);
+            () => q.dialogOpen() || given(), 10, 4);
+        await q.converse([/^yes$/i], () => given() && q.sawText(reply) && !q.dialogOpen(), 30);
+        if (!given()) await q.fail(label);
         await closeDlg();
     };
     // One Astrid talk per call; stops on the reply that shows the answer counted (or the set's end).
@@ -397,23 +428,17 @@ try {
             return check ? support : bought >= FLOWER_FALLBACK_PURCHASES;
         };
         const girlNpc = () => q.npc(/flower girl/i);
-        const openGirl = async (): Promise<boolean> => {
-            const n = girlNpc();
-            if (!n) { await q.walk('to flower girl', [{ ...FLOWER_GIRL, tol: 2 }]); return false; }
-            await q.talkTo(n);
-            return q.waitUntil(() => q.dialogOpen(), 8);
-        };
         while (!enough() && q.cnt(ITEM.coins) >= FLOWER_COST_GP && q.T() - t1 < 900 && stalls < 10) {
             await q.guard('flower girl');
             if (approvalNow() === undefined && check && bought - checked >= 12) {
                 checked = bought;
-                await closeDlg();
+                await closeDlg(FLOWER_LEAVE);
                 const stage = await readQuestJournalStage(q as never, 'misc', /Throne of Miscellania/i, miscJournalStage);
                 support = stage === 100 || (stage !== undefined && (stage % 10 & MISC_SUPPORTED) !== 0);
                 if (support) break;
             }
             if (!q.dialogOpen()) {
-                if (!(await openGirl())) { stalls++; continue; }
+                if (!(await openFlowerGirl(q))) { stalls++; continue; }
             }
             for (const tok of FLOWER_PURCHASE_PLAN) {
                 if (tok === 'R') { c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON); c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0); }
@@ -421,7 +446,7 @@ try {
             }
             c.flush?.();
             await q.waitTicks(1);
-            if (!q.dialogOpen()) { stalls++; continue; }
+            if (!(await q.waitUntil(() => flowerSold(q.s.sdk.getState()?.dialog), FLOWER_LATE_TICKS))) { stalls++; await closeDlg(FLOWER_LEAVE); continue; }
             const coinsBefore = q.cnt(ITEM.coins);
             const curBefore = approvalNow();
             const chainNext = coinsBefore >= FLOWER_COST_GP * 2
@@ -439,10 +464,10 @@ try {
                 if (chainNext && n) await q.talkTo(n);
             }
             await q.waitTicks(1);
-            if (q.cnt(ITEM.coins) < coinsBefore) { bought++; stalls = 0; }
-            else { stalls++; await closeDlg(); }
+            if (await q.waitUntil(() => q.cnt(ITEM.coins) < coinsBefore, FLOWER_LATE_TICKS)) { bought++; stalls = 0; }
+            else { stalls++; await closeDlg(FLOWER_LEAVE); }
         }
-        await closeDlg();
+        await closeDlg(FLOWER_LEAVE);
         // Overflow flowers drop on the player's tile (InvOps.ts); release them so takeOverflow never picks them up.
         q.overflow.release(new Set([ITEM.flowers]));
         const endApproval = approvalNow();
@@ -452,7 +477,7 @@ try {
         q.milestone('approval');
         return true;
     };
-    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported;
+    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : resumeWantsApproval(approvalNow(), QV, supported);
     if (wantApproval && !useFlower) {
         await weed(RESUME > 0);
         approvalDone = true;

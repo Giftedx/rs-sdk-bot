@@ -1,8 +1,9 @@
 import { test, expect } from 'bun:test';
 import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, RELOG_PENALTY_TICKS, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { scheduleSpecialist } from '../src/haggis/schedule';
+import { overallInputs } from '../src/haggis/supplies';
 import { boardsFromSnapshot } from '../src/haggis/boards';
-import { SKILLS } from '../src/haggis/model';
+import { REHEARSAL_ROUTE, SKILLS } from '../src/haggis/model';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
 import { join } from 'node:path';
@@ -82,6 +83,118 @@ test('the historical 19 skills and 145 QP cannot win public Overall or Quest Poi
     expect(run(row('Overall', 1881), row('Slayer', 1)).overallFinish).toBeNull();
     expect(run(row('Overall', 1881), row('Quest Points', 147)).overallFinish).toBeNull();
     expect(finish(schedule([{ id: 'questpoints', label: 'QP', rule: { kind: 'qp', leaderPoints: 147, leaderTicks: 500, maxPoints: 145 } }], acts, opts), 'questpoints').status).toBe('NEVER');
+});
+
+test('Waterfall can stage Prayer without borrowing later Thieving stuns', () => {
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [{ board: 'Overall', rows: [{ name: 'leader', level: 1980, ticks: 99854 }] }] });
+    const acts = haggisActivities();
+    for (const mode of ['floor', 'realistic'] as const) {
+        const r = scheduleOverall(boards, acts, { mode, tricks: new Set(), travel: haggisTravel(),
+            disable: new Set(['rival-bury-in-knife-wc']), force: { 'slayer-start': 'waterfall' } });
+        expect(r.blocked).toEqual([]);
+        expect(r.overallFinish).toBeGreaterThan(0);
+        const prayer = r.order.find(p => p.id === 'prayer')!;
+        expect(prayer.ticks).toBe(1260);
+        expect(prayer.landsAt).toBeLessThanOrEqual(r.order.find(p => p.id === 'slayer-stage')!.start);
+    }
+});
+
+test('public Overall can finish melee on Slayer and keep all 147 points on their own clock', () => {
+    const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
+    const acts = haggisActivities();
+    for (const mode of ['floor', 'realistic'] as const) {
+        const options = { mode, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE };
+        const r = scheduleOverall(boards, acts, options);
+        expect(r.route['slayer-start']).toBe('waterfall');
+        expect(r.blocked).toEqual([]);
+        expect(r.qp).toBe(147);
+        const byId = (id: string) => r.order.find(p => p.id === id)!;
+        const grind = byId('slayer-early');
+        expect(byId('slayer-stage').end).toBeLessThanOrEqual(byId('quest-zanaris').start);
+        expect(byId('quests-medium').start).toBeGreaterThanOrEqual(grind.end);
+        // The courier's clock belongs to the courier. Relogs are between the five player sessions.
+        const joined = [40 + 403 + 51969, 40 + 410 + 58175, 40 + 398 + 49778,
+            40 + 404 + 49726, 40 + 389 + 49787, 40 + 417 + 52041];
+        expect(grind.ticks).toBe((mode === 'floor' ? Math.min(...joined) : Math.max(...joined)) + 12);
+        expect(grind.relogs).toBe(2);
+        expect(byId('slayer-stage').relogs).toBe(1);
+        expect(byId('quest-zanaris').relogs).toBe(1);
+        expect(grind.start).toBe(byId('quest-zanaris').end);
+        expect(byId('rival-fight-arena').end).toBe(byId('thieve').start);
+        expect(byId('thieve').relogs).toBe(mode === 'floor' ? 73 : 99);
+        expect(byId('superheat-stun').ticks).toBe(0);
+        expect(byId('cook-35').ticks + byId('magic-anvil').ticks).toBe(301);
+        expect(overallInputs(acts, options, r).unmeasured.map(a => a.id)).toEqual([]);
+        for (const id of ['witch', 'waterfall', 'quest-zanaris', 'slayer-stage']) expect(byId(id).end).toBeLessThanOrEqual(grind.start);
+        for (const id of ['att-top', 'str-top', 'hp-top', 'def-top']) expect(byId(id).ticks).toBe(0);
+        expect(byId('rival-mm').start).toBeGreaterThanOrEqual(r.overallFinish!);
+        expect(byId('thieve').start).toBeGreaterThanOrEqual(grind.end);
+        expect(r.overallFinish!).toBeGreaterThanOrEqual(grind.end);
+        expect(r.overallFinish!).toBeLessThan(97_856);
+        expect(finish(r, 'questpoints').finish!).toBeGreaterThan(r.overallFinish!);
+        const demand = overallRequirementsFor(acts, options, r);
+        expect(demand.supplies.some(s => s.item === 'law talisman')).toBe(false);
+        const rc = byId('runecraft');
+        expect(rc.inner).toBeGreaterThan(0);
+        expect(rc.ticks - rc.inner!).toBe((mode === 'floor' ? 1751 : 1754) + 6);
+        expect(demand.supplies.find(s => s.item === 'rune essence')?.count).toBe(201 * 27);
+        expect(demand.supplies.find(s => s.item === 'body talisman')?.count).toBe(17);
+        expect(demand.supplies.find(s => s.item === 'beer')?.itemId).toBe(1917);
+        expect(demand.supplies.find(s => s.itemId === 561)?.count).toBeGreaterThanOrEqual(16 + 49);
+        expect(demand.supplies.find(s => s.itemId === 4151)?.consumers).toContain('slayer-early');
+        expect(demand.supplies.find(s => s.itemId === 1540)?.consumers).toContain('slayer-early');
+        expect(demand.supplies.some(s => s.itemId === 1590)).toBe(false);
+        expect(demand.supplies.find(s => s.itemId === 385)!.count).toBeGreaterThanOrEqual(68);
+        expect(demand.supplies.some(s => s.itemId === 1231)).toBe(false);
+        for (const [id, count] of [[1725, 1], [145, 24], [157, 24], [3853, 8], [385, 60], [563, 121]] as const) {
+            const stock = demand.supplies.find(s => s.itemId === id)!;
+            expect(stock.consumers).toContain(id === 157 || id === 3853 ? 'slayer-early' : 'slayer-stage');
+            expect(stock.count).toBeGreaterThanOrEqual(count);
+        }
+        expect(demand.supplies.some(s => s.consumers.includes('qp-fenkenstrain'))).toBe(false);
+        expect(suppliesFor(acts, options, boards).some(s => s.itemId === 1794)).toBe(true);
+    }
+    const qp = scheduleQpSpecialist(boards, acts, opts);
+    expect(qp.qp).toBe(147);
+    expect(qp.order.some(p => p.id.startsWith('slayer-'))).toBe(false);
+    const dagger = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE, disable: new Set(['slayer-whip']) };
+    const fallback = scheduleOverall(boards, acts, dagger);
+    expect(fallback.blocked).toEqual([]);
+    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(70_861);
+    const stock = overallRequirementsFor(acts, dagger, fallback).supplies;
+    expect(stock.find(s => s.itemId === 1231)?.consumers).toContain('slayer-early');
+    expect(stock.some(s => s.itemId === 4151)).toBe(false);
+    expect(stock.find(s => s.itemId === 157)?.count).toBeGreaterThanOrEqual(6);
+    expect(stock.find(s => s.itemId === 2440)?.count).toBeGreaterThanOrEqual(5);
+    expect(stock.some(s => s.itemId === 3853 && s.consumers.includes('slayer-early'))).toBe(false);
+});
+
+test('public Overall pays for Slayer, its unlocks and the whole kit even with no Slayer leader', () => {
+    const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 300_000 }] });
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
+    const acts = haggisActivities();
+    for (const mode of ['floor', 'realistic'] as const) {
+        const options = { mode, tricks: new Set(TRICKS), travel: haggisTravel(), route: 'ticks' as const, force: { 'slayer-start': 'journal' } };
+        const r = scheduleOverall(boards, acts, options);
+        expect(r.blocked).toEqual([]);
+        expect(r.qp).toBe(147);
+        expect(r.lastSkill).toBe('slayer');
+        const slayer = r.order.find(p => p.id === 'slayer-99')!;
+        expect(slayer.ticks).toBe(mode === 'floor' ? 56638 : 62881);
+        expect(slayer.relogs ?? 0).toBe(0);
+        expect(slayer.end).toBe(r.overallFinish!);
+        expect(finish(r, 'questpoints').finish!).toBeLessThanOrEqual(slayer.start);
+        const fenk = r.order.find(p => p.id === 'qp-fenkenstrain')!;
+        expect(fenk.ticks).toBe(mode === 'floor' ? 1713 : 1720);
+        expect(fenk.start).toBeGreaterThanOrEqual(r.order.find(p => p.id === 'quests-medium')!.end);
+        const demand = overallRequirementsFor(acts, options, r);
+        expect(demand.supplies.find(s => s.itemId === 563)?.consumers).toContain('slayer-99');
+        expect(demand.supplies.find(s => s.itemId === 1794)?.consumers).toContain('qp-fenkenstrain');
+    }
+    const qp = scheduleQpSpecialist(boards, acts, opts);
+    expect(qp.qp).toBe(147);
+    expect(qp.order.some(p => p.id === 'slayer-99')).toBe(false);
 });
 
 test('schedules by earliest deadline, not by input order', () => {

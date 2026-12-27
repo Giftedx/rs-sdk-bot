@@ -1,6 +1,6 @@
 # Goldfarm: knights of Ardougne
 
-Worker: `packages/workers/src/gather/thieving.ts`. Planner spots: `KNIGHT_SPOTS` in `packages/planner/src/autopilot.ts`. Server:
+Worker: `packages/workers/src/gather/thieving.ts`. Server:
 rs-sdk-demo.fly.dev, 400 ms ticks.
 
 Evidence folder: `.practice/goldfarm-view/` in the main checkout. It holds the feed recordings and the scripts that
@@ -115,8 +115,6 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
   before a nearer one on a corner does not help either: 16.56, 15.10, 13.72 on the same seeds (`noopNear` 44, 50,
   47, but `noopFar` 91, 101, 137 against 50, 16, 42: the side knight is often farther). Gap: a step to a side tile
   is not measured.
-- The planner gives each market spot four thieves and the west spot four (`KNIGHT_SHARE`). The refuge rule
-  moves a thief inside its run. The spot list of the planner does not rank the west spot first.
 
 - **Claim.** An Ironman row that farms knights sells its spare cut diamonds first. The Ardougne Gem Merchant (2669,3303) pays
   1,600, 1,540, 1,480 and 1,420 coins for the first four. **Conditions.** `SELL_DIAMONDS=n` (`runGoldfarmKnights`), set by
@@ -124,6 +122,11 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
   owned before Heroes' Quest and three have a use. **Evidence.** `extra:knight-coins-diamonds`, 7,648 coins: 268 ticks, sale
   trip 28 ticks included. The same farm without a sale: 408 ticks (hosted route run 51598613287, seed 7). **Gap.** A live
   shelf that holds diamonds of other players pays less.
+- **Claim.** A bank trip of the farm takes trout first, so it can take the food of a later quest. It leaves 10 trout in the
+  bank until Death Plateau is complete, because Tenzing takes 10 cooked trout. **Conditions.** `farmFood` in
+  `packages/workers/src/gather/thieving.ts`. **Evidence.** Hosted run 51783742925, seed 9: the farm in the messenger wait of
+  Regicide took all 12 trout and ate 5, and Death Plateau stopped with `missing 333:3`. With the rule all three seeds end
+  (51786451460). **Gap.** No live run.
 - **Claim.** The Magic Guild visit of herb-druids alchs the spare gear (`spareGear` in `packages/workers/src/market/spare-alch.ts`:
   staff of Iban 25,500 coins, rune axe 7,680 and three smaller items) before the bows. **Conditions.** Magic 99, and each
   item's skills at 99 and quests complete. rune-pickaxe then buys without a farm while Runecraft is open, and slayer-99 farms

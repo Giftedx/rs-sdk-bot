@@ -1,5 +1,6 @@
-// Prints the Haggis 24-board schedule for each trick scenario.
-// Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel]
+// Prints the Haggis schedule for each trick scenario.
+// Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer]
+import { overallInputs, overallLaunchTarget, publicTarget, REHEARSAL_ROUTE } from './haggis';
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { leverTable, type LeverRun } from './haggis/levers';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
@@ -17,12 +18,45 @@ const overallRule = boards.find(b => b.id === 'overall')?.rule;
 const missingSkills = overallRule?.kind === 'clock' ? overallRule.missingSkills : undefined;
 const sl = (r: BoardResult) => (r.slack === null ? (r.status === 'NO-CLOCK' ? 'no clock' : r.status === 'WIN' ? 'points' : '-') : (r.slack > 0 ? '+' : '') + r.slack.toLocaleString('en-US'));
 
+if (args.includes('--slayer')) {
+    if (overallRule?.kind !== 'clock' || !boards.some(b => b.id === 'slayer')) {
+        console.log('A Slayer comparison needs the public Overall and Slayer boards.');
+    } else {
+        const target = overallLaunchTarget(overallRule.deadline);
+        console.log(`## Slayer routes · realistic estimates · Overall target ${fmt(target)} ticks\n`);
+        console.log('| Route | Slayer 99 | Overall | Ticks inside target | 147 QP |');
+        console.log('|---|---:|---:|---:|---:|');
+        const notes = [];
+        for (const [name, start, dagger] of [['Whip and key', 'waterfall', false], ['Poisoned dagger', 'waterfall', true], ['Full journal', 'journal', false]] as const) {
+            const opts: ScheduleOptions = { mode: 'realistic', tricks: new Set(TRICKS), travel, force: start === 'waterfall' ? REHEARSAL_ROUTE : { 'slayer-start': start },
+                disable: new Set(dagger ? ['slayer-whip'] : []) };
+            const plan = scheduleOverall(boards, activities, opts);
+            const finish = plan.overallFinish;
+            const split = (id: string) => fmt(plan.boards.find(b => b.id === id)?.finish ?? null);
+            console.log(`| ${name} | ${split('slayer')} | ${fmt(finish)} | ${fmt(finish === null ? null : target - finish)} | ${split('questpoints')} |`);
+            if (finish === null || plan.blocked.length) {
+                notes.push(`${name} is incomplete. Check ${plan.blocked.join(', ') || 'the skill targets'}.`);
+                continue;
+            }
+            const { selected, unmeasured } = overallInputs(activities, opts, plan);
+            if (unmeasured.length) notes.push(`The ${name.toLowerCase()} route still needs measurements for ${unmeasured.map(a => a.id).join(', ')}.`);
+            if (args.includes('--supplies')) {
+                const kit = selected.find(a => a.id === 'slayer-early')?.supplies;
+                if (kit) notes.push(`${name} adds ${kit.map(s => s.count + ' × ' + s.item).join(', ')} to the shared kit.`);
+            }
+        }
+        console.log('\n' + notes.join('\n'));
+    }
+}
+
 for (const sc of SCENARIOS) {
     const tricks = new Set(sc.tricks);
-    const run = (mode: Mode) => scheduleOverall(boards, activities, { mode, tricks, travel });
+    const staged = sc.id === 'a' && args.includes('--slayer') && publicTarget(boards);
+    const run = (mode: Mode) => scheduleOverall(boards, activities, { mode, tricks, travel, force: staged ? REHEARSAL_ROUTE : undefined });
     const floor = run('floor');
     const real = run('realistic');
     console.log(`\n## Scenario ${sc.id}: ${sc.label}\n`);
+    if (staged) console.log('The order and board clocks use the whip rehearsal route. Omit --slayer to search all variants.\n');
     console.log('| Board | Deadline | Finish (floor) | Slack (floor) | Finish (realistic) | Slack (realistic) |');
     console.log('|---|---|---|---|---|---|');
     for (const r of real.boards) {
@@ -57,7 +91,7 @@ for (const sc of SCENARIOS) {
     if (args.includes('--supplies')) {
         console.log('\nSupplies of the realistic route (items Haggis makes during the run are left out):\n\n| Supply | Count |');
         console.log('|---|---|');
-        for (const s of suppliesFor(activities, { mode: 'realistic', tricks, travel, force: real.route })) console.log(`| ${s.item} | ${fmt(s.count)} |`);
+        for (const s of suppliesFor(activities, { mode: 'realistic', tricks, travel, force: real.route, route: 'ticks' }, boards)) console.log(`| ${s.item} | ${fmt(s.count)} |`);
     }
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presetFor } from '../src/quest/sweep-plan';
-import { biohazardMissingGowns, blackknightNeedsHelm, COINS, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, vikingNeedsBeer, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
+import { biohazardMissingGowns, blackknightNeedsHelm, COINS, inGuidorsRoom, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, vikingNeedsBeer, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
 import { vampireHasBeerOrCoins } from '../../../scripts/generated/quest-vampire';
 
 test('Family Crest stages no moulds: the quest buys them from Dommik on its own Al Kharid visit', () => {
@@ -37,6 +37,12 @@ test('Biohazard stages +20 coins instead of pre-quest priest gowns (bought at Fa
     expect(biohazardMissingGowns(() => false, () => false)).toEqual([426, 428]);
     expect(biohazardMissingGowns(id => id === 426, id => id === 428)).toEqual([]);
     expect(biohazardMissingGowns(id => id === 428, () => false)).toEqual([426]);
+});
+
+test("the fancy dress shop is as far east as Guidor's room and is not the room", () => {
+    expect(inGuidorsRoom({ x: 3283, z: 3396 })).toBe(false);
+    expect(inGuidorsRoom({ x: 3282, z: 3382 })).toBe(false);
+    for (const at of [{ x: 3283, z: 3382 }, { x: 3283, z: 3380 }, { x: 3286, z: 3384 }]) expect(inGuidorsRoom(at)).toBe(true);
 });
 
 test('Vampire Slayer stages 2 coins instead of pre-quest Barbarian Village beer (bought from Jolly Boar bartender)', () => {

@@ -22,6 +22,11 @@ export interface FixedGroundSpawn {
     radius?: number;
     /** Player-private `obj_add` or required co-op `obj_addall` (e.g. Grips' keyring). */
     playerPrivate?: boolean;
+    /**
+     * An untradeable item that reaches the ground by a drop or an `obj_add` only: the server never shows such a pile to
+     * another player (Zone.revealObj), so each pile in view is the account's own, also one from before the login.
+     */
+    untradeable?: boolean;
     label?: string;
 }
 
@@ -49,8 +54,9 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 1484, x: 2416, z: 9698, level: 0, radius: 1, label: 'upass_orb_4' },
     { id: 19, x: 2649, z: 4684, level: 2, radius: 1, label: 'holy_grail' },
     // Player-private `obj_add` quest spawns & co-op Hero's Quest `obj_addall` key
-    { id: 16, x: 3107, z: 3359, level: 2, radius: 3, playerPrivate: true, label: 'magic_whistle_obj_add' },
-    { id: 17, x: 2762, z: 4694, level: 0, radius: 3, playerPrivate: true, label: 'grail_bell_obj_add' },
+    { id: 16, x: 3107, z: 3359, level: 2, radius: 3, playerPrivate: true, untradeable: true, label: 'magic_whistle_obj_add' },
+    { id: 17, x: 2762, z: 4694, level: 0, radius: 3, playerPrivate: true, untradeable: true, label: 'grail_bell_obj_add' },
+    { id: 35, playerPrivate: true, untradeable: true, label: 'excalibur_own_drop' },
     { id: 730, x: 2765, z: 9297, level: 0, radius: 3, playerPrivate: true, label: 'legends_book_of_binding' },
     { id: 740, playerPrivate: true, label: 'legends_viyeldi_hatchet' },
     { id: 2412, playerPrivate: true, label: 'mage_arena_saradomin_cape' },
@@ -122,19 +128,24 @@ function loadJm2GroundSpawns(): Map<number, Array<{ x: number; z: number; level:
     return map;
 }
 
+function coversGroundItem(entry: FixedGroundSpawn, item: { id: number; x: number; z: number }, level: number): boolean {
+    if (entry.id !== item.id) return false;
+    if (entry.playerPrivate && entry.x === undefined && entry.z === undefined) return true;
+    if (entry.level !== undefined && entry.level !== level) return false;
+    if (entry.x === undefined || entry.z === undefined) return false;
+    const r = entry.radius ?? 1;
+    return Math.max(Math.abs(item.x - entry.x), Math.abs(item.z - entry.z)) <= r;
+}
+
+const isUntradeableOwn = (item: { id: number; x: number; z: number }, level: number): boolean =>
+    EXPLICIT_GROUND_SPAWNS.some(entry => !!entry.untradeable && coversGroundItem(entry, item, level));
+
 export function isAllowlistedGroundSpawn(
     item: { id: number; x: number; z: number },
     level = 0,
     extraAllowlist: readonly FixedGroundSpawn[] = [],
 ): boolean {
-    const checkList = (entries: readonly FixedGroundSpawn[]) => entries.some(entry => {
-        if (entry.id !== item.id) return false;
-        if (entry.playerPrivate && entry.x === undefined && entry.z === undefined) return true;
-        if (entry.level !== undefined && entry.level !== level) return false;
-        if (entry.x === undefined || entry.z === undefined) return false;
-        const r = entry.radius ?? 1;
-        return Math.max(Math.abs(item.x - entry.x), Math.abs(item.z - entry.z)) <= r;
-    });
+    const checkList = (entries: readonly FixedGroundSpawn[]) => entries.some(entry => coversGroundItem(entry, item, level));
     if (checkList(extraAllowlist) || checkList(EXPLICIT_GROUND_SPAWNS)) return true;
 
     const jm2 = loadJm2GroundSpawns().get(item.id);
@@ -243,7 +254,7 @@ export interface OwnKillLootGuard {
      * (the overflow of a quest give into a full pack, packages/workers/src/quest/overflow-pickup.ts).
      */
     expectScriptSpawn?(x: number, z: number, level: number, tick: number, itemId: number | undefined, piles: number, windowTicks?: number): void;
-    recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number): void;
+    recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number, windowTicks?: number): void;
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
     /** The client got ObjReveal for this pile: another player's drop turned public on the tile. */
     noteRevealed?(id: number, x: number, z: number, level: number, tick: number): void;
@@ -351,7 +362,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
     // A contested target clears its shot history, but its arrows can still merge with public death drops.
     const firedAmmoIds = new Set<number>();
     const publicAmmoTiles = new Set<string>();
-    const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
+    const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number; windowTicks: number }[] = [];
     const contestedDeaths: { minX: number; maxX: number; minZ: number; maxZ: number; level: number; killedAtTick: number; seenBefore: Map<string, number>; windowTicks?: number }[] = [];
     const dyingContested = new Map<number, { rec: TrackedNpcEngagement; diedAtTick: number }>();
     const npcByIndexScratch = new Map<number, any>();
@@ -507,16 +518,20 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 for (const item of st.inventory ?? []) {
                     if (typeof item?.slot === 'number') invBySlot.set(item.slot, item);
                 }
+                // The server takes five drops in one tick, and each slot that it empties is one pile (the six logs that wait
+                // outside Glarial's tomb). So the piles of one item are counted together: the guard names no more than that.
+                const dropped = new Map<number, { piles: number; windowTicks: number }>();
                 for (let i = pendingDrops.length - 1; i >= 0; i--) {
                     const d = pendingDrops[i]!;
                     if (level !== d.level) continue;
                     const cur = invBySlot.get(d.slot);
                     if (!cur || cur.id !== d.itemId || (cur.count ?? 1) < d.count) {
                         selfTiles.push({ x: curX, z: curZ, level, createdAtTick: nowTick, itemId: d.itemId });
-                        own?.expectDrop(curX, curZ, nowTick, [d.itemId], defaultMaxSelfAge);
+                        dropped.set(d.itemId, { piles: (dropped.get(d.itemId)?.piles ?? 0) + 1, windowTicks: d.windowTicks });
                         pendingDrops.splice(i, 1);
                     }
                 }
+                for (const [id, d] of dropped) own?.expectArea({ minX: curX, maxX: curX, minZ: curZ, maxZ: curZ }, nowTick, [id], d.windowTicks, d.piles);
             }
 
             const combat = st.player.combat;
@@ -798,11 +813,11 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
             own?.expectArea({ minX: x, maxX: x, minZ: z, maxZ: z }, tick, itemId === undefined ? undefined : [itemId], windowTicks, piles);
         },
-        recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number): void {
+        recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number, windowTicks = defaultMaxSelfAge): void {
             for (let i = pendingDrops.length - 1; i >= 0; i--) {
                 if (pendingDrops[i]!.slot === slot) pendingDrops.splice(i, 1);
             }
-            pendingDrops.push({ slot, itemId, count, level, tick });
+            pendingDrops.push({ slot, itemId, count, level, tick, windowTicks });
         },
 
         recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex = -1, npcId = -1, seenKeysBefore: Map<string, number> | Set<string> = new Map()): void {
@@ -838,9 +853,12 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 if (publicAmmoTiles.size && publicAmmoTiles.has(groundPileKey(item, level))
                     && st?.nearbyPlayers?.some((p: any) => p && (!p.name || p.name !== st.player?.name))) return false;
                 // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
-                // there, one may be another player's drop, unless the account's own script added them all.
-                // A pile that turned public on the spawn tile is another player's drop, even while the spawn is taken.
-                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return !own.isRevealed(item) && (own.pilesAt(item) <= 1 || own.isOwn(item));
+                // there, one may be another player's drop, unless the account's own script added them all or the item is
+                // untradeable. A pile that turned public on the spawn tile is another player's drop, even while the spawn
+                // is taken.
+                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) {
+                    return !own.isRevealed(item) && (own.pilesAt(item) <= 1 || own.isOwn(item) || isUntradeableOwn(item, level));
+                }
                 if (!own.isOwn(item)) return false;
             } else if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
 
@@ -1167,6 +1185,11 @@ export function attachOwnKillLootGuard(
                 if (typeof px === 'number' && typeof pz === 'number') {
                     guard.recordSelfTile(px, pz, level, now, ASHES);
                 }
+                // The server drops the log before it lights it (firemaking.rs2 light_logs_inv), and a click on a prayer ends the
+                // light. The log then lies there as the account's own (firemaking.ts relightAction). It shows with the tick that
+                // empties its slot, or never when the light comes at once.
+                const log = src.id === TINDERBOX ? dst : src;
+                guard.recordPendingDrop?.(log.slot, log.id, log.count ?? 1, level, now, 1);
             }
             if (src && dst && ((src.id === TINDERBOX && dst.id === JOGRE_BONES) || (dst.id === TINDERBOX && src.id === JOGRE_BONES))) {
                 const px = st.player.worldX ?? st.player.x;

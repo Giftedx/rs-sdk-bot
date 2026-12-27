@@ -24,7 +24,8 @@ try {
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const dwarf = /^mountain dwarf$/i;
     // FC_FROM, or the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts), beside the dwarf:
-    // 1 has the pass (the contest from McGrubor's Wood on), 4 has the trophy (the dwarf alone).
+    // 1 has the pass (the contest from McGrubor's Wood on), 4 has the trophy (the dwarf alone). 2 and 3 stand inside the
+    // contest: 2 has the place beside the willow, 3 the place beside the pipes.
     const FROM = q.stageFrom('FC_FROM');
 
     if (FROM < 1) {
@@ -39,7 +40,10 @@ try {
         // as open; the forester stops the player there (mcgrubors_wood.rs2:1-8): a trial stood 1,900 ticks in his dialog.
         // The legs outside the wood are walked by waypoints that keep off the gate.
         if (!q.blockDoor(0, 2649, 3469) || !q.blockDoor(0, 2650, 3469)) console.log('WARN mcgrubor gate not blocked');
-        await q.walk('to railing', [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }, { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
+    }
+    // A run that goes on at 1 starts outside the railing (resume.ts), and one that holds the worm has nothing left in the wood.
+    if (FROM < 2 && !q.has(ITEM.worm)) {
+        await q.walk('to railing', [...(FROM < 1 ? [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }] : []), { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
         const inWood = () => (q.pos()?.worldX ?? 0) >= RAILING.x;
         await q.step('railing in', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), inWood, 8, 4);
         await q.walk('to vine', [{ x: 2667, z: 3485, tol: 2 }, { x: 2650, z: 3488, tol: 2 }, { x: VINE.x + 1, z: VINE.z, tol: 1 }]);
@@ -47,7 +51,9 @@ try {
         q.milestone('worm');
         await q.walk('back to railing', [{ x: 2650, z: 3488, tol: 2 }, { x: 2667, z: 3485, tol: 2 }, { x: RAILING.x, z: RAILING.z, tol: 0 }]);
         await q.step('railing out', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), () => !inWood(), 8, 4);
+    }
 
+    if (FROM < 2) {
         // 3. Hemenster: Morris lets the pass through the gate (quest_fishingcompo.rs2:22-44); Bonzo's fee (stage 1, then 2).
         await q.walk('to gate', [{ x: 2660, z: 3505, tol: 2 }, { x: 2683, z: 3502, tol: 2 }, { x: 2679, z: 3472, tol: 2 }, { x: 2666, z: 3462, tol: 2 }, { x: 2645, z: 3459, tol: 2 }, { x: GATE.x + 1, z: GATE.z, tol: 0 }]);
         const inComp = () => (q.pos()?.worldX ?? 9999) <= GATE.x;
@@ -63,7 +69,9 @@ try {
         q.milestone('gate');
         await q.talk('bonzo', /^bonzo$/i, [/i'll enter the competition please/i], () => q.sawText(/spot is beside the willow|spot is now beside the pipes/i), BONZO, 60);
         q.milestone(2);
+    }
 
+    if (FROM < 3) {
         // 4. Garlic in the pipe moves the stranger off the pipes spot (quest_fishingcompo.rs2:85-106).
         // The pipe is a wall decoration on the north edge of 2636-2638,3446; from 3445 the use gets "I can't reach that!" and 2636-2637 are blocked, so
         // the bot stands on the pipe's own tile.
@@ -71,7 +79,9 @@ try {
         await q.step('garlic', () => q.useOnLoc(ITEM.garlic, q.locAt(PIPE.x, PIPE.z) ?? PIPE), () => !q.has(ITEM.garlic), 8, 4);
         await q.converse([], () => !q.dialogOpen(), 15);
         q.milestone(3);
+    }
 
+    if (FROM < 4) {
         // 5. Three catches at the pipes spot: the worm first (a giant carp), then the bait; the third ends the contest
         // and Bonzo hands over the trophy (hemenster_fishing.rs2:46-53, bonzo.rs2:56-64).
         const spot = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => /fishing spot/i.test(n.name) && n.x === SPOT.x && n.z === SPOT.z);

@@ -439,7 +439,8 @@ if(import.meta.main){
     const started=performance.now(),usage='Usage: bun tools/typecheck-narrow.ts [--no-cache] [file ...]';
     const root=join(import.meta.dir,'..'),argv=process.argv.slice(2);
     if(argv.includes('--help')||argv.includes('-h')){console.log(usage);process.exit(0);}
-    const noCache=argv.includes('--no-cache'),named=argv.filter(a=>a!=='--no-cache'),unknown=named.find(a=>a.startsWith('-'));
+    // The check keeps no daemon, so `--no-daemon` asks for what it does.
+    const noCache=argv.includes('--no-cache'),named=argv.filter(a=>a!=='--no-cache'&&a!=='--no-daemon'),unknown=named.find(a=>a.startsWith('-'));
     // An unknown option must stop the check: as a file name it would read as "nothing to check".
     if(unknown){console.error(`typecheck-narrow: unknown option ${unknown}\n${usage}`);process.exit(2);}
     // A git command that fails must stop the check. An empty file list from a failed command reads as "nothing to check".

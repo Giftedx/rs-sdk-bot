@@ -42,7 +42,7 @@ Key facts:
 - **Auth.** `LOGIN_SERVER=true` makes the gateway check credentials against the login server on
   `LOGIN_HOST:LOGIN_PORT` (default `localhost:43500`, message `sdk_auth`, 15 s timeout). With it off,
   the gateway accepts every connection ("development mode", `authenticateSDK`). Bind address is
-  `GATEWAY_HOSTNAME` (default `0.0.0.0`).
+  `GATEWAY_HOSTNAME` (default `127.0.0.1` on Windows and `0.0.0.0` on other systems, `LISTEN_HOST` overrides it).
 - **Outdated-client hint.** The engine records refused old-revision logins on mgmt `:8898
   /outdated-client?username=`. The gateway reports this through `sdk_error`. Public `/api/version`
   returns `{revision}` (289). The lite runner checks it and exits with code **3** on a mismatch.
