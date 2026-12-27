@@ -9,6 +9,7 @@ import {
     kitchenPack,
     druidPack,
     woodcutReceipt,
+    checkDesertReward,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { smithJobs } from './haggis-stage6';
@@ -16,6 +17,16 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the desert sweep needs two fresh Agility picks and the finished quest in the save', () => {
+        expect(checkDesertReward(500, 233000, 30)).toBe(232500);
+        expect(() => checkDesertReward(116250, 232500, 30)).toThrow();
+        expect(() => checkDesertReward(0, 232500, 29)).toThrow();
+    });
+    test('the delivered bill covers desert access and the captain kit', () => {
+        const { stock } = buildStagingPlan(true);
+        for (const id of [1833, 1835, 1837, 1854, 1333]) expect(stock.find(s => s.id === id)?.count).toBeGreaterThanOrEqual(1);
+        expect(stock.find(s => s.id === 1823)?.count).toBeGreaterThanOrEqual(2);
+    });
     test('the woodcut handoff charges the relog and requires both saved 99s', () => {
         const bank = { playtime: 4400, relogs: 1 };
         const end = { playtime: 8190, relogs: 2, woodcutting: 1_000_000, prayer: 1_000_000 };
