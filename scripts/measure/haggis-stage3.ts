@@ -35,7 +35,8 @@ import { restockAtBank } from '../../packages/workers/src/shared/specialist-comm
 // The flee guard needs plain food. Pizza halves are for the pickpocket worker only.
 const plainReserve = 6;
 const refillSize = 24;
-const refills = 2;
+// At 10 HP, a 3-point stun can spend a whole shark. Supply up to 144 stuns after the pizza pack.
+const refills = 6;
 export const STAGE3_PIZZA_COUNT = THIEVING_PIZZAS - plainReserve;
 
 export interface Stage3Phases {

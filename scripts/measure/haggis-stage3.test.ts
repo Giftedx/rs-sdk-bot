@@ -17,12 +17,12 @@ describe('haggis-stage3', () => {
         expect(plan.mainBank).toEqual([
             { id: OBJ_DUELING_8, count: 1 },
             { id: OBJ_PINEAPPLE_PIZZA, count: STAGE3_PIZZA_COUNT },
-            { id: 385, count: 54 },
+            { id: 385, count: 150 },
         ]);
         expect(plan.mainBank.some(i => PLAIN_FOOD.includes(i.id))).toBe(true);
         expect(plan.firstPack.reduce((n, i) => n + i.count, 0)).toBe(27);
         expect(buildStage3Plan(26).firstPack.reduce((n, i) => n + i.count, 0)).toBe(27);
-        expect(plan.mainBank.find(i => i.id === 385)!.count - plan.firstPack.find(i => i.id === 385)!.count).toBe(48);
+        expect(plan.mainBank.find(i => i.id === 385)!.count - plan.firstPack.find(i => i.id === 385)!.count).toBe(144);
         expect(() => buildStage3Plan(9)).toThrow(/pizzaCount/);
         expect(() => buildStage3Plan(27)).toThrow(/pizzaCount/);
     });
