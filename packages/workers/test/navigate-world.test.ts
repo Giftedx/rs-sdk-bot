@@ -22,7 +22,7 @@ else {
     }));
     const realBot = await import('../../core/src/bot');
     mock.module('../../core/src/bot', () => ({ ...realBot, getWorld: async () => ({}), accountOf: () => ({}) }));
-    const { navigateWorld, restockAtBank } = await import('../src/shared/specialist-common');
+    const { navigateWorld, restockAtBank, rubTeleport } = await import('../src/shared/specialist-common');
     const { navigateWorld: libNavigateWorld } = await import('../../../scripts/fast-skills-lib');
 
     const session = (x: number, z: number): any => ({
@@ -30,6 +30,23 @@ else {
         sdk: { getState: () => ({ player: { worldX: x, worldZ: z, level: 0 }, bank: { isOpen: false } }), getInventory: () => [] },
     });
     const reset = () => { calls.length = 0; onWalk = () => ({ ok: false, detail: 'no route' }); };
+
+    test('navigate: a glory arrival on the last awaited tick counts and a missing arrival fails', async () => {
+        for (const arrival of [20, 21]) {
+            let tick = 0;
+            const s = session(0, 0);
+            s.tick = () => tick;
+            s.onTick = (cb: () => void) => { queueMicrotask(() => { tick++; cb(); }); return () => {}; };
+            s.sdk.getState = () => ({ player: { worldX: tick >= arrival ? 3105 : 3229, worldZ: 3251, level: 0 } });
+            s.sdk.getInventory = () => [{ id: 1712, slot: 0 }];
+            s.sdk.getDialog = () => null;
+            s.direct = async () => {};
+            const trip = rubTeleport(s, [1712], /draynor/i, p => p.worldX === 3105, () => false);
+            if (arrival === 20) await trip;
+            else await expect(trip).rejects.toThrow('rubTeleport failed');
+            expect(tick).toBe(20);
+        }
+    });
 
     test('navigate: an abort during the short walk to a bank stops the restock before any long route', async () => {
         reset();
