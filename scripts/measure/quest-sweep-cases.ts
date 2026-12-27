@@ -941,7 +941,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
       presetConfig: { position: { x: 2782, z: 3273, level: 0 }, skills: { Hitpoints: 60 }, varps: { 159: 12 } } },
-    // extra:tbwt-tamayu-spear has neither a spare blade nor a second vessel. The hand-in and the 20 fish must both fit.
+    // No spare blade or second vessel. The hand-in and the 20 fish must both fit.
     { key: 'extra:tbwt-tamayu-spear', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 180_000,
       scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2655, z: 3283, level: 0 }, coins: 0, inventory: [], equipment: [],
