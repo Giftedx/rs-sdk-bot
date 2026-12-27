@@ -8,6 +8,7 @@ import {
     gemJobs,
     kitchenPack,
     druidPack,
+    woodcutReceipt,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { smithJobs } from './haggis-stage6';
@@ -15,6 +16,14 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the woodcut handoff charges the relog and requires both saved 99s', () => {
+        const bank = { playtime: 4400, relogs: 1 };
+        const end = { playtime: 8190, relogs: 2, woodcutting: 1_000_000, prayer: 1_000_000 };
+        expect(woodcutReceipt(bank, end)).toEqual({ ticks: 3790, relogs: 1, charged: 3796 });
+        for (const field of ['woodcutting', 'prayer', 'relogs', 'playtime']) {
+            expect(() => woodcutReceipt(bank, { ...end, [field]: 0 })).toThrow();
+        }
+    });
     test('Druidic Ritual fits all four meats and uses the last charge of the original glory', () => {
         const { stock, falador, druid: meats } = buildStagingPlan(true);
         const druid = druidPack(meats, [{ id: 1706, count: 1 }]);

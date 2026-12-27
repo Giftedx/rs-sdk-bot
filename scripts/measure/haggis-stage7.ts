@@ -180,6 +180,11 @@ async function rubGloryDest(
     throw Error(`haggis-stage7: Glory teleport matching ${destRe.source} failed`);
 }
 
+export function gloryToDraynor(main: Session, stop: () => boolean) {
+    return rubGloryDest(main, /draynor/i,
+        p => p.level === 0 && p.worldX >= 3095 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3265, stop);
+}
+
 export function gloryToEdgeville(main: Session, stop: () => boolean) {
     return rubGloryDest(main, /edgeville/i,
         p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
@@ -576,12 +581,7 @@ export async function runHaggisStage7(
             STAGE7_START_SPOT,
             isStopped,
         );
-        await rubGloryDest(
-            main,
-            /draynor/i,
-            p => p.level === 0 && p.worldX >= 3095 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3265,
-            isStopped,
-        );
+        await gloryToDraynor(main, isStopped);
         await runImpCatcher(main, Math.max(400, cap - (main.tick() - t0)));
         const magicAfterImp = level(main, 'Magic');
         await clearDialogs(main, m, 'close');
