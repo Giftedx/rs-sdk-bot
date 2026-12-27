@@ -6,12 +6,27 @@ import {
     buildStageSeqPlan,
     buildStagingPlan,
     gemJobs,
+    kitchenPack,
     mergeBankStacks,
 } from './haggis-stage-seq';
+import { smithJobs } from './haggis-stage6';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the anvil trip takes both teleports and the hammer, then skips the bronze beginner jobs', () => {
+        expect(kitchenPack(false).map(i => i.id)).toEqual([1944, 1927, 1933, 563, 557, 556]);
+        const pack = kitchenPack(true);
+        expect(new Set(pack.map(i => i.id)).size).toBe(pack.length);
+        expect(pack).toEqual(expect.arrayContaining([
+            { id: 563, amount: 2 }, { id: 556, amount: 6 }, { id: 554, amount: 1 },
+            { id: 557, amount: 1 }, { id: 2347, amount: 1 },
+        ]));
+        expect(smithJobs(1)[0]?.band).toBe('bronze dagger');
+        expect(smithJobs(20)[0]?.band).toBe('bronze platebody');
+        expect(smithJobs(20).at(-1)?.band).toBe('adamant platebody');
+        expect(smithJobs(99)).toEqual([]);
+    });
     test('the gem ladder uses the actual courier stocks and stops at the first possible 99', () => {
         const { stock } = buildStagingPlan(true);
         const jobs = gemJobs(stock);

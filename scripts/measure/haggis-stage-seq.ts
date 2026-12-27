@@ -76,7 +76,7 @@ import {
 import { buildStage3Plan, runHaggisStage3, type Stage3Phases } from './haggis-stage3';
 import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-stage4';
 import { buildStage5Plan, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
-import { buildStage6Plan, runHaggisStage6, type Stage6Phases } from './haggis-stage6';
+import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
 import { buildStage7Plan, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
@@ -484,7 +484,16 @@ export function gemJobs(stock: readonly { id: number; count: number }[]): Job[] 
     throw Error('Crafting stock short of 99');
 }
 
-async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean) {
+export function kitchenPack(anvil: boolean) {
+    const pack = [1944, 1927, 1933, 563, 557, 556].map(id => ({ id, amount: id === 556 ? 3 : 1 }));
+    if (anvil) {
+        for (const stack of pack) if (stack.id === 563 || stack.id === 556) stack.amount *= 2;
+        pack.push({ id: 554, amount: 1 }, { id: OBJ_HAMMER, amount: 1 });
+    }
+    return pack;
+}
+
+async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, anvil: boolean) {
     const m = meter(main, 'Crafting');
     await clearDialogs(main, m);
     await rubTeleport(main, GLORY_IDS, /draynor/i,
@@ -501,7 +510,7 @@ async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean) {
     console.log('GEMS ticks=' + (main.tick() - start));
     await clearDialogs(main, m);
     await depositAllOpenBank(main, m, stop);
-    const pack = [1944, 1927, 1933, 563, 557, 556].map(id => ({ id, amount: id === 556 ? 3 : 1 }));
+    const pack = kitchenPack(anvil);
     const take = await withdrawItemsBatchFast(main, pack, { stop });
     if (!take.ok || !pack.every(i => countId(main, i.id) === i.amount)) throw Error('Kitchen pack ' + JSON.stringify(take));
     await send(main, m, { type: 'closeModal' });
@@ -509,15 +518,24 @@ async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean) {
     if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Kitchen teleport');
     await walkWaypointsSafe(main, [[3207, 3218, 1]], stop);
     await cookAtKitchen(main);
+    if (!anvil) return;
+    const travel = main.tick();
+    await clearDialogs(main, m);
+    if (!await castTeleport(main, { spell: 'magic:varrock_teleport', x: 3212, z: 3424 }, stop)) throw Error('Anvil teleport');
+    await walkWaypointsSafe(main, [[VARROCK_WEST_BANK_SPOT.x, VARROCK_WEST_BANK_SPOT.z, 1]], stop);
+    const smith = meter(main, 'Smithing');
+    await runSmithingTo99(main, smith, stop);
+    console.log(`ANVIL travel=${smith.t0 - travel} ticks=${main.tick() - smith.t0} actions=${smith.actions} trips=${smith.bankCycles} xp=${main.sdk.getSkillXp('Smithing')}`);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen';
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const quest = mode === 'vampire' || mode === 'kitchen';
+    const kitchen = mode === 'kitchen' || mode === 'anvil';
+    const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
     const { stock, batches, vampire } = buildStagingPlan(opener);
-    if (mode === 'kitchen') vampire.push({ id: objId('chisel'), amount: 1 });
+    if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
     const helpers = batches.map((_, i) => runBotName('hpack', i + 1));
@@ -548,7 +566,8 @@ async function stageBill(mode: BillMode) {
             try {
                 await tick(main, 2);
                 const m = meter(main, 'Runecraft');
-                const isStopped = () => stopped || main.tick() - start >= (opener ? 2000 : 500);
+                const cap = mode === 'anvil' ? 4000 : opener ? 2000 : 500;
+                const isStopped = () => stopped || main.tick() - start >= cap;
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
                     if (!(await equipBatchFastOrBot(main, [1381], { stop: isStopped })).ok) throw Error('Missing air staff');
@@ -575,7 +594,7 @@ async function stageBill(mode: BillMode) {
                         await walkWaypointsSafe(main, [[3097, 3268, 2]], isStopped);
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
-                        if (mode === 'kitchen') await gemsAndKitchen(main, gemJobs(stock), isStopped);
+                        if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, mode === 'anvil');
                     }
                 }
                 pass = true;
@@ -591,8 +610,8 @@ async function stageBill(mode: BillMode) {
         const clock = `playtime=${final} initial=${initial} loggedTicks=${final - initial}`;
         if (opener) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
-            if (mode === 'kitchen' && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
-            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, prayerGoal]] as const) {
+            if (kitchen && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
+            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, mode === 'anvil' ? 99 : 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 // The saved current level includes Prayer points spent protecting the fight.
                 if (!skill || skill.xp < xpForLevel(target)) throw Error(`Opening skill ${index} saved at ${skill?.xp} XP, need ${xpForLevel(target)}`);
@@ -708,6 +727,7 @@ if (import.meta.main) {
         else if (name === '--isolated-opening' && !mode) await runIsolated('opening');
         else if (name === '--isolated-vampire' && !mode) await runIsolated('vampire');
         else if (name === '--isolated-kitchen' && !mode) await runIsolated('kitchen');
+        else if (name === '--isolated-anvil' && !mode) await runIsolated('anvil');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
