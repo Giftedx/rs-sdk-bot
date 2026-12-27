@@ -30,9 +30,12 @@ import { THIEVING_PIZZAS, runArdougneStunRelogThieving } from '../thieving-speci
 import { DRAYNOR_BANK } from './haggis-stage2';
 import { dialogOpen, inv, level, meter, send, tick, xp } from '../../packages/practice/src/floor-lib';
 import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
+import { restockAtBank } from '../../packages/workers/src/shared/specialist-common';
 
 // The flee guard needs plain food. Pizza halves are for the pickpocket worker only.
 const plainReserve = 6;
+const refillSize = 24;
+const refills = 2;
 export const STAGE3_PIZZA_COUNT = THIEVING_PIZZAS - plainReserve;
 
 export interface Stage3Phases {
@@ -50,6 +53,7 @@ export interface Stage3Phases {
 
 export interface Stage3Plan {
     readonly pizzaCount: number;
+    readonly firstPack: ReadonlyArray<{ id: number; count: number }>;
     readonly mainBank: ReadonlyArray<{ id: number; count: number }>;
     readonly startingPosition: typeof DRAYNOR_BANK;
     readonly startingSkills: Readonly<Record<string, number>>;
@@ -71,13 +75,14 @@ export function buildStage3Plan(pizzaCount = STAGE3_PIZZA_COUNT): Stage3Plan {
         throw Error(`haggis-stage3: pizzaCount must be between 10 and 26, got ${pizzaCount}`);
     }
     const sharks = Math.min(plainReserve, THIEVING_PIZZAS - pizzaCount);
+    const pack = [
+        { id: OBJ_DUELING_8, count: 1 },
+        { id: OBJ_PINEAPPLE_PIZZA, count: pizzaCount },
+    ];
     return {
         pizzaCount,
-        mainBank: [
-            { id: OBJ_DUELING_8, count: 1 },
-            { id: OBJ_PINEAPPLE_PIZZA, count: pizzaCount },
-            ...(sharks ? [{ id: 385, count: sharks }] : []),
-        ],
+        firstPack: sharks ? [...pack, { id: 385, count: sharks }] : pack,
+        mainBank: [...pack, { id: 385, count: sharks + refills * refillSize }],
         startingPosition: DRAYNOR_BANK,
         startingSkills: { Cooking: 99, Fletching: 99, Firemaking: 99, Prayer: 43, Hitpoints: 10 },
     };
@@ -111,7 +116,7 @@ async function withdrawStage3Pack(main: Session, pizzaCount: number): Promise<vo
     await send(main, m, { type: 'bankWithdraw', slot: ring.slot, amount: 1 });
     await waitUntil(main, () => inv(main).some(i => (RING_OF_DUELING_IDS as readonly number[]).includes(i.id)), { timeoutTicks: 10 });
 
-    const food = buildStage3Plan(pizzaCount).mainBank.filter(i => i.id !== OBJ_DUELING_8);
+    const food = buildStage3Plan(pizzaCount).firstPack.filter(i => i.id !== OBJ_DUELING_8);
     const got = await withdrawItemsBatchFast(main, food.map(i => ({ id: i.id, amount: i.count })));
     if (!got.ok || food.some(i => inv(main).filter(x => x.id === i.id).length < i.count))
         throw Error('haggis-stage3: missing food ' + JSON.stringify(got));
@@ -156,11 +161,21 @@ export async function runHaggisStage3(
         const toMarketTicks = main.tick() - travelStart;
         const preThieveTicks = bankTicks + toMarketTicks + 3;
 
+        let trips = 0;
         const thieveRes = await runArdougneStunRelogThieving({
             main,
             cap,
             initialTicks: preThieveTicks,
             goalLevel: 99,
+            refill: async (s, stop) => {
+                if (trips >= refills) return false;
+                trips++;
+                const got = await restockAtBank(s, { x: 2655, z: 3283 }, 385, refillSize,
+                    new Set([995, ...RING_OF_DUELING_IDS]), stop, s.tick() + 100);
+                if (!got) throw Error('stage3: missing shark refill');
+                console.log('STAGE3_REFILL trip=' + trips);
+                return true;
+            },
             isStopped,
             relogSession: async current => {
                 intentionalRelog = true;
