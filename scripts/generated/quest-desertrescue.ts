@@ -17,7 +17,7 @@ import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
 import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
-import { inMineJail, leaveMineJail } from '../../packages/core/src/walk/mine-jail';
+import { inMineJail, leaveMineJail } from '../../packages/core/src/walk';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
 const ITEM = {

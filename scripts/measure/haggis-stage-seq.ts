@@ -648,6 +648,43 @@ async function impFromTrees(name: string) {
     console.log(`IMP magicGain=${now - before}`);
 }
 
+export function checkArenaReward(before: number, after: number, stage: number | undefined) {
+    const gain = after - before;
+    if (stage !== 14 || gain !== 54_375) throw Error(`Fight Arena saved stage=${stage} Thieving gain=${gain}`);
+    return gain;
+}
+
+async function knightsFromArena(name: string) {
+    const { before, after } = await sweepFromSave(name, 'arena');
+    const gain = checkArenaReward(before.skills[17]!.xp, after.skills[17]!.xp, after.vars[17]);
+    console.log(`ARENA thievingGain=${gain}`);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick();
+    const stop = () => stopped || main.tick() - start >= 320;
+    try {
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+        await depositAllOpenBank(main, meter(main, 'Thieving'), stop);
+        const kit = [{ id: 561, amount: 49 }, { id: 379, amount: 4 }];
+        if (!main.sdk.getEquipment().some(i => i.id === 1387)) kit.push({ id: 1387, amount: 1 });
+        const take = await withdrawItemsBatchFast(main, kit, { stop });
+        if (!take.ok || !kit.every(i => countId(main, i.id) === i.amount)) throw Error('Knight pack ' + JSON.stringify(take));
+        await main.bot.closeBank();
+        if (countId(main, 1387) && !(await equipBatchFastOrBot(main, [1387], { stop })).ok) throw Error('Missing fire staff');
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Ardougne bank') && pass) throw Error('Knight bank logout failed');
+    }
+    const result = await runChild(['scripts/aio-skiller.ts', name, 'thieving', 'knights',
+        'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=auto', 'STUN_SUPERHEAT_IRON=to80'], {
+        ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0',
+    });
+    if (!/^RESULT ok\b/.test(result)) throw Error(result);
+    const { skills } = readPracticeSave(playerSavePath(name));
+    if (!(skills[17]!.xp >= xpForLevel(99) && skills[6]!.xp >= xpForLevel(80))) throw Error('Missing Thieving 99 or Magic 80');
+}
+
 export function checkDesertReward(before: number, after: number, stage: number | undefined) {
     const gain = after - before;
     if (stage !== 30 || gain < 232_500 || !Number.isSafeInteger(gain)) {
@@ -757,6 +794,7 @@ async function stageBill(mode: BillMode) {
             if (woods) await cutAndBury(mainName);
             if (imp) await impFromTrees(mainName);
             if (mode === 'desert') {
+                await knightsFromArena(mainName);
                 const { before, after } = await sweepFromSave(mainName, 'desertrescue', {
                     TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1',
                 });
