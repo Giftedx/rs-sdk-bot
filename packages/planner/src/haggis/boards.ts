@@ -77,7 +77,7 @@ export function loadSnapshot(path: string): Board[] {
 
 // ---------- Supply ladders (reuse planSkill: same ticks per action, so XP per action decides) ----------
 
-export interface Tier { id: string; level: number; xpPerAction: number; items: Supply[] }
+export interface Tier { id: string; level: number; xpPerAction: number; items: Supply[]; minimumActions?: number }
 
 function ladderSupplies(skill: Skill, tiers: Tier[], margin = 1, toLevel = 99): Supply[] {
     const methods: Method[] = tiers.map(t => ({ id: t.id, skill, level: t.level, xpPerHour: t.xpPerAction, source: 'estimated' }));
@@ -85,7 +85,7 @@ function ladderSupplies(skill: Skill, tiers: Tier[], margin = 1, toLevel = 99): 
     const out = new Map<string | number, Supply>();
     for (const seg of plan.segments) {
         const tier = tiers.find(t => t.id === seg.method)!;
-        const actions = Math.ceil((seg.xp / tier.xpPerAction) * margin);
+        const actions = Math.max(tier.minimumActions ?? 0, Math.ceil((seg.xp / tier.xpPerAction) * margin));
         for (const { item, itemId, count } of tier.items) {
             const key = itemId ?? item, prior = out.get(key);
             out.set(key, { item: prior?.item ?? item, ...(itemId === undefined ? {} : { itemId }), count: (prior?.count ?? 0) + actions * count });
@@ -108,8 +108,8 @@ const FLETCHING_TIERS: Tier[] = [
     { id: 'rune darts x10', level: 81, xpPerAction: 188 * X, items: [each('rune dart tips', 10), each('feathers', 10)] },
 ];
 const CRAFTING_TIERS: Tier[] = [
-    // gem.dbrow experience is in tenths; opal, jade, red topaz can smash (success_rate), so the CLI adds a margin
-    { id: 'opal', level: 1, xpPerAction: 15 * X, items: [each('uncut opal')] },
+    // The first three gems can smash. Use the specialist's 18-opal opening stock to reach sapphire cutting.
+    { id: 'opal', level: 1, xpPerAction: 15 * X, items: [each('uncut opal')], minimumActions: 18 },
     { id: 'jade', level: 13, xpPerAction: 20 * X, items: [each('uncut jade')] },
     { id: 'red topaz', level: 16, xpPerAction: 25 * X, items: [each('uncut red topaz')] },
     { id: 'sapphire', level: 20, xpPerAction: 50 * X, items: [each('uncut sapphire')] },
