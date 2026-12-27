@@ -28,7 +28,7 @@ import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-ne
 import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
 import { loadOwners } from '../../packages/core/src/fleet';
 import { magicKit, type MagicKit } from '../../packages/core/src/magic-kit';
-import { rangedKit } from '../../packages/core/src/gather/combat';
+import { rangedKit } from '../../packages/core/src/gather';
 import { GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/core/src/ranged-tiers';
 import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages/core/src/opponent';
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
