@@ -510,7 +510,11 @@ export async function tickTransfer(
         helper();
         crafter();
         if (!await waitUntil(s, () => finished || !!failure || stop(), { timeoutTicks: 40 })) {
-            throw Error('carrier trade and craft did not finish in 40 ticks');
+            const status = (a: Session) => ({ stock: ess(a, itemId), screen: trade(a)?.screen, open: trade(a)?.isOpen,
+                dialog: state(a).dialog?.isOpen, last: messages(a).slice(-2).filter(m => m.type === 0).map(m => m.text) });
+            throw Error('carrier trade and craft did not finish in 40 ticks ' + JSON.stringify({
+                ...counts, craftAt, crafter: status(s), helper: status(h),
+            }));
         }
         if (failure) throw failure;
         if (stop()) throw Error('carrier trade stopped');
