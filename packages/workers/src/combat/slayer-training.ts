@@ -300,6 +300,8 @@ export function shouldSkipSlayerTask(
         return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
     }
     if (LEAF_BLADE_TASKS.has(name)) {
+        // extra:slayer-haggis-join-cash, seeds 10–15. Turael saves 1665–8263 worker ticks to 99 with the whip
+        // (runs 52079910574 and 52079919426). Keep the task if the trip to the cave is already paid.
         if (opts.whipReady && !opts.atCamp) return true;
         const reqSlayer = name === 'kurask' ? 70 : 55;
         const cash = opts.totalCoins ?? opts.coins;

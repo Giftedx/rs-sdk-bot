@@ -2060,7 +2060,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     ...([['dagger', 1231], ['whip', 4151], ['key', 4151], ['early', 4151], ['early-key', 4151],
       ['early-dagger', 1231], ['early-light', 1231], ['early-light-key', 1231],
       ['plan', 4151], ['plan-key', 4151], ['plan-dagger', 1231], ['plan-light', 1231], ['plan-light-key', 1231],
-      ['join', 4151], ['join-light', 1231]] as const).flatMap(([name, weapon]): BenchCase[] => {
+      ['join', 4151], ['join-cash', 4151], ['join-light', 1231]] as const).flatMap(([name, weapon]): BenchCase[] => {
       const join = name.startsWith('join');
       const fight: BenchCase = {
       key: 'extra:slayer-haggis-' + name, script: join ? 'scripts/chain.ts' : 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
@@ -2076,7 +2076,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ...(join || name.startsWith('plan') ? SLAYER_AFTER_LOST_CITY : {}),
         ...(join ? { inventory: keyTripPack() } : {}),
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
-        bank: [{ id: 995, count: 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
+        // The saved quest balance in run 52077298185 permits a spear purchase. The isolated kit alone cannot.
+        bank: [{ id: 995, count: name === 'join-cash' ? 38630 : 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
           ...(name.endsWith('key') ? [{ id: 1590, count: 1 }] : []),
           ...(join || name.endsWith('key') ? [{ id: 1540, count: 1 }] : []),
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
