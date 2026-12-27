@@ -30,6 +30,7 @@ import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { slayerDelivery } from './bench-case-helpers';
+import { readPracticeSave } from '../../packages/core/src/player-save';
 import { GLORY_IDS } from '../fast-skills-lib';
 import {
     HELPER_SPAWN,
@@ -377,6 +378,12 @@ export async function runHaggisStageSeq(
         const startMs = Date.now();
         console.log(`STAGE_SEQ start step=${name}`);
         const out = await fn();
+        if (name !== 's1') {
+            const { inventories } = readPracticeSave(playerSavePath(accounts.mainName));
+            const necklaces = Object.entries(inventories).flatMap(([bag, items]) =>
+                items.filter(it => it.id >= 3853 && it.id <= 3868).map(it => `${bag}/${it.id}x${it.count}`));
+            console.log(`STAGE_STOCK step=${name} necklaces=${necklaces.join(',') || 'none'}`);
+        }
         console.log(`STAGE_SEQ done step=${name} ticks=${ticksOf(out)} wallMs=${Date.now() - startMs}`);
         return out;
     };
