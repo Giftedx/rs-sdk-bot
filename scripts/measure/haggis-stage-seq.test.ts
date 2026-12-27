@@ -7,6 +7,7 @@ import {
     buildStagingPlan,
     gemJobs,
     kitchenPack,
+    druidPack,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { smithJobs } from './haggis-stage6';
@@ -14,12 +15,15 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
-    test('Druidic Ritual fits the four raw meats and the twice-used glory in the Falador pack', () => {
-        const { stock, falador, druid } = buildStagingPlan(true);
-        expect(druid.map(i => i.id).sort((a, b) => a - b)).toEqual([1708, 2132, 2134, 2136, 2138]);
+    test('Druidic Ritual fits all four meats and uses the last charge of the original glory', () => {
+        const { stock, falador, druid: meats } = buildStagingPlan(true);
+        const druid = druidPack(meats, [{ id: 1706, count: 1 }]);
+        expect(druid.map(i => i.id).sort((a, b) => a - b)).toEqual([1706, 2132, 2134, 2136, 2138]);
+        expect(druidPack(meats, [{ id: 1708, count: 1 }])).toContainEqual({ id: 1708, amount: 1 });
+        expect(() => druidPack(meats, [{ id: 1704, count: 1 }])).toThrow('glory');
         for (const i of druid) {
             expect(i.amount).toBe(1);
-            expect(stock.find(s => s.id === (i.id === 1708 ? 1712 : i.id))?.count).toBeGreaterThanOrEqual(1);
+            expect(stock.find(s => s.id === (i.id === 1706 ? 1712 : i.id))?.count).toBeGreaterThanOrEqual(1);
         }
         const runes = new Set([556, 555, 563, 565]);
         expect([...falador, ...druid].reduce((n, i) => n + (runes.has(i.id) ? 1 : i.amount), 0)).toBe(28);

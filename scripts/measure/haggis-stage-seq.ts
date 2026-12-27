@@ -445,7 +445,7 @@ export function buildStagingPlan(opener = false) {
         // The player still wears the fire staff from Superheat.
         { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
-    const druid = [...questKit('druid'), { id: 1708, amount: 1 }];
+    const druid = questKit('druid');
     return { stock, batches, vampire, falador, druid };
 }
 
@@ -536,11 +536,19 @@ async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, a
     console.log(`ANVIL travel=${smith.t0 - travel} ticks=${main.tick() - smith.t0} actions=${smith.actions} trips=${smith.bankCycles} xp=${main.sdk.getSkillXp('Smithing')}`);
 }
 
-async function faladorQuests(main: Session, pack: ReturnType<typeof buildStagingPlan>['falador'], stop: () => boolean) {
+export function druidPack(meats: ReturnType<typeof buildStagingPlan>['druid'], bank: readonly { id: number; count: number }[]) {
+    const glory = GLORY_IDS.find(id => bank.some(i => i.id === id && i.count > 0));
+    if (!glory) throw Error('No charged glory for the return to Edgeville');
+    return [...meats, { id: glory, amount: 1 }];
+}
+
+async function faladorQuests(main: Session, pack: ReturnType<typeof buildStagingPlan>['falador'], stop: () => boolean,
+    meats?: ReturnType<typeof buildStagingPlan>['druid']) {
     const start = main.tick();
     const m = meter(main, 'Mining');
     await walkWaypointsSafe(main, [[VARROCK_WEST_BANK_SPOT.x, VARROCK_WEST_BANK_SPOT.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
+    if (meats) pack = [...pack, ...druidPack(meats, main.sdk.getState()?.bank?.items ?? [])];
     const take = await withdrawItemsBatchFast(main, pack, { stop });
     if (!take.ok || !pack.every(i => countId(main, i.id) === i.amount)) throw Error('Falador pack ' + JSON.stringify(take));
     await send(main, m, { type: 'closeModal' });
@@ -581,7 +589,6 @@ async function stageBill(mode: BillMode) {
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
     const { stock, batches, vampire, falador, druid } = buildStagingPlan(opener);
-    if (mode === 'herb') falador.push(...druid);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -642,7 +649,7 @@ async function stageBill(mode: BillMode) {
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
-                        if (west) await faladorQuests(main, falador, isStopped);
+                        if (west) await faladorQuests(main, falador, isStopped, mode === 'herb' ? druid : undefined);
                         if (mode === 'herb') await druidAndHerblore(main, isStopped);
                     }
                 }
