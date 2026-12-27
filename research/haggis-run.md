@@ -12,12 +12,14 @@ Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpo
 
 | Practice case | Seed 7 | Seed 8 | Seed 9 |
 |---|---:|---:|---:|
-| Whip, earn the key then train Slayer (worker ticks) | 414 + 52,598 | 395 + 51,369 | 395 + 59,763 |
+| Whip, earn the key then train Slayer (ledger ticks) | 415 + 52,601 | 396 + 51,378 | 396 + 59,765 |
 | Whip without the key (ledger ticks) | 65,878 | 50,386 | 56,076 |
 | Poisoned dragon dagger without the key (ledger ticks) | 68,588 | 62,720 | 69,623 |
 | Dagger without the key or games necklaces, 38 Strength doses (ledger ticks) | 64,567 | 61,982 | 65,219 |
 
-The [joined whip case](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52030020932) starts on controlled with an amulet of strength. Haggis earns the untradeable key from Velrak. The next login starts beside the ladder with the same save. Charge six ticks for that relog. Allow four ticks for session overhead. The [separate cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52028864953) show one tick beyond the key worker time and three beyond Slayer. The joined sum is an estimate until a single ledger covers both.
+The [joined whip case](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52030020932) starts on controlled with an amulet of strength. Haggis earns the untradeable key from Velrak. The next login starts beside the ladder with the same save. Sum the two `LEDGER ticks` lines in each log and charge six ticks for that relog. The [separate cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52028864953) start Slayer at Varrock East.
+
+The [direct dagger route](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52033399466) starts in Lumbridge with 18 points, Defence 1 and the kit in the bank. Lost City takes 710 / 726 / 671 ticks. Starting Slayer at the shed on the same save takes 65,414 / 65,354 / 64,685. With one relog the leg costs 66,130 / 66,086 / 65,362. This leg includes the quest. Count it only once. The Varrock model keeps its own approach and start.
 
 Disable `slayer-whip` to price the last row. It needs six three-dose and five four-dose super strength potions. The other cases use 24 three-dose potions and eight games necklaces. Task draws vary. Three seeds do not establish a guaranteed margin. Verify stock, both walks at Lost City, the helper trade and the last camp on a full rehearsal before launch.
 

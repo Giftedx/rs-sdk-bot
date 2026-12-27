@@ -112,7 +112,9 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         const grind = byId('slayer-early');
         expect(byId('slayer-stage').end).toBeLessThanOrEqual(byId('quest-zanaris').start);
         expect(byId('quests-medium').start).toBeGreaterThanOrEqual(grind.end);
-        expect(grind.ticks).toBe(mode === 'floor' ? 51774 : 60168);
+        // Each worker has its own ledger. Pair the two parts by seed and charge one relog.
+        const joined = [415 + 52601, 396 + 51378, 396 + 59765];
+        expect(grind.ticks).toBe((mode === 'floor' ? Math.min(...joined) : Math.max(...joined)) + 6);
         expect(grind.relogs).toBe(1);
         for (const id of ['witch', 'waterfall', 'quest-zanaris', 'slayer-stage']) expect(byId(id).end).toBeLessThanOrEqual(grind.start);
         for (const id of ['att-top', 'str-top', 'hp-top', 'def-top']) expect(byId(id).ticks).toBe(0);

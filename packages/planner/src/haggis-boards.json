@@ -4560,7 +4560,7 @@
     "lever": "slayer-whip",
     "set": {
      "label": "Earn the dusty key and finish melee and Slayer with a whip",
-     "ticks": { "floor": 51768, "realistic": 60162 },
+     "ticks": { "floor": 51774, "realistic": 60161 },
      "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "The key trip logs out before the Slayer login in extra:slayer-haggis-join." },
      "supplies": [
       { "item": "abyssal whip", "itemId": 4151, "count": 1 },
@@ -4573,7 +4573,7 @@
       { "item": "water rune", "itemId": 555, "count": 1 },
       { "item": "fire rune", "itemId": 554, "count": 1 }
      ],
-     "source": "extra:slayer-haggis-join at d9976415e4, run 52030020932 seeds 7/8/9. Worker sums 53012/51764/60158 plus four estimated session ticks. Charge the relog separately. See research/haggis-run.md."
+     "source": "extra:slayer-haggis-join at d9976415e4, run 52030020932 seeds 7/8/9. The two LEDGER lines sum to 53016/51774/60161. Charge the relog separately. See research/haggis-run.md."
     }
    }]
   },
