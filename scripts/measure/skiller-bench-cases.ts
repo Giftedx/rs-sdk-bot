@@ -261,6 +261,12 @@ const SLAYER_AFTER_LOST_CITY = {
 const keyTripPack = () => [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 555, count: 1 }, { id: 554, count: 1 },
     ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))];
 
+const HAGGIS_AFTER_SMITH_20 = {
+    position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 53, Smithing: 20, Cooking: 1 },
+    equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 564, count: 90 }, { id: 557, count: 810 }],
+    bank: [{ id: 1641, count: 9 }, { id: 1643, count: 81 }],
+};
+
 export function buildSkillerAndWorkerCases(): BenchCase[] {
   return [
     skiller('fishing', 'cage', 'gather_fish_catherby', ['cage', '1500'], { output: /totalCaught=(\d+)/ }),
@@ -3340,15 +3346,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 43, Smithing: 1 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 20 }], bank: [{ id: 436, count: 14 }, { id: 438, count: 14 }, { id: 440, count: 6 }] } },
     { key: 'extra:haggis-cook-35', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts',
       preset: 'tutorial_done', scriptArgs: ['cook-35'], output: /\bticks=(\d+)/,
-      pass: s => ok(s) && /\blevel=3[5-9] wine=1 finalLevel=99\b/.test(s),
-      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Cooking: 1 }, bank: [{ id: 1995, count: 600 }],
-        inventory: [...Array.from({ length: 8 }, () => [2082, 2106]).flat(), 1987, 1937].map(id => ({ id, count: 1 })) } },
+      pass: s => ok(s) && /\blevel=3[5-9] wine=1 finalLevel=99 timer=\d+ .*mode=magic-anvil .*level=75\b/.test(s),
+      presetConfig: { ...HAGGIS_AFTER_SMITH_20, bank: [...HAGGIS_AFTER_SMITH_20.bank, { id: 1995, count: 600 }],
+        inventory: [...HAGGIS_AFTER_SMITH_20.inventory, ...[...Array.from({ length: 8 }, () => [2082, 2106]).flat(), 1987, 1937].map(id => ({ id, count: 1 }))] } },
     { key: 'extra:haggis-magic-anvil', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts',
       preset: 'tutorial_done', scriptArgs: ['magic-anvil'], output: /\bticks=(\d+)/,
       pass: s => ok(s) && /\blevel=75\b/.test(s),
-      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 53, Smithing: 20 },
-        equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 564, count: 90 }, { id: 557, count: 810 }],
-        bank: [{ id: 1641, count: 9 }, { id: 1643, count: 81 }] } },
+      presetConfig: HAGGIS_AFTER_SMITH_20 },
     { key: 'extra:haggis-witch', script: 'scripts/aio-quester.ts', preset: 'quest_ball_partner', scriptArgs: ['ball'],
       pass: s => ok(s) && /qp=4 .*hitpoints=\d+.*died=false/.test(s) && Number(/hitpoints=(\d+)/.exec(s)?.[1]) >= 158125,
       presetConfig: { position: PRESETS.quest_ball_partner!.position,

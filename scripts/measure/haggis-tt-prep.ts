@@ -2,7 +2,7 @@
 // 1) fletch-10: headless + bronze arrowtips -> Fletching 1 -> 10 (980 XP)
 // 2) magic-wind-1-7: Wind Strike on Lumbridge chickens -> Magic 1 -> 7
 // 3) magic-enchant-7-43: 12 Sapphire + 16 Emerald ring enchants at bank -> Magic 7 -> 43
-// 4) smith-20: 12 bronze + 4 iron superheat casts at bank -> Smithing 1 -> 20 (+ Magic 43 -> 52)
+// 4) smith-20: 12 bronze + 4 iron superheat casts at bank -> Smithing 1 -> 20 (+ Magic 43 -> 53)
 // 5) cook-35 and magic-anvil: the two bank jobs between Superheat and Vampire Slayer.
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -44,11 +44,15 @@ async function runCook35(s: Session): Promise<string> {
     await s.direct({ type: 'useItemOnItem', sourceSlot: grapes.slot, targetSlot: jug.slot, reason: 'SDK' });
     if (!await waitUntil(s, () => countId(s, 1995) === 1, { timeoutTicks: 4 })) throw Error('wine trigger not observed');
     const ticks = s.tick() - start;
-    // Price only the foreground work here. Verify the separate timer against the bank on the same save.
-    await waitUntil(s, () => level(s, 'Cooking') >= 99, { timeoutTicks: 30 });
+    // The bank and level pages can hold the fermentation timer. Observe the finish during the next job.
+    let timer: number | undefined;
+    const stop = s.onTick(() => {
+        if (timer === undefined && level(s, 'Cooking') >= 99) timer = s.tick() - start - ticks;
+    });
+    const enchant = await runEnchant(s, 75).finally(stop);
     const finalLevel = level(s, 'Cooking');
-    const detail = `mode=cook-35 ticks=${ticks} xp=${gain} level=${lvl} wine=1 finalLevel=${finalLevel} timer=${s.tick() - start - ticks} totalXp=${xp(s, 'Cooking')}`;
-    if (finalLevel < 99) throw Error(detail);
+    const detail = `mode=cook-35 ticks=${ticks} xp=${gain} level=${lvl} wine=1 finalLevel=${finalLevel} timer=${timer} totalXp=${xp(s, 'Cooking')} ${enchant}`;
+    if (finalLevel < 99 || timer === undefined) throw Error(detail);
     return detail;
 }
 

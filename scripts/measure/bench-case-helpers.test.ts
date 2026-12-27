@@ -14,7 +14,8 @@ test('Haggis openers need the level, wine trigger and quest reward on the planne
     expect(cook.presetConfig?.skills?.Cooking).toBe(1);
     expect(cook.pass('RESULT ok level=35 wine=1 finalLevel=98')).toBe(false);
     expect(cook.pass('RESULT ok level=35 wine=0 finalLevel=99')).toBe(false);
-    expect(cook.pass('RESULT ok level=36 wine=1 finalLevel=99')).toBe(true);
+    expect(cook.pass('RESULT ok level=36 wine=1 finalLevel=99')).toBe(false);
+    expect(cook.pass('RESULT ok level=36 wine=1 finalLevel=99 timer=20 mode=magic-anvil ticks=290 level=75')).toBe(true);
     const magic = get('magic-anvil');
     expect(magic.presetConfig?.skills?.Magic).toBe(53);
     expect(magic.pass('RESULT ok level=74')).toBe(false);
