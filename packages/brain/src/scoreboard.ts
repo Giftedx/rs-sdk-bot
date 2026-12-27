@@ -21,7 +21,7 @@ import { kitItems } from '../../core/src/pk-kits/kits';
 import { liveRoot, practiceRoot, repoRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, statusReadDirs } from '../../core/src/practice-paths';
 import { QP_FALLBACK, VARP_FOLDER, questJournalNames } from '../../core/src/quest-status';
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
-import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, scheduleOverall, PUBLIC_SKILLS, TRICKS } from '../../planner/src/haggis';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, overallLaunchTarget, scheduleOverall, PUBLIC_SKILLS, TRICKS } from '../../planner/src/haggis';
 import { boardMax, OVERALL_CATEGORY } from '../../planner/src/ironman-hiscores';
 import publicBoards from '../../planner/src/public-hiscores.json';
 import { supplyBill, type BillRow } from '../../planner/src/supply-bill';
@@ -132,7 +132,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     const readinessRel = existsSync(join(liveRoot(root), 'haggis-readiness.json')) ? '.practice/live/haggis-readiness.json' : '.practice/haggis-readiness.json';
     const readiness = read(join(root, readinessRel));
     mainEvidence.push(ev(readinessRel, readiness?.at, Array.isArray(readiness?.gates) ? readiness.gates.filter((g: any) => !g?.pass).map((g: any) => g?.name).join('; ') || 'Readiness does not establish a recorded Overall win' : 'Launch readiness unavailable'));
-    const launchTargetTicks = recordTicks === null ? null : recordTicks - Math.ceil(recordTicks * .02);
+    const launchTargetTicks = recordTicks === null ? null : overallLaunchTarget(recordTicks);
     const gapTicks = modelTicks === null || launchTargetTicks === null ? null : Math.max(0, modelTicks - launchTargetTicks);
     const main: OwnerGoals['main'] = { modelTicks, recordTicks, launchTargetTicks, gapTicks, rank: mainRank?.rank ?? null, rankAt: mainRank?.at ?? null, rank1: mainRank ? mainRank.rank === 1 : null, evidence: mainEvidence };
 

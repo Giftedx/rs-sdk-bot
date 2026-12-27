@@ -98,7 +98,8 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         const grind = byId('slayer-early');
         expect(byId('slayer-stage').end).toBeLessThanOrEqual(byId('quest-zanaris').start);
         expect(byId('quests-medium').start).toBeGreaterThanOrEqual(grind.end);
-        expect(grind.ticks).toBe(mode === 'floor' ? 54597 : 58651);
+        expect(grind.ticks).toBe(mode === 'floor' ? 51774 : 60168);
+        expect(grind.relogs).toBe(1);
         for (const id of ['witch', 'waterfall', 'quest-zanaris', 'slayer-stage']) expect(byId(id).end).toBeLessThanOrEqual(grind.start);
         for (const id of ['att-top', 'str-top', 'hp-top', 'def-top']) expect(byId(id).ticks).toBe(0);
         expect(byId('rival-mm').start).toBeGreaterThanOrEqual(r.overallFinish!);
@@ -108,10 +109,13 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         expect(finish(r, 'questpoints').finish!).toBeGreaterThan(r.overallFinish!);
         const demand = overallRequirementsFor(acts, options, r);
         expect(demand.supplies.find(s => s.itemId === 4151)?.consumers).toContain('slayer-early');
+        expect(demand.supplies.find(s => s.itemId === 1540)?.consumers).toContain('slayer-early');
+        expect(demand.supplies.some(s => s.itemId === 1590)).toBe(false);
+        expect(demand.supplies.find(s => s.itemId === 385)!.count).toBeGreaterThanOrEqual(68);
         expect(demand.supplies.some(s => s.itemId === 1231)).toBe(false);
         for (const [id, count] of [[1725, 1], [145, 24], [157, 24], [3853, 8], [385, 60], [563, 121]] as const) {
             const stock = demand.supplies.find(s => s.itemId === id)!;
-            expect(stock.consumers).toContain('slayer-stage');
+            expect(stock.consumers).toContain(id === 157 || id === 3853 ? 'slayer-early' : 'slayer-stage');
             expect(stock.count).toBeGreaterThanOrEqual(count);
         }
         expect(demand.supplies.some(s => s.consumers.includes('qp-fenkenstrain'))).toBe(false);
@@ -123,10 +127,13 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
     const dagger = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), disable: new Set(['slayer-whip']) };
     const fallback = scheduleOverall(boards, acts, dagger);
     expect(fallback.blocked).toEqual([]);
-    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(68_759);
+    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(65_219);
     const stock = overallRequirementsFor(acts, dagger, fallback).supplies;
     expect(stock.find(s => s.itemId === 1231)?.consumers).toContain('slayer-early');
     expect(stock.some(s => s.itemId === 4151)).toBe(false);
+    expect(stock.find(s => s.itemId === 157)?.count).toBeGreaterThanOrEqual(6);
+    expect(stock.find(s => s.itemId === 2440)?.count).toBeGreaterThanOrEqual(5);
+    expect(stock.some(s => s.itemId === 3853 && s.consumers.includes('slayer-early'))).toBe(false);
 });
 
 test('public Overall pays for Slayer, its unlocks and the whole kit even with no Slayer leader', () => {

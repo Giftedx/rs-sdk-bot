@@ -4512,7 +4512,7 @@
    "publicOnly": true,
    "serves": ["slayer", "overall"],
    "requires": ["waterfall", "witch", "prayer", "magic-45"],
-   "minLevel": { "attack": 83, "strength": 83, "hitpoints": 72, "magic": 45, "agility": 55, "prayer": 99 },
+   "minLevel": { "attack": 87, "strength": 83, "hitpoints": 72, "magic": 76, "agility": 77, "prayer": 99 },
    "ticks": { "floor": 120, "realistic": 300 },
    "lump": true,
    "at": "bank:varrock-east-bank:0",
@@ -4534,9 +4534,7 @@
     { "item": "fire rune", "itemId": 554, "count": 120 },
     { "item": "water rune", "itemId": 555, "count": 120 },
     { "item": "shark", "itemId": 385, "count": 60 },
-    { "item": "super attack(3)", "itemId": 145, "count": 24 },
-    { "item": "super strength(3)", "itemId": 157, "count": 24 },
-    { "item": "games necklace(8)", "itemId": 3853, "count": 8 }
+    { "item": "super attack(3)", "itemId": 145, "count": 24 }
    ]
   },
   {
@@ -4546,21 +4544,36 @@
    "publicOnly": true,
    "serves": ["attack", "strength", "defence", "hitpoints", "slayer", "overall"],
    "requires": ["slayer-stage", "quest-zanaris"],
-   "ticks": { "floor": 62526, "realistic": 68759 },
+   "ticks": { "floor": 61982, "realistic": 65219 },
    "xp": { "slayer": "to99", "attack": "to99", "strength": "to99", "defence": "to99", "hitpoints": "to99" },
    "lump": true,
    "at": "bank:varrock-east-bank:0",
    "endAt": "bank:seers-village-bank:0",
-   "supplies": [{ "item": "dragon dagger(p)", "itemId": 1231, "count": 1 }],
+   "supplies": [
+    { "item": "dragon dagger(p)", "itemId": 1231, "count": 1 },
+    { "item": "super strength(3)", "itemId": 157, "count": 6 },
+    { "item": "super strength(4)", "itemId": 2440, "count": 5 }
+   ],
    "evidence": "ESTIMATE",
-   "source": "extra:slayer-haggis-early-dagger at 7e08128bd7, run 52027146984 seeds 7/8/9. Ledger ticks 62932/62526/68759 with the same bank as the whip. See research/haggis-run.md.",
+   "source": "extra:slayer-haggis-plan-light at 692fd057af, run 52028864953 seeds 7/8/9. Ledger ticks 64567/61982/65219 without the key or games necklaces. See research/haggis-run.md.",
    "patches": [{
     "lever": "slayer-whip",
     "set": {
-     "label": "Finish melee and Slayer with a whip on controlled",
-     "ticks": { "floor": 54597, "realistic": 58651 },
-     "supplies": [{ "item": "abyssal whip", "itemId": 4151, "count": 1 }],
-     "source": "extra:slayer-haggis-early at 2eb451f259, run 52026887870 seeds 7/8/9. Ledger ticks 57043/58651/54597. All five skills at 99 by handover. The last camp and handover position vary. Rehearse with the actual bank and quest flags."
+     "label": "Earn the dusty key and finish melee and Slayer with a whip",
+     "ticks": { "floor": 51768, "realistic": 60162 },
+     "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "The key trip logs out before the Slayer login in extra:slayer-haggis-join." },
+     "supplies": [
+      { "item": "abyssal whip", "itemId": 4151, "count": 1 },
+      { "item": "dragonfire shield", "itemId": 1540, "count": 1 },
+      { "item": "super strength(3)", "itemId": 157, "count": 24 },
+      { "item": "games necklace(8)", "itemId": 3853, "count": 8 },
+      { "item": "shark", "itemId": 385, "count": 8 },
+      { "item": "law rune", "itemId": 563, "count": 2 },
+      { "item": "air rune", "itemId": 556, "count": 6 },
+      { "item": "water rune", "itemId": 555, "count": 1 },
+      { "item": "fire rune", "itemId": 554, "count": 1 }
+     ],
+     "source": "extra:slayer-haggis-join at d9976415e4, run 52030020932 seeds 7/8/9. Worker sums 53012/51764/60158 plus four estimated session ticks. Charge the relog separately. See research/haggis-run.md."
     }
    }]
   },

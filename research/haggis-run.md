@@ -6,20 +6,20 @@
 
 ## Public Overall
 
-The target is level 1,980 across 20 skills. Quest Points has its own clock. The planner compares two Slayer starts. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
+The target is level 1,980 across 20 skills. Quest Points has its own clock. Compare starts with `bun packages/planner/src/haggis-cli.ts --slayer --supplies` on a public snapshot. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
 
-The early start needs Waterfall for the melee levels and Glarial's pebble, Witch's House for Hitpoints and Lost City for Chaeldar and the Dramen staff. Start the whip on controlled. At the first task the practice player has Attack and Strength 83, Defence 1, Hitpoints 72, Prayer 99, Magic 45, Agility 55 and Slayer 1. The worker checks the four combat finishes at handover. Count all five 99s at the end of the row. The model gives no earlier split credit.
+Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpoints. Lost City opens Chaeldar and gives the Dramen staff. The ten-quest practice start at Varrock East has 21 points, Attack 87, Strength 83, Defence 1, Hitpoints 72, Prayer 99, Magic 76, Agility 77 and Slayer 1. The bench checks the four combat levels at handover. The model counts all five 99s there.
 
 | Practice case | Seed 7 | Seed 8 | Seed 9 |
 |---|---:|---:|---:|
-| Early whip | 57,043 | 58,651 | 54,597 |
-| [Early poisoned dragon dagger](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52027146984) with the same bank | 62,932 | 62,526 | 68,759 |
-| Early whip with a dusty key and shield | 52,801 | 52,724 | 55,071 |
-| Dusty key from the ladder, max melee | 334 | 365 | 344 |
+| Whip, earn the key then train Slayer (worker ticks) | 414 + 52,598 | 395 + 51,369 | 395 + 59,763 |
+| Whip without the key (ledger ticks) | 65,878 | 50,386 | 56,076 |
+| Poisoned dragon dagger without the key (ledger ticks) | 68,588 | 62,720 | 69,623 |
+| Dagger without the key or games necklaces, 38 Strength doses (ledger ticks) | 64,567 | 61,982 | 65,219 |
 
-The [Slayer cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52026887870) report ledger ticks from Varrock East with the weapon and amulet equipped and the supplies in the bank. The [key trip](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52025456151) starts and ends at the ladder. A helper cannot trade a dusty key. The planner uses the start without the key until a trip from the actual route and levels has a price.
+The [joined whip case](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52030020932) starts on controlled with an amulet of strength. Haggis earns the untradeable key from Velrak. The next login starts beside the ladder with the same save. Charge six ticks for that relog. Allow four ticks for session overhead. The [separate cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52028864953) show one tick beyond the key worker time and three beyond Slayer. The joined sum is an estimate until a single ledger covers both.
 
-The early row is an estimate. The helper trade, both walks at Lost City, extra levels and quest flags, the last camp and the trip to the next row need a joined rehearsal. Confirm the whip and potion stock before staging. Disable `slayer-whip` in the planner to price the poisoned dagger with the same bank. Its supply bill needs the dagger in place of the whip. No practice case authorizes a login.
+Disable `slayer-whip` to price the last row. It needs six three-dose and five four-dose super strength potions. The other cases use 24 three-dose potions and eight games necklaces. Task draws vary. Three seeds do not establish a guaranteed margin. Verify stock, both walks at Lost City, the helper trade and the last camp on a full rehearsal before launch.
 
 | Input in `haggis-boards.json` | Practice ticks | Conditions |
 |---|---|---|

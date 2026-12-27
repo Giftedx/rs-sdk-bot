@@ -140,6 +140,8 @@ export interface BoardResult {
 export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocked: string[]; idle: number; endTick: number; qp: number; chosen: string[]; travel: number; route: Record<string, string>; overallFinish: number | null; partialSkillFinish?: number; lastSkill: Skill | null; relogs: number }
 
 export const TRICKS: Trick[] = ['loginWine', 'stunRelog', 'sacredOil'];
+/** Latest tick that keeps the owner's two percent Overall margin, including the last partial tick. */
+export const overallLaunchTarget = (record: number) => record - Math.ceil(record * .02);
 // Gap-closer choices. All techniques are authorized; retired slower variants remain available for comparison.
 export const LEVERS: { id: string; owner: boolean; label: string; retired?: boolean }[] = [
     { id: 'slayer-whip', owner: false, label: 'Early Slayer with an abyssal whip in place of a poisoned dragon dagger' },
