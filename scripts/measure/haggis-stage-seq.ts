@@ -1152,8 +1152,11 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
             await sweepFromSave(name, key);
         } else if (key === 'priestperil') {
             await step('scripts/route/morytania-prep.ts');
+            // The first Drezel trip takes 23 essence. Leave the Troll Romance supplies at Varrock.
+            await bank(3253, 3420);
             await sweepFromSave(name, key);
         } else if (key === 'legends') {
+            await step('scripts/route/morytania-prep.ts', 'exit');
             const result = await runChild(['scripts/aio-quester.ts', name, key, 'solo'], {
                 ...env, LEG_SOLO: '1', LEG_TRAIN: 'Prayer,Prayer,Prayer,Herblore',
             });
