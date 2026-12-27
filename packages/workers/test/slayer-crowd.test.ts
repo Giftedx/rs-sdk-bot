@@ -9,10 +9,26 @@ import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { CROWD_LOOK_MS, CROWD_MAX_LOOKS, crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK, waitCrowdGone } from '../src/combat/slayer-crowd';
 import {
     ALL_SLAYER_CAMPS, CAMP_ROOMS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
-    slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
+    slayerRespawnStand, slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
 } from '../src/combat/slayer-training';
 
 const hounds = ALL_SLAYER_CAMPS.hellhounds;
+
+test('a returning baby dragon gets one short walk only when the stand fits the wait and the current camp', () => {
+    const site = ALL_SLAYER_CAMPS['blue dragons'];
+    const player = { worldX: site.x, worldZ: site.z, level: 0 };
+    const flags = new Int32Array(104 * 104);
+    const client = { mapBuildBaseX: site.x - 50, mapBuildBaseZ: site.z - 50, collision: [{ flags }] };
+    const s = { client, sdk: { getState: () => ({ player }) } } as unknown as Session;
+    const due = { index: 12, spawn: { x: site.x + 7, z: site.z }, size: 2, dueTicks: 4 };
+    expect(slayerRespawnStand(s, site, due)).toEqual({ x: site.x + 6, z: site.z });
+    expect(slayerRespawnStand(s, site, null)).toBeUndefined();
+    expect(slayerRespawnStand(s, site, { ...due, dueTicks: 1 })).toBeUndefined();
+    expect(slayerRespawnStand(s, { ...site, x: site.x - 13 }, due)).toBeUndefined();
+    expect(slayerRespawnStand(s, { ...site, level: 1 }, due)).toBeUndefined();
+    flags.fill(0x280100);
+    expect(slayerRespawnStand(s, site, due)).toBeUndefined();
+});
 
 test('every camp has its hitpoints and its respawn interval from the server data', () => {
     const content = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');

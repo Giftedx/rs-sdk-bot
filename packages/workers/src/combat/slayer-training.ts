@@ -18,6 +18,7 @@ import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
+import { clientReach } from '../../../core/src/reach';
 import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
@@ -38,6 +39,7 @@ import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMoryt
 import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { meleeStand, npcSpotter, type DueSpawn } from './npc-spot';
 import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -748,6 +750,17 @@ export function shouldDropStalledSlayerTarget(opts: {
     if (opts.targetedByOther && opts.hit === false) return true;
     if (opts.targetedByOther && opts.now - opts.lastProgressTick >= 5) return true;
     return opts.now - opts.lastProgressTick >= (opts.stallTicks ?? 12);
+}
+
+/** Use only the empty ticks at a camp. A wall, a long detour or a late spawn keeps the usual patrol. */
+export function slayerRespawnStand(s: Session, site: Point, due: DueSpawn | null) {
+    const p = s.sdk.getState()?.player;
+    if (!p || p.level !== site.level || !due || due.dueTicks <= 0 ||
+        Math.max(Math.abs(due.spawn.x - site.x), Math.abs(due.spawn.z - site.z)) > 15) return;
+    const stand = meleeStand(s, due, new Set());
+    if (!stand || inWilderness(stand.x, stand.z)) return;
+    const reach = clientReach(s.client, () => ({ x: p.worldX, z: p.worldZ, level: p.level }));
+    if (reach?.({ ...stand, level: site.level }, { maxSteps: Math.min(12, 2 * due.dueTicks) })) return stand;
 }
 
 export function nextSlayerPatrolPoint(taskName: SlayerTaskName, currentSite: Point): Point | null {
@@ -2521,6 +2534,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         });
         let lastFightAt = -99;
         const rooms = CAMP_ROOMS[task.name] !== undefined;
+        const respawns = rooms ? undefined : npcSpotter({ ids: new Set(crowd.site.ids) });
+        let waitingFor: number | undefined;
         const plan = burrow || rooms || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
@@ -2538,6 +2553,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const state = s.sdk.getState();
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
+            respawns?.observe(state.nearbyNpcs, { x: player.worldX, z: player.worldZ }, s.tick());
             if (task.name === 'dagannoth') eater.eatAtHp = dagannothEatAt(s.sdk.getInventory());
             if (xp() > last) {
                 last = xp();
@@ -2742,7 +2758,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     victim = undefined;
                     lostAt = undefined;
                 }
-                if (target) emptySince = undefined;
+                if (target) { emptySince = undefined; waitingFor = undefined; }
                 else if (canPull) {
                     const why = noTargetReason(state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => ({ hp: n.hp, reachable: n.reachable, distance: n.distance,
                         taken: isNpcTargetingOtherPlayer(state, n, self) || (n.inCombat && !isNpcTargetingMe(state, n, self)), failed: (skipNpcUntil.get(n.index) ?? -Infinity) > now })));
@@ -2760,6 +2776,22 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // Recenter when empty (cooldown-gated) and rotate across the rooms of a camp when one clears.
                 if (!levelUp && canPull && !target) {
                     emptySince ??= now;
+                    // Stay in the fight loop so a live target, prayer, food or an owner stop can interrupt the walk.
+                    const due = noFight && activeSite === crowd.site && respawns?.next(now);
+                    if (due && due.dueTicks > 0 && !state.dialog?.isOpen && !isInputDelayed(s, now)) {
+                        const stand = waitingFor === due.index ? undefined : slayerRespawnStand(s, activeSite, due);
+                        if (stand) {
+                            waitingFor = due.index;
+                            if (stand.x !== player.worldX || stand.z !== player.worldZ) {
+                                await s.direct({ type: 'walkTo', ...stand, running: true, reason: 'SDK' });
+                            }
+                        }
+                        if (waitingFor === due.index) {
+                            lastRepositionAt = now;
+                            await waitTicks(s, 1);
+                            continue;
+                        }
+                    }
                     if (!near(s, activeSite, 2) && now - lastRepositionAt >= 15) {
                         lastRepositionAt = now;
                         emptySince = now;
