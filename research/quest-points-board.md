@@ -1264,6 +1264,9 @@ Overall and Hitpoints unchanged.
 
 ### Lost City
 
+`extra:slayer-haggis-lost-city-light` checks the handover to Slayer on one save from Lumbridge with 18 points,
+Defence 1 and the poisoned dagger in the bank. The worker must earn the staff and leave the shed alive.
+
 `RESULT ok qp=3 zombies=1 xp=attack=11500,hitpoints=3802,magic=1025 ... ticks=595 hpMin=87 eats=0 ... died=false
 milestones=1,2,entrana,dungeon,axe,3,4,5,wilderness,6` (main runs: 595, 796, 668 ticks; partner runs: 629, 678,
 720), each with `The world starts to shimmer...` and `Congratulations! Quest complete!`. Partner `hpMin` 60-69 of

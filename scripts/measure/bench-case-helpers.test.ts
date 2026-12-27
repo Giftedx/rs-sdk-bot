@@ -26,6 +26,17 @@ test('Haggis Slayer compares staged weapons with the same bank and early task po
     expect(get('plan-light-key').presetConfig!.bank).toEqual(get('early-light-key').presetConfig!.bank);
     expect(get('plan-key-trip').presetConfig!.position).toEqual(plan.position);
     expect(get('plan-key-trip').presetConfig!.inventory?.some(i => i.id === 1590)).toBe(false);
+    const swamp = get('lost-city-light');
+    const start = swamp.presetConfig!;
+    expect(start.skills).toEqual(plan.skills);
+    expect(start.position).toEqual({ x: 3222, z: 3218, level: 0 });
+    expect(start.varps).toEqual({ ...plan.varps, 101: 18, 147: 0 });
+    expect(start.equipment ?? []).toHaveLength(0);
+    expect(start.inventory?.some(i => [1231, 772, 1590].includes(i.id))).toBe(false);
+    const light = get('plan-light').presetConfig!;
+    expect(start.bank).toEqual([...light.bank!.filter(i => i.id !== 772), ...light.equipment!.map(({ id, count }) => ({ id, count }))]);
+    expect(swamp.pass('RESULT ok ok=2 failed=0')).toBe(false);
+    expect(swamp.pass('qp=3 zombies=2\nRESULT ok ok=2 failed=0')).toBe(false);
     for (const label of ['join', 'join-light']) {
         const joint = get(label);
         const p = joint.presetConfig!;
