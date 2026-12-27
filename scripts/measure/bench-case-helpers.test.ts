@@ -23,6 +23,19 @@ test('the Lundail detour needs five paid laps, including when a fall costs one c
     expect(pass(sample(6, 0, false))).toBe(false);
 });
 
+test('Haggis knight practice requires both level gains and all 49 iron bars', () => {
+    const cases = buildSkillerAndWorkerCases();
+    const find = (key: string) => cases.find(c => c.key === 'extra:haggis-knights-' + key)!;
+    const heat = find('heat-auto');
+    expect(heat.presetConfig).toEqual(find('auto').presetConfig);
+    const ok = 'RESULT ok died=false relogs=10 relogFails=0 relogMode=auto thievingLevel=99 xpGained=946267 ironBars=49 heatTicks=147 magicGained=64925 magicLevel=80';
+    expect(heat.pass(ok)).toBe(true);
+    expect(heat.pass(ok.replace('ironBars=49', 'ironBars=48'))).toBe(false);
+    expect(heat.pass(ok.replace('magicLevel=80', 'magicLevel=79'))).toBe(false);
+    expect(heat.pass(ok.replace('thievingLevel=99', 'thievingLevel=98'))).toBe(false);
+    expect(heat.pass(ok.replace('died=false', 'died=true'))).toBe(false);
+});
+
 test('Haggis Slayer compares staged weapons with the same bank and early task pool', () => {
     const cases = buildSkillerAndWorkerCases();
     const get = (name: string) => cases.find(c => c.key === 'extra:slayer-haggis-' + name)!;

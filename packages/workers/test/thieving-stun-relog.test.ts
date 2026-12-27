@@ -61,6 +61,16 @@ describe('planStunGuest', () => {
         expect(planStunGuest({ ...base, inv, alchIds, magic: 54 })).toBeUndefined();
         expect(planStunGuest({ ...base, inv, alchIds, magic: 55, remaining: 4 })).toBeUndefined();
     });
+
+    test('iron is reserved unless requested and a three-tick Superheat can make iron', () => {
+        const inv = [item(561, 0, 49), item(440, 1)];
+        const ready = { ...base, inv, eq: [item(1387, 3)], magic: 43, smithing: 15, superheatIron: true, remaining: 3 };
+        expect(planStunGuest(ready)).toEqual({ kind: 'superheat', slot: 1 });
+        for (const change of [{ superheatIron: false }, { remaining: 2 }, { magic: 42 }, { smithing: 14 },
+            { eq: [] }, { inv: [item(440, 1)] }, { inv: [...inv, item(453, 2, 2)], smithing: 99 }]) {
+            expect(planStunGuest({ ...ready, ...change })).toBeUndefined();
+        }
+    });
 });
 
 describe('worker stop watch across a relog', () => {
