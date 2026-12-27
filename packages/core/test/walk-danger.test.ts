@@ -108,14 +108,14 @@ test('walkPath eats its pack food before a walk that must start above the floor 
 });
 
 test('eatBeforeWalk eats until the Hitpoints are above the line, and fails when the food runs out', async () => {
-    const fake = (hp: number, pieces: number) => {
+    const fake = (hp: number, pieces: number, heal = 4) => {
         let tick = 0;
         const listeners = new Set<() => void>();
         const s: any = {
             tick: () => tick,
             onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
             sdk: { getState: () => ({ tick, player: { hp } }), onStateUpdate: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); } },
-            bot: { walkTo: async () => ({}), interactLoc: async () => ({}), eatFood: async () => pieces-- > 0 ? (hp += 4, { success: true }) : { success: false } },
+            bot: { walkTo: async () => ({}), interactLoc: async () => ({}), eatFood: async () => pieces-- > 0 ? (hp += heal, { success: true }) : { success: false } },
         };
         const timer = setInterval(() => { tick++; for (const l of [...listeners]) l(); }, 1);
         return { s, stop: () => clearInterval(timer), hp: () => hp };
@@ -127,6 +127,25 @@ test('eatBeforeWalk eats until the Hitpoints are above the line, and fails when 
     const b = fake(3, 1);
     expect(await eatBeforeWalk(b.s, 8)).toBe(false);
     b.stop();
+    // One refused bite with seven salmon in the pack must not end the trip at 59 HP.
+    const c = fake(59, 7, 10);
+    const state = c.s.sdk.getState;
+    c.s.sdk.getState = () => ({ ...state(), inventory: [{ id: 329, count: 1, optionsWithIndex: [{ text: 'Eat' }] }] });
+    const eat = c.s.bot.eatFood;
+    let tries = 0;
+    c.s.bot.eatFood = () => ++tries === 1 ? { success: false } : eat();
+    try {
+        expect(await eatBeforeWalk(c.s, 79)).toBe(true);
+        expect(c.hp()).toBe(89);
+        expect(tries).toBe(4);
+        tries = 0;
+        c.s.bot.eatFood = () => { tries++; return { success: false }; };
+        expect(await eatBeforeWalk(c.s, 90)).toBe(false);
+        expect(tries).toBe(2);
+        tries = 0;
+        expect(await eatBeforeWalk(c.s, 90, () => tries > 0)).toBe(false);
+        expect(tries).toBe(1);
+    } finally { c.stop(); }
 });
 
 test('the hard-closure catalog reads the npc-hunters table: kinds outside the three old hunt modes are in it', () => {
