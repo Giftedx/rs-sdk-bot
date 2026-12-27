@@ -78,7 +78,7 @@ import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-st
 import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
 import { runQuestBall } from '../generated/quest-ball';
 import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
-import { buildStage7Plan, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
+import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, runDruidicRitualLowCombat, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
 const BANKER_SUFFIXES = ['k', 'l', 'm'] as const;
@@ -445,7 +445,8 @@ export function buildStagingPlan(opener = false) {
         // The player still wears the fire staff from Superheat.
         { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
-    return { stock, batches, vampire, falador };
+    const druid = [...questKit('druid'), { id: 1708, amount: 1 }];
+    return { stock, batches, vampire, falador, druid };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -556,14 +557,31 @@ async function faladorQuests(main: Session, pack: ReturnType<typeof buildStaging
     console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador';
+async function druidAndHerblore(main: Session, stop: () => boolean) {
+    const m = meter(main, 'Herblore');
+    await runDruidicRitualLowCombat(main, m, 800, stop, 'taverley');
+    const back = main.tick();
+    if ((main.sdk.getSkillXp('Herblore') ?? 0) < 6250) throw Error('Missing Druidic Ritual reward');
+    console.log(`DRUID ticks=${back - m.t0} xp=${main.sdk.getSkillXp('Herblore')}`);
+    await rubTeleport(main, GLORY_IDS, /edgeville/i,
+        p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
+    await walkWaypointsSafe(main, [[EDGEVILLE_BANK_SPOT.x, EDGEVILLE_BANK_SPOT.z, 1]], stop);
+    await depositAllOpenBank(main, m, stop);
+    const start = main.tick();
+    await finishHerblore(main, m);
+    console.log(`HERB travel=${start - back} ticks=${main.tick() - start} xp=${main.sdk.getSkillXp('Herblore')}`);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const anvil = mode === 'anvil' || mode === 'falador';
+    const west = mode === 'falador' || mode === 'herb';
+    const anvil = mode === 'anvil' || west;
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador } = buildStagingPlan(opener);
+    const { stock, batches, vampire, falador, druid } = buildStagingPlan(opener);
+    if (mode === 'herb') falador.push(...druid);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -595,7 +613,7 @@ async function stageBill(mode: BillMode) {
             try {
                 await tick(main, 2);
                 const m = meter(main, 'Runecraft');
-                const cap = anvil ? 4000 : opener ? 2000 : 500;
+                const cap = mode === 'herb' ? 5000 : anvil ? 4000 : opener ? 2000 : 500;
                 const isStopped = () => stopped || main.tick() - start >= cap;
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
@@ -624,7 +642,8 @@ async function stageBill(mode: BillMode) {
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
-                        if (mode === 'falador') await faladorQuests(main, falador, isStopped);
+                        if (west) await faladorQuests(main, falador, isStopped);
+                        if (mode === 'herb') await druidAndHerblore(main, isStopped);
                     }
                 }
                 pass = true;
@@ -641,7 +660,8 @@ async function stageBill(mode: BillMode) {
         if (opener) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
             if (kitchen && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
-            if (mode === 'falador' && ((save.skills[14]?.xp ?? 0) < xpForLevel(49) || (save.skills[3]?.xp ?? 0) < 158125)) throw Error('Missing Falador quest rewards');
+            if (west && ((save.skills[14]?.xp ?? 0) < xpForLevel(49) || (save.skills[3]?.xp ?? 0) < 158125)) throw Error('Missing Falador quest rewards');
+            if (mode === 'herb' && (save.skills[15]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Herblore 99');
             for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, anvil ? 99 : 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 // The saved current level includes Prayer points spent protecting the fight.
@@ -760,6 +780,7 @@ if (import.meta.main) {
         else if (name === '--isolated-kitchen' && !mode) await runIsolated('kitchen');
         else if (name === '--isolated-anvil' && !mode) await runIsolated('anvil');
         else if (name === '--isolated-falador' && !mode) await runIsolated('falador');
+        else if (name === '--isolated-herb' && !mode) await runIsolated('herb');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

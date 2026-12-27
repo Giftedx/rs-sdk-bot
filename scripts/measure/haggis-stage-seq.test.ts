@@ -14,6 +14,16 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('Druidic Ritual fits the four raw meats and the twice-used glory in the Falador pack', () => {
+        const { stock, falador, druid } = buildStagingPlan(true);
+        expect(druid.map(i => i.id).sort((a, b) => a - b)).toEqual([1708, 2132, 2134, 2136, 2138]);
+        for (const i of druid) {
+            expect(i.amount).toBe(1);
+            expect(stock.find(s => s.id === (i.id === 1708 ? 1712 : i.id))?.count).toBeGreaterThanOrEqual(1);
+        }
+        const runes = new Set([556, 555, 563, 565]);
+        expect([...falador, ...druid].reduce((n, i) => n + (runes.has(i.id) ? 1 : i.amount), 0)).toBe(28);
+    });
     test('the same bank supplies Doric and Witch’s House with room for the quest items', () => {
         const { stock, falador: pack } = buildStagingPlan(true);
         expect(stock.find(i => i.id === 1387)?.count).toBe(1);
