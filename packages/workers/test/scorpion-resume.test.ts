@@ -259,6 +259,11 @@ test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow, picks Attack
     expect(CHOMPY_TOAD_PUSH_DELAY_TICKS).toBe(2);
     expect(CHOMPY_ROAST_POST_COOK_DELAY_TICKS).toBe(2);
     const chompySrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-chompybird.ts'), 'utf8');
+    const pickup = chompySrc.match(/const drop = ground\(ITEM\.bones\);([\s\S]*?)continue;/)?.[1];
+    expect(pickup).toContain("type: 'pickupItem'");
+    expect(pickup).toContain("await combine('tips'");
+    expect(pickup).not.toContain('releaseWolfPrayer()');
+    expect(chompySrc).toMatch(/finally\s*\{\s*releaseWolfPrayer\(\);/);
     expect(chompySrc).toContain('await q.waitTicks(CHOMPY_TOAD_PUSH_DELAY_TICKS)');
     expect(chompySrc).toContain('await q.waitTicks(CHOMPY_ROAST_POST_COOK_DELAY_TICKS)');
 });
