@@ -4,10 +4,11 @@ import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/webso
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {join,resolve,relative} from 'node:path';
 import {haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallLaunchTarget,overallInputs,REHEARSAL_ROUTE,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
-import {idsFor} from '../packages/planner/src/supply-bill';
+import {stagingRequirements as gateRequirements} from '../packages/planner/src/supply-bill';
+export {gateRequirements};
 import {FLEET} from './fleet';
 import {loadOwners} from '../packages/core/src/fleet';
-import {launchContext,readBound,sha,fresh,validateSupplies,validateRehearsals,type Binding,type SupplyRequirement} from '../packages/core/src/launch-evidence';
+import {launchContext,readBound,sha,fresh,validateSupplies,validateRehearsals,type Binding} from '../packages/core/src/launch-evidence';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import {atomicJson} from '../packages/core/src/plan-lock';
 import {liveFleetDataDir,resolveFleetDataDir} from '../packages/core/src/practice-paths';
@@ -15,8 +16,6 @@ import {RESERVED_ACCOUNTS} from '../packages/core/src/specialist-boards';
 import { activePin } from '../packages/core/src/release-pin-load';
 
 const RESERVED_SET=new Set(RESERVED_ACCOUNTS.map(n=>n.toLowerCase()));
-const UNFERMENTED_WINE_ID=1995;
-const VARROCK_TELEPORT_RUNES:[number,string,number][]=[[563,'law rune',1],[554,'fire rune',1],[556,'air rune',3]];
 
 export function ownedFleetAccounts(root:string):string[]{
  const byLower=new Map<string,string>();
@@ -30,31 +29,6 @@ export function ownedFleetAccounts(root:string):string[]{
   for(const [name,owner] of loadOwners(file))add(name,owner.server);
  }
  return [...byLower.values()];
-}
-
-export function gateRequirements(rawRequirements:readonly SupplyRequirement[],catalog:readonly {id:number;name:string;debugname?:string}[]):SupplyRequirement[]{
- const out:SupplyRequirement[]=[];
- let maxWine=0;
- let wineItem='unfermented wine';
- for(const r of rawRequirements){
-  const norm=r.item.trim().toLowerCase().replace(/\s*\(noted\)$/,'');
-  if(r.itemId===undefined&&norm==='varrock teleport'){
-   for(const [itemId,item,perCast] of VARROCK_TELEPORT_RUNES)out.push({item,itemId,count:r.count*perCast});
-   continue;
-  }
-  let itemId=r.itemId;
-  if(itemId===undefined){
-   const ids=idsFor(r.item,catalog);
-   if(ids.length===1)itemId=ids[0];
-  }
-  if(itemId===UNFERMENTED_WINE_ID||norm==='unfermented wine'){
-   if(r.count>maxWine)maxWine=r.count;
-   continue;
-  }
-  out.push({item:r.item,count:r.count,...(itemId===undefined?{}:{itemId})});
- }
- if(maxWine>0)out.push({item:wineItem,itemId:UNFERMENTED_WINE_ID,count:maxWine});
- return out;
 }
 
 // The main goal is Overall rank 1 under the record (AGENTS.md), not all 24 boards. Overall must win by a 2% margin,

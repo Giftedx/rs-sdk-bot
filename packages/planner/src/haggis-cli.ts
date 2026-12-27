@@ -1,6 +1,6 @@
 // Prints the Haggis schedule for each trick scenario.
 // Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer]
-import { overallInputs, overallLaunchTarget, REHEARSAL_ROUTE } from './haggis';
+import { overallInputs, overallLaunchTarget, publicTarget, REHEARSAL_ROUTE } from './haggis';
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { leverTable, type LeverRun } from './haggis/levers';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
@@ -51,10 +51,12 @@ if (args.includes('--slayer')) {
 
 for (const sc of SCENARIOS) {
     const tricks = new Set(sc.tricks);
-    const run = (mode: Mode) => scheduleOverall(boards, activities, { mode, tricks, travel });
+    const staged = sc.id === 'a' && args.includes('--slayer') && publicTarget(boards);
+    const run = (mode: Mode) => scheduleOverall(boards, activities, { mode, tricks, travel, force: staged ? REHEARSAL_ROUTE : undefined });
     const floor = run('floor');
     const real = run('realistic');
     console.log(`\n## Scenario ${sc.id}: ${sc.label}\n`);
+    if (staged) console.log('The order and board clocks use the whip rehearsal route. Omit --slayer to search all variants.\n');
     console.log('| Board | Deadline | Finish (floor) | Slack (floor) | Finish (realistic) | Slack (realistic) |');
     console.log('|---|---|---|---|---|---|');
     for (const r of real.boards) {

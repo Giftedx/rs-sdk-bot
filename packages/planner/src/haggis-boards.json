@@ -4557,16 +4557,16 @@
    "serves": ["slayer", "overall"],
    "requires": ["waterfall", "witch", "prayer", "magic-45"],
    "minLevel": { "attack": 87, "strength": 83, "hitpoints": 72, "magic": 76, "agility": 77, "prayer": 99 },
-   "ticks": { "floor": 28, "realistic": 32 },
+   "ticks": { "floor": 24, "realistic": 27 },
    "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "Delivery logs out before the Lost City login." },
    "lump": true,
    "at": "bank:varrock-east-bank:0",
    "endAt": "lumbridge-spawn",
    "evidence": "MEASURED",
-   "source": "Run 52040064807, extra:slayer-haggis-delivery-dagger, player ledger 28/28/32 before the quest. The helper has its own clock.",
+   "source": "Run 52042800299, extra:slayer-haggis-delivery-dagger, player ledger 24/26/27 before the quest. The helper has its own clock.",
    "patches": [{
     "lever": "slayer-whip",
-    "set": { "ticks": { "floor": 30, "realistic": 35 }, "source": "Run 52040064807, extra:slayer-haggis-delivery-whip, player ledger 31/30/35. The player banks the notes and teleports to Lumbridge." }
+    "set": { "ticks": { "floor": 25, "realistic": 32 }, "source": "Run 52042800299, extra:slayer-haggis-delivery-whip, player ledger 26/32/25. The player banks the notes and teleports to Lumbridge." }
    }],
    "supplies": [
     { "item": "bronze axe", "itemId": 1351, "count": 1 },
@@ -4594,7 +4594,7 @@
    "publicOnly": true,
    "serves": ["attack", "strength", "defence", "hitpoints", "slayer", "overall"],
    "requires": ["slayer-stage", "quest-zanaris"],
-   "ticks": { "floor": 61562, "realistic": 66475 },
+   "ticks": { "floor": 61562, "realistic": 70861 },
    "xp": { "slayer": "to99", "attack": "to99", "strength": "to99", "defence": "to99", "hitpoints": "to99" },
    "lump": true,
    "at": "lumbridge-spawn",
@@ -4605,12 +4605,12 @@
     { "item": "super strength(4)", "itemId": 2440, "count": 5 }
    ],
    "evidence": "MEASURED",
-   "source": "Run 52040064807, extra:slayer-haggis-delivery-dagger, from the Lost City shed with the delivered kit in the bank. Ledger 66475/63409/61562. All five skills reach 99.",
+   "source": "Run 52040064807, extra:slayer-haggis-delivery-dagger, from the Lost City shed with the delivered kit in the bank. Ledger 66475/63409/61562. Run 52042800299 gives 68412/70861/68997. All five skills reach 99.",
    "patches": [{
     "lever": "slayer-whip",
     "set": {
      "label": "Earn the dusty key and finish melee and Slayer with a whip",
-     "ticks": { "floor": 50216, "realistic": 58625 },
+     "ticks": { "floor": 50170, "realistic": 58625 },
      "relogs": { "count": { "floor": 2, "realistic": 2 }, "evidence": "MEASURED", "source": "Two relogs between equipping at Varrock East, Velrak and Slayer." },
      "supplies": [
       { "item": "abyssal whip", "itemId": 4151, "count": 1 },
@@ -4623,7 +4623,7 @@
       { "item": "water rune", "itemId": 555, "count": 1 },
       { "item": "fire rune", "itemId": 554, "count": 2 }
      ],
-     "source": "Run 52040064807, extra:slayer-haggis-delivery-whip, player ledger 40+403+51969 / 40+410+58175 / 40+398+49778. The return from the shed is included. See research/haggis-run.md."
+     "source": "Run 52040064807, extra:slayer-haggis-delivery-whip, player ledger 40+403+51969 / 40+410+58175 / 40+398+49778. Run 52042800299 gives 40+404+49726 / 40+389+49787 / 40+417+52041. The return from the shed is included. See research/haggis-run.md."
     }
    }]
   },
@@ -4730,7 +4730,7 @@
    "evidence": "MEASURED",
    "source": "hosted CI 45512262278 scripts/measure/haggis-stage-fast.ts vampireBolt=310 (10 HP, Attack 1, Protect from Melee, Fire Bolt): 120,625 Attack XP, 3 QP",
    "supplies": [
-    { "item": "beer", "count": 1 },
+    { "item": "beer", "itemId": 1917, "count": 1 },
     { "item": "hammer", "count": 1 },
     { "item": "garlic", "count": 1 },
     { "item": "law rune", "count": 2 },
@@ -4842,9 +4842,9 @@
    "id": "quest-zanaris",
    "waterfall": {
     "label": "Earn the Dramen staff and enter Zanaris from Lumbridge",
-    "ticks": {"floor": 622, "realistic": 770},
+    "ticks": {"floor": 622, "realistic": 833},
     "evidence": "MEASURED",
-    "source": "Run 52040064807, extra:slayer-haggis-delivery-whip and extra:slayer-haggis-delivery-dagger. Quest ledger 757/770/646 (whip), 622/637/725 (dagger). Three points from each.",
+    "source": "Run 52040064807, extra:slayer-haggis-delivery-whip and extra:slayer-haggis-delivery-dagger. Quest ledger 757/770/646 (whip), 622/637/725 (dagger). Run 52042800299 gives 740/653/634 (whip), 753/833/693 (dagger). Three points from each.",
     "relogs": {"count": {"floor": 1, "realistic": 1}, "evidence": "MEASURED", "source": "One handoff from Lost City to the next worker."}
    },
    "label": "Lost City from quests-rest, MEASURED",

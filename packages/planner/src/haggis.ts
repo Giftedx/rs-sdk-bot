@@ -23,7 +23,7 @@ export {
 export {
     FIREMAKING_TIERS, HERBLORE_TIERS, SMITHING_TIERS,
     FALLBACK_HISCORES_FILE, LIVE_HISCORES_FILE,
-    boardsFromSnapshot, clearHaggisBoardsCache, defaultHiscoresPath, expandActivitySupplies, haggisActivities, haggisUnsourceable, loadSnapshot,
+    boardsFromSnapshot, clearHaggisBoardsCache, defaultHiscoresPath, expandActivitySupplies, haggisActivities, haggisUnsourceable, loadSnapshot, publicTarget,
 } from './haggis/boards';
 
 export { haggisTravel } from './haggis/travel';

@@ -114,7 +114,8 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         expect(byId('slayer-stage').end).toBeLessThanOrEqual(byId('quest-zanaris').start);
         expect(byId('quests-medium').start).toBeGreaterThanOrEqual(grind.end);
         // The courier's clock belongs to the courier. Relogs are between the five player sessions.
-        const joined = [40 + 403 + 51969, 40 + 410 + 58175, 40 + 398 + 49778];
+        const joined = [40 + 403 + 51969, 40 + 410 + 58175, 40 + 398 + 49778,
+            40 + 404 + 49726, 40 + 389 + 49787, 40 + 417 + 52041];
         expect(grind.ticks).toBe((mode === 'floor' ? Math.min(...joined) : Math.max(...joined)) + 12);
         expect(grind.relogs).toBe(2);
         expect(byId('slayer-stage').relogs).toBe(1);
@@ -133,6 +134,8 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         expect(r.overallFinish!).toBeLessThan(97_856);
         expect(finish(r, 'questpoints').finish!).toBeGreaterThan(r.overallFinish!);
         const demand = overallRequirementsFor(acts, options, r);
+        expect(demand.supplies.find(s => s.item === 'beer')?.itemId).toBe(1917);
+        expect(demand.supplies.find(s => s.itemId === 561)?.count).toBeGreaterThanOrEqual(16 + 49);
         expect(demand.supplies.find(s => s.itemId === 4151)?.consumers).toContain('slayer-early');
         expect(demand.supplies.find(s => s.itemId === 1540)?.consumers).toContain('slayer-early');
         expect(demand.supplies.some(s => s.itemId === 1590)).toBe(false);
@@ -152,7 +155,7 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
     const dagger = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE, disable: new Set(['slayer-whip']) };
     const fallback = scheduleOverall(boards, acts, dagger);
     expect(fallback.blocked).toEqual([]);
-    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(66_475);
+    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(70_861);
     const stock = overallRequirementsFor(acts, dagger, fallback).supplies;
     expect(stock.find(s => s.itemId === 1231)?.consumers).toContain('slayer-early');
     expect(stock.some(s => s.itemId === 4151)).toBe(false);
