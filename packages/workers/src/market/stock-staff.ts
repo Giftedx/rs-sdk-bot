@@ -60,7 +60,8 @@ const WILLOW_LONGBOW = 847;
 export const CAMP_BOWS_KEPT = 60;
 /** The owned willow longbows that Lowe's arrows may cost. */
 export function spareBows(owned: number, alch?: { magicXp: number; plates: number; done: (quest: string) => boolean }): number {
-    const needed = alch ? lundailAlchCasts(alch.magicXp + pendingQuestMagicXp(alch.done), 99) - alch.plates : 0;
+    // Leave one for the body slot. The guild can only cast on banked stock.
+    const needed = alch ? lundailAlchCasts(alch.magicXp + pendingQuestMagicXp(alch.done), 99) - Math.max(0, alch.plates - 1) : 0;
     return Math.max(0, owned - Math.max(CAMP_BOWS_KEPT, needed));
 }
 /** The willow longbows to sell for `short` coins, priced at the floor. The store takes any number of notes. */
