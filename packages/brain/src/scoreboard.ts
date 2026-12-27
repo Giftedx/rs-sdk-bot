@@ -21,7 +21,7 @@ import { kitItems } from '../../core/src/pk-kits/kits';
 import { liveRoot, practiceRoot, repoRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, statusReadDirs } from '../../core/src/practice-paths';
 import { QP_FALLBACK, VARP_FOLDER, questJournalNames } from '../../core/src/quest-status';
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
-import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, overallLaunchTarget, scheduleOverall, PUBLIC_SKILLS, TRICKS } from '../../planner/src/haggis';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, overallLaunchTarget, scheduleOverall, PUBLIC_SKILLS, stagedOverallOptions } from '../../planner/src/haggis';
 import { boardMax, OVERALL_CATEGORY } from '../../planner/src/ironman-hiscores';
 import publicBoards from '../../planner/src/public-hiscores.json';
 import { supplyBill, type BillRow } from '../../planner/src/supply-bill';
@@ -117,8 +117,9 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
         if (!compatibleSnapshot(mainSnapshot) || !mainRecord) throw Error('Overall record unavailable');
         const path = join(root, 'packages/planner/src/haggis-boards.json'), activities = haggisActivities(path);
         const travel = haggisTravel(path, join(root, 'packages/planner/src/haggis-travel.json'));
-        const opts = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel };
-        const plan = scheduleOverall(boardsFromSnapshot(mainSnapshot), activities, opts);
+        const boards = boardsFromSnapshot(mainSnapshot);
+        const opts = stagedOverallOptions(boards, travel);
+        const plan = scheduleOverall(boards, activities, opts);
         // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
         if (recordTicks !== null && PUBLIC_SKILLS.length === publicSkills.length && PUBLIC_SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
         if (plan.partialSkillFinish !== undefined)

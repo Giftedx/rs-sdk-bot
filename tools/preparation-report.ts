@@ -4,7 +4,7 @@ import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {haggisActivities,haggisTravel,loadSnapshot,overallRequirementsFor,publicTarget,REHEARSAL_ROUTE,scheduleOverall,TRICKS} from '../packages/planner/src/haggis';
+import {haggisActivities,haggisTravel,loadSnapshot,overallRequirementsFor,stagedOverallOptions,scheduleOverall} from '../packages/planner/src/haggis';
 import {stagingRequirements} from '../packages/planner/src/supply-bill';
 import {supplyRoute,routeGateRequirements,type SupplyRouteRequest} from '../packages/planner/src/supply-route';
 import type {TravelModel} from '../packages/planner/src/travel';
@@ -304,7 +304,7 @@ if(import.meta.main){
  const out=resolve(process.argv[3]??join(root,'.practice/joined-plan/preparation.json'));
  if(out===join(root,'.practice/haggis-supplies.json')||out===join(root,'.practice/haggis-go.json'))throw Error('Advisory output cannot replace a launch gate');
  const boards=loadSnapshot(snapshot);
- const opts={mode:'realistic' as const,tricks:new Set(TRICKS),travel:haggisTravel(),force:publicTarget(boards)?REHEARSAL_ROUTE:undefined};
+ const opts=stagedOverallOptions(boards,haggisTravel());
  const activities=haggisActivities(),planResult=scheduleOverall(boards,activities,opts);
  const goals=overallRequirementsFor(activities,opts,planResult);
  const requirements=stagingRequirements(goals.supplies,JSON.parse(readFileSync(join(root,'knowledge/items.json'),'utf8')));

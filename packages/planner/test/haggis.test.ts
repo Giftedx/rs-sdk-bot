@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, RELOG_PENALTY_TICKS, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { scheduleSpecialist } from '../src/haggis/schedule';
-import { overallInputs } from '../src/haggis/supplies';
+import { overallInputs, stagedOverallOptions } from '../src/haggis/supplies';
 import { boardsFromSnapshot } from '../src/haggis/boards';
 import { REHEARSAL_ROUTE, SKILLS } from '../src/haggis/model';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
@@ -10,6 +10,22 @@ import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { supplyBill } from '../src/supply-bill';
+
+test('the public fleet stages the same measured jobs as the Overall launch check', () => {
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [
+        { board: 'Overall', rows: [{ name: 'leader', level: 1980, ticks: 99854 }] },
+        { board: 'Quest Points', rows: [{ name: 'leader', level: 147, ticks: 147676 }] },
+    ] });
+    const options = stagedOverallOptions(boards, haggisTravel());
+    const activities = haggisActivities();
+    const plan = scheduleOverall(boards, activities, options);
+    expect(plan.route).toMatchObject(REHEARSAL_ROUTE);
+    const inputs = overallInputs(activities, options, plan);
+    expect(inputs.unmeasured.map(a => a.id)).toEqual([]);
+    expect(inputs.selected.some(a => a.id === 'slayer-early')).toBe(true);
+    expect(stagedOverallOptions([], undefined).force).toBeUndefined();
+    expect(stagedOverallOptions(boards, undefined, 'floor').mode).toBe('floor');
+});
 
 // Scheduler assertions run against a frozen hiscore snapshot so refreshing research/hiscores-live.json to the live
 // records never changes what these tests prove.
