@@ -215,6 +215,19 @@ export async function runFletch99(s: Session, isStopped: () => boolean, observe?
     throw Error('fletching stopped before reaching 99');
 }
 
+export async function cookAtKitchen(main: Session): Promise<void> {
+    const q = await openQuest({ session: main, cap: 150, lumbridgeOk: true, burst: true });
+    try {
+        await completeCook({
+            ...q,
+            questState: () => questFlags(main.client)?.find(f => f.name === "Cook's Assistant")?.state ?? 'unknown',
+            packReady: () => Array.isArray(q.st()?.inventory),
+        });
+    } finally {
+        await q.dispose();
+    }
+}
+
 export async function runHaggisFirstFive(
     mainName: string,
     helperName: string,
@@ -284,16 +297,7 @@ export async function runHaggisFirstFive(
         const toLumbridgeTicks = main.tick() - toLumbridgeStart;
 
         const cookStart = main.tick();
-        const q = await openQuest({ session: main, cap: 150, lumbridgeOk: true, burst: true });
-        try {
-            await completeCook({
-                ...q,
-                questState: () => questFlags(main.client)?.find(f => f.name === "Cook's Assistant")?.state ?? 'unknown',
-                packReady: () => Array.isArray(q.st()?.inventory),
-            });
-        } finally {
-            await q.dispose();
-        }
+        await cookAtKitchen(main);
         const cookTicks = main.tick() - cookStart;
         const preRelogTick = main.tick();
         if (helperSettled) await helperSettled;

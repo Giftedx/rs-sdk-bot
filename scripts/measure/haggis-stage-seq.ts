@@ -7,7 +7,9 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { PRACTICE_STARTUP_GB } from '../../packages/core/src/memory';
 import { RESERVED_ACCOUNTS } from '../../packages/core/src/specialist-boards';
 import { createBot } from '../../packages/practice/src/bots';
+import { CRAFTING, objId } from '../../packages/practice/src/floor-bands';
 import {
+    bankProduction, clearDialogs, RATE_X, type Job,
     bankOpen,
     countId,
     dialogOpen,
@@ -60,6 +62,7 @@ import {
     buildFirstFiveSupplies,
     runHaggisFirstFive,
     runFletch99,
+    cookAtKitchen,
     type FirstFivePhases,
 } from './haggis-first-five';
 import {
@@ -464,9 +467,57 @@ async function bankDeliveries(main: Session, mainName: string, bankerNames: read
     }
 }
 
-async function stageBill(prayerGoal?: 43 | 99, quest = false) {
+/** First possible finish from the delivered gems. A smashed gem is checked against earned XP at the bank. */
+export function gemJobs(stock: readonly { id: number; count: number }[]): Job[] {
+    const jobs: Job[] = [];
+    let xp = 0;
+    for (const band of CRAFTING) {
+        const use = objId(Object.keys(band.inputs)[0]!);
+        const have = stock.find(i => i.id === use)?.count ?? 0;
+        if (xp < xpForLevel(band.from)) throw Error('Crafting ladder short at ' + band.name);
+        for (let i = 0; i < have; i++) {
+            jobs.push({ use, on: objId('chisel'), level: band.from, band: band.name, xp: band.xp });
+            xp += band.xp * RATE_X;
+            if (xp >= xpForLevel(99)) return jobs;
+        }
+    }
+    throw Error('Crafting stock short of 99');
+}
+
+async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean) {
+    const m = meter(main, 'Crafting');
+    await clearDialogs(main, m);
+    await rubTeleport(main, GLORY_IDS, /draynor/i,
+        p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+    await walkWaypointsSafe(main, [[3092, 3243, 2]], stop);
+    const start = main.tick();
+    const cut = (batch: Job[]) => bankProduction(main, m, batch, { keep: /^chisel$/i, pairSlots: 1, perLoad: 27, closeWhileProducing: true });
+    if (!await cut(jobs)) throw Error('Crafting load failed');
+    const xpLeft = xpForLevel(99) - (main.sdk.getSkillXp('Crafting') ?? 0);
+    if (xpLeft > 0) {
+        const last = jobs.at(-1)!;
+        if (!await cut(Array(Math.ceil(xpLeft / (last.xp * RATE_X))).fill(last))) throw Error('Crafting top-up failed');
+    }
+    console.log('GEMS ticks=' + (main.tick() - start));
+    await clearDialogs(main, m);
+    await depositAllOpenBank(main, m, stop);
+    const pack = [1944, 1927, 1933, 563, 557, 556].map(id => ({ id, amount: id === 556 ? 3 : 1 }));
+    const take = await withdrawItemsBatchFast(main, pack, { stop });
+    if (!take.ok || !pack.every(i => countId(main, i.id) === i.amount)) throw Error('Kitchen pack ' + JSON.stringify(take));
+    await send(main, m, { type: 'closeModal' });
+    await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+    if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Kitchen teleport');
+    await walkWaypointsSafe(main, [[3207, 3218, 1]], stop);
+    await cookAtKitchen(main);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen';
+async function stageBill(mode: BillMode) {
+    const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
+    const quest = mode === 'vampire' || mode === 'kitchen';
     const opener = prayerGoal !== undefined;
     const { stock, batches, vampire } = buildStagingPlan(opener);
+    if (mode === 'kitchen') vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
     const helpers = batches.map((_, i) => runBotName('hpack', i + 1));
@@ -524,6 +575,7 @@ async function stageBill(prayerGoal?: 43 | 99, quest = false) {
                         await walkWaypointsSafe(main, [[3097, 3268, 2]], isStopped);
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
+                        if (mode === 'kitchen') await gemsAndKitchen(main, gemJobs(stock), isStopped);
                     }
                 }
                 pass = true;
@@ -539,6 +591,7 @@ async function stageBill(prayerGoal?: 43 | 99, quest = false) {
         const clock = `playtime=${final} initial=${initial} loggedTicks=${final - initial}`;
         if (opener) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
+            if (mode === 'kitchen' && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
             for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 // The saved current level includes Prayer points spent protecting the fight.
@@ -559,7 +612,7 @@ async function stageBill(prayerGoal?: 43 | 99, quest = false) {
     }
 }
 
-async function runIsolated(mode: 'sequence' | 'bill' | 'opening' | 'bank-prayer' | 'vampire' = 'sequence'): Promise<void> {
+async function runIsolated(mode: 'sequence' | BillMode = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -569,7 +622,7 @@ async function runIsolated(mode: 'sequence' | 'bill' | 'opening' | 'bank-prayer'
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
-    if (mode !== 'sequence') return stageBill(mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43, mode === 'vampire');
+    if (mode !== 'sequence') return stageBill(mode);
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
     const plan = buildStageSeqPlan(wineCount);
@@ -654,6 +707,7 @@ if (import.meta.main) {
         else if (name === '--isolated-bill' && !mode) await runIsolated('bill');
         else if (name === '--isolated-opening' && !mode) await runIsolated('opening');
         else if (name === '--isolated-vampire' && !mode) await runIsolated('vampire');
+        else if (name === '--isolated-kitchen' && !mode) await runIsolated('kitchen');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
