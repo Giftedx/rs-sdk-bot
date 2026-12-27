@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { liveRoot, practiceRoot, repoRoot } from '../../core/src/practice-paths';
 import { isActiveSpecialist, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { isAutoStopText } from '../../core/src/stop-text';
+import { gateProblem } from '../../core/src/launch-evidence';
 import {
     stagedOverallOptions,
     boardsFromSnapshot,
@@ -490,7 +491,11 @@ function buildHaggisCampaign(
     now: number,
 ): Campaign {
     const boardsFile = join(root, 'packages', 'planner', 'src', 'haggis-boards.json');
-    const readinessFile = fsIdx.liveRootFiles.has('haggis-readiness.json')
+    // Only the authorization file can mark a campaign ready. Login also rechecks every bound file and the host.
+    const authorization = fsIdx.pracRootFiles.has('haggis-go.json');
+    const readinessFile = authorization
+        ? join(practiceRoot(root), 'haggis-go.json')
+        : fsIdx.liveRootFiles.has('haggis-readiness.json')
         ? join(liveRoot(root), 'haggis-readiness.json')
         : fsIdx.pracRootFiles.has('haggis-readiness.json')
           ? join(practiceRoot(root), 'haggis-readiness.json')
@@ -557,14 +562,15 @@ function buildHaggisCampaign(
 
     let rehearsalProof: RehearsalProofSummary | null = null;
     if (isPlainRecord(readinessData)) {
-        const verified = readinessData.ready === true && readinessData.go === true;
+        const verified = authorization && readinessData.ready === true && gateProblem(readinessData, now) === null;
         rehearsalProof = {
             verified,
             ...(typeof readinessData.at === 'number' && Number.isFinite(readinessData.at)
                 ? { verifiedAt: readinessData.at }
                 : {}),
             ...(typeof readinessData.context === 'string' ? { contextSha256: readinessData.context } : {}),
-            reportPath: '.practice/haggis-readiness.json',
+            reportPath: authorization ? '.practice/haggis-go.json'
+                : fsIdx.liveRootFiles.has('haggis-readiness.json') ? '.practice/live/haggis-readiness.json' : '.practice/haggis-readiness.json',
         };
     }
 

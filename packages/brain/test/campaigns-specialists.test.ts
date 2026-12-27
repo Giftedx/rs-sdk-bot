@@ -596,6 +596,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(first.requiredSupplies.find(s => s.itemName === 'Uncut dragonstone')?.count).toBeGreaterThan(0);
         expect(first.requiredSupplies.every(s => s.stage === 'Overall')).toBe(true);
         expect(read()).toEqual(first);
+        expect(first.rehearsalProof?.verified).toBe(false);
+        writeJson(join(tempRoot, '.practice', 'haggis-go.json'), { ready: true, go: true, at: NOW });
+        expect(read()).toMatchObject({ state: 'staging', rehearsalProof: { verified: false, reportPath: '.practice/haggis-go.json' } });
     });
 
     test('caches Haggis schedule across repeated loads while reflecting stop-file and hiscore changes', () => {
