@@ -21,14 +21,12 @@ function countBankByName(items: readonly { name: string; count: number }[], name
     return total;
 }
 
-// True when the open bank is in view. A bank window that closed after the caller opened it opens once more: no deposit
-// is sent before this check, so the second try cannot count an item twice. Live WeeHaggis stopped its willow bow row here.
-async function bankInView(s: Session): Promise<boolean> {
-    const seen = () => !!s.bankObservation?.();
-    if (await waitUntil(s, seen, { timeoutTicks: 10 })) return true;
+// Opens a bank window that closed after the caller opened it, once. No deposit is sent before the check that calls this,
+// so the second try cannot count an item twice. Live WeeHaggis stopped its willow bow row here.
+async function reopenBank(s: Session): Promise<boolean> {
     if (typeof s.bot?.openBank !== 'function') return false;
     const opened = await s.bot.openBank().catch(() => undefined);
-    return !!opened?.success && await waitUntil(s, seen, { timeoutTicks: 10 });
+    return !!opened?.success && await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 10 });
 }
 
 // The caller owns the session and keeps other inventory actions out of this window.
@@ -37,7 +35,7 @@ export async function depositObserved(s: Session, item: { id: number; name: stri
     const nameLower = item.name.toLowerCase();
     const held = () => countInventoryId(s.sdk.getState()?.inventory, item.id);
     const stored = (items: { name: string; count: number }[]) => countBankByName(items, nameLower);
-    if (!await bankInView(s))
+    if (!await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 10 }) && !await reopenBank(s))
         throw Error(`no deposit progress: bank observation unavailable ${item.id}`);
     const before = s.bankObservation?.(), amount = held();
     const target = s.sdk.getState()?.inventory.find(i => i.id === item.id && i.name === item.name);
@@ -150,7 +148,7 @@ export async function depositPack(s: Session, keep: (item: { id: number; name: s
         if (item) { await depositObserved(s, item); deposited++; }
     }
     for (let offset = 0; offset < others.length; offset += BANK_BATCH_MAX) {
-        if (!await bankInView(s))
+        if (!await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 10 }) && !await reopenBank(s))
             throw Error(`no deposit progress: bank observation unavailable ${others[offset]!.id}`);
         const before = s.bankObservation?.();
         const curInv = s.sdk.getState()?.inventory;
