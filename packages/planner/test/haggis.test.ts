@@ -134,6 +134,12 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         expect(r.overallFinish!).toBeLessThan(97_856);
         expect(finish(r, 'questpoints').finish!).toBeGreaterThan(r.overallFinish!);
         const demand = overallRequirementsFor(acts, options, r);
+        expect(demand.supplies.some(s => s.item === 'law talisman')).toBe(false);
+        const rc = byId('runecraft');
+        expect(rc.inner).toBeGreaterThan(0);
+        expect(rc.ticks - rc.inner!).toBe((mode === 'floor' ? 1751 : 1754) + 6);
+        expect(demand.supplies.find(s => s.item === 'rune essence')?.count).toBe(201 * 27);
+        expect(demand.supplies.find(s => s.item === 'body talisman')?.count).toBe(17);
         expect(demand.supplies.find(s => s.item === 'beer')?.itemId).toBe(1917);
         expect(demand.supplies.find(s => s.itemId === 561)?.count).toBeGreaterThanOrEqual(16 + 49);
         expect(demand.supplies.find(s => s.itemId === 4151)?.consumers).toContain('slayer-early');

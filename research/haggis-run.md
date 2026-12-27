@@ -283,7 +283,9 @@ a helper's pack, next to the Lumbridge tutorial exit, before the first login:
 3. **Trade loop for Herblore:** 644 unf potions and 644 secondaries, 14 + 14 per trade.
 4. **Logs, bones, bars, law runes and the staff of air:** packed per inventory, one helper per board, each standing at the next
    bank or anvil before Haggis arrives.
-5. **Runecraft:** 4,213 essence and a rotation of about 8 helpers, plus all talismans in Haggis's pack.
+5. **Runecraft for the Waterfall route:** Stage 7 air loads and 194 body loads of 27 essence each. Each air carrier needs one load. Give each of the 16 body carriers 12 loads and the first two one more load each. Supply a talisman for the crafter and each carrier at each altar. The law talisman is a personal quest reward.
+
+   [Practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52045742095) measured the crafter on seeds 7, 8 and 9. `extra:rune-carriers-air-1-44` took 72, 72 and 71 ticks and reached 45. `extra:rune-carriers-body-44-99` took 1,682, 1,679 and 1,682 ticks from the level 44 threshold with 13 loads available per carrier. The two cases use separate saves. Charge six ticks for the handoff. Travel between altars and the joined finish still need a rehearsal.
 6. **Gear:** rune axe, rune pickaxe, fly rod, knife, tinderbox, hammer, cannon, armour, 610 lobsters in total.
 
 Wine supply is the hardest part: no shop sells grapes, and the live GE had 0 sellers (`cooking-board.md`).
