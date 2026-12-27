@@ -21,6 +21,11 @@ const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
 
 export type StagedCarriers = { altar: RuneCarrierAltar; target: number };
 
+// A crafter arriving through the ruins trades the entry talisman for the first 27 essence.
+export function stagedCrafterPack(a: RuneCarrierAltar, items: readonly { id: number; count: number }[]) {
+    return items.every(i => i.id === a.rune) || (items.length === 1 && items[0]!.id === a.talisman && items[0]!.count === 1);
+}
+
 export function runeCraftAfter(value = process.env.RUNE_CRAFT_AFTER ?? 'inventory'): 'inventory' | 'trade-message' {
     if (value !== 'inventory' && value !== 'trade-message') throw Error('RUNE_CRAFT_AFTER must be inventory or trade-message');
     return value;
@@ -426,8 +431,8 @@ export async function runRuneCarriers(
             if (!await waitUntil(s, () => !!state(s)?.player && !!s.sdk.getSkill('Runecraft'), { timeoutTicks: 10 })) throw Error('staged crafter state unavailable');
             const held = (h: Session, id: number) => countById(h.sdk.getInventory(), id);
             const xp = () => s.sdk.getSkillXp('Runecraft') ?? 0;
-            if (!inside(s, a) || s.sdk.getInventory().some(i => i.id !== a.rune) || (s.sdk.getSkill('Runecraft')?.baseLevel ?? 0) < a.level || xp() >= targetXp) {
-                throw Error(`staged crafter must hold the ${a.name} altar below the target with an empty pack`);
+            if (!inside(s, a) || !stagedCrafterPack(a, s.sdk.getInventory()) || (s.sdk.getSkill('Runecraft')?.baseLevel ?? 0) < a.level || xp() >= targetXp) {
+                throw Error(`staged crafter must hold the ${a.name} altar below target with only finished runes or one entry talisman`);
             }
             const helpers = await openTogether(names.slice(1), async h => {
                 if (!await waitUntil(h, () => Boolean(state(h).player) && inside(h, a) && ess(h) === 27 && held(h, a.talisman) === 1, { timeoutTicks: 3 })) {
@@ -438,7 +443,9 @@ export async function runRuneCarriers(
             console.log('RUNE_CARRIER_READY ' + JSON.stringify({ altar: a.name, masterTick: s.tick(), actors: crew.map(h => ({ name: h.s.name, tick: h.s.tick(), remaining: cap - h.s.tick() })) }));
             const delivered = (d: Carrier) => {
                 const need = targetXp - xp() - 27 * rate, stocked = (crew.filter(h => h.ready).length + refilling.size) * 27 * rate;
-                if (stocked < need) launchRefill(d, a);
+                // A carrier who withdrew their last full load can finish while other banks still hold stock.
+                const bank = d.s.bankObservation?.();
+                if (stocked < need && (!d.refills.length || !bank || countById(bank.items, 1436) >= 27)) launchRefill(d, a);
             };
             const { start, batches, waiting, levelTick } = await carrierCraftLoop(a, s, crew, { targetXp, rate, batches: 0, rows, crafts, stop, failure: () => failure, craftAfter, pipeline, delivered });
             done = true;
