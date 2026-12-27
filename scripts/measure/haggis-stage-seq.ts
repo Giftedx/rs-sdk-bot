@@ -442,7 +442,8 @@ export function buildStagingPlan(opener = false) {
     vampire.push({ id: 1710, amount: 1 });
     const falador = mergeBankStacks([
         ...questKit('doric'), ...questKit('witch'),
-        { id: 1387, amount: 1 }, { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
+        // The player still wears the fire staff from Superheat.
+        { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
     return { stock, batches, vampire, falador };
 }

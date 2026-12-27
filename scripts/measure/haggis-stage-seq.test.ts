@@ -16,6 +16,8 @@ import { meter, openBank } from '../../packages/practice/src/floor-lib';
 describe('haggis-stage-seq', () => {
     test('the same bank supplies Doric and Witch’s House with room for the quest items', () => {
         const { stock, falador: pack } = buildStagingPlan(true);
+        expect(stock.find(i => i.id === 1387)?.count).toBe(1);
+        expect(pack.some(i => i.id === 1387)).toBe(false);
         const stackable = new Set([556, 555, 563, 565]);
         expect(pack.reduce((n, i) => n + (stackable.has(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(25);
         expect(new Set(pack.map(i => i.id)).size).toBe(pack.length);
