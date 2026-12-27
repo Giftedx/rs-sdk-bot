@@ -24,7 +24,7 @@ export interface CrowdSums { npcs: Map<string, FightSum>; locks: Map<string, Loc
 export const crowdSums = (): CrowdSums => ({ npcs: new Map(), locks: new Map() });
 
 /** The part of a list in one record line: a state line holds the whole list when the list changed. */
-function part(line: string, name: string): string | undefined {
+export function part(line: string, name: string): string | undefined {
     const from = line.indexOf(`"${name}":[`);
     if (from < 0) return undefined;
     // A list of objects ends at the first `]` that follows a `}`, or at once.
@@ -94,7 +94,7 @@ export function crowdOf(sums: CrowdSums, minFights = 5): Crowd {
     return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks) };
 }
 
-function* linesOf(file: string): Generator<string> {
+export function* linesOf(file: string): Generator<string> {
     // The last member of a record that still grows can be torn.
     const raw = gunzipSync(readFileSync(file), { finishFlush: constants.Z_SYNC_FLUSH });
     for (let from = 0; from < raw.length;) {

@@ -3,13 +3,14 @@
 // monster it fought and whether that monster died, and which rocks, trees and stalls other players emptied.
 // The file holds map tiles, monster ids and combat levels, and no player name.
 // Usage: bun tools/live-tapes.ts [--write] [--base <checkout with the live records>]
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { constants, gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { shelfRandom } from '../packages/practice/src/live-shelves';
 import { spotKey, TAPE_FILE, TAPE_TICKS, type Tape, type TapeFight, type TapeLoc, type TapePlayer } from '../packages/practice/src/live-tapes';
+import { linesOf, part } from './live-crowd';
 
 const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":(\d+),"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
 const NPC = /"kind":"npc","id":(\d+),"index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":(\d+),"z":(\d+).*?"distance":(\d+).*?"targetIndex":(-?\d+)/g;
@@ -24,17 +25,6 @@ const EMPTY = /^(?:Rocks|Tree stump|Market stall)$/;
 const MIN_TICKS = 20;
 /** Players in view leave it at 15 tiles. */
 const VIEW = 15;
-
-const LISTS = ['nearbyNpcs', 'nearbyPlayers', 'nearbyLocs', 'groundItems'].map(n => `"${n}":[`);
-/** The text of one list in a record line: a line holds the whole list when the list changed. */
-function part(line: string, name: string): string | undefined {
-    const from = line.indexOf(`"${name}":[`);
-    if (from < 0) return undefined;
-    const open = from + name.length + 4;
-    if (line[open] === ']') return '';
-    const next = LISTS.map(n => line.indexOf(n, open)).filter(i => i > 0);
-    return line.slice(open, next.length ? Math.min(...next) : undefined);
-}
 
 interface Track { nth: number; path: number[]; at: [number, number]; seen: number }
 /** Cuts one live record into tapes of at most TAPE_TICKS ticks, each from one place. */
@@ -137,16 +127,6 @@ export function sample(tapes: readonly Tape[], ticks: number, random: () => numb
         let sum = 0;
         return list.filter(({ t }) => sum < ticks && (sum += t.n) > 0).map(({ t }) => t);
     });
-}
-
-function* linesOf(file: string): Generator<string> {
-    const raw = gunzipSync(readFileSync(file), { finishFlush: constants.Z_SYNC_FLUSH });
-    for (let from = 0; from < raw.length;) {
-        let to = raw.indexOf(10, from);
-        if (to < 0) to = raw.length;
-        yield raw.toString('latin1', from, to);
-        from = to + 1;
-    }
 }
 
 if (import.meta.main) {
