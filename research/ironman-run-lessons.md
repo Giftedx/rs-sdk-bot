@@ -115,7 +115,7 @@ Remove-Item Env:IRONMAN_PUBLIC_PLAN
 
 ## The order of the next account
 
-`HardRockCafe` in `accounts` of `packages/planner/src/ironman-seeds.json` is the order of the next fresh account. `WeeHaggis` plays it through `IRONMAN_ORDER_OF`. All numbers here are from practice. Its list in `cuts` names the changes inside the rows (`ORDER_CUTS` in `ironman-schedule.ts`, `CUT_ROWS` in `plan-stages.ts`). An account without a list plays the plain rows. It plays the 78 rows of HaggisNew with these rows in other places:
+`HardRockCafe` in `accounts` of `packages/planner/src/ironman-seeds.json` is the order of the next fresh account. `WeeHaggis` and `Haggisnt` play it through `IRONMAN_ORDER_OF`. All numbers here are from practice. Its list in `cuts` names the changes inside the rows (`ORDER_CUTS` in `ironman-schedule.ts`, `CUT_ROWS` in `plan-stages.ts`). An account without a list plays the plain rows. It plays the 78 rows of HaggisNew with these rows in other places:
 
 - `sea-slug` and `lundail-runes` come before `imp-catcher`, and `fish-3t-shilo` right after it. `druidic-ritual` comes before `witchs-house`.
 - `arrows-own` comes right before `qp-frem-ikov-misc`.
