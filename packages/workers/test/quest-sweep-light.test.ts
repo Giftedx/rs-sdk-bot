@@ -971,6 +971,23 @@ test('a live requeued buy whose near seller read empty and whose mark ended asks
     }
 });
 
+test('a seller with no route takes no part in the wait for the restock of the empty ones', async () => {
+    resetDrainedShopsForTest();
+    const shop = campedJatix();
+    try {
+        markShopItemDrained(587, 229, Date.now() + 60_000);
+        const near = { x: JATIX.x + 4, z: JATIX.z + 300, level: 0 };
+        const err = await buyFromShops(shop.s, shop.world, [
+            { id: 229, name: 'Vial', count: 1, npc: 'Quartermaster', npcId: 1208, tile: near, alts: [{ npc: 'Jatix', npcId: 587, tile: JATIX }] },
+        ], false, undefined, undefined, undefined, () => false);
+        expect(shop.routed).toContainEqual({ x: near.x, z: near.z });
+        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=\d+$/);
+    } finally {
+        shop.stop();
+        resetDrainedShopsForTest();
+    }
+});
+
 test('a buy whose sellers in reach are all camped sails to the Karamja seller', async () => {
     const { karamjaSellersOpen, sellerInRange } = await import('../src/quest/sweep-travel');
     const sellers = [{ npcId: 587, tile: JATIX }, { npcId: 560, tile: JIMINUA }];

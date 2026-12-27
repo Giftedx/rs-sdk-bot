@@ -51,6 +51,13 @@ import {
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK, IRON_ORE } from './smith-unlock';
 
+test('a full pack drops its arrow shafts, or the knife that has no log, before the trip stops', () => {
+    const pack = (...first: number[]) => [...first, ...Array(28 - first.length).fill(453)].map((id: number, slot) => ({ id, slot }));
+    expect(steelPackSpace(pack(2347, 946, 52), 1, true)).toEqual({ kind: 'spent', slot: 2 });
+    expect(steelPackSpace(pack(2347, 946), 1, true)).toEqual({ kind: 'spent', slot: 1 });
+    expect(steelPackSpace(pack(2347, 946, 1511), 2, true).kind).toBe('blocked');
+});
+
 test('Dragon Slayer keeps both sapphires and frees one slot for the final mithril ore', async () => {
     const pack = [2347, 1265, 946, 1511, ...Array(6).fill(440), ...Array(7).fill(453), 1623, ...Array(9).fill(453), 1623]
         .map((id: number, slot) => ({ id, slot, count: 1 }));

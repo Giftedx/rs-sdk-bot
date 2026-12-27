@@ -643,6 +643,21 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
+/**
+ * The farm step after a step that failed for want of coins. The row prices its shops before the first visit, and a shelf
+ * that other players keep low costs more, so the last purchase of the row can find no coins. Null for any other failure.
+ */
+export function coinRepairStep(text: string, result: string, view: AccountView | null): string | null {
+    const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
+    const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
+    const unpaid = /\bstop=(?:coin-reserve|bounded-purchase-unaffordable)\b/.test(result);
+    if (!missing && !withdraw && !unpaid) return null;
+    const env = parseStep(text).env;
+    const need = missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
+    const farm = coinFarmStep(need, view);
+    return farm && !('error' in farm) ? farm.text : null;
+}
+
 function saleBows(view: AccountView, step: RowStep): number {
     const env = parseStep(step.text).env;
     return spareBows(view.ownedCounts?.get(847) ?? 0, env.KEEP_ALCH_BOWS === '1' ? {
@@ -2201,7 +2216,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         clearSiteWait(ctx.account);
         return endHold;
     };
-    const runStep = async (text: string, step: RowStep | null = null) => {
+    const runStep = async (text: string, step: RowStep | null = null, repaired = false): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const execute = () => recoverTrip(() => runOnce(text), step?.trains);
@@ -2239,6 +2254,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
+        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView());
+        if (farm) {
+            emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
+            await runStep(farm, null, true);
+            return runStep(text, step, true);
+        }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 

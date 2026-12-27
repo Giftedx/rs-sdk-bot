@@ -7,7 +7,12 @@
 // attack ("Someone else is fighting that.") and dies at the end of its fight as often as a live one. It then respawns at its
 // own rate.
 // For each obstacle that one player at a time can use, the file holds the ticks between two other players.
-// tools/live-crowd.ts fits the file to the live tick records. No pinned source changes: the module wraps one World method.
+// tools/live-crowd.ts fits the file to the live tick records. No pinned source changes: the module wraps World methods.
+//
+// live-tapes.ts plays recorded players back where the live records show the place. Those players are in view of the account,
+// and they take the monsters, pipes, rocks, trees and stalls that they took on the live server. live-crowd.json serves the
+// other places. The game also brings rocks, trees, stalls, monsters and items back sooner when more players are online:
+// the practice world counts ONLINE players.
 //
 // A probe or a whole route takes it as a setting: tools/hosted-route.ts --args "... --set SIM_LIVE_CROWD=1".
 import { readFileSync } from 'node:fs';
@@ -15,6 +20,7 @@ import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 import { nextBuyer, shelfRandom } from './live-shelves';
+import { readTapes, tapeTicks, type Tape } from './live-tapes';
 
 export const CROWD_ENV = 'SIM_LIVE_CROWD';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_CROWD and may import this module. */
@@ -29,6 +35,9 @@ export interface Crowd {
     /** For each shared varp of an obstacle: the mean ticks from the end of its lock to the next other player. */
     readonly locks: Readonly<Record<string, number>>;
 }
+
+/** The players online on the live server. `/playercount` of that server names them. */
+export const ONLINE = 1163;
 
 /** An obstacle that one player at a time can use. The server holds it for `lock` ticks in the shared varp. */
 export const LOCKS: Readonly<Record<string, { readonly x: number; readonly z: number; readonly depth: number; readonly lock: number }>> = {
@@ -77,7 +86,10 @@ export function crowdTicks<N extends CrowdNpc>(crowd: Crowd, npcs: Iterable<N>, 
     return (players: readonly CrowdPlayer[], tick: number): void => {
         for (const spot of spots.values()) {
             const here = players.filter(p => p.x >= spot.x * 64 - NEAR && p.x < spot.x * 64 + 64 + NEAR && p.z >= spot.z * 64 - NEAR && p.z < spot.z * 64 + 64 + NEAR);
-            if (!here.length) continue;
+            if (!here.length) {
+                for (const row of spot.list) if (row.until) { row.until = 0; if (row.npc.isActive && !world.busy(row.npc)) world.free(row.npc); }
+                continue;
+            }
             // The crowd is there already when an account arrives.
             const arrival = tick - spot.seen > 100;
             spot.seen = tick;
@@ -109,19 +121,31 @@ export function crowdTicks<N extends CrowdNpc>(crowd: Crowd, npcs: Iterable<N>, 
 }
 
 interface EngineNpc extends CrowdNpc { nid: number; target: unknown; faceEntity: number; masks: number; entitymask: number; vars: Int32Array; setFaceEntity(): void }
+interface EngineLoc { x: number; z: number; level: number; type: number; shape: number; angle: number }
+interface EnginePlayer extends CrowdPlayer {
+    x: number; z: number; level: number; slot: number; tele: boolean; walkDir: number; runDir: number; combatLevel: number; isActive: boolean;
+    buildAppearance(inv: number): void; resetEntity(respawn: boolean): void; unlink(): void;
+}
 interface EngineWorld {
     currentTick: number;
     vars: Int32Array;
+    players: unknown[];
     npcs: { get(nid: number): EngineNpc | undefined; forEachActive(use: (npc: EngineNpc) => void): void };
-    playerLoop: { all(): Iterable<CrowdPlayer> };
+    playerLoop: { all(): Iterable<CrowdPlayer>; add(key: bigint, player: EnginePlayer): void };
     demoteNpcFast(npc: EngineNpc): void;
     markNpcInfoDirty(npc: EngineNpc): void;
     markNpcCleanup(npc: EngineNpc, level: number): void;
     removeNpc(npc: EngineNpc, ticks: number): void;
+    getLoc(x: number, z: number, level: number, type: number): EngineLoc | null;
+    changeLoc(loc: EngineLoc, type: number, shape: number, angle: number, ticks: number): void;
+    getTotalPlayers(): number;
+    processInfo?: () => void;
     processCleanup?: () => void;
 }
-/** The face target and the uid of a player that is not there. No practice world fills its last slot. */
-const NOBODY_FACE = 32768 + 2046, NOBODY_UID = 0x7ffffff0;
+/** The face target and the uid of a player that is not there. No practice world fills its last slots. */
+const LAST_SLOT = 2046, FACE = 32768, NOBODY_FACE = FACE + LAST_SLOT, NOBODY_UID = 0x7ffffff0;
+/** A recorded fight starts near the tile of its monster. In practice the monster of that id stands elsewhere in the room. */
+const FIGHT_REACH = 10;
 
 async function install(engineRoot: string) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
@@ -131,45 +155,53 @@ async function install(engineRoot: string) {
     type Named = { getId(name: string): number };
     const NpcType = (await load('src/cache/config/NpcType.ts')).default as { get(id: number): { respawnrate: number } };
     const VarNpc = (await load('src/cache/config/VarNpcType.ts')).default as Named, VarShared = (await load('src/cache/config/VarSharedType.ts')).default as Named;
+    const Player = (await load('src/engine/entity/Player.ts')).default as new (name: string, name37: bigint, hash64: bigint) => EnginePlayer;
+    const InvType = (await load('src/cache/config/InvType.ts')).default as { WORN: number };
+    const { CoordGrid } = await load('src/engine/CoordGrid.ts') as { CoordGrid: { face(x: number, z: number, toX: number, toZ: number): number } };
+    const rsbuf = await load('src/network/rsbuf/index.ts') as { addPlayer(slot: number): void; removePlayer(slot: number): void };
+    const { toBase37 } = await load('src/util/JString.ts') as { toBase37(name: string): bigint };
     const id = (type: Named, name: string) => {
         const found = type.getId(name);
         if (!(found >= 0)) throw Error(`the engine has no ${name}`);
         return found;
     };
-    const crowd = JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd;
-    const cleanup = World.processCleanup;
-    if (!cleanup) throw Error('the engine has no processCleanup to wrap');
+    const crowd = JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd, tapes: Tape[] = readTapes();
+    const cleanup = World.processCleanup, info = World.processInfo, total = World.getTotalPlayers;
+    if (!cleanup || !info || !total) throw Error('the engine has no processCleanup, processInfo or getTotalPlayers to wrap');
+    World.getTotalPlayers = () => total.call(World) && ONLINE;
+    // A login is refused above this count, and the default is 1,000.
+    const { node } = (await load('src/util/Environment.ts')).default as { node: { maxConnected: number } };
+    node.maxConnected = Math.max(node.maxConnected, 2 * ONLINE);
     const random = shelfRandom(`crowd ${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
-    const count = { taken: 0, killed: 0, locked: 0 };
-    let first: EngineNpc | undefined, step: ReturnType<typeof crowdTicks<EngineNpc>> | undefined;
+    const count = { shown: 0, taken: 0, killed: 0, locked: 0, emptied: 0 };
+    const people = new Map<number, EnginePlayer>();
+    let first: EngineNpc | undefined, step: ((players: readonly CrowdPlayer[], tick: number) => void) | undefined;
     const start = () => {
         const lastCombat = id(VarNpc, 'npc_lastcombat'), fighter = id(VarNpc, 'npc_aggressive_player');
-        const free = (npc: EngineNpc) => { delete (npc as Partial<EngineNpc>).setFaceEntity; };
         const turn = (npc: EngineNpc, face: number) => {
             npc.faceEntity = face;
             npc.masks |= npc.entitymask;
             World.markNpcInfoDirty(npc);
             World.markNpcCleanup(npc, 2);
         };
-        const all: EngineNpc[] = [];
-        World.npcs.forEachActive(npc => { all.push(npc); });
-        first = all[0];
-        step = crowdTicks(crowd, all, {
-            busy(npc) {
-                const ours = npc.target !== null || (npc.vars[fighter] !== NOBODY_UID && npc.vars[lastCombat]! + COMBAT_TICKS > World.currentTick);
-                if (ours) free(npc);
-                return ours;
-            },
-            hold(npc) {
-                World.demoteNpcFast(npc);
-                npc.vars[lastCombat] = World.currentTick;
-                npc.vars[fighter] = NOBODY_UID;
-                if (npc.faceEntity === NOBODY_FACE) return;
-                count.taken++;
-                turn(npc, NOBODY_FACE);
-                // The engine turns a monster with no target away at its next turn.
-                npc.setFaceEntity = () => {};
-            },
+        const free = (npc: EngineNpc) => { delete (npc as Partial<EngineNpc>).setFaceEntity; };
+        const busy = (npc: EngineNpc) => {
+            const ours = npc.target !== null || (npc.vars[fighter] !== NOBODY_UID && npc.vars[lastCombat]! + COMBAT_TICKS > World.currentTick);
+            if (ours) free(npc);
+            return ours;
+        };
+        const hold = (npc: EngineNpc, face = NOBODY_FACE) => {
+            World.demoteNpcFast(npc);
+            npc.vars[lastCombat] = World.currentTick;
+            npc.vars[fighter] = NOBODY_UID;
+            if (npc.faceEntity === face) return;
+            count.taken++;
+            turn(npc, face);
+            // The engine turns a monster with no target away at its next turn.
+            npc.setFaceEntity = () => {};
+        };
+        const world: CrowdWorld<EngineNpc> = {
+            busy, hold,
             free(npc) {
                 free(npc);
                 turn(npc, -1);
@@ -184,19 +216,101 @@ async function install(engineRoot: string) {
                 count.locked++;
                 World.vars[id(VarShared, name)] = tick;
             },
+        };
+        const all: EngineNpc[] = [];
+        World.npcs.forEachActive(npc => { all.push(npc); });
+        first = all[0];
+        const byType = new Map<number, EngineNpc[]>();
+        for (const npc of all) (byType.get(npc.type) ?? byType.set(npc.type, []).get(npc.type)!).push(npc);
+        const fights = new Map<EngineNpc, { until: number; dies: boolean; face: number }>();
+        const inPipe = (x: number, z: number, level: number) => level === 0 ? Object.keys(LOCKS).find(n => LOCKS[n]!.x === x && z >= LOCKS[n]!.z && z <= LOCKS[n]!.z + LOCKS[n]!.depth) : undefined;
+        const locked = new Map<string, number>();
+        const enter = (x: number, z: number, level: number) => {
+            const name = inPipe(x, z, level);
+            if (!name || (locked.get(name) ?? -1) > World.currentTick) return;
+            locked.set(name, World.currentTick + LOCKS[name]!.lock);
+            world.lock(name, World.currentTick + LOCKS[name]!.lock);
+        };
+        const freeSlots: number[] = [];
+        let nextSlot = LAST_SLOT - 1;
+        const play = tapeTicks(tapes, {
+            show(person, combat, x, z, level) {
+                const slot = freeSlots.pop() ?? nextSlot--;
+                if (World.players[slot]) return;
+                const name = `ghost ${person % 100_000}`, player = new Player(name, toBase37(name), toBase37(name));
+                Object.assign(player, { x, z, level, slot, tele: true, isActive: true, combatLevel: combat });
+                player.buildAppearance(InvType.WORN);
+                rsbuf.addPlayer(slot);
+                people.set(person, player);
+                count.shown++;
+                enter(x, z, level);
+            },
+            move(person, x, z) {
+                const p = people.get(person);
+                if (!p) return;
+                const dx = x - p.x, dz = z - p.z, sx = p.x + Math.sign(dx), sz = p.z + Math.sign(dz);
+                if (Math.max(Math.abs(dx), Math.abs(dz)) > 2) p.tele = true;
+                else {
+                    p.walkDir = CoordGrid.face(p.x, p.z, sx, sz);
+                    if (sx !== x || sz !== z) p.runDir = CoordGrid.face(sx, sz, x, z);
+                }
+                p.x = x;
+                p.z = z;
+                enter(x, z, p.level);
+            },
+            hide(person) {
+                const p = people.get(person);
+                if (!p) return;
+                people.delete(person);
+                rsbuf.removePlayer(p.slot);
+                freeSlots.unshift(p.slot);
+            },
+            fight(person, type, x, z, level, ticks, dies) {
+                const away = (n: EngineNpc) => Math.max(Math.abs(n.x - x), Math.abs(n.z - z));
+                const npc = (byType.get(type) ?? []).filter(n => n.isActive && n.level === level && away(n) <= FIGHT_REACH && !fights.has(n) && !busy(n)).sort((a, b) => away(a) - away(b))[0];
+                if (npc) fights.set(npc, { until: World.currentTick + ticks, dies, face: FACE + (people.get(person)?.slot ?? LAST_SLOT) });
+            },
+            empty(x, z, level, from, to, ticks) {
+                const loc = World.getLoc(x, z, level, from);
+                if (!loc) return;
+                count.emptied++;
+                World.changeLoc(loc, to, loc.shape, loc.angle, ticks);
+            },
         }, random);
+        const rest = crowdTicks(crowd, all, world, random);
+        step = (players, tick) => {
+            rest(play(players), tick);
+            for (const [npc, f] of fights) {
+                if (!npc.isActive || busy(npc)) fights.delete(npc);
+                else if (tick < f.until) hold(npc, f.face);
+                else {
+                    fights.delete(npc);
+                    if (f.dies) world.kill(npc); else world.free(npc);
+                }
+            }
+        };
+    };
+    // The recorded players take no turn, no save and no login: the world knows them only while it tells the client who is near.
+    World.processInfo = function (this: EngineWorld) {
+        for (const p of people.values()) World.playerLoop.add(0n, p);
+        try { info.call(World); } finally { for (const p of people.values()) p.unlink(); }
     };
     // After the cleanup, which clears the marks of the tick: the next update then shows the turned face.
     World.processCleanup = function (this: EngineWorld) {
         cleanup.call(World);
+        for (const p of people.values()) p.resetEntity(false);
         const players = [...World.playerLoop.all()];
-        if (!players.length) return;
+        if (!players.length) {
+            // The engine writes no player update for an empty world: a recorded player that stays loses its looks.
+            if (people.size) step?.([], World.currentTick);
+            return;
+        }
         // A content reload makes new monsters.
         if (!step || !first || World.npcs.get(first.nid) !== first) start();
         step!(players, World.currentTick);
         if (World.currentTick % 5_000 === 0) console.log(`SIM_LIVE_CROWD ${JSON.stringify({ tick: World.currentTick, ...count })}`);
     };
-    console.log(`SIM_LIVE_CROWD ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles`);
+    console.log(`SIM_LIVE_CROWD ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles, ${tapes.length} tapes, ${ONLINE} players online`);
 }
 
 // Main engine thread only: the worker threads must never load a second World.

@@ -2207,6 +2207,27 @@ const runRot = async (knife: boolean, rate: number, respawn: number, rocks = ZOO
     return { per: (r.rolls.at(-1) - r.rolls[0]) / (r.rolls.length - 1), r, fletches: s.fletches() };
 };
 
+test('a click that the server drops beside the rock is sent again', async () => {
+    const { d } = rotationSim({ rate: 2, respawn: 19, rocks: ZOO, start: { x: 1, z: 1 } });
+    let clicks = 0;
+    const told: { text: string; tick: number }[] = [];
+    const dropped: MiningDriver = {
+        ...d,
+        state: () => ({ ...d.state()!, gameMessages: told }) as unknown as BotWorldState,
+        send: async actions => {
+            await d.send!(actions.map(a => {
+                if (a.type !== 'interactLoc' || ++clicks !== 5) return a;
+                told.push({ text: "I can't reach that!", tick: d.tick() + 2 });
+                const stand = standTiles({ x: a.x, z: a.z, level: 0 }, ZOO)[0]!;
+                return { type: 'walkTo', x: stand.x, z: stand.z } as MiningAction;
+            }));
+        },
+    };
+    const r = (await runAtSiteMining(dropped, iron(), { maximum: 20, cap: 5000, idleTicks: 500, rotation: { knife: false, drop: true, make1: MAKE1, players: 1, rocks: ZOO } })) as any;
+    expect(told).toHaveLength(1);
+    expect(Math.max(...r.rolls.slice(1).map((t: number, i: number) => t - r.rolls[i]))).toBeLessThan(30);
+});
+
 test('a quest pack rotates only at its own site and hands every ore back to the route', async () => {
     const { d, fletches } = rotationSim({ rate: 2, respawn: 19, rocks: ZOO, start: { x: 1, z: 1 } });
     const s = {
