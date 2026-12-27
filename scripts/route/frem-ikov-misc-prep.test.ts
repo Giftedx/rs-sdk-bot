@@ -5,7 +5,7 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -14,6 +14,16 @@ test('the shark step does nothing in the house of the Seer: the pack is in the b
     // Any other member of the session throws.
     const s = { sdk: { getState: () => ({ player: { worldX: 2629, worldZ: 3661, level: 2 } }) } } as unknown as Parameters<typeof prepSharks>[0];
     expect(await prepSharks(s, 100)).toBeUndefined();
+});
+
+test('a purse of 17 coins pays for the ikov candle, which costs 4 at most', () => {
+    expect(CANDLE_PRICE).toBe(4);
+    expect(candleCoins(0, 17)).toBe(17);
+    expect(candleCoins(0, 500)).toBe(20);
+    expect(candleCoins(5, 500)).toBe(15);
+    expect(candleCoins(20, 0)).toBe(0);
+    expect(candleCoins(4, 0)).toBe(0);
+    expect(candleCoins(1, 2)).toBeUndefined();
 });
 
 test('the peninsula hobgoblin bounds hold every spawn, and the spot sees every spawn', () => {
