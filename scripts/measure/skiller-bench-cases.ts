@@ -2288,6 +2288,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 12, 395: 53 }, equipment: [{ id: 1333, count: 1, slot: 3 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 1 }, ...(kit === 'spare' ? [{ id: 954, count: 1 }, { id: 1854, count: 1 }] : [])] },
     })),
+    // A full level in the Fremennik cave exercises repeated kills with the five-tick spear.
+    {
+      key: 'extra:slayer-kurask', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['71', 'CAP=12000'], timeoutMs: 180_000,
+      pass: (s: string) => ok(s) && /MILESTONE slayer task=kurask credited=[1-9]\d* xp=[1-9]\d*/.test(s) && s.includes('"level":71'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2694, z: 9997, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 70 },
+        varps: { 394: 90, 395: 45 }, equipment: [{ id: 4158, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, { id: 385, count: 6 }, { id: 2434, count: 12 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
+        bank: [{ id: 385, count: 60 }, { id: 2434, count: 80 }] },
+    },
     // A first task needs the master's dialogue, a free gem, travel and XP without any injected assignment.
     {
       key: 'extra:slayer-training-first', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
