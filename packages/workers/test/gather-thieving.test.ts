@@ -1653,8 +1653,8 @@ test('unsafe and unbounded pickpocket options fail before session actions', () =
     expect(() => validatePocketOptions({ ...pocketOpts, food: 995 })).toThrow();
 });
 
-for (const initialHp of [30, 12]) {
-    test(`native failure damage is accounted; staged HP ${initialHp} bounds the next pocket`, async () => {
+for (const [initialHp, attacked] of [[30, false], [12, false], [30, true]] as const) {
+    test(`native failure damage is accounted; staged HP ${initialHp}${attacked ? ' and a hit from another attacker' : ''} bounds the next pocket`, async () => {
         const p = pocketProfs.find(p => p.name === 'man')!;
         let tick = 0;
         let xp = 0;
@@ -1662,6 +1662,8 @@ for (const initialHp of [30, 12]) {
         let coins = 0;
         let calls = 0;
         let lastAttempt = -100;
+        // The client shows combat for longer than the stun after any damage. Route chain 52095974628 seed 8 ended on it at the end of its stun.
+        const combat = { inCombat: false, targetType: 'none', lastDamageTick: -1 };
         let revision = 0;
         const messages: any[] = [];
         const listeners = new Set<() => void>();
@@ -1678,7 +1680,7 @@ for (const initialHp of [30, 12]) {
                 getSkill: (name: string) => ({ level: name === 'Hitpoints' ? hp : 99 }),
                 getSkillXp: () => xp,
                 getState: () => ({
-                    player: { lifeId: 1, worldX: 3200, worldZ: 3200, level: 0, combat: { inCombat: false } },
+                    player: { lifeId: 1, worldX: 3200, worldZ: 3200, level: 0, combat },
                     inventory: pack(),
                     gameMessages: messages,
                     nearbyNpcs: [{ id: p.npcs[0], index: 4, distance: 1, inCombat: false, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] }],
@@ -1689,6 +1691,7 @@ for (const initialHp of [30, 12]) {
                     calls++;
                     if (calls === 1) {
                         hp -= p.damage;
+                        Object.assign(combat, { inCombat: true, lastDamageTick: tick });
                         messages.push({ text: `You fail to pick the ${p.pocket}.`, tick, observationId: ++revision });
                         lastAttempt = tick;
                     } else {
@@ -1704,14 +1707,17 @@ for (const initialHp of [30, 12]) {
         };
         const timer = setInterval(() => {
             tick++;
+            if (attacked && calls === 1 && tick === lastAttempt + 3) combat.lastDamageTick = tick;
             for (const f of listeners) f();
         }, 1);
         try {
             const result = await runPickpockets(s, p, pocketOpts);
-            if (initialHp === 30) {
+            if (initialHp === 30 && !attacked) {
                 expect(result).toMatchObject({ ok: true, successes: 1, failures: 1, attempts: 2, hp: 29, kitPreserved: true });
                 expect(result.loot[995]).toBe(3);
                 expect(calls).toBe(2);
+            } else if (attacked) {
+                expect(result).toMatchObject({ ok: false, failure: 'Error: pickpocket site/combat changed', failures: 1, attempts: 1 });
             } else {
                 expect(result).toMatchObject({ ok: false, stop: 'health/food', successes: 0, failures: 1, attempts: 1, hp: 11, kitPreserved: true });
                 expect(calls).toBe(1);
