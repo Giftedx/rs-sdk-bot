@@ -370,7 +370,7 @@ export function withTbwtMonkeyKit(base: ReadonlyMap<number, number>, stock: read
     for (const id of [554, 556, 558, 561, STAFF_OF_FIRE, ...BOWS, ...ARROWS]) out.delete(id);
     take(561, 1);
     take(STAFF_OF_FIRE, 1);
-    const kit = ranged >= TBWT_BOW_LEVEL ? rangedKit(owned) : null;
+    const kit = ranged >= TBWT_BOW_LEVEL ? rangedKit(owned, ranged) : null;
     if (kit) {
         take(kit.bow, 1);
         take(kit.arrows, TBWT_ARROWS);

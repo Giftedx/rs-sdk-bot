@@ -15,13 +15,11 @@ import { goTo, walkRoute } from '../walk';
 import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
 import { loadTransports, type World } from '../world';
 import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../vendor/rs-sdk/sdk/action-quantity';
-import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
+import { castsPerKill, killAttempts, magicKit, rangedKit, sharedDrops, type MagicKit } from './combat';
 import { readCrowd, type Crowd } from './crowd';
 import { objSpotter, raceObjTake, type ObjSpotter } from './respawn-race';
 import {
-    ARROWS,
     AXES,
-    BOWS,
     BUCKET,
     BURN_SOURCES,
     CHOP_SOURCES,
@@ -1065,12 +1063,14 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // A ranged kill wields the bow and the arrows from the pack first; without them in the pack the fight is not taken.
     if (g.kit === 'ranged') {
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
-        for (const ids2 of [BOWS, ARROWS]) {
-            if (ids2.some(id => worn().includes(id))) continue;
-            const item = (st()?.inventory ?? []).find((i: any) => ids2.includes(i.id));
-            if (!item) return { error: `ranged kill of ${npc.name} needs ${ids2 === BOWS ? 'a bow' : 'arrows'} in the pack` };
+        const kit = rangedKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()], s.sdk.getSkill('Ranged')?.baseLevel, 1);
+        if (!kit) return { error: `ranged kill of ${npc.name} needs a bow with matching arrows` };
+        for (const id of [kit.bow, kit.arrows]) {
+            if (worn().includes(id)) continue;
+            const item = (st()?.inventory ?? []).find((i: any) => i.id === id);
+            if (!item) return { error: `ranged kill of ${npc.name} missing item ${id}` };
             await s.bot.equipItem(item);
-            await waitUntil(s, () => worn().includes(item.id), { timeoutTicks: 5 });
+            if (!await waitUntil(s, () => worn().includes(id), { timeoutTicks: 5 })) return { error: `could not equip ${id} for ${npc.name}` };
         }
     }
     // A melee kill wields its weapon from the pack. Bare hands at Strength 99 took about 3.5 hits (13.7 ticks) for each

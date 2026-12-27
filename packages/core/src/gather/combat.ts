@@ -1,5 +1,6 @@
 // Combat kit selection, cast/arrow budgeting, and kill-style checks for gathered drops.
 import { npcHitChance } from '../combat-admission';
+import { gearById } from '../../../knowledge/src/catalog-gear';
 import { magicKit, type MagicKit } from '../magic-kit';
 import {
     ARROWS,
@@ -84,18 +85,24 @@ export const castsFor = (id: number, count: number, maxhit: number, magic = 1, m
 
 // The arrows are the kind owned in the greatest number (UnderMyKilt: 21 bronze, 19 iron): the shortfall for a long kill
 // series is bought, and bronze arrows are the kind most shops sell.
-export function rangedKit(owned: readonly Item[]): { bow: number; arrows: number } | null {
+export function rangedKit(owned: readonly Item[], ranged = 99, minimum = ARROWS_PER_KILL): { bow: number; arrows: number } | null {
     const counts = countOwned(owned);
     const have = (id: number) => counts.get(id) ?? 0;
-    const bow = BOWS.find(id => have(id) >= 1);
-    let arrows: number | undefined;
-    let bestCount = -1;
-    for (let i = 0; i < ARROWS.length; i++) {
-        const id = ARROWS[i]!;
-        const c = have(id);
-        if (c >= ARROWS_PER_KILL && c > bestCount) { bestCount = c; arrows = id; }
+    let kit: { bow: number; arrows: number } | null = null;
+    let bestCount = 0;
+    for (const arrows of ARROWS) {
+        const c = have(arrows);
+        if (c < minimum || c <= bestCount) continue;
+        // player_ranged.rs2 compares the ammunition tier with the bow, even at Ranged 99.
+        const gear = gearById(), tier = gear.get(arrows)?.tier;
+        if (tier === undefined) continue;
+        const bow = BOWS.find(id => {
+            const level = gear.get(id)?.tier;
+            return have(id) >= 1 && level !== undefined && tier <= level && level <= ranged;
+        });
+        if (bow !== undefined) { bestCount = c; kit = { bow, arrows }; }
     }
-    return bow !== undefined && arrows !== undefined ? { bow, arrows } : null;
+    return kit;
 }
 
 // The drops a kill series takes: its own item and every later kill item of the same animal still short (the four
