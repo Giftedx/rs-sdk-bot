@@ -8,7 +8,7 @@ import { parsePracticeSave } from '../../packages/core/src/player-save';
 
 /** Slot, item and count. */
 type Item = [number, number, number];
-export interface LiveGoods { skills: [level: number, xp: number][]; pack: Item[]; worn: Item[]; bank: Item[] }
+export interface LiveGoods { skills: [level: number, xp: number][]; pack: Item[]; worn: Item[]; bank: Item[]; /** The complete quests. */ quests?: string[] }
 type StatusItem = { id: number; count: number; slot?: number };
 export interface GoodsStatus {
   skills: { currentLevel: number; xp: number }[];
@@ -53,6 +53,7 @@ export function goodsStatusRow(goods: LiveGoods, name: string, server: string, a
     name, server, at, bankAt: at,
     skills: goods.skills.map(([level, xp], i) => ({ name: SKILLS[i]!, level, currentLevel: level, xp })),
     inventory: held(goods.pack), equipment: held(goods.worn), bank: held(goods.bank),
+    ...(goods.quests ? { quests: goods.quests.map(quest => ({ name: quest, state: 'complete' })) } : {}),
   };
 }
 

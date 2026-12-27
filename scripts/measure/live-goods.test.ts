@@ -56,8 +56,8 @@ test('the goods travel as one word, and a changed word is refused', () => {
 });
 
 test('the plan reads the bank, the coins and the XP of the live account before the first bank visit', () => {
-  const view = parseStatusView(goodsStatusRow(goodsOf(status()), 'aiobx1', '127.0.0.1:8890', 1_000, id => id === 995 ? 'Coins' : undefined), 'aiobx1');
-  expect(view).toMatchObject({ bankObserved: true, coins: 203, hp: { now: 10, max: 10 } });
+  const view = parseStatusView(goodsStatusRow({ ...goodsOf(status()), quests: ['Waterfall Quest'] }, 'aiobx1', '127.0.0.1:8890', 1_000, id => id === 995 ? 'Coins' : undefined), 'aiobx1');
+  expect(view).toMatchObject({ bankObserved: true, coins: 203, hp: { now: 10, max: 10 }, completeQuests: new Set(['waterfall quest']) });
   expect(view!.skills).toMatchObject({ Hitpoints: 1154, Runecraft: 0 });
   expect([view!.ownedCounts!.get(554), view!.ownedCounts!.get(1383), view!.ownedCounts!.get(1437)]).toEqual([41_026, 1, 27]);
 });

@@ -1,10 +1,10 @@
 // Writes scripts/measure/live-stages.json.gz: for each live Iron Man run in the tick records, the exact account at the
-// start of each stage (the XP, the pack, the worn items and the bank) and the logged-in ticks that the stage took.
+// start of each stage (the XP, the pack, the worn items, the bank and the complete quests) and the logged-in ticks that the stage took.
 // A practice game drifts from the live account: another stage made the nails, or luck gave other drops. From this file,
 // tools/cut-sweep.ts --live <account> starts each stage with what the live account held there.
 //
 // Usage: bun tools/live-stages.ts [--accounts WeeHaggis,HaggisNew] [--base <main checkout>] [--write]
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
@@ -45,6 +45,20 @@ export function stageStarts(records: Iterable<Iterable<string>>): Map<string, Re
     return out;
 }
 
+/** The complete quests at the start of each stage: those of the receipt of the stage that ended before it. */
+export function stageQuests(logs: Iterable<string>): Map<string, string[]> {
+    const ends = [...logs].flatMap(text => [...text.matchAll(/^STAGE_RECEIPT (\{.*\})\r?$/gm)].map(m => JSON.parse(m[1]!) as { stage: string; finishedAt: string; state?: { quests?: string[] } }))
+        .sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
+    const out = new Map<string, string[]>();
+    let before: string[] | undefined;
+    for (const e of ends) {
+        const stage = stageName(e.stage);
+        if (before && !out.has(stage)) out.set(stage, before);
+        before = e.state?.quests ?? before;
+    }
+    return out;
+}
+
 if (import.meta.main) {
     const { values } = parseArgs({ options: { accounts: { type: 'string', default: 'WeeHaggis,HaggisNew' }, base: { type: 'string', default: mainCheckout(resolve(import.meta.dir, '..')) }, write: { type: 'boolean', default: false } } });
     const root = join(values.base, '.practice', 'ticks'), all = readdirSync(root, { recursive: true }) as string[];
@@ -54,8 +68,9 @@ if (import.meta.main) {
         const files = all.filter(f => new RegExp(`[\\\\/]${account}-\\d{13}\\.ticks`, 'i').test(f)).sort((a, b) => at(a) - at(b)).map(f => join(root, f));
         const world = emptyWorld();
         for (const f of files) try { addWorld(linesOf(f), world); } catch (e) { console.error(`${f}: ${String(e).slice(0, 100)}`); }
-        const starts = stageStarts(files.map(linesOf));
-        runs[account] = Object.fromEntries([...starts].flatMap(([stage, goods]): [string, LiveStage][] => stage && world.stageTicks.get(stage) ? [[stage, { ticks: world.stageTicks.get(stage)!, goods }]] : []));
+        const starts = stageStarts(files.map(linesOf)), logs = join(values.base, '.practice', 'ironman-live-run', 'logs', account);
+        const quests = stageQuests(existsSync(logs) ? readdirSync(logs).filter(f => f.endsWith('.log')).map(f => readFileSync(join(logs, f), 'utf8')) : []);
+        runs[account] = Object.fromEntries([...starts].flatMap(([stage, goods]): [string, LiveStage][] => stage && world.stageTicks.get(stage) ? [[stage, { ticks: world.stageTicks.get(stage)!, goods: { ...goods, ...(quests.has(stage) ? { quests: quests.get(stage)! } : {}) } }]] : []));
         const stages = Object.values(runs[account]!);
         console.log(`${account}: ${files.length} records, ${stages.length} stages, ${stages.reduce((n, s) => n + s.ticks, 0)} ticks`);
     }

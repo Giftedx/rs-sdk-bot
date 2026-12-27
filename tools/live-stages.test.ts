@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { liveStagesOf } from '../scripts/measure/live-goods';
-import { stageStarts } from './live-stages';
+import { stageQuests, stageStarts } from './live-stages';
 
 const xp = (n: number) => Array.from({ length: 21 }, () => ({ baseLevel: 10, experience: n }));
 const coins = (count: number) => [{ slot: 0, id: 995, name: 'Coins', count }];
@@ -17,7 +17,14 @@ test('a stage starts with the last items, bank and XP that the records show befo
     expect(starts.get('second')!.skills[0]).toEqual([10, 5]);
 });
 
+test('a stage starts with the quests of the stage that ended before it', () => {
+    const end = (stage: string, at: string, quests: string[]) => `x\nSTAGE_RECEIPT ${JSON.stringify({ stage, finishedAt: at, state: { quests } })}\n`;
+    const quests = stageQuests([end('plan-02-second', '2026-01-02', ['A', 'B']), end('plan-01-first', '2026-01-01', ['A']), end('plan-03-third', '2026-01-03', [])]);
+    expect([...quests]).toEqual([['second', ['A']], ['third', ['A', 'B']]]);
+});
+
 test('the file holds the stages of a live run', () => {
     expect(Object.keys(liveStagesOf('WeeHaggis')).length).toBeGreaterThan(60);
+    expect(liveStagesOf('WeeHaggis')['wc-36-unlock']!.goods.quests).toContain('Waterfall Quest');
     expect(() => liveStagesOf('Nobody')).toThrow('no recorded stages');
 });
