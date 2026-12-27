@@ -268,7 +268,7 @@ async function buryBonesTo43(main: Session, isStopped: () => boolean): Promise<n
 /** Runs Stage 2 on already-staged practice accounts: Lumbridge kitchen -> fm-burn (99) -> Draynor Prayer (43). */
 export async function runHaggisStage2(
     mainName: string,
-    opts: { cap?: number; boneCount?: number } = {},
+    opts: { cap?: number; boneCount?: number; fromLine?: boolean } = {},
 ): Promise<{ phases: Stage2Phases }> {
     const planData = buildStage2Plan(opts.boneCount);
     const { helperNames } = assertSafeStage2Accounts(mainName, planData.helperChunks.length);
@@ -294,7 +294,7 @@ export async function runHaggisStage2(
         }));
 
         const walkStart = main.tick();
-        await teleportDraynor(main, isStopped);
+        if (!opts.fromLine) await teleportDraynor(main, isStopped);
         await walkWaypointsSafe(main, [[fullPlan[0]!.x, fullPlan[0]!.z, 0]], isStopped);
         const toFmLineTicks = main.tick() - walkStart;
 
@@ -304,12 +304,14 @@ export async function runHaggisStage2(
         await helperDone;
 
         const bankTravelStart = main.tick();
-        await teleportDraynor(main, isStopped);
-        await walkWaypointsSafe(main, [[DRAYNOR_BANK.x, DRAYNOR_BANK.z, 2]], isStopped);
+        if (!opts.fromLine) {
+            await teleportDraynor(main, isStopped);
+            await walkWaypointsSafe(main, [[DRAYNOR_BANK.x, DRAYNOR_BANK.z, 2]], isStopped);
+        }
         const toDraynorBankTicks = main.tick() - bankTravelStart;
 
         const prayStart = main.tick();
-        const bonesBuried = await buryBonesTo43(main, isStopped);
+        const bonesBuried = opts.fromLine ? 0 : await buryBonesTo43(main, isStopped);
         const prayerTicks = main.tick() - prayStart;
 
         const totalElapsedTicks = main.tick() - t0;

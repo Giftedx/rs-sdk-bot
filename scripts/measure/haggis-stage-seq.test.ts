@@ -5,6 +5,8 @@ import {
     assertSafeStageSeqAccounts,
     buildStageSeqPlan,
     buildStagingPlan,
+    firemakingPack,
+    checkWesternSave,
     gemJobs,
     kitchenPack,
     druidPack,
@@ -21,6 +23,22 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the log line comes from the bill once, even though helpers start away from the bank', () => {
+        const { stock, fires, batches } = buildStagingPlan(true, true, true);
+        expect(fires.map(c => c.length)).toEqual([28, 28, 28, 28, 19]);
+        expect(firemakingPack().reduce((n, i) => n + i.amount, 0)).toBe(27);
+        for (const [id, note] of [[1515, 1516], [1513, 1514]] as const) {
+            const held = batches.flat().filter(i => i.id === id || i.id === note).reduce((n, i) => n + i.count, 0);
+            expect(stock.find(i => i.id === id)?.count).toBe(held + fires.flat().filter(p => p.id === id).length);
+        }
+        expect(stock.find(i => i.id === 954)?.count).toBeGreaterThanOrEqual(2);
+    });
+    test('the western quests must finish on the burning save before Slayer', () => {
+        const quest = { 0: 11, 65: 10, 147: 6 };
+        expect(() => checkWesternSave(quest, 1_000_000)).not.toThrow();
+        for (const key of [0, 65, 147]) expect(() => checkWesternSave({ ...quest, [key]: 0 }, 1_000_000)).toThrow();
+        expect(() => checkWesternSave(quest, 1)).toThrow();
+    });
     test('a player entering the altar can exchange one entry talisman for the first load', () => {
         const altar = carrierAltar('air');
         const talisman = { id: altar.talisman, count: 1 };

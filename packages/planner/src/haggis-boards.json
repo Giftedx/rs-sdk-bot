@@ -2378,6 +2378,7 @@
    ],
    "evidence": "MEASURED",
    "source": "XP: quest_waterfall.rs2:491-492, measured 343,750 Attack + 343,750 Strength per run; ticks research/quest-plan.md",
+   "supplies": [{ "item": "rope", "itemId": 954, "count": 2 }],
    "at": "almera",
    "endAt": "baxtorian-falls",
    "patches": [
