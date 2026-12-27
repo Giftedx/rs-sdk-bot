@@ -9,9 +9,15 @@ import {
     STAGE7_START_SPOT,
     assertSafeStage7Account,
     buildStage7Plan,
+    chargedGamesNecklace,
 } from './haggis-stage7';
 
 describe('haggis-stage7', () => {
+    test('one Burthorpe teleport can use the seven charges left by Mining', () => {
+        expect(chargedGamesNecklace([{ id: 3855, count: 1 }])).toBe(3855);
+        expect(chargedGamesNecklace([{ id: 3867, count: 1 }])).toBe(3867);
+        expect(chargedGamesNecklace([{ id: 3854, count: 1 }, { id: 3853, count: 0 }])).toBeUndefined();
+    });
     test('buildStage7Plan continues at Varrock West Bank after Stage 6 with Magic and Herblore 1->99 kits', () => {
         const plan = buildStage7Plan();
         expect(plan.startingPosition).toEqual(STAGE7_START_SPOT);
