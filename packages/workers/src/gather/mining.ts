@@ -947,10 +947,11 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
             } else if (typeof s.bot?.walkTo === 'function') {
                 await s.bot.walkTo(targetRock.x, targetRock.z, 2);
             }
-            const refreshed = (s.sdk.getState()?.nearbyLocs ?? [])
-                .filter(l => l.id === targetRock.id && l.level === targetRock.level && l.reachable !== false && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)))
-                .sort((a, b) => a.distance - b.distance)[0];
-            if (refreshed) targetRock = refreshed;
+            // Keep the chosen tile. The nearest rock after walking can be the one that just timed out.
+            const refreshed = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === rock.id && l.level === rock.level
+                && l.x === rock.x && l.z === rock.z && l.reachable !== false && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
+            if (!refreshed) return { ore: 0, xp: 0, ticks: s.tick() - start, reason: 'rock-gone' };
+            targetRock = refreshed;
         }
         const opt = targetRock.optionsWithIndex.find(o => /^mine$/i.test(o.text)) ?? option;
         const make1 = componentId('skill_multi3:make1_a');
@@ -1048,7 +1049,8 @@ export async function mineItem(s: Session, o: {
             continue;
         }
         const r = await mineRock(s, rock, o.stop, 60, o.product);
-        if (r.ore <= 0 && !/^(rock-gone|stopped|timeout)$/.test(r.reason)) {
+        if (r.ore <= 0 && !/^(rock-gone|stopped)$/.test(r.reason)) {
+            if (r.reason === 'timeout') console.log('MINE_STALL ' + JSON.stringify({ x: rock.x, z: rock.z, ticks: r.ticks, item: o.item, have: have() }));
             refused.add(`${rock.x},${rock.z}`);
             await waitTicks(s, 1);
         }

@@ -937,6 +937,34 @@ test('our ore+XP wins over simultaneous depletion; publication can settle one ti
     }
 });
 
+test('mineItem tries another vein after a whole timeout without ore', async () => {
+    const near = rock(2099, 1), far = { ...rock(2099, 6), x: 3295 };
+    let tick = 0, ore = 0;
+    const clicks: number[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            let active = true;
+            const next = () => {
+                if (!active) return;
+                tick++;
+                if (clicks.at(-1) === far.x) ore = 1;
+                cb();
+                if (tick < 170) queueMicrotask(next);
+            };
+            queueMicrotask(next);
+            return () => { active = false; };
+        },
+        sdk: {
+            getState: () => ({ nearbyLocs: [near, far], gameMessages: [] }), getSkillXp: () => ore * 1625,
+            getInventory: () => ore ? [{ slot: 0, id: 446, name: "'perfect' gold ore", count: 1 }] : [],
+            sendInteractLoc: async (x: number) => { clicks.push(x); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await mineItem(s, { rocks: [2099], item: 446, product: /gold ore/i, want: 1, stop: () => tick >= 160 })).toBe(true);
+    expect(clicks).toEqual([near.x, far.x]);
+});
+
 test('mineItem stays at one rock past a failed swing run, and goes on to the next rock when it runs out', async () => {
     const near = rock(2096, 1), far = { ...rock(2096, 6), x: 3295 };
     let tick = 0, coal = 0, xp = 0, rocks = [near, far];
