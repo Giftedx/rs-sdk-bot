@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -2139,4 +2139,15 @@ test('a run short of laws visits Lundail before the Morytania chain, once, on co
     expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 5_999)).run).toBe(false);
     // A restart inside the chain does not go back to Ardougne.
     expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 16_038, ['priest in peril'])).run).toBe(false);
+});
+
+test('a step that found no coins gets a farm step for them, and any other failure gets none', () => {
+    const view = (coins: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: coins }] }, 'Solo')!;
+    const buy = 'scripts/aio-market.ts ITEMS=^Air.rune$ MAX_SPEND=700 COIN_RESERVE=50 -- shop-buy betty 600';
+    expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 coinsLeft=0 stop=coin-reserve targetMet=0', view(0))).toContain('thieving knights TARGET_COINS=750 ');
+    expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 stop=coin-reserve', view(750))).toBeNull();
+    expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 995:1900 to buy 560 (pack 0, bank 23, planned 23, shop 1900)', view(23)))
+        .toContain('thieving knights TARGET_COINS=1877 ');
+    expect(coinRepairStep(buy, 'RESULT fail stop=stock-out', view(0))).toBeNull();
+    expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 560:8', view(0))).toBeNull();
 });
