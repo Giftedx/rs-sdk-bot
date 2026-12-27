@@ -2916,11 +2916,10 @@ const armed = (s: Session) => {
 };
 
 export function slayerMinCoinReserve(ownedIds: ReadonlySet<number>): number {
-    // Once the account owns a Tier-1 melee weapon (e.g. Dragon dagger) and Mirror shield,
-    // remaining recurring fares (Karamja boat 30 gp, Arhein rope 23 gp, Shantay pass 5 gp)
-    // only need a 100 gp floor; unequipped/startup runs keep the 500 gp reserve.
+    // An account with a Tier-1 melee weapon (Dragon dagger) buys only fares: Karamja boat 30 gp, Arhein rope 23 gp and
+    // Shantay pass 5 gp. 100 gp cover them. The mirror shield does not count: 500 gp do not buy it, and the row skips its tasks.
     const hasTier1 = [...TIER1_MELEE_WEAPONS].some(id => ownedIds.has(id));
-    return hasTier1 && ownedIds.has(MIRROR_SHIELD) ? 100 : 500;
+    return hasTier1 ? 100 : 500;
 }
 
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {

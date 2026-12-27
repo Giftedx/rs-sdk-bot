@@ -1620,14 +1620,14 @@ test('rechargeSlayerPrayer removes the 60-cost cap so Taverley/Edgeville exits w
     expect(slayerSrc.match(/await rechargeCombatAltarIfLow\(/g)).toBeNull();
 });
 
-test('slayerMinCoinReserve drops from 500 to 100 once Dragon dagger and Mirror shield are owned (fixes 50766252742 s8 468 gp crash)', () => {
-    // Before buying Tier-1 weapon + Mirror shield, keep the 500 gp startup reserve.
+test('slayerMinCoinReserve drops from 500 to 100 once a Tier-1 weapon is owned: the rest of the row pays fares alone', () => {
+    // Before the Tier-1 weapon, keep the 500 gp startup reserve.
     expect(slayerMinCoinReserve(new Set())).toBe(500);
-    expect(slayerMinCoinReserve(new Set([1215]))).toBe(500); // DDS without Mirror shield
     expect(slayerMinCoinReserve(new Set([4156]))).toBe(500); // Mirror shield without Tier-1 weapon
     expect(slayerMinCoinReserve(new Set([1329, 4156]))).toBe(500); // Mithril scimitar + Mirror shield (not Tier-1 yet)
 
-    // Once both Tier-1 weapon (DDS/Dragon scimitar/etc.) and Mirror shield are owned, 100 gp suffices for fares.
+    // With a Tier-1 weapon (DDS/Dragon scimitar/etc.), 100 gp cover the fares, with or without the Mirror shield.
+    expect(slayerMinCoinReserve(new Set([1215]))).toBe(100);
     expect(slayerMinCoinReserve(new Set([1215, 4156]))).toBe(100);
     expect(slayerMinCoinReserve(new Set([4587, 4156]))).toBe(100);
     expect(468 >= slayerMinCoinReserve(new Set([1215, 4156]))).toBe(true);
