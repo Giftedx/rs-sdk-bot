@@ -2,12 +2,21 @@ import { describe, expect, test } from 'bun:test';
 import type { Session } from '../packages/core/src/inprocess';
 import {
     emergencyStallDone,
+    canTakeStallLoot,
     pickNearestStallTile,
     runArdougneStunRelogThieving,
 } from './thieving-specialist';
 import { OBJ_PINEAPPLE_PIZZA } from './gathering-specialist-lib';
 
 describe('thieving-specialist residual optimizations', () => {
+    test('a full pizza pack can still add coins without trying a full stall', () => {
+        const pack = [...Array.from({ length: 27 }, () => ({id: OBJ_PINEAPPLE_PIZZA})), { id: 995 }];
+        expect(canTakeStallLoot(pack)).toBe(false);
+        expect(canTakeStallLoot(pack.slice(1))).toBe(true);
+        expect(canTakeStallLoot(pack.slice(0, 27))).toBe(false);
+        expect(canTakeStallLoot(pack.slice(0, 26))).toBe(true);
+    });
+
     test.each([
         { startHp: 3, maxHp: 99, startLevel: 55, npc: 'Knight of Ardougne' },
         { startHp: 4, maxHp: 10, startLevel: 1, npc: 'Man' },

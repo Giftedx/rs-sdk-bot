@@ -153,6 +153,10 @@ const MARKET_STALLS: readonly MarketStallSpec[] = [
     },
 ];
 
+// Stall goods need a free slot. Keep room for the first coin from a pick when the pack has no coins yet.
+export const canTakeStallLoot = (pack: readonly { id: number }[]) =>
+    pack.length < 27 || (pack.length === 27 && pack.some(i => i.id === 995));
+
 export function selectPickpocketTier(level: number): PickpocketTier {
     for (let i = ARDOUGNE_PICKPOCKET_TIERS.length - 1; i >= 0; i--) {
         if (level >= ARDOUGNE_PICKPOCKET_TIERS[i]!.minLevel) return ARDOUGNE_PICKPOCKET_TIERS[i]!;
@@ -396,7 +400,8 @@ export async function runArdougneStunRelogThieving(opts: {
         }
 
         // Lv 5..54: steal from Ardougne Market stalls (0 stun, 0 relog, 3t cycle) before Knights at 55.
-        if (lvl >= 5 && lvl < 55 && process.env.THIEVING_STALLS !== '0' && st.nearbyLocs.some(l => /stall$/i.test(l.name))) {
+        if (lvl >= 5 && lvl < 55 && canTakeStallLoot(main.sdk.getInventory()) &&
+            process.env.THIEVING_STALLS !== '0' && st.nearbyLocs.some(l => /stall$/i.test(l.name))) {
             const spec = MARKET_STALLS.find(m => lvl >= m.minLevel);
             if (spec?.recipeName === 'stealing_bakery_stall') {
                 // The baker's stall: steal from the tucked tile in slices of up to 100 ticks, so the checks above run
@@ -406,9 +411,9 @@ export async function runArdougneStunRelogThieving(opts: {
                 const t0 = main.tick();
                 try {
                     const r = await stealAtBakerTuck(main, {
-                        done: () => stopped() || (main.sdk.getSkill('Thieving')?.baseLevel ?? 0) !== lvl,
+                        done: () => stopped() || !canTakeStallLoot(main.sdk.getInventory()) || (main.sdk.getSkill('Thieving')?.baseLevel ?? 0) !== lvl,
                         deadline: main.tick() + 100,
-                        hpLow: () => (main.sdk.getState()?.player?.hp ?? 0) <= tier.stunDamage,
+                        hpLow: () => (main.sdk.getState()?.player?.hp ?? 0) <= minSafeHp,
                         walkTo: t => walkWaypointsSafe(main, [[2662, 3305, 2], [t.x, t.z, 1]], stopped),
                     });
                     attempts += r.stolen + r.refused;
