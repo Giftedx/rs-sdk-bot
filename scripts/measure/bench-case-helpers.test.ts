@@ -9,10 +9,11 @@ import { baseId } from '../../packages/core/src/obj-pack';
 import { applyLevers, haggisActivities } from '../../packages/planner/src/haggis';
 import { buildStagingPlan } from './haggis-stage-seq';
 
-test('the joined bank job uses only staged stock and checks all three skill finishes', () => {
-    const c = buildSkillerAndWorkerCases().find(c => c.key === 'extra:haggis-bank-7-75')!;
+test.each([1, 7])('the joined bank job from Magic %i fits the bill and checks all three finishes', start => {
+    const c = buildSkillerAndWorkerCases().find(c => c.key === `extra:haggis-bank-${start}-75`)!;
     const { bank, inventory, equipment, skills } = c.presetConfig!;
-    expect(skills).toEqual({ Magic: 7, Smithing: 1, Cooking: 1 });
+    expect(skills).toEqual({ Magic: start, Smithing: 1, Cooking: 1 });
+    if (start === 1) expect(inventory!.find(i => i.id === 558)?.count).toBe(5);
     expect(inventory!.filter(i => i.id === 2082)).toHaveLength(8);
     expect(inventory!.filter(i => i.id === 2106)).toHaveLength(8);
     const stock = new Map(buildStagingPlan().stock.map(i => [i.id, i.count]));
