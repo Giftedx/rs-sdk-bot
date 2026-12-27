@@ -6,6 +6,31 @@ import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
 
+test('Haggis openers need the level, wine trigger and quest reward on the planned starting stats', () => {
+    const cases = buildSkillerAndWorkerCases();
+    const get = (name: string) => cases.find(c => c.key === 'extra:haggis-' + name)!;
+    const cook = get('cook-35');
+    expect(cook).toBeDefined();
+    expect(cook.presetConfig?.skills?.Cooking).toBe(1);
+    expect(cook.pass('RESULT ok level=35 wine=1 finalLevel=98')).toBe(false);
+    expect(cook.pass('RESULT ok level=35 wine=0 finalLevel=99')).toBe(false);
+    expect(cook.pass('RESULT ok level=36 wine=1 finalLevel=99')).toBe(true);
+    const magic = get('magic-anvil');
+    expect(magic.presetConfig?.skills?.Magic).toBe(53);
+    expect(magic.pass('RESULT ok level=74')).toBe(false);
+    expect(magic.pass('RESULT ok level=75')).toBe(true);
+    const witch = get('witch');
+    expect(witch.presetConfig?.skills).toMatchObject({ Attack: 68, Strength: 1, Defence: 1, Hitpoints: 10, Magic: 75, Prayer: 43 });
+    expect(witch.pass('RESULT ok qp=4 xp=hitpoints=100 died=false')).toBe(false);
+    expect(witch.pass('RESULT ok qp=4 xp=hitpoints=158125 died=false')).toBe(true);
+    for (const name of ['arena-whip', 'arena-dagger']) {
+        const arena = get(name);
+        expect(arena.presetConfig?.skills).toMatchObject({ Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Magic: 76, Thieving: 1 });
+        expect(arena.pass('RESULT ok qp=2 xp=attack=304375 died=false')).toBe(false);
+        expect(arena.pass('RESULT ok qp=2 xp=attack=304375,thieving=54375 died=false')).toBe(true);
+    }
+});
+
 test('the Lundail detour needs five paid laps, including when a fall costs one circuit its bonus', () => {
     const pass = buildSkillerAndWorkerCases().find(c => c.key === 'extra:lundail-wild-laps')!.pass;
     const sample = (paid: number, missed: number, pit: boolean) => {
