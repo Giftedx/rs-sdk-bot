@@ -1,3 +1,22 @@
+import type { StyleTab } from '../../../core/src/open-board-style';
+
+// The server keeps the failed lock count across logouts. A resumed stage 6 may already have two failures.
+export function safeLockPick(failures: number, resumed: boolean, guardNear: boolean) {
+    return !guardNear || (!resumed && failures < 2);
+}
+
+/** Up to 24 dry scimitar swings and a hard limit even when other combat grants XP. */
+export function captainFightActive(elapsed: number, dry: number) {
+    return elapsed < 480 && dry < 96;
+}
+
+/** The assisted opening has Attack from Vampire Slayer but starts the duel at Strength 1. */
+export function captainStyle(tab: StyleTab | null | undefined, trainStrength: boolean) {
+    if (!trainStrength || !tab?.known) return undefined;
+    const target = tab.styles.find(s => s.trainsSkills.length === 1 && s.trainsSkills[0] === 'Strength');
+    return target?.index === tab.currentStyle ? undefined : target?.index;
+}
+
 /** The skills Irena offers after The Tourist Trap (irena.rs2 irena_xpreward), two picks of 46,500 XP each. */
 export const TOURIST_TRAP_SKILLS = ['fletching', 'agility', 'smithing', 'thieving'] as const;
 
