@@ -2794,11 +2794,12 @@ export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | 
 }
 
 /** A fixed order, or only the casts still needed after the quest fights. Superheat gives 53 XP at 1x. */
-export function stunIronCasts(order: string | undefined, magicXp: number): number {
+export function stunIronCasts(order: string | undefined, magicXp: number, xpRate = 25): number {
     if (order === undefined) return 0;
     if (/^to[1-9]\d?$/.test(order)) {
         if (!Number.isFinite(magicXp) || magicXp < 0) throw Error('Stun iron needs a current Magic XP reading');
-        return Math.max(0, Math.ceil((xpForLevel(Number(order.slice(2))) - magicXp) / (53 * 25)));
+        if (!Number.isSafeInteger(xpRate) || xpRate < 1) throw Error('Stun iron needs a positive integer XP_RATE');
+        return Math.max(0, Math.ceil((xpForLevel(Number(order.slice(2))) - magicXp) / (53 * xpRate)));
     }
     if (!/^\d+$/.test(order) || !Number.isSafeInteger(Number(order))) throw Error('STUN_SUPERHEAT_IRON expects a cast count or to<level>');
     return Number(order);
@@ -3025,7 +3026,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const xpOf = () => s.sdk.getSkillXp?.('Thieving') ?? 0;
     const xp0 = xpOf();
     const magicXp0 = heatOrder ? s.sdk.getSkillXp('Magic') ?? NaN : 0;
-    const heatTarget = stunIronCasts(heatOrder, magicXp0);
+    const heatTarget = stunIronCasts(heatOrder, magicXp0, Number(resolveSetting(cfg, 'XP_RATE') ?? 25));
     let bars = 0, heatTicks = 0;
     const heatLeft = () => heatTarget - bars;
     const needsOre = () => heatLeft() > 0 && countById(inv(), IRON_ORE) === 0;
@@ -3097,7 +3098,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             `noopStun=${noopStun} noopFar=${noopFar} noopNear=${noopNear} knightsInView=${(knightsSeen / Math.max(1, knightPasses)).toFixed(2)} spot=${spot.x},${spot.z} refugeAt=${refugeAt} ` +
             `relogs=${relogs} relogFails=${relogFails} relogMode=${relogMode} thievingLevel=${thievingBaseLevel()} xpGained=${xpOf() - xp0} xpPerTick=${((xpOf() - xp0) / Math.max(1, ticks)).toFixed(1)}` +
             (heatOrder ? ` ironBars=${bars} heatTicks=${heatTicks} magicGained=${(s.sdk.getSkillXp('Magic') ?? 0) - magicXp0} magicLevel=${s.sdk.getSkill('Magic')?.baseLevel} magicStart=${magicXp0}` : '');
-        if (ok && heatLeft()) { ok = false; why = 'stun iron target unmet'; }
+        if (ok && (heatLeft() || (heatOrder?.startsWith('to') && (s.sdk.getSkill('Magic')?.baseLevel ?? 0) < Number(heatOrder.slice(2))))) {
+            ok = false;
+            why = 'stun iron target unmet';
+        }
         const finalLine = ok ? detail : `${why} ${detail} last=${lastFail}`;
         throw new GoldfarmEnd(ok, finalLine, { ticks, picks, fails, coinsGained: gained, banked, died, hpMin });
     };
@@ -3190,6 +3194,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (!opened) lastFail = `bank:${openRes.message ?? 'open failed'}`;
             if (!opened) {
                 if (++bankFails >= 3) bankEmpty = true;
+                if (bankEmpty && needsOre()) end(false, 'stun iron bank unavailable');
                 return;
             }
             const c = coins();

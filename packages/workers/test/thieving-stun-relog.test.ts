@@ -41,6 +41,9 @@ describe('planStunGuest', () => {
         expect(stunIronCasts('to80', 202317)).toBe(49);
         expect(stunIronCasts('to80', 267168)).toBe(1);
         expect(stunIronCasts('to80', 267169)).toBe(0);
+        expect(stunIronCasts('to80', 202317, 10)).toBe(123);
+        expect(() => stunIronCasts('to80', 202317, 0)).toThrow();
+        expect(() => stunIronCasts('to80', NaN)).toThrow();
         expect(stunIronCasts(undefined, 202317)).toBe(0);
         for (const bad of ['-2', 'to0', 'to100', '42.5']) expect(() => stunIronCasts(bad, 202317)).toThrow();
     });

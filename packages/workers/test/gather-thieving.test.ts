@@ -2975,6 +2975,19 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         blocked.stop();
     }
 
+    const short = makeKnightSession(98);
+    try {
+        const out = await runGoldfarmKnights(
+            short.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '50', TARGET_LEVEL: '99', STUN_SUPERHEAT_IRON: 'to80' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(false);
+        expect(out.detail).toContain('stun iron needs');
+        expect(out.detail).toContain('picks=0');
+    } finally {
+        short.stop();
+    }
+
     // 2. runGoldfarmKnights stops cleanly after levelling 98 -> 99 mid-run.
     const kMid = makeKnightSession(98);
     try {
