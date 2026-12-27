@@ -102,6 +102,7 @@ export async function weaveWhileRunning(
 
 // Core Agility runner covering Gnome, Barbarian, Wilderness, Brimhaven Arena, and progressive courses.
 import { accountOf, getWorld } from '../../../core/src/bot';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import { sail as sailBoat, disembark as disembarkBoat, type BoatResult } from '../../../core/src/boat';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -366,7 +367,9 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         await settleObstacle(eats + 1, inActivePit());
         live();
         if (!low()) return;
-        if (!eatReady(lastEat, s.tick())) {
+        const floor = hpFloorOf(s);
+        const ready = () => eatReady(lastEat, s.tick()) && !floor?.mealInFlight();
+        if (!ready()) {
             console.log('AGILITY_FOOD ' + JSON.stringify({
                 event: 'cooldown',
                 sequence: eats + 1,
@@ -374,9 +377,11 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 lastEffectTick: lastEat,
                 readyAfter: lastEat + EAT_DELAY_TICKS,
             }));
-            await waitUntil(s, () => eatReady(lastEat, s.tick()), { timeoutTicks: Math.max(0, Math.min(EAT_DELAY_TICKS + 1, end - s.tick())) });
+            // A fall can trigger emergency food first. Let it heal and release the input before choosing our item.
+            await waitUntil(s, () => !low() || ready(), { timeoutTicks: Math.max(0, Math.min(8, end - s.tick())) });
             live();
-            if (!eatReady(lastEat, s.tick())) throw Error('food effect unobserved: eat delay unexpired at deadline');
+            if (!low()) return;
+            if (!ready()) throw Error('food effect unobserved: eat delay unexpired at deadline');
         }
         const f = s.sdk.getInventory().find(i => AGILITY_FOOD_PATTERN.test(i.name));
         if (!f) throw Error('low HP: no owned food');
