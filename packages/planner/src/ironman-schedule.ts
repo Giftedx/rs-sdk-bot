@@ -816,6 +816,9 @@ export function loadIronmanAccountCuts(account: string | undefined, path = IRONM
     return [...raw.cuts?.[ironmanOrderName(account, path)] ?? []];
 }
 
+/** The fresh order uses a separate cut list. The dollar sign cannot occur in an account name. */
+export const loadIronmanNextCuts = (path = IRONMAN_SEEDS_FILE): string[] => loadIronmanAccountCuts('$next', path);
+
 /** The best realistic order for a fresh account (the seeds file's `next`); undefined when the file has none. */
 export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | undefined {
     if (!existsSync(path)) return undefined;

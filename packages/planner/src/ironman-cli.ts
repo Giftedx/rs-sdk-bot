@@ -22,7 +22,7 @@ import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
     withPublicIronmanActivities, ironmanTarget, type IronmanBoardId as BoardId,
-    liveStartFromStatus, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
+    liveStartFromStatus, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
     rankOptimizationLevers, writeIronmanAccountOrder, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
@@ -127,11 +127,17 @@ if (import.meta.main) {
         console.error(`Live start: ${statusFile} after ${keep} rows: ${live.coins.toLocaleString('en-US')} coins, ${live.laws} laws`);
     }
     const own = account === undefined ? undefined : loadIronmanAccountOrder(account);
-    const cuts = loadIronmanAccountCuts(account);
+    const next = account === undefined && args.includes('--next') ? loadIronmanNextOrder() : undefined;
+    const cuts = next ? loadIronmanNextCuts() : loadIronmanAccountCuts(account);
     const optimized = account !== undefined
         ? optimizeIronmanTail(withQuestMoves(own ?? [], activities, cuts), snapshot, mode, own ?? seeds[0] ?? [], keep, seeds, live)
-        : optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--next') ? [...seeds, ...(loadIronmanNextOrder() ? [loadIronmanNextOrder()!] : [])] : seeds);
-    if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
+        : optimizeIronmanSchedule(next ? withQuestMoves(next, activities, cuts) : activities, snapshot, mode, next ? [...seeds, next] : seeds);
+    if (args.includes('--write-seed')) {
+        const order = optimized.order.map(s => s.id);
+        // The shared seed has no cuts. Check that it can play without the account's unlocks.
+        if (cuts.length) simulateIronmanSchedule(order, activities, snapshot, mode);
+        writeIronmanSeed(mode, order);
+    }
     if (args.includes('--write-account')) {
         if (mode !== 'realistic' || withCandidates || (account === undefined && !args.includes('--next'))) {
             throw new Error('--write-account needs --account <name> --keep <n> or --next, in realistic mode, without --candidates');
@@ -169,7 +175,7 @@ if (import.meta.main) {
                 boards: allPlayers.result.boards.map(b => ({ id: b.id, optimizedFinish: b.finish, optimizedRank: b.projection.rank, top1: b.projection.leaderTicks, top21: b.projection.top21Ticks })),
             },
             order: optimized.order,
-            ...(input && !withCandidates ? { publicPlan: { measurements, order: optimized.order.map(step => step.id) } } : {}),
+            ...(input && !withCandidates ? { publicPlan: { measurements, order: optimized.order.map(step => step.id), ...(cuts.length ? { cuts } : {}) } } : {}),
             audit: { guide: auditBoardRules(guide), optimized: auditBoardRules(optimized) },
             levers,
         }, null, 2));
