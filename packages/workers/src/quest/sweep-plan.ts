@@ -810,6 +810,14 @@ export const MEAL_HEAL = 12;
 export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90 };
 export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoints: number): void {
     if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
+    // Shilo needs three empty slots at the dolmen for the pommel, crystal and notes.
+    // The first search spends the free paper even when the notes do not fit
+    // (quest_zombiequeen.rs2, oploc2 zqdolmen). Reserve enough meals even for bread.
+    if (quest === 'zombiequeen') {
+        const heal = (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2);
+        const meals = Math.ceil(heal / (foodTotalHeal(BREAD) ?? 4));
+        for (const id of MEALS) if ((food.get(id) ?? 0) > meals) food.set(id, meals);
+    }
 }
 
 // Leave room for Oziach's key and the maze drops. Collect the rest beside Ned

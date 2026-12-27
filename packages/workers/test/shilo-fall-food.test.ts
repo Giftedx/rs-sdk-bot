@@ -28,6 +28,21 @@ test('no bread without the Shilo chain', () => {
     expect(withJungleChainBread(ROPE, 'zombiequeen', undefined, 99, [], [], heal).has(BREAD)).toBe(false);
 });
 
+test('Shilo leaves the three dolmen slots free when the bank has a full load of salmon', async () => {
+    const { jungleChainNeeds, mealPlan } = await import('../src/quest/sweep-plan');
+    const crossing = jungleChainNeeds('junglepotion', 'zombiequeen')!;
+    const bank = [{ id: 329, count: 29 }];
+    const food = new Map(crossing.food);
+    expect(mealPlan(food, [], bank)).toEqual([{ id: 329, count: 14 }]);
+    dropSpareMeals(food, 'zombiequeen', 99);
+    expect(mealPlan(food, [], bank)).toEqual([{ id: 329, count: 10 }]);
+    expect(mealPlan(food, [], [{ id: BREAD, count: 14 }])).toEqual([{ id: BREAD, count: 10 }]);
+    expect(fightMealsShort(fightMeals('zombiequeen', 99), [], mealPlan(food, [], bank))).toBe(0);
+    const lower = new Map(crossing.food);
+    dropSpareMeals(lower, 'zombiequeen', 60);
+    expect(lower).toEqual(crossing.food);
+});
+
 test('the zombiequeen sweep counts the 10 bread as its fight meals', () => {
     expect(fightMeals('zombiequeen', 99)).toBe(4);
     expect(fightMealsShort(fightMeals('zombiequeen', 99), [{ id: BREAD, count: 10 }], [])).toBe(0);
