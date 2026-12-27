@@ -74,7 +74,7 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
-/** Coins that the pack carries between tasks: fares, the mirror shield, the nose peg and the Aubury runes. */
+/** Coins that the pack carries between tasks: fares, the mirror shield and the Aubury runes. */
 const SLAYER_PACK_COINS = 15_000;
 export const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
@@ -150,7 +150,7 @@ export const VANNAKA_CAMPS = {
     'cockatrice': camp(2792, 10034, [1620]),
     'pyrefiends': camp(2761, 10005, [1633, 1634, 1635, 1636]),
     'jellies': camp(2705, 10028, [1637, 1638, 1639, 1640, 1641, 1642]),
-    // Slayer Tower level 1 NW room (7 spawns, 120 HP, 30 def, magic_style accuracy / Protect from Melee; Nose peg worn past L1 Spectres).
+    // Slayer Tower level 1 NW room (7 spawns, 120 HP, 30 def, magic_style accuracy / Protect from Melee; no gear needed).
     'bloodveld': camp(3417, 3565, [1618, 1619], 1),
     // Legends' Guild basement (11 spawns, 67 HP, 36 def, pure melee, zero hostile bystanders; requires Legends' Quest).
     'shadow warriors': camp(2701, 9775, [158]),
@@ -223,7 +223,7 @@ const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies', 'turoth', 'kurask']);
 const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds', 'black demons']);
 /** Slayer Tower level 1. Below this Slayer level a hit deals no damage (slayer_req.enum). */
-const TOWER_SLAYER_LEVEL: Readonly<Record<string, number>> = { 'infernal mages': 45, bloodveld: 60 };
+const TOWER_SLAYER_LEVEL: Readonly<Record<string, number>> = { 'infernal mages': 45, bloodveld: 50 };
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
@@ -267,7 +267,6 @@ export function shouldSkipSlayerTask(
         defenceLevel?: number;
         coins: number;
         slayerLevel?: number;
-        hasNosePeg?: boolean;
         hasLegendsAccess?: boolean;
         hasLighthouseAccess?: boolean;
         hasTrollAccess?: boolean;
@@ -289,7 +288,6 @@ export function shouldSkipSlayerTask(
     if (name === 'basilisks' && !opts.atCamp) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
     if ((opts.slayerLevel ?? 1) < (TOWER_SLAYER_LEVEL[name] ?? 0)) return true;
-    if (name === 'bloodveld') return !opts.hasNosePeg && opts.coins < 300;
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
     if (name === 'trolls') return !opts.hasTrollAccess;
@@ -1709,7 +1707,7 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
 
 
 const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
-    banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
+    banshees: [EARMUFFS], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
     kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
 };
 /** A pack item that task `name` does not need: the kit of other tasks, a boost or an empty vial. */
@@ -1740,7 +1738,6 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
     const fromMaster = name === 'banshees' && !worn(EARMUFFS) && !held(EARMUFFS);
-    const needNosePeg = name === 'bloodveld' && !worn(NOSE_PEG) && !held(NOSE_PEG);
     const needMirror = MIRROR_TASKS.has(name) && !worn(MIRROR_SHIELD) && !held(MIRROR_SHIELD);
     const needLeafBlade = LEAF_BLADE_TASKS.has(name) && !worn(LEAF_BLADED_SPEAR) && !held(LEAF_BLADED_SPEAR);
     // Every master sells slayershop.inv. Buy from the one that gave the task when the account still stands beside it.
@@ -1779,21 +1776,6 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         } finally { await s.bot.closeShop(); }
     };
     if (fromMaster) await buyFromMaster(EARMUFFS);
-    if (needNosePeg) {
-        if (countById(s.bankView?.() ?? [], NOSE_PEG) > 0) {
-            await leaveCamp(s, walk, stop);
-            const p = s.sdk.getState()?.player;
-            if (!p) throw Error('Slayer nose peg bank start unknown');
-            if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
-            if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer nose peg bank unavailable');
-            try {
-                await withdrawFastOrBot(s, [{ id: NOSE_PEG, amount: 1 }]);
-            } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
-        }
-        if (!held(NOSE_PEG) && !worn(NOSE_PEG)) {
-            await buyFromMaster(NOSE_PEG);
-        }
-    }
     if (needMirror) {
         if (countById(s.bankView?.() ?? [], MIRROR_SHIELD) > 0) {
             await leaveCamp(s, walk, stop);
@@ -2396,7 +2378,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const waterfall = task.name === 'fire giants';
     const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
     const volcanoTask = task.name === 'lesser demons';
-    const bloodveld = task.name === 'bloodveld';
     const tower = Object.hasOwn(TOWER_SLAYER_LEVEL, task.name);
     const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
@@ -2407,15 +2388,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left, poison);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
-    const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
     const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
     const leafBladeWorn = () => s.sdk.getEquipment().some(i => i.id === LEAF_BLADED_SPEAR);
     const antiDragonWorn = () => s.sdk.getEquipment().some(i => i.id === ANTI_DRAGON_SHIELD);
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
-    }
-    if (bloodveld && !nosePegWorn()) {
-        if (!(await equipBatchFastOrBot(s, [NOSE_PEG], { stop })).ok || !nosePegWorn()) throw Error('equip nose peg before bloodveld');
     }
     if (mirror && !mirrorWorn()) {
         if (!(await equipBatchFastOrBot(s, [MIRROR_SHIELD], { stop })).ok || !mirrorWorn()) throw Error('equip mirror shield before ' + task.name);
@@ -2643,7 +2620,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
-            if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)) {
@@ -2873,7 +2849,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
         return Math.max(n, 0);
     };
     take(995, SLAYER_PACK_COINS - have(995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF]) take(id, 1 - have(id));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF]) take(id, 1 - have(id));
     const necklace = holdsGamesNecklace(pack) ? undefined : GAMES_NECKLACE_IDS.find(id => countById(bank, id) > 0);
     if (necklace) take(necklace, 1);
     const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
@@ -2963,7 +2939,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true, allowSharedXp: true } });
@@ -3117,7 +3093,6 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
             coins: countById(inv, 995),
             slayerLevel: skill()?.baseLevel ?? 1,
-            hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
             hasLighthouseAccess: questDone(/^horror from the deep/i) && dagannothFoodEnough(slayerFoodHeal(inv) + slayerFoodHeal(bank), task.left)
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),

@@ -1885,7 +1885,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The first SLAYER_TASK_TICKS line prices the camp against a skip (SLAYER_SKIP_LOSS). Monkeys come from Turael. The goal is
     // a little above the XP of the task, so the way back to a master is played too. `FIGHT_TICKS` gives the ticks between kills.
     ...([['infernal mages', 40, 60, 48, 60], ['black demons', 30, 60, 63, 74],
-      ['cockatrice', 44, 60, 40, 53], ['lesser demons', 28, 60, 45, 62], ['hellhounds', 31, 60, 60, 71], ['bloodveld', 48, 60, 60, 71], ['monkeys', 1, 40, 1, 18]] as const).map(([name, task, left, from, target]): BenchCase => ({
+      ['cockatrice', 44, 60, 40, 53], ['lesser demons', 28, 60, 45, 62], ['hellhounds', 31, 60, 60, 71], ['bloodveld', 48, 60, 50, 67], ['monkeys', 1, 40, 1, 18]] as const).map(([name, task, left, from, target]): BenchCase => ({
       key: 'extra:slayer-site-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=12000'], timeoutMs: 300_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name + ' credited=' + left + ' ') && !/HP_FLOOR escape/.test(s),
