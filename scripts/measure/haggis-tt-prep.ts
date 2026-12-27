@@ -10,7 +10,6 @@ import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
-import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 import { bankItems, bankOpen, clearDialogs, countId, inv, level, meter, openBank, send, tick, withdrawN, xp } from '../../packages/practice/src/floor-lib';
 import { OBJ_UNFINISHED_FRUIT_BLAST, OBJ_LEMON_SLICES } from '../cooking-specialist';
 import { GLORY_IDS } from '../fast-skills-lib';
@@ -140,11 +139,8 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
             b = bankItems(s).find(x => x.id === id);
         }
         if (!b || b.count < count) throw Error(`bank missing item ${id} (need ${count}, have ${b?.count ?? 0})`);
-        if (b.count > count && count > 40) {
-            // The full bill shares rune stacks with later jobs. Use Withdraw-X for large partial stacks.
-            const take = await withdrawItemsBatchFast(s, [{ id, amount: count }]);
-            if (!take.ok) throw Error('partial stack ' + JSON.stringify(take));
-        } else if (b.count === count) await send(s, m, { type: 'bankWithdraw', slot: b.slot, amount: -1 });
+        // Cosmic and earth runes each keep one slot through the last enchant. Leave any surplus in that stack.
+        if (b.count === count || id === 564 || id === 557) await send(s, m, { type: 'bankWithdraw', slot: b.slot, amount: -1 });
         else await withdrawN(s, m, b.slot, count);
     }
     await send(s, m, { type: 'closeModal' });
