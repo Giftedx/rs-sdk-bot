@@ -1,8 +1,9 @@
 // Prints the Haggis schedule for each trick scenario.
-// Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer] [--unrestricted]
+// Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer] [--unrestricted] [--practice]
 import { overallInputs, overallLaunchTarget, stagedOverallOptions, publicTarget, REHEARSAL_ROUTE } from './haggis';
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { leverTable, type LeverRun } from './haggis/levers';
+import practice from './haggis-practice.json';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
 
 const args = process.argv.slice(2);
@@ -62,6 +63,16 @@ for (const sc of SCENARIOS) {
     for (const r of real.boards) {
         const f = floor.boards.find(x => x.id === r.id)!;
         console.log(`| ${r.label} | ${fmt(r.deadline)} | ${fmt(f.finish)} | ${sl(f)} ${f.status} | ${fmt(r.finish)} | ${sl(r)} ${r.status} |`);
+    }
+    if (staged && args.includes('--practice')) {
+        console.log(`\nPractice at ${practice.source} · charged ticks · runs ${practice.runs.join(', ')}`);
+        console.log('| Board | Model | Practice low | Median | High | Median minus model |');
+        console.log('|---|---:|---:|---:|---:|---:|');
+        for (const { id, finish } of real.boards) {
+            if (!Object.hasOwn(practice.clocks, id)) continue;
+            const [lo, mid, hi] = [...practice.clocks[id as keyof typeof practice.clocks]].sort((a, b) => a - b);
+            console.log(`| ${id} | ${fmt(finish)} | ${fmt(lo!)} | ${fmt(mid!)} | ${fmt(hi!)} | ${fmt(finish === null ? null : mid! - finish)} |`);
+        }
     }
     // The route is chosen per mode for the earliest Overall finish (chooseRoute), so floor and realistic can differ.
     const route = (r: typeof real) => Object.entries(r.route).map(([g, o]) => `${g}=${o}`).join(', ');

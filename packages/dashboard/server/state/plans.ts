@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { gateView, requestEvidence, stageAt, stageSpans, type StageSpan } from '../../evidence';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, scheduleOverall, stagedOverallOptions } from '../../../planner/src/haggis';
 import { activityEvidence } from '../../../planner/src/haggis/supplies';
+import practiceRuns from '../../../planner/src/haggis-practice.json';
 import { chooseVariants } from '../../../planner/src/haggis/model';
 import { IRONMAN_HISCORES_FILE } from '../../../planner/src/ironman-hiscores';
 import { rowTitle, type Race } from '../../../planner/src/race-splits';
@@ -163,7 +164,9 @@ function race() {
             const f = flById.get(r.id)!, b = boardById.get(r.id)!;
             const label = r.label.replace(/\s*\(.*\)$/, ''), holder = (r.label.match(/\(#1 ([^,)]+)/) ?? [])[1] ?? null;
             const rule = b.rule.kind === 'clock' ? { kind: 'clock' } : b.rule.kind === 'qp' ? { kind: 'qp', points: b.rule.leaderPoints, ticks: b.rule.leaderTicks } : { kind: 'value', note: b.rule.note };
-            return { id: r.id, label, holder, deadline: r.deadline, rule, evidence: ev(r.id), real: { finish: r.finish, slack: r.slack, status: r.status }, floor: { finish: f.finish, slack: f.slack, status: f.status } };
+            const practice = options.force && Object.hasOwn(practiceRuns.clocks, r.id)
+                ? practiceRuns.clocks[r.id as keyof typeof practiceRuns.clocks] : undefined;
+            return { id: r.id, label, holder, practice, deadline: r.deadline, rule, evidence: ev(r.id), real: { finish: r.finish, slack: r.slack, status: r.status }, floor: { finish: f.finish, slack: f.slack, status: f.status } };
         });
         const overall = rows.find(r => r.id === 'overall');
         // The board that finishes last in the realistic plan (Overall aside) and the activity that finishes it.
@@ -173,6 +176,7 @@ function race() {
         const n = (l: typeof rows, k: 'real' | 'floor') => l.filter(r => r[k].status === 'WIN').length;
         const value = {
             supplies: inputs?.requirements.supplies.map(({consumers,...supply}) => supply) ?? null,
+            practiceSource: options.force ? practiceRuns.source : undefined,
             rows, unmeasured: inputs?.unmeasured.length ?? null,
             wins: n(rows, 'real'), floorWins: n(rows, 'floor'), gap: overall?.real.slack ?? null, floorGap: overall?.floor.slack ?? null,
             qpEnd: { realistic: re.qp, floor: fl.qp },

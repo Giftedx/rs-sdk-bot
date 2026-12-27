@@ -10,6 +10,22 @@ import { join } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { supplyBill } from '../src/supply-bill';
+import practice from '../src/haggis-practice.json';
+
+test('all three fresh practice samples have one finish per board and close Overall at the last skill', () => {
+    expect(new Set(practice.runs).size).toBe(3);
+    expect(practice.source).toMatch(/^[a-f0-9]{40}$/);
+    const { overall, questpoints, ...skills } = practice.clocks;
+    expect(Object.keys(skills).sort()).toEqual([...SKILLS, 'slayer'].sort());
+    for (const row of Object.values(practice.clocks)) {
+        expect(row.length).toBe(practice.runs.length);
+        expect(row.every(n => Number.isSafeInteger(n) && n > 0)).toBe(true);
+    }
+    for (const i of practice.runs.keys()) {
+        expect(overall[i]).toBe(Math.max(...Object.values(skills).map(row => row[i]!)));
+        expect(questpoints[i]!).toBeGreaterThan(overall[i]!);
+    }
+});
 
 test('the public fleet stages the same measured jobs as the Overall launch check', () => {
     const boards = boardsFromSnapshot({ takenAt: '', boards: [
