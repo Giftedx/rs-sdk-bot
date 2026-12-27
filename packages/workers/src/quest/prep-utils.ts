@@ -430,7 +430,7 @@ export async function fillEmptyVials(q: QuestPrepHandle, wantTotal: number): Pro
     if (!spot || spot.d > VIAL_FILL_REACH || !q.has(EMPTY_VIAL) || q.cnt(VIAL_OF_WATER) >= wantTotal) return q.cnt(VIAL_OF_WATER);
     await q.travel('to water for vials', { x: spot.t.x, z: spot.t.z, tol: 2 });
     for (let i = 0; i < wantTotal * 2 && q.has(EMPTY_VIAL) && q.cnt(VIAL_OF_WATER) < wantTotal; i++) {
-        const loc = q.findLoc((l: { x: number; z: number }) => Math.max(Math.abs(l.x - spot.t.x), Math.abs(l.z - spot.t.z)) <= 1);
+        const loc = q.findLoc((l: { x: number; z: number }) => l.x === spot.t.x && l.z === spot.t.z);
         if (!loc) break;
         const before = q.cnt(VIAL_OF_WATER);
         await q.useOnLoc(EMPTY_VIAL, loc);

@@ -31,8 +31,9 @@ test('an owned empty vial fills at the East Ardougne water beside the bank, with
     const q = {
         pos: () => at, cnt, has: (id: number) => cnt(id) > 0,
         travel: async (label: string, to: { x: number; z: number }) => { trips.push(label); at = { worldX: to.x, worldZ: to.z + 1, level: 0 }; },
-        findLoc: (pred: (l: unknown) => boolean) => [{ x: 2658, z: 3273 }].find(pred),
-        useOnLoc: async (id: number) => { pack[pack.indexOf(id)] = 227; },
+        // A wall stands one tile from the sink and comes first in the list.
+        findLoc: (pred: (l: unknown) => boolean) => [{ x: 2657, z: 3273 }, { x: 2658, z: 3273 }].find(pred),
+        useOnLoc: async (id: number, loc: { x: number }) => { if (loc.x === 2658) pack[pack.indexOf(id)] = 227; },
         waitUntil: async (pred: () => boolean) => pred(),
     } as unknown as QuestPrepHandle;
     expect(await buyVialsOfWaterWithFallback(q, 2)).toBe(2);
