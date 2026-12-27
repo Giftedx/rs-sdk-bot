@@ -125,7 +125,8 @@ async function runWind1To7(s: Session): Promise<string> {
 async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [number, number]>): Promise<void> {
     const m = meter(s, 'Bank');
     await clearDialogs(s, m, 'close');
-    if (await openBank(s, m) < 0) throw Error('failed to open bank booth');
+    // The last courier deposit leaves this interface open. A second booth click interrupts the withdrawals.
+    if (!bankOpen(s) && await openBank(s, m) < 0) throw Error('failed to open bank booth');
     const seen = new Set<number>();
     for (const it of inv(s)) {
         if ([564, 555, 561, 557].includes(it.id) || seen.has(it.id)) continue;
@@ -139,12 +140,13 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
             b = bankItems(s).find(x => x.id === id);
         }
         if (!b || b.count < count) throw Error(`bank missing item ${id} (need ${count}, have ${b?.count ?? 0})`);
-        if (b.count === count) await send(s, m, { type: 'bankWithdraw', slot: b.slot, amount: -1 });
+        // Cosmic and earth runes each keep one slot through the last enchant. Leave any surplus in that stack.
+        if (b.count === count || id === 564 || id === 557) await send(s, m, { type: 'bankWithdraw', slot: b.slot, amount: -1 });
         else await withdrawN(s, m, b.slot, count);
     }
     await send(s, m, { type: 'closeModal' });
     if (!await waitUntil(s, () => !bankOpen(s) && want.every(([id, count]) => countId(s, id) >= count), { timeoutTicks: 20 })) {
-        throw Error(`bank withdrawal incomplete: ${JSON.stringify(want)}`);
+        throw Error(`bank withdrawal incomplete: ${JSON.stringify(want.map(([id, count]) => [id, count, countId(s, id)]))}`);
     }
 }
 
@@ -240,17 +242,24 @@ async function runSmith20(s: Session, nextKit: readonly (readonly [number, numbe
     return `mode=smith-20 ticks=${ticks} casts=${casts} smithLvl=${smithLvl} smithXp=${smithGained} magicLvl=${magicLvl} magicXp=${magicGained} smithPerTick=${(smithGained / Math.max(1, ticks)).toFixed(2)}`;
 }
 
+export async function windToDraynor(s: Session, stop: () => boolean): Promise<void> {
+    console.log('BANK_PHASE ' + await runWind1To7(s));
+    await rubTeleport(s, GLORY_IDS, /draynor/i,
+        p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+    await walkWaypointsSafe(s, [[3092, 3243, 2]], stop);
+}
+
+export async function runDeliveredBankPrep(s: Session): Promise<string> {
+    await withdrawExactBatch(s, [[564, 118], [555, 12], [OBJ_UNFINISHED_FRUIT_BLAST, 8], [OBJ_LEMON_SLICES, 8], [1987, 1], [1937, 1]]);
+    return runBankPrep(s, false);
+}
+
 async function runBankPrep(s: Session, fromChickens: boolean): Promise<string> {
     const start = s.tick();
     const stop = () => s.tick() - start >= 300;
     // Login starts the bank wine timer. Raise Cooking before the first enchant batch.
     const cooking = await runCook35(s, async () => {
-        if (fromChickens) {
-            console.log('BANK_PHASE ' + await runWind1To7(s));
-            await rubTeleport(s, GLORY_IDS, /draynor/i,
-                p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
-            await walkWaypointsSafe(s, [[3092, 3243, 2]], stop);
-        }
+        if (fromChickens) await windToDraynor(s, stop);
         return runEnchant(s, 43, [[1387, 1], [561, 16]]);
     });
     console.log('BANK_PHASE ' + cooking);
