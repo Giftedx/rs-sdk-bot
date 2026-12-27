@@ -14,7 +14,8 @@ export const COURSES: Record<Course, CourseDefinition> = {
             { name: 'rope', id: 2312, x: 2478, z: 3420 },
             { name: 'treedown', id: 2314, x: 2486, z: 3419 },
             { name: 'net2', id: 2286, x: 2483, z: 3426 },
-            { name: 'pipe', id: 154, x: 2484, z: 3431 },
+            // Each pipe has its own lock (gnome_course.rs2: gnome_obstacle_pipe_used and gnome_obstacle_pipe_used2).
+            { name: 'pipe', id: 154, x: 2484, z: 3431, alt: [{ id: 4058, x: 2487, z: 3431 }], lock: 12 },
         ],
     },
     barbarian: {
@@ -246,6 +247,23 @@ export function resolveStepTarget(step: Step, p: Pos): { id: number; x: number; 
         }
     }
     return best;
+}
+
+/** The tiles north of the mouth of a pipe that a player inside it stands on. */
+export const PIPE_DEPTH = 6;
+
+/**
+ * The target of an obstacle that holds one player at a time: the one where the player can enter first. `entered` has the
+ * tick of the last entry of another player for the x of each target. The nearest target wins a tie.
+ */
+export function freeStepTarget(step: Step, p: Pos, tick: number, entered: ReadonlyMap<number, number>): { id: number; x: number; z: number } {
+    const nearest = resolveStepTarget(step, p);
+    if (step.lock === undefined || !step.alt?.length) return nearest;
+    const enters = (c: { x: number; z: number }) => Math.max(
+        tick + Math.ceil(Math.max(Math.abs(c.x - p.worldX), Math.abs(c.z - 1 - p.worldZ)) / 2),
+        (entered.get(c.x) ?? -Infinity) + step.lock! + 1,
+    );
+    return [step, ...step.alt].reduce<{ id: number; x: number; z: number }>((best, c) => enters(c) < enters(best) ? { id: c.id, x: c.x, z: c.z } : best, nearest);
 }
 
 // Pre-step alignment tile before interactLoc:

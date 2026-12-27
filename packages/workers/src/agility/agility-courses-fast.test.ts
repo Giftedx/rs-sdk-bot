@@ -12,6 +12,7 @@ import {
     courseStarted,
     gnomeStarted,
     nextWildernessProgress,
+    freeStepTarget,
     resolveStepTarget,
     stepApproachTile,
     wildernessStarted,
@@ -1027,5 +1028,77 @@ describe('B5: Brimhaven Arena ping-pong fix & Wydin entry food batching', () => 
         } finally {
             clearInterval(timer);
         }
+    });
+});
+
+describe('B6: the Gnome pipes hold one player at a time', () => {
+    const pipe = COURSES.gnome.steps.find(s => s.name === 'pipe')!;
+    const landing = { worldX: 2484, worldZ: 3427, level: 0 }, mouth = { worldX: 2484, worldZ: 3430, level: 0 };
+
+    test('freeStepTarget takes the pipe that is free first, and counts the way to the other one', () => {
+        expect(freeStepTarget(pipe, landing, 100, new Map())).toMatchObject({ id: 154, x: 2484 });
+        // Pipe 1 is taken until tick 113 and pipe 2 is empty.
+        expect(freeStepTarget(pipe, mouth, 100, new Map([[2484, 100]]))).toMatchObject({ id: 4058, x: 2487 });
+        // Pipe 1 opens next tick: the way to pipe 2 takes 2 ticks.
+        expect(freeStepTarget(pipe, mouth, 112, new Map([[2484, 100]]))).toMatchObject({ id: 154, x: 2484 });
+        // Both are taken: the older player leaves first.
+        expect(freeStepTarget(pipe, mouth, 103, new Map([[2484, 102], [2487, 96]]))).toMatchObject({ id: 4058, x: 2487 });
+        expect(freeStepTarget(pipe, mouth, 103, new Map([[2484, 96], [2487, 102]]))).toMatchObject({ id: 154, x: 2484 });
+        // An obstacle with no lock keeps the nearest target.
+        const net = COURSES.gnome.steps.find(s => s.name === 'net2')!;
+        expect(freeStepTarget(net, landing, 100, new Map([[2483, 100]]))).toMatchObject({ id: 2286, x: 2483 });
+    });
+
+    /** Starts south of the pipes. Pipe 1 refuses each click until tick `until`. */
+    const course = (until: number, other?: { worldX: number; worldZ: number; name: string }) => {
+        let tick = 0, xp = 0, base = 1, target: number | undefined;
+        const player = { worldX: 2484, worldZ: 3429, level: 0, animId: -1 }, gameMessages: { observationId: number; tick: number; text: string }[] = [];
+        const callbacks = new Set<() => void>(), sent: { tick: number; locId?: number }[] = [];
+        const s = {
+            name: 'gnome-pipe-b6', tick: () => tick, ended: new Promise(() => {}),
+            sdk: {
+                getState: () => ({ player: { ...player }, inventory: [], gameMessages: [...gameMessages], nearbyPlayers: other ? [other] : [], dialog: { isOpen: false } }),
+                getInventory: () => [], getSkillXp: () => xp,
+                getSkill: (name: string) => name === 'Agility' ? { level: base, baseLevel: base } : { level: 10, baseLevel: 10 },
+            },
+            direct: async (a: { type: string; locId?: number }) => {
+                if (a.type === 'interactLoc') { sent.push({ tick, locId: a.locId }); target = a.locId; }
+                return { success: true };
+            },
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            const x = target === 154 ? 2484 : target === 4058 ? 2487 : undefined;
+            if (x !== undefined && player.worldZ < 3431) {
+                if (player.worldX !== x || player.worldZ !== 3430) {
+                    player.worldX += Math.sign(x - player.worldX) * Math.min(2, Math.abs(x - player.worldX));
+                    player.worldZ = 3430;
+                } else if (x === 2484 && tick < until) {
+                    gameMessages.push({ observationId: tick, tick, text: 'The pipe is being used' });
+                    target = undefined;
+                } else { player.worldZ = 3437; xp += 1000; base = 2; }
+            }
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        return { s: s as unknown as Session, sent, stop: () => clearInterval(timer) };
+    };
+
+    test('a refusal at pipe 1 sends the player to pipe 2', async () => {
+        const f = course(400);
+        try {
+            expect((await runAgility(f.s, agilityOptions('gnome', '2', {}))).ok).toBe(true);
+            expect(f.sent.filter(c => c.locId === 154).length).toBeLessThanOrEqual(3);
+            expect(f.sent.at(-1)!.locId).toBe(4058);
+            expect(f.sent.at(-1)!.tick).toBeLessThan(12);
+        } finally { f.stop(); }
+    });
+
+    test('a player seen in pipe 1 sends the first click to pipe 2', async () => {
+        const f = course(400, { worldX: 2484, worldZ: 3433, name: 'other' });
+        try {
+            await runAgility(f.s, agilityOptions('gnome', '2', {}));
+            expect(f.sent.every(c => c.locId === 4058)).toBe(true);
+        } finally { f.stop(); }
     });
 });

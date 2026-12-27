@@ -26,6 +26,8 @@ export interface Step {
     readonly z: number;
     readonly zero?: boolean;
     readonly alt?: readonly StepAlt[];
+    /** The obstacle holds one player at a time. The server refuses the next one until this many ticks after an entry. */
+    readonly lock?: number;
     readonly startPos?: { readonly x: number; readonly z: number };
     readonly approach?: { readonly x: number; readonly z: number };
 }
