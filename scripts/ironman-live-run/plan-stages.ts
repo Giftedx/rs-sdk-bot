@@ -1819,6 +1819,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
     },
+    'river-reserve': {
+        'fish-3t-shilo': spec => stepReplace(spec, 'FISH_FOOD_LOADS=1', 'FISH_FOOD_LOADS=3'),
+    },
     // The glass row waits logged out while the seaweed of Entrana grows, with 9 buckets and 18 glass a cycle. It casts no
     // Telekinetic Grab, so it visits no rune shop, and the laws of the Lundail trip cast teleports instead.
     'glass-relog': {

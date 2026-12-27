@@ -1778,6 +1778,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The fish row plays at the Lumbridge river, with the cooks on the fire beside it: it needs no Shilo Village and ends
     // Cooking 99 too. Gerrant sells its rod and feathers on the way from the boat to the Wizards' Tower.
     'river-fish': { rows: { 'fish-3t-shilo': riverFish } },
+    // Two more banked loads for the guards and Slayer. Each bank adds 97/132/92 ticks
+    // (extra:fish-cook-lumbridge-food against extra:fish-cook-lumbridge-fire, run 51783443348).
+    'river-reserve': { rows: { 'fish-3t-shilo': setup(214) } },
     // The glass row waits logged out for the seaweed: no Telekinetic Grab and no rune shop.
     'glass-relog': {
         rows: {

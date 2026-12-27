@@ -97,7 +97,7 @@ describe('the optimized-order stage plan', () => {
                 return spec.steps.map(s => s.text).join(' ');
             };
             expect(commands('restless-ghost')).toContain('GHOST_ROUTE_LOGS=1');
-            expect(commands('fish-3t-shilo')).toContain('FISH_FOOD_LOADS=1');
+            expect(commands('fish-3t-shilo')).toContain('FISH_FOOD_LOADS=3');
             expect(commands('craft-flax')).toContain('SEAWEED_RELOG=1');
         } finally {
             if (prev === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
