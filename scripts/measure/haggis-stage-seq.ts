@@ -80,7 +80,7 @@ import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-st
 import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
 import { runQuestBall } from '../generated/quest-ball';
 import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
-import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToDraynor, gloryToEdgeville, runDruidicRitualLowCombat, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
+import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToDraynor, gloryToEdgeville, IMP_BEAD_IDS, impRewardReceived, runDruidicRitualLowCombat, runHaggisStage7, runImpCatcher, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
 const BANKER_SUFFIXES = ['k', 'l', 'm'] as const;
@@ -621,10 +621,38 @@ async function cutAndBury(name: string) {
     console.log('WOODS ' + JSON.stringify(receipt));
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods';
+async function impFromTrees(name: string) {
+    const path = playerSavePath(name);
+    const before = readPracticeSave(path).skills[6]!.xp;
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick();
+    const stop = () => stopped || main.tick() - start >= 500;
+    try {
+        const m = meter(main, 'Magic');
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[DRAYNOR_BANK.x, DRAYNOR_BANK.z, 1]], stop);
+        await depositAllOpenBank(main, m, stop);
+        const beads = IMP_BEAD_IDS.map(id => ({ id, amount: 1 }));
+        const take = await withdrawItemsBatchFast(main, beads, { stop });
+        if (!take.ok || !beads.every(i => countId(main, i.id) === 1)) throw Error('Bead pack ' + JSON.stringify(take));
+        await send(main, m, { type: 'closeModal' });
+        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        await runImpCatcher(main, 500 - (main.tick() - start));
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Imp Catcher handoff') && pass) throw Error('Imp Catcher logout failed');
+    }
+    const now = readPracticeSave(path).skills[6]!.xp;
+    if (!impRewardReceived(before, now)) throw Error('Missing Imp Catcher reward in save');
+    console.log(`IMP magicGain=${now - before}`);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const herb = mode === 'herb' || mode === 'woods';
+    const woods = mode === 'woods' || mode === 'imp';
+    const herb = mode === 'herb' || woods;
     const west = mode === 'falador' || herb;
     const anvil = mode === 'anvil' || west;
     const kitchen = mode === 'kitchen' || anvil;
@@ -692,14 +720,15 @@ async function stageBill(mode: BillMode) {
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
                         if (west) await faladorQuests(main, falador, isStopped, herb ? druid : undefined);
-                        if (herb) await druidAndHerblore(main, isStopped, mode === 'woods');
+                        if (herb) await druidAndHerblore(main, isStopped, woods);
                     }
                 }
                 pass = true;
             } finally {
                 if (!await settle([main], pass, 'Overall supply handoff') && pass) throw Error('Staging logout failed');
             }
-            if (mode === 'woods') await cutAndBury(mainName);
+            if (woods) await cutAndBury(mainName);
+            if (mode === 'imp') await impFromTrees(mainName);
         } finally {
             await stack.stop();
         }
@@ -832,6 +861,7 @@ if (import.meta.main) {
         else if (name === '--isolated-falador' && !mode) await runIsolated('falador');
         else if (name === '--isolated-herb' && !mode) await runIsolated('herb');
         else if (name === '--isolated-woods' && !mode) await runIsolated('woods');
+        else if (name === '--isolated-imp' && !mode) await runIsolated('imp');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
