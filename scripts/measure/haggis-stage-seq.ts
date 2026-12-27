@@ -21,9 +21,13 @@ import {
     withdrawN,
 } from '../../packages/practice/src/floor-lib';
 import { rsSdkRoot } from '../../packages/practice/src/paths';
-import { applyPreset } from '../../packages/practice/src/presets';
+import { applyPreset, PRESETS } from '../../packages/practice/src/presets';
+import { planOrderFor, planRowSpec } from '../ironman-live-run/plan-stages';
+import { planQuest, questerKey } from '../ironman-live-run/errand-stack';
 import { runBotName } from '../../packages/practice/src/prove';
 import { ISOLATED, pointBotAt, startIsolatedStack } from '../../packages/practice/src/rehearse';
+import { simStatFile } from '../../packages/practice/src/stack';
+import type { QuestClock } from '../../packages/practice/src/save-endpoint';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { serverLineOf } from '../../packages/core/src/bot-env-server';
 import { isLocalServer } from '../../packages/core/src/localserver';
@@ -425,7 +429,7 @@ export function buildStagingPlan(opener = false, sendCarriers = false, stageFire
     const plan = scheduleOverall(boards, acts, options);
     if (plan.blocked.length || !plan.overallFinish) throw Error('No complete Overall schedule');
     const { selected, requirements: { supplies } } = overallInputs(acts, options, plan);
-    const catalog = loadItems(), certs = loadCertIdMap();
+    const catalog = loadItems();
     const stock = mergeBankStacks(stagingRequirements(supplies, catalog).map(r => {
         const item = catalog.find(i => i.id === r.itemId);
         if (!item?.tradeable || !Number.isSafeInteger(r.count) || r.count < 1) throw Error(`Cannot stage ${r.item} x${r.count}`);
@@ -454,12 +458,7 @@ export function buildStagingPlan(opener = false, sendCarriers = false, stageFire
             essence.count -= loads * 27;
         }
     }
-    const slots = player.filter(i => i.count > 0).flatMap(({ id, count }) => {
-        const note = certs.get(id);
-        if (count === 1 || catalog.find(i => i.id === id)?.stackable) return [{ id, count }];
-        if (note !== undefined) return [{ id: note, count }];
-        return Array.from({ length: count }, () => ({ id, count: 1 }));
-    });
+    const slots = tradeSlots(player, catalog);
     const starter = new Set([...Object.keys(FLETCHING_SPECIALIST_SUPPLIES).map(Number), 558, 1381, OBJ_GLORY_4]);
     const batches = opener ? [slots.filter(i => starter.has(i.id))] : [];
     const bank = opener ? slots.filter(i => !starter.has(i.id)) : slots;
@@ -478,6 +477,56 @@ export function buildStagingPlan(opener = false, sendCarriers = false, stageFire
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
     const druid = questKit('druid');
     return { stock, batches, vampire, falador, druid, carriers, fires };
+}
+
+function tradeSlots(stock: readonly { id: number; count: number }[], catalog: ReturnType<typeof loadItems>) {
+    const certs = loadCertIdMap();
+    return stock.filter(i => i.count > 0).flatMap(({ id, count }) => {
+        const note = certs.get(id);
+        if (count === 1 || catalog.find(i => i.id === id)?.stackable) return [{ id, count }];
+        if (note !== undefined) return [{ id: note, count }];
+        return Array.from({ length: count }, () => ({ id, count: 1 }));
+    });
+}
+
+// Reuse the solo prerequisite order. Restless Ghost uses a direct script in that order.
+export function questContinuation() {
+    const done = new Set(['cook', 'doric', 'waterfall', 'arena', 'imp', 'ball', 'druid',
+        'desertrescue', 'seaslug', 'zanaris', 'vampire', 'dwarfcannon']);
+    const order = planOrderFor(undefined);
+    const pending = new Set(['priest']);
+    for (const row of order) {
+        const spec = planRowSpec(row, order);
+        if (!spec || !('steps' in spec)) throw Error('Missing route steps for ' + row);
+        for (const step of spec.steps) {
+            const key = questerKey(step.text);
+            if (key && !done.has(key)) pending.add(key);
+        }
+    }
+    const keys = [...pending];
+    if (keys.length + done.size !== publicBoards.questCount) throw Error('Incomplete quest schedule');
+    const catalog = loadItems();
+    // Work backwards so an item consumed late can cover an earlier reusable requirement.
+    const needs = new Map<number, number>();
+    for (const key of keys.slice().reverse()) {
+        const plan = planQuest(key, () => 99);
+        if (!plan) throw Error('Missing quest bill for ' + key);
+        for (const [id, count] of plan.needs) {
+            if (!catalog.find(i => i.id === id)?.tradeable) continue;
+            const n = needs.get(id) ?? 0;
+            needs.set(id, plan.takes.has(id) ? n + count : Math.max(n, count));
+        }
+    }
+    // Drezel takes 50 essence across multiple trips. Keep a reserve for fares, shops and teleports.
+    needs.set(1436, Math.max(50, needs.get(1436) ?? 0));
+    for (const [id, count] of [[995, 50000], [563, 250], [556, 1000], [555, 500], [554, 500], [557, 500], [385, 100]] as const) {
+        needs.set(id, (needs.get(id) ?? 0) + count);
+    }
+    const stock = [...needs].map(([id, count]) => ({ id, count }));
+    const slots = tradeSlots(stock, catalog);
+    const batches = [];
+    for (let i = 0; i < slots.length; i += 28) batches.push(slots.slice(i, i + 28));
+    return { keys, stock, batches };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -1068,7 +1117,102 @@ async function slayerFromShed(name: string) {
 }
 
 type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne' | 'charge' | 'wild' | 'overall';
-async function stageBill(mode: BillMode, drops = false) {
+export function journalFinish(log: string, name: string, before: number, start: HandoffClock, end: HandoffClock) {
+    const prefix = 'qp ' + name + ' ';
+    const changes = log.split('\n').filter(line => line.startsWith(prefix));
+    if (changes.length !== 1) throw Error('Missing or ambiguous Quest Points transition');
+    const stamp: QuestClock = JSON.parse(changes[0]!.slice(prefix.length));
+    const { playtime, relogs } = stamp;
+    if (stamp.before !== before || stamp.qp !== publicBoards.maxQuestPoints || before >= stamp.qp ||
+        !Number.isSafeInteger(playtime) || playtime <= start.playtime || playtime > end.playtime ||
+        relogs === undefined || !Number.isSafeInteger(relogs) || relogs < start.relogs || relogs > end.relogs) {
+        throw Error('Invalid Quest Points clock');
+    }
+    return playtime + relogs * RELOG_PENALTY_TICKS;
+}
+
+async function finishJournal(name: string, plan: ReturnType<typeof questContinuation>, couriers: string[]) {
+    const env = { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0', HERO_HELPER_ASSIST: '1' };
+    const step = async (script: string, ...args: string[]) => {
+        const result = await runChild([script, name, ...args], env);
+        if (!/^RESULT ok\b/.test(result)) throw Error(result);
+        console.log(result);
+    };
+    const bank = (x: number, z: number) => step('scripts/aio-logistics.ts', 'bank-all', String(x), String(z), '0');
+    await bank(DRAYNOR_BANK.x, DRAYNOR_BANK.z);
+    let stopped = false, pass = false;
+    const stop = () => { stopped = true; };
+    const main = await openBot(name, { onStop: async () => stop() });
+    const start = main.tick();
+    try {
+        await tick(main, 2);
+        await bankDeliveries(main, name, couriers, plan.batches, meter(main, 'Magic'),
+            () => stopped || main.tick() - start >= 500, stop);
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Journal delivery') && pass) throw Error('Journal logout failed');
+    }
+    const path = playerSavePath(name);
+    const points = () => readPracticeSave(path).vars[101] ?? 0;
+    console.log(`JOURNAL items=${plan.stock.length} deliveries=${couriers.length} qp=${points()}`);
+    for (const key of plan.keys) {
+        const before = points();
+        const last = key === plan.keys.at(-1);
+        const startClock = readHandoffClock(path);
+        const stats = simStatFile('rehearse');
+        const offset = last ? Bun.file(stats).size : 0;
+        if (key === 'crest') {
+            await step('scripts/route/crest-prep.ts');
+            await sweepFromSave(name, key);
+        } else if (key === 'itwatchtower') {
+            await step('scripts/aio-quester.ts', 'watchtower-prep');
+            await step('scripts/aio-quester.ts', key);
+        } else if (key === 'regicide') {
+            await step('scripts/route/regicide-prep.ts');
+            await sweepFromSave(name, key);
+        } else if (key === 'priestperil') {
+            await step('scripts/route/morytania-prep.ts');
+            // The first Drezel trip takes 23 essence. Leave the Troll Romance supplies at Varrock.
+            await bank(3253, 3420);
+            await sweepFromSave(name, key);
+        } else if (key === 'tbwt') {
+            // Store the previous kit at the sweep's bank. Lubufu needs room for 20 unstackable fish.
+            await bank(2655, 3283);
+            await sweepFromSave(name, key);
+        } else if (key === 'legends') {
+            await step('scripts/route/morytania-prep.ts', 'exit');
+            const result = await runChild(['scripts/aio-quester.ts', name, key, 'solo'], {
+                ...env, LEG_SOLO: '1', LEG_TRAIN: 'Prayer,Prayer,Prayer,Herblore',
+            });
+            if (!/^RESULT ok\b/.test(result)) throw Error(result);
+        } else if (key === 'dragon') {
+            // Use the route's sailing repack and Elvarg entry checks on this practice save.
+            await sweepFromSave(name, key, { IRONMAN_LIVE_STAGE: '1' });
+        } else if (key === 'junglepotion') {
+            // Leave the Dragon Slayer kit behind. Take the Shilo supplies on the first Karamja trip.
+            await bank(DRAYNOR_BANK.x, DRAYNOR_BANK.z);
+            await sweepFromSave(name, key, { QUEST_CHAIN_NEXT: 'zombiequeen' });
+        } else if (key === 'arrav') {
+            await bank(3185, 3436);
+            await step('scripts/aio-quester.ts', key, name + 'p');
+        } else if (key === 'hero') {
+            await step('scripts/route/hero-prep.ts');
+            await step('scripts/aio-quester.ts', key, name + 'h');
+        } else await sweepFromSave(name, key);
+        const after = points();
+        const endClock = readHandoffClock(path);
+        console.log(`JOURNAL ${key} qp=${after} ticks=${endClock.playtime - startClock.playtime} relogs=${endClock.relogs - startClock.relogs}`);
+        if (after <= before) throw Error('No saved quest reward for ' + key);
+        if (last) {
+            const log = await Bun.file(stats).slice(offset).text();
+            console.log('QUEST_POINTS charged=' + journalFinish(log, name, before, startClock, endClock));
+        }
+    }
+    if (points() !== publicBoards.maxQuestPoints) throw Error('Missing Quest Points finish');
+}
+
+async function stageBill(mode: BillMode, option?: 'journal' | 'drops') {
+    const journal = option === 'journal', drops = option === 'drops';
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
     const wild = mode === 'wild' || mode === 'overall';
     const charge = mode === 'charge' || wild;
@@ -1090,18 +1234,30 @@ async function stageBill(mode: BillMode, drops = false) {
     const mainName = runBotName('hbill', 1);
     const fireNames = fires.length ? assertSafeStage2Accounts(mainName, fires.length).helperNames : [];
     const helpers = batches.map((_, i) => runBotName('hpack', i + 1));
+    const continuation = journal ? questContinuation() : undefined;
+    const couriers = continuation?.batches.map((_, i) => runBotName('hqpack', i + 1)) ?? [];
+    const partners = continuation ? [mainName + 'p', mainName + 'h'] : [];
     const created: string[] = [];
     const botDir = (name: string) => join(rsSdkRoot(), 'bots', name);
     try {
-        for (const [i, name] of [mainName, ...helpers, ...carriers.map(c => c.name), ...fireNames].entries()) {
+        for (const [i, name] of [mainName, ...helpers, ...carriers.map(c => c.name), ...fireNames, ...couriers, ...partners].entries()) {
             if (RESERVED_ACCOUNTS.some(n => n.toLowerCase() === name) || existsSync(botDir(name)) || existsSync(playerSavePath(name))) {
                 throw Error('Staging needs unused practice names');
             }
             const bot = await createBot(name);
             created.push(name);
             pointBotAt(bot.envPath, ISOLATED.engine, ISOLATED.gateway, 'localhost');
-            // The full route starts with a new account. Only the couriers have presets.
+            // Only helpers and quest partners get presets on a fresh run.
             if (wild && i === 0) continue;
+            if (partners.includes(name)) {
+                await applyPreset(name, name === partners[0] ? PRESETS.quest_arrav_staged! : PRESETS.quest_hero_assist_staged!);
+                continue;
+            }
+            const batch = continuation?.batches[couriers.indexOf(name)];
+            if (batch) {
+                await applyPreset(name, { position: DRAYNOR_BANKER_POS, inventory: batch, varps: { 281: 1000, 173: 1 } });
+                continue;
+            }
             const carrier = carriers.find(c => c.name === name);
             const chunk = fires[fireNames.indexOf(name)];
             if (chunk) {
@@ -1127,7 +1283,12 @@ async function stageBill(mode: BillMode, drops = false) {
         }
         const initial = wild ? 0 : readPlaytimeTicks(mainName);
         if (initial === null) throw Error('Missing practice start clock');
-        const stack = await startIsolatedStack();
+        const previous = process.env.SIM_QUEST_PLAYER;
+        if (journal) process.env.SIM_QUEST_PLAYER = mainName;
+        const stack = await startIsolatedStack().finally(() => {
+            if (previous === undefined) delete process.env.SIM_QUEST_PLAYER;
+            else process.env.SIM_QUEST_PLAYER = previous;
+        });
         try {
             let stopped = false;
             const stop = () => { stopped = true; };
@@ -1197,6 +1358,7 @@ async function stageBill(mode: BillMode, drops = false) {
                     if (western) await westernQuests(mainName, ardougne, wild);
                     if (mode === 'slayer' || mode === 'overall') await slayerFromShed(mainName);
                     if (mode === 'overall') overallClocks(mainName, initial);
+                    if (continuation) await finishJournal(mainName, continuation, couriers);
                 }
             }
         } finally {
@@ -1232,7 +1394,7 @@ async function stageBill(mode: BillMode, drops = false) {
     }
 }
 
-async function runIsolated(mode: 'sequence' | 'drops' | BillMode = 'sequence'): Promise<void> {
+async function runIsolated(mode: 'sequence' | 'journal' | 'drops' | BillMode = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -1242,7 +1404,7 @@ async function runIsolated(mode: 'sequence' | 'drops' | BillMode = 'sequence'): 
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
-    if (mode === 'drops') return stageBill('overall', true);
+    if (mode === 'journal' || mode === 'drops') return stageBill('overall', mode);
     if (mode !== 'sequence') return stageBill(mode);
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
@@ -1342,6 +1504,7 @@ if (import.meta.main) {
         else if (name === '--isolated-charge' && !mode) await runIsolated('charge');
         else if (name === '--isolated-wild' && !mode) await runIsolated('wild');
         else if (name === '--isolated-overall' && !mode) await runIsolated('overall');
+        else if (name === '--isolated-journal' && !mode) await runIsolated('journal');
         else if (name === '--isolated-drops' && !mode) await runIsolated('drops');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);

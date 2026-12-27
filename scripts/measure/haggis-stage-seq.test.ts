@@ -5,6 +5,8 @@ import {
     assertSafeStageSeqAccounts,
     buildStageSeqPlan,
     buildStagingPlan,
+    questContinuation,
+    journalFinish,
     firemakingPack,
     checkWesternSave,
     checkArdougneSave,
@@ -32,6 +34,34 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the Quest Points clock charges only relogs through the final reward on this save', () => {
+        const finish = { before: 146, qp: 147, playtime: 125000, playtimeMs: 3125000, relogs: 201 };
+        const end = { playtime: 125005, relogs: 202 };
+        const line = (stamp = finish) => 'qp runner ' + JSON.stringify(stamp);
+        const read = (log: string) => journalFinish(log, 'runner', 146, { playtime: 124000, relogs: 200 }, end);
+        expect(read('qp partner {}\n' + line())).toBe(126206);
+        for (const invalid of [{ before: 145 }, { qp: 146 }, { playtime: 124000 }, { playtime: 125006 }, { relogs: 199 }, { relogs: 203 }]) {
+            expect(() => read(line({ ...finish, ...invalid }))).toThrow();
+        }
+        expect(() => read('qp partner ' + JSON.stringify(finish))).toThrow();
+        expect(() => read(line() + '\n' + line())).toThrow();
+    });
+    test('the journal continues the same twelve quests with a second tradeable bill', () => {
+        const { keys, stock, batches } = questContinuation();
+        expect(new Set(keys).size).toBe(57);
+        expect(keys).toHaveLength(57);
+        expect(keys).not.toContain('desertrescue');
+        expect(keys).not.toContain('zanaris');
+        expect(keys.indexOf('priest')).toBeLessThan(keys.indexOf('priestperil'));
+        expect(keys.indexOf('arrav')).toBeLessThan(keys.indexOf('hero'));
+        expect(keys.indexOf('hero')).toBeLessThan(keys.indexOf('legends'));
+        expect(keys[keys.indexOf('junglepotion') + 1]).toBe('zombiequeen');
+        expect(stock.find(i => i.id === 1436)?.count).toBeGreaterThanOrEqual(50);
+        expect(stock.find(i => i.id === 995)?.count).toBeGreaterThan(0);
+        expect(stock.some(i => i.id === 35)).toBe(false); // Excalibur must be earned.
+        expect(batches.length).toBeGreaterThan(1);
+        expect(batches.every(b => b.length <= 28)).toBe(true);
+    });
     test('a full knight pack needs a deposit before armour can come off', () => {
         expect(mageBankFirst(28, 1)).toBe(true);
         expect(mageBankFirst(27, 2)).toBe(true);

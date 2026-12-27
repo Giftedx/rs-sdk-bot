@@ -99,7 +99,8 @@ test('practice snapshots carry the QP transition clock and relogs only for the p
         save() { return new Uint8Array([23]); }
     }
     let qpId = -1;
-    observeQuestPoints(Player.prototype, () => qpId);
+    const changes: unknown[] = [];
+    observeQuestPoints(Player.prototype, () => qpId, (p, stamp) => changes.push([p, stamp]));
     const player = new Player();
     const get = (p: Player) => handleSaveRequest({ currentTick: 99, getPlayerByUsername: () => p },
         new Request('http://127.0.0.1:8912/save/runner'));
@@ -119,6 +120,7 @@ test('practice snapshots carry the QP transition clock and relogs only for the p
     const response = get(player);
     expect(await response.bytes()).toEqual(new Uint8Array([23]));
     expect(JSON.parse(response.headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400, relogs: 2 });
+    expect(changes).toEqual([[player, JSON.parse(response.headers.get('x-quest-clock')!)]]);
     const legacyPlayer = new Player();
     legacyPlayer.relogs = undefined;
     legacyPlayer.vars[101] = 144;
