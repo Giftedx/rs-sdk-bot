@@ -1,8 +1,9 @@
 import { test, expect } from 'bun:test';
 import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, RELOG_PENALTY_TICKS, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { scheduleSpecialist } from '../src/haggis/schedule';
+import { overallInputs } from '../src/haggis/supplies';
 import { boardsFromSnapshot } from '../src/haggis/boards';
-import { SKILLS } from '../src/haggis/model';
+import { REHEARSAL_ROUTE, SKILLS } from '../src/haggis/model';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
 import { join } from 'node:path';
@@ -103,7 +104,7 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
     const acts = haggisActivities();
     for (const mode of ['floor', 'realistic'] as const) {
-        const options = { mode, tricks: new Set(TRICKS), travel: haggisTravel() };
+        const options = { mode, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE };
         const r = scheduleOverall(boards, acts, options);
         expect(r.route['slayer-start']).toBe('waterfall');
         expect(r.blocked).toEqual([]);
@@ -112,10 +113,18 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
         const grind = byId('slayer-early');
         expect(byId('slayer-stage').end).toBeLessThanOrEqual(byId('quest-zanaris').start);
         expect(byId('quests-medium').start).toBeGreaterThanOrEqual(grind.end);
-        // Each worker has its own ledger. Pair the two parts by seed and charge one relog.
-        const joined = [415 + 52601, 396 + 51378, 396 + 59765];
-        expect(grind.ticks).toBe((mode === 'floor' ? Math.min(...joined) : Math.max(...joined)) + 6);
-        expect(grind.relogs).toBe(1);
+        // The courier's clock belongs to the courier. Relogs are between the five player sessions.
+        const joined = [40 + 403 + 51969, 40 + 410 + 58175, 40 + 398 + 49778];
+        expect(grind.ticks).toBe((mode === 'floor' ? Math.min(...joined) : Math.max(...joined)) + 12);
+        expect(grind.relogs).toBe(2);
+        expect(byId('slayer-stage').relogs).toBe(1);
+        expect(byId('quest-zanaris').relogs).toBe(1);
+        expect(grind.start).toBe(byId('quest-zanaris').end);
+        expect(byId('rival-fight-arena').end).toBe(byId('thieve').start);
+        expect(byId('thieve').relogs).toBe(mode === 'floor' ? 73 : 99);
+        expect(byId('superheat-stun').ticks).toBe(0);
+        expect(byId('cook-35').ticks + byId('magic-anvil').ticks).toBe(301);
+        expect(overallInputs(acts, options, r).unmeasured.map(a => a.id)).toEqual([]);
         for (const id of ['witch', 'waterfall', 'quest-zanaris', 'slayer-stage']) expect(byId(id).end).toBeLessThanOrEqual(grind.start);
         for (const id of ['att-top', 'str-top', 'hp-top', 'def-top']) expect(byId(id).ticks).toBe(0);
         expect(byId('rival-mm').start).toBeGreaterThanOrEqual(r.overallFinish!);
@@ -140,10 +149,10 @@ test('public Overall can finish melee on Slayer and keep all 147 points on their
     const qp = scheduleQpSpecialist(boards, acts, opts);
     expect(qp.qp).toBe(147);
     expect(qp.order.some(p => p.id.startsWith('slayer-'))).toBe(false);
-    const dagger = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), disable: new Set(['slayer-whip']) };
+    const dagger = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE, disable: new Set(['slayer-whip']) };
     const fallback = scheduleOverall(boards, acts, dagger);
     expect(fallback.blocked).toEqual([]);
-    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(65_219);
+    expect(fallback.order.find(p => p.id === 'slayer-early')!.ticks).toBe(66_475);
     const stock = overallRequirementsFor(acts, dagger, fallback).supplies;
     expect(stock.find(s => s.itemId === 1231)?.consumers).toContain('slayer-early');
     expect(stock.some(s => s.itemId === 4151)).toBe(false);

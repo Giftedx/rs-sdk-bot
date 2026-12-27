@@ -1,6 +1,6 @@
 // Prints the Haggis schedule for each trick scenario.
 // Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer]
-import { overallInputs, overallLaunchTarget } from './haggis';
+import { overallInputs, overallLaunchTarget, REHEARSAL_ROUTE } from './haggis';
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { leverTable, type LeverRun } from './haggis/levers';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
@@ -28,7 +28,7 @@ if (args.includes('--slayer')) {
         console.log('|---|---:|---:|---:|---:|');
         const notes = [];
         for (const [name, start, dagger] of [['Whip and key', 'waterfall', false], ['Poisoned dagger', 'waterfall', true], ['Full journal', 'journal', false]] as const) {
-            const opts: ScheduleOptions = { mode: 'realistic', tricks: new Set(TRICKS), travel, force: { 'slayer-start': start },
+            const opts: ScheduleOptions = { mode: 'realistic', tricks: new Set(TRICKS), travel, force: start === 'waterfall' ? REHEARSAL_ROUTE : { 'slayer-start': start },
                 disable: new Set(dagger ? ['slayer-whip'] : []) };
             const plan = scheduleOverall(boards, activities, opts);
             const finish = plan.overallFinish;

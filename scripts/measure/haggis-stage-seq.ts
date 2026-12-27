@@ -484,8 +484,9 @@ async function runIsolated(): Promise<void> {
 if (import.meta.main) {
     try {
         const [name, mode, courier] = process.argv.slice(2);
-        if (name && mode) await stageSlayer(name, mode, courier);
-        else await runIsolated();
+        if ((!name || name === '--isolated') && !mode) await runIsolated();
+        else if (name && mode) await stageSlayer(name, mode, courier);
+        else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
         process.exit(0);
     } catch (err) {
         console.error(`STAGE_SEQ fail ${err instanceof Error ? err.message : String(err)}`);

@@ -3,7 +3,7 @@
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {join,resolve,relative} from 'node:path';
-import {applyLevers,haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallLaunchTarget,overallRequirementsFor,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
+import {haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallLaunchTarget,overallInputs,REHEARSAL_ROUTE,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
 import {idsFor} from '../packages/planner/src/supply-bill';
 import {FLEET} from './fleet';
 import {loadOwners} from '../packages/core/src/fleet';
@@ -80,13 +80,14 @@ export function evaluateLaunch(root:string,snapshot:string,now=Date.now(),author
  const check=(name:string,fn:()=>string)=>{try{gates.push({name,pass:true,detail:fn()})}catch(e){gates.push({name,pass:false,detail:String(e).slice(0,300)})}};
  check('plan wins',()=>{
   const c=launchContext(root,snapshot);context=c.context;bindings.push(...c.bindings);
-  const opts={travel:haggisTravel(),mode:'realistic' as const,tricks:new Set(TRICKS)};
+  const opts={travel:haggisTravel(),mode:'realistic' as const,tricks:new Set(TRICKS),force:REHEARSAL_ROUTE};
   const activities=haggisActivities(),targets=loadSnapshot(join(root,snapshot)),plan=scheduleOverall(targets,activities,opts);
   read('packages/planner/src/haggis-boards.json');
   if(activePin()?.changed(file=>file==='packages/planner/src/haggis-boards.json').length)throw Error('The pinned Haggis plan differs from the launch table. Load the current release.');
-  const detail=overallWins(plan,applyLevers(activities,{}));
+  const inputs=overallInputs(activities,opts,plan);
+  const detail=overallWins(plan,inputs.selected);
   for(const b of plan.boards)if(b.deadline!==null&&typeof b.finish==='number'&&Number.isFinite(b.finish)&&b.finish>0)expected[b.id]=b.finish;
-  requirements=overallRequirementsFor(activities,opts,plan).supplies;return detail;
+  requirements=inputs.requirements.supplies;return detail;
  });
  check('rehearsed',()=>{
   const dir=join(root,'.practice/rehearsals');
