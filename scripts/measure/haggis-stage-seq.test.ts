@@ -16,6 +16,7 @@ describe('haggis-stage-seq', () => {
         const { stock } = buildStagingPlan(true);
         const jobs = gemJobs(stock);
         expect(jobs[0]).toMatchObject({ use: 1625, on: 1755 });
+        expect(jobs.filter(j => j.use === 1625)).toHaveLength(18);
         expect(jobs.at(-1)?.use).toBe(1631);
         expect(jobs.filter(j => j.use === 1631).length).toBeLessThan(305);
         expect(() => gemJobs(stock.filter(i => i.id !== 1631))).toThrow('Crafting');
