@@ -1030,7 +1030,8 @@ export function buildQuestSweepCases(): BenchCase[] {
         ] } },
     // The Watch Tower prep with no bat bones banked, so it kills a giant bat at the coal trucks, and both the adamant
     // sword and the mithril scimitar banked: the prep's weapon pick (prep-utils prepMeleeTier) decides the fight.
-    { key: 'extra:watchtower-prep-bat-sword', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['watchtower-prep', 'CAP=2400'],
+    // -empty-vial: an empty vial in place of the vial of water, which the prep fills in East Ardougne.
+    ...(['bat-sword', 'empty-vial'] as const).map((name): BenchCase => ({ key: `extra:watchtower-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['watchtower-prep', 'CAP=2400'],
       pass: s => {
         if (!ok(s)) return false;
         const m = s.match(/^RESULT ok\b.*\bat=(\d+),(\d+),0\b/m);
@@ -1041,9 +1042,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [
           { id: 995, count: 1000 }, { id: 1287, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }, { id: 1275, count: 1 },
           { id: 954, count: 2 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 },
-          { id: 199, count: 1 }, { id: 227, count: 1 }, { id: 233, count: 1 },
+          { id: 199, count: 1 }, { id: name === 'empty-vial' ? EMPTY_VIAL : 227, count: 1 }, { id: 233, count: 1 },
           { id: 36, count: 1 }, { id: 590, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 1891, count: 1 })),
-        ] } },
+        ] } })),
     { key: 'quester:mode:clue', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue', '3511', '60'], pass: ok,
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 3511, count: 1 }] } },
     { key: 'quester:mode:clue-puzzle', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue-puzzle', '2795', '400'], pass: ok,
