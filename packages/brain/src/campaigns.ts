@@ -7,7 +7,7 @@ import { liveRoot, practiceRoot, repoRoot } from '../../core/src/practice-paths'
 import { isActiveSpecialist, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { isAutoStopText } from '../../core/src/stop-text';
 import {
-    TRICKS,
+    stagedOverallOptions,
     boardsFromSnapshot,
     clearHaggisBoardsCache,
     haggisActivities,
@@ -523,7 +523,7 @@ function buildHaggisCampaign(
             try {
                 const activities = haggisActivities(boardsFile);
                 const boards = boardsFromSnapshot(overallHit.snapshot as Parameters<typeof boardsFromSnapshot>[0]);
-                const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(boardsFile, travelStamp === 'missing' ? undefined : travelFile) };
+                const options = stagedOverallOptions(boards, haggisTravel(boardsFile, travelStamp === 'missing' ? undefined : travelFile));
                 const plan = scheduleOverall(boards, activities, options);
                 // A priced subset can supply the selected route, but only a complete board can earn a margin.
                 const boundary = plan.overallFinish ?? plan.partialSkillFinish;

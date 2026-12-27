@@ -9,7 +9,7 @@ import { statusReadDirs } from '../../core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { dirname, join, resolve } from 'node:path';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
-import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, publicTarget, REHEARSAL_ROUTE, schedule, scheduleOverall, TRICKS } from './haggis';
+import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, stagedOverallOptions, schedule, scheduleOverall, TRICKS } from './haggis';
 
 const root = resolve(import.meta.dir, '../../..');
 export type BillRow = { item: string; itemId?: number; need: number; owned: number; short: number; ids: number[]; holders: { account: string; count: number }[]; aliases?: string[] };
@@ -176,7 +176,7 @@ export function liveHelperStatuses(base = root, fleetDir = join(FLEET_DIR(), 'sn
 export function overallSupplyDemand(snapshot = defaultHiscoresPath()) {
     const target = JSON.parse(readFileSync(snapshot, 'utf8')) as Parameters<typeof boardsFromSnapshot>[0];
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
-    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: publicTarget(boards) ? REHEARSAL_ROUTE : undefined };
+    const options = stagedOverallOptions(boards, haggisTravel());
     const plan = scheduleOverall(boards, activities, options);
     const { supplies } = overallRequirementsFor(activities, options, plan);
     const snapshotAt = Number.isFinite(Date.parse(target.takenAt)) ? target.takenAt : null;

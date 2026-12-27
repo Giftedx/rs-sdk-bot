@@ -1,6 +1,6 @@
 // Prints the Haggis schedule for each trick scenario.
-// Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer]
-import { overallInputs, overallLaunchTarget, publicTarget, REHEARSAL_ROUTE } from './haggis';
+// Usage: bun packages/planner/src/haggis-cli.ts [path/to/hiscores.json] [--order] [--supplies] [--evidence] [--levers] [--travel] [--no-travel] [--slayer] [--unrestricted]
+import { overallInputs, overallLaunchTarget, stagedOverallOptions, publicTarget, REHEARSAL_ROUTE } from './haggis';
 import { bestSet as rawBestSet, defaultHiscoresPath, haggisActivities, haggisTravel, LEVERS, loadSnapshot, schedule as rawSchedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, type Activity, type Board, type BoardResult, type Mode, type ScheduleOptions } from './haggis';
 import { leverTable, type LeverRun } from './haggis/levers';
 import { MEASURED_LEGS, RUN_TICKS_PER_TILE, START_TICKS } from './travel';
@@ -51,12 +51,12 @@ if (args.includes('--slayer')) {
 
 for (const sc of SCENARIOS) {
     const tricks = new Set(sc.tricks);
-    const staged = sc.id === 'a' && args.includes('--slayer') && publicTarget(boards);
-    const run = (mode: Mode) => scheduleOverall(boards, activities, { mode, tricks, travel, force: staged ? REHEARSAL_ROUTE : undefined });
+    const staged = sc.id === 'a' && !args.includes('--unrestricted') && publicTarget(boards);
+    const run = (mode: Mode) => scheduleOverall(boards, activities, staged ? stagedOverallOptions(boards, travel, mode) : { mode, tricks, travel });
     const floor = run('floor');
     const real = run('realistic');
     console.log(`\n## Scenario ${sc.id}: ${sc.label}\n`);
-    if (staged) console.log('The order and board clocks use the whip rehearsal route. Omit --slayer to search all variants.\n');
+    if (staged) console.log('The order and board clocks use the whip rehearsal route. Use --unrestricted to search all variants.\n');
     console.log('| Board | Deadline | Finish (floor) | Slack (floor) | Finish (realistic) | Slack (realistic) |');
     console.log('|---|---|---|---|---|---|');
     for (const r of real.boards) {
@@ -89,7 +89,13 @@ for (const sc of SCENARIOS) {
         });
     }
     if (args.includes('--supplies')) {
-        console.log('\nSupplies of the realistic route (items Haggis makes during the run are left out):\n\n| Supply | Count |');
+        if (staged && real.overallFinish !== null) {
+            const { requirements, unmeasured } = overallInputs(activities, stagedOverallOptions(boards, travel), real);
+            console.log(`\nStaging through Overall · ${unmeasured.length} jobs need measurements\n\n| Supply | Count |`);
+            console.log('|---|---|');
+            for (const s of requirements.supplies) console.log(`| ${s.item} | ${fmt(s.count)} |`);
+        }
+        console.log('\nFull model supplies including later quests (items made during the run are left out)\n\n| Supply | Count |');
         console.log('|---|---|');
         for (const s of suppliesFor(activities, { mode: 'realistic', tricks, travel, force: real.route, route: 'ticks' }, boards)) console.log(`| ${s.item} | ${fmt(s.count)} |`);
     }

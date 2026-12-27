@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gateView, requestEvidence, stageAt, stageSpans, type StageSpan } from '../../evidence';
-import { applyLevers, haggisActivities, haggisTravel, loadSnapshot, overallRequirementsFor, scheduleOverall, TRICKS } from '../../../planner/src/haggis';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, scheduleOverall, stagedOverallOptions } from '../../../planner/src/haggis';
+import { activityEvidence } from '../../../planner/src/haggis/supplies';
+import { chooseVariants } from '../../../planner/src/haggis/model';
 import { IRONMAN_HISCORES_FILE } from '../../../planner/src/ironman-hiscores';
 import { rowTitle, type Race } from '../../../planner/src/race-splits';
 import { cached, FILES, NL, practice, root, sourceRoot } from '../config';
@@ -130,21 +132,24 @@ function race() {
     const key = `${hiscoreFile}|${liveMt}|${mt(BOARDS_FILE)}|${mt(TRAVEL_FILE)}`;
     if (raceCache?.key === key) return raceCache.value;
     try {
-        const boards = loadSnapshot(hiscoreFile);
-        const acts = haggisActivities(), travel = haggisTravel();
-        const run = (mode: 'floor' | 'realistic') => scheduleOverall(boards, acts, { travel, mode, tricks: new Set(TRICKS) });
-        const fl = run('floor'), re = run('realistic');
-        // Evidence of the inputs behind each board: the activities (levers applied) that serve it. Overall: all of them.
-        const live = applyLevers(acts, {});
+        const snapshot = JSON.parse(readFileSync(hiscoreFile, 'utf8'));
+        const boards = boardsFromSnapshot(snapshot);
+        const acts = haggisActivities(BOARDS_FILE), travel = haggisTravel(BOARDS_FILE, TRAVEL_FILE);
+        const options = stagedOverallOptions(boards, travel);
+        const fl = scheduleOverall(boards, acts, stagedOverallOptions(boards, travel, 'floor'));
+        const re = scheduleOverall(boards, acts, options);
+        const inputs = re.overallFinish === null ? null : overallInputs(acts, options, re);
+        const active = new Set(re.order.filter(p => p.ticks > 0 || p.landsAt > p.start).map(p => p.id));
+        const overallIds = new Set(inputs?.selected.map(a => a.id));
+        const live = chooseVariants(acts, { ...options, force: re.route }).filter(a => active.has(a.id));
         const liveById = new Map<string, (typeof live)[number]>();
         const evOverall = { measured: 0, codeRead: 0, estimate: 0 };
         const evByBoard = new Map<string, { measured: number; codeRead: number; estimate: number }>();
         for (const a of live) {
             liveById.set(a.id, a);
-            const evKind = (a.ticks ?? a.train?.xpPerTick)?.evidence ?? a.evidence;
-            const field = evKind === 'MEASURED' ? 'measured' : evKind === 'CODE-READ' ? 'codeRead' : evKind === 'ESTIMATE' ? 'estimate' : null;
-            if (!field) continue;
-            evOverall[field]++;
+            const evKind = activityEvidence(a);
+            const field = evKind === 'MEASURED' ? 'measured' : evKind === 'CODE-READ' ? 'codeRead' : 'estimate';
+            if (overallIds.has(a.id)) evOverall[field]++;
             for (const s of a.serves) {
                 let bEv = evByBoard.get(s);
                 if (!bEv) { bEv = { measured: 0, codeRead: 0, estimate: 0 }; evByBoard.set(s, bEv); }
@@ -167,13 +172,13 @@ function race() {
         const lastAct = lastB ? [...re.order].reverse().find(p => liveById.get(p.id)?.serves.includes(lastB.id as any)) : null;
         const n = (l: typeof rows, k: 'real' | 'floor') => l.filter(r => r[k].status === 'WIN').length;
         const value = {
-            supplies: re.overallFinish === null ? null : overallRequirementsFor(acts, {travel, mode:'realistic', tricks:new Set(TRICKS)}, re)
-                .supplies.map(({consumers,...supply}) => supply),
-            rows, unmeasured: (readFileSync(BOARDS_FILE, 'utf8').match(/"evidence":\s*"(ESTIMATE|CODE-READ)"/g) ?? []).length,
+            supplies: inputs?.requirements.supplies.map(({consumers,...supply}) => supply) ?? null,
+            rows, unmeasured: inputs?.unmeasured.length ?? null,
             wins: n(rows, 'real'), floorWins: n(rows, 'floor'), gap: overall?.real.slack ?? null, floorGap: overall?.floor.slack ?? null,
             qpEnd: { realistic: re.qp, floor: fl.qp },
             last: lastB ? { board: lastB.label, finish: lastB.real.finish, slack: lastB.real.slack, activity: lastAct?.label ?? null } : null,
-            at: Date.now(), source: 'research/hiscores-live.json', sourceAt: Date.parse(readFileSync(LIVE_HISCORES, 'utf8').match(/"takenAt"\s*:\s*"([^"]+)"/)?.[1] ?? '') || 0,
+            at: Date.now(), source: specMt ? '.practice/live/specialist-launch/hiscores.json' : 'research/hiscores-live.json',
+            sourceAt: Date.parse(snapshot.takenAt) || 0,
             options: 'Planner CLI scenario a. Travel on. Supplies require acquisition. Relaxed scheduling deadlines: ' + (re.boards.filter(b => b.sacrificed).map(b => b.id).join(', ') || 'none'),
         };
         raceCache = { key, value };

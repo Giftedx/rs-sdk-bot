@@ -57,10 +57,15 @@ test('the public plan prices Slayer and a legacy activity file keeps provisional
     const { main, collection } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
     expect(main.modelTicks).toBeGreaterThan(62881);
     expect(main.gapTicks).toBe(Math.max(0, main.modelTicks! - 98_000));
-    expect(main.evidence.some(e => /^[1-9]\d* .*unmeasured/.test(e.gap ?? ''))).toBe(true);
+    expect(main.evidence.some(e => /^0 of [1-9]\d* .*unmeasured/.test(e.gap ?? ''))).toBe(true);
     expect(collection.missing.some(m => m.consumer === 'main Overall')).toBe(true);
     const file = join(path, 'haggis-boards.json');
     const pack = JSON.parse(readFileSync(file, 'utf8'));
+    const provisional = structuredClone(pack);
+    provisional.activities.find((a: { id: string }) => a.id === 'fletch').evidence = 'ESTIMATE';
+    write(file, provisional);
+    const changed = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
+    expect(changed.main.evidence.some(e => /^1 of [1-9]\d* .*unmeasured/.test(e.gap ?? ''))).toBe(true);
     pack.activities = pack.activities.filter((a: { publicOnly?: boolean }) => !a.publicOnly);
     write(file, pack);
     const { main: partial, collection: staged } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
