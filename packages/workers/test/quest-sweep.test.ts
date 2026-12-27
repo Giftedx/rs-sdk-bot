@@ -3669,6 +3669,10 @@ test('a preset melee weapon the account does not own gives way to its best owned
     // mithril scimitars replace the rune scimitar when wieldable, unlisted weapons (bronze sword 1277) do not, and
     // Excalibur remains the fallback when no listed scimitar is owned.
     const grail = new Map([[1333, 1]]);
+    const swords = [{ id: 1333, count: 1 }, { id: 35, count: 1 }];
+    expect([...withOwnedWeapon(grail, swords, level, tradeable, 'grail')]).toEqual([[35, 1]]);
+    expect([...withOwnedWeapon(grail, swords, level, tradeable, 'merlin')]).toEqual([[1333, 1]]);
+    expect([...withOwnedWeapon(grail, [...swords, { id: 1329, count: 1 }], level, tradeable, 'grail')]).toEqual([[1329, 1]]);
     expect([...withOwnedWeapon(grail, [{ id: 1277, count: 1 }], level, tradeable, 'grail')]).toEqual([[1333, 1]]);
     expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[1331, 1]]);
     expect([...withOwnedWeapon(grail, [{ id: 1329, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[1329, 1]]);
