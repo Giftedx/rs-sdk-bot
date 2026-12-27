@@ -180,6 +180,11 @@ async function rubGloryDest(
     throw Error(`haggis-stage7: Glory teleport matching ${destRe.source} failed`);
 }
 
+export function gloryToEdgeville(main: Session, stop: () => boolean) {
+    return rubGloryDest(main, /edgeville/i,
+        p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
+}
+
 export function chargedGamesNecklace(items: readonly { id: number; count: number }[]) {
     return GAMES_NECKLACE_IDS.find(id => items.some(item => item.id === id && item.count > 0));
 }
@@ -580,12 +585,7 @@ export async function runHaggisStage7(
         await runImpCatcher(main, Math.max(400, cap - (main.tick() - t0)));
         const magicAfterImp = level(main, 'Magic');
         await clearDialogs(main, m, 'close');
-        await rubGloryDest(
-            main,
-            /edgeville/i,
-            p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515,
-            isStopped,
-        );
+        await gloryToEdgeville(main, isStopped);
         const toEdge = await goTo(
             main,
             world,
@@ -640,12 +640,7 @@ export async function runHaggisStage7(
         if (herbloreAfterDruidic < 28 || xp(main, 'Herblore') < 6_250) {
             throw Error(`haggis-stage7: Druidic Ritual ended at Herblore ${herbloreAfterDruidic} (${xp(main, 'Herblore')} xp)`);
         }
-        await rubGloryDest(
-            main,
-            /edgeville/i,
-            p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515,
-            isStopped,
-        );
+        await gloryToEdgeville(main, isStopped);
         const backEdge = await goTo(
             main,
             world,

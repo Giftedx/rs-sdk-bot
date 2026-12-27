@@ -78,7 +78,7 @@ import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-st
 import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
 import { runQuestBall } from '../generated/quest-ball';
 import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
-import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, runDruidicRitualLowCombat, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
+import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToEdgeville, runDruidicRitualLowCombat, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
 const BANKER_SUFFIXES = ['k', 'l', 'm'] as const;
@@ -571,8 +571,7 @@ async function druidAndHerblore(main: Session, stop: () => boolean) {
     const back = main.tick();
     if ((main.sdk.getSkillXp('Herblore') ?? 0) < 6250) throw Error('Missing Druidic Ritual reward');
     console.log(`DRUID ticks=${back - m.t0} xp=${main.sdk.getSkillXp('Herblore')}`);
-    await rubTeleport(main, GLORY_IDS, /edgeville/i,
-        p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
+    await gloryToEdgeville(main, stop);
     await walkWaypointsSafe(main, [[EDGEVILLE_BANK_SPOT.x, EDGEVILLE_BANK_SPOT.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
     const start = main.tick();
