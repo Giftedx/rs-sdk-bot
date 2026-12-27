@@ -136,6 +136,25 @@ keeps last-run estimates. It is not a receipt ledger for concurrent writes to di
 
 **Claim:** each of the 69 quest cases passes at seeds 7, 8 and 9. A run of all 69 at seeds 8 and 9 found four that passed at seed 7 and failed at seed 9. Each had a cause in the game rules, not in the roll alone: `fluffs` (a route through a crate npc that the engine refuses), `eadgar` (thrower trolls on the plateau path, 99 to 47 hp with no prayer), `legends` (the bowl blessing fails 98 in 100 at 99 prayer points and 59 in 100 at 42, `gujuo.rs2`), `mm` (the monkey minder walks away from the cage for more than 100 ticks). **Conditions:** lockstep, a new engine for each case. **Evidence:** `bun run bench '^quester:quest:' --all --seeds 8,9`; then each of the four at `--seeds 7,8,9` after its change: `fluffs` 327, 322, 374 ticks; `eadgar` 1987, 2049, 1988; `legends` 4330, 3708, 4202; `mm` 4620, 4571, 4371. **Gap:** the other 65 quests ran at seeds 8 and 9 before these four changes and at seed 7 for the baseline, not in one run of three seeds; three seeds do not prove a quest safe at every roll.
 
+## Haggis bank and quest jobs
+
+**Claim.** The wine finishes during the enchantment job. The Witch's House and Fight Arena kits pass on the Waterfall route's combat levels.
+**Conditions.** The jobs start at the Draynor bank booth, the boy or Lady Servil with the kit in place. Random events are off.
+**Evidence.** [Hosted practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040251707) at `e5b0beee94`. Each cell gives worker ticks and ledger ticks.
+
+| Case | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| `extra:haggis-cook-35` with Magic | 3 + 294 / 301 | 3 + 294 / 301 | 3 + 294 / 301 |
+| `extra:haggis-magic-anvil` alone | 286 / 290 | 286 / 290 | 286 / 290 |
+| `extra:haggis-witch` | 299 / 301 | 312 / 314 | 302 / 304 |
+| `extra:haggis-arena-whip` | 406 / 408 | 391 / 393 | 438 / 440 |
+| `extra:haggis-arena-dagger` | 425 / 427 | 441 / 443 | 454 / 456 |
+
+Eight Fruit Blasts give 12,000 XP. One jug starts the timer with 600 wines in the bank. Cooking 99 lands 21 ticks into Magic on all three seeds. From Magic 53 the worker enchants 9 ruby rings and 81 diamond rings for 148,950 XP. Use the joined time when the worker must also clear the Cooking level page and bank the drinks.
+
+Fire Wave at Magic 75, Prayer 43, Defence 1 and 10 Hitpoints gives 4 quest points and 162,892 / 162,897 / 162,897 Hitpoints XP including the quest reward. Fight Arena at max melee gives 2 points and 54,375 Thieving XP with either weapon.
+**Gap.** The walks, supply handoffs and full fresh clock need a rehearsal.
+
 ## Planner quest rows
 
 **Claim:** 22 single-quest rows of the planner (`packages/planner/src/haggis-boards.json`) hold the lockstep ticks of their bench case: the floor is the best of seeds 7, 8 and 9, and the realistic value is the worst. With the rows of this table and the measured rows of the other research files the modelled Overall finish is 33,829 ticks at floor rates and 35,703 at realistic rates (`bun packages/planner/src/haggis-cli.ts`, scenario a). **Conditions:** lockstep, a new engine for each case, three engines at a time; each case starts from the preset that its row names. **Evidence:** `bun run bench '^quester:quest:(<the cases below>)$' --parallel 3 --seed <7, 8 or 9>`; rows in `.practice/aio-bench/planner-rows-s7.json`, `planner-rows-s8.json` and `planner-rows-s9.json`:
