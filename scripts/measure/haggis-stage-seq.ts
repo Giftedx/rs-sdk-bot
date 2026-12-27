@@ -30,7 +30,9 @@ import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { slayerDelivery } from './bench-case-helpers';
-import { readPracticeSave } from '../../packages/core/src/player-save';
+import { readPracticeSave, saveClock } from '../../packages/core/src/player-save';
+import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
+import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
 import { loadItems } from '../../packages/knowledge/src/catalog-items';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
@@ -202,7 +204,7 @@ export function buildStageSeqPlan(wineCount = DEFAULT_WINE_COUNT): StageSeqPlan 
 
 function readPlaytimeTicks(account: string): number | null {
     try {
-        return readFileSync(playerSavePath(account)).readInt32BE(24);
+        return saveClock(readFileSync(playerSavePath(account))).playtime;
     } catch {
         return null;
     }
@@ -474,6 +476,8 @@ async function stageBill(opener: boolean) {
                 varps: { 281: 1000, 173: 1 }, inventory: i ? batches[i - 1]! : [], bank: [],
             });
         }
+        const initial = readPlaytimeTicks(mainName);
+        if (initial === null) throw Error('Missing practice start clock');
         const stack = await startIsolatedStack();
         try {
             let stopped = false;
@@ -484,7 +488,7 @@ async function stageBill(opener: boolean) {
             try {
                 await tick(main, 2);
                 const m = meter(main, 'Runecraft');
-                const isStopped = () => stopped || main.tick() - start >= (opener ? 1200 : 500);
+                const isStopped = () => stopped || main.tick() - start >= (opener ? 2000 : 500);
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
                     if (!(await equipBatchFastOrBot(main, [1381], { stop: isStopped })).ok) throw Error('Missing air staff');
@@ -496,7 +500,12 @@ async function stageBill(opener: boolean) {
                 }
                 const from = opener ? 1 : 0;
                 await bankDeliveries(main, mainName, helpers.slice(from), batches.slice(from), m, isStopped, stop);
-                if (opener) console.log('DELIVERED ' + await runDeliveredBankPrep(main));
+                if (opener) {
+                    console.log('DELIVERED ' + await runDeliveredBankPrep(main));
+                    const prayer = await runPrayer(main, { target: 99, cap: 1000, maximum: 560, bone: DRAGON_BONES, held: true, reserve: 0, stop: isStopped });
+                    if (!prayer.targetMet) throw Error('Prayer incomplete ' + JSON.stringify(prayer));
+                    console.log(`PRAYER buried=${prayer.buried} xp=${prayer.finalXp}`);
+                }
                 pass = true;
             } finally {
                 if (!await settle([main], pass, 'Overall supply handoff') && pass) throw Error('Staging logout failed');
@@ -505,18 +514,21 @@ async function stageBill(opener: boolean) {
             await stack.stop();
         }
         const save = readPracticeSave(playerSavePath(mainName));
+        const final = readPlaytimeTicks(mainName);
+        if (final === null || final <= initial) throw Error('Practice clock did not advance');
+        const clock = `playtime=${final} initial=${initial} loggedTicks=${final - initial}`;
         if (opener) {
-            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20]] as const) {
+            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, 99]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 if (!skill || skill.level < target) throw Error(`Opening skill ${index} saved at ${skill?.level}, need ${target}`);
             }
-            console.log(`OPENING pass deliveries=${batches.length} playtime=${readPlaytimeTicks(mainName)}`);
+            console.log(`OPENING pass deliveries=${batches.length} ${clock}`);
             return;
         }
         const bank = save.inventories[95] ?? [];
         const missing = stock.filter(i => !bank.some(s => s.id === i.id && s.count === i.count));
         if (missing.length || bank.length !== stock.length) throw Error(`Staging mismatch: ${bank.length} bank slots, expected ${JSON.stringify(missing)}`);
-        console.log(`STAGING pass items=${stock.length} deliveries=${batches.length} playtime=${readPlaytimeTicks(mainName)}`);
+        console.log(`STAGING pass items=${stock.length} deliveries=${batches.length} ${clock}`);
     } finally {
         for (const name of created) {
             rmSync(botDir(name), { recursive: true, force: true });
@@ -525,7 +537,7 @@ async function stageBill(opener: boolean) {
     }
 }
 
-async function runIsolated(billOnly = false, opener = false): Promise<void> {
+async function runIsolated(mode: 'sequence' | 'bill' | 'opening' = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -535,7 +547,7 @@ async function runIsolated(billOnly = false, opener = false): Promise<void> {
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
-    if (billOnly) return stageBill(opener);
+    if (mode !== 'sequence') return stageBill(mode === 'opening');
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
     const plan = buildStageSeqPlan(wineCount);
@@ -617,8 +629,8 @@ if (import.meta.main) {
     try {
         const [name, mode, courier] = process.argv.slice(2);
         if ((!name || name === '--isolated') && !mode) await runIsolated();
-        else if (name === '--isolated-bill' && !mode) await runIsolated(true);
-        else if (name === '--isolated-opening' && !mode) await runIsolated(true, true);
+        else if (name === '--isolated-bill' && !mode) await runIsolated('bill');
+        else if (name === '--isolated-opening' && !mode) await runIsolated('opening');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
         process.exit(0);
