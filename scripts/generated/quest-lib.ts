@@ -1966,25 +1966,26 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // Before a melee fight of an account whose build has a level cap (a Defence 1 account): the style of the wielded
     // weapon, or of the bare hands, that gives its XP to Strength and Hitpoints only (giantStyle). The engine keeps one
-    // style index for every weapon tab, so a fight needs this call after each change of the weapon. A tab with no such
-    // style, or one the client does not know, fails the quest before the first hit.
+    // style index for every weapon tab, so a fight needs this call after each change of the weapon.
+    // Only the quest melee helper can fall back to Attack for a maxed melee account.
     // The same for any one skill: `styleOnly(label, 'Ranged')` sets the bow style that trains only Ranged (rapid), so a
     // fight gives no Defence XP from the long range style.
-    const styleOnly = async (label: string, skill: string): Promise<void> => {
+    const selectStyle = async (label: string, skill: string, questMelee: boolean): Promise<void> => {
         const tab = () => st()?.combatStyle;
         const wielded = (): string => s.sdk.getEquipment().find((i: any) => i.slot === 3)?.name || 'Unarmed';
         await waitUntil(s, () => !!tab()?.known && tab()?.weaponName === wielded(), { timeoutTicks: 10 });
-        const { giantStyle } = await loadCombat();
+        const { giantStyle, questStrengthStyle } = await loadCombat();
         let style: ReturnType<typeof giantStyle>;
         try {
             if (tab()?.weaponName !== wielded()) throw Error(`combat tab shows ${tab()?.weaponName}, wielded ${wielded()}`);
-            style = giantStyle(tab(), skill);
+            style = questMelee ? questStrengthStyle(tab(), k => s.sdk.getSkill(k)?.baseLevel ?? 0) : giantStyle(tab(), skill);
         } catch (e) { return fail(`${label}: no ${skill}-only style: ${e instanceof Error ? e.message : String(e)}`); }
         const set = () => { const c = tab(); return !!c?.known && c.currentStyle === style.index && c.weaponName === style.weapon; };
         if (!await setCombatStyleSeen(s, () => s.sdk.sendSetCombatStyle(style.index), set)) await fail(`${label}: style ${style.name} of ${style.weapon} unobserved`);
         console.log(`STYLE ${label} ${style.weapon} ${style.index} ${style.name} ${T()}`);
     };
-    const strengthStyle = (label: string): Promise<void> => styleOnly(label, 'Strength');
+    const styleOnly = (label: string, skill: string): Promise<void> => selectStyle(label, skill, false);
+    const strengthStyle = (label: string): Promise<void> => selectStyle(label, 'Strength', true);
     // The quest stage to start from: the script's own env override (a debug preset), else the stage that the quest sweep
     // read from the journal of a started quest (packages/workers/src/quest/resume.ts), else 0.
     const stageFrom = (env: string): number => {

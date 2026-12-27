@@ -72,6 +72,7 @@ import {
     giantCredit,
     giantKillLimit,
     giantStyle,
+    questStrengthStyle,
     giantTraining,
     guardArdougneTrainingWalker,
     guardCowWalker,
@@ -1441,6 +1442,20 @@ test('combatTargetFinished detects kill, stolen aggro, and sustained disengageme
 });
 
 describe('gather-combat-giant', () => {
+test('a quest can use a whip on maxed melee without changing training builds', () => {
+    const tab = { known: true, weaponName: 'Abyssal whip', currentStyle: 1, styles: [
+        { index: 0, name: 'Flick', trainsSkills: ['Attack'] },
+        { index: 1, name: 'Lash', trainsSkills: ['Attack', 'Strength', 'Defence'] },
+        { index: 2, name: 'Deflect', trainsSkills: ['Defence'] },
+    ] };
+    expect(questStrengthStyle(tab, () => 99).index).toBe(0);
+    for (const missing of ['Attack', 'Strength', 'Defence']) {
+        expect(() => questStrengthStyle(tab, skill => skill === missing ? 98 : 99)).toThrow('only Strength');
+    }
+    expect(() => questStrengthStyle({ ...tab, known: false }, () => 99)).toThrow('unknown');
+    expect(() => giantStyle(tab, 'Strength')).toThrow('only Strength');
+    expect(questStrengthStyle({ ...tab, styles: SWORD_TAB }, () => 99).index).toBe(1);
+});
 const SWORD_TAB=[{index:0,name:'Stab',trainsSkills:['Attack']},{index:1,name:'Lunge',trainsSkills:['Strength']},{index:2,name:'Slash',trainsSkills:['Strength']},{index:3,name:'Block',trainsSkills:['Defence']}];
 test('giant style comes from the wielded tab: exact single skill only, unknown or missing fails clearly',()=>{
     expect(giantStyle({known:true,weaponName:'Silverlight',currentStyle:0,styles:SWORD_TAB},'Strength')).toEqual({index:1,name:'Lunge',weapon:'Silverlight'});
