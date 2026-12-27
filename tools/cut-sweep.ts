@@ -102,9 +102,13 @@ export function cutFailure(log: string): { step: string | null; line: string | n
     return { step: named ?? (last ? clip(last, 160) : null), line: failed && clip(failed, 320) };
 }
 
+/** A row with no work left logs in nothing, so the bench finds no end save and calls it failed. Live takes 0 to 3 ticks there. */
+const endedOffline = (log: string | null): boolean => !!log && /^PLAN_ROW_IDLE \{/m.test(log) && /^RESULT ok live \S+ complete offline\r?$/m.test(log);
+
 /** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
 export function readCut(cut: Cut, seed: number, out: string, log: string | null, wallMs: number): CutResult {
-    const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), row = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null } : null;
+    const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), played = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null } : null;
+    const row = played && !played.ok && endedOffline(log) ? { ok: true, ticks: 0 } : played;
     const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[]; crash?: CutCrash } : null;
     const fail = row?.ok ? { step: null, line: null } : cutFailure(log ?? out);
     return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...fail, wallMs };
@@ -142,7 +146,7 @@ export const liveCuts = (rows: readonly string[], stages: Readonly<Record<string
 
 /** One line that says how near the rows come to live. */
 export function liveScore(results: readonly CutResult[]): string {
-    const done = results.filter(r => r.ok && r.ticks && r.uncut), sum = (of: (r: CutResult) => number) => done.reduce((n, r) => n + of(r), 0);
+    const done = results.filter(r => r.ok && r.ticks !== null && r.uncut), sum = (of: (r: CutResult) => number) => done.reduce((n, r) => n + of(r), 0);
     const near = done.filter(r => Math.abs(r.ticks! - r.uncut!) <= Math.max(10, 0.1 * r.uncut!)).length;
     return `LIVE_SCORE ${JSON.stringify({ rows: done.length, near, live: sum(r => r.uncut!), practice: sum(r => r.ticks!), failed: results.length - done.length })}`;
 }

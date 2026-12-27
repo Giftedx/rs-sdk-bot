@@ -96,6 +96,14 @@ describe('a finished cut', () => {
         expect(recut(drop, mark)).toBeNull();
     });
 
+    test('a row with no work left passes with 0 ticks, and one that stopped does not', () => {
+        const cut: Cut = { row: 'wc-36-unlock', at: 0, tick: 0, tasks: 0, uncut: 1 }, out = 'AUDIT_STAGE {"seed":7,"i":32,"id":"wc-36-unlock","ok":false,"ticks":null}';
+        const idle = 'PLAN_ROW_IDLE {"stage":"plan-32-wc-36-unlock"}\n', done = readCut(cut, 7, out, idle + 'RESULT ok live scripts/x.ts complete offline\n', 10);
+        expect(done).toMatchObject({ ok: true, ticks: 0, line: null });
+        expect(liveScore([done])).toBe('LIVE_SCORE {"rows":1,"near":1,"live":1,"practice":0,"failed":0}');
+        expect(readCut(cut, 7, out, idle + 'RESULT fail Error: outputs not met: qp 0 < 43\n', 10).ok).toBe(false);
+    });
+
     test('a probe that printed no stage is a failed cut with its last error line', () => {
         expect(readCut(cut, 7, 'Error: Probe needs a matching traced session\n', null, 10)).toMatchObject({ ok: false, line: 'Error: Probe needs a matching traced session' });
     });

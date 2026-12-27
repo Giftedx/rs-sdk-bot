@@ -551,7 +551,7 @@ export async function runBenchCase(
         const seen = !partner && opts.startSave ? readSeenGoods(opts.startSave) : null;
         if (seen) {
           mkdirSync(simStatusDir(), { recursive: true });
-          writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify(goodsStatusRow(seen, name, `127.0.0.1:${enginePort}`, Date.now(), id => itemsById().get(id)?.name)));
+          writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify({ ...goodsStatusRow(seen, name, `127.0.0.1:${enginePort}`, Date.now(), id => itemsById().get(id)?.name), ...(startState ? { pos: startState.position } : {}) }));
         }
         if (c.bankSeen && !partner) {
           mkdirSync(simStatusDir(), { recursive: true });
