@@ -1052,7 +1052,9 @@ export async function recoverDroppedDragonLoot(
     stop: () => boolean,
 ): Promise<boolean> {
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const danger = () => stop() || hp() < 35 || !!s.sdk.getState()?.player?.isDead;
+    // Return under the shield after a hit. Crossing to a second pile can spend the last food.
+    const startHp = hp();
+    const danger = () => stop() || hp() < startHp || !!s.sdk.getState()?.player?.isDead;
     if (hp() < CAMP_WALK_MIN_HP || s.sdk.getInventory().length >= 28) return false;
     // A pile the own-kill guard refuses is not walked to: the walk itself is the risk.
     const targets = findRecoverableDragonLoot(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, wantedIds);
@@ -1092,7 +1094,7 @@ export async function recoverDroppedDragonLoot(
                 await s.sdk.sendWalk(safe.x, safe.z);
                 await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
             }
-            if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            if (onSafe() && !returnStop() && !s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
                 const reEquip = [MAGIC_SHORTBOW_ID, ...(heldCount(s, arrowId) > 0 ? [arrowId] : [])];
                 const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
                 if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
@@ -1200,7 +1202,8 @@ export async function collectCampArrows(
     const total = () => heldCount(s, arrowId) + (s.sdk.getEquipment().find(i => i.slot === 13 && i.id === arrowId)?.count ?? 0);
     const before = total();
     console.log('RANGED_DRAGONS_ARROW_PICK start ' + JSON.stringify({ piles: piles().length, before }));
-    const danger = () => stop() || hp() < 40 || !!s.sdk.getState()?.player?.isDead;
+    const startHp = hp();
+    const danger = () => stop() || hp() < startHp || !!s.sdk.getState()?.player?.isDead;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
     if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) <= 0) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
     const meleeProtect = startDragonLootProtect(s);
@@ -1234,7 +1237,7 @@ export async function collectCampArrows(
                 await s.sdk.sendWalk(safe.x, safe.z);
                 await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
             }
-            if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            if (onSafe() && !returnStop() && !s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
                 const reEquip = [MAGIC_SHORTBOW_ID, ...(s.sdk.getInventory().some(i => i.id === arrowId) ? [arrowId] : [])];
                 const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
                 if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
@@ -1353,6 +1356,8 @@ export async function campBlueDragonKills(
     let arrowId = selectActiveArrowId();
     const initialRetaliate = s.sdk.getState()?.autoRetaliateEnabled;
     const equipBowAndArrows = async () => {
+        const p = s.sdk.getState()?.player;
+        if (!p || p.worldX !== campProfile.safe.x || p.worldZ !== campProfile.safe.z || o.stop()) return;
         arrowId = selectActiveArrowId();
         const want: number[] = [];
         if (!s.sdk.getEquipment().some(e => e.id === MAGIC_SHORTBOW_ID && e.slot === 3) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
@@ -1593,7 +1598,10 @@ export async function campBlueDragonKills(
             } catch (e) {
                 if (!isCampStagingError(e)) throw e;
                 console.log('RANGED_DRAGONS_CAMP_RESTAGE ' + JSON.stringify({ error: String(e) }));
-                await returnToCampSafe(s, campProfile.safe, o.stop);
+                if (!await returnToCampSafe(s, campProfile.safe, o.stop)) {
+                    failure = 'could not reach safespot to re-equip bow';
+                    break;
+                }
                 await equipBowAndArrows();
                 try {
                     res = await runRangedCamp(s, campProfile, campOpts);

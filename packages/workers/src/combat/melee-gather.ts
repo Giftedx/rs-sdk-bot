@@ -2973,6 +2973,24 @@ export function fightSiteWalkTicks(from: { x: number; z: number } | undefined, t
     return 10 + 3 * Math.min(d, 20);
 }
 
+// Bound a motionless attempt, not the path length. After a rejected click there must still be
+// time for the picker to try another side or opponent before the 25-tick session stand guard.
+export function stalledApproach(tick: () => number, player: () => { worldX: number; worldZ: number; level: number } | null | undefined) {
+    let from = tick();
+    const last = player();
+    let x = last?.worldX, z = last?.worldZ, level = last?.level;
+    return () => {
+        const p = player();
+        if (!p || p.worldX !== x || p.worldZ !== z || p.level !== level) {
+            from = tick();
+            x = p?.worldX;
+            z = p?.worldZ;
+            level = p?.level;
+        }
+        return tick() - from >= 6;
+    };
+}
+
 async function combatGroundWalk(
     s: CombatSession,
     x: number,
@@ -2986,14 +3004,17 @@ async function combatGroundWalk(
 ): Promise<boolean> {
     const pos = () => s.sdk.getState()?.player;
     const a = s.tick();
-    for (let i = 0; i < (siteTicks !== undefined ? 1 : 3) && !travelStop(); i++) {
+    const stalled = siteTicks !== undefined && stalledApproach(() => s.tick(), pos);
+    const stop = () => travelStop() || (stalled && stalled());
+    for (let i = 0; i < (siteTicks !== undefined ? 1 : 3) && !stop(); i++) {
         if (pos()?.level !== 0) await combatDescend(s, travelStop);
         const p = pos();
         if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
         const via = p && p.level === 0 ? surfaceWaypointsFor({ x: p.worldX, z: p.worldZ }, { x, z }, tol) : undefined;
         if (via) {
-            const localRes = await walkPath(await localSurfaceWalker(s), via, { stop: travelStop, maxTicks: 300 });
-            if (localRes.ok || travelStop()) {
+            const localRes = await walkPath(await localSurfaceWalker(s), via, { stop, maxTicks: siteTicks ?? 300 });
+            if (stop()) break;
+            if (localRes.ok) {
                 const afterLocal = pos();
                 if (afterLocal && Math.max(Math.abs(afterLocal.worldX - x), Math.abs(afterLocal.worldZ - z)) <= tol) break;
             }
@@ -3008,7 +3029,7 @@ async function combatGroundWalk(
         const cur = pos();
         const dist = cur ? Math.max(Math.abs(cur.worldX - x), Math.abs(cur.worldZ - z)) : Infinity;
         const walker = dist <= 48 ? await localSurfaceWalker(s) : await sessionWalker(s as Session);
-        const r = await walkPath(walker, [{ x, z, tol }], { stop: travelStop, maxTicks: siteTicks ?? 500 });
+        const r = await walkPath(walker, [{ x, z, tol }], { stop, maxTicks: siteTicks ?? 500 });
         if (!r.ok) {
             if (logWalkFail) console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
             await waitTicks(s, 1);
@@ -3077,6 +3098,7 @@ async function engageGenericCombatTarget(
     const attackRef = attackOp !== undefined ? { npcIndex: monster.index, optionIndex: attackOp } : undefined;
     const budget = new TickInputBudget(() => s.tick());
     const began = s.tick();
+    const stalled = stalledApproach(() => s.tick(), () => s.sdk.getState()?.player);
     let engaged = a.engaged;
     let idleTicks = 0;
     let dead = false;
@@ -3103,6 +3125,10 @@ async function engageGenericCombatTarget(
             break;
         }
         const active = !!st?.player?.combat?.inCombat || !!npc?.inCombat;
+        if (!active && !engaged && !xpGain && stalled()) {
+            idleTicks = 2;
+            break;
+        }
         if (active) idleTicks = 0;
         else if (engaged || ((npc?.distance ?? 99) <= 2 && s.tick() - began >= 2) || s.tick() - began >= 15) idleTicks++;
 

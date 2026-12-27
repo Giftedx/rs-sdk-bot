@@ -1334,7 +1334,8 @@ describe('dragon off-safespot loot melee protection', () => {
                     const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
                     if (idx >= 0) {
                         const g = ground.splice(idx, 1)[0]!;
-                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                        // Slots 0 and 2 are reserved by the shield/bow swap in this fixture.
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 3 });
                     }
                     return { success: true };
                 },
@@ -1350,6 +1351,26 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(recovered).toBe(true);
             expect(inv.filter(i => i.id === 536).length).toBe(2);
             expect(ground.length).toBe(0);
+
+            // If the first pickup costs HP, retreat before crossing the room for another drop.
+            ground.push(...[2904, 2899].map(x => ({ id: 536, name: 'Dragon bones', x, z: 9803, count: 1, reachable: true })));
+            const pickup = s.sdk.sendPickup;
+            s.sdk.sendPickup = async (x: number, z: number, id: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                s.sdk.getSkill = () => ({ level: 70, baseLevel: 99 });
+                return pickup(x, z, id);
+            };
+            await recoverDroppedDragonLoot(s, safe, 884, [536], () => false);
+            expect(ground).toHaveLength(1);
+            expect(player.worldZ).toBe(safe.z);
+            expect(eq.some(i => i.id === MAGIC_SHORTBOW_ID)).toBe(true);
+
+            // If the return walk fails, keep the shield equipped.
+            s.sdk.sendWalk = async () => ({ success: false });
+            await recoverDroppedDragonLoot(s, safe, 884, [536], () => false);
+            expect(player.worldZ).not.toBe(safe.z);
+            expect(eq.some(i => i.id === ANTIDRAGON_SHIELD_ID)).toBe(true);
         } finally {
             clearInterval(timer);
         }
