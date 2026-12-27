@@ -8,8 +8,13 @@ import {
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
+import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('a handoff at an open bank does not send another booth interaction', async () => {
+        const main = { tick: () => 30, sdk: { getState: () => ({ bank: { isOpen: true } }), getSkillXp: () => 0 } } as unknown as Parameters<typeof openBank>[0];
+        expect(await openBank(main, meter(main, 'Bank'))).toBe(0);
+    });
     test('the Vampire Slayer pack comes from the bill and reuses the glory after one charge', () => {
         const { stock, vampire } = buildStagingPlan(true);
         expect(vampire).toContainEqual({ id: 1710, amount: 1 });
