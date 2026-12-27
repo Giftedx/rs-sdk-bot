@@ -1,5 +1,19 @@
 import { expect, test } from 'bun:test';
-import { fightSiteWalkTicks, levelUpHoldsFight } from '../src/combat/melee-gather';
+import { fightSiteWalkTicks, levelUpHoldsFight, stalledApproach } from '../src/combat/melee-gather';
+
+test('a stalled approach leaves time for another target before the session stand limit', () => {
+    let tick = 100;
+    const player = { worldX: 3109, worldZ: 3166, level: 0 };
+    const stalled = stalledApproach(() => tick, () => player);
+    for (; tick < 130; tick++) {
+        if (tick % 4 === 0) player.worldZ++;
+        expect(stalled()).toBe(false);
+    }
+    tick = 134;
+    expect(stalled()).toBe(true);
+    player.level++;
+    expect(stalled()).toBe(false);
+});
 import { recordOpHeldInputDelay } from '../../core/src/sustain';
 
 test('a walk inside the fight site gets 3 ticks a tile and 10 more, at most 70', () => {
