@@ -694,6 +694,11 @@ export function jailRelogPays(exits: readonly number[], dialTicks: number): bool
 
 export type JailDashBranch = 'direct' | 'south' | 'hold';
 
+/** The west exit from the jail to the first turn east, outside the patrol and the cell. */
+export function inJailArcherLane(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2763 && p.worldX <= 2769 && p.worldZ >= 2790 && p.worldZ <= 2799;
+}
+
 /**
  * How the bot runs from the lane top (2772,2801) west past the guards' rest room door (x 2767-2768, z 2800) to
  * 2764,2798, with no guard SW tile within 1 tile of its path (mm_jail.rs2:182):

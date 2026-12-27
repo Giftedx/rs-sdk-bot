@@ -34,6 +34,7 @@ import {
     auntLoginWait,
     auntTicksToGarden,
     jailDashBranch,
+    inJailArcherLane,
     jailExitNarrow,
     jailExitTicks,
     jailPickBranch,
@@ -1389,7 +1390,15 @@ try {
         const g = pts0[pts0.length - 1]!;
         for (let i = 0; i < 12 && !q.near(g.x, g.z, g.tol ?? 2); i++) {
             if (inCell()) { rejails++; await knockout(`${label} rejail`); await freed?.(); }
-            await walkStop(label, i === 0 ? pts0 : (retry ?? [g]), inCell);
+            // Missiles must be on when the archer shoots, before the turn at 2765,2792.
+            // A spider can take the guard's attention while the archer has no visible target.
+            let cover = q.prayerGuardOn() && inJailArcherLane(q.pos()) ? q.protectPrayer(PFMISS) : null;
+            try {
+                await walkStop(label, i === 0 ? pts0 : (retry ?? [g]), () => {
+                    if (cover && !inJailArcherLane(q.pos())) { cover.release(); cover = null; }
+                    return inCell();
+                });
+            } finally { cover?.release(); }
             if (!q.near(g.x, g.z, (g.tol ?? 2) + 1) && !inCell()) {
                 await q.waitUntil(() => inCell() || q.near(g.x, g.z, (g.tol ?? 2) + 1), 6);
             }

@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
@@ -1350,12 +1350,14 @@ export const PLAN_ACCOUNT_ENV = 'IRONMAN_PLAN_ACCOUNT';
 function practicePlan() {
     const value = process.env.IRONMAN_PUBLIC_PLAN;
     if (!value || value === 'trial') return undefined;
-    const input = JSON.parse(value) as { order: string[]; measurements: PublicIronmanMeasurements };
+    const input = JSON.parse(value) as { order: string[]; measurements: PublicIronmanMeasurements; cuts?: string[] };
     const activities = withPublicIronmanActivities(loadIronmanActivities(), input.measurements);
     const ids = new Set(input.order);
     if (!Array.isArray(input.order) || ids.size !== input.order.length || activities.length !== ids.size || activities.some(a => !ids.has(a.id)))
         throw Error('Public practice needs every activity exactly once');
-    return { order: input.order, activities };
+    if (input.cuts !== undefined && (!Array.isArray(input.cuts) || input.cuts.some(c => typeof c !== 'string') || new Set(input.cuts).size !== input.cuts.length))
+        throw Error('Public practice needs a list of distinct order cuts');
+    return { order: input.order, activities, cuts: input.cuts };
 }
 
 function rehearsalOrder(order: string[]) {
@@ -1389,9 +1391,20 @@ export function planOrderFor(account: string | undefined): string[] {
     return rehearsalOrder(order);
 }
 
-/** The cuts of planOrder: the changes of rows that the order of IRONMAN_PLAN_ACCOUNT names (ironman-schedule.ts ORDER_CUTS). */
+// A trial places Slayer and Fenkenstrain by hand. A measured plan can supply its cuts
+// explicitly or replay that same fresh order with the two measured jobs in place.
+function scheduleCuts(account: string | undefined, measured: ReturnType<typeof practicePlan>): string[] {
+    if (!process.env.IRONMAN_PUBLIC_PLAN) return loadIronmanAccountCuts(account);
+    if (!measured) return account && loadIronmanAccountOrder(account) ? loadIronmanAccountCuts(account) : loadIronmanNextCuts();
+    if (measured.cuts) return measured.cuts;
+    const base = (order: string[]) => order.filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain');
+    const fresh = base(loadIronmanNextOrder() ?? []), given = base(measured.order);
+    return fresh.length === given.length && fresh.every((id, i) => id === given[i]) ? loadIronmanNextCuts() : [];
+}
+
+/** The cuts used for both the price and the steps of this order. */
 export function planCuts(): string[] {
-    return process.env.IRONMAN_PUBLIC_PLAN ? [] : loadIronmanAccountCuts(process.env[PLAN_ACCOUNT_ENV]);
+    return scheduleCuts(process.env[PLAN_ACCOUNT_ENV], practicePlan());
 }
 
 /**
@@ -1447,7 +1460,7 @@ function scheduleFor(account: string | undefined) {
     const order = measured?.order ?? (isTrial
         ? planOrderFor(account).filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain')
         : planOrderFor(account));
-    const cuts = measured ? [] : loadIronmanAccountCuts(account);
+    const cuts = scheduleCuts(account, measured);
     const result = simulateIronmanSchedule(order, activities, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
     if (measured && (result.unfinishedBoards || result.boards.length !== 22)) throw Error('Incomplete public schedule');
     return result;
@@ -1805,6 +1818,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // The quests after it eat about 28 fish, and Dragon Slayer steals cakes for 363 to 407 ticks when the bank holds fewer
         // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
+    },
+    'river-reserve': {
+        'fish-3t-shilo': spec => stepReplace(spec, 'FISH_FOOD_LOADS=1', 'FISH_FOOD_LOADS=3'),
     },
     // The glass row waits logged out while the seaweed of Entrana grows, with 9 buckets and 18 glass a cycle. It casts no
     // Telekinetic Grab, so it visits no rune shop, and the laws of the Lundail trip cast teleports instead.

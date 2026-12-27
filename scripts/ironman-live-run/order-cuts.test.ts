@@ -428,6 +428,8 @@ describe('the cuts of an account order', () => {
     test('river-fish plays the fish row at the Lumbridge river, and the way to Imp Catcher buys its rod and feathers', () => {
         const cuts = ['river-fish'], env = (own: string[]) => parseStep(texts('fish-3t-shilo', own)[0]!).env;
         expect(env(cuts)).toMatchObject({ FISH_BANK: 'lumbridge', FISH_COOK_99: '1', FISH_UNTIL_LEVEL: '99' });
+        expect(env(cuts).FISH_FOOD_LOADS).toBe('1');
+        expect(env([...cuts, 'river-reserve']).FISH_FOOD_LOADS).toBe('3');
         expect(env([]).FISH_BANK).not.toBe('lumbridge');
         expect(texts('imp-catcher', cuts)).toEqual([RIVER_KIT_STEP.text, ...texts('imp-catcher', [])]);
         const row = (own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === 'fish-3t-shilo')!;
@@ -435,6 +437,7 @@ describe('the cuts of an account order', () => {
         // The strict proof and the calibration of Shilo Village say nothing about the river.
         expect([row([]).strict, row([]).calibration].filter(Boolean).length).toBeGreaterThan(0);
         expect([row(cuts).strict, row(cuts).calibration]).toEqual([undefined, undefined]);
+        expect(row([...cuts, 'river-reserve']).setupTicks!.realistic).toBe(row(cuts).setupTicks!.realistic + 214);
         const buys = (xp: number, coins: number) => stepDecision(RIVER_KIT_STEP, view({ Fishing: xp }, [], coins)).run, at74 = xpForLevel(74);
         expect([buys(at74, 4_500), buys(at74 - 1, 4_500), buys(at74, 4_499), buys(xpForLevel(99), 4_500)]).toEqual([true, false, false, false]);
         // With the rod and the feathers owned the fish row costs nothing, so the runner farms no coins for it.

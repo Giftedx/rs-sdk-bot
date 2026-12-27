@@ -24,6 +24,7 @@ import {
     inAuntGarden,
     JAIL_FALLBACK_ITER,
     jailDashBranch,
+    inJailArcherLane,
     jailExitNarrow,
     jailExitTicks,
     jailPickBranch,
@@ -656,6 +657,17 @@ describe('Monkey Madness pure helpers', () => {
         }
         // Off her patrol there is no forecast: log in at once.
         expect(auntLoginWait({ x: 2750, z: 2790 }, 0, 10, 17, need)).toBe(0);
+    });
+
+    test('cover the archer at launch outside the jail, then return to the normal guard', () => {
+        for (const [worldX, worldZ] of [[2767, 2798], [2765, 2798], [2765, 2796], [2765, 2794], [2765, 2792]]) {
+            expect(inJailArcherLane({ worldX, worldZ, level: 0 })).toBe(true);
+        }
+        for (const [worldX, worldZ] of [[2771, 2794], [2771, 2792], [2765, 2788], [2785, 2792]]) {
+            expect(inJailArcherLane({ worldX, worldZ, level: 0 })).toBe(false);
+        }
+        expect(inJailArcherLane({ worldX: 2765, worldZ: 2792, level: 1 })).toBe(false);
+        expect(inJailArcherLane(undefined)).toBe(false);
     });
 
     test('jailDashBranch runs west only when no guard can come within 1 tile of the run', () => {
