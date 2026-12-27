@@ -157,12 +157,21 @@ export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined
     return undefined;
 }
 
+type CannonHandoff<T> = { QUEST_SESSION?: T; QUEST_SESSION_TAKEN?: () => void };
+export function takeCannonSession<T>(caller: T | undefined, handoff: CannonHandoff<T>) {
+    if (caller) return caller;
+    const staged = handoff.QUEST_SESSION;
+    if (staged) handoff.QUEST_SESSION_TAKEN?.();
+    return staged;
+}
+
 export async function runDwarfCannon(opts: DwarfCannonOptions = {}): Promise<{ ok: boolean; craftingXp: number; detail: string }> {
 const owned = !opts.session;
 const CAP = opts.cap ?? 3000;
 const EAT_AT = opts.eatAt ?? 40;
 const FROM_SET = opts.from ?? (process.env.FROM !== undefined ? Number(process.env.FROM) : undefined);
-const s = opts.session ?? await openBot(opts.bot ?? process.argv[2]!);
+const s = takeCannonSession(opts.session, opts.bot ? {} : globalThis as CannonHandoff<Session>)
+    ?? await openBot(opts.bot ?? process.argv[2]!);
 // A quest session uses explicit healing thresholds. Release on exit when sharing a caller session.
 const eatHold = holdSessionEater(s.sdk);
 let off: (() => void) | undefined;
@@ -659,4 +668,6 @@ try {
 if (import.meta.main) {
     const res = await runDwarfCannon({ bot: process.argv[2]! });
     if (!res.ok) process.exit(1);
+} else if ((globalThis as CannonHandoff<Session>).QUEST_SESSION) {
+    await runDwarfCannon();
 }
