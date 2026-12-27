@@ -125,8 +125,7 @@ async function runWind1To7(s: Session): Promise<string> {
 async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [number, number]>): Promise<void> {
     const m = meter(s, 'Bank');
     await clearDialogs(s, m, 'close');
-    // The last courier deposit leaves this interface open. A second booth click interrupts the withdrawals.
-    if (!bankOpen(s) && await openBank(s, m) < 0) throw Error('failed to open bank booth');
+    if (await openBank(s, m) < 0) throw Error('failed to open bank booth');
     const seen = new Set<number>();
     for (const it of inv(s)) {
         if ([564, 555, 561, 557].includes(it.id) || seen.has(it.id)) continue;
