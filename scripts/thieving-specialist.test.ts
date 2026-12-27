@@ -8,10 +8,13 @@ import {
 import { OBJ_PINEAPPLE_PIZZA } from './gathering-specialist-lib';
 
 describe('thieving-specialist residual optimizations', () => {
-    test('eatAnyFood returning true proceeds immediately with same-tick pickpocket despite stale pre-tick HP', async () => {
+    test.each([
+        { startHp: 3, maxHp: 99, startLevel: 55, npc: 'Knight of Ardougne' },
+        { startHp: 4, maxHp: 10, startLevel: 1, npc: 'Man' },
+    ])('eat before a stun reaches the flee line and pick on the same tick against $npc', async ({ startHp, maxHp, startLevel, npc }) => {
         let tick = 0;
-        let hp = 3; // At Knight stunDamage threshold (minSafeHp = 3)
-        let lvl = 55;
+        let hp: number = startHp;
+        let lvl: number = startLevel;
         let xp = 170_000;
         let pendingHeal = false;
         const inv: { id: number; name: string; count: number; slot: number }[] = [
@@ -22,7 +25,7 @@ describe('thieving-specialist residual optimizations', () => {
         const timer = setInterval(() => {
             tick++;
             if (pendingHeal) {
-                hp = 14;
+                hp = Math.min(maxHp, hp + 11);
                 pendingHeal = false;
             }
             for (const fn of [...listeners]) fn();
@@ -50,7 +53,7 @@ describe('thieving-specialist residual optimizations', () => {
             },
             sdk: {
                 getState: () => ({
-                    player: { worldX: 2661, worldZ: 3306, level: 0, hp, maxHp: 99 },
+                    player: { worldX: 2661, worldZ: 3306, level: 0, hp, maxHp },
                     inventory: inv,
                     gameMessages: [],
                     nearbyLocs: [],
@@ -58,7 +61,7 @@ describe('thieving-specialist residual optimizations', () => {
                         {
                             index: 10,
                             id: 23,
-                            name: 'Knight of Ardougne',
+                            name: npc,
                             x: 2661,
                             z: 3307,
                             distance: 1,
@@ -68,7 +71,7 @@ describe('thieving-specialist residual optimizations', () => {
                     ],
                 }),
                 getInventory: () => inv,
-                getSkill: (name: string) => ({ level: name === 'Thieving' ? lvl : hp, baseLevel: name === 'Thieving' ? lvl : 99 }),
+                getSkill: (name: string) => ({ level: name === 'Thieving' ? lvl : hp, baseLevel: name === 'Thieving' ? lvl : maxHp }),
                 getSkillXp: () => xp,
             },
             bot: {

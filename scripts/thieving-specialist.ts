@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { FLEE_HP } from '../packages/core/src/hp-floor';
 import {
     openBot,
     finish,
@@ -371,24 +372,20 @@ export async function runArdougneStunRelogThieving(opts: {
             continue;
         }
 
-        // Emergency food restock only when completely out of food and HP is at stun threshold.
+        // A failed pick at 4/10 HP can put the player on the flee line before the relog.
+        const minSafeHp = Math.floor(st.player.maxHp * FLEE_HP) + tier.stunDamage;
         const bites = foodBitesCount(main);
-        const needRestock = bites === 0 && st.player.hp <= tier.stunDamage;
+        const needRestock = bites === 0 && st.player.hp <= minSafeHp;
         if (needRestock && elapsedNow() >= stallCooldownUntil) {
             const restocked = await stealEmergencyStallFood(main, () => opts.isStopped() || elapsedNow() >= opts.cap, 6, 4);
             if (!restocked) {
                 stallCooldownUntil = elapsedNow() + 6;
             }
-            if (foodBitesCount(main) >= 1 && st.player.hp <= tier.stunDamage) {
-                await eatAnyFood(main);
-            }
             lastPickTick = -99;
             if (restocked) continue;
         }
 
-        // Eat only when HP <= stunDamage so 11-HP Pineapple pizza halves heal efficiently without wasting food.
         // OpHeld1 heals synchronously in processClientsIn() before OpNpc/OpLoc runs in processPlayers(), so proceed on the same tick.
-        const minSafeHp = tier.stunDamage;
         if (st.player.hp <= minSafeHp) {
             const ate = await eatAnyFood(main);
             if (!ate) {
