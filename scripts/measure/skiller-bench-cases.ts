@@ -1366,6 +1366,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:unicorn', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['unicorn', '1200', 'unicorn', 'MAX_KILLS=4'], output: /kills=(\d+)/,
       pass: s => ok(s) && /kills=4 looted=4 /.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3087, z: 3452, level: 0 } } },
+    // A lucky first talisman hides attacks through the walls between the rooms. Keep fighting for the whole sample.
+    { key: 'extra:wizard-tower-rooms', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['wizard', '10000', 'wizard', 'BANK_PACK=1', 'MAX_KILLS=120', 'UNTIL_ITEM='], timeoutMs: 600_000,
+      pass: s => ok(s) && /kills=120\b/.test(s) && !s.includes('COMBAT_STOP_OWNER'),
+      presetConfig: { position: { x: 3109, z: 3167, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
+        inventory: [{ id: 1438, count: 1 }], bank: [{ id: 1329, count: 1 }, { id: 329, count: 96 }, { id: 333, count: 156 }] } },
     { key: 'fighter:wizard', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['wizard', '10000', 'wizard', 'MAX_KILLS=200', 'UNTIL_ITEM=water talisman'], output: /kills=(\d+)/,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 }, bank: [{ id: 379, count: 40 }] } },
