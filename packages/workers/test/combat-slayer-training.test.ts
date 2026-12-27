@@ -941,6 +941,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('cockatrice', rich)).toBe(false);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 5_100 })).toBe(false);
+    const shield = { ...rich, hasMirrorShield: true, slayerLevel: 25, defenceLevel: 20 };
+    expect(shouldSkipSlayerTask('cockatrice', shield)).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', { ...shield, slayerLevel: 24 })).toBe(true);
+    expect(shouldSkipSlayerTask('cockatrice', { ...shield, defenceLevel: 19 })).toBe(true);
+    expect(shouldSkipSlayerTask('cockatrice', { ...shield, defenceLevel: 1, hasMirrorShield: false, coins: 15_000 })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', { ...shield, defenceLevel: 19, atCamp: true })).toBe(true);
     // The laws of the row come before the shield: 56 owned laws of 77 leave 21 to buy at 240 coins, beside 3,300 for the next task.
     expect(slayerCoinReserve(998_457, 99, 56)).toBe(8_340);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 13_439, keepCoins: 8_340 })).toBe(true);

@@ -248,6 +248,19 @@ const FLAX_RELOG_PRESET = {
   bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }],
 };
 
+// Public Waterfall order through Lost City. Vampire Slayer adds Attack, Tourist Trap gives both rewards to Agility.
+// Presets start each skill at the level floor. The ten quest completions are worth 21 points (knowledge/quests.json).
+const SLAYER_AFTER_LOST_CITY = {
+    position: { x: 3253, z: 3420, level: 0 },
+    skills: { Attack: 87, Strength: 83, Defence: 1, Hitpoints: 72, Prayer: 99, Magic: 76, Ranged: 1, Agility: 77,
+        Slayer: 1, Crafting: 99, Woodcutting: 99, Smithing: 99, Fletching: 99, Firemaking: 99, Cooking: 99,
+        Herblore: 99, Runecraft: 99, Mining: 49 },
+    varps: { 0: 11, 29: 2, 31: 100, 43: 1, 65: 10, 80: 4, 101: 21, 147: 6, 160: 2, 178: 3, 197: 30, 226: 7 },
+};
+
+const keyTripPack = () => [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 555, count: 1 }, { id: 554, count: 1 },
+    ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))];
+
 export function buildSkillerAndWorkerCases(): BenchCase[] {
   return [
     skiller('fishing', 'cage', 'gather_fish_catherby', ['cage', '1500'], { output: /totalCaught=(\d+)/ }),
@@ -1986,22 +1999,37 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Public Overall. The helper stages the tradeable kit. Haggis keeps the staff and pebble from Lost City and Waterfall.
     // Only the quest flags relevant to the task pool and camp access are set. Count the handover in the worker time.
     // The key belongs to the player. Price the dusty-key trip separately. Early starts use Waterfall and Witch's House.
-    ...([['dagger', 1231], ['whip', 4151], ['key', 4151], ['early', 4151], ['early-key', 4151]] as const).map(([name, weapon]): BenchCase => ({
-      key: 'extra:slayer-haggis-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
-      pass: s => ok(s) && s.includes('"level":99') && s.includes('"levels":{"Attack":99,"Strength":99,"Defence":99,"Hitpoints":99}'),
-      output: /Slayer .*"ticks":(\d+)/,
+    ...([['dagger', 1231], ['whip', 4151], ['key', 4151], ['early', 4151], ['early-key', 4151],
+      ['early-dagger', 1231], ['early-light', 1231], ['early-light-key', 1231],
+      ['plan', 4151], ['plan-key', 4151], ['plan-dagger', 1231], ['plan-light', 1231], ['plan-light-key', 1231],
+      ['join', 4151], ['join-light', 1231]] as const).map(([name, weapon]): BenchCase => {
+      const join = name.startsWith('join');
+      return {
+      key: 'extra:slayer-haggis-' + name, script: join ? 'scripts/chain.ts' : 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: join ? ['scripts/aio-quester.ts dusty-key', 'scripts/route/slayer-training.ts 99 CAP=150000'] : ['99', 'CAP=150000'], timeoutMs: 900_000,
+      pass: s => ok(s) && (!join || (s.includes('dustyKey=1') && s.includes('ok=2 failed=0'))) &&
+        s.includes('"level":99') && s.includes('"levels":{"Attack":99,"Strength":99,"Defence":99,"Hitpoints":99}'),
+      ...(!join ? { output: /Slayer .*"ticks":(\d+)/ } : {}),
       presetConfig: { position: { x: 3253, z: 3420, level: 0 },
         skills: name.startsWith('early')
           ? { Attack: 83, Strength: 83, Defence: 1, Hitpoints: 72, Prayer: 99, Magic: 45, Ranged: 1, Agility: 55, Slayer: 1 }
           : { Attack: 99, Strength: 99, Defence: 80, Hitpoints: 90, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 65: 10, 147: 6 },
+        ...(join || name.startsWith('plan') ? SLAYER_AFTER_LOST_CITY : {}),
+        ...(join ? { inventory: keyTripPack() } : {}),
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
         bank: [{ id: 995, count: 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
-          ...(name.endsWith('key') ? [{ id: 1590, count: 1 }, { id: 1540, count: 1 }] : []),
+          ...(name.endsWith('key') ? [{ id: 1590, count: 1 }] : []),
+          ...(join || name.endsWith('key') ? [{ id: 1540, count: 1 }] : []),
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
-          { id: 385, count: 60 }, { id: 145, count: 24 }, { id: 157, count: 24 }, { id: 3853, count: 8 }] },
-    })),
+          { id: 385, count: 60 }, { id: 145, count: 24 },
+          ...(name.includes('-light') ? [{ id: 157, count: 6 }, { id: 2440, count: 5 }] : [{ id: 157, count: 24 }, { id: 3853, count: 8 }])] },
+    }; }),
+    // From Varrock East through Velrak and back to the surface. The return to the bank is a separate leg.
+    { key: 'extra:slayer-haggis-plan-key-trip', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'],
+      pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 300_000,
+      presetConfig: { ...SLAYER_AFTER_LOST_CITY, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
+        inventory: keyTripPack() } },
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
     // live NotHaggis at Slayer 94 with its laws spent.
