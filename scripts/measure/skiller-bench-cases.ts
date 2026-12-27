@@ -2383,6 +2383,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 20 }, { id: 1590, count: 1 },
           { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }] },
     },
+    // The refill that willow longbows pay. Run it with --set SIM_LIVE_SHELVES=1: a low shelf asks more coins than a full one.
+    {
+      key: 'extra:ranged-dragons-refill-bows', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s) && /EMERGENCY_RESTOCK \{"ticks":\d+,"bought":[1-9]/.test(s),
+      timeoutMs: 900_000, output: /EMERGENCY_RESTOCK \{"ticks":\d+,"bought":(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 52, Magic: 99, Thieving: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 1 }, { id: 847, count: 16 }, { id: 1590, count: 1 }, { id: 995, count: 60 },
+          { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }] },
+    },
     // The same step in pray-finish (plan-stages.ts), which starts at the Ardougne bank with Ranged 99, 92 iron arrows and
     // 10 dragon bones short: live FastHaggis before plan-62.
     {
