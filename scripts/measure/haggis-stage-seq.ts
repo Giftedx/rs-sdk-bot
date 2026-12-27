@@ -37,7 +37,7 @@ import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
 import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadItems } from '../../packages/knowledge/src/catalog-items';
-import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
 import { GLORY_IDS } from '../fast-skills-lib';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
@@ -75,7 +75,8 @@ import {
 } from './haggis-stage2';
 import { buildStage3Plan, runHaggisStage3, type Stage3Phases } from './haggis-stage3';
 import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-stage4';
-import { buildStage5Plan, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
+import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
+import { runQuestBall } from '../generated/quest-ball';
 import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
 import { buildStage7Plan, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
 
@@ -415,7 +416,7 @@ export function buildStagingPlan(opener = false) {
     const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE };
     const plan = scheduleOverall(boards, acts, options);
     if (plan.blocked.length || !plan.overallFinish) throw Error('No complete Overall schedule');
-    const { supplies } = overallRequirementsFor(acts, options, plan);
+    const { selected, requirements: { supplies } } = overallInputs(acts, options, plan);
     const catalog = loadItems(), certs = loadCertIdMap();
     const stock = mergeBankStacks(stagingRequirements(supplies, catalog).map(r => {
         const item = catalog.find(i => i.id === r.itemId);
@@ -432,13 +433,18 @@ export function buildStagingPlan(opener = false) {
     const batches = opener ? [slots.filter(i => starter.has(i.id))] : [];
     const bank = opener ? slots.filter(i => !starter.has(i.id)) : slots;
     for (let i = 0; i < bank.length; i += 28) batches.push(bank.slice(i, i + 28));
-    const vampire = stagingRequirements(acts.find(a => a.id === 'vampire')?.supplies ?? [], catalog).map(r => {
-        if (r.itemId === undefined) throw Error(`Unresolved Vampire Slayer supply ${r.item}`);
+    const questKit = (id: string) => stagingRequirements(selected.find(a => a.id === id)?.supplies ?? [], catalog).map(r => {
+        if (r.itemId === undefined) throw Error(`Unresolved ${id} supply ${r.item}`);
         return { id: r.itemId, amount: r.count };
     });
+    const vampire = questKit('vampire');
     // The chickens use one of the four glory charges to reach Draynor.
     vampire.push({ id: 1710, amount: 1 });
-    return { stock, batches, vampire };
+    const falador = mergeBankStacks([
+        ...questKit('doric'), ...questKit('witch'),
+        { id: 1387, amount: 1 }, { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
+    ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
+    return { stock, batches, vampire, falador };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -528,13 +534,35 @@ async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, a
     console.log(`ANVIL travel=${smith.t0 - travel} ticks=${main.tick() - smith.t0} actions=${smith.actions} trips=${smith.bankCycles} xp=${main.sdk.getSkillXp('Smithing')}`);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil';
+async function faladorQuests(main: Session, pack: ReturnType<typeof buildStagingPlan>['falador'], stop: () => boolean) {
+    const start = main.tick();
+    const m = meter(main, 'Mining');
+    await walkWaypointsSafe(main, [[VARROCK_WEST_BANK_SPOT.x, VARROCK_WEST_BANK_SPOT.z, 1]], stop);
+    await depositAllOpenBank(main, m, stop);
+    const take = await withdrawItemsBatchFast(main, pack, { stop });
+    if (!take.ok || !pack.every(i => countId(main, i.id) === i.amount)) throw Error('Falador pack ' + JSON.stringify(take));
+    await send(main, m, { type: 'closeModal' });
+    await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+    if (!(await equipBatchFastOrBot(main, [1387, 1059], { stop })).ok) throw Error('Missing fire staff or gloves');
+    if (!await castTeleport(main, { spell: 'magic:falador_teleport', x: 2965, z: 3378 }, stop)) throw Error('Falador teleport');
+    await walkWaypointsSafe(main, [[DORIC_SPOT.x, DORIC_SPOT.z, 1]], stop);
+    const doric = main.tick();
+    await completeDoricQuestStage5(main, stop);
+    const witch = main.tick();
+    console.log(`DORIC travel=${doric - start} ticks=${witch - doric} mining=${main.sdk.getSkillXp('Mining')}`);
+    await walkWaypointsSafe(main, [[2928, 3456, 2]], stop);
+    await runQuestBall({ session: main, stop, keepAlive: true });
+    console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const kitchen = mode === 'kitchen' || mode === 'anvil';
+    const anvil = mode === 'anvil' || mode === 'falador';
+    const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire } = buildStagingPlan(opener);
+    const { stock, batches, vampire, falador } = buildStagingPlan(opener);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -566,7 +594,7 @@ async function stageBill(mode: BillMode) {
             try {
                 await tick(main, 2);
                 const m = meter(main, 'Runecraft');
-                const cap = mode === 'anvil' ? 4000 : opener ? 2000 : 500;
+                const cap = anvil ? 4000 : opener ? 2000 : 500;
                 const isStopped = () => stopped || main.tick() - start >= cap;
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
@@ -594,7 +622,8 @@ async function stageBill(mode: BillMode) {
                         await walkWaypointsSafe(main, [[3097, 3268, 2]], isStopped);
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
-                        if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, mode === 'anvil');
+                        if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
+                        if (mode === 'falador') await faladorQuests(main, falador, isStopped);
                     }
                 }
                 pass = true;
@@ -611,7 +640,8 @@ async function stageBill(mode: BillMode) {
         if (opener) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
             if (kitchen && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
-            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, mode === 'anvil' ? 99 : 20], [5, prayerGoal]] as const) {
+            if (mode === 'falador' && ((save.skills[14]?.xp ?? 0) < xpForLevel(49) || (save.skills[3]?.xp ?? 0) < 158125)) throw Error('Missing Falador quest rewards');
+            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, anvil ? 99 : 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 // The saved current level includes Prayer points spent protecting the fight.
                 if (!skill || skill.xp < xpForLevel(target)) throw Error(`Opening skill ${index} saved at ${skill?.xp} XP, need ${xpForLevel(target)}`);
@@ -728,6 +758,7 @@ if (import.meta.main) {
         else if (name === '--isolated-vampire' && !mode) await runIsolated('vampire');
         else if (name === '--isolated-kitchen' && !mode) await runIsolated('kitchen');
         else if (name === '--isolated-anvil' && !mode) await runIsolated('anvil');
+        else if (name === '--isolated-falador' && !mode) await runIsolated('falador');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

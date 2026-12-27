@@ -14,6 +14,17 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the same bank supplies Doric and Witch’s House with room for the quest items', () => {
+        const { stock, falador: pack } = buildStagingPlan(true);
+        const stackable = new Set([556, 555, 563, 565]);
+        expect(pack.reduce((n, i) => n + (stackable.has(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(25);
+        expect(new Set(pack.map(i => i.id)).size).toBe(pack.length);
+        for (const i of pack) expect(stock.find(s => s.id === i.id)?.count ?? 0).toBeGreaterThanOrEqual(i.amount);
+        expect(pack).toEqual(expect.arrayContaining([
+            { id: 434, amount: 6 }, { id: 436, amount: 4 }, { id: 440, amount: 2 },
+            { id: 1059, amount: 1 }, { id: 1985, amount: 1 },
+        ]));
+    });
     test('the anvil trip takes both teleports and the hammer, then skips the bronze beginner jobs', () => {
         expect(kitchenPack(false).map(i => i.id)).toEqual([1944, 1927, 1933, 563, 557, 556]);
         const pack = kitchenPack(true);
