@@ -7,6 +7,7 @@ import {
     buildStagingPlan,
     firemakingPack,
     checkWesternSave,
+    slayerReceipt,
     gemJobs,
     kitchenPack,
     druidPack,
@@ -23,6 +24,15 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the Slayer finish requires all five saved skills and counts the key trip and every relog', () => {
+        const start = { playtime: 15400, relogs: 90 };
+        const end = { playtime: 66750, relogs: 97 };
+        const skills = Array.from({ length: 21 }, () => ({ xp: 1_000_000 }));
+        expect(slayerReceipt(start, end, skills)).toEqual({ ticks: 51350, relogs: 7, charged: 51392 });
+        for (const index of [0, 1, 2, 3, 18]) expect(() => slayerReceipt(start, end,
+            skills.map((s, i) => i === index ? { xp: 0 } : s))).toThrow();
+        expect(() => slayerReceipt(start, start, skills)).toThrow();
+    });
     test('the log line comes from the bill once, even though helpers start away from the bank', () => {
         const { stock, fires, batches } = buildStagingPlan(true, true, true);
         expect(fires.map(c => c.length)).toEqual([28, 28, 28, 28, 19]);
