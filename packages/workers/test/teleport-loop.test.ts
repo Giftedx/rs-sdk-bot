@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { airBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
+import { airBatchEssence, airTalismanSpent, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -21,6 +21,12 @@ describe('Runecraft teleport loop', () => {
         // Level 87 crafts 8 air runes from one essence. 117 trips take 351.
         expect(airBatchEssence(goal - 115 * 4_500, 87, 2)).toBe(Math.ceil((351 - 2) / 8));
         expect(airBatchEssence(goal - 4_500, 98, 9)).toBe(0);
+    });
+    test('the air talisman stays while the air runes do not cover the trips that are left', () => {
+        const xp = goal - 100 * 4_500;
+        expect(airTalismanSpent(xp, 80, 306)).toBe(true);
+        expect(airTalismanSpent(xp, 80, 300)).toBe(false);
+        expect(airTalismanSpent(xp, 19, 9_999)).toBe(false);
     });
     test('with no laws a bank batch reaches the next altar', () => {
         for (const [from, to, xp] of [[1, 20, 125], [20, 54, 187.5]] as const) {

@@ -2,7 +2,7 @@
 // row edge is not the bank of the live account. A probe from this save plays the next rows with the coins, runes and
 // food that the account owns. The quests, the place and the settings of the save stay.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parsePracticeSave } from '../../packages/core/src/player-save';
 
@@ -41,6 +41,26 @@ function checkGoods(goods: LiveGoods): LiveGoods {
   }
   return goods;
 }
+
+// The skills in the order of the client (vendor/rs-sdk server/webclient/src/bot/types.ts SKILL_NAMES).
+const SKILLS = 'Attack Defence Strength Hitpoints Ranged Prayer Magic Cooking Woodcutting Fletching Fishing Firemaking Crafting Smithing Mining Herblore Agility Thieving Slayer Stat19 Runecraft'.split(' ');
+
+/** The status row of an account with these goods. A live account keeps this file from stage to stage, so it knows its bank
+ *  before it opens it. A practice account without the file walks to a bank and farms coins that it already owns. */
+export function goodsStatusRow(goods: LiveGoods, name: string, server: string, at: number, itemName: (id: number) => string | undefined) {
+  const held = (list: Item[]) => list.map(([slot, id, count]) => ({ id, name: itemName(id) ?? `item ${id}`, count, slot }));
+  return {
+    name, server, at, bankAt: at,
+    skills: goods.skills.map(([level, xp], i) => ({ name: SKILLS[i]!, level, currentLevel: level, xp })),
+    inventory: held(goods.pack), equipment: held(goods.worn), bank: held(goods.bank),
+  };
+}
+
+const seenFile = (save: string) => save + '.seen.json';
+/** Keeps the goods beside a start save, for the status file of the account that plays it (bench-exec.ts). */
+export const writeSeenGoods = (save: string, goods: LiveGoods): void => writeFileSync(seenFile(save), JSON.stringify(goods));
+export const readSeenGoods = (save: string): LiveGoods | null =>
+  existsSync(seenFile(save)) ? checkGoods(JSON.parse(readFileSync(seenFile(save), 'utf8'))) : null;
 
 /** One stage of a live run: the account at its start, and the logged-in ticks that it took. */
 export interface LiveStage { ticks: number; goods: LiveGoods }
