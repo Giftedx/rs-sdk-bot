@@ -102,6 +102,26 @@ export async function importRepoModule<T = any>(...relParts: string[]): Promise<
     return p as Promise<T>;
 }
 
+export const QUEST_SCRIPT_ALIAS: Readonly<Record<string, string>> = {
+    romeojuliet: 'scripts/generated/quest-rj.ts',
+    rj: 'scripts/generated/quest-rj.ts',
+    scorpcatcher: 'scripts/generated/quest-scorpion.ts',
+    scorpion: 'scripts/generated/quest-scorpion.ts',
+    blackarmgang: 'scripts/generated/quest-arrav.ts',
+    arrav: 'scripts/generated/quest-arrav.ts',
+    arthur: 'scripts/generated/quest-merlin.ts',
+    merlin: 'scripts/generated/quest-merlin.ts',
+    mcannon: 'scripts/generated/dwarfcannon.ts',
+    dwarfcannon: 'scripts/generated/dwarfcannon.ts',
+    itexam: 'scripts/generated/quest-dig.ts',
+    dig: 'scripts/generated/quest-dig.ts',
+    waterfall: 'scripts/generated/waterfall.ts',
+    elemental_workshop: 'scripts/generated/quest-elemental.ts',
+    elemental: 'scripts/generated/quest-elemental.ts',
+    creatureoffenkenstrain: 'scripts/generated/quest-fenk.ts',
+    'creature of fenkenstrain': 'scripts/generated/quest-fenk.ts',
+};
+
 export function scriptRelPath(...parts: string[]): string {
     return join(REPO_ROOT, ...parts);
 }

@@ -1,6 +1,5 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
-import { QUEST_SCRIPT_ALIAS } from './modes';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -40,6 +39,7 @@ import {
     resolveOwnedLoadoutDeps,
     resolveShiloTransit,
     scriptRelPath,
+    QUEST_SCRIPT_ALIAS,
     type OwnedKitLike,
     type ShiloTransitLike,
 } from './runtime';
