@@ -1892,12 +1892,22 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
+    if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
+        if (row === 'tourist-trap') spec = { ...spec, steps: spec.steps.filter(step => step.text !== FIRE_MELEE_WEAPON_STEP.text) };
+        if (row === 'grand-tree') {
+            if (order[order.indexOf(row) + 1] !== 'monkey-madness') spec = stepReplace(spec, ' QUEST_CHAIN_NEXT=mm', '');
+            spec = { ...spec, steps: spec.steps.flatMap(step => step.text.includes(' sweep grandtree ') ? [FIRE_MELEE_WEAPON_STEP, step] : [step]) };
+        }
+    }
     // When Superheat and all three Magic rewards precede Lundail, the trip must finish Magic.
     if ((row === 'arrows-own' || row === 'ranged-dragons') && spec.steps.some(s => s.text.includes('arrows-own.ts'))) {
         const beforeAlch = order.slice(0, Math.max(0, order.indexOf('magic-alch-lundail')));
         if ([row, 'smith-superheat-shop-99', 'qp-frem-ikov-misc', 'witchs-potion', 'watchtower'].every(id => beforeAlch.includes(id))) {
-            spec = stepSetting(spec, 'arrows-own.ts', 'KEEP_ALCH_BOWS=1');
-            if (spec.steps.some(s => s.text.includes('ranged-dragons.ts'))) spec = stepSetting(spec, 'ranged-dragons.ts', 'KEEP_ALCH_BOWS=1');
+            const late = lateQuests(order, cuts);
+            const keep = late.length ? `KEEP_ALCH_BOWS=1 ${JSON.stringify(`LATE_QUESTS=${late.join(',')}`)}` : 'KEEP_ALCH_BOWS=1';
+            spec = stepSetting(spec, 'arrows-own.ts', keep);
+            if (spec.steps.some(s => s.text.includes('ranged-dragons.ts'))) spec = stepSetting(spec, 'ranged-dragons.ts', keep);
         }
     }
     // In a saved order Superheat can sit after both the furnace and every customer of its stock.

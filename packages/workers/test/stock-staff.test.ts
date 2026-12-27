@@ -54,6 +54,8 @@ test('the longbows for a coin shortage are priced at the store floor and stop at
     // At the arrow shop the three quest rewards are still ahead. 145 casts, 57 spare platebodies.
     const alch = { magicXp: 256_562, plates: 58, done: () => false };
     expect(spareBows(346, alch)).toBe(346 - CAMP_BOWS_KEPT - 88);
+    // Horror after the Magic finish leaves 217 casts, with 57 spare platebodies.
+    expect(spareBows(346, { ...alch, late: new Set(['Horror from the Deep']) })).toBe(346 - CAMP_BOWS_KEPT - 160);
     expect(spareBows(346, { ...alch, magicXp: 779_137, done: () => true })).toBe(346 - CAMP_BOWS_KEPT - 78);
     expect(spareBows(89 + CAMP_BOWS_KEPT, { ...alch, magicXp: 774_675, done: () => true })).toBe(8);
     expect(spareBows(140 + CAMP_BOWS_KEPT, { ...alch, plates: 0, magicXp: 774_675, done: () => true })).toBe(2);

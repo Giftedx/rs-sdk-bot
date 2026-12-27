@@ -30,6 +30,7 @@ import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { nextWait, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, LOWE_WAITS, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, loweWaitTicks, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
 import { bowsForCoins, sellBowNotes, spareBows } from '../../packages/workers/src/market/stock-staff';
+import { parseLateQuests } from '../../packages/workers/src/market/lundail-shelf';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
@@ -365,6 +366,7 @@ export async function makeArrowsOwn(
     // The store beside Lowe buys the spare longbows, so the row farms fewer coins (plan-row-live.ts purchaseCost).
     const flags = process.env.KEEP_ALCH_BOWS === '1' ? questFlags(s.client) : undefined;
     const spare = spareBows(bankCount(WILLOW_LONGBOW), flags === undefined ? undefined : {
+        late: parseLateQuests(process.env.LATE_QUESTS),
         magicXp: s.sdk.getSkillXp('Magic') ?? 0, plates: bankCount(1115),
         done: name => !flags || flags.some(f => f.name === name && f.state === 'complete'),
     });

@@ -644,7 +644,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 }
 
 function saleBows(view: AccountView, step: RowStep): number {
-    return spareBows(view.ownedCounts?.get(847) ?? 0, parseStep(step.text).env.KEEP_ALCH_BOWS === '1' ? {
+    const env = parseStep(step.text).env;
+    return spareBows(view.ownedCounts?.get(847) ?? 0, env.KEEP_ALCH_BOWS === '1' ? {
+        late: parseLateQuests(env.LATE_QUESTS),
         magicXp: view.skills.Magic ?? 0, plates: view.ownedCounts?.get(1115) ?? 0,
         done: name => view.completeQuests.has(name.toLowerCase()),
     } : undefined);

@@ -63,8 +63,8 @@ export function pendingQuestMagicXp(done: (quest: string) => boolean, late: Read
 export const parseLateQuests = (v: string | undefined): ReadonlySet<string> => new Set((v ?? '').split(',').map(name => name.trim()).filter(Boolean));
 
 /** Keep a body slot free of the budget. Only the spare platebodies can pay for casts at the Guild. */
-export function alchBowReserve(alch: { magicXp: number; plates: number; done: (quest: string) => boolean }): number {
-    const casts = lundailAlchCasts(alch.magicXp + pendingQuestMagicXp(alch.done), 99);
+export function alchBowReserve(alch: { magicXp: number; plates: number; done: (quest: string) => boolean; late?: ReadonlySet<string> }): number {
+    const casts = lundailAlchCasts(alch.magicXp + pendingQuestMagicXp(alch.done, alch.late), 99);
     return Math.max(0, casts - Math.max(0, alch.plates - 1));
 }
 

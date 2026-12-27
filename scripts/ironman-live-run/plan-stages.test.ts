@@ -251,6 +251,29 @@ describe('the optimized-order stage plan', () => {
             expect(planSchedule().unfinishedBoards).toBe(0);
             expect(planRowTicks('qp-fenkenstrain')).toBeGreaterThanOrEqual(101);
             expect(planStages().slice(1).map(s => s.args?.[1])).toEqual(order);
+            const candidate = loadIronmanNextOrder()!;
+            const move = (row: string, before?: string) => {
+                candidate.splice(candidate.indexOf(row), 1);
+                candidate.splice(before ? candidate.indexOf(before) : candidate.length, 0, row);
+            };
+            move('tourist-trap', 'shilo-village');
+            move('grand-tree', 'dig-site');
+            move('ranged-30-unlock');
+            move('herb-druids', 'qp-free-late');
+            move('qp-early-late', 'fishing-contest');
+            const cuts = ['first-quests-carry', 'early-lundail', 'river-fish', 'river-reserve', 'glass-relog', 'small-reserve',
+                'camp-99', 'bone-yard', 'horror-scorpion-late', 'trials-late', 'chompy-late', 'no-steel-kit', 'forging-laws',
+                'all-strings', 'pirate-early', 'sheep-herder-early', 'monks-friend-early', 'two-smithing-picks'];
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: candidate, measurements, cuts });
+            expect(planSchedule().unfinishedBoards).toBe(0);
+            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147);
+            for (const row of ['arrows-own', 'ranged-dragons', 'magic-alch-lundail']) {
+                const steps = planRowInfo(planStageForRow(row)!.id)!.spec;
+                if (!('steps' in steps)) throw Error(row);
+                for (const s of steps.steps.filter(s => /arrows-own|ranged-dragons|lundail-laws/.test(s.text))) {
+                    expect(s.text).toContain('Horror from the Deep');
+                }
+            }
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['river-fish', 'river-fish'] });
             expect(() => planStages()).toThrow('distinct order cuts');
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['no-such-cut'] });
