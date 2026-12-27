@@ -1,9 +1,10 @@
 // Lists the files that a hosted run kept, and takes single files without the download of the whole artifact. A whole route
 // with --trace keeps over 200 MB for each seed, and the log of its worker has 2 MB.
 //
-// Usage: bun tools/run-files.ts <run id> [words ...] [--artifact <word>] [--get]
+// Usage: bun tools/run-files.ts <run id> [words ...] [--artifact <word>] [--receipts] [--get]
 //   words        only the files whose path holds each word, such as: bun tools/run-files.ts 51772211414 output .log
 //   --artifact   only the artifacts whose name holds this word, such as s9
+//   --receipts   select the route files used by tools/ironman-receipts.ts, including qualification inputs
 //   --get        writes the files to .practice/run-files/<run id>/<artifact>/. Without it the tool prints the list
 // Exit code 0 when a file was found, 1 when none was, 2 for wrong arguments or a run that kept no artifact.
 import { spawnSync } from 'node:child_process';
@@ -85,17 +86,25 @@ async function openArtifact(slug: string, id: number): Promise<{ read: ReadRange
     return { read: async (from, to) => (await get(from, to)).bytes, size };
 }
 
+export function isReceiptFile(name: string): boolean {
+    if (!/^seed-\d+\//.test(name)) return false;
+    const path = name.slice(name.indexOf('/') + 1);
+    return /^(?:report\.json|route-manifest\.json|[^/]+\.(?:log|modules\.json|sav))$/.test(path)
+        || /^trace\/[^/]+\/[^/]+\.(?:ticks|sav)$/.test(path);
+}
+
 async function main(argv: string[]): Promise<number> {
     const start = Date.now();
     const at = argv.indexOf('--artifact'), wanted = at >= 0 ? argv.splice(at, 2)[1] ?? '' : '';
-    const take = argv.includes('--get'), [run, ...words] = argv.filter(a => a !== '--get');
+    const receipts = argv.includes('--receipts'), take = argv.includes('--get');
+    const [run, ...words] = argv.filter(a => a !== '--get' && a !== '--receipts');
     if (!run || !/^\d+$/.test(run) || words.some(w => w.startsWith('--'))) {
-        console.error('usage: bun tools/run-files.ts <run id> [words ...] [--artifact <word>] [--get]');
+        console.error('usage: bun tools/run-files.ts <run id> [words ...] [--artifact <word>] [--receipts] [--get]');
         return 2;
     }
     const slug = repo();
     const { artifacts } = JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}/artifacts?per_page=100`])) as { artifacts: { id: number; name: string; expired: boolean }[] };
-    const open = artifacts.filter(a => !a.expired && a.name.includes(wanted));
+    const open = artifacts.filter(a => !a.expired && a.name.includes(wanted) && (!receipts || a.name.startsWith('route-chain-')));
     if (!open.length) {
         console.error(`run-files: run ${run} keeps no artifact${wanted ? ` with "${wanted}" in its name` : ''}; it has ${artifacts.map(a => a.name).join(', ') || 'none'}`);
         return 2;
@@ -103,19 +112,21 @@ async function main(argv: string[]): Promise<number> {
     let found = 0, taken = 0;
     for (const artifact of open) {
         const { read, size } = await openArtifact(slug, artifact.id);
-        const files = (await zipFiles(read, size)).filter(f => words.every(w => f.name.includes(w)));
+        const files = (await zipFiles(read, size)).filter(f => (!receipts || isReceiptFile(f.name)) && words.every(w => f.name.includes(w)));
         if (!files.length) continue;
         found += files.length;
         console.log(`${artifact.name}  ${(size / 1e6).toFixed(1)} MB`);
-        for (const file of files) {
-            if (!take) { console.log(`  ${String(file.size).padStart(11)}  ${file.name}`); continue; }
+        // The receipt set holds hundreds of small files. Large files already use parallel range requests.
+        const parallel = receipts && files.every(f => f.packed + HEADER_ROOM + 30 <= PART);
+        await mapConcurrent(files, parallel ? CONNECTIONS : 1, async file => {
+            if (!take) { console.log(`  ${String(file.size).padStart(11)}  ${file.name}`); return; }
             const to = targetOf(join(ROOT, '.practice', 'run-files', run, artifact.name), file.name);
             const bytes = await readZipFile(read, file, size);
             mkdirSync(dirname(to), { recursive: true });
             writeFileSync(to, bytes);
             taken += file.packed;
             console.log(`  ${to}`);
-        }
+        });
     }
     console.log(`run-files: ${found} files${take ? `, ${(taken / 1e6).toFixed(1)} MB came` : ''} in ${((Date.now() - start) / 1000).toFixed(1)} s`);
     return found ? 0 : 1;
