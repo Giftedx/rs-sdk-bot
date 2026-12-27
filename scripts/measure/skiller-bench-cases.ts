@@ -2076,7 +2076,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ...(join || name.startsWith('plan') ? SLAYER_AFTER_LOST_CITY : {}),
         ...(join ? { inventory: keyTripPack() } : {}),
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
-        bank: [{ id: 995, count: 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
+        bank: [{ id: 995, count: join ? 38630 : 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
           ...(name.endsWith('key') ? [{ id: 1590, count: 1 }] : []),
           ...(join || name.endsWith('key') ? [{ id: 1540, count: 1 }] : []),
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
