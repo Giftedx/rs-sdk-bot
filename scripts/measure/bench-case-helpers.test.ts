@@ -26,6 +26,32 @@ test('Slayer staging moves only tradeable stock and requires the handoff, quest,
     }
 });
 
+test('Haggis openers need the level, wine trigger and quest reward on the planned starting stats', () => {
+    const cases = buildSkillerAndWorkerCases();
+    const get = (name: string) => cases.find(c => c.key === 'extra:haggis-' + name)!;
+    const cook = get('cook-35');
+    expect(cook).toBeDefined();
+    expect(cook.presetConfig?.skills?.Cooking).toBe(1);
+    expect(cook.pass('RESULT ok level=35 wine=1 finalLevel=98')).toBe(false);
+    expect(cook.pass('RESULT ok level=35 wine=0 finalLevel=99')).toBe(false);
+    expect(cook.pass('RESULT ok level=36 wine=1 finalLevel=99')).toBe(false);
+    expect(cook.pass('RESULT ok level=36 wine=1 finalLevel=99 timer=20 mode=magic-anvil ticks=290 level=75')).toBe(true);
+    const magic = get('magic-anvil');
+    expect(magic.presetConfig?.skills?.Magic).toBe(53);
+    expect(magic.pass('RESULT ok level=74')).toBe(false);
+    expect(magic.pass('RESULT ok level=75')).toBe(true);
+    const witch = get('witch');
+    expect(witch.presetConfig?.skills).toMatchObject({ Attack: 68, Strength: 1, Defence: 1, Hitpoints: 10, Magic: 75, Prayer: 43 });
+    expect(witch.pass('RESULT ok qp=4 xp=hitpoints=100 died=false')).toBe(false);
+    expect(witch.pass('RESULT ok qp=4 xp=hitpoints=158125 died=false')).toBe(true);
+    for (const name of ['arena-whip', 'arena-dagger']) {
+        const arena = get(name);
+        expect(arena.presetConfig?.skills).toMatchObject({ Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Magic: 76, Thieving: 1 });
+        expect(arena.pass('RESULT ok qp=2 xp=attack=304375 died=false')).toBe(false);
+        expect(arena.pass('RESULT ok qp=2 xp=attack=304375,thieving=54375 died=false')).toBe(true);
+    }
+});
+
 test('the Lundail detour needs five paid laps, including when a fall costs one circuit its bonus', () => {
     const pass = buildSkillerAndWorkerCases().find(c => c.key === 'extra:lundail-wild-laps')!.pass;
     const sample = (paid: number, missed: number, pit: boolean) => {
@@ -41,6 +67,34 @@ test('the Lundail detour needs five paid laps, including when a fall costs one c
     expect(pass(sample(5, 1, false))).toBe(false);
     expect(pass(sample(4, 1, true))).toBe(false);
     expect(pass(sample(6, 0, false))).toBe(false);
+});
+
+test('Haggis knight practice requires both level gains and all 49 iron bars', () => {
+    const cases = buildSkillerAndWorkerCases();
+    const find = (key: string) => cases.find(c => c.key === 'extra:haggis-knights-' + key)!;
+    const heat = find('heat-auto');
+    expect(heat.presetConfig).toEqual(find('auto').presetConfig);
+    const ok = 'RESULT ok died=false relogs=10 relogFails=0 relogMode=auto thievingLevel=99 xpGained=946267 ironBars=49 heatTicks=147 magicGained=64925 magicLevel=80';
+    expect(heat.pass(ok)).toBe(true);
+    expect(heat.pass(ok.replace('ironBars=49', 'ironBars=48'))).toBe(false);
+    expect(heat.pass(ok.replace('magicLevel=80', 'magicLevel=79'))).toBe(false);
+    expect(heat.pass(ok.replace('thievingLevel=99', 'thievingLevel=98'))).toBe(false);
+    expect(heat.pass(ok.replace('died=false', 'died=true'))).toBe(false);
+});
+
+test('the Fight Arena handoff needs both steps, the quest reward and Magic 80', () => {
+    const joined = buildSkillerAndWorkerCases().find(c => c.key === 'extra:haggis-arena-knights')!;
+    expect(joined.presetConfig?.skills).toMatchObject({ Thieving: 1, Magic: 76 });
+    expect(joined.script).toBe('scripts/chain.ts');
+    const ok = [
+        '  | RESULT ok qp=2 questMsg=true casts=21 melee=0 xp=attack=304375,magic=33162,thieving=54375 died=false',
+        '  | RESULT ok died=false relogs=72 relogFails=0 relogMode=auto thievingLevel=99 ironBars=24 heatTicks=72 magicGained=31800 magicLevel=80',
+        'RESULT ok chain rounds=1 ok=2 failed=0',
+    ].join('\n');
+    expect(joined.pass(ok)).toBe(true);
+    for (const missing of ['thieving=54375', 'casts=21', 'magicLevel=80', 'thievingLevel=99', 'ok=2 failed=0']) {
+        expect(joined.pass(ok.replace(missing, ''))).toBe(false);
+    }
 });
 
 test('Haggis Slayer compares staged weapons with the same bank and early task pool', () => {

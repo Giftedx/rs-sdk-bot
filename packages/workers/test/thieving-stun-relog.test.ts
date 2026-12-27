@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { STUN_FAIL_SKIP_TICKS, STUN_HIT_SKIP_TICKS, planStunGuest, shouldStunRelog, stunRelogMode } from '../src/gather/thieving';
+import { STUN_FAIL_SKIP_TICKS, STUN_HIT_SKIP_TICKS, planStunGuest, shouldStunRelog, stunIronCasts, stunRelogMode } from '../src/gather/thieving';
 import type { Session } from '../../core/src/inprocess';
 import { RELOG_LOGOUT, RELOG_REOPEN, relogSession, setRelogHook } from '../../core/src/bot';
 import { watchWorkerStop } from '../src/stop';
@@ -36,6 +36,17 @@ describe('knight stun relog', () => {
 });
 
 describe('planStunGuest', () => {
+    test('Fight Arena combat XP reduces the banked iron needed for Magic 80', () => {
+        expect(stunIronCasts('49', 202317)).toBe(49);
+        expect(stunIronCasts('to80', 202317)).toBe(49);
+        expect(stunIronCasts('to80', 267168)).toBe(1);
+        expect(stunIronCasts('to80', 267169)).toBe(0);
+        expect(stunIronCasts('to80', 202317, 10)).toBe(123);
+        expect(() => stunIronCasts('to80', 202317, 0)).toThrow();
+        expect(() => stunIronCasts('to80', NaN)).toThrow();
+        expect(stunIronCasts(undefined, 202317)).toBe(0);
+        for (const bad of ['-2', 'to0', 'to100', '42.5']) expect(() => stunIronCasts(bad, 202317)).toThrow();
+    });
     const base = { eq: [], magic: 1, fletch: 1, alchIds: new Set<number>(), remaining: 8 };
 
     test('food, coins and runes alone give no stun action, so the knight farm relogs', () => {
@@ -60,6 +71,16 @@ describe('planStunGuest', () => {
         expect(planStunGuest({ ...base, inv, alchIds, magic: 55 })).toEqual({ kind: 'alch', slot: 2 });
         expect(planStunGuest({ ...base, inv, alchIds, magic: 54 })).toBeUndefined();
         expect(planStunGuest({ ...base, inv, alchIds, magic: 55, remaining: 4 })).toBeUndefined();
+    });
+
+    test('iron is reserved unless requested and a three-tick Superheat can make iron', () => {
+        const inv = [item(561, 0, 49), item(440, 1)];
+        const ready = { ...base, inv, eq: [item(1387, 3)], magic: 43, smithing: 15, superheatIron: true, remaining: 3 };
+        expect(planStunGuest(ready)).toEqual({ kind: 'superheat', slot: 1 });
+        for (const change of [{ superheatIron: false }, { remaining: 2 }, { magic: 42 }, { smithing: 14 },
+            { eq: [] }, { inv: [item(440, 1)] }, { inv: [...inv, item(453, 2, 2)], smithing: 99 }]) {
+            expect(planStunGuest({ ...ready, ...change })).toBeUndefined();
+        }
     });
 });
 

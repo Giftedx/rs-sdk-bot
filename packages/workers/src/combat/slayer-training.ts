@@ -2854,8 +2854,9 @@ export function aggressiveFallbackStyle(
 }
 
 const SLAYER_STACKABLE_IDS: ReadonlySet<number> = new Set([995, 554, 555, 556, 557, 563]);
+const slayerPackLimit = (hasNecklace: boolean) => hasNecklace ? 23 : 22;
 
-export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts = 15) {
+export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts = 15, equipment: Stock = []) {
     const requests: {id: number; amount: number}[] = [];
     const have = (id: number) => countById(pack, id);
     let usedSlots = pack.length;
@@ -2913,6 +2914,17 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
     takeBoosts(SUPER_STRENGTH_IDS, Math.min(4, strength + room - Number(reserveAttack)));
     takeBoosts(SUPER_ATTACK_IDS, 4);
+    // A Taverley task needs both items. Use spare room on this visit without displacing food or boosts
+    // or forcing a bank trip when the master hands over the gem. A crowded pack gets the kit on assignment.
+    // The bank-to-credit cases are extra:slayer-bank-taverley-blue-dragons, extra:slayer-bank-taverley-black-demons
+    // and extra:slayer-bank-taverley-hellhounds. Subtract FIGHT_TICKS.fight from SLAYER_TASK_TICKS.ticks for the trip.
+    const needShield = !have(ANTI_DRAGON_SHIELD) && !countById(equipment, ANTI_DRAGON_SHIELD);
+    const slots = Number(!have(DUSTY_KEY)) + Number(needShield) + Number(!owned(GEM));
+    if (owned(DUSTY_KEY) && (!needShield || owned(ANTI_DRAGON_SHIELD)) &&
+        usedSlots + slots <= slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined)) {
+        if (!have(DUSTY_KEY)) take(DUSTY_KEY, 1);
+        if (needShield) take(ANTI_DRAGON_SHIELD, 1);
+    }
     return requests;
 }
 
@@ -2940,7 +2952,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    const packLimit = holdsGamesNecklace(inv()) ? 23 : 22;
+    const packLimit = slayerPackLimit(holdsGamesNecklace(inv()));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
@@ -2957,7 +2969,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true, allowSharedXp: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
         observedBank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? observedBank;
-        const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts);
+        const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts, s.sdk.getEquipment());
         if (s.sdk.getEquipment().some(i => i.id === DRAGON_DAGGER) && countById(observedBank, WEAPON_POISON) > 0) requests.push({ id: WEAPON_POISON, amount: 1 });
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }

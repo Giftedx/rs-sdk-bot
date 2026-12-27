@@ -2954,6 +2954,40 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         k.stop();
     }
 
+    // A blocked market knight remains in sight. Patrol until a pick is possible instead of clicking through a wall.
+    const blocked = makeKnightSession(98);
+    try {
+        blocked.player.worldX = 2649;
+        blocked.player.worldZ = 3304;
+        const state = blocked.s.sdk.getState;
+        blocked.s.sdk.getState = () => {
+            const st = state();
+            st.nearbyNpcs[0].reachable = blocked.player.worldX !== 2649;
+            return st;
+        };
+        const out = await runGoldfarmKnights(
+            blocked.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '50', TARGET_LEVEL: '99' } }),
+            () => false,
+        );
+        expect(out.detail).toContain('thievingLevel=99');
+        expect(blocked.player.worldX).not.toBe(2649);
+    } finally {
+        blocked.stop();
+    }
+
+    const short = makeKnightSession(98);
+    try {
+        const out = await runGoldfarmKnights(
+            short.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '50', TARGET_LEVEL: '99', STUN_SUPERHEAT_IRON: 'to80' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(false);
+        expect(out.detail).toContain('stun iron needs');
+        expect(out.detail).toContain('picks=0');
+    } finally {
+        short.stop();
+    }
+
     // 2. runGoldfarmKnights stops cleanly after levelling 98 -> 99 mid-run.
     const kMid = makeKnightSession(98);
     try {
