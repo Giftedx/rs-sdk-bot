@@ -5,6 +5,7 @@ import {
     assertSafeStageSeqAccounts,
     buildStageSeqPlan,
     buildStagingPlan,
+    questContinuation,
     firemakingPack,
     checkWesternSave,
     checkArdougneSave,
@@ -31,6 +32,21 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the journal continues the same twelve quests with a second tradeable bill', () => {
+        const { keys, stock, batches } = questContinuation();
+        expect(new Set(keys).size).toBe(57);
+        expect(keys).toHaveLength(57);
+        expect(keys).not.toContain('desertrescue');
+        expect(keys).not.toContain('zanaris');
+        expect(keys.indexOf('priest')).toBeLessThan(keys.indexOf('priestperil'));
+        expect(keys.indexOf('arrav')).toBeLessThan(keys.indexOf('hero'));
+        expect(keys.indexOf('hero')).toBeLessThan(keys.indexOf('legends'));
+        expect(stock.find(i => i.id === 1436)?.count).toBeGreaterThanOrEqual(50);
+        expect(stock.find(i => i.id === 995)?.count).toBeGreaterThan(0);
+        expect(stock.some(i => i.id === 35)).toBe(false); // Excalibur must be earned.
+        expect(batches.length).toBeGreaterThan(1);
+        expect(batches.every(b => b.length <= 28)).toBe(true);
+    });
     test('each leg from the cannon to the ridge lands on walkable ground', async () => {
         const { findLongPath, isTileWalkable } = await import('../../vendor/rs-sdk/sdk/pathfinding');
         for (const start of [[3287, 3810], [3288, 3808], [3286, 3808]] as const) {
