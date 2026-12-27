@@ -132,3 +132,76 @@ If an entry covers the task, extend its modules. Start from the fastest method t
 **No diary.** Documents, configs and comments state what is true now. Git holds the history. Write no dates, no before-and-after and no attempt stories. Replace a stale fact in place (`bun tools/check-no-diary.ts`).
 
 One home per fact: this guide has the work rules, the contract has acceptance, the plan has priorities, research has findings. A finding is **claim; conditions; evidence path; gap**. A speed comparison needs three matched runs for each condition, with raw times. An estimate stays an estimate. Do not edit generated reports by hand.
+
+## Masterpiece kit
+
+The section below comes from the masterpiece kit and adds craft guidance. When it differs from a rule above, the rule above wins, also for approval, checks and documents. `.masterpiece/checks.json` holds only light checks. Do not add the full type check or the test shards to it, because they take memory from live runs.
+
+<!-- masterpiece:begin -->
+# How we work here
+
+The aim is software a person would miss if you took it away.
+Working software is the first draft. Quality comes from the passes after it first works.
+
+## Size the work first
+
+- **Small change.** Make it, verify it running, run `check`. Stop there.
+- **Defect.** Use `debug-failure`.
+- **Existing codebase or refactor.** Use `architect-system`, then `build-slice`. Edit `PRODUCT.md` only if the goal changes.
+- **New feature or product.** Use the loop.
+
+Match effort to scope: a small tool needs five crisp lines in `PRODUCT.md` and three criteria, not an essay. Spend turns building, looking, and raising—not writing prose.
+
+## The loop
+
+1. **Aim.** Read `PRODUCT.md`. If empty or out of date, use `shape-product` before code.
+2. **Slice.** Build the thinnest complete path on real data with real tests (`build-slice`).
+3. **See.** Use the running product. For pages, run `look` and open the images (including `-fold.png`).
+4. **Raise.** Run `polish-until-great`: build an alternative, compare with `compare`, cut excess, finish seams.
+5. **Verify.** Run `guard`, get fresh reviewers (`review-work`), then `ship-release`.
+
+Loop until `bar` reports every criterion met. Give the one or two defining moments far more care than feels reasonable; keep everything else plain.
+
+## Load the craft before you build
+
+| When you make or change | Use |
+|---|---|
+| A choice where the first idea feels obvious | `explore-directions` |
+| System boundaries, shared contracts, or refactors | `architect-system` |
+| Anything a person sees or touches | `design-interface` |
+| Labels, errors, empty states, product words | `write-interface-copy` |
+| A command-line tool | `design-cli` |
+| An HTTP API, library, or SDK | `design-api` |
+| A game or playful interaction | `design-game` |
+| An AI or LLM-powered feature | `design-ai-feature` |
+| Data storage, untrusted input, or accounts | `harden-software` |
+| Something that feels slow | `tune-performance` |
+
+## Commands
+
+```sh
+python .masterpiece/mp.py status                 # now.md, PRODUCT.md, checks, bar summary
+python .masterpiece/mp.py check [--full]         # run project checks (--full adds slow ones)
+python .masterpiece/mp.py guard [--staged]       # catch shortcuts, secrets, weakened gates
+python .masterpiece/mp.py look URL_OR_DIR        # screenshots (-fold.png), --serve, --steps, --a11y
+python .masterpiece/mp.py compare LEFT RIGHT     # side-by-side PNG composite and fault delta
+python .masterpiece/mp.py bar [--run]            # quality bar and proof status
+```
+
+Where a skill says `mp.py`, type `python .masterpiece/mp.py`.
+
+## What counts as true
+
+- Match claims to evidence: live > browser/integration > unit test > source reading. Name what you did not check.
+- A test you never saw fail proves nothing yet.
+- Repair causes when checks fail. Changing a check to pass is the user's decision.
+- Your own opinion of your work is a guess. Mark self-checked `look` criteria honestly; fresh review settles craft and usability.
+
+## People and long work
+
+Show the user something working at three moments: direction, riskiest slice, and release candidate. Ask one concrete question each time. If away, choose, record the assumption in `PRODUCT.md`, and continue.
+
+Get a clear yes before spending money, publishing, sending, or deleting what cannot be restored.
+
+Keep `.masterpiece/now.md` under 40 lines: goal, what works, what is broken, next step, and hard-won lessons. Rewrite when state changes.
+<!-- masterpiece:end -->

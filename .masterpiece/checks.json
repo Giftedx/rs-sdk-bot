@@ -1,0 +1,35 @@
+{
+  "timeout_seconds": 240,
+  "stop_hook": false,
+  "checks": [
+    {
+      "name": "no-diary",
+      "run": [
+        "bun",
+        "tools/check-no-diary.ts",
+        "--list"
+      ]
+    },
+    {
+      "name": "doc-links",
+      "run": [
+        "bun",
+        "tools/check-doc-links.ts"
+      ]
+    },
+    {
+      "name": "architecture",
+      "run": [
+        "bun",
+        "tools/check-architecture.ts"
+      ]
+    },
+    {
+      "name": "kit-tools",
+      "run": [
+        "python",
+        ".masterpiece/test_tools.py"
+      ]
+    }
+  ]
+}
