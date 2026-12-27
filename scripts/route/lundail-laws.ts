@@ -13,7 +13,7 @@
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
-// extra:early-order-dear-laws finds 95 laws on the shelf.
+// extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast.
 import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
@@ -22,7 +22,7 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay, wildHunterError } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCellar, lundailExitLaws, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay, wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
@@ -260,8 +260,8 @@ if (import.meta.main) {
         let runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
-        const travelLaws = lundailTravelLaws(bank);
-        const selfFundOtherCost = (rawLawShort > 0 ? lundailShelfCost(LAW, rawLawShort + travelLaws) : 0)
+        const lawLine = rawLawShort + lundailExitLaws(cellarTeleportKnown(handle), !!laps);
+        const selfFundOtherCost = (lawLine > 0 ? lundailShelfCost(LAW, lawLine + lundailTravelLaws(bank)) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
         const selfFund = !topUp && naturesTo !== undefined
             ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank: owned, otherRunesCost: selfFundOtherCost })
