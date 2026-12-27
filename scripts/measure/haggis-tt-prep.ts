@@ -89,7 +89,8 @@ async function runWind1To7(s: Session): Promise<string> {
     const xp0 = xp(s, 'Magic');
     const targetXp = xpForLevel(7);
     const windStrike = componentId('magic:wind_strike');
-    let casts = 0;
+    const minds = countId(s, 558);
+    let requests = 0;
     let prevXp = xp0;
     let lastCastTick = -99;
     while (s.tick() - t0 < 150 && (level(s, 'Magic') < 7 || xp(s, 'Magic') < targetXp)) {
@@ -107,17 +108,18 @@ async function runWind1To7(s: Session): Promise<string> {
         const npc = npcs.sort((a: any, b: any) => a.distance - b.distance)[0];
         if (npc && s.tick() - lastCastTick >= 5) {
             await s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' });
-            casts++;
+            requests++;
         }
         await tick(s, 1);
     }
     const ticks = s.tick() - t0;
     const gained = xp(s, 'Magic') - xp0;
+    const casts = minds - countId(s, 558);
     const lvl = level(s, 'Magic');
-    if (lvl < 7 || gained < targetXp) {
-        throw Error(`magic-wind-1-7 incomplete: level=${lvl} xp=${gained} casts=${casts} ticks=${ticks}`);
+    if (lvl < 7 || gained < targetXp || casts < 1 || casts > requests) {
+        throw Error(`magic-wind-1-7 incomplete: level=${lvl} xp=${gained} casts=${casts} requests=${requests} ticks=${ticks}`);
     }
-    return `mode=magic-wind-1-7 ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)}`;
+    return `mode=magic-wind-1-7 ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)} requests=${requests}`;
 }
 
 async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [number, number]>): Promise<void> {
