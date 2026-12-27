@@ -245,12 +245,14 @@ async function depositAllInventory(main: Session, m: Meter, spot: { x: number; z
     await bankAndWithdrawKit(main, m, new Set(), [], spot, isStopped);
 }
 
-async function runImpCatcher(main: Session, capTicks: number): Promise<void> {
+export function impRewardReceived(before: number, now: number): boolean {
+    return now - before >= 21_875;
+}
+
+export async function runImpCatcher(main: Session, capTicks: number): Promise<void> {
     const q = await openQuest({ session: main, burst: true, cap: capTicks, eatAt: 6, food: [OBJ_SHARK], lumbridgeOk: true });
-    let done = false;
-    const off = q.s.onTick(() => {
-        if (q.msgCount(/quest complete|completed.*imp catcher/i) > 0) done = true;
-    });
+    const before = xp(main, 'Magic');
+    const rewarded = () => impRewardReceived(before, xp(main, 'Magic'));
     try {
         // Stay west of the Draynor jail guard (3109,3237) and east of dark wizards (3085,3238) at combat 8.
         await q.walk('safe tower corridor', [
@@ -276,13 +278,12 @@ async function runImpCatcher(main: Session, capTicks: number): Promise<void> {
         const miz = /^wizard mizgog$/i;
         const spot = { x: 3103, z: 3163 };
         await q.talk('mizgog 1', miz, [/^give me a quest!$/i, /give me a quest please/i], () => q.sawText(/get my beads back/i), spot);
-        await q.talk('mizgog 2', miz, [], () => done || xp(main, 'Magic') >= 21_875, spot, 40, true);
+        await q.talk('mizgog 2', miz, [], rewarded, spot, 40, true);
         await q.converse([], () => !q.dialogOpen(), 10);
     } finally {
-        off();
         await q.dispose();
     }
-    if (xp(main, 'Magic') < 21_875 || level(main, 'Magic') < 44) {
+    if (!rewarded() || level(main, 'Magic') < 44) {
         throw Error(`haggis-stage7: Imp Catcher ended with Magic ${level(main, 'Magic')} (${xp(main, 'Magic')} xp)`);
     }
 }
