@@ -1394,12 +1394,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
-    // Live IronKilt reached the guards in a gas mask only, its mithril scimitar banked: the fight wears the banked kit first
-    // (combatLoadoutWanted), so its kills match fighter:ardougne_guard.
-    { key: 'extra:ardougne-guard-unarmed-start', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=30'], output: /kills=(\d+)/, timeoutMs: 600_000,
-      // The fighter adds UNTIL_ITEM=body talisman: a run ends ok at a talisman and fails at 30 kills without one.
-      pass: s => /COMBAT_KIT \{"at":"bank","weapon":"Mithril scimitar"\}/.test(s) && /kills=\d+/.test(s),
-      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1506, count: 1, slot: 0 }], bank: [{ id: 1329, count: 1 }, { id: 1115, count: 1 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
+    // Compare equal kill counts regardless of the talisman drop. The body-talisman row tests the pickup.
+    ...(['extra:ardougne-guard-unarmed-start', 'extra:ardougne-guard-staff-start'] as const).map((key): BenchCase => ({
+      key, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=30', 'UNTIL_ITEM='], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /COMBAT_KIT \{"at":"bank","weapon":"Mithril scimitar"\}/.test(s) && /kills=30\b/.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
+        equipment: key.endsWith('staff-start') ? [{ id: 1385, count: 1, slot: 3 }] : [{ id: 1506, count: 1, slot: 0 }],
+        bank: [{ id: 1329, count: 1 }, { id: 1115, count: 1 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) },
+    })),
     ...([['grind', 'grind:unicorn_horn', [{ id: 233, count: 1 }], [{ id: 237, count: 3 }]], ['unf', 'brew:unf_marrentill_potion', [], [{ id: 251, count: 3 }, { id: 227, count: 3 }]],
       ['brew', 'brew:3doseantipoison', [], [{ id: 93, count: 3 }, { id: 235, count: 3 }]]] as const).map(([step, recipe, inventory, bank]): BenchCase =>
       ({ key: `extra:antipoison-${step}`, script: 'scripts/aio-skiller.ts', preset: 'bank_gems', scriptArgs: ['crafting', 'inventory', recipe, 'MAX_MAKE=3', 'CAP=600', 'MEMBERS=1'],
