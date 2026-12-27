@@ -937,6 +937,9 @@ function overallClocks(name: string, initial: number) {
     console.log('OVERALL ' + JSON.stringify({ ...finishes, Overall: Math.max(...Object.values(finishes)), qp: save.vars[101] }));
 }
 
+// Cross north of the Lava Maze. The line through the maze ends at a blocked tile.
+export const toRidge: readonly [number, number, number][] = [[3249, 3844, 2], [3224, 3904, 2], [3012, 3904, 2], [2998, 3916, 1]];
+
 async function spidersFromRiver(name: string) {
     const path = playerSavePath(name);
     const start = readHandoffClock(path);
@@ -956,7 +959,7 @@ async function spidersFromRiver(name: string) {
         const grind = await runSpiderGrind(main, 'msb', SPIDERS_CENTRE, stop);
         if (!await pickupCannon(main, grind.cannon)) throw Error('Failed to recover cannon');
         if (stop() || (main.sdk.getSkillXp('Ranged') ?? 0) < xpForLevel(99)) throw Error('Incomplete spider trip');
-        await walkWaypointsSafe(main, [[3190, 3800, 5], [3100, 3840, 5], [2998, 3916, 1]], stop);
+        await walkWaypointsSafe(main, toRidge, stop);
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Wilderness ridge') && pass) throw Error('Spider logout failed');

@@ -11,6 +11,7 @@ import {
     wildPack,
     checkOverall,
     needsRidgeExit,
+    toRidge,
     checkMageSave,
     magePack,
     slayerReceipt,
@@ -30,6 +31,20 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('each leg from the cannon to the ridge lands on walkable ground', async () => {
+        const { findLongPath, isTileWalkable } = await import('../../vendor/rs-sdk/sdk/pathfinding');
+        for (const start of [[3287, 3810], [3288, 3808], [3286, 3808]] as const) {
+            let x: number = start[0], z: number = start[1];
+            for (const [toX, toZ] of toRidge) {
+                const last = findLongPath(0, x, z, toX, toZ).at(-1);
+                expect(isTileWalkable(0, toX, toZ)).toBe(true);
+                expect([last?.x, last?.z]).toEqual([toX, toZ]);
+                x = toX;
+                z = toZ;
+            }
+            expect([x, z]).toEqual([2998, 3916]);
+        }
+    });
     test('the logout walk may already have crossed the Wilderness ridge', () => {
         expect(needsRidgeExit({ worldX: 2998, worldZ: 3916, level: 0 })).toBe(false);
         expect(needsRidgeExit({ worldX: 3004, worldZ: 3937, level: 0 })).toBe(true);
