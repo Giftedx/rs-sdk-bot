@@ -2005,9 +2005,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     ...([['dagger', 1231], ['whip', 4151], ['key', 4151], ['early', 4151], ['early-key', 4151],
       ['early-dagger', 1231], ['early-light', 1231], ['early-light-key', 1231],
       ['plan', 4151], ['plan-key', 4151], ['plan-dagger', 1231], ['plan-light', 1231], ['plan-light-key', 1231],
-      ['join', 4151], ['join-light', 1231]] as const).map(([name, weapon]): BenchCase => {
+      ['join', 4151], ['join-light', 1231]] as const).flatMap(([name, weapon]): BenchCase[] => {
       const join = name.startsWith('join');
-      return {
+      const fight: BenchCase = {
       key: 'extra:slayer-haggis-' + name, script: join ? 'scripts/chain.ts' : 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: join ? ['scripts/aio-quester.ts dusty-key', 'scripts/route/slayer-training.ts 99 CAP=150000'] : ['99', 'CAP=150000'], timeoutMs: 900_000,
       pass: s => ok(s) && (!join || (s.includes('dustyKey=1') && s.includes('ok=2 failed=0'))) &&
@@ -2027,7 +2027,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
           { id: 385, count: 60 }, { id: 145, count: 24 },
           ...(name.includes('-light') ? [{ id: 157, count: 6 }, { id: 2440, count: 5 }] : [{ id: 157, count: 24 }, { id: 3853, count: 8 }])] },
-    }; }),
+      };
+      if (name !== 'plan-light') return [fight];
+      // Entrana forbids weapons. Leave the dagger and amulet in the bank and earn the staff on this save.
+      const kit = fight.presetConfig!;
+      return [fight, {
+        key: 'extra:slayer-haggis-lost-city-light', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['scripts/aio-quester.ts zanaris', 'scripts/route/slayer-training.ts 99 CAP=150000'], timeoutMs: 900_000,
+        pass: s => fight.pass(s) && /RESULT ok qp=3 zombies=.*died=false/.test(s) && s.includes('ok=2 failed=0') && !s.includes('LOST_CITY_EXIT failed'),
+        presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: kit.skills,
+          varps: { ...kit.varps, 101: 18, 147: 0 }, inventory: PRESETS.quest_zanaris!.inventory,
+          bank: [...kit.bank!.filter(i => i.id !== 772), ...kit.equipment!.map(({ id, count }) => ({ id, count }))] },
+      }];
+    }),
     // From Varrock East through Velrak and back to the surface. The return to the bank is a separate leg.
     { key: 'extra:slayer-haggis-plan-key-trip', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'],
       pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 300_000,
