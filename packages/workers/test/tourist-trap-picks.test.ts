@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { captainStyle, nextPickMatcher, touristTrapPicks } from '../src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, touristTrapPicks } from '../src/quest/tourist-trap-picks';
 
 describe('Tourist Trap picks', () => {
+    test('skill dialogs do not exhaust a progressing duel and missing damage stops it', () => {
+        expect(captainFightActive(210, 10)).toBe(true);
+        expect(captainFightActive(100, 100)).toBe(false);
+        expect(captainFightActive(480, 1)).toBe(false);
+    });
     test('only the Strength route changes the captain fight and never selects shared XP', () => {
         const tab = { known: true, currentStyle: 0, styles: [
             { index: 0, trainsSkills: ['Attack'] },

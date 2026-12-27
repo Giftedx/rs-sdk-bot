@@ -1,5 +1,10 @@
 import type { StyleTab } from '../../../core/src/open-board-style';
 
+/** Up to 24 dry scimitar swings and a hard limit even when other combat grants XP. */
+export function captainFightActive(elapsed: number, dry: number) {
+    return elapsed < 480 && dry < 96;
+}
+
 /** The assisted opening has Attack from Vampire Slayer but starts the duel at Strength 1. */
 export function captainStyle(tab: StyleTab | null | undefined, trainStrength: boolean) {
     if (!trainStrength || !tab?.known) return undefined;

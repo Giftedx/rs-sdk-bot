@@ -16,7 +16,7 @@
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
-import { captainStyle, nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
 const ITEM = {
@@ -228,7 +228,13 @@ try {
             const c = q.npc(/^mercenary captain$/i);
             return q.hp() < hp0 || !!c?.inCombat || (c?.targetIndex ?? -1) >= 32768 || !!(q.pos() as any)?.combat?.inCombat;
         }, 8);
-        for (let k = 0; k < 30 && !q.has(ITEM.metalKey); k++) {
+        // Level-up dialogs can interrupt every swing from Strength 1. Count dry ticks, not dialog iterations.
+        const started = q.T();
+        const xp = () => q.s.sdk.getSkillXp('Hitpoints') ?? 0;
+        let lastDamage = started, lastXp = xp();
+        while (!q.has(ITEM.metalKey)) {
+            if (xp() > lastXp) { lastDamage = q.T(); lastXp = xp(); }
+            if (!captainFightActive(q.T() - started, q.T() - lastDamage)) break;
             await q.guard('captain fight');
             if (q.dialogOpen()) {
                 const d: any = q.s.sdk.getDialog();
