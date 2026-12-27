@@ -747,14 +747,47 @@ function genericCombat(pack=0){
  return{s,player,setTick:(n:number)=>{tick=n;}};
 }
 
-test('a rejected attack lets another wizard fight, then retries the first without starving a counterattack', () => {
+test('a missed attack walks off the blocked side of a wizard and retries only from the new tile', async () => {
+    const g = genericCombat();
+    const wizard = { id: 13, index: 4312, x: 3108, z: 3161, tileX: 3111, tileZ: 3162,
+        distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
+    const state = { ...g.s.sdk.getState(), nearbyNpcs: [wizard] };
+    g.s.sdk.getState = () => state;
+    const picker = combatTargetPicker(g.s, 'wizard');
+    const walks: number[][] = [];
+    const walk = async (x: number, z: number, tol: number) => {
+        walks.push([x, z, tol]);
+        return false;
+    };
+    const site = { x: 3110, z: 3162 };
+    const skipped = new Set<string>();
+    await picker.recover(wizard.index, site, skipped, walk);
+    expect(walks).toEqual([[3111, 3161, 0]]);
+    expect(picker.pick(state)).toBeUndefined();
+    await picker.recover(wizard.index, site, skipped, walk);
+    expect(walks[1]).toEqual([3111, 3163, 0]);
+    wizard.targetIndex = 32770;
+    await picker.recover(wizard.index, site, skipped, walk);
+    expect(walks.length).toBe(2);
+    wizard.targetIndex = -1;
+    await picker.recover(wizard.index, site, skipped, async () => true);
+    expect(picker.pick(state)).toBeUndefined();
+    await picker.recover(wizard.index, site, new Set(), async (x, z) => {
+        g.player.worldX = x;
+        g.player.worldZ = z;
+        return true;
+    });
+    expect(picker.pick(state)?.index).toBe(wizard.index);
+});
+
+test('a rejected attack lets another wizard fight, then retries the first without starving a counterattack', async () => {
     const g = genericCombat();
     const first = { id: 13, index: 4312, distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
     const other = { ...first, index: 4313, distance: 3 };
     const state = { ...g.s.sdk.getState(), nearbyNpcs: [first, other] };
     const picker = combatTargetPicker(g.s, 'wizard');
     expect(picker.pick(state)?.index).toBe(first.index);
-    picker.missed(first.index);
+    await picker.recover(first.index, { x: 3110, z: 3162 }, new Set(), async () => false);
     expect(picker.pick(state)?.index).toBe(other.index);
     const attacking = { ...first, inCombat: true, targetIndex: 32769 };
     expect(picker.pick({ ...state, nearbyNpcs: [other, attacking] })?.index).toBe(attacking.index);

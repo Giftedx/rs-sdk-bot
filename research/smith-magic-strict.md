@@ -240,7 +240,8 @@ the 6 wizards at the Wizards' Tower (14 HP, `respawnrate` 60; 4 on the ground fl
 `fighter:wizard` (hosted run 47455728979): 38 kills in 920 ticks, 165 in 3,648 and 85 in 1,935 (22.11-24.21 ticks a kill,
 bank trips included); x 42.67 expected kills. A wizard behind a closed door is `reachable: false` to the client
 routefinder; `doorBlockedCombatNpc` walks to it and the walker opens the door. Without that walk the loop kills the one
-wizard by the door and waits out its respawn: 72.6-73.2 ticks a kill (run 47430501476). `extra:ardougne-guard-unarmed-start`
+wizard by the door and waits out its respawn: 72.6-73.2 ticks a kill (run 47430501476). `extra:wizard-tower-rooms`
+checks 120 kills across rooms even when a talisman drops early. `extra:ardougne-guard-unarmed-start`
 and `extra:ardougne-guard-staff-start` require 30 kills with the banked mithril scimitar available.
 `fighter:ardougne_guard` (hosted run 47449909718): the talisman at kill 52 (1,415 ticks), 12 (338) and 8
 (203), 22.75-26.83 ticks a kill before one 20-21 tick bank walk; 128 / 3 x 22.75-26.83 + 20-21. The Edgeville dungeon
