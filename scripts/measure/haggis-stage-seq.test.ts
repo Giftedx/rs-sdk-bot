@@ -5,12 +5,22 @@ import {
     assertSafeStageSeqAccounts,
     buildStageSeqPlan,
     buildStagingPlan,
+    gemJobs,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the gem ladder uses the actual courier stocks and stops at the first possible 99', () => {
+        const { stock } = buildStagingPlan(true);
+        const jobs = gemJobs(stock);
+        expect(jobs[0]).toMatchObject({ use: 1625, on: 1755 });
+        expect(jobs.filter(j => j.use === 1625)).toHaveLength(18);
+        expect(jobs.at(-1)?.use).toBe(1631);
+        expect(jobs.filter(j => j.use === 1631).length).toBeLessThan(305);
+        expect(() => gemJobs(stock.filter(i => i.id !== 1631))).toThrow('Crafting');
+    });
     test('a handoff at an open bank does not send another booth interaction', async () => {
         const main = { tick: () => 30, sdk: { getState: () => ({ bank: { isOpen: true } }), getSkillXp: () => 0 } } as unknown as Parameters<typeof openBank>[0];
         expect(await openBank(main, meter(main, 'Bank'))).toBe(0);
