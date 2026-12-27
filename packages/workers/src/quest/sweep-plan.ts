@@ -2695,10 +2695,10 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // 47509088364 stopped "missing 1333:1" with Excalibur in the pack. A quest weapon (not tradeable, such as Silverlight)
 // stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
-// Grail's Entrana step drops and picks up Excalibur and speed-4 scimitars (1333/1331/1329, quest-grail.ts), and the
-// monk refuses passage to any other weapon.
+// Grail drops its weapons at the Entrana dock. The guard protects a rune scimitar (1333) from that drop.
+// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1333, 1331, 1329, 35], routequest: [] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],
@@ -2713,7 +2713,7 @@ export function withOwnedWeapon(
         return !!g && g.slot === 'righthand' && !g.staffOnly && !MELEE_SKIP.test(g.name) && g.bonuses.rangeAttack <= 0 && PICKAXE_LEVEL[id] === undefined;
     };
     const wanted = [...out.keys()].find((id) => melee(id) && !WEAPON_TOOL.test(gearById!.get(id)!.name) && tradeable(id));
-    if (wanted === undefined || countItems(owned, wanted) > 0) return out;
+    if (wanted === undefined || (countItems(owned, wanted) > 0 && !(quest === 'grail' && wanted === 1333))) return out;
     const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic'), slayer: level('Slayer') };
     const choices = QUEST_WEAPON_CHOICES[quest];
     const best = choices
