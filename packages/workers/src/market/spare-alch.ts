@@ -226,10 +226,10 @@ export async function runPickaxeSale(s: Session, stop: () => boolean = () => fal
 
 export async function runSpareAlchCli(argv: readonly string[] = process.argv.slice(2)) {
     const [account, ...args] = argv;
-    const ids = args.filter(a => /^\d+$/.test(a)).map(Number);
-    if (!account || !ids.length || ids.length !== args.length) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...] or 1275 SELL_AT=nurmof');
-    const order = guildRunesOrder(process.env), nurmof = process.env.SELL_AT === 'nurmof';
-    if (process.env.SELL_AT && (!nurmof || ids.length !== 1 || ids[0] !== RUNE_PICKAXE)) throw Error('SELL_AT=nurmof sells item 1275 only');
+    const nurmof = args.length === 2 && args[0] === String(RUNE_PICKAXE) && args[1] === 'nurmof';
+    const ids = (nurmof ? args.slice(0, 1) : args).filter(a => /^\d+$/.test(a)).map(Number);
+    if (!account || !ids.length || ids.length !== args.length - Number(nurmof)) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...] or 1275 nurmof');
+    const order = guildRunesOrder(process.env);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Spare alchemy owner stop before login');
     const s = await openBot(account);

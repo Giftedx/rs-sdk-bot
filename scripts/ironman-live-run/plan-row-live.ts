@@ -2428,7 +2428,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     // At the end of the Runecraft loop Nurmof is nearer than the store, and he takes the rune pickaxe for coins with no nature rune.
     let toNurmof = false;
     if (spec.spareAlch && !idle && curView?.bankObserved && quote.farm && !('error' in quote.farm) && pickaxeSaleNear(curView, curView.pos)) {
-        const step = 'scripts/route/spare-alch.ts 1275 SELL_AT=nurmof';
+        const step = 'scripts/route/spare-alch.ts 1275 nurmof';
         emit(`PLAN_ROW_PICKAXE_SALE ${JSON.stringify({ stage: stage.id, short: quote.farm.short, step })}`);
         try {
             await runStep(step);
