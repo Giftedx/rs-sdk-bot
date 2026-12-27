@@ -101,8 +101,8 @@ export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan
 }
 
 const RUNE_PICKAXE = 1275;
-/** The inside of the Body altar, where the Runecraft loop ends, and the Ice Mountain trapdoor to Nurmof, 35 tiles from the altar's ruin. */
-const NURMOF_SIDE = [{ x: 2523, z: 4840, reach: 32 }, { x: 3019, z: 3450, reach: 64 }] as const;
+/** The inside of the Body altar, where the Runecraft loop ends, and the Ice Mountain trapdoor to Nurmof, 35 tiles from the altar's ruin and 75 from the Edgeville bank. */
+const NURMOF_SIDE = [{ x: 2523, z: 4840, reach: 32 }, { x: 3019, z: 3450, reach: 100 }] as const;
 /**
  * Whether the rune pickaxe goes to Nurmof and not to High Alchemy. He pays the same 60% (dwarven_mine.npc: shop_buy_multiplier 600)
  * and needs no nature rune, which other players keep off the Magic Guild shelf. Only from a place near his shop.

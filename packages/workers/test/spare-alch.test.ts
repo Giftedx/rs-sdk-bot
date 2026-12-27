@@ -162,6 +162,7 @@ test('the rune pickaxe goes to Nurmof from the Body altar when no nature rune is
     const none = { ...view(), ownedCounts: new Map([[1275, 1], [554, 100]]) };
     expect(pickaxeSaleNear(none, at)).toBe(true);
     expect(pickaxeSaleNear(none, { x: 3053, z: 3445 })).toBe(true);
+    expect(pickaxeSaleNear(none, { x: 3094, z: 3491 })).toBe(true);
     expect(pickaxeSaleNear(none, { x: 2655, z: 3283 })).toBe(false);
     // The altars stand 64 tiles apart on one map strip: the Fire altar is not the Body altar.
     expect(pickaxeSaleNear(none, { x: 2576, z: 4848 })).toBe(false);
