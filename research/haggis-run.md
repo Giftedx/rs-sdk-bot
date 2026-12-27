@@ -27,6 +27,28 @@ Slayer closed Overall in all three runs. The logout cost another 32 / 25 / 25 ti
 Quest Points reached 24 of 147. These lockstep runs prove the practice route with random events off.
 Live stock and the launch checks remain separate.
 
+### From first login to 147 Quest Points
+
+Run `bun scripts/measure/haggis-stage-seq.ts --isolated-journal` on a practice host.
+The same player continues from Overall at 24 points. At Draynor Bank, six more trades
+supply the remaining 57 quests. Shield of Arrav and Heroes' Quest each use a partner.
+Only helpers and partners have presets. The player earns the untradeable quest items.
+
+| Practice at `a33b17ba90` | [Run 1](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52080342925) | [Run 2](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52080525455) | [Run 3](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52081274166) |
+|---|---:|---:|---:|
+| The Tourist Trap, logged ticks | 1,555 | 1,406 | 1,328 |
+| Key and Slayer, charged ticks | 48,444 | 57,119 | 56,544 |
+| Overall, charged ticks | 79,723 | 87,543 | 88,049 |
+| Quest Points, charged ticks | 143,588 | 151,261 | 152,605 |
+| Sum of all 22 board clocks | 634,390 | 656,601 | 670,065 |
+| Logged ticks at logout | 142,504 | 150,309 | 151,503 |
+| Relogs | 181 | 159 | 184 |
+
+Read `JOURNAL` for each saved reward and `QUEST_POINTS` for the clock at the last reward.
+The engine records the change to 147 on the named player. The logout line includes the
+ticks after the reward. These runs use lockstep with random events off. They do not
+reserve live stock or satisfy the launch check for all modelled board times.
+
 ### Planner routes
 
 The target is level 1,980 across 20 skills. Quest Points has its own clock. Compare starts with `bun packages/planner/src/haggis-cli.ts --slayer --supplies` on a public snapshot. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
