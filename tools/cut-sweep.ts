@@ -4,6 +4,9 @@
 // Usage: bun tools/cut-sweep.ts [rows...] --hydrate-run <id> [--at 25,50,75] [--crash] [--account HaggisNew] [--from <row>]
 //          [--seeds 7] [--ref <branch>] [--shards 1|2|4|8|16] [--no-wait]
 //        bun tools/cut-sweep.ts [rows...] [--at ...] --list       the cuts from practice-ticks.json, without a run
+//        bun tools/cut-sweep.ts [rows...] --hydrate-run <id> --live <account>   no cut: each row starts with what the live
+//                  account held there (live-stages.json.gz), among the recorded players and shops, and its ticks stand
+//                  beside the live ticks. The rehearsal gives the quests and the place
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
 //   rows           plan rows of the account's order; none is every row, or every row from --from on. <row>@<percent> is
 //                  one cut of that row, whatever --at holds
@@ -20,6 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CutCrash } from '../scripts/measure/cut-row';
+import { encodeGoods, goodsId, liveStagesOf } from '../scripts/measure/live-goods';
 import { unsavedSeeds } from '../scripts/measure/route-probe';
 import { accountRunTitle, ghRunWaits, pickDispatchedRun, repoSlug, waitForRuns } from './hosted-route';
 
@@ -63,15 +67,18 @@ export function shardCuts(cuts: readonly Cut[], index: number, count: number): C
     return cuts.filter(c => mine.has(c));
 }
 
-export interface SweepArgs { rows: string[]; at: number[]; run: string; shards: number; crash: boolean; sets: string[] }
+export interface SweepArgs { rows: string[]; at: number[]; run: string; shards: number; crash: boolean; sets: string[]; live?: string }
+/** The settings of a live row: other players and moving shops, as on the live server. */
+export const LIVE_SETS = ['IRONMAN_ELIGIBLE=1', 'SIM_LIVE_SHELVES=1', 'SIM_LIVE_CROWD=1'];
 
 /** The route_args input of the hosted sweep, and its parser: both ends of a dispatch use this pair. */
 export const sweepRouteArgs = (a: SweepArgs): string =>
-    `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
+    `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.live ? ` --live ${a.live}` : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
 export function parseSweepArgs(text: string): SweepArgs {
-    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,2})?(?:,[a-z0-9-]+(?:@\d{1,2})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)( --crash)?((?: --set IRONMAN_ELIGIBLE=1)?)$/.exec(text.trim());
-    if (!m) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash]');
-    return { rows: m[1]!.split(','), at: m[2]!.split(',').map(Number), run: m[3]!, shards: Number(m[4]), crash: !!m[5], sets: m[6] ? ['IRONMAN_ELIGIBLE=1'] : [] };
+    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,2})?(?:,[a-z0-9-]+(?:@\d{1,2})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12})?((?: --set (?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1)*)$/.exec(text.trim());
+    if (!m) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | --live <account>]');
+    const live = / --live (\w+)/.exec(text)?.[1];
+    return { rows: m[1]!.split(','), at: m[2]!.split(',').map(Number), run: m[3]!, shards: Number(m[4]), crash: / --crash\b/.test(text), sets: m[5]!.split(' --set ').filter(Boolean), ...(live ? { live } : {}) };
 }
 
 export interface CutResult extends Cut {
@@ -129,19 +136,32 @@ export function sweepTable(results: readonly CutResult[]): string {
 export const cutResults = (log: string): CutResult[] =>
     [...log.matchAll(/(?:^|\s)CUT_RESULT (\{.*\})\s*$/gm)].map(m => JSON.parse(m[1]!) as CutResult);
 
+/** The rows that the live account played, whole. `uncut` holds the live ticks, so `extra` is practice minus live. */
+export const liveCuts = (rows: readonly string[], stages: Readonly<Record<string, { ticks: number }>>): Cut[] =>
+    rows.flatMap(row => stages[row] ? [{ row, at: 0, tick: 0, tasks: 0, uncut: stages[row]!.ticks }] : []);
+
+/** One line that says how near the rows come to live. */
+export function liveScore(results: readonly CutResult[]): string {
+    const done = results.filter(r => r.ok && r.ticks && r.uncut), sum = (of: (r: CutResult) => number) => done.reduce((n, r) => n + of(r), 0);
+    const near = done.filter(r => Math.abs(r.ticks! - r.uncut!) <= Math.max(10, 0.1 * r.uncut!)).length;
+    return `LIVE_SCORE ${JSON.stringify({ rows: done.length, near, live: sum(r => r.uncut!), practice: sum(r => r.ticks!), failed: results.length - done.length })}`;
+}
+
 /** The hosted half: plays the cuts of one shard, one engine at a time, from the start saves of the rehearsal in `dir`. */
 async function runShard(args: SweepArgs, shard: number, seed: number, dir: string): Promise<number> {
     const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as { rows: { ok: boolean; rows?: { row: string; ticks: number }[] }[] };
     const uncut = new Map(report.rows.filter(r => r.ok).flatMap(r => r.rows ?? []).map(r => [r.row, r.ticks]));
-    const cuts = shardCuts(cutPlan(args.rows, row => uncut.get(row), args.at), shard, args.shards);
+    const stages = args.live ? liveStagesOf(args.live) : null;
+    const cuts = shardCuts(stages ? liveCuts(args.rows, stages) : cutPlan(args.rows, row => uncut.get(row), args.at), shard, args.shards);
     const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);
     mkdirSync(logs, { recursive: true });
     let failed = 0;
     const play = async (cut: Cut, crash = args.crash): Promise<{ result: CutResult; log: string }> => {
         const t0 = Date.now(), name = `${cut.row}-${cut.at}${args.crash && !crash ? '-planned' : ''}`;
         if (cut.tick === null) return { result: readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0), log: '' };
-        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, '--cut-tick', String(cut.tick), ...(crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
-            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1' } });
+        const goods = stages && encodeGoods(stages[cut.row]!.goods);
+        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods)] : ['--cut-tick', String(cut.tick)]), ...(crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
+            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(goods ? { ROUTE_GOODS: goods } : {}) } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         await proc.exited;
         const stage = /^AUDIT_STAGE \{.*?"i":(\d+)/m.exec(out), probe = /^AUDIT_RESULT .*"dir":"([^"]+)"/m.exec(out);
@@ -213,7 +233,8 @@ async function main(): Promise<number> {
         if (!dir || shard === undefined) throw Error('a hosted shard needs --shard and --dir');
         return runShard(args, Number(shard), Number(seeds), dir);
     }
-    const account = value('--account') ?? 'HaggisNew', at = (value('--at') ?? '25,50,75').split(',').map(Number), from = value('--from'), hydrate = value('--hydrate-run');
+    const live = value('--live');
+    const account = value('--account') ?? live ?? 'HaggisNew', at = (value('--at') ?? '25,50,75').split(',').map(Number), from = value('--from'), hydrate = value('--hydrate-run');
     const shards = Number(value('--shards') ?? 8), list = has('--list'), noWait = has('--no-wait'), crash = has('--crash');
     let run = value('--run');
     const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
@@ -223,7 +244,7 @@ async function main(): Promise<number> {
         if (unknown.length) throw Error(`not in the order of ${account}: ${unknown.join(', ')}`);
         const rows = argv.length ? argv : order.slice(from ? order.indexOf(from) : 0);
         const { planRowTicks } = await import('../scripts/ironman-live-run/plan-stages');
-        const cuts = cutPlan(rows, row => ticks[row] ?? planRowTicks(row), at);
+        const cuts = live ? liveCuts(rows, liveStagesOf(live)) : cutPlan(rows, row => ticks[row] ?? planRowTicks(row), at);
         if (list) {
             for (const c of cuts) console.log(`${c.row.padEnd(26)} ${String(c.at).padStart(3)}%  tick ${String(c.tick).padStart(6)} of ${c.uncut}${c.tasks ? `, then ${c.tasks} Slayer tasks` : ''}`);
             return 0;
@@ -231,7 +252,7 @@ async function main(): Promise<number> {
         if (!hydrate) throw Error(`--hydrate-run <id> is missing: start a traced rehearsal with
   gh workflow run CI -f route_chain=${ROUTE} -f bench_seeds=${seeds} -f route_args='--no-cache --trace' -f plan_account=${account}`);
         const playable = rows.filter(word => cuts.some(c => c.row === rowOf(word)));
-        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: ['IRONMAN_ELIGIBLE=1'] });
+        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: live ? LIVE_SETS : ['IRONMAN_ELIGIBLE=1'], ...(live ? { live } : {}) });
         parseSweepArgs(route_args);
         const unsaved = unsavedSeeds(hydrate, seeds, JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${hydrate}/artifacts?per_page=100`])).artifacts);
         if (unsaved) throw Error(unsaved);
@@ -256,6 +277,7 @@ async function main(): Promise<number> {
     order.sort((a, b) => known.indexOf(a) - known.indexOf(b));
     results.sort((a, b) => order.indexOf(a.row) - order.indexOf(b.row) || a.at - b.at || a.seed - b.seed);
     console.log(sweepTable(results));
+    if (results.every(r => r.tick === 0)) console.log(liveScore(results));
     const minutes = mine.reduce((n, j) => n + (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000, 0);
     const failed = results.filter(r => !r.ok).length;
     console.log(`CUT_SWEEP ${JSON.stringify({ run, cuts: results.length, failed, jobs: mine.length, hostedMinutes: Math.round(minutes * 10) / 10 })}`);

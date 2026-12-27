@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -103,5 +103,19 @@ describe('a finished cut', () => {
     test('reads the results of a hosted job log', () => {
         const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":true,"ticks":4300}', mark, 9_000);
         expect(cutResults(`route-cuts s7 0\tStop each row\t2026-01-01T00:00:00Z CUT_RESULT ${JSON.stringify(r)}\n`)).toEqual([r]);
+    });
+});
+
+describe('a live row', () => {
+    const args = { rows: ['rune-axe', 'dig-site'], at: [50], run: '12', shards: 8, crash: false, sets: LIVE_SETS, live: 'WeeHaggis' };
+    test('the hosted job reads the account and the settings back', () => {
+        expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toThrow('--probe-cuts');
+    });
+    test('has no cut, and its ticks stand beside the live ticks', () => {
+        const [cut, ...rest] = liveCuts(['dig-site', 'not-played'], { 'dig-site': { ticks: 1_000 } });
+        expect([cut, rest]).toEqual([{ row: 'dig-site', at: 0, tick: 0, tasks: 0, uncut: 1_000 }, []]);
+        const played = (ticks: number, ok = true) => ({ ...readCut(cut!, 7, `AUDIT_STAGE ${JSON.stringify({ ok, ticks })}`, null, 1) });
+        expect(liveScore([played(1_090), played(700), played(0, false)])).toBe('LIVE_SCORE {"rows":2,"near":1,"live":2000,"practice":1790,"failed":1}');
     });
 });

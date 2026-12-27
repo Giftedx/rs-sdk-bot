@@ -2,6 +2,8 @@
 // row edge is not the bank of the live account. A probe from this save plays the next rows with the coins, runes and
 // food that the account owns. The quests, the place and the settings of the save stay.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parsePracticeSave } from '../../packages/core/src/player-save';
 
 /** Slot, item and count. */
@@ -38,6 +40,19 @@ function checkGoods(goods: LiveGoods): LiveGoods {
       throw Error(`the goods hold an invalid ${name}`);
   }
   return goods;
+}
+
+/** One stage of a live run: the account at its start, and the logged-in ticks that it took. */
+export interface LiveStage { ticks: number; goods: LiveGoods }
+export type LiveStages = Record<string, Record<string, LiveStage>>;
+/** tools/live-stages.ts writes this file from the live tick records. */
+export const LIVE_STAGES_FILE = resolve(import.meta.dir, 'live-stages.json.gz');
+export function liveStagesOf(account: string): Record<string, LiveStage> {
+  const runs = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(readFileSync(LIVE_STAGES_FILE)))) as LiveStages;
+  const stages = runs[account];
+  if (!stages) throw Error(`${account} has no recorded stages, only ${Object.keys(runs).join(', ')}`);
+  for (const s of Object.values(stages)) checkGoods(s.goods);
+  return stages;
 }
 
 /** The goods as one word for a workflow input, and the short name of that word for the title of the run. */
