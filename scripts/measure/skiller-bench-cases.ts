@@ -2092,7 +2092,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       // With 40 coins the knights pay the first nature rune.
       ['extra:slayer-row-sale-low-coins', 100, 1, 203, 0], ['extra:slayer-row-sale-no-coins', 100, 1, 40, 0],
       // The end of the Runecraft loop: the rune pickaxe in the pack at the Body altar, and no nature rune.
-      ['extra:slayer-row-sale-nurmof', 120, 0, 89, 0]] as const).map(([key, laws, axes, coins, iban]) => ({ body: key.endsWith('nurmof'), key, laws, axes, coins, iban })).map(({ body, key, laws, axes, coins, iban }) => ({
+      ['extra:slayer-row-sale-nurmof', 120, 0, 89, 0],
+      // The same start with 3 or 23 swordfish as the only food.
+      ['extra:slayer-row-food-3', 95, 0, 89, 0], ['extra:slayer-row-food-23', 95, 0, 89, 0]] as const).map(([key, laws, axes, coins, iban]) => ({ body: /nurmof|food/.test(key), key, laws, axes, coins, iban })).map(({ body, key, laws, axes, coins, iban }) => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
       // Each of them buys the dragon dagger and puts the owned poison on it (1231). None falls back to the rune sword (1289).
@@ -2104,7 +2106,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }, ...(body ? [{ id: 1275, count: 1 }] : [])],
         bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: iban ? 1601 : 1617, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
-          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
+          ...(/food/.test(key) ? [{ id: 373, count: Number(key.split('-').at(-1)) }] : [{ id: 329, count: 66 }, { id: 333, count: 266 }]), { id: 145, count: 7 }, { id: 187, count: 21 },
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },
           ...(iban ? [{ id: 1409, count: iban }] : []), ...(body ? [] : [{ id: 1275, count: 1 }]), ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 },
           // For the games necklace: a chisel, the mould and the cosmic runes. Legends' Quest took the gold bars and the sapphire.
