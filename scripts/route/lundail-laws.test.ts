@@ -32,6 +32,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
+import { lundailExitLaws, lundailExitWaters } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -602,4 +603,13 @@ test('laps stop for a hunter: the step asks for the logged-out wait at the cours
     world.open();
     await lundailWayOut(world.q, RUNE_SCIMITAR, { ...lap, hunters: () => (lap.left() ? [] : ['Goondelf']) });
     expect(world.at).toMatchObject(ARDOUGNE_LEVER);
+});
+
+test('a trip that casts out of the cellar buys the runes of the cast above its order', () => {
+    expect(lundailExitLaws(true, 126, false)).toBe(2);
+    expect([lundailExitLaws(false, 126, false), lundailExitLaws(true, 0, false), lundailExitLaws(true, 126, true)]).toEqual([0, 0, 0]);
+    const air = { id: 556, pattern: /^air rune$/i, short: 9 }, water = { id: 555, pattern: /^water rune$/i, short: 4, first: true as const };
+    expect(lundailExitWaters([water, air], 0)).toEqual([water, air]);
+    expect(lundailExitWaters([water, air], 2)).toEqual([air, { ...water, short: 6 }]);
+    expect(lundailExitWaters([air], 2)).toEqual([air, { id: 555, pattern: /^water rune$/i, short: 2 }]);
 });

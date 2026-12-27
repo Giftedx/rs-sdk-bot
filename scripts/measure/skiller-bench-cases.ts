@@ -3079,7 +3079,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The same buy with Plague City done: Ardougne Teleport leaves the cellar in place of the webs and the lever.
     { key: 'extra:lundail-laws-cellar-teleport', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,
-      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,/.test(s) && /\bLUNDAIL_CELLAR_TELEPORT \{"landed":true\}/.test(s),
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,"laws":(12[6-9]|1[3-9]\d),/.test(s) && /\bLUNDAIL_CELLAR_TELEPORT \{"landed":true\}/.test(s),
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },

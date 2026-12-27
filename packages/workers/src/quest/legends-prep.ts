@@ -884,6 +884,14 @@ export async function lundailWayIn(q: QuestPrepHandle, slashId: number): Promise
 
 /** Ardougne Teleport out of Lundail's cellar, which lies outside the Wilderness zones: no web, no lever and no deep Wilderness. */
 const CELLAR_TELEPORT = [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }];
+/** The laws that a trip buys above its order, for the cast out of the cellar. */
+export const lundailExitLaws = (known: boolean, lawShort: number, laps: boolean): number => (known && lawShort > 0 && !laps ? 2 : 0);
+/** The rune lines of a trip, with the water runes of the cast out of the cellar on the line that buys waters. */
+export function lundailExitWaters<T extends { id: number; pattern: RegExp; short: number }>(lines: readonly T[], exitLaws: number): (T | { id: number; pattern: RegExp; short: number })[] {
+    if (exitLaws < 1) return [...lines];
+    const water = lines.find((l) => l.id === LEGENDS_ITEMS.water);
+    return [...lines.filter((l) => l !== water), { id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, ...water, short: (water?.short ?? 0) + 2 }];
+}
 export const cellarTeleportKnown = (q: QuestPrepHandle): boolean =>
     (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 51 && isQuestComplete(q, 'Plague City');
 
@@ -997,7 +1005,8 @@ export async function acquireCosmicRunes(
     extra: readonly { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = [],
     opts: AcquireLundailOptions = {},
 ): Promise<void> {
-    const extraShort = extra.filter((e) => e.short > 0);
+    const exitLaws = lundailExitLaws(cellarTeleportKnown(q), needLaw, !!opts.laps);
+    const extraShort: { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = lundailExitWaters(extra.filter((e) => e.short > 0), exitLaws);
     const wants = needCosmic > 0 || needLaw > 0 || extraShort.length > 0;
     const here = inLundailCellar(q.pos());
     if (!wants && !here) return;
@@ -1026,7 +1035,7 @@ export async function acquireCosmicRunes(
         ? Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, here ? Infinity : selfFund.seedCoins)
         : Math.min(opts.maxCoins ?? Infinity, lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, [
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
-            ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws }] : []),
+            ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws + exitLaws }] : []),
             ...extraShort,
         ]));
     await withdrawIdsChecked(q, [
@@ -1064,7 +1073,7 @@ export async function acquireCosmicRunes(
     const buyRunes = (extras: typeof extraShort) => buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...lundailBuyOrder(
-            needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
+            needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw + exitLaws) }] : [],
             extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}), ...(e.first ? { first: e.first } : {}) })),
         ),
     ]);
