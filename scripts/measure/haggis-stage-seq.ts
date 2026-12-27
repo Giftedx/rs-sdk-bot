@@ -1155,6 +1155,10 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
             // The first Drezel trip takes 23 essence. Leave the Troll Romance supplies at Varrock.
             await bank(3253, 3420);
             await sweepFromSave(name, key);
+        } else if (key === 'hauntedmine') {
+            // Return the Myreque lobsters. The sweep takes the filled pouch back with the Treus kit.
+            await bank(3512, 3480);
+            await sweepFromSave(name, key);
         } else if (key === 'legends') {
             await step('scripts/route/morytania-prep.ts', 'exit');
             const result = await runChild(['scripts/aio-quester.ts', name, key, 'solo'], {
@@ -1218,7 +1222,7 @@ async function stageBill(mode: BillMode, option?: 'journal' | 'drops') {
             const bot = await createBot(name);
             created.push(name);
             pointBotAt(bot.envPath, ISOLATED.engine, ISOLATED.gateway, 'localhost');
-            // The full route starts with a new account. Only the couriers have presets.
+            // Only helpers and quest partners get presets on a fresh run.
             if (wild && i === 0) continue;
             if (partners.includes(name)) {
                 await applyPreset(name, name === partners[0] ? PRESETS.quest_arrav_staged! : PRESETS.quest_hero_assist_staged!);
