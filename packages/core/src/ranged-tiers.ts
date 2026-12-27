@@ -40,6 +40,24 @@ export const GIANT_AMMO_RUN = 50;
 const stockOf = (stock: readonly { id: number; count: number }[], id: number) =>
     countById(stock, id);
 
+// Quest and gathering kits use the basic bows and shop arrows. Prefer the largest usable stack.
+export const BOWS = [841, 839, 843, 845], ARROWS = [884, 886, 882], ARROWS_PER_KILL = 6;
+export function rangedKit(owned: readonly { id: number; count: number }[], ranged = 99, minimum = ARROWS_PER_KILL): { bow: number; arrows: number } | null {
+    let kit: { bow: number; arrows: number } | null = null;
+    let bestCount = 0;
+    for (const arrows of ARROWS) {
+        const count = stockOf(owned, arrows);
+        if (count < minimum || count <= bestCount) continue;
+        // player_ranged.rs2 compares the ammunition tier with the bow, even at Ranged 99.
+        const ammo = GIANT_ARROWS.find(a => a.id === arrows);
+        if (!ammo) continue;
+        const bow = BOWS.find(id => stockOf(owned, id) > 0 && GIANT_BOWS.some(b =>
+            b.ids.includes(id) && ammo.level <= b.level && b.level <= ranged));
+        if (bow !== undefined) { bestCount = count; kit = { bow, arrows }; }
+    }
+    return kit;
+}
+
 export function selectGiantBow(stock: readonly { id: number; count: number }[], ranged: number) {
     for (const tier of GIANT_BOWS) {
         if (tier.level <= ranged) {
