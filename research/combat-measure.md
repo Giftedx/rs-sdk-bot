@@ -1593,6 +1593,14 @@ master and on the change; the loop had no target on 3 ticks of 2,000 and no spaw
 accounts with the same code. The win against a live rival who stands on the same tile depends on the server's player
 order, which the bot does not control.
 
+## Kurask with a leaf-bladed spear
+
+A Kurask kill gets 35 swings before the Slayer worker checks for a gap in damage.
+This takes 175 ticks at five ticks per swing. The player must have hit that target.
+The limit stays at 200 ticks without credit. In [practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52074333216),
+`extra:slayer-kurask` reached Slayer 71 from 70 in 680, 794 and 668 ticks on seeds 7, 8 and 9.
+The player starts in the cave with the spear. The case does not measure travel or a full assignment.
+
 ## Fire giants: two rooms
 
 **Claim.** The Slayer task on fire giants starts in the east room of the Waterfall dungeon (7 spawns) and goes to the west

@@ -364,6 +364,23 @@ function restingStage(main: string, account: string, stage: string | undefined, 
     return [`Logged out on purpose until ${new Date(wait.untilMs).toISOString().slice(11, 16)} UTC. It waits for ${SITE_WANTS[parseSiteToken(wait.result)!]}, and the clock stands.`];
 }
 
+/** The skills that make XP at a steady rate in their row, so the XP left tells the ticks left. Other rows gather first and train last. */
+const STEADY_SKILLS = new Set(['slayer']);
+/** The share of the XP of a row that its live status still lacks, or undefined for a row with quests, more skills or no steady rate. */
+export function xpLeftOf(row: { qpGained: number; skillsCompletedHere: readonly string[] } | undefined, start: Readonly<Record<string, number>> | undefined, live: readonly { name: string; xp: number }[]): number | undefined {
+    const [skill, ...more] = row?.skillsCompletedHere ?? [];
+    if (!row || !skill || more.length || row.qpGained > 0 || !STEADY_SKILLS.has(skill)) return undefined;
+    const now = live.find(s => s.name.toLowerCase() === skill)?.xp, total = XP_99 - (start?.[skill] ?? 0);
+    return now === undefined || total <= 0 ? undefined : Math.min(1, Math.max(0, XP_99 - now) / total);
+}
+
+function readSkills(main: string, account: string): { name: string; xp: number }[] {
+    try {
+        const { skills } = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { skills?: { name: string; xp: number }[] };
+        return Array.isArray(skills) ? skills : [];
+    } catch { return []; }
+}
+
 function readSession(main: string, account: string): Session | null {
     try {
         const s = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { tick?: number; at?: number; started?: number };
@@ -425,10 +442,11 @@ export function readRace(main: string, now: number): Race {
             work: { qp: row.qpGained, xp: Object.fromEntries(row.skillsCompletedHere.map(skill => [skill, Math.max(0, XP_99 - (receipt?.skills[skill] ?? 0))])) },
             ...hunts.length ? { hunts } : {},
         }] : [];
+        const xpLeft = xpLeftOf(row, receipt?.skills, readSkills(main, r.account));
         return raceRun({
             account: r.account, state: stateOf(r), note: r.hold, clock, order, passed,
             settled: Object.fromEntries([...closed].map(([board, stage]) => [board, endOf(stage) ?? clock])),
-            current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
+            current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null, ...xpLeft === undefined ? {} : { xpLeft } } : null,
             source: own ? `practice run ${own.run}` : usual.size ? 'our last three runs' : 'the plan',
             waiting: [...r.online || r.hold ? [] : restingStage(main, r.account, r.stage?.stage, now), ...waitingRows(main, r.account, planned, started)],
             lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels, peers),
