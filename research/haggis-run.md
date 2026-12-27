@@ -6,6 +6,29 @@
 
 ## Public Overall
 
+### From first login to Overall
+
+Run `bun scripts/measure/haggis-stage-seq.ts --isolated-overall` on a practice host.
+Only the helpers use presets. The player starts on Tutorial Island with a zero clock.
+Six trades supply the player. Separate crews carry essence and place logs.
+Fight Arena and the knights precede The Tourist Trap. Both rewards give Agility XP.
+
+| Practice at `86cb30c699` | [Run 1](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52067237170) | [Run 2](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52067687505) | [Run 3](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52068160024) |
+|---|---:|---:|---:|
+| The Tourist Trap, logged ticks | 1,593 | 1,521 | 1,243 |
+| Slayer tasks / kills / skips | 21 / 1,202 / 8 | 29 / 1,695 / 8 | 26 / 1,397 / 11 |
+| Key and Slayer, with three relogs | 46,116 | 53,007 | 53,932 |
+| Overall, with relog penalties | 78,089 | 84,457 | 84,352 |
+| Logged ticks at logout | 77,425 | 83,936 | 83,717 |
+| Relogs | 116 | 91 | 110 |
+
+Read the `OVERALL` line for the last skill finish. Each skill uses its own saved tick and relog count.
+Slayer closed Overall in all three runs. The logout cost another 32 / 25 / 25 ticks.
+Quest Points reached 24 of 147. These lockstep runs prove the practice route with random events off.
+Live stock and the launch checks remain separate.
+
+### Planner routes
+
 The target is level 1,980 across 20 skills. Quest Points has its own clock. Compare starts with `bun packages/planner/src/haggis-cli.ts --slayer --supplies` on a public snapshot. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
 
 Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpoints. The courier meets the runner at Varrock East with 18 points. Lost City opens Chaeldar and gives the Dramen staff. Use `--slayer --order` for the whip rehearsal and omit `--slayer` for the unrestricted search.
