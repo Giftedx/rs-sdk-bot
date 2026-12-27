@@ -264,6 +264,7 @@ export function shouldSkipSlayerTask(
     opts: {
         hasWaterfallAccess: boolean;
         hasMirrorShield: boolean;
+        defenceLevel?: number;
         coins: number;
         slayerLevel?: number;
         hasNosePeg?: boolean;
@@ -294,7 +295,11 @@ export function shouldSkipSlayerTask(
     if (name === 'trolls') return !opts.hasTrollAccess;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
-    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
+    if (MIRROR_TASKS.has(name)) {
+        // slayer_equipment.rs2 checks both base levels even when the shield is already in the pack.
+        if (opts.defenceLevel !== undefined && opts.defenceLevel < 20 || opts.slayerLevel !== undefined && opts.slayerLevel < 25) return true;
+        return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
+    }
     if (LEAF_BLADE_TASKS.has(name)) {
         const reqSlayer = name === 'kurask' ? 70 : 55;
         const cash = opts.totalCoins ?? opts.coins;
@@ -1005,6 +1010,11 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             return;
         }
         if (inZanarisRealm(p) && inZanarisRealm(destPos)) {
+            // A gem can resume a task at Jukat's shop. Buying its kit skips the master dialogue that normally opens the door.
+            const toll = PROFILES.jukat_dagger!.realm!.toll!;
+            if (p.worldX >= toll.x && dest.x < toll.x && !(await leaveMarket(s, stop))) {
+                throw Error('Slayer Zanaris market exit failed');
+            }
             await walkLocal(s, dest, radius, stop, 120);
             return;
         }
@@ -2944,7 +2954,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
-            leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
+            leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true, allowSharedXp: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
         observedBank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? observedBank;
         const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts);
@@ -3092,6 +3102,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const skipOpts = {
             hasWaterfallAccess: owned(GLARIAL_AMULET) || owned(GLARIAL_PEBBLE),
             hasMirrorShield: owned(MIRROR_SHIELD),
+            defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
             coins: countById(inv, 995),
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),

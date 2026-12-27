@@ -18,6 +18,24 @@ test('Haggis Slayer compares staged weapons with the same bank and early task po
     expect(whip.equipment?.find(i => i.slot === 3)?.id).toBe(4151);
     expect(dagger.equipment?.find(i => i.slot === 3)?.id).toBe(1231);
     expect(get('dagger').pass('RESULT ok Slayer {"level":98}')).toBe(false);
+    const plan = get('plan').presetConfig!;
+    expect(plan.skills).toMatchObject({ Attack: 87, Strength: 83, Hitpoints: 72, Defence: 1, Magic: 76, Agility: 77 });
+    expect(plan.varps).toMatchObject({ 101: 21, 65: 10, 147: 6, 178: 3, 197: 30, 226: 7 });
+    expect(plan.bank).toEqual(get('plan-dagger').presetConfig!.bank);
+    expect(get('plan-light').presetConfig!.bank).toEqual(get('early-light').presetConfig!.bank);
+    expect(get('plan-light-key').presetConfig!.bank).toEqual(get('early-light-key').presetConfig!.bank);
+    expect(get('plan-key-trip').presetConfig!.position).toEqual(plan.position);
+    expect(get('plan-key-trip').presetConfig!.inventory?.some(i => i.id === 1590)).toBe(false);
+    for (const label of ['join', 'join-light']) {
+        const joint = get(label);
+        const p = joint.presetConfig!;
+        expect(p.position).toEqual(plan.position);
+        expect(p.inventory).toEqual(get('plan-key-trip').presetConfig!.inventory);
+        expect(p.bank!.some(i => i.id === 1590)).toBe(false);
+        expect(p.bank!.some(i => i.id === 1540)).toBe(true);
+        expect(joint.pass('RESULT ok ok=2 failed=0')).toBe(false);
+        expect(joint.pass('dustyKey=1\nRESULT ok ok=2 failed=0')).toBe(false);
+    }
 });
 
 test('the null varps are the permanent coord and boolean varps of the server content', () => {

@@ -460,6 +460,8 @@ export interface CombatLoadout {
 export interface CombatLoadoutOptions {
     reserved?: readonly GearCount[];
     trainSkill?: string;
+    /** A controlled whip can train Strength during Slayer. Specialists need a dedicated style. */
+    allowSharedXp?: boolean;
     requireWeapon?: boolean;
     requireShield?: boolean;
     oneHanded?: boolean;
@@ -540,7 +542,7 @@ export function selectCombatLoadout(
         for (let i = 0; i < list.length; i++) {
             const g = list[i]!;
             if (slot === 'weapon') {
-                if (!weaponSupportsTrainSkill(g, options.trainSkill)) continue;
+                if (!weaponSupportsTrainSkill(g, options.trainSkill, options.allowSharedXp)) continue;
                 if (options.oneHanded && g.covers.includes('lefthand')) continue;
                 if (style === 'ranged' && options.thrown === false && isThrownWeapon(g)) continue;
                 if (options.minWeaponStrength !== undefined && g.bonuses.strength < options.minWeaponStrength) continue;
@@ -1047,7 +1049,7 @@ export interface ReconcileCombatOptions {
     runeIds?: readonly number[];
     levels?: GearSkillLevels;
     quests?: QuestInput;
-    loadout?: Pick<CombatLoadoutOptions, 'requireWeapon' | 'requireShield' | 'minWeaponStrength' | 'minShieldDefence' | 'reserved' | 'godAlign'>;
+    loadout?: Pick<CombatLoadoutOptions, 'requireWeapon' | 'requireShield' | 'minWeaponStrength' | 'minShieldDefence' | 'reserved' | 'godAlign' | 'allowSharedXp'>;
     strict?: boolean;
     label?: string;
     leaveBankOpen?: boolean;
