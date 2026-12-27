@@ -38,6 +38,25 @@ for (const mode of ['matched', 'delayed', 'sdk-false', 'thrown', 'missing', 'mis
     });
 }
 
+for (const [name, run] of [['one item', (s: any) => depositObserved(s, { id: 333, name: 'Trout' })], ['whole pack', (s: any) => depositPack(s)]] as const) {
+    for (const opens of [true, false]) {
+        test(`a bank that closed before the deposit opens once more: ${name}, ${opens ? 'opens' : 'stays closed'}`, async () => {
+            const f = fixture('matched', 333, 'Trout'), seen = f.s.bankObservation;
+            let open = false, tries = 0;
+            f.s.bankObservation = () => open ? seen() : null;
+            f.s.bot.openBank = async () => { tries++; open = opens; return { success: opens }; };
+            f.s.sdk.getInventory = () => f.s.sdk.getState().inventory;
+            const result = run(f.s).then(value => ({ value }), error => ({ error: String(error) }));
+            for (let i = 0; i < 40; i++) { await Promise.resolve(); await Promise.resolve(); f.advance(); }
+            const r = await result;
+            expect(tries).toBe(1);
+            expect(f.calls()).toBe(opens ? 1 : 0);
+            if (opens) expect(r).toEqual({ value: name === 'one item' ? 23 : 1 });
+            else expect(isNoProgressFailure('RESULT fail ' + (r as any).error)).toBe(true);
+        });
+    }
+}
+
 test('noted food debits its pack ID and credits the unnoted bank item', async () => {
     const f = fixture('matched', 334, 'Trout');
     expect(await depositObserved(f.s, { id: 334, name: 'Trout' })).toBe(23);
