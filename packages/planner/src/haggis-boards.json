@@ -3741,6 +3741,11 @@
      "count": 1700,
      "note": "1.40-1.74 balls per 1,000 Ranged XP measured with longrange (mean 1.56): 1,557 for 998,458 XP, plus spare"
     },
+    { "item": "superantipoison(4)", "itemId": 2448, "count": 2 },
+    { "item": "ranging potion(4)", "itemId": 2444, "count": 2 },
+    { "item": "super restore(4)", "itemId": 3024, "count": 4 },
+    { "item": "chocolate cake", "itemId": 1897, "count": 2 },
+    { "item": "shark", "itemId": 385, "count": 5 },
     {
      "item": "rune arrow",
      "count": 850,
@@ -5110,6 +5115,10 @@
   {
    "id": "rival-seaslug",
    "label": "Sea Slug (Fishing 1-74)",
+   "supplies": [
+    { "item": "swamp paste", "itemId": 1941, "count": 1 },
+    { "item": "amulet of glory(3)", "itemId": 1710, "count": 1 }
+   ],
    "serves": [
     "fishing",
     "questpoints"

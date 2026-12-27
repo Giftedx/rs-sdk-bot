@@ -7,6 +7,13 @@ import {
     buildStagingPlan,
     firemakingPack,
     checkWesternSave,
+    checkArdougneSave,
+    wildPack,
+    checkOverall,
+    needsRidgeExit,
+    toRidge,
+    checkMageSave,
+    magePack,
     slayerReceipt,
     gemJobs,
     kitchenPack,
@@ -24,6 +31,57 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('each leg from the cannon to the ridge lands on walkable ground', async () => {
+        const { findLongPath, isTileWalkable } = await import('../../vendor/rs-sdk/sdk/pathfinding');
+        for (const start of [[3287, 3810], [3288, 3808], [3286, 3808]] as const) {
+            let x: number = start[0], z: number = start[1];
+            for (const [toX, toZ] of toRidge) {
+                const last = findLongPath(0, x, z, toX, toZ).at(-1);
+                expect(isTileWalkable(0, toX, toZ)).toBe(true);
+                expect([last?.x, last?.z]).toEqual([toX, toZ]);
+                x = toX;
+                z = toZ;
+            }
+            expect([x, z]).toEqual([2998, 3916]);
+        }
+    });
+    test('the logout walk may already have crossed the Wilderness ridge', () => {
+        expect(needsRidgeExit({ worldX: 2998, worldZ: 3916, level: 0 })).toBe(false);
+        expect(needsRidgeExit({ worldX: 3004, worldZ: 3937, level: 0 })).toBe(true);
+        expect(() => needsRidgeExit(undefined)).toThrow();
+    });
+    test('one pack takes the cannon to the spiders with prayer and poison cover', () => {
+        const { stock } = buildStagingPlan(true, true, true);
+        expect(wildPack.reduce((n, i) => n + ([2, 892].includes(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(28);
+        for (const { id, amount } of wildPack) expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(amount);
+    });
+    test('Overall requires each of the 20 saved finishes, ignoring unused slot 19', () => {
+        const skills = Array.from({ length: 21 }, (_, i) => ({ xp: i === 19 ? 0 : 1_000_000 }));
+        expect(() => checkOverall(skills)).not.toThrow();
+        for (let i = 0; i <= 20; i++) if (i !== 19) {
+            expect(() => checkOverall(skills.map((s, j) => i === j ? { xp: 0 } : s))).toThrow();
+        }
+        expect(() => checkOverall(skills.slice(0, 20))).toThrow();
+    });
+    test('the Charge trip is paid from opening stock and saves both the unlock and 99', () => {
+        const { stock } = buildStagingPlan(true, true, true);
+        for (const { id, amount } of magePack) {
+            expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(amount);
+        }
+        expect(() => checkMageSave(8, 1_000_000)).not.toThrow();
+        expect(() => checkMageSave(7, 1_000_000)).toThrow();
+        expect(() => checkMageSave(8, 975_000)).toThrow();
+    });
+    test('the Ardougne trips require Sea Slug and both finishes on the same save', () => {
+        const { stock } = buildStagingPlan(true, true, true);
+        for (const [id, count] of [[1941, 1], [1710, 1], [1275, 1], [309, 1], [314, 800]] as const) {
+            expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(count);
+        }
+        expect(() => checkArdougneSave(12, 1_000_000, 1_000_000)).not.toThrow();
+        expect(() => checkArdougneSave(11, 1_000_000, 1_000_000)).toThrow();
+        expect(() => checkArdougneSave(12, 1, 1_000_000)).toThrow();
+        expect(() => checkArdougneSave(12, 1_000_000, 1)).toThrow();
+    });
     test('the Slayer finish requires all five saved skills and counts the key trip and every relog', () => {
         const start = { playtime: 15400, relogs: 90 };
         const end = { playtime: 66750, relogs: 97 };

@@ -304,11 +304,18 @@ export async function setupCannon(s: CombatSession, o: { centre?: { x: number; z
 }
 
 export async function pickupCannon(s: CombatSession, c: { x: number; z: number }): Promise<boolean> {
-    const l = (s.sdk.getState()?.nearbyLocs ?? []).find(n => n.x === c.x && n.z === c.z && CANNON_NAME_RE.test(n.name));
-    if (!l) return false;
-    const op = l.optionsWithIndex.find(p => PICKUP_OP_RE.test(p.text))?.opIndex ?? (DWARF_CANNON_RE.test(l.name) ? 2 : 1);
-    await s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: l.id, optionIndex: op, reason: 'cannon pick-up' });
-    return waitUntil(s, () => !!s.sdk.getInventory().some(i => CANNON_PARTS[0].test(i.name)), { timeoutTicks: 12 });
+    const recovered = () => s.sdk.getInventory().some(i => CANNON_PARTS[0].test(i.name));
+    // A level-up can open on the last shot. Recheck the tile before retrying a lost action.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const st = s.sdk.getState();
+        const l = st?.nearbyLocs?.find(n => n.x === c.x && n.z === c.z && CANNON_NAME_RE.test(n.name));
+        if (!l) return false;
+        const op = l.optionsWithIndex.find(p => PICKUP_OP_RE.test(p.text))?.opIndex ?? (DWARF_CANNON_RE.test(l.name) ? 2 : 1);
+        if (st?.dialog?.isOpen || st?.modalOpen) await s.direct({ type: 'closeModal', reason: 'level-up message holds the cannon' });
+        await s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: l.id, optionIndex: op, reason: 'cannon pick-up' });
+        if (await waitUntil(s, recovered, { timeoutTicks: 12 })) return true;
+    }
+    return false;
 }
 
 export const CANNON_LIFE = 2500;

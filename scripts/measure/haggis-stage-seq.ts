@@ -35,7 +35,7 @@ import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
 import { enterBody, leaveBody } from '../../packages/workers/src/runecraft/carrier-bank';
 import { slayerDelivery } from './bench-case-helpers';
-import { readPracticeSave, relogsOfSave, saveClock } from '../../packages/core/src/player-save';
+import { readPracticeSave, relogsOfSave, saveClock, saveMetaOf } from '../../packages/core/src/player-save';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { runChild } from '../../packages/core/src/run-child';
 import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
@@ -45,6 +45,12 @@ import { loadItems } from '../../packages/knowledge/src/catalog-items';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
 import { GLORY_IDS } from '../fast-skills-lib';
+import { reachMageArena, spamChargeTo99 } from '../magic-specialist';
+import { runSpiderGrind, SPIDERS_CENTRE, walkEdgevilleToSpiders } from '../ranged-specialist';
+import { pickupCannon } from '../../packages/workers/src/combat/cannon';
+import publicBoards from '../../packages/planner/src/public-hiscores.json';
+import { onCourse, type Pos } from '../../packages/workers/src/agility/courses';
+import { runQuestMageArena } from '../generated/quest-magearena';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { runDeliveredBankPrep, windToDraynor } from './haggis-tt-prep';
 import { measureVampire10hp } from './haggis-stage-fast';
@@ -54,6 +60,8 @@ import {
     OBJ_GLORY_4,
     openBot,
     receiveTradeFast,
+    skipTutorialFast,
+    dropTutorialJunk,
     rubTeleport,
     settle,
     settleHelper,
@@ -684,6 +692,53 @@ export function checkArenaReward(before: number, after: number, stage: number | 
     return gain;
 }
 
+export const magePack = [
+    { id: 565, amount: 900 }, { id: 556, amount: 1100 }, { id: 554, amount: 900 },
+    { id: 946, amount: 1 }, { id: 2434, amount: 1 }, { id: 385, amount: 3 },
+    { id: 563, amount: 2 }, { id: 555, amount: 2 }, { id: 557, amount: 1 },
+];
+
+export function checkMageSave(stage: number | undefined, magic: number) {
+    if (stage !== 8 || !(magic >= xpForLevel(99))) throw Error(`Incomplete Mage Arena stage=${stage} Magic=${magic}`);
+}
+
+async function chargeFromKnights(name: string) {
+    const path = playerSavePath(name);
+    const before = readHandoffClock(path);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick(), deadline = start + 1600;
+    const stop = () => stopped || main.tick() >= deadline;
+    try {
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+        for (const item of main.sdk.getEquipment()) {
+            if (item.id !== 1387) await main.bot.unequipItem(item);
+        }
+        await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+        const take = await withdrawItemsBatchFast(main, magePack, { stop });
+        const missing = magePack.filter(i => countId(main, i.id) !== i.amount);
+        if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
+        await main.bot.closeBank();
+        const bank = main.tick();
+        await reachMageArena(main, start, deadline);
+        if (stop()) throw Error('Mage Arena cellar unreachable');
+        await runQuestMageArena({ session: main, stop, keepAlive: true, stopAtStaff: true, god: 'zamorak', mode: 'pray' });
+        const arena = main.tick();
+        if (stop() || !main.sdk.getEquipment().some(i => i.id === 2417)) throw Error('Mage Arena did not award the staff');
+        await spamChargeTo99(main, 99, deadline);
+        if (stop() || (main.sdk.getSkillXp('Magic') ?? 0) < xpForLevel(99)) throw Error('Charge short of 99');
+        console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
+        if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Charge') && pass) throw Error('Charge logout failed');
+    }
+    const saved = readPracticeSave(path);
+    checkMageSave(saved.vars[267], saved.skills[6]!.xp);
+    console.log(`MAGIC ticks=${readHandoffClock(path).playtime - before.playtime}`);
+}
+
 async function knightsFromArena(name: string) {
     const { before, after } = await sweepFromSave(name, 'arena');
     const gain = checkArenaReward(before.skills[17]!.xp, after.skills[17]!.xp, after.vars[17]);
@@ -830,13 +885,137 @@ async function burnFromAltar(name: string) {
     console.log(`FIRES ticks=${after - before} lit=${phases.logsLit} burn=${phases.fmBurnTicks}`);
 }
 
-async function westernQuests(name: string) {
+export function checkArdougneSave(quest: number | undefined, mining: number, fishing: number) {
+    if (quest !== 12 || !(mining >= xpForLevel(99) && fishing >= xpForLevel(99))) {
+        throw Error(`Incomplete Ardougne save Sea Slug=${quest} Mining=${mining} Fishing=${fishing}`);
+    }
+}
+
+async function gatherFromFalls(name: string) {
+    const path = playerSavePath(name);
+    const start = readHandoffClock(path);
+    const mine = await runChild(['scripts/route/zoo-iron.ts', name, '99'], { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0' });
+    if (!/^RESULT ok\b/.test(mine)) throw Error(mine);
+    const mined = readHandoffClock(path);
+    console.log(`MINE ticks=${mined.playtime - start.playtime}`);
+    const { phases } = await runHaggisStage4(name, { featherCount: 800 });
+    const { skills, vars } = readPracticeSave(path);
+    checkArdougneSave(vars[159], skills[14]!.xp, skills[10]!.xp);
+    const end = readHandoffClock(path);
+    if (!(mined.playtime > start.playtime && end.playtime > mined.playtime && end.relogs - start.relogs >= 2)) {
+        throw Error('Missing Ardougne clock');
+    }
+    console.log(`FISH ticks=${end.playtime - mined.playtime} seaSlug=${phases.seaSlugTicks} fly=${phases.flyFishingTicks}`);
+}
+
+export const wildPack = [
+    ...[6, 8, 10, 12, 1333, 861, 2497, 2491].map(id => ({ id, amount: 1 })),
+    { id: 2, amount: 1700 }, { id: 892, amount: 850 },
+    { id: 2448, amount: 2 }, { id: 2444, amount: 2 }, { id: 3024, amount: 4 },
+    { id: 1897, amount: 2 }, { id: 385, amount: 5 },
+];
+
+export function checkOverall(skills: readonly { xp: number }[]) {
+    const short = publicBoards.categoriesAfterOverall.filter((skill, i) => skill && !((skills[i]?.xp ?? 0) >= xpForLevel(99)));
+    if (short.length) throw Error('Missing Overall finishes ' + short.join(', '));
+}
+
+function overallClocks(name: string, initial: number) {
+    const path = playerSavePath(name);
+    const save = readPracticeSave(path);
+    checkOverall(save.skills);
+    const levelPlaytime = saveMetaOf(save)?.levelPlaytime;
+    const raw = readFileSync(path), end = saveClock(raw), stamp = relogsOfSave(raw);
+    if (!stamp) throw Error('Missing Overall relogs');
+    const finishes: Record<string, number> = {};
+    for (const [i, skill] of publicBoards.categoriesAfterOverall.entries()) {
+        if (!skill) continue;
+        const at = levelPlaytime?.[i] ?? 0, count = stamp.levelRelogs[i] ?? -1;
+        if (!(at > initial && at <= end.playtime && count >= 0 && count <= stamp.relogs)) throw Error('Invalid clock for ' + skill);
+        finishes[skill] = at - initial + count * RELOG_PENALTY_TICKS;
+    }
+    console.log('OVERALL ' + JSON.stringify({ ...finishes, Overall: Math.max(...Object.values(finishes)), qp: save.vars[101] }));
+}
+
+// Cross north of the Lava Maze. The line through the maze ends at a blocked tile.
+export const toRidge: readonly [number, number, number][] = [[3249, 3844, 2], [3224, 3904, 2], [3012, 3904, 2], [2998, 3916, 1]];
+
+async function spidersFromRiver(name: string) {
+    const path = playerSavePath(name);
+    const start = readHandoffClock(path);
+    let pass = false, stopped = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const t = main.tick(), stop = () => stopped || main.tick() - t >= 8000;
+    try {
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[3094, 3491, 2]], stop);
+        await depositAllOpenBank(main, meter(main, 'Ranged'), stop);
+        const take = await withdrawItemsBatchFast(main, wildPack, { stop });
+        const missing = wildPack.filter(i => countId(main, i.id) !== i.amount);
+        if (!take.ok || missing.length) throw Error('Spider pack ' + JSON.stringify({ take, missing }));
+        await main.bot.closeBank();
+        if (!(await equipBatchFastOrBot(main, [1333, 892], { stop })).ok) throw Error('Missing spider gear');
+        await walkEdgevilleToSpiders(main, SPIDERS_CENTRE, stop);
+        const grind = await runSpiderGrind(main, 'msb', SPIDERS_CENTRE, stop);
+        if (!await pickupCannon(main, grind.cannon)) throw Error('Failed to recover cannon');
+        if (stop() || (main.sdk.getSkillXp('Ranged') ?? 0) < xpForLevel(99)) throw Error('Incomplete spider trip');
+        await walkWaypointsSafe(main, toRidge, stop);
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Wilderness ridge') && pass) throw Error('Spider logout failed');
+    }
+    const pack = readPracticeSave(path);
+    if (!(pack.skills[4]!.xp >= xpForLevel(99)) || ![6,8,10,12].every(id => pack.inventories[93]?.some(i => i.id === id))) {
+        throw Error('Ranged or recovered cannon missing from save');
+    }
+    const ridge = readHandoffClock(path);
+    console.log(`RANGED ticks=${ridge.playtime - start.playtime}`);
+    const result = await runChild(['scripts/aio-skiller.ts', name, 'agility', 'order', 'wilderness', '99',
+        'AGI_POTION=0', 'AGI_MAX_LAPS=100', 'AGI_MAX_TICKS=8500', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'],
+        { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0' });
+    if (!/^RESULT ok\b/.test(result) || !(readPracticeSave(path).skills[16]!.xp >= xpForLevel(99))) throw Error(result);
+    console.log(`AGILITY ticks=${readHandoffClock(path).playtime - ridge.playtime}`);
+}
+
+export function needsRidgeExit(p: Pos | null | undefined) {
+    if (!p) throw Error('Missing position after Wilderness laps');
+    return onCourse('wilderness', p);
+}
+
+async function leaveRidge(name: string) {
+    let pass = false, stopped = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const t = main.tick(), stop = () => stopped || main.tick() - t >= 650;
+    try {
+        await tick(main, 2);
+        if (needsRidgeExit(main.sdk.getState()?.player)) {
+            await walkWaypointsSafe(main, [[2998, 3931, 2]], stop);
+            const gate = main.sdk.getState()?.nearbyLocs.find(l => l.id === 2307 || l.id === 2308);
+            if (!gate || !(await main.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
+                !await waitUntil(main, st => {
+                    const p = st?.player;
+                    return !!p && !onCourse('wilderness', p) && (p.worldZ <= 3917 || p.worldX !== 2998);
+                }, { timeoutTicks: 32 })) throw Error('Wilderness gate exit unconfirmed');
+        }
+        await walkWaypointsSafe(main, [[3040, 3820, 5], [3100, 3690, 6], [3100, 3559, 4], [3094, 3491, 2]], stop);
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Edgeville') && pass) throw Error('Wilderness logout failed');
+    }
+}
+
+async function westernQuests(name: string, gather: boolean, wild: boolean) {
     await burnFromAltar(name);
     const cannon = await sweepFromSave(name, 'dwarfcannon');
     if (cannon.after.vars[0] !== 11) throw Error('Missing Dwarf Cannon completion');
     const falls = await sweepFromSave(name, 'waterfall');
     if (falls.after.vars[65] !== 10 || falls.after.skills[2]!.xp - falls.before.skills[2]!.xp < 343750) {
         throw Error('Missing Waterfall reward');
+    }
+    if (gather) await gatherFromFalls(name);
+    if (wild) {
+        await spidersFromRiver(name);
+        await leaveRidge(name);
     }
     const { after } = await sweepFromSave(name, 'zanaris');
     checkWesternSave(after.vars, after.skills[11]!.xp);
@@ -880,10 +1059,13 @@ async function slayerFromShed(name: string) {
     console.log('SLAYER ' + JSON.stringify(slayerReceipt(bank, readHandoffClock(path), readPracticeSave(path).skills)));
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer';
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne' | 'charge' | 'wild' | 'overall';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const western = mode === 'western' || mode === 'slayer';
+    const wild = mode === 'wild' || mode === 'overall';
+    const charge = mode === 'charge' || wild;
+    const ardougne = mode === 'ardougne' || charge;
+    const western = mode === 'western' || mode === 'slayer' || ardougne;
     const altars = mode === 'altars' || western;
     const desert = mode === 'desert' || altars;
     const imp = mode === 'imp' || desert;
@@ -910,6 +1092,8 @@ async function stageBill(mode: BillMode) {
             const bot = await createBot(name);
             created.push(name);
             pointBotAt(bot.envPath, ISOLATED.engine, ISOLATED.gateway, 'localhost');
+            // The full route starts with a new account. Only the couriers have presets.
+            if (wild && i === 0) continue;
             const carrier = carriers.find(c => c.name === name);
             const chunk = fires[fireNames.indexOf(name)];
             if (chunk) {
@@ -933,7 +1117,7 @@ async function stageBill(mode: BillMode) {
                 varps: { 281: 1000, 173: 1 }, inventory: i ? batches[i - 1]! : [], bank: [],
             });
         }
-        const initial = readPlaytimeTicks(mainName);
+        const initial = wild ? 0 : readPlaytimeTicks(mainName);
         if (initial === null) throw Error('Missing practice start clock');
         const stack = await startIsolatedStack();
         try {
@@ -947,6 +1131,13 @@ async function stageBill(mode: BillMode) {
                 const m = meter(main, 'Runecraft');
                 const cap = herb ? 5000 : anvil ? 4000 : opener ? 2000 : 500;
                 const isStopped = () => stopped || main.tick() - start >= cap;
+                if (wild) {
+                    const tutorial = await skipTutorialFast(main, isStopped);
+                    const drop = inv(main).length + batches[0]!.length - 28;
+                    if (drop > 0) await dropTutorialJunk(main, isStopped, drop);
+                    await walkWaypointsSafe(main, [[pen.x, pen.z, 1]], isStopped);
+                    console.log(`TUTORIAL ticks=${tutorial} toCourier=${main.tick() - start}`);
+                }
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
                     if (!(await equipBatchFastOrBot(main, [1381], { stop: isStopped })).ok) throw Error('Missing air staff');
@@ -986,6 +1177,7 @@ async function stageBill(mode: BillMode) {
             if (imp) await impFromTrees(mainName);
             if (desert) {
                 await knightsFromArena(mainName);
+                if (charge) await chargeFromKnights(mainName);
                 const { before, after } = await sweepFromSave(mainName, 'desertrescue', {
                     TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1',
                 });
@@ -994,8 +1186,9 @@ async function stageBill(mode: BillMode) {
                 if (altars) {
                     await altarFromSave(mainName, 'air', carriers);
                     await altarFromSave(mainName, 'body', carriers);
-                    if (western) await westernQuests(mainName);
-                    if (mode === 'slayer') await slayerFromShed(mainName);
+                    if (western) await westernQuests(mainName, ardougne, wild);
+                    if (mode === 'slayer' || mode === 'overall') await slayerFromShed(mainName);
+                    if (mode === 'overall') overallClocks(mainName, initial);
                 }
             }
         } finally {
@@ -1136,6 +1329,10 @@ if (import.meta.main) {
         else if (name === '--isolated-altars' && !mode) await runIsolated('altars');
         else if (name === '--isolated-western' && !mode) await runIsolated('western');
         else if (name === '--isolated-slayer' && !mode) await runIsolated('slayer');
+        else if (name === '--isolated-ardougne' && !mode) await runIsolated('ardougne');
+        else if (name === '--isolated-charge' && !mode) await runIsolated('charge');
+        else if (name === '--isolated-wild' && !mode) await runIsolated('wild');
+        else if (name === '--isolated-overall' && !mode) await runIsolated('overall');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

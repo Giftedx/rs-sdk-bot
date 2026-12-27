@@ -627,7 +627,7 @@ async function walkCwarsToLawgof(s: Session, stop: StopFn, label: string): Promi
     }
 }
 
-async function walkEdgevilleToSpiders(s: Session, spot: { x: number; z: number; level: number }, stop: StopFn): Promise<void> {
+export async function walkEdgevilleToSpiders(s: Session, spot: { x: number; z: number; level: number }, stop: StopFn): Promise<void> {
     const walker = await sessionWalker(s);
     const legs: Point[] = [
         { x: 3100, z: 3559, tol: 4 },
@@ -799,7 +799,7 @@ function countInvOrZero(items: readonly InvItem[], id: number): number {
     return countById(items, id);
 }
 
-async function runSpiderGrind(
+export async function runSpiderGrind(
     s: Session,
     variant: RangedKitVariant,
     spotCentre: { x: number; z: number; level: number },
