@@ -456,7 +456,8 @@ async function bankDeliveries(main: Session, mainName: string, bankerNames: read
     }
 }
 
-async function stageBill(opener: boolean) {
+async function stageBill(prayerGoal?: 43 | 99) {
+    const opener = prayerGoal !== undefined;
     const { stock, batches } = buildStagingPlan(opener);
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -502,9 +503,10 @@ async function stageBill(opener: boolean) {
                 await bankDeliveries(main, mainName, helpers.slice(from), batches.slice(from), m, isStopped, stop);
                 if (opener) {
                     console.log('DELIVERED ' + await runDeliveredBankPrep(main));
-                    const prayer = await runPrayer(main, { target: 99, cap: 1000, maximum: 560, bone: DRAGON_BONES, held: true, reserve: 0, stop: isStopped });
+                    // The route needs protection now and buries the rest at the trees. The bank-only control uses the same session budget.
+                    const prayer = await runPrayer(main, { target: prayerGoal, cap: 2000 - (main.tick() - start), maximum: 560, bone: DRAGON_BONES, held: true, reserve: 0, stop: isStopped });
                     if (!prayer.targetMet) throw Error('Prayer incomplete ' + JSON.stringify(prayer));
-                    console.log(`PRAYER buried=${prayer.buried} xp=${prayer.finalXp}`);
+                    console.log(`PRAYER target=${prayerGoal} buried=${prayer.buried} xp=${prayer.finalXp} ticks=${prayer.ticks}`);
                 }
                 pass = true;
             } finally {
@@ -518,7 +520,7 @@ async function stageBill(opener: boolean) {
         if (final === null || final <= initial) throw Error('Practice clock did not advance');
         const clock = `playtime=${final} initial=${initial} loggedTicks=${final - initial}`;
         if (opener) {
-            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, 99]] as const) {
+            for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 if (!skill || skill.level < target) throw Error(`Opening skill ${index} saved at ${skill?.level}, need ${target}`);
             }
@@ -537,7 +539,7 @@ async function stageBill(opener: boolean) {
     }
 }
 
-async function runIsolated(mode: 'sequence' | 'bill' | 'opening' = 'sequence'): Promise<void> {
+async function runIsolated(mode: 'sequence' | 'bill' | 'opening' | 'bank-prayer' = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -547,7 +549,7 @@ async function runIsolated(mode: 'sequence' | 'bill' | 'opening' = 'sequence'): 
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
-    if (mode !== 'sequence') return stageBill(mode === 'opening');
+    if (mode !== 'sequence') return stageBill(mode === 'bill' ? undefined : mode === 'opening' ? 43 : 99);
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
     const plan = buildStageSeqPlan(wineCount);
@@ -631,6 +633,7 @@ if (import.meta.main) {
         if ((!name || name === '--isolated') && !mode) await runIsolated();
         else if (name === '--isolated-bill' && !mode) await runIsolated('bill');
         else if (name === '--isolated-opening' && !mode) await runIsolated('opening');
+        else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
         process.exit(0);
