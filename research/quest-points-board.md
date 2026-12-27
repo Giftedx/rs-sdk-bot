@@ -2183,6 +2183,13 @@ A ring shatters at 40 reflected damage
 Entry with these supplies, ring replacement, food use, the victory and the connected full quest route need native
 proof before this candidate can support a live assignment.
 
+### Tai Bwo Wannai Trio with a supplied potion
+
+Keep the poisoned spear in the pack for Tamayu when the bow comes off.
+With a loaded vessel, a supplied potion and no spare blade, `extra:tbwt-tamayu-spear`
+finished in 1,541, 1,543 and 1,527 ticks on [seeds 7, 8 and 9](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52078411013).
+The clock starts at Ardougne South Bank. It excludes supply collection.
+
 ### Tribal Totem and Tai Bwo Wannai Trio in one Karamja visit
 
 **Claim:** the row `qp-mid-late` takes a mean of 3,741 ticks with one Karamja visit (3,686 to 3,893, seeds 7 to 12), against 4,153 with two (4,044, 4,067 and 4,347, seeds 7 to 9; MEASURED practice). Conditions: the start beside the Gnome Stronghold (2570,3461), every skill 99, Shilo Village and the spirit trees open. Evidence: bench case `extra:totem-tbwt-row`, hosted runs 51402150207 and 51400711823.

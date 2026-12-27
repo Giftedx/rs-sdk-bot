@@ -255,6 +255,14 @@ test('the jogre fight wields the melee weapon that the sweep took (HaggisIron pl
  expect(tbwtMeleeChoice([{ id: 1387 }, { id: 841 }], [], lv)).toBeUndefined();
 });
 
+test('the bow swap keeps Tamayu’s poisoned spear in the pack even without a spare blade', () => {
+    for (const id of [3171, 3172, 3173, 3174, 3175, 3176]) {
+        const bow = [{ id: 841 }, { id: 884, count: 14 }];
+        expect(tbwtMeleeChoice([{ id }, { id: 1387 }], bow, () => 99)).toBeUndefined();
+        expect(tbwtMeleeChoice([{ id }, { id: 1287 }], bow, () => 99)).toBe(1287);
+    }
+});
+
 test('the bow that shot the monkey leaves the hand for the next quests', async () => {
     // The scimitar in the pack, with the bow and its arrows worn.
     expect(tbwtMeleeChoice([{ id: 1329 }, { id: 1387 }], [{ id: 841 }, { id: 884, count: 9 }], () => 99)).toBe(1329);
