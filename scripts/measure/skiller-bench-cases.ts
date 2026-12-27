@@ -3081,7 +3081,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // 'trials-late'): Agility 82 with the Agility quests from Underground Pass on still open leaves 5 laps.
     { key: 'extra:lundail-wild-laps', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3 LAPS_TO_AGILITY=99 "LATE_QUESTS=The Fremennik Trials"'], timeoutMs: 600_000,
-      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,/.test(s) && /\bLUNDAIL_LAPS \{"laps":5,[^\n]*"left":0,"at":\[\d+,\d+\]\}/.test(s),
+      pass: s => {
+        if (!ok(s) || !/\bLUNDAIL_LAWS \{"want":126,"bought":126,/.test(s)) return false;
+        const laps = Number(s.match(/\bLUNDAIL_LAPS \{"laps":(\d+),[^\n]*"left":0,"at":\[\d+,\d+\]\}/)?.[1]);
+        // A rope fall sends the player through the pit. That circuit ends at the rocks without the
+        // 498.9 x 25 bonus. Require five bonuses even if a recovery circuit was needed.
+        const steps = [...s.matchAll(/AGILITY_PROGRESS level=\d+ xp=(\d+) tick=\d+ step=(\w+)/g)];
+        const gains = steps.flatMap((m, i) => m[2] === 'rocks' ? [Number(m[1]) - Number(steps[i - 1]?.[1])] : []);
+        return gains.length === laps && gains.every(xp => [0, 12472, 12473].includes(xp))
+          && gains.filter(xp => xp > 0).length === 5
+          && (laps === 5 || (laps === 6 && /AGILITY_ACTION .*"at":"\d+,1\d{4},0"/.test(s)));
+      },
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99, Agility: 82 },

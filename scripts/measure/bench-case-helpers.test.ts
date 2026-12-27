@@ -6,6 +6,23 @@ import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
 
+test('the Lundail detour needs five paid laps, including when a fall costs one circuit its bonus', () => {
+    const pass = buildSkillerAndWorkerCases().find(c => c.key === 'extra:lundail-wild-laps')!.pass;
+    const sample = (paid: number, missed: number, pit: boolean) => {
+        const rows = Array.from({ length: paid + missed }, (_, i) => {
+            const xp = 310000 + i * 14285;
+            return `AGILITY_PROGRESS level=83 xp=${xp} tick=1 step=log\nAGILITY_PROGRESS level=83 xp=${i < missed ? xp : xp + 12472} tick=2 step=rocks`;
+        });
+        if (pit) rows.unshift('AGILITY_ACTION {"event":"observation","at":"3000,10350,0"}');
+        return rows.join('\n') + `\nLUNDAIL_LAPS {"laps":${paid + missed},"ticks":480,"xp":72987,"left":0,"at":[2998,3916]}\nLUNDAIL_LAWS {"want":126,"bought":126,"laws":126}\nRESULT ok`;
+    };
+    expect(pass(sample(5, 0, false))).toBe(true);
+    expect(pass(sample(5, 1, true))).toBe(true);
+    expect(pass(sample(5, 1, false))).toBe(false);
+    expect(pass(sample(4, 1, true))).toBe(false);
+    expect(pass(sample(6, 0, false))).toBe(false);
+});
+
 test('Haggis Slayer compares staged weapons with the same bank and early task pool', () => {
     const cases = buildSkillerAndWorkerCases();
     const get = (name: string) => cases.find(c => c.key === 'extra:slayer-haggis-' + name)!;
