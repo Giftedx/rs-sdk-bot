@@ -6,6 +6,7 @@ import {
     checkCoreAndKnowledgeCodeParity,
     checkDashboardAssetsParity,
     checkKnowledgeParity,
+    checkPlannerRouterPracticeParity,
     checkQuestReqs,
     checkScriptsParity,
     checkSkillsList,
@@ -53,6 +54,22 @@ test('a newly imported weapon must match the SDK id and name', () => {
     expect(findScriptParityIssues('scripts/gear.ts', labels, { ...baseline, objNameById: new Map([[4153, 'Other']]) })).toHaveLength(2);
     expect(findScriptParityIssues('scripts/gear.ts', weapons, baseline)).toEqual([]);
     expect(findScriptParityIssues('scripts/gear.ts', weapons, { ...baseline, objNameById: new Map([[4151, 'Other']]) })).toHaveLength(2);
+});
+
+test('planner supply names must agree with the pinned item id, including Slayer weapons', () => {
+    const root = mkdtempSync(join(tmpdir(), 'planner-items-'));
+    try {
+        const dir = join(root, 'packages/planner');
+        mkdirSync(dir, { recursive: true });
+        const file = join(dir, 'supplies.json');
+        const check = (itemId: number) => {
+            writeFileSync(file, JSON.stringify({ supplies: [{ itemId, item: 'abyssal whip' }] }));
+            return checkPlannerRouterPracticeParity(root, baseline);
+        };
+        expect(check(4151)).toEqual([]);
+        expect(check(4153)).toHaveLength(1);
+        expect(checkPlannerRouterPracticeParity(root, { ...baseline, objNameById: new Map() })).toHaveLength(1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('knowledge/ passes strict Rev 289 parity', () => {

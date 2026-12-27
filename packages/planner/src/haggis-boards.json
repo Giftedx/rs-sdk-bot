@@ -4506,7 +4506,80 @@
    "at": "anywhere"
   },
   {
+   "id": "slayer-stage",
+   "label": "Bank the Slayer kit at Varrock East and pack for Lost City",
+   "variant": { "group": "slayer-start", "option": "waterfall" },
+   "publicOnly": true,
+   "serves": ["slayer", "overall"],
+   "requires": ["waterfall", "witch", "prayer", "magic-45"],
+   "minLevel": { "attack": 87, "strength": 83, "hitpoints": 72, "magic": 76, "agility": 77, "prayer": 99 },
+   "ticks": { "floor": 120, "realistic": 300 },
+   "lump": true,
+   "at": "bank:varrock-east-bank:0",
+   "evidence": "ESTIMATE",
+   "source": "Allow 5 to 12 ticks for a noted trade, 35 to 88 for banking and equipment and 80 to 200 for the swamp walk and exit. Trade timing in research/haggis-run.md. Keep the Dramen staff and Glarial's pebble. Rehearse both joins on practice.",
+   "supplies": [
+    { "item": "bronze axe", "itemId": 1351, "count": 1 },
+    { "item": "knife", "itemId": 946, "count": 1 },
+    { "item": "prayer potion(4)", "itemId": 2434, "count": 2 },
+    { "item": "lobster", "itemId": 379, "count": 6 },
+    { "item": "law rune", "itemId": 563, "count": 1 },
+    { "item": "air rune", "itemId": 556, "count": 3 },
+    { "item": "earth rune", "itemId": 557, "count": 1 },
+    { "item": "amulet of strength", "itemId": 1725, "count": 1 },
+    { "item": "coins", "itemId": 995, "count": 15000 },
+    { "item": "law rune", "itemId": 563, "count": 120 },
+    { "item": "air rune", "itemId": 556, "count": 600 },
+    { "item": "earth rune", "itemId": 557, "count": 120 },
+    { "item": "fire rune", "itemId": 554, "count": 120 },
+    { "item": "water rune", "itemId": 555, "count": 120 },
+    { "item": "shark", "itemId": 385, "count": 60 },
+    { "item": "super attack(3)", "itemId": 145, "count": 24 }
+   ]
+  },
+  {
+   "id": "slayer-early",
+   "label": "Finish melee and Slayer with a poisoned dragon dagger",
+   "variant": { "group": "slayer-start", "option": "waterfall" },
+   "publicOnly": true,
+   "serves": ["attack", "strength", "defence", "hitpoints", "slayer", "overall"],
+   "requires": ["slayer-stage", "quest-zanaris"],
+   "ticks": { "floor": 61982, "realistic": 65219 },
+   "xp": { "slayer": "to99", "attack": "to99", "strength": "to99", "defence": "to99", "hitpoints": "to99" },
+   "lump": true,
+   "at": "bank:varrock-east-bank:0",
+   "endAt": "bank:seers-village-bank:0",
+   "supplies": [
+    { "item": "dragon dagger(p)", "itemId": 1231, "count": 1 },
+    { "item": "super strength(3)", "itemId": 157, "count": 6 },
+    { "item": "super strength(4)", "itemId": 2440, "count": 5 }
+   ],
+   "evidence": "ESTIMATE",
+   "source": "extra:slayer-haggis-plan-light at 692fd057af, run 52028864953 seeds 7/8/9. Ledger ticks 64567/61982/65219 without the key or games necklaces. See research/haggis-run.md.",
+   "patches": [{
+    "lever": "slayer-whip",
+    "set": {
+     "label": "Earn the dusty key and finish melee and Slayer with a whip",
+     "ticks": { "floor": 51774, "realistic": 60161 },
+     "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "The key trip logs out before the Slayer login in extra:slayer-haggis-join." },
+     "supplies": [
+      { "item": "abyssal whip", "itemId": 4151, "count": 1 },
+      { "item": "dragonfire shield", "itemId": 1540, "count": 1 },
+      { "item": "super strength(3)", "itemId": 157, "count": 24 },
+      { "item": "games necklace(8)", "itemId": 3853, "count": 8 },
+      { "item": "shark", "itemId": 385, "count": 8 },
+      { "item": "law rune", "itemId": 563, "count": 2 },
+      { "item": "air rune", "itemId": 556, "count": 6 },
+      { "item": "water rune", "itemId": 555, "count": 1 },
+      { "item": "fire rune", "itemId": 554, "count": 1 }
+     ],
+     "source": "extra:slayer-haggis-join at d9976415e4, run 52030020932 seeds 7/8/9. The two LEDGER lines sum to 53016/51774/60161. Charge the relog separately. See research/haggis-run.md."
+    }
+   }]
+  },
+  {
    "id": "slayer-99",
+   "variant": { "group": "slayer-start", "option": "journal" },
    "label": "Slayer 1 to 99 with Chaeldar and Turael",
    "publicOnly": true,
    "serves": ["slayer", "overall"],

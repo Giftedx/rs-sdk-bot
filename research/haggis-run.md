@@ -6,14 +6,29 @@
 
 ## Public Overall
 
-The target is level 1,980 across 20 skills. Quest Points has its own clock. The Slayer estimate uses the full quest journal because the tasks depend on which places the player can enter. The game does not require 147 Quest Points for Slayer 99.
+The target is level 1,980 across 20 skills. Quest Points has its own clock. Compare starts with `bun packages/planner/src/haggis-cli.ts --slayer --supplies` on a public snapshot. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
+
+Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpoints. Lost City opens Chaeldar and gives the Dramen staff. The ten-quest practice start at Varrock East has 21 points, Attack 87, Strength 83, Defence 1, Hitpoints 72, Prayer 99, Magic 76, Agility 77 and Slayer 1. The bench checks the four combat levels at handover. The model counts all five 99s there.
+
+| Practice case | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| Whip, earn the key then train Slayer (ledger ticks) | 415 + 52,601 | 396 + 51,378 | 396 + 59,765 |
+| Whip without the key (ledger ticks) | 65,878 | 50,386 | 56,076 |
+| Poisoned dragon dagger without the key (ledger ticks) | 68,588 | 62,720 | 69,623 |
+| Dagger without the key or games necklaces, 38 Strength doses (ledger ticks) | 64,567 | 61,982 | 65,219 |
+
+The [joined whip case](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52030020932) starts on controlled with an amulet of strength. Haggis earns the untradeable key from Velrak. The next login starts beside the ladder with the same save. Sum the two `LEDGER ticks` lines in each log and charge six ticks for that relog. The [separate cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52028864953) start Slayer at Varrock East.
+
+The [direct dagger route](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52033399466) starts in Lumbridge with 18 points, Defence 1 and the kit in the bank. Lost City takes 710 / 726 / 671 ticks. Starting Slayer at the shed on the same save takes 65,414 / 65,354 / 64,685. With one relog the leg costs 66,130 / 66,086 / 65,362. This leg includes the quest. Count it only once. The Varrock model keeps its own approach and start.
+
+Disable `slayer-whip` to price the last row. It needs six three-dose and five four-dose super strength potions. The other cases use 24 three-dose potions and eight games necklaces. Task draws vary. Three seeds do not establish a guaranteed margin. Verify stock, both walks at Lost City, the helper trade and the last camp on a full rehearsal before launch.
 
 | Input in `haggis-boards.json` | Practice ticks | Conditions |
 |---|---|---|
 | Slayer 1 to 99 | 62,170 / 62,070 / 62,881 / 62,775 / 56,638 / 58,626 | [Run 51855714391](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51855714391), seeds 7 to 12. Subtract the `SESSION_CHECKPOINT` playtime of `plan-72-rc-fire-yanille` from that of `plan-73-slayer-99`. Each starts with 69 completed quests, all other skills at 99 and zero Slayer XP. Preparation and the trip from the fire altar count. No relog. |
 | Creature of Fenkenstrain | 1,713 / 1,720 / 1,717 | [Run 50713961752](https://github.com/Giftedx/rs-sdk-bot/actions/runs/50713961752), seeds 7 to 9, row 62 in `ironman-boards.json`. No relog. This row isolates the two points. The medium quest group already pays for Nature Spirit, In Search of the Myreque and Haunted Mine. |
 
-The model uses the shortest sample for the floor and the longest for the realistic price. Both rows are **estimates for Haggis**. The solo runs paid for supplies on the clock. The helper bill uses the Slayer cash target, the entry stock of 120 laws and the observed food and rune use. It includes a diamond to enter the Zanaris market. Keep the Dramen staff from Lost City. Task draws can change the bill. The handoff, travel and complete run need practice with staged supplies before launch.
+The model uses the shortest sample for the floor and the longest for the realistic price. The full journal estimate includes solo supply work. Its helper bill includes a diamond for the Zanaris market and coins for the dagger. Task draws can change the bill.
 
 An earlier Slayer start could leave some quests for after Overall. [Run 51706275123](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51706275123) reached Slayer 99 in 64,605 / 63,777 / 60,732 ticks from 112 points and 49 quests (seeds 7 to 9, rows 64 and 65). The weapon, bank and task pool differ. Those runs do not measure a saving from moving quests.
 

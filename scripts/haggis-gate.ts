@@ -3,7 +3,7 @@
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {join,resolve,relative} from 'node:path';
-import {applyLevers,haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallRequirementsFor,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
+import {applyLevers,haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallLaunchTarget,overallRequirementsFor,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
 import {idsFor} from '../packages/planner/src/supply-bill';
 import {FLEET} from './fleet';
 import {loadOwners} from '../packages/core/src/fleet';
@@ -63,7 +63,7 @@ export function gateRequirements(rawRequirements:readonly SupplyRequirement[],ca
 export function overallWins(plan:ScheduleResult,activities:Activity[]):string{
  const o=plan.boards.find(b=>b.id==='overall');
  if(!o||o.deadline===null||typeof o.finish!=='number'||!Number.isFinite(o.finish)||o.finish<=0)throw Error('Overall board missing or never finishes');
- const margin=Math.ceil(o.deadline*.02);
+ const margin=o.deadline-overallLaunchTarget(o.deadline);
  if(o.status!=='WIN'||(o.slack??-1)<margin)throw Error(`Overall needs a ${margin}-tick margin: finish ${o.finish}, deadline ${o.deadline}, slack ${o.slack}`);
  const byId=new Map(activities.map(a=>[a.id,a]));
  const activeIds=[...new Set(plan.order.filter(p=>p.start<o.finish!&&!((p.ticks??(p.end-p.start))<=0&&(p.landsAt??p.end)<=p.start)).map(p=>p.id))];
