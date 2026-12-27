@@ -2916,6 +2916,8 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     takeBoosts(SUPER_ATTACK_IDS, 4);
     // A Taverley task needs both items. Use spare room on this visit without displacing food or boosts
     // or forcing a bank trip when the master hands over the gem. A crowded pack gets the kit on assignment.
+    // The bank-to-credit cases are extra:slayer-bank-taverley-blue-dragons, extra:slayer-bank-taverley-black-demons
+    // and extra:slayer-bank-taverley-hellhounds. Subtract FIGHT_TICKS.fight from SLAYER_TASK_TICKS.ticks for the trip.
     const needShield = !have(ANTI_DRAGON_SHIELD) && !countById(equipment, ANTI_DRAGON_SHIELD);
     const slots = Number(!have(DUSTY_KEY)) + Number(needShield) + Number(!owned(GEM));
     if (owned(DUSTY_KEY) && (!needShield || owned(ANTI_DRAGON_SHIELD)) &&
