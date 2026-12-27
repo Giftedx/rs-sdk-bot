@@ -10,6 +10,15 @@ import {
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the opening trade and bank couriers divide one bill with no duplicate starter kit', () => {
+        const { stock, batches } = buildStagingPlan(true);
+        const first = batches[0]!;
+        expect(first.map(i => i.id).sort((a,b) => a - b)).toEqual([39,40,41,42,43,44,53,558,1381,1712]);
+        expect(first.every(i => stock.some(s => s.id === i.id && s.count === i.count))).toBe(true);
+        expect(batches.slice(1).flat().some(i => first.some(f => f.id === i.id))).toBe(false);
+        expect(batches.every(b => b.length <= 28)).toBe(true);
+        expect(stock).toEqual(buildStagingPlan().stock);
+    });
     test('packs the public Overall bill for trade, including all carrier supplies', () => {
         const { stock, batches } = buildStagingPlan();
         expect(stock.length).toBeGreaterThan(100);

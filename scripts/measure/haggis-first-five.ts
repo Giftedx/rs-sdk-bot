@@ -145,11 +145,8 @@ async function fletchAndFerment(
     relogTick: number,
     isStopped: () => boolean,
 ): Promise<{ fletchTicks: number; wineAfterRelogTicks: number; postFletchWineWaitTicks: number }> {
-    const goalFletchXp = xpForLevel(99);
     const goalCookXp = xpForLevel(99);
-    const fletchStartTick = s.tick();
     let wineAtTick = -1;
-    let fletchEndTick = -1;
 
     const recordCook99 = () => {
         if (wineAtTick < 0 && ((s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 99 || (s.sdk.getSkillXp('Cooking') ?? 0) >= goalCookXp)) {
@@ -157,12 +154,35 @@ async function fletchAndFerment(
         }
     };
 
-    while (!isStopped()) {
+    const fletchTicks = await runFletch99(s, isStopped, recordCook99);
+    const fletchEndTick = s.tick();
+
+    const postWaitStart = s.tick();
+    while (!isStopped() && wineAtTick < 0 && s.tick() - postWaitStart < 40) {
         recordCook99();
+        if (wineAtTick >= 0) break;
+        await dismissModalsAndDialogs(s, isStopped, 3);
+        await waitTicks(s, 1);
+    }
+    recordCook99();
+    if (wineAtTick < 0) {
+        throw Error(`login-wine did not reach Cooking 99 (lvl=${s.sdk.getSkill('Cooking')?.baseLevel}, xp=${s.sdk.getSkillXp('Cooking')})`);
+    }
+    return {
+        fletchTicks,
+        wineAfterRelogTicks: wineAtTick - relogTick,
+        postFletchWineWaitTicks: Math.max(0, wineAtTick - fletchEndTick),
+    };
+}
+
+export async function runFletch99(s: Session, isStopped: () => boolean, observe?: () => void): Promise<number> {
+    const goalFletchXp = xpForLevel(99);
+    const fletchStartTick = s.tick();
+    while (!isStopped()) {
+        observe?.();
         const fletchDone = (s.sdk.getSkill('Fletching')?.baseLevel ?? 1) >= 99 || (s.sdk.getSkillXp('Fletching') ?? 0) >= goalFletchXp;
         if (fletchDone) {
-            fletchEndTick = s.tick();
-            break;
+            return s.tick() - fletchStartTick;
         }
         const headlessSlot = slotOfId(s, OBJ_HEADLESS_ARROW);
         if (headlessSlot === undefined) throw Error('missing headless arrows during fletch phase');
@@ -192,24 +212,7 @@ async function fletchAndFerment(
         }
         await waitTicks(s, 1);
     }
-
-    if (fletchEndTick < 0) throw Error('fletching stopped before reaching 99');
-    const postWaitStart = s.tick();
-    while (!isStopped() && wineAtTick < 0 && s.tick() - postWaitStart < 40) {
-        recordCook99();
-        if (wineAtTick >= 0) break;
-        await dismissModalsAndDialogs(s, isStopped, 3);
-        await waitTicks(s, 1);
-    }
-    recordCook99();
-    if (wineAtTick < 0) {
-        throw Error(`login-wine did not reach Cooking 99 (lvl=${s.sdk.getSkill('Cooking')?.baseLevel}, xp=${s.sdk.getSkillXp('Cooking')})`);
-    }
-    return {
-        fletchTicks: fletchEndTick - fletchStartTick,
-        wineAfterRelogTicks: wineAtTick - relogTick,
-        postFletchWineWaitTicks: Math.max(0, wineAtTick - fletchEndTick),
-    };
+    throw Error('fletching stopped before reaching 99');
 }
 
 export async function runHaggisFirstFive(

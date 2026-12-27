@@ -240,17 +240,24 @@ async function runSmith20(s: Session, nextKit: readonly (readonly [number, numbe
     return `mode=smith-20 ticks=${ticks} casts=${casts} smithLvl=${smithLvl} smithXp=${smithGained} magicLvl=${magicLvl} magicXp=${magicGained} smithPerTick=${(smithGained / Math.max(1, ticks)).toFixed(2)}`;
 }
 
+export async function windToDraynor(s: Session, stop: () => boolean): Promise<void> {
+    console.log('BANK_PHASE ' + await runWind1To7(s));
+    await rubTeleport(s, GLORY_IDS, /draynor/i,
+        p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+    await walkWaypointsSafe(s, [[3092, 3243, 2]], stop);
+}
+
+export async function runDeliveredBankPrep(s: Session): Promise<string> {
+    await withdrawExactBatch(s, [[564, 118], [555, 12], [OBJ_UNFINISHED_FRUIT_BLAST, 8], [OBJ_LEMON_SLICES, 8], [1987, 1], [1937, 1]]);
+    return runBankPrep(s, false);
+}
+
 async function runBankPrep(s: Session, fromChickens: boolean): Promise<string> {
     const start = s.tick();
     const stop = () => s.tick() - start >= 300;
     // Login starts the bank wine timer. Raise Cooking before the first enchant batch.
     const cooking = await runCook35(s, async () => {
-        if (fromChickens) {
-            console.log('BANK_PHASE ' + await runWind1To7(s));
-            await rubTeleport(s, GLORY_IDS, /draynor/i,
-                p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
-            await walkWaypointsSafe(s, [[3092, 3243, 2]], stop);
-        }
+        if (fromChickens) await windToDraynor(s, stop);
         return runEnchant(s, 43, [[1387, 1], [561, 16]]);
     });
     console.log('BANK_PHASE ' + cooking);
