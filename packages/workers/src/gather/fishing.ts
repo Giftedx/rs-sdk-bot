@@ -343,6 +343,10 @@ const fishCount = (s: BotWorldState, method: FishMethod) =>
     FISH_PROFILES[method].products.reduce((n, id) => n + stateItemCount(s, id), 0);
 const fishingStateXp = (s: BotWorldState) => s.skills.find(k => k.name === 'Fishing')?.experience ?? 0;
 const fishingStateHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
+/** Lost Hitpoints stop a staged catch. From level 40, poison and small hits cost less than a new start, so the catch goes on above 60%. */
+export function fishingHurt(hp: number, before: number, base: number): boolean {
+    return hp < before && (base < 40 || hp < 0.6 * base);
+}
 
 const protectedKit = (s: BotWorldState, method: FishMethod) => {
     const p = FISH_PROFILES[method];
@@ -649,6 +653,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
     const originalPlane = initial.player.level;
     const originalRespawns = initial.player.respawnCount ?? 0;
     const originalHp = fishingStateHp(initial);
+    const baseHp = initial.skills.find(k => k.name === 'Hitpoints')?.baseLevel ?? 0;
     const originalKit = protectedKit(initial, o.method);
     const initialXp = fishingStateXp(initial);
     let netRawXp = 0;
@@ -662,7 +667,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
             s.player.level !== originalPlane ||
             s.player.lifeId !== originalLife ||
             (s.player.respawnCount ?? 0) !== originalRespawns ||
-            fishingStateHp(s) < originalHp ||
+            fishingHurt(fishingStateHp(s), originalHp, baseHp) ||
             s.player.isDead
         ) {
             throw Error('fishing health or plane changed');

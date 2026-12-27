@@ -1,6 +1,6 @@
 // Practice-only: the recordings of other players that a practice world plays back (live-crowd.ts, SIM_LIVE_CROWD=1).
 // live-tapes.json.gz holds cuts of the live tick records. Each shows one place for up to TAPE_TICKS ticks: the tiles of
-// each other player, the monsters that they fought, and the rocks, trees and stalls that they emptied.
+// each other player and the monsters that they fought.
 // tools/live-tapes.ts fits the file. A place that our accounts only walked past has no tape: live-crowd.json serves it.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,13 +12,11 @@ export const TAPE_TICKS = 400;
 export type TapePlayer = readonly number[];
 /** First tick, last tick, monster id, dx and dz of its first tile, 1 when it died, and the player that fought it. */
 export type TapeFight = [number, number, number, number, number, 0 | 1, number];
-/** Tick, dx, dz, the full loc, the empty loc, and the ticks until the full one came back. */
-export type TapeLoc = [number, number, number, number, number, number];
 export interface Tape {
     readonly x: number; readonly z: number; readonly l: number;
     /** Ticks. */
     readonly n: number;
-    readonly p: readonly TapePlayer[]; readonly f: readonly TapeFight[]; readonly s: TapeLoc[];
+    readonly p: readonly TapePlayer[]; readonly f: readonly TapeFight[];
 }
 export interface Place { readonly x: number; readonly z: number; readonly level: number }
 
@@ -36,7 +34,6 @@ export interface TapeWorld {
     hide(player: number): void;
     /** Takes the nearest free monster of this id, if one is near. */
     fight(player: number, npc: number, x: number, z: number, level: number, ticks: number, dies: boolean): void;
-    empty(x: number, z: number, level: number, from: number, to: number, ticks: number): void;
 }
 type Move = readonly [player: number, x: number, z: number] | readonly [player: number];
 
@@ -80,7 +77,7 @@ export function tapeTicks(tapes: readonly Tape[], world: TapeWorld, random: () =
     interface Play { tape: Tape; t: number; moves: Map<number, Move[]>; shown: Map<number, number> }
     let plays: Play[] = [], people = 0;
     const stop = (play: Play) => { for (const id of play.shown.values()) world.hide(id); };
-    /** Starts a tape in its middle: the players, fights and empty rocks of that moment are there already. */
+    /** Starts a tape in its middle: the players and fights of that moment are there already. */
     const join = (tape: Tape, from: number): Play => {
         const play: Play = { tape, t: from, moves: movesOf(tape), shown: new Map() }, at = new Map<number, [number, number]>();
         for (const t of [...play.moves.keys()].filter(t => t < from).sort((a, b) => a - b)) {
@@ -88,7 +85,6 @@ export function tapeTicks(tapes: readonly Tape[], world: TapeWorld, random: () =
         }
         for (const [n, [x, z]] of at) { play.shown.set(n, ++people); world.show(people, tape.p[n]![0]!, x, z, tape.l); }
         for (const [start, to, npc, dx, dz, dies, n] of tape.f) if (start < from && to > from) world.fight(play.shown.get(n) ?? 0, npc, tape.x + dx, tape.z + dz, tape.l, to - from, dies === 1);
-        for (const [start, dx, dz, full, empty, ticks] of tape.s) if (start < from && start + ticks > from) world.empty(tape.x + dx, tape.z + dz, tape.l, full, empty, start + ticks - from);
         return play;
     };
     const step = (play: Play) => {
@@ -100,7 +96,6 @@ export function tapeTicks(tapes: readonly Tape[], world: TapeWorld, random: () =
             else { shown.set(n, ++people); world.show(people, tape.p[n]![0]!, x, z!, tape.l); }
         }
         for (const [from, to, npc, dx, dz, dies, n] of tape.f) if (from === t) world.fight(shown.get(n) ?? 0, npc, tape.x + dx, tape.z + dz, tape.l, to - from, dies === 1);
-        for (const [at, dx, dz, from, to, ticks] of tape.s) if (at === t) world.empty(tape.x + dx, tape.z + dz, tape.l, from, to, ticks);
         play.t++;
     };
     return <P extends Place>(accounts: readonly P[]): P[] => {

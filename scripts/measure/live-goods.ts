@@ -2,11 +2,13 @@
 // row edge is not the bank of the live account. A probe from this save plays the next rows with the coins, runes and
 // food that the account owns. The quests, the place and the settings of the save stay.
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parsePracticeSave } from '../../packages/core/src/player-save';
 
 /** Slot, item and count. */
 type Item = [number, number, number];
-export interface LiveGoods { skills: [level: number, xp: number][]; pack: Item[]; worn: Item[]; bank: Item[] }
+export interface LiveGoods { skills: [level: number, xp: number][]; pack: Item[]; worn: Item[]; bank: Item[]; /** The complete quests. */ quests?: string[] }
 type StatusItem = { id: number; count: number; slot?: number };
 export interface GoodsStatus {
   skills: { currentLevel: number; xp: number }[];
@@ -38,6 +40,40 @@ function checkGoods(goods: LiveGoods): LiveGoods {
       throw Error(`the goods hold an invalid ${name}`);
   }
   return goods;
+}
+
+// The skills in the order of the client (vendor/rs-sdk server/webclient/src/bot/types.ts SKILL_NAMES).
+const SKILLS = 'Attack Defence Strength Hitpoints Ranged Prayer Magic Cooking Woodcutting Fletching Fishing Firemaking Crafting Smithing Mining Herblore Agility Thieving Slayer Stat19 Runecraft'.split(' ');
+
+/** The status row of an account with these goods. A live account keeps this file from stage to stage, so it knows its bank
+ *  before it opens it. A practice account without the file walks to a bank and farms coins that it already owns. */
+export function goodsStatusRow(goods: LiveGoods, name: string, server: string, at: number, itemName: (id: number) => string | undefined) {
+  const held = (list: Item[]) => list.map(([slot, id, count]) => ({ id, name: itemName(id) ?? `item ${id}`, count, slot }));
+  return {
+    name, server, at, bankAt: at,
+    skills: goods.skills.map(([level, xp], i) => ({ name: SKILLS[i]!, level, currentLevel: level, xp })),
+    inventory: held(goods.pack), equipment: held(goods.worn), bank: held(goods.bank),
+    ...(goods.quests ? { quests: goods.quests.map(quest => ({ name: quest, state: 'complete' })) } : {}),
+  };
+}
+
+const seenFile = (save: string) => save + '.seen.json';
+/** Keeps the goods beside a start save, for the status file of the account that plays it (bench-exec.ts). */
+export const writeSeenGoods = (save: string, goods: LiveGoods): void => writeFileSync(seenFile(save), JSON.stringify(goods));
+export const readSeenGoods = (save: string): LiveGoods | null =>
+  existsSync(seenFile(save)) ? checkGoods(JSON.parse(readFileSync(seenFile(save), 'utf8'))) : null;
+
+/** One stage of a live run: the account at its start, and the logged-in ticks that it took. */
+export interface LiveStage { ticks: number; goods: LiveGoods }
+export type LiveStages = Record<string, Record<string, LiveStage>>;
+/** tools/live-stages.ts writes this file from the live tick records. */
+export const LIVE_STAGES_FILE = resolve(import.meta.dir, 'live-stages.json.gz');
+export function liveStagesOf(account: string): Record<string, LiveStage> {
+  const runs = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(readFileSync(LIVE_STAGES_FILE)))) as LiveStages;
+  const stages = runs[account];
+  if (!stages) throw Error(`${account} has no recorded stages, only ${Object.keys(runs).join(', ')}`);
+  for (const s of Object.values(stages)) checkGoods(s.goods);
+  return stages;
 }
 
 /** The goods as one word for a workflow input, and the short name of that word for the title of the run. */

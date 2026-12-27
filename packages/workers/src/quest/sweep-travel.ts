@@ -3104,6 +3104,16 @@ export function karamjaSellersOpen(
     return near.length > 0 && over.length > 0 && near.every(c => camped(c.npcId)) && over.some(c => !camped(c.npcId));
 }
 
+/** The buys that ended with a logged-out wait and no unit: other players empty that shelf faster than it fills. */
+const dryBuys = new Set<string>();
+
+/**
+ * The camped check of one buy. After a wait that gave no unit, a seller whose shelf was seen short counts as camped too,
+ * so the next try sails to a seller over the sea. The Ardougne vials of water stand at 0 on 18 of 21 live reads.
+ */
+export const campedForBuy = (o: { camped: (npcId: number) => boolean; dry: boolean; seenShort: (npcId: number) => boolean }) =>
+    (npcId: number): boolean => o.camped(npcId) || (o.dry && o.seenShort(npcId));
+
 /** The default camped check of buyFromShops: the world's open record of the seller's shop (shelfCamped). */
 export const campedFor = (account: string | undefined) => (npcId: number, itemId: number): boolean => {
     const item = catalogItem(itemId)?.debugname;
@@ -3250,7 +3260,10 @@ export async function buyFromShops(
                 queue.push(c);
                 console.log(`QUEST_SWEEP_SELLER_AGAIN ${JSON.stringify({ item: b.id, npc: c.npc })}`);
             };
-            const toKaramja = karamjaSellersOpen(rawSellers, here(), dest, npcId => camped(npcId, b.id));
+            const dryKey = `${s.name}:${b.id}`;
+            const toKaramja = karamjaSellersOpen(rawSellers, here(), dest, campedForBuy({
+                camped: npcId => camped(npcId, b.id), dry: dryBuys.has(dryKey), seenShort: npcId => seenShortForBuy(b, npcId, seenShort),
+            }));
             if (toKaramja) console.log(`QUEST_SWEEP_SELLERS_CAMPED ${JSON.stringify({ item: b.id, name: b.name, from: here() })}`);
             const inRange = (t: Tile) => sellerInRange(here(), t, dest, toKaramja);
             // The sellers the loop below can use: in range (or on the scorpion cure journey) and not refused at the Magic
@@ -3474,6 +3487,8 @@ export async function buyFromShops(
                 if (scope) scope.trip = timedOut.trip;
                 return timedOut.text;
             }
+            if (held(b.id) > before) dryBuys.delete(dryKey);
+            else if (tried) dryBuys.add(dryKey);
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
                 const usableNow = usable();
                 const drainedWait = drainedSellersWait(usableNow, b.id, undefined, readEmptyMs(b.id, target - held(b.id)));

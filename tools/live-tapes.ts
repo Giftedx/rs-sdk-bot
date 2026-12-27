@@ -1,6 +1,6 @@
 // Fits packages/practice/src/live-tapes.json.gz, the recordings of other players that a practice world plays back
-// (SIM_LIVE_GHOSTS), from the live tick records (.practice/ticks): where each player in view stood on each tick, which
-// monster it fought and whether that monster died, and which rocks, trees and stalls other players emptied.
+// (SIM_LIVE_CROWD), from the live tick records (.practice/ticks): where each player in view stood on each tick, which
+// monster it fought, and whether that monster died.
 // The file holds map tiles, monster ids and combat levels, and no player name.
 // Usage: bun tools/live-tapes.ts [--write] [--base <checkout with the live records>]
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -9,18 +9,13 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { shelfRandom } from '../packages/practice/src/live-shelves';
-import { spotKey, TAPE_FILE, TAPE_TICKS, type Tape, type TapeFight, type TapeLoc, type TapePlayer } from '../packages/practice/src/live-tapes';
+import { spotKey, TAPE_FILE, TAPE_TICKS, type Tape, type TapeFight, type TapePlayer } from '../packages/practice/src/live-tapes';
 import { linesOf, part } from './live-crowd';
 
 const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":(\d+),"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
 const NPC = /"kind":"npc","id":(\d+),"index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":(\d+),"z":(\d+).*?"distance":(\d+).*?"targetIndex":(-?\d+)/g;
-const LOC = /\{"id":(\d+),"name":"([^"]*)","x":(\d+),"z":(\d+),"level":\d+,"distance":(\d+)/g;
 const SELF = /"player":\{"name":"([^"]*)".*?"worldX":(\d+),"worldZ":(\d+),"level":(\d)/;
 const TICK = /"t":(\d+)/;
-/** What our own account emptied: the message comes on the tick of the change or one tick apart. */
-const OWN = /You manage to mine|You get some|You just mined|You steal|swing your/;
-/** The locs that a player empties and that come back alone. A door or a chest is no stock. */
-const EMPTY = /^(?:Rocks|Tree stump|Market stall)$/;
 /** A tape needs the view of a whole room: a shorter look at a place is a walk past it. */
 const MIN_TICKS = 20;
 /** Players in view leave it at 15 tiles. */
@@ -33,17 +28,16 @@ export function tapesOf(lines: Iterable<string>): Tape[] {
     let self = '', at: { x: number; z: number; level: number } | undefined, now = -1, start = -1;
     let players = new Map<number, { c: number; x: number; z: number }>();
     let npcs = new Map<number, { id: number; x: number; z: number; far: number; target: number }>();
-    let locs = new Map<string, { id: number; name: string; far: number }>(), own = -9;
-    let tracks = new Map<number, Track>(), all: number[][] = [], fights: TapeFight[] = [], stock: TapeLoc[] = [];
+    let tracks = new Map<number, Track>(), all: number[][] = [], fights: TapeFight[] = [];
     const open = new Map<number, TapeFight & { last: number }>();
     let place: { x: number; z: number; level: number } | undefined;
     const close = () => {
         if (place && now - start >= MIN_TICKS) {
             for (const f of open.values()) fights.push([f[0], now - start, f[2], f[3], f[4], 0, f[6]]);
             for (const t of tracks.values()) t.path.push(now - start - t.seen, 0, 0);
-            out.push({ x: place.x, z: place.z, l: place.level, n: now - start, p: all as unknown as TapePlayer[], f: fights, s: stock });
+            out.push({ x: place.x, z: place.z, l: place.level, n: now - start, p: all as unknown as TapePlayer[], f: fights });
         }
-        tracks = new Map(); all = []; fights = []; stock = []; open.clear(); place = undefined;
+        tracks = new Map(); all = []; fights = []; open.clear(); place = undefined;
     };
     const frame = () => {
         if (!at) return;
@@ -78,12 +72,11 @@ export function tapesOf(lines: Iterable<string>): Tape[] {
     for (const line of lines) {
         if (line[6] !== 's' && line[6] !== 'p') continue;
         const t = Number(TICK.exec(line)?.[1] ?? -1);
-        if (t < now || t - now > 5) { close(); players.clear(); npcs.clear(); locs.clear(); }
+        if (t < now || t - now > 5) { close(); players.clear(); npcs.clear(); }
         now = t;
         const me = SELF.exec(line);
         if (me) { self = me[1]!; at = { x: Number(me[2]), z: Number(me[3]), level: Number(me[4]) }; }
-        if (OWN.test(line)) own = t;
-        const p = part(line, 'nearbyPlayers'), n = part(line, 'nearbyNpcs'), l = part(line, 'nearbyLocs');
+        const p = part(line, 'nearbyPlayers'), n = part(line, 'nearbyNpcs');
         if (p !== undefined) players = new Map([...p.matchAll(PLAYER)].filter(m => m[2]!.toLowerCase() !== self.toLowerCase())
             .map(m => [Number(m[1]), { c: Number(m[3]), x: Number(m[4]), z: Number(m[5])}]));
         if (n !== undefined) {
@@ -98,23 +91,8 @@ export function tapesOf(lines: Iterable<string>): Tape[] {
             npcs = seen;
         }
         frame();
-        if (l !== undefined && place) {
-            const seen = new Map([...l.matchAll(LOC)].map(m => [`${m[3]} ${m[4]}`, { id: Number(m[1]), name: m[2]!, far: Number(m[5]) }]));
-            for (const [key, v] of seen) {
-                const old = locs.get(key);
-                if (!old || old.id === v.id) continue;
-                const [x, z] = key.split(' ').map(Number) as [number, number];
-                const back = stock.findLast(s => s[1] === x - place!.x && s[2] === z - place!.z && s[5] < 0);
-                if (back && back[3] === v.id) back[5] = now - start - back[0];
-                else if (EMPTY.test(v.name) && !EMPTY.test(old.name) && !(old.far <= 2 && now - own <= 1)) stock.push([now - start, x - place.x, z - place.z, old.id, v.id, -1]);
-            }
-            for (const [key, v] of seen) locs.set(key, v);
-            if (locs.size > 6_000) locs = seen;
-        }
     }
     close();
-    // A change with no end in view can be a door that stays open or a rock that comes back: only a pair is a taken stock.
-    for (const tape of out) tape.s.splice(0, Infinity, ...tape.s.filter(s => s[5] > 0));
     return out;
 }
 
@@ -153,7 +131,7 @@ if (import.meta.main) {
         const all = parts.flatMap(p => p.tapes), kept = sample(all, Number(values.ticks), shelfRandom('live tapes'));
         const sum = (list: readonly Tape[]) => {
             const ticks = list.reduce((n, t) => n + t.n, 0), seen = list.reduce((n, t) => n + t.p.reduce((m, p) => { let s = 0; for (let i = 4; i < p.length; i += 3) s += p[i]!; return m + s; }, 0), 0);
-            return `${list.length} tapes, ${ticks} ticks, ${(seen / ticks).toFixed(2)} players in view, ${list.reduce((n, t) => n + t.f.length, 0)} fights, ${list.reduce((n, t) => n + t.s.length, 0)} taken stocks`;
+            return `${list.length} tapes, ${ticks} ticks, ${(seen / ticks).toFixed(2)} players in view, ${list.reduce((n, t) => n + t.f.length, 0)} fights`;
         };
         const zip = gzipSync(JSON.stringify(kept), { level: 9 });
         console.log(`${files.length} records, ${parts.reduce((n, p) => n + p.torn, 0)} not readable: ${sum(all)}`);

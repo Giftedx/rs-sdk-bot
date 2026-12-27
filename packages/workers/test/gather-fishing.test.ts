@@ -4227,3 +4227,8 @@ test('runShiloFlyFishing riverBait bait retry keeps the 21,000 gp route reserve'
     }
 });
 
+test('poison does not stop a staged catch of a strong account, and any hit stops a weak one', async () => {
+    const { fishingHurt } = await import('../src/gather/fishing');
+    expect([fishingHurt(94, 95, 99), fishingHurt(60, 95, 99), fishingHurt(59, 95, 99)]).toEqual([false, false, true]);
+    expect([fishingHurt(9, 10, 10), fishingHurt(10, 10, 10)]).toEqual([true, false]);
+});

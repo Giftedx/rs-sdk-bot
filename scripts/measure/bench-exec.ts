@@ -17,6 +17,8 @@ import { createBot } from '../../packages/practice/src/bots';
 import { applyPreset, type SaveConfig } from '../../packages/practice/src/presets';
 import { proveInProcess } from '../../packages/practice/src/prove';
 import { playerSavePath } from '../../packages/practice/src/save-library';
+import { goodsStatusRow, readSeenGoods } from './live-goods';
+import { itemsById } from '../../packages/knowledge/src/catalog-items';
 import { resolveQuestScript } from '../../packages/workers/src/quest/modes';
 import { needsSavePort, type BenchCase } from './bench-case-types';
 import { DEP_CACHE_VERSION, mergeModuleParts } from './dep-cache';
@@ -546,6 +548,11 @@ export async function runBenchCase(
         if (start && !partner) { mkdirSync(dirname(playerSavePath(name)), { recursive: true }); writeFileSync(playerSavePath(name), start); }
         else await applyPreset(name, conf);
         pinLoopbackToIpv4(account.envPath, enginePort);
+        const seen = !partner && opts.startSave ? readSeenGoods(opts.startSave) : null;
+        if (seen) {
+          mkdirSync(simStatusDir(), { recursive: true });
+          writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify({ ...goodsStatusRow(seen, name, `127.0.0.1:${enginePort}`, Date.now(), id => itemsById().get(id)?.name), ...(startState ? { pos: startState.position } : {}) }));
+        }
         if (c.bankSeen && !partner) {
           mkdirSync(simStatusDir(), { recursive: true });
           writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify(bankSeenRow(name, `127.0.0.1:${enginePort}`, conf.bank ?? [], Date.now())));

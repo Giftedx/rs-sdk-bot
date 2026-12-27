@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -96,6 +96,14 @@ describe('a finished cut', () => {
         expect(recut(drop, mark)).toBeNull();
     });
 
+    test('a row with no work left passes with 0 ticks, and one that stopped does not', () => {
+        const cut: Cut = { row: 'wc-36-unlock', at: 0, tick: 0, tasks: 0, uncut: 1 }, out = 'AUDIT_STAGE {"seed":7,"i":32,"id":"wc-36-unlock","ok":false,"ticks":null}';
+        const idle = 'PLAN_ROW_IDLE {"stage":"plan-32-wc-36-unlock"}\n', done = readCut(cut, 7, out, idle + 'RESULT ok live scripts/x.ts complete offline\n', 10);
+        expect(done).toMatchObject({ ok: true, ticks: 0, line: null });
+        expect(liveScore([done])).toBe('LIVE_SCORE {"rows":1,"near":1,"live":1,"practice":0,"failed":0}');
+        expect(readCut(cut, 7, out, idle + 'RESULT fail Error: outputs not met: qp 0 < 43\n', 10).ok).toBe(false);
+    });
+
     test('a probe that printed no stage is a failed cut with its last error line', () => {
         expect(readCut(cut, 7, 'Error: Probe needs a matching traced session\n', null, 10)).toMatchObject({ ok: false, line: 'Error: Probe needs a matching traced session' });
     });
@@ -103,5 +111,19 @@ describe('a finished cut', () => {
     test('reads the results of a hosted job log', () => {
         const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":true,"ticks":4300}', mark, 9_000);
         expect(cutResults(`route-cuts s7 0\tStop each row\t2026-01-01T00:00:00Z CUT_RESULT ${JSON.stringify(r)}\n`)).toEqual([r]);
+    });
+});
+
+describe('a live row', () => {
+    const args = { rows: ['rune-axe', 'dig-site'], at: [50], run: '12', shards: 8, crash: false, sets: LIVE_SETS, live: 'WeeHaggis' };
+    test('the hosted job reads the account and the settings back', () => {
+        expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toThrow('--probe-cuts');
+    });
+    test('has no cut, and its ticks stand beside the live ticks', () => {
+        const [cut, ...rest] = liveCuts(['dig-site', 'not-played'], { 'dig-site': { ticks: 1_000 } });
+        expect([cut, rest]).toEqual([{ row: 'dig-site', at: 0, tick: 0, tasks: 0, uncut: 1_000 }, []]);
+        const played = (ticks: number, ok = true) => ({ ...readCut(cut!, 7, `AUDIT_STAGE ${JSON.stringify({ ok, ticks })}`, null, 1) });
+        expect(liveScore([played(1_090), played(700), played(0, false)])).toBe('LIVE_SCORE {"rows":2,"near":1,"live":2000,"practice":1790,"failed":1}');
     });
 });

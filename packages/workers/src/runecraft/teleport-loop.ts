@@ -66,6 +66,17 @@ export function lowBatchEssence(xp: number): number {
     return Math.max(0, Math.ceil((xpForLevel(body ? LAW_LEVEL : 20) - xp) / (body ? BODY_XP : 125)));
 }
 
+/** The essence for the Air altar that gives the air runes of every trip up to `goal`. */
+export function airBatchEssence(xp: number, level: number, held: number, goal = xpForLevel(99)): number {
+    const trips = loopLaws(xp, goal) / LOOP_TRIP_RUNES[LAW_RUNE]!;
+    // Two more casts: the way to the altar bank and the way back.
+    return Math.max(0, Math.ceil((LOOP_TRIP_RUNES[AIR_RUNE]! * (trips + 2) - held) / (Math.floor(level / 11) + 1)));
+}
+
+/** Whether the loop can drop its air talisman: the body altar gives the levels, and no air batch has to come. */
+export const airTalismanSpent = (xp: number, level: number, airs: number, goal = xpForLevel(99)): boolean =>
+    level >= 20 && airBatchEssence(xp, level, airs, goal) === 0;
+
 export interface TeleportLoopOptions {
     cap: number;
     maxTrips?: number;
@@ -185,7 +196,8 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
     };
     /** Body runes and a spent air talisman take slots of the next essence load. */
     const dropWaste = async () => {
-        const waste = inv().filter(i => i.id === loopAltar(20).rune || (level() >= 20 && i.id === loopAltar(1).talisman));
+        const spent = airTalismanSpent(xp(), level(), count(AIR_RUNE), xpForLevel(target));
+        const waste = inv().filter(i => i.id === loopAltar(20).rune || (spent && i.id === loopAltar(1).talisman));
         for (const i of waste) await s.sdk.sendDropItem(i.slot);
     };
 

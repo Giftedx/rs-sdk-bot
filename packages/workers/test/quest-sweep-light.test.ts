@@ -989,7 +989,7 @@ test('a seller with no route takes no part in the wait for the restock of the em
 });
 
 test('a buy whose sellers in reach are all camped sails to the Karamja seller', async () => {
-    const { karamjaSellersOpen, sellerInRange } = await import('../src/quest/sweep-travel');
+    const { campedForBuy, karamjaSellersOpen, sellerInRange } = await import('../src/quest/sweep-travel');
     const sellers = [{ npcId: 587, tile: JATIX }, { npcId: 560, tile: JIMINUA }];
     const digSite = { x: 3360, z: 3402, level: 0 };
     expect(sellerInRange(JATIX, JIMINUA, digSite)).toBe(false);
@@ -999,6 +999,10 @@ test('a buy whose sellers in reach are all camped sails to the Karamja seller', 
     expect(karamjaSellersOpen(sellers, JATIX, digSite, (id) => id === 587)).toBe(true);
     expect(karamjaSellersOpen(sellers, JATIX, digSite, () => false)).toBe(false);
     expect(karamjaSellersOpen(sellers, JATIX, digSite, () => true)).toBe(false);
+    // One wait gave no unit: the shelf that was seen short counts as camped, and the first try still waits.
+    const seenShort = (id: number) => id === 587, free = () => false;
+    expect(karamjaSellersOpen(sellers, JATIX, digSite, campedForBuy({ camped: free, dry: true, seenShort }))).toBe(true);
+    expect(karamjaSellersOpen(sellers, JATIX, digSite, campedForBuy({ camped: free, dry: false, seenShort }))).toBe(false);
     expect(karamjaSellersOpen([sellers[1]!], JATIX, digSite, () => false)).toBe(false);
 
     resetDrainedShopsForTest();
