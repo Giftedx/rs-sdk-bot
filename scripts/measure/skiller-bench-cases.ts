@@ -2079,27 +2079,34 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 54_500 }, { id: 772, count: 1 }, { id: 333, count: 60 }, { id: 563, count: 60 }, { id: 556, count: 300 }, { id: 555, count: 60 }, { id: 557, count: 74 }, { id: 554, count: 40 },
           { id: 564, count: 14 }, { id: gem, count: gems }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 2357, count: 2 }, { id: 1275, count: 1 }, { id: 4156, count: 1 },
           ...(name === 'strength' ? [{ id: 1595, count: 1 }] : [])] } })),
+    // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
+    { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'nurmof'], timeoutMs: 60_000,
+      pass: (s: string) => /^RESULT ok spare-alch .*"sold":1275,"coins":19[2-9]\d\d/m.test(s), output: /spare-alch .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2523, z: 4838, level: 0 }, skills: { Magic: 99, Agility: 99, Runecraft: 99, Mining: 99, Smithing: 99, Attack: 99 },
+        equipment: [{ id: 1383, count: 1, slot: 3 }], inventory: [{ id: 1275, count: 1 }, { id: 563, count: 120 }, { id: 556, count: 41 }, { id: 1446, count: 1 }], bank: [{ id: 995, count: 89 }] } },
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.
     ...([['extra:slayer-row-spare-alch', 78, 1, 346, 1], ['extra:slayer-row-sale-laws', 27, 0, 346, 1],
       // Live HaggisNew after the Runecraft row: 203 coins, no Staff of Iban, one uncut diamond and a chisel for the market door.
       // With 40 coins the knights pay the first nature rune.
-      ['extra:slayer-row-sale-low-coins', 100, 1, 203, 0], ['extra:slayer-row-sale-no-coins', 100, 1, 40, 0]] as const).map(([key, laws, axes, coins, iban]) => ({
+      ['extra:slayer-row-sale-low-coins', 100, 1, 203, 0], ['extra:slayer-row-sale-no-coins', 100, 1, 40, 0],
+      // The end of the Runecraft loop: the rune pickaxe in the pack at the Body altar, and no nature rune.
+      ['extra:slayer-row-sale-nurmof', 120, 0, 89, 0]] as const).map(([key, laws, axes, coins, iban]) => ({ body: key.endsWith('nurmof'), key, laws, axes, coins, iban })).map(({ body, key, laws, axes, coins, iban }) => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
       // Each of them buys the dragon dagger and puts the owned poison on it (1231). None falls back to the rune sword (1289).
-      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s) && / weapon=1231 /.test(s) && !/ weapon=1289 /.test(s),
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s) && / weapon=1231 /.test(s) && !/ weapon=1289 /.test(s) && (!body || /^RESULT ok spare-alch .*"sold":1275/m.test(s)),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2576, z: 4848, level: 0 },
+      presetConfig: { position: body ? { x: 3053, z: 3441, level: 0 } : { x: 2576, z: 4848, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
         varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
-        equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }],
+        equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }, ...(body ? [{ id: 1275, count: 1 }] : [])],
         bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: iban ? 1601 : 1617, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },
-          ...(iban ? [{ id: 1409, count: iban }] : []), { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 },
+          ...(iban ? [{ id: 1409, count: iban }] : []), ...(body ? [] : [{ id: 1275, count: 1 }]), ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 },
           // For the games necklace: a chisel, the mould and the cosmic runes. Legends' Quest took the gold bars and the sapphire.
           { id: 1755, count: 1 }, { id: 1597, count: 1 }, { id: 564, count: 10 }] },
     })),

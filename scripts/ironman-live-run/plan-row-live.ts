@@ -76,7 +76,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
+import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { BLUE_DRAGON_MULTI_SAFE } from '../../packages/workers/src/combat/ranged-dragons';
@@ -2425,6 +2425,21 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     }
     // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
     const planSale = () => spec.spareAlch !== undefined && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    // At the end of the Runecraft loop Nurmof is nearer than the store, and he takes the rune pickaxe for coins with no nature rune.
+    let toNurmof = false;
+    if (spec.spareAlch && !idle && curView?.bankObserved && quote.farm && !('error' in quote.farm) && pickaxeSaleNear(curView, curView.pos)) {
+        const step = 'scripts/route/spare-alch.ts 1275 nurmof';
+        emit(`PLAN_ROW_PICKAXE_SALE ${JSON.stringify({ stage: stage.id, short: quote.farm.short, step })}`);
+        try {
+            await runStep(step);
+            toNurmof = true;
+        } catch (error) {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            emit(`PLAN_ROW_PICKAXE_SALE_FAILED ${JSON.stringify({ stage: stage.id, error: error.message.slice(0, 200) })}`);
+        }
+        curView = observedView() ?? curView;
+        quote = price(curView);
+    }
     let spare = planSale();
     const saleCoins = spare || spec.spareAlch === undefined ? null : spareAlchFirstFarm(curView, quote.farm);
     if (saleCoins) {
@@ -2438,7 +2453,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const here = curView?.pos;
     const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved
         && stockStaffWanted({ pos: here, own: id => curView?.ownedCounts?.get(id) ?? 0, coins: quote.cost });
-    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')} ${spec.spareAlch}`.trim(), ...spare }
+    // The coins of Nurmof buy the runes that the alchemy visit buys after its casts.
+    const runesOnly = toNurmof && !spare && guildRunesShort(id => curView?.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(`scripts/route/guild-runes.ts ${spec.spareAlch}`).env)).length > 0;
+    const sale = runesOnly ? { step: `scripts/route/guild-runes.ts ${spec.spareAlch}` }
+        : spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')} ${spec.spareAlch}`.trim(), ...spare }
         : staffFromStock ? { step: `scripts/route/stock-staff.ts ${quote.cost}` } : null;
     if (sale) {
         const step = sale.step;
