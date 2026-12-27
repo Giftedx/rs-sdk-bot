@@ -3,6 +3,18 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {talkApproach,cannonRunes,castsToCommander,dwarfcannonJournal,GIVE_RAILINGS,needsDwarfCannonTeleRunes,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
 
+import { takeCannonSession } from './dwarfcannon';
+
+test('Dwarf Cannon takes the sweep session once without replacing an explicit caller session', () => {
+    let taken = 0;
+    const handoff = { QUEST_SESSION: 'sweep', QUEST_SESSION_TAKEN: () => { taken++; } };
+    expect(takeCannonSession('caller', handoff)).toBe('caller');
+    expect(taken).toBe(0);
+    expect(takeCannonSession(undefined, handoff)).toBe('sweep');
+    expect(taken).toBe(1);
+    expect(takeCannonSession(undefined, {})).toBeUndefined();
+});
+
 test('the commander pages that end the first talk, for a new and a resumed account', () => {
  // lawgof2.rs2: the first talk, and the later talk of an account that took the railings in an earlier run.
  expect(GIVE_RAILINGS.test('The Dwarf Commander gives you six railings.')).toBe(true);

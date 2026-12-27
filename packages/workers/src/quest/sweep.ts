@@ -39,6 +39,7 @@ import {
     resolveOwnedLoadoutDeps,
     resolveShiloTransit,
     scriptRelPath,
+    QUEST_SCRIPT_ALIAS,
     type OwnedKitLike,
     type ShiloTransitLike,
 } from './runtime';
@@ -1644,12 +1645,16 @@ export async function sweep(
     return sweepPreset(account, quest, fresh, existingSession);
 }
 
+export function sweepScriptPath(quest: string) {
+    const alias = Object.hasOwn(QUEST_SCRIPT_ALIAS, quest) ? QUEST_SCRIPT_ALIAS[quest] : undefined;
+    return scriptRelPath(alias ?? `scripts/generated/quest-${quest}.ts`);
+}
+
 export async function sweepPreset(account: string, quest: string, fresh?: string, existingSession?: Session) {
     if (quest === 'hero' || quest === 'heroes') {
         throw Error('Heroes requires the explicit owned pair CLI quest-hero-owned.ts or runHeroesPair(original sessions, validated order); no single-actor partner login');
     }
-    // Waterfall's script has no quest- prefix (packages/workers/src/quest/modes.ts QUEST_SCRIPT_ALIAS).
-    const scriptPath = scriptRelPath('scripts', 'generated', quest === 'waterfall' ? 'waterfall.ts' : `quest-${quest}.ts`);
+    const scriptPath = sweepScriptPath(quest);
     if (!existsSync(scriptPath)) throw Error(`quest sweep: no script ${scriptPath}`);
     const script = pathToFileURL(scriptPath).href;
     const preset = presetFor(quest);
