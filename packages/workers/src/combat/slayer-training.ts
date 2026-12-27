@@ -273,6 +273,7 @@ export function shouldSkipSlayerTask(
         hasDustyKey?: boolean;
         hasAntiDragonShield?: boolean;
         hasLeafBladedSpear?: boolean;
+        whipReady?: boolean;
         attackLevel?: number;
         totalCoins?: number;
         /** Coins that a mirror shield must leave (slayerCoinReserve). */
@@ -299,6 +300,9 @@ export function shouldSkipSlayerTask(
         return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
     }
     if (LEAF_BLADE_TASKS.has(name)) {
+        // extra:slayer-haggis-join-cash, seeds 10–15. Turael saves 1665–8263 worker ticks to 99 with the whip
+        // (runs 52079910574 and 52079919426). Keep the task if the trip to the cave is already paid.
+        if (opts.whipReady && !opts.atCamp) return true;
         const reqSlayer = name === 'kurask' ? 70 : 55;
         const cash = opts.totalCoins ?? opts.coins;
         return (opts.slayerLevel ?? 1) < reqSlayer
@@ -3103,6 +3107,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasDustyKey: owned(DUSTY_KEY),
             hasAntiDragonShield: owned(ANTI_DRAGON_SHIELD),
             hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
+            whipReady: eq.some(i => i.id === 4151) || (countById(inv, 4151) > 0 && (s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= 70),
             attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             totalCoins: countById(inv, 995) + countById(bank, 995),
             keepCoins: slayerCoinReserve(remainingXp, s.sdk.getSkill('Magic')?.baseLevel ?? 1, countById(inv, 563) + countById(bank, 563)),
