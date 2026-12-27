@@ -678,6 +678,24 @@ function eatFixture({ hp = 10, base = 70, lobsters = 15, heal = 12, refuse = fal
 test('eat readiness follows the pinned two-tick eat delay', () => {
     expect(eatReady(-Infinity, 0)).toBe(true); expect(eatReady(10, 11)).toBe(false); expect(eatReady(10, 12)).toBe(false); expect(eatReady(10, 13)).toBe(true);
 });
+test('Agility rechecks HP after the session floor feeds the player', async () => {
+    for (const healed of [39, 44]) {
+        const f = eatFixture({ hp: 34, base: 82 });
+        const sent: number[] = [];
+        const direct = f.s.direct.bind(f.s);
+        f.s.direct = a => {
+            if (a.type === 'useInventoryItem') sent.push(f.s.tick());
+            return direct(a);
+        };
+        Object.defineProperty(f.s, Symbol.for('rs-sdk.hpFloor'), { value: { mealInFlight: () => f.s.tick() < 3 } });
+        const detach = f.s.onTick(() => { if (f.s.tick() === 1) f.state.hp = healed; });
+        try {
+            const result = await runAgility(f.s, agilityOptions('gnome', '2', {}));
+            expect(sent).toEqual(healed === 39 ? [3] : []);
+            expect(result.eats).toBe(sent.length);
+        } finally { detach(); f.stop(); }
+    }
+});
 test('a low-HP re-eat waits out the eat delay instead of sending a discarded op', async () => {
     const f = eatFixture();
     const lines: string[] = [], log = console.log; console.log = (...v: unknown[]) => { lines.push(v.join(' ')); };
