@@ -1,5 +1,13 @@
 import {test,expect,beforeAll} from 'bun:test';
 
+test('the sweep uses the same generated filenames as direct quest dispatch', async () => {
+    const { sweepScriptPath } = await import('../src/quest/sweep');
+    const { resolveQuestScript } = await import('../src/quest/modes');
+    for (const quest of ['dwarfcannon', 'waterfall', 'zanaris']) {
+        expect(sweepScriptPath(quest).replaceAll('\\', '/').endsWith('/' + resolveQuestScript(quest))).toBe(true);
+    }
+});
+
 function startTickPump(step: () => void): () => void {
     let active = true, handle: ReturnType<typeof setImmediate> | undefined;
     const run = () => { if (!active) return; step(); if (active) handle = setImmediate(run); };
