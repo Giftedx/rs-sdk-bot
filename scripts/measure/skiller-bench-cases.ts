@@ -2005,9 +2005,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     ...([['dagger', 1231], ['whip', 4151], ['key', 4151], ['early', 4151], ['early-key', 4151],
       ['early-dagger', 1231], ['early-light', 1231], ['early-light-key', 1231],
       ['plan', 4151], ['plan-key', 4151], ['plan-dagger', 1231], ['plan-light', 1231], ['plan-light-key', 1231],
-      ['join', 4151], ['join-light', 1231]] as const).map(([name, weapon]): BenchCase => {
+      ['join', 4151], ['join-light', 1231]] as const).flatMap(([name, weapon]): BenchCase[] => {
       const join = name.startsWith('join');
-      return {
+      const fight: BenchCase = {
       key: 'extra:slayer-haggis-' + name, script: join ? 'scripts/chain.ts' : 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: join ? ['scripts/aio-quester.ts dusty-key', 'scripts/route/slayer-training.ts 99 CAP=150000'] : ['99', 'CAP=150000'], timeoutMs: 900_000,
       pass: s => ok(s) && (!join || (s.includes('dustyKey=1') && s.includes('ok=2 failed=0'))) &&
@@ -2027,7 +2027,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 563, count: 120 }, { id: 556, count: 600 }, { id: 555, count: 120 }, { id: 557, count: 120 }, { id: 554, count: 120 },
           { id: 385, count: 60 }, { id: 145, count: 24 },
           ...(name.includes('-light') ? [{ id: 157, count: 6 }, { id: 2440, count: 5 }] : [{ id: 157, count: 24 }, { id: 3853, count: 8 }])] },
-    }; }),
+      };
+      if (name !== 'plan-light') return [fight];
+      // Entrana forbids weapons. Leave the dagger and amulet in the bank and earn the staff on this save.
+      const kit = fight.presetConfig!;
+      return [fight, {
+        key: 'extra:slayer-haggis-lost-city-light', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['scripts/aio-quester.ts zanaris', 'scripts/route/slayer-training.ts 99 CAP=150000'], timeoutMs: 900_000,
+        pass: s => fight.pass(s) && /RESULT ok qp=3 zombies=.*died=false/.test(s) && s.includes('ok=2 failed=0') && !s.includes('LOST_CITY_EXIT failed'),
+        presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: kit.skills,
+          varps: { ...kit.varps, 101: 18, 147: 0 }, inventory: PRESETS.quest_zanaris!.inventory,
+          bank: [...kit.bank!.filter(i => i.id !== 772), ...kit.equipment!.map(({ id, count }) => ({ id, count }))] },
+      }];
+    }),
     // From Varrock East through Velrak and back to the surface. The return to the bank is a separate leg.
     { key: 'extra:slayer-haggis-plan-key-trip', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'],
       pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 300_000,
@@ -3057,18 +3069,29 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: coins ? [{ id: 995, count: coins }] : [], bank: [{ id: 2434, count: 3 }, { id: 333, count: 20 }] } })),
     // HaggisIron's row-31 Lundail buy right after its knight farm: the farm's coins are in the pack, the bank holds the
     // rest (route chain 50026144190 seed 7: 12,805 in the pack, 4,484 banked, and the trip bought 0 of 126 laws).
+    // The buyer leaves the knights with 39 HP. Eat five salmon to clear 79 and keep the four travel meals.
     { key: 'extra:lundail-laws-pack-coins', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,
       pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,"laws":(12[6-9]|1[3-9]\d|2\d\d),/.test(s),
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
-        inventory: [{ id: 995, count: 12805 }],
-        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
+        current: { Hitpoints: 39 }, inventory: [{ id: 995, count: 12805 }],
+        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 329, count: 9 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     // The same buy with the laps that the alch row runs when the Fremennik Trials come after Legends' Quest (plan-stages.ts
     // 'trials-late'): Agility 82 with the Agility quests from Underground Pass on still open leaves 5 laps.
     { key: 'extra:lundail-wild-laps', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3 LAPS_TO_AGILITY=99 "LATE_QUESTS=The Fremennik Trials"'], timeoutMs: 600_000,
-      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,/.test(s) && /\bLUNDAIL_LAPS \{"laps":5,[^\n]*"left":0,"at":\[\d+,\d+\]\}/.test(s),
+      pass: s => {
+        if (!ok(s) || !/\bLUNDAIL_LAWS \{"want":126,"bought":126,/.test(s)) return false;
+        const laps = Number(s.match(/\bLUNDAIL_LAPS \{"laps":(\d+),[^\n]*"left":0,"at":\[\d+,\d+\]\}/)?.[1]);
+        // A rope fall sends the player through the pit. That circuit ends at the rocks without the
+        // 498.9 x 25 bonus. Require five bonuses even if a recovery circuit was needed.
+        const steps = [...s.matchAll(/AGILITY_PROGRESS level=\d+ xp=(\d+) tick=\d+ step=(\w+)/g)];
+        const gains = steps.flatMap((m, i) => m[2] === 'rocks' ? [Number(m[1]) - Number(steps[i - 1]?.[1])] : []);
+        return gains.length === laps && gains.every(xp => [0, 12472, 12473].includes(xp))
+          && gains.filter(xp => xp > 0).length === 5
+          && (laps === 5 || (laps === 6 && /AGILITY_ACTION .*"at":"\d+,1\d{4},0"/.test(s)));
+      },
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99, Agility: 82 },

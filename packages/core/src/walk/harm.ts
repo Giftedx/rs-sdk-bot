@@ -39,10 +39,18 @@ export async function walkEat(s: { sdk: object; tick?(): number; bot?: { eatFood
 export async function eatBeforeWalk(s: Walker, line: number, stop: () => boolean = () => false): Promise<boolean> {
     const bot = s.bot as Walker['bot'] & { eatFood?(target?: unknown): Promise<{ success?: boolean } | unknown> };
     const hp = () => s.sdk.getState()?.player?.hp ?? 0;
+    let refused = false;
     for (let i = 0; i < 28 && hp() <= line && !stop(); i++) {
         if (typeof bot.eatFood !== 'function') return false;
         const r = await walkEat(s as Parameters<typeof walkEat>[0]);
-        if (r && r.success === false) return hp() > line;
+        if (r?.success === false) {
+            // A missed bite does not mean the pack is empty. Retry once after the food delay
+            // only if the SDK still sees an Eat option. A second refusal stops the walk.
+            if (hp() > line) return true;
+            const pack: { optionsWithIndex?: { text: string }[] }[] = s.sdk.getState()?.inventory ?? [];
+            if (refused || stop() || !pack.some(i => i?.optionsWithIndex?.some(o => /^eat$/i.test(o.text)))) return false;
+            refused = true;
+        } else refused = false;
         await waitTicks(s, EAT_TICKS);
     }
     return hp() > line;
