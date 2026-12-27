@@ -345,6 +345,9 @@ async function mineCoal(q: QuestPrepHandle, needCoal: number, exitTeleport?: key
     await climbLadder(q, site.guild ? 'mining guild up' : 'dwarven mine up', 'up', () => (q.pos()?.worldZ ?? 9999) < 9000);
 }
 
+/** The trip carries more fish than it eats: a purchase takes the slot of one. */
+const SHOP_ROOM = { junk: new Set<number>(FOOD_TIERS) };
+
 function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: number): Array<{ id: number; amount: number }> {
     const spareLaws = Math.max(0, (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - 5);
     const takeLaws = Math.min(spareLaws, maxExtraLaws);
@@ -620,12 +623,12 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         // Buy the pestle here. The sweep collects the spade in Ardougne on the way to the castle.
         if (needPestle && q.cnt(REGICIDE_PREP_ITEMS.coins) > 0) {
             await fromBank(q, () => q.travel('to jatix pestle', JATIX));
-            await buyFromNpcShop(q, /^jatix$/i, [{ id: REGICIDE_PREP_ITEMS.pestle, pattern: /^pestle and mortar$/i, wantTotal: 1 }]);
+            await buyFromNpcShop(q, /^jatix$/i, [{ id: REGICIDE_PREP_ITEMS.pestle, pattern: /^pestle and mortar$/i, wantTotal: 1 }], SHOP_ROOM);
         }
 
         if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
             await fromBank(q, () => q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 }));
-            await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
+            await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }], SHOP_ROOM);
         }
         await closeBankChecked(q);
         // Adjacent Mining Guild / Dwarven Mine coal first, then Varrock Lowe (arrows + shortbow), then Limestone, then Ardougne Teleport home.
@@ -637,13 +640,13 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^lowe$/i, [
                 ...(needLoweArrows ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needIronArrows }] : []),
                 ...(remShortbow ? [{ id: REGICIDE_PREP_ITEMS.shortbow, pattern: /^shortbow$/i, wantTotal: 1 }] : []),
-            ]);
+            ], SHOP_ROOM);
         }
         if (needLimestone) await mineLimestone(q);
     } else {
         if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
             await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
-            await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
+            await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }], SHOP_ROOM);
         }
         const needLoweArrows = needIronArrows > 0;
         const needLoweBow = needShortbow && !q.has(REGICIDE_PREP_ITEMS.shortbow);
@@ -654,7 +657,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^lowe$/i, [
                 ...(needLoweArrows ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needIronArrows }] : []),
                 ...(needLoweBow ? [{ id: REGICIDE_PREP_ITEMS.shortbow, pattern: /^shortbow$/i, wantTotal: 1 }] : []),
-            ]);
+            ], SHOP_ROOM);
         }
         if (needLimestone) await mineLimestone(q);
     }

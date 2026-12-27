@@ -465,13 +465,21 @@ async function dropSpareOre(s: Session, keep: number) {
     }
 }
 
+const ARROW_SHAFTS = 52;
+
 // A gem can fill the last slot instead of the ore. Keep the reset log through the bulk
 // of the trip. Only release it for the last ore and only with a confirmed bank spare.
 export function steelPackSpace(pack: readonly { id: number; slot: number }[], missing: number, spareLog: boolean) {
     if (missing <= 0 || pack.length < 28) return { kind: 'ready' } as const;
     const log = pack.find(i => i.id === NORMAL_LOG);
     if (missing === 1 && spareLog && log) return { kind: 'log', slot: log.slot } as const;
+    // A knife cut that ran to its end leaves arrow shafts.
+    const shafts = pack.find(i => i.id === ARROW_SHAFTS);
+    if (shafts) return { kind: 'spent', slot: shafts.slot } as const;
     if (pack.some(i => incidentalMiningGems.includes(i.id))) return { kind: 'bank' } as const;
+    // The knife resets the swing only with a log.
+    const knife = log ? undefined : pack.find(i => i.id === KNIFE);
+    if (knife) return { kind: 'spent', slot: knife.slot } as const;
     return { kind: 'blocked' } as const;
 }
 
@@ -491,6 +499,13 @@ export async function makeSteelSpace(s: Session, missing: number, spareLog: bool
         await s.direct({ type: 'dropItem', slot: action.slot, reason: 'SDK' });
         if (await waitUntil(s, () => s.sdk.getInventory().length < 28 && !held(s, NORMAL_LOG), { timeoutTicks: 3 })) {
             console.log('STEEL_NAILS_SPACE spare-log');
+            return;
+        }
+    }
+    if (action.kind === 'spent') {
+        await s.direct({ type: 'dropItem', slot: action.slot, reason: 'SDK' });
+        if (await waitUntil(s, () => s.sdk.getInventory().length < 28, { timeoutTicks: 3 })) {
+            console.log('STEEL_NAILS_SPACE spent-item');
             return;
         }
     }
