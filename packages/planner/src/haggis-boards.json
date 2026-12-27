@@ -1875,6 +1875,18 @@
   },
   {
    "id": "runecraft",
+   "waterfall": {
+    "label": "Craft air to 44, then body to 99 with banking carriers",
+    "ticks": {"floor": 1608, "realistic": 1608},
+    "evidence": "ESTIMATE",
+    "source": "7 air loads and up to 194 body loads of 27. Reserve a talisman for the crafter and each carrier at both altars.",
+    "via": ["body-ruins"],
+    "supplies": [
+     {"item": "rune essence", "itemId": 1436, "count": 5427},
+     {"item": "air talisman", "itemId": 1438, "count": 8},
+     {"item": "body talisman", "itemId": 1446, "count": 17}
+    ]
+   },
    "label": "Craft at the highest altar, helpers trade essence in",
    "serves": [
     "runecraft"

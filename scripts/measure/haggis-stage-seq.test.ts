@@ -4,11 +4,21 @@ import {
     SUPER_ENERGY_IDS,
     assertSafeStageSeqAccounts,
     buildStageSeqPlan,
+    buildStagingPlan,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 
 describe('haggis-stage-seq', () => {
+    test('packs the public Overall bill for trade, including all carrier supplies', () => {
+        const { stock, batches } = buildStagingPlan();
+        expect(stock.length).toBeGreaterThan(100);
+        expect(stock.some(i => i.id === 1458)).toBe(false);
+        expect(stock.find(i => i.id === 1436)?.count).toBe(5427);
+        expect(batches.every(b => b.length <= 28)).toBe(true);
+        expect(batches.flat().find(i => i.id === 1437)?.count).toBe(5427);
+    });
+
     test('mergeBankStacks sums duplicate item stacks across stages cleanly', () => {
         const merged = mergeBankStacks(
             [{ id: OBJ_GLORY_4, count: 1 }, { id: 536, count: 28 }],
