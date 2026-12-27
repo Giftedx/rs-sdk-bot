@@ -144,7 +144,9 @@ test('an equip handler can require quest completion without a stat check', () =>
         '~equip(last_slot);',
     ].join('\n');
     const gates = parseRequirements([{ file, text }]);
-    expect(gates.get('death_climbingboots')).toEqual({ skills: {}, quest: 'Death Plateau', src: file + ':2' });
+    expect(gates.get('death_climbingboots')).toEqual({
+        skills: {}, quest: 'Death Plateau', note: `Equip requires Death Plateau (${file}:2)`,
+    });
     expect(gates.has('other')).toBe(false);
 });
 

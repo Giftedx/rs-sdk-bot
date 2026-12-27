@@ -268,6 +268,7 @@ function normalizeQuestName(name: string): string {
     const compact = name.toLowerCase().replace(/[_\s']+/g, '');
     if (compact === 'dragonslayer' || compact === 'dragon' || compact === 'dragonquest' || compact === 'questdragon') return 'Dragon Slayer';
     if (compact === 'lostcity' || compact === 'zanaris' || compact === 'questzanaris') return 'Lost City';
+    if (compact === 'deathplateau' || compact === 'deathequiproom' || compact === 'questdeath') return 'Death Plateau';
     if (compact === 'heroesquest' || compact === 'heroquest' || compact === 'hero' || compact === 'questhero') return "Hero's Quest";
     if (compact === 'legendsquest' || compact === 'thelegendsquest' || compact === 'legends' || compact === 'questlegends') return 'Legends Quest';
     if (compact === 'thefremenniktrials' || compact === 'fremenniktrials' || compact === 'viking' || compact === 'questviking') return 'The Fremennik Trials';

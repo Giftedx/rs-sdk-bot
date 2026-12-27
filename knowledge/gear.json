@@ -18600,8 +18600,8 @@
   },
   "requires": {
    "skills": {},
-   "src": "scripts/quests/quest_death/scripts/quest_death.rs2:121",
-   "quest": "Death Plateau"
+   "quest": "Death Plateau",
+   "note": "Equip requires Death Plateau (scripts/quests/quest_death/scripts/quest_death.rs2:121)"
   },
   "members": true,
   "tradeable": true,
