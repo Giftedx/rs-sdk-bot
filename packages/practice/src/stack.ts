@@ -7,6 +7,7 @@ import { canBind, portInUse } from './ports';
 import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
 import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
+import { CROWD_ENV, crowdOn, ENGINE_CROWD_ENV } from './live-crowd';
 import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
 
 export interface Stack {
@@ -56,6 +57,7 @@ export function engineCommand(
     actionTrace: boolean = process.env.PRACTICE_ACTION_TRACE === '1',
     drops: string | undefined = process.env[DROP_EVERY_ENV],
     shelves: string | undefined = process.env[SHELVES_ENV],
+    crowd: string | undefined = process.env[CROWD_ENV],
 ): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
@@ -92,6 +94,11 @@ export function engineCommand(
         timers.push('--preload', LIVE_SHELVES);
         env[ENGINE_SHELVES_ENV] = '1';
     }
+    // SIM_LIVE_CROWD=1: other players fight the monsters and use the obstacles, as on the live server (live-crowd.ts).
+    if (opts.lockstep && crowdOn(crowd)) {
+        timers.push('--preload', LIVE_CROWD);
+        env[ENGINE_CROWD_ENV] = '1';
+    }
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
@@ -101,6 +108,7 @@ export function engineCommand(
 const FINE_TIMERS = resolve(import.meta.dir, '..', '..', 'core', 'src', 'timer-resolution.ts');
 const DROP_ACTIONS = resolve(import.meta.dir, 'drop-actions.ts');
 const LIVE_SHELVES = resolve(import.meta.dir, 'live-shelves.ts');
+const LIVE_CROWD = resolve(import.meta.dir, 'live-crowd.ts');
 
 const DEFAULT_PORTS = { engine: 8888, gateway: 7780 };
 
