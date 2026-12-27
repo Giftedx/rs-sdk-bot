@@ -180,6 +180,10 @@ async function rubGloryDest(
     throw Error(`haggis-stage7: Glory teleport matching ${destRe.source} failed`);
 }
 
+export function chargedGamesNecklace(items: readonly { id: number; count: number }[]) {
+    return GAMES_NECKLACE_IDS.find(id => items.some(item => item.id === id && item.count > 0));
+}
+
 async function bankAndWithdrawKit(
     main: Session,
     m: Meter,
@@ -199,7 +203,11 @@ async function bankAndWithdrawKit(
         seen.add(it.id);
         await send(main, m, { type: 'bankDeposit', slot: it.slot, amount: -1 });
     }
-    for (const req of reqs) {
+    // Mining can spend one charge on the way to the rocks. Burthorpe only needs one more.
+    const kit = reqs.map(req => req.id === OBJ_GAMES_8
+        ? { ...req, id: chargedGamesNecklace(bankItems(main)) ?? req.id }
+        : req);
+    for (const req of kit) {
         const have = countId(main, req.id);
         if (have >= req.count) continue;
         let b = bankItems(main).find(x => x.id === req.id && x.count >= req.count - have);
@@ -217,7 +225,7 @@ async function bankAndWithdrawKit(
     await send(main, m, { type: 'closeModal' });
     const ok = await waitUntil(
         main,
-        () => !bankOpen(main) && reqs.every(r => countId(main, r.id) >= r.count),
+        () => !bankOpen(main) && kit.every(r => countId(main, r.id) >= r.count),
         { timeoutTicks: 25 },
     );
     if (!ok) throw Error('haggis-stage7: bank kit withdraw timed out');
@@ -574,7 +582,7 @@ export async function runHaggisStage7(
             m,
             new Set(),
             [
-                { id: OBJ_GAMES_8, count: 1, label: 'Games necklace(8)' },
+                { id: OBJ_GAMES_8, count: 1, label: 'charged Games necklace' },
                 { id: OBJ_GLORY_4, count: 1, label: 'Amulet of glory(4)' },
                 { id: OBJ_PRAYER_POTION_4, count: 1, label: 'Prayer potion(4)' },
                 { id: OBJ_SHARK, count: 4, label: 'Shark' },
