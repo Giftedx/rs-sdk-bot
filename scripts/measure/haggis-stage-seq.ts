@@ -29,7 +29,7 @@ import { serverLineOf } from '../../packages/core/src/bot-env-server';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
 import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
-import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
+import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
@@ -703,6 +703,8 @@ export function checkMageSave(stage: number | undefined, magic: number) {
     if (stage !== 8 || !(magic >= xpForLevel(99))) throw Error(`Incomplete Mage Arena stage=${stage} Magic=${magic}`);
 }
 
+export const mageBankFirst = (occupied: number, worn: number) => occupied + worn > 28;
+
 async function chargeFromKnights(name: string) {
     const path = playerSavePath(name);
     const before = readHandoffClock(path);
@@ -713,9 +715,14 @@ async function chargeFromKnights(name: string) {
     try {
         await tick(main, 2);
         await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
-        for (const item of main.sdk.getEquipment()) {
-            if (item.id !== 1387) await main.bot.unequipItem(item);
+        const worn = main.sdk.getEquipment().filter(item => item.id !== 1387);
+        const occupied = inv(main).length;
+        if (mageBankFirst(occupied, worn.length)) {
+            await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+            await main.bot.closeBank();
         }
+        if (!await unequipBatchFastOrBot(main, worn, { stop })) throw Error('Mage Arena equipment still worn');
+        console.log(`MAGE_BANK occupied=${occupied} removed=${worn.map(i => i.id)}`);
         await depositAllOpenBank(main, meter(main, 'Magic'), stop);
         const take = await withdrawItemsBatchFast(main, magePack, { stop });
         const missing = magePack.filter(i => countId(main, i.id) !== i.amount);

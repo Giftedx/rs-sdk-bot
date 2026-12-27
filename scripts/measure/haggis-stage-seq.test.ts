@@ -14,6 +14,7 @@ import {
     toRidge,
     checkMageSave,
     magePack,
+    mageBankFirst,
     slayerReceipt,
     gemJobs,
     kitchenPack,
@@ -31,6 +32,12 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('a full knight pack needs a deposit before armour can come off', () => {
+        expect(mageBankFirst(28, 1)).toBe(true);
+        expect(mageBankFirst(27, 2)).toBe(true);
+        expect(mageBankFirst(26, 2)).toBe(false);
+        expect(mageBankFirst(28, 0)).toBe(false);
+    });
     test('the alternate bill pays for every dropped-herb recipe and cuts diamonds to 99', async () => {
         const { HERB_DROPS, objId } = await import('../../packages/practice/src/floor-bands');
         const { stock } = buildStagingPlan(true, true, true, true);
