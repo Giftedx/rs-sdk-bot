@@ -8,6 +8,8 @@ import {
     firemakingPack,
     checkWesternSave,
     checkArdougneSave,
+    checkMageSave,
+    magePack,
     slayerReceipt,
     gemJobs,
     kitchenPack,
@@ -25,9 +27,18 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the Charge trip is paid from opening stock and saves both the unlock and 99', () => {
+        const { stock } = buildStagingPlan(true, true, true);
+        for (const { id, amount } of magePack) {
+            expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(amount);
+        }
+        expect(() => checkMageSave(8, 1_000_000)).not.toThrow();
+        expect(() => checkMageSave(7, 1_000_000)).toThrow();
+        expect(() => checkMageSave(8, 975_000)).toThrow();
+    });
     test('the Ardougne trips require Sea Slug and both finishes on the same save', () => {
         const { stock } = buildStagingPlan(true, true, true);
-        for (const [id, count] of [[1941, 1], [1275, 1], [309, 1], [314, 800]] as const) {
+        for (const [id, count] of [[1941, 1], [1706, 1], [1275, 1], [309, 1], [314, 800]] as const) {
             expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(count);
         }
         expect(() => checkArdougneSave(12, 1_000_000, 1_000_000)).not.toThrow();

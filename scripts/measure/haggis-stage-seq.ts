@@ -45,6 +45,7 @@ import { loadItems } from '../../packages/knowledge/src/catalog-items';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallInputs, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
 import { GLORY_IDS } from '../fast-skills-lib';
+import { completeMageArena, spamChargeTo99 } from '../magic-specialist';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { runDeliveredBankPrep, windToDraynor } from './haggis-tt-prep';
 import { measureVampire10hp } from './haggis-stage-fast';
@@ -684,6 +685,48 @@ export function checkArenaReward(before: number, after: number, stage: number | 
     return gain;
 }
 
+export const magePack = [
+    { id: 565, amount: 900 }, { id: 556, amount: 1100 }, { id: 554, amount: 900 },
+    { id: 946, amount: 1 }, { id: 2434, amount: 1 }, { id: 385, amount: 3 },
+    { id: 563, amount: 2 }, { id: 555, amount: 2 }, { id: 557, amount: 1 },
+];
+
+export function checkMageSave(stage: number | undefined, magic: number) {
+    if (stage !== 8 || !(magic >= xpForLevel(99))) throw Error(`Incomplete Mage Arena stage=${stage} Magic=${magic}`);
+}
+
+async function chargeFromKnights(name: string) {
+    const path = playerSavePath(name);
+    const before = readHandoffClock(path);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick(), deadline = start + 1600;
+    const stop = () => stopped || main.tick() >= deadline;
+    try {
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+        await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+        const take = await withdrawItemsBatchFast(main, magePack, { stop });
+        const missing = magePack.filter(i => countId(main, i.id) !== i.amount);
+        if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
+        await main.bot.closeBank();
+        const bank = main.tick();
+        await completeMageArena(main, start, deadline);
+        const arena = main.tick();
+        if (stop() || !countId(main, 2417)) throw Error('Mage Arena did not award the staff');
+        await spamChargeTo99(main, 99, deadline);
+        if (stop() || (main.sdk.getSkillXp('Magic') ?? 0) < xpForLevel(99)) throw Error('Charge short of 99');
+        console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
+        if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Charge') && pass) throw Error('Charge logout failed');
+    }
+    const saved = readPracticeSave(path);
+    checkMageSave(saved.vars[267], saved.skills[6]!.xp);
+    console.log(`MAGIC ticks=${readHandoffClock(path).playtime - before.playtime}`);
+}
+
 async function knightsFromArena(name: string) {
     const { before, after } = await sweepFromSave(name, 'arena');
     const gain = checkArenaReward(before.skills[17]!.xp, after.skills[17]!.xp, after.vars[17]);
@@ -904,10 +947,11 @@ async function slayerFromShed(name: string) {
     console.log('SLAYER ' + JSON.stringify(slayerReceipt(bank, readHandoffClock(path), readPracticeSave(path).skills)));
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne';
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne' | 'charge';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const western = mode === 'western' || mode === 'slayer' || mode === 'ardougne';
+    const ardougne = mode === 'ardougne' || mode === 'charge';
+    const western = mode === 'western' || mode === 'slayer' || ardougne;
     const altars = mode === 'altars' || western;
     const desert = mode === 'desert' || altars;
     const imp = mode === 'imp' || desert;
@@ -1010,6 +1054,7 @@ async function stageBill(mode: BillMode) {
             if (imp) await impFromTrees(mainName);
             if (desert) {
                 await knightsFromArena(mainName);
+                if (mode === 'charge') await chargeFromKnights(mainName);
                 const { before, after } = await sweepFromSave(mainName, 'desertrescue', {
                     TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1',
                 });
@@ -1018,7 +1063,7 @@ async function stageBill(mode: BillMode) {
                 if (altars) {
                     await altarFromSave(mainName, 'air', carriers);
                     await altarFromSave(mainName, 'body', carriers);
-                    if (western) await westernQuests(mainName, mode === 'ardougne');
+                    if (western) await westernQuests(mainName, ardougne);
                     if (mode === 'slayer') await slayerFromShed(mainName);
                 }
             }
@@ -1161,6 +1206,7 @@ if (import.meta.main) {
         else if (name === '--isolated-western' && !mode) await runIsolated('western');
         else if (name === '--isolated-slayer' && !mode) await runIsolated('slayer');
         else if (name === '--isolated-ardougne' && !mode) await runIsolated('ardougne');
+        else if (name === '--isolated-charge' && !mode) await runIsolated('charge');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

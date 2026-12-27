@@ -315,7 +315,7 @@ async function keepProtectedInArena(spec: Session): Promise<void> {
  }
 }
 
-async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
+export async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
  const useArdy = skillLevel(spec, 'Magic') >= 51 && countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 && countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
  const teleSpell = componentId(useArdy ? 'magic:ardougne_teleport' : 'magic:camelot_teleport');
  while (spec.tick() < deadline) {
@@ -533,7 +533,7 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  logPhase(spec, start, 'magic_charge_unlocked');
 }
 
-async function spamChargeTo99(spec: Session, target: number, deadline: number): Promise<void> {
+export async function spamChargeTo99(spec: Session, target: number, deadline: number): Promise<void> {
  const charge = componentId('magic:charge');
  while (spec.tick() < deadline && skillLevel(spec, 'Magic') < target) {
   // charge.rs2 calls if_close on click and has zero p_delay: all 5 casts/tick resolve even over levelup modals.

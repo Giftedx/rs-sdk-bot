@@ -5110,7 +5110,10 @@
   {
    "id": "rival-seaslug",
    "label": "Sea Slug (Fishing 1-74)",
-   "supplies": [{ "item": "swamp paste", "itemId": 1941, "count": 1 }],
+   "supplies": [
+    { "item": "swamp paste", "itemId": 1941, "count": 1 },
+    { "item": "amulet of glory(1)", "itemId": 1706, "count": 1 }
+   ],
    "serves": [
     "fishing",
     "questpoints"
