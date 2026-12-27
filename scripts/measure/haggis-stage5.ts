@@ -143,7 +143,7 @@ async function withdrawStage5Pack(main: Session, extraLogs: number): Promise<voi
     await waitUntil(main, () => !main.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
 }
 
-async function completeDoricQuestStage5(main: Session, stop: () => boolean): Promise<void> {
+export async function completeDoricQuestStage5(main: Session, stop: () => boolean): Promise<void> {
     const m = meter(main, 'Mining');
     const converse = async (pats: readonly RegExp[], done: () => boolean, maxTicks = 30): Promise<void> => {
         for (let i = 0; i < maxTicks && !stop(); i++) {
