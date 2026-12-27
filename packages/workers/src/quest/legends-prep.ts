@@ -882,8 +882,19 @@ export async function lundailWayIn(q: QuestPrepHandle, slashId: number): Promise
     await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
 }
 
+/** Ardougne Teleport out of Lundail's cellar, which lies outside the Wilderness zones: no web, no lever and no deep Wilderness. */
+const CELLAR_TELEPORT = [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }];
+export const cellarTeleportKnown = (q: QuestPrepHandle): boolean =>
+    (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 51 && isQuestComplete(q, 'Plague City');
+
 /** From the cellar, or from the tile on the way where a trip stopped, back to Ardougne, with the laps of `laps` before the lever. */
 export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: WildLaps): Promise<void> {
+    if (inLundailCellar(q.pos()) && !laps && cellarTeleportKnown(q) && CELLAR_TELEPORT.every((r) => q.cnt(r.id) >= r.amount)) {
+        if (q.st()?.bank?.isOpen) await closeBankChecked(q);
+        const landed = await castUntilLanded(q.s, 'magic:ardougne_teleport', () => q.near(2661, 3301, 12));
+        console.log(`LUNDAIL_CELLAR_TELEPORT ${JSON.stringify({ landed })}`);
+        if (landed) return;
+    }
     if (inLundailCellar(q.pos())) {
         await fromBank(q, () => q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]));
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
@@ -1141,6 +1152,8 @@ export async function acquireCosmicRunes(
         await openGundaiBank(q);
         await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
         await takeLapMeals(q, opts.laps);
+        const banked = bankCounts(q.s);
+        if (!opts.laps && cellarTeleportKnown(q) && CELLAR_TELEPORT.every((r) => (banked[r.id] ?? 0) >= r.amount)) await withdrawIdsChecked(q, CELLAR_TELEPORT);
         opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts, naturesBought });
     } else if (wants) {
         await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
