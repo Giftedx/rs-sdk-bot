@@ -49,7 +49,7 @@ import {
     withdrawFireOwned,
     type TargetNpc,
 } from '../src/combat';
-import { resolveCannonBoostMargin, shouldCoDispatchReload } from '../src/combat/cannon';
+import { pickupCannon, resolveCannonBoostMargin, shouldCoDispatchReload } from '../src/combat/cannon';
 import { rangedKit } from '../src/combat/ranged';
 import { FIGHTER_PROFILES, resolveFighterStep } from '../../../scripts/aio-fighter';
 import * as owner from '../../../packages/core/src/bot';
@@ -60,6 +60,31 @@ import { type NearbyNpc } from '../../../vendor/rs-sdk/sdk/types';
 import { resolve } from 'node:path';
 
 describe('gather-ranged', () => {
+    test('a level banner and a lost first pick-up do not strand the cannon', async () => {
+        const sent: string[] = [];
+        const tile = { x: 3287, z: 3810 };
+        const cannon = { ...tile, id: 6, name: 'Dwarf multicannon', optionsWithIndex: [{ text: 'Pick-up', opIndex: 2 }] };
+        let now = 0, picks = 0, open = true;
+        const s = {
+            tick: () => now,
+            onTick: (f: () => void) => {
+                let live = true;
+                queueMicrotask(() => { for (let i = 0; live && i < 15; i++) { now++; f(); } });
+                return () => { live = false; };
+            },
+            sdk: {
+                getState: () => ({ dialog: { isOpen: open }, nearbyLocs: [cannon] }),
+                getInventory: () => picks === 2 ? [{ name: 'Cannon base' }] : [],
+            },
+            direct: async ({ type }: { type: string }) => {
+                sent.push(type);
+                if (type === 'closeModal') open = false;
+                if (type === 'interactLoc') picks++;
+            },
+        } as unknown as Session;
+        expect(await pickupCannon(s, tile)).toBe(true);
+        expect(sent).toEqual(['closeModal', 'interactLoc', 'interactLoc']);
+    });
 test('ammo includes quiver and pack, keeps unknown distinct and ignores other arrows',()=>{
  expect(rangedAmmo([{id:884,count:2},{id:886,count:100}],[{id:884,count:7}])).toBe(9);
  expect(rangedAmmo(undefined,[])).toBeNull();expect(rangedAmmo([],undefined)).toBeNull();
