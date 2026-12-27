@@ -68,7 +68,16 @@ try {
         for (let i = 0; i < 4 && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
-            if (i > 0 && useItem === ITEM.beer) await shutJail([re]);
+            if (i > 0 && useItem === ITEM.beer) {
+                // Joe keeps the first beer if a hit closes the dialogue, even at max combat.
+                if (q.cnt(ITEM.beer) < PRINCE_BEER_MIN) {
+                    if (inJail(x(), z())) await jailDoor();
+                    await ensureBeers(true);
+                    await q.walk('return to Joe', [{ x: 3128, z: 3247, tol: 1 }]);
+                    await jailDoor();
+                }
+                await shutJail([re]);
+            }
             await clearGuards();
             let n = q.npc(re);
             if (!n) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
@@ -181,8 +190,8 @@ try {
     };
     // Buy Joe's beers (2 gp each) from the Rusty Anchor Inn bartender (3045,3257), 34 tiles west of Aggie (3086,3259),
     // instead of walking to Barbarian Village Longhall during sweep staging (sweep-needs.ts QUEST_OPTIONAL).
-    const ensureBeers = async (): Promise<void> => {
-        const target = princeBeerTarget(
+    const ensureBeers = async (returnToJail = false): Promise<void> => {
+        const target = returnToJail ? PRINCE_BEER_MIN : princeBeerTarget(
             q.s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             q.st()?.player?.combatLevel ?? 3,
         );
@@ -207,7 +216,7 @@ try {
             );
         }
         if (q.cnt(ITEM.beer) < PRINCE_BEER_MIN) await q.fail(`rusty anchor beers ${q.cnt(ITEM.beer)}/${target}`);
-        if (!q.canCast('magic:lumbridge_teleport') && q.shutAt?.(RUSTY_ANCHOR_DOOR.x, RUSTY_ANCHOR_DOOR.z)) {
+        if ((returnToJail || !q.canCast('magic:lumbridge_teleport')) && q.shutAt?.(RUSTY_ANCHOR_DOOR.x, RUSTY_ANCHOR_DOOR.z)) {
             await q.openDoor('rusty anchor door out', RUSTY_ANCHOR_DOOR.x, RUSTY_ANCHOR_DOOR.z);
         }
     };
