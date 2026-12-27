@@ -60,6 +60,25 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 - The loop of rc-fire-yanille has no cut of 1,000 board ticks left. The Body altar gives the most XP a tick (25.5 against 24.7 for Fire, ESTIMATE).
 - **Gap:** 17 rows have no floor. Their live board ticks in HaggisNew are: herb-druids 30,295, legends-quest 29,634, grand-tree 29,214, heroes-quest 28,270, dig-site 28,238, tourist-trap 26,658, regicide 26,642, qp-morytania-chain 25,878, dragon-slayer 24,869, watchtower 19,000, underground-pass 18,746, holy-grail 18,228, family-crest 14,040, rune-mysteries 13,044, merlins-crystal 10,272, biohazard 9,086 and plague-city 8,616.
 
+## Early Dragon Slayer practice order
+
+[The Defence order](ironman-early-dragon.json) puts Dragon Slayer between Holy Grail and the river fishing trip.
+The player takes cakes for Elvarg when the bank lacks cooked fish.
+A contested stall can delay this route. The [early Grand Tree order](ironman-early-tree.json) banks fish first.
+
+[Strict practice](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52071237071) used commit `66776df841` at 400 ms with random events off.
+All 79 stages and 22 boards passed the clock, relog and packet checks on each seed.
+
+| Charged ticks | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| Defence | 27,212 | 27,449 | 26,414 |
+| Quest Points | 139,335 | 137,210 | 135,817 |
+| Overall | 237,000 | 235,510 | 240,468 |
+| Sum of 22 boards | 1,694,776 | 1,680,668 | 1,669,161 |
+
+Use the replay procedure below with `ironman-early-dragon.json`.
+The practice input leaves live orders intact.
+
 ## Early Grand Tree practice order
 
 [The practice input](ironman-early-tree.json) puts The Grand Tree before Digsite. Both rewards from The Tourist Trap go to Smithing.
