@@ -120,10 +120,12 @@ import {
     brimhavenPlatformZone,
     courseStarted,
     eatReady,
+    freeStepTarget,
     inBrimhavenArena,
     inBrimhavenPit,
     nextWildernessProgress,
     onCourse,
+    PIPE_DEPTH,
     progressiveCourseForLevel,
     resolveStepTarget,
     resumeStep,
@@ -272,6 +274,34 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         actionTrace('observation', { actionId: pending.ops });
     };
 
+    // The other players in the obstacles that hold one player at a time: the tick of the last entry for the x of each target.
+    const entered = new Map<number, number>(), inside = new Map<string, number>();
+    const watchLocks = (steps: readonly Step[]) => {
+        for (const step of steps) if (step.lock !== undefined) for (const c of [step, ...step.alt ?? []]) {
+            for (const o of s.sdk.getState()?.nearbyPlayers ?? []) {
+                const north = (o.worldZ ?? -1) - c.z;
+                if (o.worldX !== c.x || north < 0 || north > PIPE_DEPTH) continue;
+                const key = `${o.name} ${c.x}`;
+                if (s.tick() - (inside.get(key) ?? -Infinity) > step.lock) entered.set(c.x, s.tick());
+                inside.set(key, s.tick());
+            }
+        }
+    };
+    let clickedX: number | undefined, blindStep = '';
+    const attempt = (step: Step) => `${step.name} ${stepXp}`;
+    /**
+     * A refusal with no player seen in the target: the view does not show who is inside, so an empty look of the other
+     * target means nothing. The player then waits here, because a blind change costs more than the rest of the lock.
+     */
+    const refusedLock = (step: Step) => {
+        if (step.lock !== undefined && clickedX !== undefined && (entered.get(clickedX) ?? -Infinity) + step.lock < s.tick() - 1) blindStep = attempt(step);
+    };
+    const targetOf = (step: Step) => {
+        if (step.lock === undefined) return resolveStepTarget(step, pos());
+        const stay = blindStep === attempt(step) ? [step, ...step.alt ?? []].find(c => c.x === clickedX) : undefined;
+        return stay ? { id: stay.id, x: stay.x, z: stay.z } : freeStepTarget(step, pos(), s.tick(), entered);
+    };
+
     const click = async (step: Step, speculative = false) => {
         if (!speculative && pending?.step === 'stones' && xp() === pending.xp
             && (wildernessStarted('stones', pos()) || (tile() === '3002,3960,0' && anim() === 741))) {
@@ -283,7 +313,8 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             actionTrace('modal', {});
             await s.direct({ type: 'closeModal', reason: 'SDK' });
         }
-        const target = resolveStepTarget(step, pos());
+        const target = targetOf(step);
+        clickedX = target.x;
         ops++;
         if (!speculative) {
             pending = {
@@ -715,9 +746,11 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         seen.add(`${m.observationId}:${m.tick}:${m.text}`);
     }
 
+    watchLocks(C.steps);
     if (!doneGoal()) await advance(C.steps[i]!);
     while (!doneGoal()) {
         await tick();
+        watchLocks(C.steps);
         const p = pos();
         let fell = false;
         let nextMaxObs = maxSeenObs;
@@ -730,6 +763,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             if (seen.has(key)) continue;
             seen.add(key);
             if (fallText(m.text)) fell = true;
+            if (/is being used/i.test(m.text)) refusedLock(C.steps[i]!);
         }
         maxSeenObs = nextMaxObs;
         if (fell) {
@@ -856,7 +890,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         }
         if (o.weave !== false && still === 0 && anim() === -1 && !low() && !courseStarted(activeCourse, step.name, p)) {
             const reassertWalk = preStepActive ? (stepApproachTile(activeCourse, step, p) ?? undefined) : undefined;
-            const target = resolveStepTarget(step, p);
+            const target = targetOf(step);
             await weaveWhileRunning(s, target, weave, { alchIds: o.alchIds, reassertWalk });
         }
         if (still >= 1) await advance(C.steps[i]!);

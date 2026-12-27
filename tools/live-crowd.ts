@@ -1,0 +1,129 @@
+// Fits packages/practice/src/live-crowd.json, the other players of a practice world (SIM_LIVE_CROWD), to the live tick
+// records (.practice/ticks): how many of the monsters near an account of ours another player fights, how long such a fight
+// takes, and how often another player uses a pipe that holds one player at a time.
+// The file holds monster ids and map squares, and no player name.
+// Usage: bun tools/live-crowd.ts [--write] [--base <checkout with the live records>]
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { constants, gunzipSync } from 'node:zlib';
+import { mainCheckout } from '../packages/core/src/heavy-admission';
+import { CROWD_FILE, crowdKey, LOCKS, type Crowd } from '../packages/practice/src/live-crowd';
+
+const NPC = /"kind":"npc","id":(\d+),"index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":(\d+),"z":(\d+).*?"distance":(\d+).*?"targetIndex":(-?\d+)/g;
+const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":\d+,"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
+const TICK = /"t":(\d+)/, SELF = /"player":\{.*?"worldX":(\d+),"worldZ":(\d+)/;
+/** The server keeps a monster for its fighter for this long after a hit. A shorter look at a player is no fight: a pickpocket turns a knight for 2 ticks. */
+const FIGHT_TICKS = 8;
+/** The distance at which monsters, pipes and players are in view. */
+const VIEW = 14;
+
+export interface FightSum { seen: number; fights: number; deaths: number; ticks: number }
+export interface LockSum { watched: number; entries: number }
+export interface CrowdSums { npcs: Map<string, FightSum>; locks: Map<string, LockSum> }
+export const crowdSums = (): CrowdSums => ({ npcs: new Map(), locks: new Map() });
+
+/** The part of a list in one record line: a state line holds the whole list when the list changed. */
+function part(line: string, name: string): string | undefined {
+    const from = line.indexOf(`"${name}":[`);
+    if (from < 0) return undefined;
+    // A list of objects ends at the first `]` that follows a `}`, or at once.
+    const open = from + name.length + 4;
+    if (line[open] === ']') return '';
+    const next = ['"nearbyNpcs":[', '"nearbyPlayers":[', '"nearbyLocs":[', '"groundItems":['].map(n => line.indexOf(n, open)).filter(i => i > 0);
+    return line.slice(open, next.length ? Math.min(...next) : undefined);
+}
+
+/** Adds the lines of one live record. A monster is taken while it faces a player in view that is not our account. */
+export function addRecord(lines: Iterable<string>, sums: CrowdSums): void {
+    let tick = -1, at: { x: number; z: number } | undefined, others = new Set<number>();
+    let npcs: { key: string; index: number; far: number; target: number }[] = [];
+    const fights = new Map<number, { key: string; from: number; to: number; far: number }>(), inside = new Map<string, number>();
+    for (const line of lines) {
+        if (line[6] !== 's' && line[6] !== 'p') continue;
+        const now = Number(TICK.exec(line)?.[1] ?? -1), passed = tick >= 0 && now > tick ? Math.min(now - tick, 5) : 0;
+        for (const n of npcs) (sums.npcs.get(n.key) ?? sums.npcs.set(n.key, { seen: 0, fights: 0, deaths: 0, ticks: 0 }).get(n.key)!).seen += passed;
+        const self = SELF.exec(line);
+        if (self) at = { x: Number(self[1]), z: Number(self[2]) };
+        for (const [name, l] of Object.entries(LOCKS)) if (at && Math.max(Math.abs(at.x - l.x), Math.abs(at.z - l.z)) <= VIEW) {
+            const sum = sums.locks.get(name) ?? sums.locks.set(name, { watched: 0, entries: 0 }).get(name)!;
+            sum.watched += passed;
+        }
+        tick = now;
+        const players = part(line, 'nearbyPlayers'), list = part(line, 'nearbyNpcs');
+        if (players !== undefined) {
+            others = new Set();
+            for (const [, index, who, x, z] of players.matchAll(PLAYER)) {
+                others.add(32768 + Number(index));
+                for (const [name, l] of Object.entries(LOCKS)) if (Number(x) === l.x && Number(z) >= l.z && Number(z) <= l.z + l.depth) {
+                    const key = `${name} ${who}`;
+                    const sum = sums.locks.get(name);
+                    if (sum && now - (inside.get(key) ?? -Infinity) > l.lock) sum.entries++;
+                    inside.set(key, now);
+                }
+            }
+        }
+        if (list === undefined && players === undefined) continue;
+        if (list !== undefined) npcs = [...list.matchAll(NPC)].filter(m => Number(m[3]) > 0)
+            .map(m => ({ key: crowdKey(Number(m[1]), Number(m[4]), Number(m[5])), index: Number(m[2]), far: Number(m[6]), target: Number(m[7]) }));
+        const there = new Set(npcs.map(n => n.index));
+        for (const n of npcs) if (others.has(n.target)) {
+            const fight = fights.get(n.index);
+            if (fight) { fight.to = now; fight.far = n.far; } else fights.set(n.index, { key: n.key, from: now, to: now, far: n.far });
+        }
+        for (const [index, f] of fights) if (!there.has(index) || now - f.to > FIGHT_TICKS) {
+            fights.delete(index);
+            const sum = sums.npcs.get(f.key);
+            if (!sum || f.to - f.from < FIGHT_TICKS) continue;
+            sum.fights++;
+            // A monster that is gone from the middle of the view is dead. One at the edge can have left the view.
+            if (!there.has(index) && f.far <= VIEW - 4) sum.deaths++;
+            sum.ticks += f.to - f.from;
+        }
+    }
+}
+
+/** The monsters with at least `minFights` fights of other players and a share of 1% or more, and the pipes with an entry. */
+export function crowdOf(sums: CrowdSums, minFights = 5): Crowd {
+    const round = (n: number, by: number) => Math.round(n * by) / by;
+    const npcs = [...sums.npcs].filter(([, s]) => s.fights >= minFights && s.ticks / s.seen >= 0.01)
+        .sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
+        .map(([key, s]) => [key, { share: round(s.ticks / s.seen, 1000), hold: Math.max(1, Math.round(s.ticks / s.fights)), dies: round(s.deaths / s.fights, 100) }] as const);
+    const locks = [...sums.locks].filter(([, s]) => s.entries > 0)
+        .map(([name, s]) => [name, Math.max(1, Math.round(s.watched / s.entries - LOCKS[name]!.lock))] as const);
+    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks) };
+}
+
+function* linesOf(file: string): Generator<string> {
+    // The last member of a record that still grows can be torn.
+    const raw = gunzipSync(readFileSync(file), { finishFlush: constants.Z_SYNC_FLUSH });
+    for (let from = 0; from < raw.length;) {
+        let to = raw.indexOf(10, from);
+        if (to < 0) to = raw.length;
+        yield raw.toString('latin1', from, to);
+        from = to + 1;
+    }
+}
+
+if (import.meta.main) {
+    const root = resolve(import.meta.dir, '..');
+    const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) } } });
+    const dir = join(values.base, '.practice', 'ticks'), sums = crowdSums();
+    let read = 0, practice = 0, torn = 0;
+    const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
+    for (const file of files) {
+        try {
+            const lines = linesOf(file), meta = lines.next().value as string;
+            if (/"server":"(?:localhost|127\.|\[::1)/.test(meta) || !meta.includes('"server":"')) { practice++; continue; }
+            addRecord(lines, sums);
+            read++;
+        } catch (e) { torn++; console.error(`${file}: ${String(e).slice(0, 120)}`); }
+    }
+    const crowd = crowdOf(sums), text = JSON.stringify(crowd, null, 1).replace(/\{\s+"share": ([\d.]+),\s+"hold": (\d+),\s+"dies": ([\d.]+)\s+\}/g, '{ "share": $1, "hold": $2, "dies": $3 }') + '\n';
+    console.log(`${read} live records read, ${practice} of practice left out, ${torn} not readable: ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles.`);
+    const busiest = Object.entries(crowd.npcs).sort(([, a], [, b]) => b.share - a.share).slice(0, 12);
+    console.log(`Most taken: ${busiest.map(([key, f]) => `${key} ${(100 * f.share).toFixed(0)}% for ${f.hold} t, ${(100 * f.dies).toFixed(0)}% die`).join(', ')}`);
+    console.log(`Obstacles: ${[...sums.locks].map(([name, s]) => `${name} ${s.entries} players in ${s.watched} t`).join(', ')}`);
+    if (values.write) writeFileSync(CROWD_FILE, text);
+    else console.log(existsSync(CROWD_FILE) && readFileSync(CROWD_FILE, 'utf8') === text ? 'live-crowd.json is current' : 'live-crowd.json is stale: run with --write');
+}
