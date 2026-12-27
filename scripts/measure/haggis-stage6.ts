@@ -148,18 +148,23 @@ async function prepareTravelFromArdyBank(main: Session, m: Meter): Promise<void>
     );
 }
 
-async function runSmithingTo99(main: Session, m: Meter, isStopped: () => boolean): Promise<void> {
+export function smithJobs(startLevel: number) {
     interface SmithJob { bar: number; bars: number; band: string; xp: number; level: number }
     const jobs: SmithJob[] = [];
-    for (const st of ladder(SMITHING)) {
+    for (const st of ladder(SMITHING, startLevel)) {
         const [bar, bars] = Object.entries(st.band.inputs)[0]!;
         for (let i = 0; i < st.actions; i++) {
             jobs.push({ bar: objId(bar), bars, band: st.band.name, xp: st.band.xp, level: st.band.from });
         }
     }
 
+    return jobs;
+}
+
+export async function runSmithingTo99(main: Session, m: Meter, isStopped: () => boolean): Promise<void> {
+    const jobs = smithJobs(level(main, 'Smithing'));
     let i = 0;
-    while (i < jobs.length && !isStopped()) {
+    while (i < jobs.length && !isStopped() && level(main, 'Smithing') < 99) {
         await clearDialogs(main, m, 'close');
         const tb = main.tick();
         if (await openBank(main, m) < 0) {

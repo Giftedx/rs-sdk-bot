@@ -1,7 +1,15 @@
 import { expect, test } from 'bun:test';
-import { backTileWatched, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { backTileWatched, ballReturned, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
 import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+
+test('the completion message from Doric cannot finish the boy’s handoff', () => {
+    expect(ballReturned(true, 'started', true)).toBe(false);
+    expect(ballReturned(false, 'started', true)).toBe(false);
+    expect(ballReturned(false, 'complete', false)).toBe(true);
+    expect(ballReturned(false, 'unknown', false)).toBe(false);
+    expect(ballReturned(false, 'unknown', true)).toBe(true);
+});
 
 test('the witch walks 1 tile a tick and turns at each end of her row with no stop', () => {
     // Route chain 50237482484 seed 7: 2929 at tick 8360 going east, 2930 at 8361, 2929 at 8362, 2917 at 8374.

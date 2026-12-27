@@ -18,6 +18,7 @@
 // The gate shocks a hand with no leather gloves worn and the player stays out (:33-38; live "fail step gate in" took
 // floor(hp/10)+1 a try): the gloves are worn from the pack, or the run fails by name before the ladder.
 import { openQuest, fireSpell as resolveFireSpell } from './quest-lib';
+import { questFlags, type QuestFlag } from '../../packages/core/src/quest-status';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import {
@@ -138,6 +139,12 @@ export function sneakTarget(plan: readonly number[]): number {
     return plan[k]!;
 }
 
+// ball_quest_complete takes the ball and grants Hitpoints XP together. A shared
+// session can still show a different quest's completion message.
+export function ballReturned(held: boolean, state: QuestFlag['state'], newMessage: boolean): boolean {
+    return !held && (state === 'complete' || (state === 'unknown' && newMessage));
+}
+
 export interface QuestBallOptions {
     session?: Session;
     stop?: () => boolean;
@@ -171,7 +178,6 @@ const q = await openQuest({
     burst: opts.burst ?? true,
     keepAlive: opts.keepAlive,
 });
-let off: (() => void) | undefined;
 let offCatch: (() => void) | undefined;
 let offWitch: (() => void) | undefined;
 try {
@@ -179,11 +185,7 @@ try {
     console.log(`BALL_FROM ${FROM}`);
     // The partner (Defence 1, 10 HP) fights under Protect from Melee; the main (Defence 99) does not need it.
     const PARTNER = (q.s.sdk.getSkill('Defence')?.level ?? 1) < 40;
-    let questDone = false;
     let caught = 0;
-    off = q.s.onTick(() => {
-        if (q.msgCount(/quest complete/i) > 0) questDone = true;
-    });
     const boy = /^boy$/i;
     const witch = () => q.npc(/^nora t\. hagg$/i);
     const shut = () => q.converse([], () => !q.dialogOpen(), 10);
@@ -498,14 +500,18 @@ try {
         await q.walk('to front door out', [{ x: 2901, z: 3473, tol: 0 }]);
         await q.step('front door out', () => q.opLoc(FRONT, 1), () => x() <= 2900, 8, 4);
     }
-    await q.talk('boy 2', boy, [], () => questDone, BOY, 40, true);
+    const before = q.msgCount(/quest complete/i);
+    const questDone = () => ballReturned(q.has(ITEM.ball),
+        questFlags(q.s.client)?.find(f => f.name === "Witch's House")?.state ?? 'unknown',
+        q.msgCount(/quest complete/i) > before);
+    await q.talk('boy 2', boy, [], questDone, BOY, 40, true);
     await shut();
     q.milestone(7);
-    await q.end(questDone, `qp=4 caught=${caught} witchWait=${waited} pfm=${wantPfm}`);
+    await q.end(questDone(), `qp=4 caught=${caught} witchWait=${waited} pfm=${wantPfm}`);
 } catch (e) {
     await q.fail(String(e));
 } finally {
-    off?.(); offCatch?.(); offWitch?.();
+    offCatch?.(); offWitch?.();
     handoff.QUEST_SCRIPT_ID = prevQuestId;
 }
 }
