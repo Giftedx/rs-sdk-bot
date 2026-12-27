@@ -10,6 +10,15 @@ import {
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the Vampire Slayer pack comes from the bill and reuses the glory after one charge', () => {
+        const { stock, vampire } = buildStagingPlan(true);
+        expect(vampire).toContainEqual({ id: 1710, amount: 1 });
+        expect(vampire).toContainEqual({ id: 1917, amount: 1 });
+        expect(vampire).toContainEqual({ id: 562, amount: 50 });
+        for (const entry of vampire) {
+            expect(stock.find(i => i.id === (entry.id === 1710 ? OBJ_GLORY_4 : entry.id))?.count ?? 0).toBeGreaterThanOrEqual(entry.amount);
+        }
+    });
     test('the opening trade and bank couriers divide one bill with no duplicate starter kit', () => {
         const { stock, batches } = buildStagingPlan(true);
         const first = batches[0]!;
