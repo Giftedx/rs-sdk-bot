@@ -60,7 +60,7 @@ function unlockCases(): BenchCase[] {
             skills: { ...LEVELS, Magic: 44, Woodcutting: 1, Firemaking: 1, Mining: 51, Hitpoints: 76 },
             varps: { ...QUESTS_DONE, 160: 2, 226: 7 },
             bank: items({ [COINS]: 22_297, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1 }),
-        }, done),
+        }, s => done(s) && line(s, /SMITH_LOG .*"logs":1/) && line(s, /QUEST_SWEEP_MINE .*"knife":true/)),
         unlock('', '', {}, {}),
         unlock('-teleport', ' UNLOCK_TELEPORT=1', TELEPORT, {}, teleports),
         // Settings on and no runes: the walk and the furnace, as without the settings.

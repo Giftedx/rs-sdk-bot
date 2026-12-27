@@ -374,12 +374,12 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         else if (!startAtVarrock && bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0) > 0) {
             // The starter axe works at level 1. Return it for the Firemaking row and free the iron ore slot.
             const axe = s.sdk.getState()?.bank?.items.find(i => i.id === 1351);
-            if (axe && (await withdrawFast(s, axe.id, 1)).success) {
+            if (axe && (await withdrawFast(s, axe, 1)).success) {
                 await leaveBank(s);
                 await cutMiningLog(s, 'SMITH_LOG').catch(err => console.log('SMITH_LOG ' + String(err)));
                 if (!(await ensureBankOpen(s, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('bank after mining log unavailable');
                 const tool = s.sdk.getInventory().find(i => i.id === axe.id);
-                if (tool) await depositFast(s, tool.id, 1);
+                if (tool) await depositFast(s, tool, 1);
             }
         }
     }
