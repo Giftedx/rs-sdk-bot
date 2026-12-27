@@ -17,13 +17,13 @@ export type {
 export type { Tier, Unsourceable } from './haggis/boards';
 
 export {
-    BOARDS_FILE, LEVERS, PUBLIC_SKILLS, RELOG_PENALTY_TICKS, SCENARIOS, SKILLS, TRICKS, XP99, applyLevers, overallLaunchTarget,
+    BOARDS_FILE, LEVERS, PUBLIC_SKILLS, REHEARSAL_ROUTE, RELOG_PENALTY_TICKS, SCENARIOS, SKILLS, TRICKS, XP99, applyLevers, overallLaunchTarget,
 } from './haggis/model';
 
 export {
     FIREMAKING_TIERS, HERBLORE_TIERS, SMITHING_TIERS,
     FALLBACK_HISCORES_FILE, LIVE_HISCORES_FILE,
-    boardsFromSnapshot, clearHaggisBoardsCache, defaultHiscoresPath, expandActivitySupplies, haggisActivities, haggisUnsourceable, loadSnapshot,
+    boardsFromSnapshot, clearHaggisBoardsCache, defaultHiscoresPath, expandActivitySupplies, haggisActivities, haggisUnsourceable, loadSnapshot, publicTarget,
 } from './haggis/boards';
 
 export { haggisTravel } from './haggis/travel';

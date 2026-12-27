@@ -21,7 +21,8 @@ export function overallInputs(activities: Activity[], opts: ScheduleOptions, pla
             .filter(row => row.start < finish && (row.ticks > 0 || row.landsAt > row.start))
             .map(row => row.id),
     );
-    const selected = chooseVariants(activities.filter(a => started.has(a.id)), { ...opts, force: { ...opts.force, ...plan.route } });
+    // A zero-work prerequisite can still select the recipe of a later job. Resolve it before filtering.
+    const selected = chooseVariants(activities, { ...opts, force: { ...opts.force, ...plan.route } }).filter(a => started.has(a.id));
     const unmeasured = selected.filter(a => a.evidence !== 'MEASURED'
         || [a.ticks, a.train?.xpPerTick, a.background, a.deadTicks, a.relogs, a.relogs?.count]
             .some(input => input?.evidence && input.evidence !== 'MEASURED'));

@@ -4,7 +4,7 @@ import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
 import { ATTACK_SPECIALIST_KIT } from '../../packages/workers/src/logistics';
 import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/runecraft';
 import { planProgressiveSkiller } from '../aio-skiller';
-import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, stoppedAt, wears } from './bench-case-helpers';
+import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, slayerDelivery, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
@@ -2093,6 +2093,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           varps: { ...kit.varps, 101: 18, 147: 0 }, inventory: PRESETS.quest_zanaris!.inventory,
           bank: [...kit.bank!.filter(i => i.id !== 772), ...kit.equipment!.map(({ id, count }) => ({ id, count }))] },
       }];
+    }),
+    ...(['whip', 'dagger'] as const).map((weapon): BenchCase => {
+      const whip = weapon === 'whip';
+      const scriptArgs = [
+        'scripts/measure/haggis-stage-seq.ts deliver-' + weapon + ' {bot:b}',
+        'scripts/aio-quester.ts zanaris',
+        ...(whip ? ['scripts/measure/haggis-stage-seq.ts key-pack', 'scripts/aio-quester.ts dusty-key'] : []),
+        'scripts/route/slayer-training.ts 99 CAP=150000',
+      ];
+      return {
+        key: 'extra:slayer-haggis-delivery-' + weapon, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+        scriptArgs, timeoutMs: 900_000,
+        presetConfig: { ...SLAYER_AFTER_LOST_CITY, varps: { ...SLAYER_AFTER_LOST_CITY.varps, 101: 18, 147: 0 },
+          bank: [{ id: 294, count: 1 }] },
+        companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: {
+          position: { x: 3253, z: 3421, level: 0 }, inventory: slayerDelivery(whip).offer } }],
+        pass: s => s.includes('RESULT ok delivery-' + weapon) && s.includes('ok=' + scriptArgs.length + ' failed=0')
+          && /RESULT ok qp=3 zombies=.*died=false/.test(s) && !s.includes('LOST_CITY_EXIT failed')
+          && (!whip || (s.includes('RESULT ok key-pack') && s.includes('dustyKey=1')))
+          && /RESULT ok Slayer .*"level":99.*"levels":\{"Attack":99,"Strength":99,"Defence":99,"Hitpoints":99\}/.test(s),
+      };
     }),
     // From Varrock East through Velrak and back to the surface. The return to the bank is a separate leg.
     { key: 'extra:slayer-haggis-plan-key-trip', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'],

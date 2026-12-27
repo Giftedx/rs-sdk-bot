@@ -5,6 +5,33 @@ import { agilityFixturePreset, bothEntries, NATIVE_NULL_VARPS } from './bench-ca
 import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
+import { baseId } from '../../packages/core/src/obj-pack';
+import { applyLevers, haggisActivities } from '../../packages/planner/src/haggis';
+
+test('Slayer staging moves only tradeable stock and requires the handoff, quest, and five level 99s', () => {
+    const cases = buildSkillerAndWorkerCases();
+    for (const weapon of ['whip', 'dagger']) {
+        const c = cases.find(c => c.key === 'extra:slayer-haggis-delivery-' + weapon)!;
+        expect(c.presetConfig!.bank).toEqual([{ id: 294, count: 1 }]);
+        expect(c.presetConfig!.varps).toMatchObject({101: 18, 147: 0});
+        const kit = c.companions![0]!.presetConfig!.inventory!;
+        const sent = new Map(kit.map(i => [baseId(i.id), i.count]));
+        expect(sent.size).toBe(kit.length);
+        const bill = new Map<number, number>();
+        for (const activity of applyLevers(haggisActivities(), { disable: new Set(weapon === 'whip' ? [] : ['slayer-whip']) })) {
+            if (activity.id !== 'slayer-stage' && activity.id !== 'slayer-early') continue;
+            for (const { itemId, count } of activity.supplies ?? []) bill.set(itemId!, (bill.get(itemId!) ?? 0) + count);
+        }
+        expect(sent).toEqual(bill);
+        expect(sent.get(weapon === 'whip' ? 4151 : 1231)).toBe(1);
+        expect(sent.get(385)).toBe(weapon === 'whip' ? 68 : 60);
+        for (const id of [294, 772, 1590]) expect(sent.has(id)).toBe(false);
+        expect(c.pass('RESULT ok ok=5 failed=0')).toBe(false);
+        const steps = c.scriptArgs!.join(' ');
+        expect(steps).toContain('zanaris');
+        expect(steps.includes('dusty-key')).toBe(weapon === 'whip');
+    }
+});
 
 test('Haggis openers need the level, wine trigger and quest reward on the planned starting stats', () => {
     const cases = buildSkillerAndWorkerCases();

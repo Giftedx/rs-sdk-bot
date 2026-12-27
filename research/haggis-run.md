@@ -8,7 +8,24 @@
 
 The target is level 1,980 across 20 skills. Quest Points has its own clock. Compare starts with `bun packages/planner/src/haggis-cli.ts --slayer --supplies` on a public snapshot. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
 
-Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpoints. Lost City opens Chaeldar and gives the Dramen staff. The ten-quest practice start at Varrock East has 21 points, Attack 87, Strength 83, Defence 1, Hitpoints 72, Prayer 99, Magic 76, Agility 77 and Slayer 1. The bench checks the four combat levels at handover. The model counts all five 99s there.
+Waterfall gives the melee levels and Glarial's pebble. Witch's House gives Hitpoints. The courier meets the runner at Varrock East with 18 points. Lost City opens Chaeldar and gives the Dramen staff. Use `--slayer --order` for the whip rehearsal and omit `--slayer` for the unrestricted search.
+
+| Player ledger on practice | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| Trade, Lost City, pack, key, Slayer with whip | 31 + 757 + 40 + 403 + 51,969 | 30 + 770 + 40 + 410 + 58,175 | 35 + 646 + 40 + 398 + 49,778 |
+| Total including four relogs | 53,224 | 59,449 | 50,921 |
+| Trade, Lost City, Slayer with dagger | 28 + 622 + 66,475 | 28 + 637 + 63,409 | 32 + 725 + 61,562 |
+| Total including two relogs | 67,137 | 64,086 | 62,331 |
+
+[Courier and Slayer](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040064807) uses `extra:slayer-haggis-delivery-whip` and `extra:slayer-haggis-delivery-dagger`. Each player keeps one save from the trade to five 99s. Count only the player's ledger. The helper has a separate clock. The realistic model takes the high cost of each leg, including the quest across both kits. Task draws can exceed this sample.
+
+The [courier-first run](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52042800299) charges 50,960 / 50,925 / 53,181 ticks with the whip and 69,201 / 71,732 / 69,729 with the dagger. The model prices delivery from this run and keeps the full spread across both runs for Lost City, the key and Slayer.
+
+[Cooking and Magic](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040251707) share 301 ticks in each seed. The wine lands 21 ticks into the enchantments. [Fight Arena and the knights](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040727482) take 2,544 / 2,610 / 2,887 ticks including 73 / 82 / 99 relogs. Fire Wave leaves 24 / 22 / 24 iron casts to reach Magic 80 during stuns.
+
+These are separate practice starts. The [fresh seven-stage sequence](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52042152040) uses a different order and stops at Herblore. Only a fresh full run checks the missing journeys, supplies and board clocks.
+
+The following comparisons start with a stocked bank.
 
 | Practice case | Seed 7 | Seed 8 | Seed 9 |
 |---|---:|---:|---:|

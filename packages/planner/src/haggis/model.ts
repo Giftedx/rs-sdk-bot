@@ -69,6 +69,8 @@ export interface Activity {
     // Field patches that apply when a lever is on (in table order). `set` replaces fields; `addRequires` and
     // `addSide` extend the requirement list and the side XP of a `train` activity.
     patches?: LeverPatch[];
+    // What the same activity does in the measured Waterfall sequence, after lever selection.
+    waterfall?: Partial<Omit<Activity, 'id' | 'patches' | 'lever' | 'waterfall'>>;
     evidence: Evidence;
     source: string;
     supplies?: Supply[];
@@ -275,13 +277,30 @@ export function rawRoute(groups: Map<string, Map<string, Activity[]>>, opts: Sch
     return route;
 }
 
+// Stage the same joined jobs as the practice cases. Keep the unrestricted search for rival methods.
+export const REHEARSAL_ROUTE = {
+    'slayer-start': 'waterfall', 'magic-smithing': 'anvil', cooking: 'cocktails', 'agility-route': 'tourist-trap',
+} as const;
+
 // Pick one option per variant group: opts.force where given, else the raw-tick choice.
 export function chooseVariants(activities: Activity[], opts: ScheduleOptions, leversAlreadyApplied = false): Activity[] {
     if (!leversAlreadyApplied) activities = applyLevers(activities, opts);
     const groups = variantGroups(activities, opts);
     const route = rawRoute(groups, opts);
     const selected = activities.filter(a => !a.variant || route[a.variant.group] === a.variant.option);
-    return route['slayer-start'] === 'waterfall' ? selected.map(earlySlayerActivity) : selected;
+    if (route['slayer-start'] !== 'waterfall') return selected;
+    const joined = Object.entries(REHEARSAL_ROUTE).every(([group, option]) => route[group] === option)
+        && isOn('superheat-stun', false, opts) && isOn('rival-stun-pack', false, opts)
+        && opts.tricks.has('stunRelog');
+    return selected.map(a => {
+        if (a.waterfall && (joined || a.id === 'quest-zanaris')) {
+            a = { ...a, ...a.waterfall, pending: undefined };
+            // The ledger already includes the auto-relog policy. A fixed enchant batch replaces the XP rate.
+            if (a.id === 'thieve') delete a.trickSpeedup;
+            if (a.id === 'magic-anvil') delete a.train;
+        }
+        return earlySlayerActivity(a);
+    });
 }
 
 // Resolve the same prerequisites for scheduling and staging. The early Slayer grind ends with all four melee

@@ -2,6 +2,7 @@ import {existsSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {expect,test} from 'bun:test';
 import {SOURCE_HASH_PATHS,preparationRoute,reconcilePreparation} from './preparation-report';
+import {stagingRequirements} from '../packages/planner/src/supply-bill';
 import {questDefinitions} from '../packages/core/src/quest-status';
 const now=1_000_000;
 const bank=(name:string,items:any[],age=100)=>({name,server:'rs-sdk-demo.fly.dev',bankAt:now-age,bank:items});
@@ -59,6 +60,19 @@ test('old stock, future stock, practice stock and packs cannot cover a shortage'
  const pack={...bank('Pack',[]),inventory:[{id:333,name:'Trout',count:100}]};
  const r=reconcilePreparation([{item:'Trout',count:20}],[old,future,local,pack],['Old','Future','Local','Pack'],now);
  expect(r.items[0]).toMatchObject({recentBanked:0,datedBanked:100,shortfall:20});expect(r.banks.find(b=>b.name==='Future')?.state).toBe('unknown');
+});
+test('the launch and preparation bills use exact potion and wine IDs even without current observations',()=>{
+ const rows=stagingRequirements([
+  {item:'guam potion (unf)',count:7,consumers:['herb']},
+  {item:'unfermented wine (noted)',count:600,consumers:['trade-start']},
+  {item:'unfermented wine',count:600,consumers:['bank-wine']},
+  {item:'Varrock teleport',count:2,consumers:['travel']},
+ ],[{name:'Unfinished potion',id:91,debugname:'guamvial'}]);
+ const stock=reconcilePreparation(rows,[],['A'],now);
+ expect(stock.items).toHaveLength(5);
+ expect(stock.items.find(i=>i.itemId===91)).toMatchObject({shortfall:7,recentBanked:0,unresolved:false,state:'unknown'});
+ expect(stock.items.find(i=>i.itemId===1995)).toMatchObject({required:600,consumers:['trade-start','bank-wine']});
+ expect(stock.items.find(i=>i.itemId===556)).toMatchObject({required:6,consumers:['travel']});
 });
 test('unknown and conflicting item IDs remain unresolved, not spendable stock',()=>{
  const r=reconcilePreparation([{item:'Trout',count:20}], [bank('A',[{name:'Trout',count:20}]),bank('B',[{id:333,name:'Trout',count:4},{id:999,name:'Trout',count:5}])],['A','B'],now);

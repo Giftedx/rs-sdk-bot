@@ -3,11 +3,12 @@
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {join,resolve,relative} from 'node:path';
-import {applyLevers,haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallLaunchTarget,overallRequirementsFor,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
-import {idsFor} from '../packages/planner/src/supply-bill';
+import {haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallLaunchTarget,overallInputs,REHEARSAL_ROUTE,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
+import {stagingRequirements as gateRequirements} from '../packages/planner/src/supply-bill';
+export {gateRequirements};
 import {FLEET} from './fleet';
 import {loadOwners} from '../packages/core/src/fleet';
-import {launchContext,readBound,sha,fresh,validateSupplies,validateRehearsals,type Binding,type SupplyRequirement} from '../packages/core/src/launch-evidence';
+import {launchContext,readBound,sha,fresh,validateSupplies,validateRehearsals,type Binding} from '../packages/core/src/launch-evidence';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import {atomicJson} from '../packages/core/src/plan-lock';
 import {liveFleetDataDir,resolveFleetDataDir} from '../packages/core/src/practice-paths';
@@ -15,8 +16,6 @@ import {RESERVED_ACCOUNTS} from '../packages/core/src/specialist-boards';
 import { activePin } from '../packages/core/src/release-pin-load';
 
 const RESERVED_SET=new Set(RESERVED_ACCOUNTS.map(n=>n.toLowerCase()));
-const UNFERMENTED_WINE_ID=1995;
-const VARROCK_TELEPORT_RUNES:[number,string,number][]=[[563,'law rune',1],[554,'fire rune',1],[556,'air rune',3]];
 
 export function ownedFleetAccounts(root:string):string[]{
  const byLower=new Map<string,string>();
@@ -30,31 +29,6 @@ export function ownedFleetAccounts(root:string):string[]{
   for(const [name,owner] of loadOwners(file))add(name,owner.server);
  }
  return [...byLower.values()];
-}
-
-export function gateRequirements(rawRequirements:readonly SupplyRequirement[],catalog:readonly {id:number;name:string;debugname?:string}[]):SupplyRequirement[]{
- const out:SupplyRequirement[]=[];
- let maxWine=0;
- let wineItem='unfermented wine';
- for(const r of rawRequirements){
-  const norm=r.item.trim().toLowerCase().replace(/\s*\(noted\)$/,'');
-  if(r.itemId===undefined&&norm==='varrock teleport'){
-   for(const [itemId,item,perCast] of VARROCK_TELEPORT_RUNES)out.push({item,itemId,count:r.count*perCast});
-   continue;
-  }
-  let itemId=r.itemId;
-  if(itemId===undefined){
-   const ids=idsFor(r.item,catalog);
-   if(ids.length===1)itemId=ids[0];
-  }
-  if(itemId===UNFERMENTED_WINE_ID||norm==='unfermented wine'){
-   if(r.count>maxWine)maxWine=r.count;
-   continue;
-  }
-  out.push({item:r.item,count:r.count,...(itemId===undefined?{}:{itemId})});
- }
- if(maxWine>0)out.push({item:wineItem,itemId:UNFERMENTED_WINE_ID,count:maxWine});
- return out;
 }
 
 // The main goal is Overall rank 1 under the record (AGENTS.md), not all 24 boards. Overall must win by a 2% margin,
@@ -80,13 +54,14 @@ export function evaluateLaunch(root:string,snapshot:string,now=Date.now(),author
  const check=(name:string,fn:()=>string)=>{try{gates.push({name,pass:true,detail:fn()})}catch(e){gates.push({name,pass:false,detail:String(e).slice(0,300)})}};
  check('plan wins',()=>{
   const c=launchContext(root,snapshot);context=c.context;bindings.push(...c.bindings);
-  const opts={travel:haggisTravel(),mode:'realistic' as const,tricks:new Set(TRICKS)};
+  const opts={travel:haggisTravel(),mode:'realistic' as const,tricks:new Set(TRICKS),force:REHEARSAL_ROUTE};
   const activities=haggisActivities(),targets=loadSnapshot(join(root,snapshot)),plan=scheduleOverall(targets,activities,opts);
   read('packages/planner/src/haggis-boards.json');
   if(activePin()?.changed(file=>file==='packages/planner/src/haggis-boards.json').length)throw Error('The pinned Haggis plan differs from the launch table. Load the current release.');
-  const detail=overallWins(plan,applyLevers(activities,{}));
+  const inputs=overallInputs(activities,opts,plan);
+  const detail=overallWins(plan,inputs.selected);
   for(const b of plan.boards)if(b.deadline!==null&&typeof b.finish==='number'&&Number.isFinite(b.finish)&&b.finish>0)expected[b.id]=b.finish;
-  requirements=overallRequirementsFor(activities,opts,plan).supplies;return detail;
+  requirements=inputs.requirements.supplies;return detail;
  });
  check('rehearsed',()=>{
   const dir=join(root,'.practice/rehearsals');

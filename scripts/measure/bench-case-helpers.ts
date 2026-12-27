@@ -2,6 +2,26 @@
 import { kitItems as rawKitItems, kitSkills as rawKitSkills, kitVarps as rawKitVarps, levelsBeforeRoute as rawLevelsBeforeRoute } from '../../packages/planner/src/pk-kits';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import type { BenchCase } from './bench-case-types';
+import { certId } from '../../packages/core/src/obj-pack';
+
+/** The bank holds the player's pebble. A helper brings only tradeable items, with duplicate runes in one stack. */
+export function slayerDelivery(whip: boolean) {
+  const items = (pairs: number[][]) => pairs.map(([id, count]) => ({ id: id!, count: count! }));
+  const swamp = items([[1351,1],[946,1],[2434,2],[379,6],[563,2],[556,6],[557,2]]);
+  // The whip route returns to Varrock for its weapon after Entrana. The dagger route starts Slayer at the shed.
+  if (whip) swamp.push(...items([[563,1],[556,3],[554,1]]));
+  const key = whip ? items([[4151,1],[1725,1],[563,2],[556,6],[555,1],[554,1],[385,8]]) : [];
+  const stock = items([[995,15000],[563,120],[556,600],[555,120],[557,120],[554,120],[385,60],[145,24],
+    ...(whip ? [[1540,1],[157,24],[3853,8]] : [[1231,1],[1725,1],[157,6],[2440,5]])]);
+  const merge = (rows: typeof stock) => {
+    const counts = new Map<number, number>();
+    for (const { id, count } of rows) counts.set(id, (counts.get(id) ?? 0) + count);
+    return Array.from(counts, ([id, count]) => ({ id, count }));
+  };
+  const bank = merge([...stock, ...key, ...swamp]);
+  const offer = bank.map(({ id, count }) => ({ id: count > 1 ? certId(id) : id, count }));
+  return { bank, offer, key, swamp: merge(swamp) };
+}
 
 export const ok = (s: string) => /^RESULT ok\b/m.test(s);
 

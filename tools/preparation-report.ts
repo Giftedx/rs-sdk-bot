@@ -4,7 +4,8 @@ import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {haggisActivities,haggisTravel,loadSnapshot,overallRequirementsFor,scheduleOverall,TRICKS} from '../packages/planner/src/haggis';
+import {haggisActivities,haggisTravel,loadSnapshot,overallRequirementsFor,publicTarget,REHEARSAL_ROUTE,scheduleOverall,TRICKS} from '../packages/planner/src/haggis';
+import {stagingRequirements} from '../packages/planner/src/supply-bill';
 import {supplyRoute,routeGateRequirements,type SupplyRouteRequest} from '../packages/planner/src/supply-route';
 import type {TravelModel} from '../packages/planner/src/travel';
 import {FLEET} from '../scripts/fleet';
@@ -287,6 +288,10 @@ export const SOURCE_HASH_PATHS=[
  'scripts/fleet.ts',
  'swarm.json',
  'packages/planner/src/haggis.ts',
+ 'packages/planner/src/haggis/model.ts',
+ 'packages/planner/src/haggis/supplies.ts',
+ 'packages/planner/src/haggis/schedule.ts',
+ 'packages/planner/src/supply-bill.ts',
  'packages/planner/src/supply-route.ts',
  'packages/planner/src/travel.ts',
  'packages/planner/src/haggis-boards.json',
@@ -298,10 +303,11 @@ if(import.meta.main){
  const root=resolve(import.meta.dir,'..'),snapshot=resolve(process.argv[2]??join(root,'research/hiscores-live.json'));
  const out=resolve(process.argv[3]??join(root,'.practice/joined-plan/preparation.json'));
  if(out===join(root,'.practice/haggis-supplies.json')||out===join(root,'.practice/haggis-go.json'))throw Error('Advisory output cannot replace a launch gate');
- const opts={mode:'realistic' as const,tricks:new Set(TRICKS),travel:haggisTravel()};
- const activities=haggisActivities(),planResult=scheduleOverall(loadSnapshot(snapshot),activities,opts);
+ const boards=loadSnapshot(snapshot);
+ const opts={mode:'realistic' as const,tricks:new Set(TRICKS),travel:haggisTravel(),force:publicTarget(boards)?REHEARSAL_ROUTE:undefined};
+ const activities=haggisActivities(),planResult=scheduleOverall(boards,activities,opts);
  const goals=overallRequirementsFor(activities,opts,planResult);
- const requirements=goals.supplies;
+ const requirements=stagingRequirements(goals.supplies,JSON.parse(readFileSync(join(root,'knowledge/items.json'),'utf8')));
  const {plan,names,statuses,sources,observationSources,inputSources,issues}=readPreparationInputs({base:root});
  const hash=(f:string)=>createHash('sha256').update(readFileSync(f)).digest('hex');
  const stock=reconcilePreparation(requirements,statuses,names);

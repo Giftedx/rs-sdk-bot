@@ -9,7 +9,7 @@ import { statusReadDirs } from '../../core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { dirname, join, resolve } from 'node:path';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
-import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, schedule, scheduleOverall, TRICKS } from './haggis';
+import { boardsFromSnapshot, defaultHiscoresPath, haggisActivities, haggisTravel, overallRequirementsFor, publicTarget, REHEARSAL_ROUTE, schedule, scheduleOverall, TRICKS } from './haggis';
 
 const root = resolve(import.meta.dir, '../../..');
 export type BillRow = { item: string; itemId?: number; need: number; owned: number; short: number; ids: number[]; holders: { account: string; count: number }[]; aliases?: string[] };
@@ -23,6 +23,33 @@ export function idsFor(item: string, items: readonly { id: number; name: string;
     if (unf) return items.filter(i => i.debugname === unf[1]!.replace(/\s+/g, '') + 'vial').map(i => i.id);
     const forms = new Set([want, want.replace(/s$/, ''), want.replace(/ies$/, 'y'), want.replace(/us$/, 'i')]);
     return items.filter(i => forms.has(String(i.name).toLowerCase())).map(i => i.id);
+}
+
+type StagingSupply = { item: string; count: number; itemId?: number; consumers?: string[] };
+const UNFERMENTED_WINE_ID=1995;
+const VARROCK_TELEPORT_RUNES:[number,string,number][]=[[563,'law rune',1],[554,'fire rune',1],[556,'air rune',3]];
+
+// A staged trade and its bank deposit describe the same wine. Keep both consumers on the one lot.
+export function stagingRequirements(raw: readonly StagingSupply[], catalog: readonly {id: number; name: string; debugname?: string}[]): StagingSupply[] {
+    const out: StagingSupply[] = [];
+    const consumers = new Set<string>();
+    let wine = 0;
+    for (const r of raw) {
+        const name = r.item.trim().toLowerCase().replace(/\s*\(noted\)$/, '');
+        if (r.itemId === undefined && name === 'varrock teleport') {
+            for (const [itemId, item, perCast] of VARROCK_TELEPORT_RUNES) out.push({ ...r, item, itemId, count: r.count * perCast });
+            continue;
+        }
+        const ids = r.itemId === undefined ? idsFor(r.item, catalog) : [r.itemId];
+        const itemId = ids.length === 1 ? ids[0] : undefined;
+        if (itemId === UNFERMENTED_WINE_ID || name === 'unfermented wine') {
+            wine = Math.max(wine, r.count);
+            for (const id of r.consumers ?? []) consumers.add(id);
+        } else out.push(itemId === undefined ? r : { ...r, itemId });
+    }
+    if (wine > 0) out.push({ item: 'unfermented wine', itemId: UNFERMENTED_WINE_ID, count: wine,
+        ...(consumers.size ? { consumers: [...consumers] } : {}) });
+    return out;
 }
 
 type StockRow = { id: number; baseId?: number; count?: number };
@@ -149,7 +176,7 @@ export function liveHelperStatuses(base = root, fleetDir = join(FLEET_DIR(), 'sn
 export function overallSupplyDemand(snapshot = defaultHiscoresPath()) {
     const target = JSON.parse(readFileSync(snapshot, 'utf8')) as Parameters<typeof boardsFromSnapshot>[0];
     const activities = haggisActivities(), boards = boardsFromSnapshot(target);
-    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel() };
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: publicTarget(boards) ? REHEARSAL_ROUTE : undefined };
     const plan = scheduleOverall(boards, activities, options);
     const { supplies } = overallRequirementsFor(activities, options, plan);
     const snapshotAt = Number.isFinite(Date.parse(target.takenAt)) ? target.takenAt : null;
@@ -209,7 +236,7 @@ if (import.meta.main) {
     }
     const { overallFinish, supplies, snapshotAt } = overallSupplyDemand(snapshot);
     const items = loadItems();
-    const bill = supplyBill(supplies, items, liveHelperStatuses());
+    const bill = supplyBill(stagingRequirements(supplies, items), items, liveHelperStatuses());
     const dir = join(root, '.practice/coordinator'); if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'supply-bill.json'), JSON.stringify({ at: Date.now(), snapshot, snapshotAt, scope: 'overall', overallFinish, rows: bill }, null, 1) + '\n');
     const covered = bill.filter(r => r.short === 0).length, unmapped = bill.filter(r => !r.ids.length).length;
