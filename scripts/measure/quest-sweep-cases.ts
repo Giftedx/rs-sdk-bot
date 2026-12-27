@@ -89,6 +89,8 @@ const PRAYER_POTION_4 = 2434;
 const SNAPE_GRASS = 231;
 const EMPTY_VIAL = 229;
 const RANARR = 257;
+// A drained mark (shop-memory.ts) dated past every run, so Aemad's vials of water stay empty for the whole case.
+const EMPTY_VIALS_SHOPS = '.practice/sim/aio-bench/jobs/{bot}-empty-vials-shops.json';
 
 // The rune door stop of live HaggisIron plan-61 (extra:legends-wall-resume cases).
 const QUEST_SWEEP_LEGENDS_WALL = { ...PRESETS.quest_legends_c!,
@@ -122,7 +124,7 @@ const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { i
 //     lockpick in the bank, as live IronKilt started its Yanille druid trip: the chaos druid farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
 //     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
 //     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
-//   empty-vials: two ranarrs and two empty vials banked, and Aemad's shelf of vials of water read 0 (shop-drain.ts), as live
+//   empty-vials: two ranarrs and two empty vials banked, and Aemad's shelf of vials of water marked empty, as live
 //     HaggisNew: the empty vials fill in East Ardougne, or the prep takes the boat to Jiminua for two vials.
 //   orb: a glassblowing pipe and one molten glass in place of the orb, so the prep blows it at the bank
 //     (makeFromMenu, prep-utils.ts).
@@ -153,9 +155,8 @@ function legendsPrepCases(): BenchCase[] {
       ? [LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass].map(id => ({ id, count: 1 })) : [i])),
     prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
     { ...prepCase('empty-vials', { x: 2615, z: 3332 }, [...LEGENDS_STRICT_BANK, { id: RANARR, count: 2 }, { id: SNAPE_GRASS, count: 2 }, { id: EMPTY_VIAL, count: 2 }], {}, IRONKILT_PLAN61_PACK),
-      script: 'scripts/chain.ts', scriptArgs: ['scripts/measure/shop-drain.ts 590 2613 3294 0 227', 'scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_PREP_ONLY=1'],
-      output: /LEDGER ticks=(\d+)[^\r\n]*\r?\n[^\r\n]*RESULT ok prep=done/,
-      pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s) },
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1', `SHOP_MEMORY_FILE=${EMPTY_VIALS_SHOPS}`],
+      jobFiles: { [EMPTY_VIALS_SHOPS]: { 'aemad:227': 4_000_000_000_000 } } },
     prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
     // Prince Ali Rescue from a started journal (resume.ts princeJournalStage), %princequest is varp 273 and
     // %prince_keystatus 274. -20-made: Osman made the key, so Leela gives it and no Keli or Osman. -20-print: Keli's
