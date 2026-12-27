@@ -535,6 +535,14 @@ test('a burst of confirmed hits can bridge a dry streak, without counting stale 
     expect(stalled(37869, [events[3]!, { ...events[2]!, sourceType: 'other_player' }])).toBe(true);
 });
 
+test('the whip comparison replaces distant blue dragons but keeps paid trips and other Taverley tasks', () => {
+    const kit = { hasWaterfallAccess: true, hasMirrorShield: false, hasAntiDragonShield: true, hasDustyKey: true, coins: 38630, whipReady: true };
+    expect(shouldSkipSlayerTask('blue dragons', kit)).toBe(true);
+    expect(shouldSkipSlayerTask('blue dragons', { ...kit, atCamp: true })).toBe(false);
+    expect(shouldSkipSlayerTask('blue dragons', { ...kit, whipReady: false })).toBe(false);
+    expect(shouldSkipSlayerTask('hellhounds', kit)).toBe(false);
+});
+
 test('a whip route replaces distant spear tasks but finishes the trip already paid for', () => {
     const gear = { hasWaterfallAccess: true, hasMirrorShield: false, hasLeafBladedSpear: true, coins: 15000, slayerLevel: 75, attackLevel: 99 };
     for (const name of ['kurask', 'turoth']) {
