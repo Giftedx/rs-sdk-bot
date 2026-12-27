@@ -147,6 +147,7 @@ The table gives the board ticks that each cut saves on the rows that it changes,
 - The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.7. Below that share the row walks to Varrock for chaos runes and leaves the mine on foot, about 900 ticks more with one board open.
 - The strict check (`tools/ironman-receipts.ts --qualify`) passes on seeds 7, 8 and 9 of 52084321665.
 - **Wilderness laps, live:** a lap takes about 62 ticks and gives 14,000 Agility XP (about 225 a tick, against 62 on the gnome course). WeeHaggis gained 86,000 XP and was killed two times by a player at combat 126, who ran from Edgeville to the course in 95 s and took 94 Hitpoints in 10 s. The trip looks at the world feed before it leaves Ardougne and during the laps, and rests logged out while a player at combat 70 or more is near (`site-census.ts` `wild-course`, `watchSite`). A player who dies there comes back with 1 Hitpoint, and the row eats at a bank first (`plan-row-live.ts` `healStep`).
+- **Laps that a death cut off:** the Lundail trip starts for 3 or more laps that are due, also when its laws are banked. From Draynor the trip for 5 laps takes 781 to 882 ticks on seeds 7, 8 and 9 (52087709535, `extra:lundail-laps-only`). Live, 17 laps of the gnome course gave 37,450 XP in 1,671 ticks.
 - **Gap:** the watch has no live use yet, and the risk at the Bone Yard is not measured.
 
 ## Open cuts for the next account, ranked by board ticks
