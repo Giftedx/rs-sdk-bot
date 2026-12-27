@@ -26,6 +26,8 @@ import { planOrderFor, planRowSpec } from '../ironman-live-run/plan-stages';
 import { planQuest, questerKey } from '../ironman-live-run/errand-stack';
 import { runBotName } from '../../packages/practice/src/prove';
 import { ISOLATED, pointBotAt, startIsolatedStack } from '../../packages/practice/src/rehearse';
+import { simStatFile } from '../../packages/practice/src/stack';
+import type { QuestClock } from '../../packages/practice/src/save-endpoint';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { serverLineOf } from '../../packages/core/src/bot-env-server';
 import { isLocalServer } from '../../packages/core/src/localserver';
@@ -1115,6 +1117,20 @@ async function slayerFromShed(name: string) {
 }
 
 type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne' | 'charge' | 'wild' | 'overall';
+export function journalFinish(log: string, name: string, before: number, start: HandoffClock, end: HandoffClock) {
+    const prefix = 'qp ' + name + ' ';
+    const changes = log.split('\n').filter(line => line.startsWith(prefix));
+    if (changes.length !== 1) throw Error('Missing or ambiguous Quest Points transition');
+    const stamp: QuestClock = JSON.parse(changes[0]!.slice(prefix.length));
+    const { playtime, relogs } = stamp;
+    if (stamp.before !== before || stamp.qp !== publicBoards.maxQuestPoints || before >= stamp.qp ||
+        !Number.isSafeInteger(playtime) || playtime <= start.playtime || playtime > end.playtime ||
+        relogs === undefined || !Number.isSafeInteger(relogs) || relogs < start.relogs || relogs > end.relogs) {
+        throw Error('Invalid Quest Points clock');
+    }
+    return playtime + relogs * RELOG_PENALTY_TICKS;
+}
+
 async function finishJournal(name: string, plan: ReturnType<typeof questContinuation>, couriers: string[]) {
     const env = { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0', HERO_HELPER_ASSIST: '1' };
     const step = async (script: string, ...args: string[]) => {
@@ -1141,6 +1157,10 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
     console.log(`JOURNAL items=${plan.stock.length} deliveries=${couriers.length} qp=${points()}`);
     for (const key of plan.keys) {
         const before = points();
+        const last = key === plan.keys.at(-1);
+        const startClock = readHandoffClock(path);
+        const stats = simStatFile('rehearse');
+        const offset = last ? Bun.file(stats).size : 0;
         if (key === 'crest') {
             await step('scripts/route/crest-prep.ts');
             await sweepFromSave(name, key);
@@ -1154,10 +1174,6 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
             await step('scripts/route/morytania-prep.ts');
             // The first Drezel trip takes 23 essence. Leave the Troll Romance supplies at Varrock.
             await bank(3253, 3420);
-            await sweepFromSave(name, key);
-        } else if (key === 'hauntedmine') {
-            // Return the Myreque lobsters. The sweep takes the filled pouch back with the Treus kit.
-            await bank(3512, 3480);
             await sweepFromSave(name, key);
         } else if (key === 'legends') {
             await step('scripts/route/morytania-prep.ts', 'exit');
@@ -1180,8 +1196,13 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
             await step('scripts/aio-quester.ts', key, name + 'h');
         } else await sweepFromSave(name, key);
         const after = points();
-        console.log(`JOURNAL ${key} qp=${after}`);
+        const endClock = readHandoffClock(path);
+        console.log(`JOURNAL ${key} qp=${after} ticks=${endClock.playtime - startClock.playtime} relogs=${endClock.relogs - startClock.relogs}`);
         if (after <= before) throw Error('No saved quest reward for ' + key);
+        if (last) {
+            const log = await Bun.file(stats).slice(offset).text();
+            console.log('QUEST_POINTS charged=' + journalFinish(log, name, before, startClock, endClock));
+        }
     }
     if (points() !== publicBoards.maxQuestPoints) throw Error('Missing Quest Points finish');
 }
@@ -1258,7 +1279,12 @@ async function stageBill(mode: BillMode, option?: 'journal' | 'drops') {
         }
         const initial = wild ? 0 : readPlaytimeTicks(mainName);
         if (initial === null) throw Error('Missing practice start clock');
-        const stack = await startIsolatedStack();
+        const previous = process.env.SIM_QUEST_PLAYER;
+        if (journal) process.env.SIM_QUEST_PLAYER = mainName;
+        const stack = await startIsolatedStack().finally(() => {
+            if (previous === undefined) delete process.env.SIM_QUEST_PLAYER;
+            else process.env.SIM_QUEST_PLAYER = previous;
+        });
         try {
             let stopped = false;
             const stop = () => { stopped = true; };

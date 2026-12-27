@@ -113,6 +113,7 @@ export function observePracticeFrames(proto: FrameReader, repo: FrameRepository,
 
 export interface QuestClock { before: number; qp: number; playtime: number; playtimeMs: number; relogs?: number }
 interface QuestPlayer {
+    username?: string;
     vars: Int32Array;
     playtime: number;
     playtimeMs: number;
@@ -123,7 +124,7 @@ interface QuestPlayer {
 // Player.save has level clocks but no quest clock. Observe the actual QP write, independent
 // of client delivery or a later hiscore save. New logins and warm resets get new players.
 const questClocks = new WeakMap<object, QuestClock>();
-export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number) {
+export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number, changed?: (player: QuestPlayer, stamp: QuestClock) => void) {
     const setVar = proto.setVar;
     let qpId = -1; // Config names load after the engine preload.
     proto.setVar = function (id, value) {
@@ -133,13 +134,15 @@ export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number) 
         setVar.call(this, id, value);
         const qp = this.vars[id]!;
         if (qp !== before) {
-            questClocks.set(this, {
+            const stamp = {
                 before,
                 qp,
                 playtime: this.playtime,
                 playtimeMs: this.playtimeMs,
                 ...(typeof this.relogs === 'number' ? { relogs: this.relogs } : {}),
-            });
+            };
+            questClocks.set(this, stamp);
+            changed?.(this, stamp);
         }
     };
 }
@@ -402,7 +405,10 @@ async function installFromEngine(engineRoot: string, port: number) {
         }
         const Player = (await load('src/engine/entity/Player.ts')).default;
         const VarPlayerType = (await load('src/cache/config/VarPlayerType.ts')).default;
-        observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'));
+        const runner = process.env.SIM_QUEST_PLAYER;
+        observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'), runner && stat ? (p, stamp) => {
+            if (p.username === runner) appendFileSync(stat, 'qp ' + runner + ' ' + JSON.stringify(stamp) + '\n');
+        } : undefined);
         if (frameReceiptsEnabled(process.env)) {
             const { NetworkPlayer } = await load('src/engine/entity/NetworkPlayer.ts');
             const repo = (await load('src/network/game/client/ClientGameProtRepository.ts')).default;
