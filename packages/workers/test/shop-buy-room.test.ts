@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { sellersByDistance } from '../../core/src/shop-index';
-import { VIAL_OF_WATER_SHOPS, buyFromNpcShop, buyPassingJatix, digShopKitShort, shopBuySlots, shopRoomDrops, type QuestPrepHandle } from '../src/quest/prep-utils';
+import { VIAL_OF_WATER_SHOPS, buyFromNpcShop, buyVialsOfWaterWithFallback, emptyVialsToFill, buyPassingJatix, digShopKitShort, shopBuySlots, shopRoomDrops, type QuestPrepHandle } from '../src/quest/prep-utils';
 
 const COINS = 995, ANTIPOISON = 175, MACKEREL = 353, SEAWEED = 401, COD = 341, OYSTER = 407, SALMON = 329;
 const stackable = (id: number) => id === COINS;
@@ -18,6 +18,32 @@ test('each shop of the vial of water list sells it, beside the tile of the list'
         expect(seller, String(pattern)).toBeDefined();
         expect(Math.max(Math.abs(seller!.tile.x - tile.x), Math.abs(seller!.tile.z - tile.z))).toBeLessThan(10);
     }
+});
+
+test('an owned empty vial fills at water in reach with no shop trip, and a vial short goes to the shop', async () => {
+    expect(emptyVialsToFill({ 229: 2 }, 1)).toEqual({ id: 229, amount: 1 });
+    expect(emptyVialsToFill({}, 1)).toEqual({ id: 229, amount: 0 });
+    // The south bank of East Ardougne, two vials wanted (live HaggisNew: 243 ticks by boat with two empty vials banked).
+    const buy = async (pack: number[], at = { worldX: 2655, worldZ: 3283, level: 0 }) => {
+        const trips: string[] = [], fills: number[] = [];
+        const cnt = (id: number) => pack.filter(i => i === id).length;
+        const q = {
+            pos: () => at, cnt,
+            travel: async (label: string) => { trips.push(label); throw Error('shop trip'); },
+        } as unknown as QuestPrepHandle;
+        const fill = async (_q: QuestPrepHandle, count: number) => {
+            fills.push(count);
+            for (let i = 0; i < count; i++) pack[pack.indexOf(229)] = 227;
+            return null;
+        };
+        const held = await buyVialsOfWaterWithFallback(q, 2, undefined, fill).catch(() => cnt(227));
+        return { held, trips, fills };
+    };
+    expect(await buy([229, 229, 229])).toEqual({ held: 2, trips: [], fills: [2] });
+    expect(await buy([229])).toMatchObject({ held: 1, trips: ['to aemad vials'], fills: [1] });
+    expect(await buy([])).toMatchObject({ held: 0, trips: ['to aemad vials'], fills: [] });
+    // Karamja has no water in reach.
+    expect(await buy([229, 229], { worldX: 2767, worldZ: 3122, level: 0 })).toMatchObject({ held: 0, fills: [] });
 });
 
 test('shopRoomDrops drops only junk, and only the slots the buy is short', () => {
