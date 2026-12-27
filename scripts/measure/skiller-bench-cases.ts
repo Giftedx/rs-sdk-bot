@@ -2076,7 +2076,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ...(join || name.startsWith('plan') ? SLAYER_AFTER_LOST_CITY : {}),
         ...(join ? { inventory: keyTripPack() } : {}),
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 },
-          ...(name === 'join-cash' ? [{ id: 3105, count: 1, slot: 10 }] : [])],
+          ...(name === 'join-cash' ? [{ id: 4131, count: 1, slot: 10 }] : [])],
         // The saved quest balance in run 52077298185 permits a spear purchase. The isolated kit alone cannot.
         bank: [{ id: 995, count: name === 'join-cash' ? 38630 : 15000 }, { id: 772, count: 1 }, { id: 294, count: 1 },
           ...(name.endsWith('key') ? [{ id: 1590, count: 1 }] : []),
