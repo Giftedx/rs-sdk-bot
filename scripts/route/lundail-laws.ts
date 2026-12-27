@@ -260,8 +260,8 @@ if (import.meta.main) {
         let runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
-        const travelLaws = lundailTravelLaws(bank) + lundailExitLaws(cellarTeleportKnown(handle), rawLawShort, !!laps);
-        const selfFundOtherCost = (rawLawShort > 0 ? lundailShelfCost(LAW, rawLawShort + travelLaws) : 0)
+        const lawLine = rawLawShort + lundailExitLaws(cellarTeleportKnown(handle), !!laps);
+        const selfFundOtherCost = (lawLine > 0 ? lundailShelfCost(LAW, lawLine + lundailTravelLaws(bank)) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
         const selfFund = !topUp && naturesTo !== undefined
             ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank: owned, otherRunesCost: selfFundOtherCost })

@@ -606,8 +606,8 @@ test('laps stop for a hunter: the step asks for the logged-out wait at the cours
 });
 
 test('a trip that casts out of the cellar buys the runes of the cast above its order', () => {
-    expect(lundailExitLaws(true, 126, false)).toBe(2);
-    expect([lundailExitLaws(false, 126, false), lundailExitLaws(true, 0, false), lundailExitLaws(true, 126, true)]).toEqual([0, 0, 0]);
+    expect(lundailExitLaws(true, false)).toBe(2);
+    expect([lundailExitLaws(false, false), lundailExitLaws(true, true)]).toEqual([0, 0]);
     const air = { id: 556, pattern: /^air rune$/i, short: 9 }, water = { id: 555, pattern: /^water rune$/i, short: 4, first: true as const };
     expect(lundailExitWaters([water, air], 0)).toEqual([water, air]);
     expect(lundailExitWaters([water, air], 2)).toEqual([air, { ...water, short: 6 }]);
