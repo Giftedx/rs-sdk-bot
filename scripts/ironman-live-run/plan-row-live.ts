@@ -2453,8 +2453,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const here = curView?.pos;
     const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved
         && stockStaffWanted({ pos: here, own: id => curView?.ownedCounts?.get(id) ?? 0, coins: quote.cost });
-    // The coins of Nurmof buy the runes that the alchemy visit buys after its casts.
-    const runesOnly = toNurmof && !spare && guildRunesShort(id => curView?.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(`scripts/route/guild-runes.ts ${spec.spareAlch}`).env)).length > 0;
+    // The store is worth a visit without casts only for laws: the Slayer worker buys its air runes from Aubury on its way.
+    const runesOnly = toNurmof && !spare && guildRunesShort(id => curView?.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(`scripts/route/guild-runes.ts ${spec.spareAlch}`).env)).some(l => l.id === 563);
     const sale = runesOnly ? { step: `scripts/route/guild-runes.ts ${spec.spareAlch}` }
         : spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')} ${spec.spareAlch}`.trim(), ...spare }
         : staffFromStock ? { step: `scripts/route/stock-staff.ts ${quote.cost}` } : null;
