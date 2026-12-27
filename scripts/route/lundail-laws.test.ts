@@ -579,6 +579,13 @@ test('a few natures alone start no trip', () => {
     expect(lundailTripPays(1, [{ id: 561, short: 8 }])).toBe(true);
 });
 
+test('laps that are still due start a trip for them alone', () => {
+    // Live WeeHaggis after its death on the course: the 107 laws banked, 37,450 Agility XP short. It ran them as 17 gnome laps in 1,671 ticks.
+    expect(lundailTripPays(0, [{ id: 561, short: 8 }], {}, 3)).toBe(true);
+    expect(lundailTripPays(0, [], {}, 2)).toBe(false);
+    expect(lundailTripPays(0, [], {}, 0)).toBe(false);
+});
+
 test('an element rune of a preset starts no trip; one that the step orders does', () => {
     // Live WeeHaggis: 38 laws, 28 deaths and 33 fires for the 70 fires of Family Crest.
     const short = lundailRunesShort({ [RUNE_SCIMITAR]: 1, 563: 38, 560: 28, 554: 33, 555: 59, 556: 102, 557: 15 }, PRESETS as any);
