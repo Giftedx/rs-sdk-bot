@@ -3083,7 +3083,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
-        varps: completeQuestVarps([]),
+        varps: { ...completeQuestVarps([]), 165: 30 },
         inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     // The same buy with the laps that the alch row runs when the Fremennik Trials come after Legends' Quest (plan-stages.ts
