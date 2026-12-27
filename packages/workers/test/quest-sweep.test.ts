@@ -2993,6 +2993,13 @@ test('a base Prayer level that covers a fight quest restores drained points at t
  expect(prayerWanted('grail',47,false,true)).toBe(10);
  expect(prayerWanted('grail',42,false,true)).toBe(PRAYER_QUESTS.grail);
  expect(prayerWanted('grail',47,false,false)).toBe(PRAYER_QUESTS.grail);
+ for (const quest of ['zombiequeen','scorpion','elemental','chompybird']) {
+  expect(prayerWanted(quest,81,false,true)).toBe(PRAYER_MARGIN);
+  expect(prayerShort(6,81,prayerWanted(quest,81,false,true)!)).toBe(true);
+  expect(prayerShort(42,81,prayerWanted(quest,81,false,true)!)).toBe(false);
+  expect(prayerWanted(quest,42,false,true)).toBeUndefined();
+  expect(prayerWanted(quest,81,false,false)).toBeUndefined();
+ }
  expect(prayerWanted('merlin',1)).toBe(PRAYER_QUESTS.merlin);
 });
 test('a preset antipoison is a food row, never a need: Monkey Madness carries its superantipoison only when held', async () => {

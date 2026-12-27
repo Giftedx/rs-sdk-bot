@@ -78,6 +78,33 @@ describe('the optimized-order stage plan', () => {
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
     const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 30 };
 
+    test('the fresh order closes melee and Mining before the willows and finishes Crafting before Heroes', () => {
+        const order = loadIronmanNextOrder()!;
+        const at = (row: string) => order.indexOf(row);
+        expect(at('mine-zoo-iron')).toBeLessThan(at('monkey-madness'));
+        expect(at('monkey-madness')).toBeLessThan(at('dragon-slayer'));
+        expect(at('holy-grail')).toBeLessThan(at('dragon-slayer'));
+        expect(at('dragon-slayer')).toBeLessThan(at('wc-3t-draynor'));
+        expect(at('cook-catherby')).toBeLessThan(at('dragon-slayer'));
+        expect(at('dragon-slayer')).toBeLessThan(at('shilo-village'));
+        expect(at('craft-flax')).toBeLessThan(at('heroes-quest'));
+        const prev = process.env.IRONMAN_PUBLIC_PLAN;
+        try {
+            process.env.IRONMAN_PUBLIC_PLAN = 'trial';
+            const commands = (row: string) => {
+                const spec = planRowInfo(planStageForRow(row)!.id)!.spec;
+                if (!('steps' in spec)) throw Error(row);
+                return spec.steps.map(s => s.text).join(' ');
+            };
+            expect(commands('restless-ghost')).toContain('GHOST_ROUTE_LOGS=1');
+            expect(commands('fish-3t-shilo')).toContain('FISH_FOOD_LOADS=3');
+            expect(commands('craft-flax')).toContain('SEAWEED_RELOG=1');
+        } finally {
+            if (prev === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+            else process.env.IRONMAN_PUBLIC_PLAN = prev;
+        }
+    });
+
     test('the fresh order earns the quest XP before alchemy and holds its bows at both arrow shops', () => {
         const order = loadIronmanNextOrder()!;
         expect(order.indexOf('witchs-potion')).toBe(order.indexOf('ranged-dragons') + 1);
@@ -224,6 +251,15 @@ describe('the optimized-order stage plan', () => {
             expect(planSchedule().unfinishedBoards).toBe(0);
             expect(planRowTicks('qp-fenkenstrain')).toBeGreaterThanOrEqual(101);
             expect(planStages().slice(1).map(s => s.args?.[1])).toEqual(order);
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['river-fish', 'river-fish'] });
+            expect(() => planStages()).toThrow('distinct order cuts');
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['no-such-cut'] });
+            expect(() => planStages()).toThrow('unknown order cut');
+            const shilo = loadIronmanNextOrder()!.filter(row => row !== 'shilo-village' && row !== 'lundail-runes');
+            shilo.splice(shilo.indexOf('fish-3t-shilo'), 0, 'shilo-village');
+            shilo.splice(shilo.indexOf('qp-early-late'), 0, 'lundail-runes');
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: shilo, measurements });
+            expect(planRowInfo(planStageForRow('fish-3t-shilo')!.id)!.spec).toBe(PLAN_ROWS['fish-3t-shilo']!);
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: [...order, 'slayer-99'], measurements });
             expect(() => planStages()).toThrow('every activity exactly once');
             delete process.env.IRONMAN_PUBLIC_PLAN;
