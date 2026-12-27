@@ -931,7 +931,7 @@ def record_snapshot(page, out, prefix, width, scheme, args, late, event_start, s
     if args.a11y:
         data["a11y"] = read_a11y(page)
     data["messages"] = late + messages(page.events[event_start:])
-    entry = {"width": width, "scheme": scheme, "state": prefix, "image": str(path), **data}
+    entry = {"width": width, "scheme": scheme, "state": prefix, "snap": prefix[len(args.name) + 1 :], "image": str(path), **data}
     if fold_path:
         entry["fold_image"] = str(fold_path)
     pictures[(prefix, width, scheme)] = path.read_bytes()

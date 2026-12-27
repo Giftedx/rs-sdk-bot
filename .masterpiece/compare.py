@@ -322,23 +322,46 @@ def _pick_image(entry_a, entry_b):
     return img_a, img_b, use_fold
 
 
+def _snap(entry, label):
+    """The step name of a snapshot, without the capture name. Empty for a capture without steps."""
+    if isinstance(entry.get("snap"), str):
+        return entry["snap"]
+    state = entry.get("state") or ""
+    if state == label:
+        return ""
+    return state[len(label) + 1 :] if state.startswith(f"{label}-") else state
+
+
+def _by_capture(report, label):
+    return {(_snap(e, label), e.get("width"), e.get("scheme")): e for e in report if isinstance(e, dict)}
+
+
+def _capture_name(key):
+    return " ".join(str(part) for part in key if part != "")
+
+
 def compare_reports(report_a, report_b, out_dir, label_a, label_b):
-    """Compare two look reports by (width, scheme), stitch composites, and print deltas."""
+    """Compare two look reports by (step, width, scheme), stitch composites, and print deltas."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    map_a = {(e.get("width"), e.get("scheme")): e for e in report_a if isinstance(e, dict)}
-    map_b = {(e.get("width"), e.get("scheme")): e for e in report_b if isinstance(e, dict)}
+    map_a = _by_capture(report_a, label_a)
+    map_b = _by_capture(report_b, label_b)
+    if len({k[0] for k in map_a}) == 1 and len({k[0] for k in map_b}) == 1:
+        # One snapshot on each side is one pair, whatever the two steps are called.
+        map_a = {("", *k[1:]): e for k, e in map_a.items()}
+        map_b = {("", *k[1:]): e for k, e in map_b.items()}
     keys = [k for k in map_a if k in map_b]
     if not keys:
-        raise CompareError("The two reports share no matching width and scheme captures.")
+        raise CompareError("The two reports share no matching step, width and scheme captures.")
     total_resolved = 0
     total_added = 0
-    for width, scheme in keys:
-        ea, eb = map_a[(width, scheme)], map_b[(width, scheme)]
+    for key in keys:
+        ea, eb = map_a[key], map_b[key]
+        name = _capture_name(key)
         img_a, img_b, used_fold = _pick_image(ea, eb)
         if not img_a or not img_b:
-            raise CompareError(f"Missing image path in report for {width} {scheme}.")
-        out_path = out_dir / f"{label_a}-vs-{label_b}-{width}-{scheme}.png"
+            raise CompareError(f"Missing image path in report for {name}.")
+        out_path = out_dir / f"{label_a}-vs-{label_b}-{name.replace(' ', '-')}.png"
         info = stitch_side_by_side(img_a, img_b, out_path)
         fa, fb = _fault_keys(ea), _fault_keys(eb)
         resolved = sorted(fa - fb)
@@ -356,7 +379,7 @@ def compare_reports(report_a, report_b, out_dir, label_a, label_b):
             note += f" (cropped at {MAX_STITCH_HEIGHT}px)"
         print(f"\n{out_path}{note}")
         print(
-            f"  {width} {scheme}: diff {info['diff_pct']:.1f}%  "
+            f"  {name}: diff {info['diff_pct']:.1f}%  "
             f"height {h_delta:+d} px  LCP {lcp_delta:+d} ms  CLS {cls_delta:+.3f}"
         )
         print(f"  faults resolved: {len(resolved) + len(msg_resolved)}  added: {len(added) + len(msg_added)}")
@@ -371,9 +394,9 @@ def compare_reports(report_a, report_b, out_dir, label_a, label_b):
     only_a = sorted(k for k in map_a if k not in map_b)
     only_b = sorted(k for k in map_b if k not in map_a)
     if only_a:
-        print(f"\nOnly in {label_a}: {', '.join(f'{w} {s}' for w, s in only_a)}")
+        print(f"\nOnly in {label_a}: {', '.join(_capture_name(k) for k in only_a)}")
     if only_b:
-        print(f"Only in {label_b}: {', '.join(f'{w} {s}' for w, s in only_b)}")
+        print(f"Only in {label_b}: {', '.join(_capture_name(k) for k in only_b)}")
     print(
         f"\nCompared {len(keys)} pair(s). Resolved {total_resolved}, added {total_added}. "
         "Open the composite images to judge which version is better."

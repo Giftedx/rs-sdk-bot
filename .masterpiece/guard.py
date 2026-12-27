@@ -269,10 +269,15 @@ def _compare_numeric_limits(added, removed, pattern, file_pred, direction, flag)
 
 
 def check_json_gates(base_checks, cur_checks, base_bar, cur_bar):
-    """Compare base vs current checks.json and bar.json to catch silent weakening."""
-    findings = []
+    """Compare base vs current checks.json and bar.json to catch silent weakening.
 
-    if isinstance(base_checks, dict) and isinstance(cur_checks, dict):
+    A current file that is deleted or not a JSON object holds no gates, so each gate of the base counts as removed.
+    """
+    findings = []
+    cur_checks = cur_checks if isinstance(cur_checks, dict) else {}
+    cur_bar = cur_bar if isinstance(cur_bar, dict) else {}
+
+    if isinstance(base_checks, dict):
         if base_checks.get("stop_hook", True) and not cur_checks.get("stop_hook", True):
             findings.append(("checks-weakened", ".masterpiece/checks.json (stop_hook disabled)"))
         old_items = {
@@ -287,7 +292,7 @@ def check_json_gates(base_checks, cur_checks, base_bar, cur_bar):
             elif not old_c.get("full_only") and new_items[name].get("full_only"):
                 findings.append(("checks-weakened", f".masterpiece/checks.json ({name} moved to full_only)"))
 
-    if isinstance(base_bar, dict) and isinstance(cur_bar, dict):
+    if isinstance(base_bar, dict):
         old_crit = {
             c["id"]: c for c in base_bar.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)
         }

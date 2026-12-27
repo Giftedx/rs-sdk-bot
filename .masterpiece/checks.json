@@ -23,6 +23,13 @@
         "bun",
         "tools/check-architecture.ts"
       ]
+    },
+    {
+      "name": "kit-tools",
+      "run": [
+        "python",
+        ".masterpiece/test_tools.py"
+      ]
     }
   ]
 }
