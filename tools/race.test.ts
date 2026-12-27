@@ -9,7 +9,7 @@ import { boardIdOf, boardMax, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP 
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, usualTicks, withPracticeRows,
+    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, usualTicks, withPracticeRows, xpLeftOf,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
@@ -131,6 +131,17 @@ test('a row that the runner holds for a later place is forecast at that place', 
 test('the usual ticks of a row are the middle one of its last three passes', () => {
     const pass = (row: string, ticks: number, at: number) => ({ row, ticks, at });
     expect(usualTicks([pass('a', 9_000, 1), pass('a', 500, 2), pass('a', 700, 4), pass('a', 600, 3), pass('b', 0, 1)])).toEqual(new Map([['a', 600], ['b', 0]]));
+});
+
+test('only a steady row with one skill and no quest counts its XP left', () => {
+    const slayer = { qpGained: 0, skillsCompletedHere: ['slayer'] }, live = (xp: number) => [{ name: 'Attack', xp: 5 }, { name: 'Slayer', xp }], from = { slayer: 98_458 };
+    expect(xpLeftOf(slayer, from, live(98_458))).toBe(1);
+    expect(xpLeftOf(slayer, from, live(548_458))).toBe(0.5);
+    expect(xpLeftOf(slayer, undefined, live(1_200_000))).toBe(0);
+    for (const none of [
+        xpLeftOf(slayer, from, []), xpLeftOf(undefined, from, live(1)), xpLeftOf({ ...slayer, qpGained: 2 }, from, live(1)),
+        xpLeftOf({ ...slayer, skillsCompletedHere: ['slayer', 'attack'] }, from, live(1)), xpLeftOf({ ...slayer, skillsCompletedHere: ['attack'] }, {}, live(1)),
+    ]) expect(none).toBeUndefined();
 });
 
 test('a run with its own practice expects the practice ticks, and its own pace only on the short rows', () => {
