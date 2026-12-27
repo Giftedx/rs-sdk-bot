@@ -920,7 +920,7 @@ export const wildPack = [
     ...[6, 8, 10, 12, 1333, 861, 2497, 2491].map(id => ({ id, amount: 1 })),
     { id: 2, amount: 1700 }, { id: 892, amount: 850 },
     { id: 2448, amount: 2 }, { id: 2444, amount: 2 }, { id: 3024, amount: 4 },
-    { id: 1897, amount: 2 }, { id: 385, amount: 5 },
+    { id: 1897, amount: 2 }, { id: 385, amount: 8 },
 ];
 
 export function checkOverall(skills: readonly { xp: number }[]) {
