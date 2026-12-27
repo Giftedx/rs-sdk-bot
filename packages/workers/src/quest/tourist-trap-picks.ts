@@ -1,5 +1,10 @@
 import type { StyleTab } from '../../../core/src/open-board-style';
 
+// The server keeps the failed lock count across logouts. A resumed stage 6 may already have two failures.
+export function safeLockPick(failures: number, resumed: boolean, guardNear: boolean) {
+    return !guardNear || (!resumed && failures < 2);
+}
+
 /** Up to 24 dry scimitar swings and a hard limit even when other combat grants XP. */
 export function captainFightActive(elapsed: number, dry: number) {
     return elapsed < 480 && dry < 96;

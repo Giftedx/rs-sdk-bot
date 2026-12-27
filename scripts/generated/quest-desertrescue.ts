@@ -16,7 +16,8 @@
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
-import { captainFightActive, captainStyle, nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { inMineJail, leaveMineJail } from '../../packages/core/src/walk/mine-jail';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
 const ITEM = {
@@ -199,11 +200,11 @@ try {
         await q.waitTicks(1);
     };
     // A talk in the camp or the mine: a Rowdy Guard's fight ends the talk, and the talk starts again after the fight.
-    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5, startedMessage?: RegExp) => {
+    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5, startedMessage?: RegExp, retry?: () => boolean) => {
         for (let k = 0; k < tries && !ok(); k++) {
             if (rowdy()) await fightRowdy(label);
-            await before?.();
-            await q.talk(label, re, pats, () => ok() || !!rowdy(), home, ticks, false, undefined, startedMessage);
+            if (await before?.() === false) continue;
+            await q.talk(label, re, pats, () => ok() || !!rowdy() || !!retry?.(), home, ticks, false, undefined, startedMessage);
         }
         if (!ok()) await q.fail(`talk ${label}`);
     };
@@ -262,15 +263,24 @@ try {
     const slave = async () => {
         const fails0 = q.msgCount(/^you fail!$/i);
         const guardNear = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^mercenary$/i.test(n.name) && n.distance <= 13);
-        const pickSafe = () => q.msgCount(/^you fail!$/i) - fails0 < 2 || !guardNear();
+        const pickSafe = () => FROM === 7 || safeLockPick(q.msgCount(/^you fail!$/i) - fails0, FROM === 6, guardNear());
+        const interrupted = () => q.msgCount(/you decide to try something else|a nearby guard spots you/i);
+        const jailed = () => inMineJail({ worldX: x(), worldZ: z(), level: q.lvl() });
+        let seen = interrupted();
         const again = { test: (t: string) => /give it another go/i.test(t) && pickSafe() } as unknown as RegExp;
         const stepBack = { test: (t: string) => /try something different/i.test(t) && !pickSafe() } as unknown as RegExp;
         // The recorded plan has the pages of 5: at 6 and later his talk starts elsewhere.
         await campTalk(FROM < 6 ? 'slave' : 'slave again', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, again, stepBack, /yes, i'll trade/i],
             () => SLAVE_CLOTHES.every(worn), SLAVE, 120, async () => {
+                if (jailed()) {
+                    if (await leaveMineJail(q.s, { ...CAPTAIN, level: 0 }) !== 'out') await q.fail('prison escape');
+                    await gateIn();
+                }
                 await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
                 if (!pickSafe()) await q.waitUntil(pickSafe, 40);
-            }, 15);
+                seen = interrupted();
+                return pickSafe() && !jailed();
+            }, 15, undefined, () => interrupted() > seen || jailed());
     };
     // The curtain (loc_1528 at 3291,3031) closes Siad's building and the planner treats it as open (rs-stun-toolkit
     // `q-the-tourist-trap.ts`, MIT, research/stun-toolkit-LICENSE.txt).

@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { captainFightActive, captainStyle, nextPickMatcher, touristTrapPicks } from '../src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../src/quest/tourist-trap-picks';
 
 describe('Tourist Trap picks', () => {
+    test('the third lock attempt and a resumed lock wait for nearby mercenaries to leave', () => {
+        expect(safeLockPick(1, false, true)).toBe(true);
+        expect(safeLockPick(2, false, true)).toBe(false);
+        expect(safeLockPick(0, true, true)).toBe(false);
+        expect(safeLockPick(4, true, false)).toBe(true);
+    });
     test('skill dialogs do not exhaust a progressing duel and missing damage stops it', () => {
         expect(captainFightActive(210, 10)).toBe(true);
         expect(captainFightActive(100, 100)).toBe(false);
