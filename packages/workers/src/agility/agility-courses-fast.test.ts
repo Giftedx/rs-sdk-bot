@@ -1084,23 +1084,12 @@ describe('B6: the Gnome pipes hold one player at a time', () => {
         return { s: s as unknown as Session, sent, stop: () => clearInterval(timer) };
     };
 
-    test('a refusal at pipe 1 sends the player to pipe 2', async () => {
-        const f = course(400);
+    test('a refusal with no player in view keeps the player at its pipe', async () => {
+        const f = course(40);
         try {
             expect((await runAgility(f.s, agilityOptions('gnome', '2', {}))).ok).toBe(true);
-            expect(f.sent.filter(c => c.locId === 154).length).toBeLessThanOrEqual(3);
-            expect(f.sent.at(-1)!.locId).toBe(4058);
-            expect(f.sent.at(-1)!.tick).toBeLessThan(12);
-        } finally { f.stop(); }
-    });
-
-    test('with both pipes full the player waits at one and does not run between them', async () => {
-        const f = course(400, 40);
-        try {
-            await runAgility(f.s, agilityOptions('gnome', '2', {}));
-            const pipes = f.sent.map(c => c.locId);
-            expect(pipes.filter((id, i) => i > 0 && id !== pipes[i - 1]).length).toBe(1);
-            expect(f.sent.at(-1)!.tick).toBeLessThan(46);
+            expect(f.sent.every(c => c.locId === 154)).toBe(true);
+            expect(f.sent.at(-1)!.tick).toBeLessThan(44);
         } finally { f.stop(); }
     });
 

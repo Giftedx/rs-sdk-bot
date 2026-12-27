@@ -287,22 +287,19 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             }
         }
     };
-    let clickedX: number | undefined, refusedStep = '';
-    const refusedAt = new Set<number>();
-    /** A refusal of a target that counted as free: its player entered unseen, half a lock ago on average. */
+    let clickedX: number | undefined, blindStep = '';
+    const attempt = (step: Step) => `${step.name} ${stepXp}`;
+    /**
+     * A refusal with no player seen in the target: the view does not show who is inside, so an empty look of the other
+     * target means nothing. The player then waits here, because a blind change costs more than the rest of the lock.
+     */
     const refusedLock = (step: Step) => {
-        if (step.lock === undefined || clickedX === undefined) return;
-        refusedAt.add(clickedX);
-        if ((entered.get(clickedX) ?? -Infinity) + step.lock < s.tick()) entered.set(clickedX, s.tick() - step.lock / 2);
+        if (step.lock !== undefined && clickedX !== undefined && (entered.get(clickedX) ?? -Infinity) + step.lock < s.tick() - 1) blindStep = attempt(step);
     };
     const targetOf = (step: Step) => {
         if (step.lock === undefined) return resolveStepTarget(step, pos());
-        const key = `${step.name} ${stepXp}`;
-        if (refusedStep !== key) { refusedStep = key; refusedAt.clear(); }
-        const all = [step, ...step.alt ?? []];
-        // Every target refused: the player waits at the last one, because the way back costs more than the lock.
-        const last = all.every(c => refusedAt.has(c.x)) ? all.find(c => c.x === clickedX) : undefined;
-        return last ? { id: last.id, x: last.x, z: last.z } : freeStepTarget(step, pos(), s.tick(), entered);
+        const stay = blindStep === attempt(step) ? [step, ...step.alt ?? []].find(c => c.x === clickedX) : undefined;
+        return stay ? { id: stay.id, x: stay.x, z: stay.z } : freeStepTarget(step, pos(), s.tick(), entered);
     };
 
     const click = async (step: Step, speculative = false) => {
