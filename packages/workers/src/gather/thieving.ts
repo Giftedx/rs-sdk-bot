@@ -302,6 +302,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     let attempts = 0;
     let eaten = 0;
     let noProgress = 0;
+    let ownStunTick = -1;
     let stop = 'target';
     let failure = '';
     void s.ended.then(() => {
@@ -356,7 +357,9 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     try {
         while (successes < o.successes && attempts < o.attempts && !over()) {
             const q = st()?.player;
-            if (!q || q.level !== p0.level || Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8 || q.combat?.inCombat) {
+            // The damage of a failed pick shows as combat for longer than its stun. Only a later hit or a target is a fight.
+            const fight = !!q?.combat?.inCombat && !(ownStunTick >= 0 && q.combat.targetType === 'none' && q.combat.lastDamageTick <= ownStunTick);
+            if (!q || q.level !== p0.level || Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8 || fight) {
                 throw Error('pickpocket site/combat changed');
             }
             if (hp() <= o.eatAt && o.food && (read().items[o.food] ?? 0) > o.foodReserve) {
@@ -430,7 +433,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             let stunDamageTick = sendTick;
             if (e === 'failure') {
                 await wait(() => hp() === b.hp - p.damage, 5);
-                stunDamageTick = s.tick();
+                stunDamageTick = ownStunTick = s.tick();
             } else if (e === 'success') {
                 await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
             }
