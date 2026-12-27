@@ -13,6 +13,8 @@ test('the joined bank job uses only staged stock and checks all three skill fini
     const c = buildSkillerAndWorkerCases().find(c => c.key === 'extra:haggis-bank-7-75')!;
     const { bank, inventory, equipment, skills } = c.presetConfig!;
     expect(skills).toEqual({ Magic: 7, Smithing: 1, Cooking: 1 });
+    expect(inventory!.filter(i => i.id === 2082)).toHaveLength(8);
+    expect(inventory!.filter(i => i.id === 2106)).toHaveLength(8);
     const stock = new Map(buildStagingPlan().stock.map(i => [i.id, i.count]));
     for (const { id, count } of [...bank!, ...inventory!, ...equipment!]) {
         const left = (stock.get(id) ?? 0) - count;

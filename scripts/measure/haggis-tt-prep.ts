@@ -23,7 +23,7 @@ const IRON_ORE = 440;
 
 const MODES = ['fletch-10', 'magic-wind-1-7', 'magic-enchant-7-43', 'smith-20', 'cook-35', 'magic-anvil', 'bank-7-75'];
 
-async function runCook35(s: Session): Promise<string> {
+async function runCook35(s: Session, enchantTarget: 43 | 75 = 75): Promise<string> {
     const start = s.tick();
     const xp0 = xp(s, 'Cooking');
     for (let t = 0; t < 8 && level(s, 'Cooking') < 35; t++) {
@@ -50,7 +50,7 @@ async function runCook35(s: Session): Promise<string> {
     const stop = s.onTick(() => {
         if (timer === undefined && level(s, 'Cooking') >= 99) timer = s.tick() - start - ticks;
     });
-    const enchant = await runEnchant(s, 75).finally(stop);
+    const enchant = await runEnchant(s, enchantTarget).finally(stop);
     const finalLevel = level(s, 'Cooking');
     const detail = `mode=cook-35 ticks=${ticks} xp=${gain} level=${lvl} wine=1 finalLevel=${finalLevel} timer=${timer} totalXp=${xp(s, 'Cooking')} ${enchant}`;
     if (finalLevel < 99 || timer === undefined) throw Error(detail);
@@ -135,7 +135,8 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
             b = bankItems(s).find(x => x.id === id);
         }
         if (!b || b.count < count) throw Error(`bank missing item ${id} (need ${count}, have ${b?.count ?? 0})`);
-        await withdrawN(s, m, b.slot, count);
+        if (b.count === count) await send(s, m, { type: 'bankWithdraw', slot: b.slot, amount: -1 });
+        else await withdrawN(s, m, b.slot, count);
     }
     await send(s, m, { type: 'closeModal' });
     if (!await waitUntil(s, () => !bankOpen(s) && want.every(([id, count]) => countId(s, id) >= count), { timeoutTicks: 20 })) {
@@ -237,14 +238,15 @@ async function runSmith20(s: Session): Promise<string> {
 
 async function runBankPrep(s: Session): Promise<string> {
     const start = s.tick();
-    console.log('BANK_PHASE ' + await runEnchant(s, 43));
+    // Login starts the bank wine timer. Raise Cooking before the first enchant batch.
+    console.log('BANK_PHASE ' + await runCook35(s, 43));
     await withdrawExactBatch(s, [[1387, 1], [561, 16]]);
     if (!(await equipBatchFastOrBot(s, [1387], { stop: () => s.tick() - start >= 300 })).ok) {
         throw Error('Superheat requires the fire staff');
     }
     console.log('BANK_PHASE ' + await runSmith20(s));
-    await withdrawExactBatch(s, [[OBJ_UNFINISHED_FRUIT_BLAST, 8], [OBJ_LEMON_SLICES, 8], [1987, 1], [1937, 1], [557, 810]]);
-    console.log('BANK_PHASE ' + await runCook35(s));
+    await withdrawExactBatch(s, [[557, 810]]);
+    console.log('BANK_PHASE ' + await runEnchant(s, 75));
     return `bank smithing=${level(s, 'Smithing')} cooking=${level(s, 'Cooking')} magic=${level(s, 'Magic')} ticks=${s.tick() - start}`;
 }
 
