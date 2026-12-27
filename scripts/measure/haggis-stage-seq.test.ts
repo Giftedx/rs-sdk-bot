@@ -8,6 +8,8 @@ import {
     firemakingPack,
     checkWesternSave,
     checkArdougneSave,
+    wildPack,
+    checkOverall,
     checkMageSave,
     magePack,
     slayerReceipt,
@@ -27,6 +29,19 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('one pack takes the cannon to the spiders with prayer and poison cover', () => {
+        const { stock } = buildStagingPlan(true, true, true);
+        expect(wildPack.reduce((n, i) => n + ([2, 892].includes(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(28);
+        for (const { id, amount } of wildPack) expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(amount);
+    });
+    test('Overall requires each of the 20 saved finishes, ignoring unused slot 19', () => {
+        const skills = Array.from({ length: 21 }, (_, i) => ({ xp: i === 19 ? 0 : 1_000_000 }));
+        expect(() => checkOverall(skills)).not.toThrow();
+        for (let i = 0; i <= 20; i++) if (i !== 19) {
+            expect(() => checkOverall(skills.map((s, j) => i === j ? { xp: 0 } : s))).toThrow();
+        }
+        expect(() => checkOverall(skills.slice(0, 20))).toThrow();
+    });
     test('the Charge trip is paid from opening stock and saves both the unlock and 99', () => {
         const { stock } = buildStagingPlan(true, true, true);
         for (const { id, amount } of magePack) {
@@ -38,7 +53,7 @@ describe('haggis-stage-seq', () => {
     });
     test('the Ardougne trips require Sea Slug and both finishes on the same save', () => {
         const { stock } = buildStagingPlan(true, true, true);
-        for (const [id, count] of [[1941, 1], [1706, 1], [1275, 1], [309, 1], [314, 800]] as const) {
+        for (const [id, count] of [[1941, 1], [1710, 1], [1275, 1], [309, 1], [314, 800]] as const) {
             expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(count);
         }
         expect(() => checkArdougneSave(12, 1_000_000, 1_000_000)).not.toThrow();
