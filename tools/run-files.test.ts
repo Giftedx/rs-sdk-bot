@@ -1,7 +1,18 @@
 import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { readZipFile, targetOf, zipFiles, type ReadRange } from './run-files';
+import { isReceiptFile, readZipFile, targetOf, zipFiles, type ReadRange } from './run-files';
+
+test('the receipt set keeps every actor and intermediate save, without the duplicate telemetry streams', () => {
+    const dir = 'seed-17/trace/03-thieve-knights/';
+    for (const f of ['report.json', 'route-manifest.json', '01-x.bench.log', '01-x.log', '01-x.modules.json', '01-x.sav']) {
+        expect(isReceiptFile('seed-17/' + f)).toBe(true);
+    }
+    for (const f of ['main-2.ticks', 'other-3.ticks', 'plan-01-x.sav']) expect(isReceiptFile(dir + f)).toBe(true);
+    for (const f of ['main.ticks.ndjson.gz', 'ticks/tool/main.ticks', 'other.sav.shops.json', '../../secret.sav']) {
+        expect(isReceiptFile(dir + f)).toBe(false);
+    }
+});
 
 const LOG = 'a line of the worker log\n'.repeat(5_000);
 
