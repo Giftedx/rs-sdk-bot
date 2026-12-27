@@ -11,7 +11,7 @@ import { nearestBanks } from '../src/quest/sweep-plan';
 import { slayerBank } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
-    const here = { worldX: 2920, worldZ: 3027, level: 0 };
+    const here = { worldX: SLAYER_CAMPS.monkeys.x, worldZ: SLAYER_CAMPS.monkeys.z, level: 0 };
     const actor = { skills: {}, varps: {}, items: [] };
     expect(slayerBank(here, () => actor)).toMatchObject({ x: 3092, z: 3243 });
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
