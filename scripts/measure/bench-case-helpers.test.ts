@@ -6,6 +6,7 @@ import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
 import { baseId } from '../../packages/core/src/obj-pack';
+import { applyLevers, haggisActivities } from '../../packages/planner/src/haggis';
 
 test('Slayer staging moves only tradeable stock and requires the handoff, quest, and five level 99s', () => {
     const cases = buildSkillerAndWorkerCases();
@@ -16,6 +17,12 @@ test('Slayer staging moves only tradeable stock and requires the handoff, quest,
         const kit = c.companions![0]!.presetConfig!.inventory!;
         const sent = new Map(kit.map(i => [baseId(i.id), i.count]));
         expect(sent.size).toBe(kit.length);
+        const bill = new Map<number, number>();
+        for (const activity of applyLevers(haggisActivities(), { disable: new Set(weapon === 'whip' ? [] : ['slayer-whip']) })) {
+            if (activity.id !== 'slayer-stage' && activity.id !== 'slayer-early') continue;
+            for (const { itemId, count } of activity.supplies ?? []) bill.set(itemId!, (bill.get(itemId!) ?? 0) + count);
+        }
+        expect(sent).toEqual(bill);
         expect(sent.get(weapon === 'whip' ? 4151 : 1231)).toBe(1);
         expect(sent.get(385)).toBe(weapon === 'whip' ? 68 : 60);
         for (const id of [294, 772, 1590]) expect(sent.has(id)).toBe(false);

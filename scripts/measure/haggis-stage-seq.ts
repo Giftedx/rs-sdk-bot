@@ -235,23 +235,32 @@ async function stageSlayer(name: string, mode: string, courier?: string) {
     const kit = slayerDelivery(whip);
     let stopped = false;
     const onStop = async () => { stopped = true; };
-    const main = await openBot(name, { onStop });
+    // receiveTradeFast pipelines offers before the receiver accepts. Give the courier the earlier world slot.
+    const helper = courier ? await openBot(courier, { onStop }) : undefined;
+    let helperSettled = false;
+    const main = await openBot(name, { onStop }).catch(async e => {
+        if (helper) await settle([helper], false, 'receiver login failed');
+        throw e;
+    });
     const start = main.tick(), stop = () => stopped || main.tick() - start > 400;
     const m = meter(main, 'Slayer');
     try {
         await tick(main, 2);
-        if (courier) {
-            if (inv(main).length) throw Error('delivery requires a clear pack');
-            const helper = await openBot(courier, { onStop });
+        if (helper) {
             const expected = Object.fromEntries(kit.offer.map(i => [i.id, i.count]));
-            const arm = startHelperTradeArm(helper, name, stop, undefined, new Set(kit.offer.map(i => i.id)));
             try {
+                if (inv(main).length) throw Error('delivery requires a clear pack');
+                if (!kit.offer.every(i => countId(helper, i.id) === i.count)) throw Error('courier pack differs from staged offer');
+                const arm = startHelperTradeArm(helper, name, stop, undefined, new Set(kit.offer.map(i => i.id)));
                 await receiveTradeFast(main, helper, expected, stop, arm);
                 if (!kit.offer.every(i => countId(main, i.id) === i.count)) throw Error('trade quantities differ');
-            } finally {
-                arm.close();
-                await settleHelper(helper);
+            } catch (e) {
+                const state = (s: Session) => [s.sdk.getState()?.nearbyPlayers.length, s.sdk.getTradeState().screen, inv(s).length];
+                console.log('TRADE_STOP peers,screen,slots', state(main), state(helper));
+                throw e;
             }
+            helperSettled = true;
+            await settleHelper(helper);
         } else {
             if (!await castTeleport(main, { spell: 'magic:varrock_teleport', x: 3212, z: 3424 }, stop)) throw Error('return to Varrock');
             await walkWaypointsSafe(main, [[3253, 3420, 2]], stop);
@@ -271,6 +280,7 @@ async function stageSlayer(name: string, mode: string, courier?: string) {
         }
         if (stop()) throw Error('Slayer preparation stopped');
     } catch (e) {
+        if (helper && !helperSettled) await settle([helper], false, 'trade incomplete').catch(() => {});
         await settle([main], false, String(e)).catch(() => {});
         throw e;
     }
