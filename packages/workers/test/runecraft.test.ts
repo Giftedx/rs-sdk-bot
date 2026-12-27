@@ -2123,13 +2123,14 @@ test.concurrent('stop after inventory settlement prevents a new bank action', as
     const r = await swapWindow('stop'); expect(r.error).toContain('owned swap stopped'); expect(r.received).toBe(406); expect(r.phase).toBe(2); expect(r.bankReady).toBe(false);
 }, 20_000);
 
-async function tickTrade(order: 'crafter' | 'helper', levelup: boolean) {
+async function tickTrade(order: 'crafter' | 'helper', levelup: boolean, dropFirstOffer = false) {
     const code = `import{mock}from'bun:test';import{resolve}from'node:path';
     const S=0,H=1,names=['Crafter','Carrier'],turns=${order === 'crafter' ? '[0,1]' : '[1,0]'};let tick=0,delayed=true,delayUntil=4,modal=false,levelup=${levelup};
     let open=false,screen=null,accepted=[false,false],offer=0,requested=[false,false],craftedAt=-1,cancelled=0,ignored=0,dropped=0;const ess=[0,27],queues=[[],[]],ops=[null,null],listeners=[[],[]];
     const pack=n=>Array.from({length:n},(_,slot)=>({id:1436,count:1,slot}));
     const busy=i=>(i===S&&(delayed||modal))||open;
     const decode=(i,a)=>{
+     if(${dropFirstOffer}&&i===H&&tick===6&&open)return;
      if(a.type==='interactPlayer'||a.type==='interactLoc'){
       if(i===S&&delayed){dropped++;return;}
       if(a.type==='interactLoc'&&open){open=false;screen=null;offer=0;cancelled++;}
@@ -2160,6 +2161,12 @@ async function tickTrade(order: 'crafter' | 'helper', levelup: boolean) {
     if (child.exitCode !== 0) throw Error(child.stderr);
     return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
+test.concurrent('a lost carrier offer after a level dialog retries the intact load', async () => {
+    const r = await tickTrade('crafter', true, true);
+    expect(r.error).toBe('');
+    expect(r.craftedAt).toBe(9);
+    expect(r.helper).toBe(0);
+});
 test.concurrent('the tick-driven trade crafts the next pack 8 ticks after the last craft in both read orders', async () => {
     const cases: Array<{ order: 'crafter' | 'helper'; levelup: boolean }> = [];
     for (const order of ['crafter', 'helper'] as const) for (const levelup of [false, true]) cases.push({ order, levelup });

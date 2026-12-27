@@ -1875,6 +1875,19 @@
   },
   {
    "id": "runecraft",
+   "waterfall": {
+    "label": "Craft air to 44, then body to 99 with banking carriers",
+    "ticks": {"floor": 1751, "realistic": 1754},
+    "evidence": "MEASURED",
+    "source": "Run 52045742095, seeds 7/8/9. Air 1 to 45 in 7 loads (72/72/71 ticks). Body from the lower level 44 boundary to 99 in 194 loads (1682/1679/1682 ticks). Each of the 16 body carriers delivers 12 loads, two deliver a thirteenth. Reserve a talisman per participant at each altar.",
+    "relogs": {"count": {"floor": 1, "realistic": 1}, "evidence": "MEASURED", "source": "One handoff between the air and body cases. Travel is separate."},
+    "via": ["body-ruins"],
+    "supplies": [
+     {"item": "rune essence", "itemId": 1436, "count": 5427},
+     {"item": "air talisman", "itemId": 1438, "count": 8},
+     {"item": "body talisman", "itemId": 1446, "count": 17}
+    ]
+   },
    "label": "Craft at the highest altar, helpers trade essence in",
    "serves": [
     "runecraft"

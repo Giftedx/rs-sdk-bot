@@ -1266,6 +1266,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     carrierCase('air', 1, 44, 7),
     carrierCase('body', 44, 56, 7),
     carrierCase('body', 80, 82, 8),
+    carrierCase('body', 44, 99, 16, [{ id: 1436, count: 12 * 27 }]),
     carrierCase('fire', 14, 40, 2, [{ id: 1436, count: 27 }]),
     skiller('thieving', 'knights', 'goldfarm_knights', ['TICKS=1500'], { output: /coinsGained=(\d+)/ }),
     // The strict Ironman knight host (thieve-knights) at Thieving 55, with and without a stun guest: feathers and arrow

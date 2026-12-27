@@ -414,7 +414,7 @@ export async function tickTransfer(
     if (!await waitUntil(s, () => stop() || (ess(h, itemId) === amount && ess(s, itemId) === 0), { timeoutTicks: 10 }) || stop()) {
         throw Error('handoff stock unobserved');
     }
-    let failure: unknown, offerSent = false, craftAt: number | undefined, finished = false;
+    let failure: unknown, craftAt: number | undefined, finished = false;
     const counts = { crafterRequests: 0, helperRequests: 0, crafterAccepts: 0, helperAccepts: 0, confirms: 0, closes: 0 };
     const fail = (e: unknown) => { failure ??= e; };
     const fire = (actor: Session, action: Parameters<Session['direct']>[0]) => {
@@ -479,11 +479,12 @@ export async function tickTransfer(
                 if (offered(t.theirOffer) !== 0 || mine > amount) throw Error('unexpected carrier trade stock');
                 if (t.screen === 'offer') {
                     if (mine === 0) {
-                        if (offerSent) return;
+                        // A request in flight can reopen the screen after a level dialog.
+                        // Retry only the exact, still unoffered load on the same partner.
+                        if (!t.partner || ess(h, itemId) !== amount) return;
                         const e = inv(h).find(i => i.id === itemId);
                         if (!e) throw Error('helper essence slot missing');
                         fire(h, { type: 'clickComponentWithOption', componentId: 3322, optionIndex: 4, slot: e.slot, reason: 'SDK' });
-                        offerSent = true;
                         fire(h, { type: 'clickComponent', componentId: 3420, reason: 'SDK' });
                         counts.helperAccepts++;
                     } else {
@@ -510,7 +511,11 @@ export async function tickTransfer(
         helper();
         crafter();
         if (!await waitUntil(s, () => finished || !!failure || stop(), { timeoutTicks: 40 })) {
-            throw Error('carrier trade and craft did not finish in 40 ticks');
+            const status = (a: Session) => ({ stock: ess(a, itemId), screen: trade(a)?.screen, open: trade(a)?.isOpen,
+                dialog: state(a).dialog?.isOpen, last: messages(a).slice(-2).filter(m => m.type === 0).map(m => m.text) });
+            throw Error('carrier trade and craft did not finish in 40 ticks ' + JSON.stringify({
+                ...counts, craftAt, crafter: status(s), helper: status(h),
+            }));
         }
         if (failure) throw failure;
         if (stop()) throw Error('carrier trade stopped');

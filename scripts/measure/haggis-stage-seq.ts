@@ -31,6 +31,9 @@ import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-comb
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { slayerDelivery } from './bench-case-helpers';
 import { readPracticeSave } from '../../packages/core/src/player-save';
+import { loadItems } from '../../packages/knowledge/src/catalog-items';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
+import { stagingRequirements } from '../../packages/planner/src/supply-bill';
 import { GLORY_IDS } from '../fast-skills-lib';
 import {
     HELPER_SPAWN,
@@ -321,24 +324,7 @@ export async function transitionStage1To2(
         await send(main, m, { type: 'closeModal' });
         await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
 
-        for (let b = 0; b < plan.bankerBatches.length; b++) {
-            const batch = plan.bankerBatches[b]!;
-            const banker = await openBot(bankerNames[b]!, { onStop: async () => { stopFlag = true; } });
-            const arm = startHelperTradeArm(banker, mainName, isStopped);
-            const expected: Record<number, number> = {};
-            for (const item of batch) expected[item.id] = (expected[item.id] ?? 0) + item.count;
-            try {
-                await receiveTradeFast(main, banker, expected, isStopped, arm);
-            } finally {
-                arm.close();
-                await settleHelper(banker);
-            }
-            await depositAllOpenBank(main, m, isStopped);
-            if (b < plan.bankerBatches.length - 1) {
-                await send(main, m, { type: 'closeModal' });
-                await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
-            }
-        }
+        await bankDeliveries(main, mainName, bankerNames, plan.bankerBatches, m, isStopped, () => { stopFlag = true; });
 
         const stage2Need: { id: number; count: number }[] = [
             { id: OBJ_GLORY_4, count: 1 },
@@ -411,7 +397,103 @@ export async function runHaggisStageSeq(
     return { stage1, stage1To2Ticks, stage2, stage3, stage4, stage5, stage6, stage7, sumStageTicks, endPlaytime };
 }
 
-async function runIsolated(): Promise<void> {
+/** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
+export function buildStagingPlan() {
+    const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
+    const acts = haggisActivities();
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE };
+    const plan = scheduleOverall(boards, acts, options);
+    if (plan.blocked.length || !plan.overallFinish) throw Error('No complete Overall schedule');
+    const { supplies } = overallRequirementsFor(acts, options, plan);
+    const catalog = loadItems(), certs = loadCertIdMap();
+    const stock = mergeBankStacks(stagingRequirements(supplies, catalog).map(r => {
+        const item = catalog.find(i => i.id === r.itemId);
+        if (!item?.tradeable || !Number.isSafeInteger(r.count) || r.count < 1) throw Error(`Cannot stage ${r.item} x${r.count}`);
+        return { id: item.id, count: r.count };
+    }));
+    const slots = stock.flatMap(({ id, count }) => {
+        const note = certs.get(id);
+        if (count === 1 || catalog.find(i => i.id === id)?.stackable) return [{ id, count }];
+        if (note !== undefined) return [{ id: note, count }];
+        return Array.from({ length: count }, () => ({ id, count: 1 }));
+    });
+    const batches = [];
+    for (let i = 0; i < slots.length; i += 28) batches.push(slots.slice(i, i + 28));
+    return { stock, batches };
+}
+
+async function bankDeliveries(main: Session, mainName: string, bankerNames: readonly string[],
+    batches: StageSeqPlan['bankerBatches'], m: ReturnType<typeof meter>, isStopped: () => boolean, stop: () => void) {
+    for (let b = 0; b < batches.length; b++) {
+        const batch = batches[b]!;
+        const banker = await openBot(bankerNames[b]!, { onStop: async () => { stop(); } });
+        const arm = startHelperTradeArm(banker, mainName, isStopped);
+        const expected: Record<number, number> = {};
+        for (const item of batch) expected[item.id] = (expected[item.id] ?? 0) + item.count;
+        try {
+            await receiveTradeFast(main, banker, expected, isStopped, arm);
+        } finally {
+            arm.close();
+            await settleHelper(banker);
+        }
+        await depositAllOpenBank(main, m, isStopped);
+        if (b < batches.length - 1) {
+            await send(main, m, { type: 'closeModal' });
+            await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        }
+    }
+}
+
+async function stageBill() {
+    const { stock, batches } = buildStagingPlan();
+    const mainName = runBotName('hbill', 1);
+    const helpers = batches.map((_, i) => runBotName('hpack', i + 1));
+    const created: string[] = [];
+    const botDir = (name: string) => join(rsSdkRoot(), 'bots', name);
+    try {
+        for (const [i, name] of [mainName, ...helpers].entries()) {
+            if (RESERVED_ACCOUNTS.some(n => n.toLowerCase() === name) || existsSync(botDir(name)) || existsSync(playerSavePath(name))) {
+                throw Error('Staging needs unused practice names');
+            }
+            const bot = await createBot(name);
+            created.push(name);
+            pointBotAt(bot.envPath, ISOLATED.engine, ISOLATED.gateway, 'localhost');
+            await applyPreset(name, {
+                position: i ? DRAYNOR_BANKER_POS : DRAYNOR_BANK,
+                varps: { 281: 1000, 173: 1 }, inventory: i ? batches[i - 1]! : [], bank: [],
+            });
+        }
+        const stack = await startIsolatedStack();
+        try {
+            let stopped = false;
+            const stop = () => { stopped = true; };
+            const main = await openBot(mainName, { onStop: async () => stop() });
+            const start = main.tick();
+            let pass = false;
+            try {
+                await tick(main, 2);
+                await bankDeliveries(main, mainName, helpers, batches, meter(main, 'Runecraft'), () => stopped || main.tick() - start >= 500, stop);
+                pass = true;
+            } finally {
+                if (!await settle([main], pass, 'Overall supply handoff') && pass) throw Error('Staging logout failed');
+            }
+        } finally {
+            await stack.stop();
+        }
+        const bank = readPracticeSave(playerSavePath(mainName)).inventories[95] ?? [];
+        const missing = stock.filter(i => !bank.some(s => s.id === i.id && s.count === i.count));
+        if (missing.length || bank.length !== stock.length) throw Error(`Staging mismatch: ${bank.length} bank slots, expected ${JSON.stringify(missing)}`);
+        console.log(`STAGING pass items=${stock.length} deliveries=${batches.length} playtime=${readPlaytimeTicks(mainName)}`);
+    } finally {
+        for (const name of created) {
+            rmSync(botDir(name), { recursive: true, force: true });
+            rmSync(playerSavePath(name), { force: true });
+        }
+    }
+}
+
+async function runIsolated(billOnly = false): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -421,6 +503,7 @@ async function runIsolated(): Promise<void> {
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
+    if (billOnly) return stageBill();
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
     const plan = buildStageSeqPlan(wineCount);
@@ -502,6 +585,7 @@ if (import.meta.main) {
     try {
         const [name, mode, courier] = process.argv.slice(2);
         if ((!name || name === '--isolated') && !mode) await runIsolated();
+        else if (name === '--isolated-bill' && !mode) await runIsolated(true);
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
         process.exit(0);
