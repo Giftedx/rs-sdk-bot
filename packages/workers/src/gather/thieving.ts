@@ -1938,9 +1938,20 @@ export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0
  * shelf refills for this thief: when the run bought food there (`bought` > 0), the thief emptied the shelf itself, and
  * the restock is its own (route chain 50277628255 seed 7: 38 bought, "bakery depleted wait_offline=2400", 13 bought
  * after the wait). When the run bought nothing, another account empties the shelf: live MoreHaggis plan-09 read Bread
- * 0, Cake 0, Chocolate slice 0 on its first trip, and the wait would find the same empty shelf. The thief steals.
+ * 0, Cake 0, Chocolate slice 0 on its first trip, and the wait would find the same empty shelf. The thief steals. A few
+ * loaves are no proof either: the shelf holds 10 breads, 3 cakes and 8 slices, and half of the live looks show 0 breads.
+ * Route chain 52093861783 seed 8 bought 1 loaf, waited, and did so six times until the row failed.
  */
-export const knightBakeryWaitBeforeStall = (bought: number) => bought > 0;
+export const knightBakeryWaitBeforeStall = (bought: number) => bought >= 10;
+/** The rest after a guard fight at the stall when the thief has no food and too few Hitpoints for a pick. */
+export const STALL_RETRY_REST = 20;
+/**
+ * The end of the rest before the next stall trip of a thief with no food and no safe pick, or null when the farm must end.
+ * The long rest is for a thief that can still pick: its picks took the last safe Hitpoints, and the farm ended with the
+ * stall 15 tiles away (route chain 52095431766, seeds 7 and 8). Three trips without food end the farm.
+ */
+export const knightRetryRest = (v: { clock: number; restUntil: number; fledAt: number; emptyTrips: number }): number | null =>
+    v.emptyTrips < 3 && v.clock < v.restUntil ? Math.min(v.restUntil, v.fledAt + STALL_RETRY_REST) : null;
 /** A stall trip is due when food is still needed and the Hitpoints and food held are one stun above the eat line. */
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number; floor?: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= (v.floor === undefined ? knightEatAt(v.maxHp) : v.floor + DMG) + DMG;
@@ -2925,6 +2936,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const frail = () => maxHp() < FRAIL_HP;
     const reserve = () => foodReserve(maxHp());
     let stallRestUntil = 0;
+    let stallFledAt = -1_000_000;
     let stallFled = false;
     // A stun relog (STUN_RELOG) replaces `s`, and the tick count of a new session starts again at 0. clock() adds the
     // ticks of the sessions before, so it counts logged-in ticks only: the board time of the run.
@@ -3617,7 +3629,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (hit || r.why === 'combat') {
                 console.log(`STALL left: ${hit ? 'a guard hit' : 'guard combat'}, hp=${hp()} food=${food()} t=${now()}`);
                 if (hp() <= eatAt() && food() > 0) await eat();
-                stallRestUntil = clock() + (hit || knightPickSafe(hp(), guardFloor()) ? STALL_REST : 20);
+                stallFledAt = clock();
+                stallRestUntil = stallFledAt + (hit || knightPickSafe(hp(), guardFloor()) ? STALL_REST : STALL_RETRY_REST);
                 stallFled = true;
             }
         } catch (e) {
@@ -3776,7 +3789,19 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     console.log(`KNIGHT_RESERVE no packed food, next pick requires HP > ${guardFloor() === undefined ? KNIGHT_HP_FLOOR : eatAt()}`);
                     warned = true;
                 }
-                if (!knightPickSafe(hp(), guardFloor())) noSupply();
+                if (!knightPickSafe(hp(), guardFloor())) {
+                    const rest = knightRetryRest({ clock: clock(), restUntil: stallRestUntil, fledAt: stallFledAt, emptyTrips: stallEmptyTrips });
+                    if (rest === null) noSupply();
+                    else {
+                        stallRestUntil = rest;
+                        if (clock() < rest) {
+                            idleTicks++;
+                            idleWhy.stall++;
+                            await waitTicks(s, 1);
+                        }
+                    }
+                    continue;
+                }
             }
             if (hp() <= DMG) {
                 idleTicks++;
