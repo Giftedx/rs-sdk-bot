@@ -15,10 +15,33 @@ import {
 } from './haggis-stage-seq';
 import { smithJobs } from './haggis-stage6';
 import { windTarget } from './haggis-tt-prep';
+import { stagedCrafterPack } from '../../packages/workers/src/runecraft/carriers';
+import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('a player entering the altar can exchange one entry talisman for the first load', () => {
+        const altar = carrierAltar('air');
+        const talisman = { id: altar.talisman, count: 1 };
+        expect(stagedCrafterPack(altar, [talisman])).toBe(true);
+        expect(stagedCrafterPack(altar, [talisman, talisman])).toBe(false);
+        expect(stagedCrafterPack(altar, [talisman, { id: 995, count: 1 }])).toBe(false);
+        expect(stagedCrafterPack(altar, [{ id: altar.rune, count: 30 }])).toBe(true);
+        expect(stagedCrafterPack(altar, [])).toBe(true);
+    });
+    test('the carrier banks, first loads and player talismans use a single bill', () => {
+        const { stock, carriers, batches } = buildStagingPlan(true, true);
+        expect(carriers.filter(c => c.altar === 'air')).toHaveLength(7);
+        expect(carriers.filter(c => c.altar === 'body')).toHaveLength(16);
+        expect(stock.find(s => s.id === 1436)?.count).toBe(carriers.reduce((n, c) => n + c.loads * 27, 0));
+        const player = batches.flat();
+        expect(player.some(i => i.id === 1437 || i.id === 1436)).toBe(false);
+        for (const id of [1438, 1446]) {
+            expect(player.filter(i => i.id === id)).toEqual([{ id, count: 1 }]);
+            expect(stock.find(i => i.id === id)?.count).toBe(carriers.filter(c => carrierAltar(c.altar).talisman === id).length + 1);
+        }
+    });
     test('Wind Strike keeps the current duel and rotates away from blocked targets', () => {
         const chicken = { kind: 'npc' as const, id: 41, name: 'Chicken', combatLevel: 1, x: 3229, z: 3300,
             optionsWithIndex: [{ text: 'Attack', opIndex: 2 }], options: ['Attack'], hp: 3, maxHp: 3, healthPercent: 100,
