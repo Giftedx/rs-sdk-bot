@@ -114,7 +114,6 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 | `fish-shilo-kit-on-hand` | 2,300 | open | Own the bones, the wire and the light before `shilo-village` | `sources.ts`, `bronze-wire.ts`, `quest-zombiequeen.ts` | It is the value with the river row |
 | `range-alch-on-walk` | 2,200 | open | Cast High Level Alchemy on the walks of later rows | `lundailSelfFundPlan`, `weaveWhileRunning` | The server refuses a new walk click during a cast. The loss is not measured |
 | `wood-strings-at-trees` | 2,000 | open | String the bows in the chop cycle | `woodcutting.ts`, `fletching.ts` | Only 78 ticks are certain |
-| `range-cellar-trip` | 1,600 | open | Leave Lundail's cellar by a teleport, and remove three waits | `openGundaiBank`, `lundail-laws.ts` | First prove one cast at 2535,4719 |
 | `thieve-last-stall-trip` | 1,155 | open | Steal less food on the last stall trip (34 to 47 Hitpoints and 1 to 9 pieces are left) | `thieving.ts` | Nobody checked this value a second time |
 | `range-grass-one-way` | 1,100 | open | Take the snape grass on the way out of the dungeon, and start Plague City there | `SNAPE_GRASS_STEP` | First check if Plague City needs an item from the bank |
 
@@ -148,6 +147,7 @@ Do not build these cuts, because the numbers refute them:
 - **Fire Bolt.** The row `magic-firebolt-shop-99` (`PLAN_CANDIDATE_ROWS`) gives 114.6/111.0/100.3 Magic XP a tick against 41.35 for Curse (49088185731). Magic is 99 before the Curse rows in the stored orders, so no row needs it.
 - **Both talismans from the dark wizards.** Each drops at 2 of 128, about 96 kills for both. It pays only below 2.4 open boards.
 - **Food for the Slayer row.** With 95 laws and 3 swordfish as the only food the row passes on seeds 7, 8 and 9 (52032244514), and with 332 trout and salmon it eats 9 to 117 of them (52031151877, 52031690360). Without fish for its kills the worker skips a dagannoth task. The task from Turael then gives 8,803 XP in 882 ticks (128 tasks), against 18.0 XP a tick for the tasks with no skip (218), so a skip loses about 390 ticks. A dagannoth task needs about 260 Hitpoints of fish, 19 swordfish. Fionella in the Legends' Guild sells 20 for about 6,600 coins, 330 ticks of knights and the walk (ESTIMATE). So keep the fish that the account owns, and buy none for this row.
+- **Way out of Lundail's cellar.** The cellar (2536,4719) lies outside the Wilderness zones, so Ardougne Teleport works there once its scroll is read. From Ardougne north bank and back, a trip for 126 laws takes 199 to 205 ticks with the cast (52035264741) and 283 to 290 by the webs and the lever (52034414752). A trip with laps of the Wilderness course keeps the lever: nothing teleports from there.
 - **Bullroarer for essence trips.** It saves at most 2 ticks a trip, and its pack slot costs about 4.6.
 - **Rejected by earlier research:** an own nature talisman, splash Superheat on own natures, the ring of dueling (saves about 325 ticks a ring, costs about 840), 2-tick flinch, delayed-click cage or harpoon, Charge, login wine and sacred-oil pyre logs.
 
