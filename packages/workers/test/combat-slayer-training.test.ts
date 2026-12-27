@@ -535,6 +535,16 @@ test('a burst of confirmed hits can bridge a dry streak, without counting stale 
     expect(stalled(37869, [events[3]!, { ...events[2]!, sourceType: 'other_player' }])).toBe(true);
 });
 
+test('a whip route replaces distant spear tasks but finishes the trip already paid for', () => {
+    const gear = { hasWaterfallAccess: true, hasMirrorShield: false, hasLeafBladedSpear: true, coins: 15000, slayerLevel: 75, attackLevel: 99 };
+    for (const name of ['kurask', 'turoth']) {
+        expect(shouldSkipSlayerTask(name, { ...gear, whipReady: true })).toBe(true);
+        expect(shouldSkipSlayerTask(name, { ...gear, whipReady: true, atCamp: true })).toBe(false);
+        expect(shouldSkipSlayerTask(name, gear)).toBe(false);
+    }
+    expect(shouldSkipSlayerTask('fire giants', { ...gear, whipReady: true })).toBe(false);
+});
+
 test('leaf-bladed spear gets 35 swings only after damaging this target, with the same hard stop', () => {
     const hunt = { now: 142, since: 0, victim: 1608, victimSince: 0 };
     for (const name of ['kurask', 'turoth']) {
