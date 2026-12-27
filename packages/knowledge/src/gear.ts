@@ -44,6 +44,7 @@ export function parseStaffItems(files: readonly { text: string }[]): Set<string>
 
 // The quests the levelrequire labels name (levelrequire.rs2: each checks that quest's varp before the levels).
 const QUESTS: Record<string, string> = {
+    death_equiproom: 'Death Plateau',
     zanaris: 'Lost City', heroes: "Hero's Quest", regicide: 'Regicide', legends: "Legends Quest", dragon_slayer: 'Dragon Slayer', viking: 'The Fremennik Trials',
 };
 // The token "slayer" in levelrequire_dragon_slayer_quest_defence belongs to the quest.
@@ -78,7 +79,10 @@ export function parseRequirements(files: readonly { text: string; file: string }
                         return;
                     }
                     const gate = /^\s*if\s*\(%(\w+)\s*<\s*\^\w+_complete\)/.exec(lines[j]!);
-                    if (gate) quest = QUESTS[gate[1]!];
+                    if (gate && QUESTS[gate[1]!]) {
+                        quest = QUESTS[gate[1]!];
+                        inline.src ??= `${file}:${j + 1}`;
+                    }
                     const call = /^\s*@levelrequire_(\w+)\(([^)]*)\)/.exec(lines[j]!);
                     if (call) { m = [lines[j]!, head[1]!, call[1]!, call[2]!] as unknown as RegExpExecArray; at = j; break; }
                 }

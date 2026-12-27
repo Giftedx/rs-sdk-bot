@@ -18599,7 +18599,9 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {},
+   "src": "scripts/quests/quest_death/scripts/quest_death.rs2:121",
+   "quest": "Death Plateau"
   },
   "members": true,
   "tradeable": true,
