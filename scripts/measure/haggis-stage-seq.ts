@@ -416,11 +416,12 @@ export async function runHaggisStageSeq(
 }
 
 /** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
-export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false) {
+export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false, drops = false) {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
     const acts = haggisActivities();
-    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force: REHEARSAL_ROUTE };
+    const force = drops ? { ...REHEARSAL_ROUTE, 'crafting-method': 'craft-diamond', 'herblore-method': 'herb-drops' } : REHEARSAL_ROUTE;
+    const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(), force };
     const plan = scheduleOverall(boards, acts, options);
     if (plan.blocked.length || !plan.overallFinish) throw Error('No complete Overall schedule');
     const { selected, requirements: { supplies } } = overallInputs(acts, options, plan);
@@ -595,7 +596,7 @@ async function faladorQuests(main: Session, pack: ReturnType<typeof buildStaging
     console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
 }
 
-async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean) {
+async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean, drops: boolean) {
     const m = meter(main, 'Herblore');
     await runDruidicRitualLowCombat(main, m, 800, stop, 'taverley');
     const back = main.tick();
@@ -606,7 +607,7 @@ async function druidAndHerblore(main: Session, stop: () => boolean, woods: boole
     await walkWaypointsSafe(main, [[bank.x, bank.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
     const start = main.tick();
-    await finishHerblore(main, m);
+    await finishHerblore(main, m, drops);
     console.log(`HERB travel=${start - back} ticks=${main.tick() - start} xp=${main.sdk.getSkillXp('Herblore')}`);
     if (!woods) return;
     await depositAllOpenBank(main, m, stop);
@@ -1060,7 +1061,7 @@ async function slayerFromShed(name: string) {
 }
 
 type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne' | 'charge' | 'wild' | 'overall';
-async function stageBill(mode: BillMode) {
+async function stageBill(mode: BillMode, drops = false) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
     const wild = mode === 'wild' || mode === 'overall';
     const charge = mode === 'charge' || wild;
@@ -1076,7 +1077,7 @@ async function stageBill(mode: BillMode) {
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, western);
+    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, western, drops);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -1166,7 +1167,7 @@ async function stageBill(mode: BillMode) {
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
                         if (west) await faladorQuests(main, falador, isStopped, herb ? druid : undefined);
-                        if (herb) await druidAndHerblore(main, isStopped, woods);
+                        if (herb) await druidAndHerblore(main, isStopped, woods, drops);
                     }
                 }
                 pass = true;
@@ -1224,7 +1225,7 @@ async function stageBill(mode: BillMode) {
     }
 }
 
-async function runIsolated(mode: 'sequence' | BillMode = 'sequence'): Promise<void> {
+async function runIsolated(mode: 'sequence' | 'drops' | BillMode = 'sequence'): Promise<void> {
     const freeGiB = freemem() / 2 ** 30;
     if (freeGiB < PRACTICE_STARTUP_GB) {
         throw Error(`haggis-stage-seq --isolated needs ${PRACTICE_STARTUP_GB} GiB free (currently ${freeGiB.toFixed(1)} GiB); run via hosted CI measure_script`);
@@ -1234,6 +1235,7 @@ async function runIsolated(mode: 'sequence' | BillMode = 'sequence'): Promise<vo
     process.env.REHEARSE_TICK_MS ??= '25';
     process.env.RANDOM_EVENTS ??= '0';
     process.env.DEMO_OK = '';
+    if (mode === 'drops') return stageBill('overall', true);
     if (mode !== 'sequence') return stageBill(mode);
 
     const wineCount = Number(process.env.WINE_COUNT ?? DEFAULT_WINE_COUNT);
@@ -1333,6 +1335,7 @@ if (import.meta.main) {
         else if (name === '--isolated-charge' && !mode) await runIsolated('charge');
         else if (name === '--isolated-wild' && !mode) await runIsolated('wild');
         else if (name === '--isolated-overall' && !mode) await runIsolated('overall');
+        else if (name === '--isolated-drops' && !mode) await runIsolated('drops');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

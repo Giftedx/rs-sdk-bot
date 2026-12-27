@@ -31,6 +31,21 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the alternate bill pays for every dropped-herb recipe and cuts diamonds to 99', async () => {
+        const { HERB_DROPS, objId } = await import('../../packages/practice/src/floor-bands');
+        const { stock } = buildStagingPlan(true, true, true, true);
+        const have = new Map(stock.map(i => [i.id, i.count]));
+        for (const { band, count } of HERB_DROPS) {
+            for (const item of Object.keys(band.inputs)) {
+                const id = objId(item);
+                const left = (have.get(id) ?? 0) - count;
+                expect(left).toBeGreaterThanOrEqual(0);
+                have.set(id, left);
+            }
+        }
+        expect(gemJobs(stock).at(-1)?.band).toBe('diamond');
+        for (const id of [1631, 111, 3002, 3004]) expect(have.has(id)).toBe(false);
+    });
     test('each leg from the cannon to the ridge lands on walkable ground', async () => {
         const { findLongPath, isTileWalkable } = await import('../../vendor/rs-sdk/sdk/pathfinding');
         for (const start of [[3287, 3810], [3288, 3808], [3286, 3808]] as const) {
