@@ -1857,6 +1857,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // A resumed assignment from Varrock East with the key and shield in the bank. Stop at the first Slayer credit
+    // to include the bank visits, journey and one kill without rolling a different second task.
+    ...([['blue dragons', 25, 500], ['black demons', 30, 1570], ['hellhounds', 31, 1160]] as const).map(([name, task, xp]): BenchCase => ({
+      key: 'extra:slayer-bank-taverley-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['2', 'CAP=2500'], timeoutMs: 90_000,
+      pass: s => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=' + name + ' credited=1 xp=' + xp) && !s.includes('HP_FLOOR escape'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3253, z: 3420, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 394: 60, 395: task }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
+        bank: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 1540, count: 1 }, { id: 995, count: 9000 },
+          { id: 175, count: 3 }, { id: 329, count: 30 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }] },
+    })),
     // Five hellhounds with a poison that runs since before the login, so the client shows no onset message. It takes about 55 HP.
     // The run must leave the chambers by teleport, take a dose and food at the bank, and end with no poison (slayerHandOver).
     { key: 'extra:slayer-hand-over-poison', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
