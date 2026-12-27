@@ -1175,6 +1175,10 @@ async function finishJournal(name: string, plan: ReturnType<typeof questContinua
             // The first Drezel trip takes 23 essence. Leave the Troll Romance supplies at Varrock.
             await bank(3253, 3420);
             await sweepFromSave(name, key);
+        } else if (key === 'tbwt') {
+            // Store the previous kit at the sweep's bank. Lubufu needs room for 20 unstackable fish.
+            await bank(2655, 3283);
+            await sweepFromSave(name, key);
         } else if (key === 'legends') {
             await step('scripts/route/morytania-prep.ts', 'exit');
             const result = await runChild(['scripts/aio-quester.ts', name, key, 'solo'], {
