@@ -74,6 +74,8 @@ describe('haggis-stage-seq', () => {
     });
     test('one pack takes the cannon to the spiders with prayer and poison cover', () => {
         const { stock } = buildStagingPlan(true, true, true);
+        // The long spider trip ate five sharks and left 43 HP at the ridge.
+        expect((wildPack.find(i => i.id === 385)?.amount ?? 0) - 5).toBeGreaterThanOrEqual(3);
         expect(wildPack.reduce((n, i) => n + ([2, 892].includes(i.id) ? 1 : i.amount), 0)).toBeLessThanOrEqual(28);
         for (const { id, amount } of wildPack) expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(amount);
     });
