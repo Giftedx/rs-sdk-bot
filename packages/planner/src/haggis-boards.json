@@ -4044,6 +4044,17 @@
    },
    "evidence": "MEASURED",
    "source": "scripts/generated/quest-desertrescue.ts 1,146 / 1,151t (burst: true, hosted-bench run 44865391541); irena.rs2:83 232,500 Agility XP",
+   "supplies": [
+    { "item": "desert shirt", "count": 1 },
+    { "item": "desert robe", "count": 1 },
+    { "item": "desert boots", "count": 1 },
+    { "item": "waterskin(4)", "count": 2 },
+    { "item": "shantay pass", "count": 1 },
+    { "item": "rune scimitar", "count": 1 },
+    { "item": "bronze bar", "count": 5 },
+    { "item": "feather", "count": 40 },
+    { "item": "shark", "count": 6 }
+   ],
    "at": "shantay-pass"
   },
   {

@@ -16,7 +16,9 @@
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
-import { nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { inMineJail, leaveMineJail } from '../../packages/core/src/walk';
+import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
 const ITEM = {
     scimitar: 1333, dShirt: 1833, dRobe: 1835, dBoots: 1837, sShirt: 1844, sRobe: 1845, sBoots: 1846, hammer: 2347,
@@ -198,11 +200,11 @@ try {
         await q.waitTicks(1);
     };
     // A talk in the camp or the mine: a Rowdy Guard's fight ends the talk, and the talk starts again after the fight.
-    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5, startedMessage?: RegExp) => {
+    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5, startedMessage?: RegExp, retry?: () => boolean) => {
         for (let k = 0; k < tries && !ok(); k++) {
             if (rowdy()) await fightRowdy(label);
-            await before?.();
-            await q.talk(label, re, pats, () => ok() || !!rowdy(), home, ticks, false, undefined, startedMessage);
+            if (await before?.() === false) continue;
+            await q.talk(label, re, pats, () => ok() || !!rowdy() || !!retry?.(), home, ticks, false, undefined, startedMessage);
         }
         if (!ok()) await q.fail(`talk ${label}`);
     };
@@ -214,6 +216,11 @@ try {
     // no key later.
     const captain = async () => {
         await q.walk('to captain', [{ x: CAPTAIN.x + 2, z: CAPTAIN.z, tol: 2 }]);
+        const tab = q.s.sdk.getState()?.combatStyle;
+        const style = captainStyle(tab, process.env.TOURIST_TRAP_STRENGTH === '1');
+        const change = (index: number) => setCombatStyleSeen(q.s, () => q.s.sdk.sendSetCombatStyle(index),
+            () => q.s.sdk.getState()?.combatStyle?.currentStyle === index);
+        if (style !== undefined && !await change(style)) await q.fail('captain Strength style unavailable');
         await q.talk('captain', /^mercenary captain$/i, [/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i],
             () => q.sawText(/guards gather around to watch the fight/i), CAPTAIN, 80);
         const hp0 = q.hp();
@@ -222,7 +229,13 @@ try {
             const c = q.npc(/^mercenary captain$/i);
             return q.hp() < hp0 || !!c?.inCombat || (c?.targetIndex ?? -1) >= 32768 || !!(q.pos() as any)?.combat?.inCombat;
         }, 8);
-        for (let k = 0; k < 30 && !q.has(ITEM.metalKey); k++) {
+        // Level-up dialogs can interrupt every swing from Strength 1. Count dry ticks, not dialog iterations.
+        const started = q.T();
+        const xp = () => q.s.sdk.getSkillXp('Hitpoints') ?? 0;
+        let lastDamage = started, lastXp = xp();
+        while (!q.has(ITEM.metalKey)) {
+            if (xp() > lastXp) { lastDamage = q.T(); lastXp = xp(); }
+            if (!captainFightActive(q.T() - started, q.T() - lastDamage)) break;
             await q.guard('captain fight');
             if (q.dialogOpen()) {
                 const d: any = q.s.sdk.getDialog();
@@ -239,6 +252,7 @@ try {
         // Close the metal key objbox before InvButtonHandler un-equips the scimitar.
         await q.waitUntil(() => q.dialogOpen(), 3);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8, true, ['R']);
+        if (style !== undefined && tab && !await change(tab.currentStyle)) await q.fail('captain style restore failed');
     };
     // A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
     // (8, mining_slave.rs2:145-200). From 8 on he trades again for an account that does not wear his clothes (:21-26).
@@ -249,15 +263,24 @@ try {
     const slave = async () => {
         const fails0 = q.msgCount(/^you fail!$/i);
         const guardNear = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^mercenary$/i.test(n.name) && n.distance <= 13);
-        const pickSafe = () => q.msgCount(/^you fail!$/i) - fails0 < 2 || !guardNear();
+        const pickSafe = () => FROM === 7 || safeLockPick(q.msgCount(/^you fail!$/i) - fails0, FROM === 6, guardNear());
+        const interrupted = () => q.msgCount(/you decide to try something else|a nearby guard spots you/i);
+        const jailed = () => inMineJail({ worldX: x(), worldZ: z(), level: q.lvl() });
+        let seen = interrupted();
         const again = { test: (t: string) => /give it another go/i.test(t) && pickSafe() } as unknown as RegExp;
         const stepBack = { test: (t: string) => /try something different/i.test(t) && !pickSafe() } as unknown as RegExp;
         // The recorded plan has the pages of 5: at 6 and later his talk starts elsewhere.
         await campTalk(FROM < 6 ? 'slave' : 'slave again', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, again, stepBack, /yes, i'll trade/i],
             () => SLAVE_CLOTHES.every(worn), SLAVE, 120, async () => {
+                if (jailed()) {
+                    if (await leaveMineJail(q.s, { ...CAPTAIN, level: 0 }) !== 'out') await q.fail('prison escape');
+                    await gateIn();
+                }
                 await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
                 if (!pickSafe()) await q.waitUntil(pickSafe, 40);
-            }, 15);
+                seen = interrupted();
+                return pickSafe() && !jailed();
+            }, 15, undefined, () => interrupted() > seen || jailed());
     };
     // The curtain (loc_1528 at 3291,3031) closes Siad's building and the planner treats it as open (rs-stun-toolkit
     // `q-the-tourist-trap.ts`, MIT, research/stun-toolkit-LICENSE.txt).

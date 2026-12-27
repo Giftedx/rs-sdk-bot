@@ -648,10 +648,74 @@ async function impFromTrees(name: string) {
     console.log(`IMP magicGain=${now - before}`);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp';
+export function checkArenaReward(before: number, after: number, stage: number | undefined) {
+    const gain = after - before;
+    if (stage !== 14 || gain !== 54_375) throw Error(`Fight Arena saved stage=${stage} Thieving gain=${gain}`);
+    return gain;
+}
+
+async function knightsFromArena(name: string) {
+    const { before, after } = await sweepFromSave(name, 'arena');
+    const gain = checkArenaReward(before.skills[17]!.xp, after.skills[17]!.xp, after.vars[17]);
+    console.log(`ARENA thievingGain=${gain}`);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick();
+    const stop = () => stopped || main.tick() - start >= 320;
+    try {
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+        await depositAllOpenBank(main, meter(main, 'Thieving'), stop);
+        const kit = [{ id: 561, amount: 49 }, { id: 379, amount: 4 }];
+        if (!main.sdk.getEquipment().some(i => i.id === 1387)) kit.push({ id: 1387, amount: 1 });
+        const take = await withdrawItemsBatchFast(main, kit, { stop });
+        if (!take.ok || !kit.every(i => countId(main, i.id) === i.amount)) throw Error('Knight pack ' + JSON.stringify(take));
+        await main.bot.closeBank();
+        if (countId(main, 1387) && !(await equipBatchFastOrBot(main, [1387], { stop })).ok) throw Error('Missing fire staff');
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Ardougne bank') && pass) throw Error('Knight bank logout failed');
+    }
+    const result = await runChild(['scripts/aio-skiller.ts', name, 'thieving', 'knights',
+        'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=auto', 'STUN_SUPERHEAT_IRON=to80'], {
+        ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0',
+    });
+    if (!/^RESULT ok\b/.test(result)) throw Error(result);
+    const { skills } = readPracticeSave(playerSavePath(name));
+    if (!(skills[17]!.xp >= xpForLevel(99) && skills[6]!.xp >= xpForLevel(80))) throw Error('Missing Thieving 99 or Magic 80');
+}
+
+export function checkDesertReward(before: number, after: number, stage: number | undefined) {
+    const gain = after - before;
+    if (stage !== 30 || gain < 232_500 || !Number.isSafeInteger(gain)) {
+        throw Error(`The Tourist Trap saved stage=${stage} Agility gain=${gain}`);
+    }
+    return gain;
+}
+
+async function sweepFromSave(name: string, quest: string, env: Record<string, string> = {}) {
+    assertSafeRehearsalAccounts(name);
+    const server = serverLineOf(readFileSync(resolveBotEnvPath(name), 'utf8'));
+    if (!server || !isLocalServer(server)) throw Error('Quest handoff requires the practice server');
+    const path = playerSavePath(name);
+    const before = readPracticeSave(path);
+    const start = readPlaytimeTicks(name);
+    const result = await runChild(['scripts/aio-quester.ts', name, 'sweep', quest], {
+        ...process.env, ...env, DEMO_OK: '', RANDOM_EVENTS: '0', QUEST_SWEEP_STRICT_SOURCES: '1',
+    });
+    if (!/^RESULT ok\b/.test(result)) throw Error(result);
+    const after = readPracticeSave(path);
+    const end = readPlaytimeTicks(name);
+    if (start === null || end === null || start >= end) throw Error('Missing saved quest clock ' + quest);
+    console.log(`QUEST ${quest} ticks=${end - start}`);
+    return { before, after };
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const woods = mode === 'woods' || mode === 'imp';
+    const imp = mode === 'imp' || mode === 'desert';
+    const woods = mode === 'woods' || imp;
     const herb = mode === 'herb' || woods;
     const west = mode === 'falador' || herb;
     const anvil = mode === 'anvil' || west;
@@ -728,7 +792,15 @@ async function stageBill(mode: BillMode) {
                 if (!await settle([main], pass, 'Overall supply handoff') && pass) throw Error('Staging logout failed');
             }
             if (woods) await cutAndBury(mainName);
-            if (mode === 'imp') await impFromTrees(mainName);
+            if (imp) await impFromTrees(mainName);
+            if (mode === 'desert') {
+                await knightsFromArena(mainName);
+                const { before, after } = await sweepFromSave(mainName, 'desertrescue', {
+                    TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1',
+                });
+                const gain = checkDesertReward(before.skills[16]!.xp, after.skills[16]!.xp, after.vars[197]);
+                console.log(`DESERT agilityGain=${gain}`);
+            }
         } finally {
             await stack.stop();
         }
@@ -862,6 +934,7 @@ if (import.meta.main) {
         else if (name === '--isolated-herb' && !mode) await runIsolated('herb');
         else if (name === '--isolated-woods' && !mode) await runIsolated('woods');
         else if (name === '--isolated-imp' && !mode) await runIsolated('imp');
+        else if (name === '--isolated-desert' && !mode) await runIsolated('desert');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

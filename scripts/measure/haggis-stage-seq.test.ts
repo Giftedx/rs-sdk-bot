@@ -9,13 +9,44 @@ import {
     kitchenPack,
     druidPack,
     woodcutReceipt,
+    checkDesertReward,
+    checkArenaReward,
     mergeBankStacks,
 } from './haggis-stage-seq';
 import { smithJobs } from './haggis-stage6';
+import { windTarget } from './haggis-tt-prep';
 import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('Wind Strike keeps the current duel and rotates away from blocked targets', () => {
+        const chicken = { kind: 'npc' as const, id: 41, name: 'Chicken', combatLevel: 1, x: 3229, z: 3300,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }], options: ['Attack'], hp: 3, maxHp: 3, healthPercent: 100,
+            distance: 2, inCombat: false, targetIndex: -1, lastCombatTick: null, animId: -1, spotanimId: -1 };
+        const flock = [
+            { ...chicken, index: 1, hp: 0 }, { ...chicken, index: 2, reachable: false },
+            { ...chicken, index: 3, inCombat: true, targetIndex: 32769 },
+            { ...chicken, index: 4 }, { ...chicken, index: 5, distance: 4, inCombat: true, targetIndex: 32770 },
+        ];
+        expect(windTarget(flock, 2, new Set())?.index).toBe(5);
+        expect(windTarget(flock, 2, new Set([5]))?.index).toBe(4);
+        expect(windTarget(flock, 2, new Set([4, 5]))).toBeUndefined();
+    });
+    test('the knights need the Fight Arena reward from this save', () => {
+        expect(checkArenaReward(0, 54375, 14)).toBe(54375);
+        expect(() => checkArenaReward(54375, 54375, 14)).toThrow();
+        expect(() => checkArenaReward(0, 54375, 12)).toThrow();
+    });
+    test('the desert sweep needs two fresh Agility picks and the finished quest in the save', () => {
+        expect(checkDesertReward(500, 233000, 30)).toBe(232500);
+        expect(() => checkDesertReward(116250, 232500, 30)).toThrow();
+        expect(() => checkDesertReward(0, 232500, 29)).toThrow();
+    });
+    test('the delivered bill covers desert access and the captain kit', () => {
+        const { stock } = buildStagingPlan(true);
+        for (const id of [1833, 1835, 1837, 1854, 1333]) expect(stock.find(s => s.id === id)?.count).toBeGreaterThanOrEqual(1);
+        expect(stock.find(s => s.id === 1823)?.count).toBeGreaterThanOrEqual(2);
+    });
     test('the woodcut handoff charges the relog and requires both saved 99s', () => {
         const bank = { playtime: 4400, relogs: 1 };
         const end = { playtime: 8190, relogs: 2, woodcutting: 1_000_000, prayer: 1_000_000 };

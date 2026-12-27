@@ -7,6 +7,7 @@
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import { selectMagicTarget } from '../../packages/core/src/magic-data';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
@@ -84,6 +85,12 @@ async function runFletch10(s: Session): Promise<string> {
     return `mode=fletch-10 ticks=${ticks} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)}`;
 }
 
+export function windTarget(npcs: Parameters<typeof selectMagicTarget>[0], own: number, avoid: ReadonlySet<number>) {
+    const mine = (n: typeof npcs[number]) => n.targetIndex === 32768 + own;
+    return npcs.filter(n => /^(chicken|rat|giant rat)$/i.test(n.name) && selectMagicTarget([n], n.id, avoid, own))
+        .sort((a, b) => Number(mine(b)) - Number(mine(a)) || a.distance - b.distance)[0];
+}
+
 async function runWind1To7(s: Session): Promise<string> {
     const t0 = s.tick();
     const xp0 = xp(s, 'Magic');
@@ -93,20 +100,26 @@ async function runWind1To7(s: Session): Promise<string> {
     let requests = 0;
     let prevXp = xp0;
     let lastCastTick = -99;
+    const own = (s.client as { selfSlot?: number })?.selfSlot ?? NaN;
+    const retry = new Map<number, number>();
+    let lastRequest = -99;
     while (s.tick() - t0 < 150 && (level(s, 'Magic') < 7 || xp(s, 'Magic') < targetXp)) {
         const nowXp = xp(s, 'Magic');
         if (nowXp > prevXp) {
             prevXp = nowXp;
             lastCastTick = s.tick() - 1;
+            retry.clear();
         }
         if (s.sdk.getState()?.dialog?.isOpen) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await tick(s, 1);
+            continue;
         }
-        const npcs = (s.sdk.getNearbyNpcs() ?? []).filter(
-            (n: any) => /^(chicken|rat|giant rat)$/i.test(n.name) && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text)),
-        );
-        const npc = npcs.sort((a: any, b: any) => a.distance - b.distance)[0];
-        if (npc && s.tick() - lastCastTick >= 5) {
+        for (const [index, until] of retry) if (until <= s.tick()) retry.delete(index);
+        const npc = windTarget(s.sdk.getNearbyNpcs() ?? [], own, new Set(retry.keys()));
+        if (npc && s.tick() - lastCastTick >= 5 && s.tick() - lastRequest >= 3) {
+            lastRequest = s.tick();
+            retry.set(npc.index, lastRequest + 8);
             await s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' });
             requests++;
         }
