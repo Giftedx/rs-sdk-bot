@@ -34,12 +34,12 @@ describe('haggis-stage-seq', () => {
         const { stock, carriers, batches } = buildStagingPlan(true, true);
         expect(carriers.filter(c => c.altar === 'air')).toHaveLength(7);
         expect(carriers.filter(c => c.altar === 'body')).toHaveLength(16);
-        expect(carriers.reduce((n, c) => n + c.loads * 27, 0)).toBe(stock.find(s => s.id === 1436)?.count);
+        expect(stock.find(s => s.id === 1436)?.count).toBe(carriers.reduce((n, c) => n + c.loads * 27, 0));
         const player = batches.flat();
         expect(player.some(i => i.id === 1437 || i.id === 1436)).toBe(false);
         for (const id of [1438, 1446]) {
             expect(player.filter(i => i.id === id)).toEqual([{ id, count: 1 }]);
-            expect(carriers.filter(c => carrierAltar(c.altar).talisman === id).length + 1).toBe(stock.find(i => i.id === id)?.count);
+            expect(stock.find(i => i.id === id)?.count).toBe(carriers.filter(c => carrierAltar(c.altar).talisman === id).length + 1);
         }
     });
     test('Wind Strike keeps the current duel and rotates away from blocked targets', () => {
