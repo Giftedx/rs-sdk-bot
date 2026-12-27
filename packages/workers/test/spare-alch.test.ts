@@ -144,6 +144,8 @@ test('the Guild visit is skipped while the last look and the refill give too few
     expect(guildLawsTooFew(order, [look(0, 0)], 2 * hour)).toBeNull();
     expect(guildLawsTooFew(order, [], hour)).toBeNull();
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
+    // The Runecraft loop makes its own laws, but it cannot run without the staff of water and the air runes of the store.
+    expect(guildLawsTooFew(guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '555:40,556:620' }), [look(0, 0)], 0)).toBeNull();
 });
 
 test('the Guild order replaces only the nature runes spent from the nail reserve', () => {

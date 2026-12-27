@@ -363,10 +363,12 @@ export function guildAffordable(id: number, want: number, stock: number, coins: 
 const LAW_REFILL_TICKS = 300;
 /**
  * The laws on the store's shelf when a visit cannot bring a quarter of the order, else null. The next step of the row then
- * buys at Lundail. Live: 786 laws at 18:18 and 0 at 19:56, and NotHaggis paid 294 ticks for 0 laws.
+ * buys at Lundail. Live: 786 laws at 18:18 and 0 at 19:56, and NotHaggis paid 294 ticks for 0 laws. An order with the staff
+ * of water always goes: no other step of the Runecraft row buys the staff, and the loop makes its own laws.
  */
 export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = Date.now()): number | null {
-    const laws = o.laws > 0 ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
+    const staff = Object.keys(o.held).some(id => id in GUILD_STAFF);
+    const laws = o.laws > 0 && !staff ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
     return laws !== null && laws < o.laws / 4 ? laws : null;
 }
 /** The laws on the store's shelf now, by the store visits that the account's fleet recorded. Undefined with no visit. */
