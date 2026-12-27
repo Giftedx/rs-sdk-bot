@@ -32,7 +32,9 @@ import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { slayerDelivery } from './bench-case-helpers';
-import { readPracticeSave, saveClock } from '../../packages/core/src/player-save';
+import { readPracticeSave, relogsOfSave, saveClock } from '../../packages/core/src/player-save';
+import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
+import { runChild } from '../../packages/core/src/run-child';
 import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
 import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -78,7 +80,7 @@ import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-st
 import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
 import { runQuestBall } from '../generated/quest-ball';
 import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
-import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToEdgeville, runDruidicRitualLowCombat, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
+import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToDraynor, gloryToEdgeville, runDruidicRitualLowCombat, runHaggisStage7, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
 const BANKER_SUFFIXES = ['k', 'l', 'm'] as const;
@@ -565,24 +567,65 @@ async function faladorQuests(main: Session, pack: ReturnType<typeof buildStaging
     console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
 }
 
-async function druidAndHerblore(main: Session, stop: () => boolean) {
+async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean) {
     const m = meter(main, 'Herblore');
     await runDruidicRitualLowCombat(main, m, 800, stop, 'taverley');
     const back = main.tick();
     if ((main.sdk.getSkillXp('Herblore') ?? 0) < 6250) throw Error('Missing Druidic Ritual reward');
     console.log(`DRUID ticks=${back - m.t0} xp=${main.sdk.getSkillXp('Herblore')}`);
-    await gloryToEdgeville(main, stop);
-    await walkWaypointsSafe(main, [[EDGEVILLE_BANK_SPOT.x, EDGEVILLE_BANK_SPOT.z, 1]], stop);
+    const bank = woods ? DRAYNOR_BANK : EDGEVILLE_BANK_SPOT;
+    await (woods ? gloryToDraynor : gloryToEdgeville)(main, stop);
+    await walkWaypointsSafe(main, [[bank.x, bank.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
     const start = main.tick();
     await finishHerblore(main, m);
     console.log(`HERB travel=${start - back} ticks=${main.tick() - start} xp=${main.sdk.getSkillXp('Herblore')}`);
+    if (!woods) return;
+    await depositAllOpenBank(main, m, stop);
+    const tools = [{ id: 1359, amount: 1 }, { id: 946, amount: 1 }];
+    const take = await withdrawItemsBatchFast(main, tools, { stop });
+    if (!take.ok || !tools.every(i => countId(main, i.id) === i.amount)) throw Error('Woodcut pack ' + JSON.stringify(take));
+    await send(main, m, { type: 'closeModal' });
+    await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb';
+type HandoffClock = { playtime: number; relogs: number };
+
+export function woodcutReceipt(bank: HandoffClock, end: HandoffClock & { woodcutting: number; prayer: number }) {
+    const ticks = end.playtime - bank.playtime, relogs = end.relogs - bank.relogs;
+    if (!(ticks > 0 && relogs >= 1 && end.woodcutting >= xpForLevel(99) && end.prayer >= xpForLevel(99))) {
+        throw Error('Incomplete woodcut handoff ' + JSON.stringify({ bank, end }));
+    }
+    return { ticks, relogs, charged: ticks + relogs * RELOG_PENALTY_TICKS };
+}
+
+async function cutAndBury(name: string) {
+    assertSafeRehearsalAccounts(name);
+    const server = serverLineOf(readFileSync(resolveBotEnvPath(name), 'utf8'));
+    if (!server || !isLocalServer(server)) throw Error('Woodcut handoff requires the practice server');
+    const path = playerSavePath(name);
+    const clock = () => {
+        const raw = readFileSync(path);
+        const stamp = relogsOfSave(raw);
+        if (!stamp) throw Error('Missing woodcut relog stamp');
+        return { playtime: saveClock(raw).playtime, relogs: stamp.relogs };
+    };
+    const bank = clock();
+    const result = await runChild(['scripts/generated/woodcutting.ts', name], {
+        ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0', WC_GIVERS: '', WC_SITE: 'draynor',
+        TARGET: '99', PRAYER_TARGET: '99', WC_BANK_BONES: '1', WC_BURY: '1', CAP: '9000',
+    });
+    if (!/^RESULT ok\b/.test(result)) throw Error(result);
+    const { skills } = readPracticeSave(path);
+    const receipt = woodcutReceipt(bank, { ...clock(), woodcutting: skills[8]?.xp ?? 0, prayer: skills[5]?.xp ?? 0 });
+    console.log('WOODS ' + JSON.stringify(receipt));
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const west = mode === 'falador' || mode === 'herb';
+    const herb = mode === 'herb' || mode === 'woods';
+    const west = mode === 'falador' || herb;
     const anvil = mode === 'anvil' || west;
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
@@ -619,7 +662,7 @@ async function stageBill(mode: BillMode) {
             try {
                 await tick(main, 2);
                 const m = meter(main, 'Runecraft');
-                const cap = mode === 'herb' ? 5000 : anvil ? 4000 : opener ? 2000 : 500;
+                const cap = herb ? 5000 : anvil ? 4000 : opener ? 2000 : 500;
                 const isStopped = () => stopped || main.tick() - start >= cap;
                 if (opener) {
                     await delivery(main, mainName, helpers[0]!, batches[0]!, isStopped, stop);
@@ -648,14 +691,15 @@ async function stageBill(mode: BillMode) {
                         const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
                         console.log('VAMPIRE ' + JSON.stringify(result));
                         if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
-                        if (west) await faladorQuests(main, falador, isStopped, mode === 'herb' ? druid : undefined);
-                        if (mode === 'herb') await druidAndHerblore(main, isStopped);
+                        if (west) await faladorQuests(main, falador, isStopped, herb ? druid : undefined);
+                        if (herb) await druidAndHerblore(main, isStopped, mode === 'woods');
                     }
                 }
                 pass = true;
             } finally {
                 if (!await settle([main], pass, 'Overall supply handoff') && pass) throw Error('Staging logout failed');
             }
+            if (mode === 'woods') await cutAndBury(mainName);
         } finally {
             await stack.stop();
         }
@@ -667,7 +711,7 @@ async function stageBill(mode: BillMode) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
             if (kitchen && (save.skills[12]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Crafting 99');
             if (west && ((save.skills[14]?.xp ?? 0) < xpForLevel(49) || (save.skills[3]?.xp ?? 0) < 158125)) throw Error('Missing Falador quest rewards');
-            if (mode === 'herb' && (save.skills[15]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Herblore 99');
+            if (herb && (save.skills[15]?.xp ?? 0) < xpForLevel(99)) throw Error('Missing Herblore 99');
             for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, anvil ? 99 : 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
                 // The saved current level includes Prayer points spent protecting the fight.
@@ -787,6 +831,7 @@ if (import.meta.main) {
         else if (name === '--isolated-anvil' && !mode) await runIsolated('anvil');
         else if (name === '--isolated-falador' && !mode) await runIsolated('falador');
         else if (name === '--isolated-herb' && !mode) await runIsolated('herb');
+        else if (name === '--isolated-woods' && !mode) await runIsolated('woods');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
