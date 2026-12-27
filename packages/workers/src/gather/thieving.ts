@@ -2510,6 +2510,7 @@ class GoldfarmEnd extends Error {
 }
 
 const STUN_BONE_IDS = new Set([526, 528, 530, 532, 534, 536]);
+const IRON_ORE = 440, IRON_BAR = 2351, COAL = 453;
 const STUN_RUNE_IDS = new Set([554, 555, 556, 557, 561, 564]);
 const STUN_STAFF_RUNE: Readonly<Record<number, readonly number[]>> = {
     554: [1387, 1393, 1401],
@@ -2634,9 +2635,10 @@ export async function runStunMultiplexAction(
         hasFood: () => boolean;
         eat: () => Promise<unknown>;
         extraAlchIds: ReadonlySet<number>;
+        superheatIron?: boolean;
         stop: () => boolean;
     },
-): Promise<'eat' | 'alch' | 'enchant' | 'bury' | 'fletch' | 'modal' | 'none'> {
+): Promise<'eat' | 'alch' | 'enchant' | 'superheat' | 'bury' | 'fletch' | 'modal' | 'none'> {
     const remaining = opts.stunUntil - s.tick();
     if (remaining <= 0 || opts.stop()) return 'none';
     const st = s.sdk.getState();
@@ -2654,17 +2656,19 @@ export async function runStunMultiplexAction(
     if (typeof s.direct !== 'function') return 'none';
     const magic = s.sdk.getSkill('Magic')?.level ?? s.sdk.getSkill('Magic')?.baseLevel ?? 1;
     const fletch = s.sdk.getSkill('Fletching')?.level ?? s.sdk.getSkill('Fletching')?.baseLevel ?? 1;
-    const plan = planStunGuest({ inv: s.sdk.getInventory() ?? [], eq: s.sdk.getEquipment?.() ?? [], magic, fletch, alchIds: opts.extraAlchIds, remaining });
+    const plan = planStunGuest({ inv: s.sdk.getInventory() ?? [], eq: s.sdk.getEquipment?.() ?? [], magic, fletch, alchIds: opts.extraAlchIds, remaining,
+        superheatIron: opts.superheatIron, smithing: opts.superheatIron ? s.sdk.getSkill('Smithing')?.level : undefined });
     if (!plan) return 'none';
     switch (plan.kind) {
         case 'alch':
             await s.direct({ type: 'spellOnItem', slot: plan.slot, spellComponent: Spells.HIGH_ALCHEMY, reason: 'SDK' });
             await waitTicks(s, Math.min(5, Math.max(1, opts.stunUntil - s.tick())));
             return 'alch';
+        case 'superheat':
         case 'enchant':
-            await s.direct({ type: 'spellOnItem', slot: plan.slot, spellComponent: plan.spell, reason: 'SDK' });
+            await s.direct({ type: 'spellOnItem', slot: plan.slot, spellComponent: plan.kind === 'superheat' ? Spells.SUPERHEAT : plan.spell, reason: 'SDK' });
             await waitTicks(s, Math.min(3, Math.max(1, opts.stunUntil - s.tick())));
-            return 'enchant';
+            return plan.kind;
         case 'bury':
             await s.direct({ type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' });
             await waitTicks(s, Math.min(2, Math.max(1, opts.stunUntil - s.tick())));
@@ -2681,6 +2685,7 @@ export async function runStunMultiplexAction(
 type StunGuestItem = { id: number; slot: number; count: number; optionsWithIndex?: readonly { text: string; opIndex: number }[] };
 export type StunGuestPlan =
     | { kind: 'alch'; slot: number }
+    | { kind: 'superheat'; slot: number }
     | { kind: 'enchant'; slot: number; spell: number }
     | { kind: 'bury'; slot: number; opIndex: number }
     | { kind: 'fletch'; source: number; target: number; count: number };
@@ -2693,6 +2698,8 @@ export function planStunGuest(o: {
     inv: readonly StunGuestItem[];
     eq: readonly { id: number }[];
     magic: number;
+    smithing?: number;
+    superheatIron?: boolean;
     fletch: number;
     alchIds: ReadonlySet<number>;
     remaining: number;
@@ -2703,8 +2710,13 @@ export function planStunGuest(o: {
         const target = inv.find(i => o.alchIds.has(i.id));
         if (target) return { kind: 'alch', slot: target.slot };
     }
-    // enchant sets p_delay(1), blocking OpNpc until World.processPlayers clears delayed at W+3.
+    // Superheat and enchant both set p_delay(1). Two coal can turn the iron into steel (superheat.rs2).
     if (remaining >= 3) {
+        if (o.superheatIron && magic >= 43 && (o.smithing ?? 0) >= 15 && countById(inv, COAL) < 2
+            && hasRunesOrStaff(inv, eq, [{ id: NATURE_RUNE, count: 1 }, { id: 554, count: 4 }])) {
+            const ore = inv.find(i => i.id === IRON_ORE);
+            if (ore) return { kind: 'superheat', slot: ore.slot };
+        }
         for (const item of inv) {
             const spec = STUN_ENCHANT_SPECS[item.id];
             if (spec && magic >= spec.level && hasRunesOrStaff(inv, eq, spec.runes)) return { kind: 'enchant', slot: item.slot, spell: spec.spell };
@@ -2781,6 +2793,18 @@ export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | 
     return n;
 }
 
+/** A fixed order, or only the casts still needed after the quest fights. Superheat gives 53 XP at 1x. */
+export function stunIronCasts(order: string | undefined, magicXp: number, xpRate = 25): number {
+    if (order === undefined) return 0;
+    if (/^to[1-9]\d?$/.test(order)) {
+        if (!Number.isFinite(magicXp) || magicXp < 0) throw Error('Stun iron needs a current Magic XP reading');
+        if (!Number.isSafeInteger(xpRate) || xpRate < 1) throw Error('Stun iron needs a positive integer XP_RATE');
+        return Math.max(0, Math.ceil((xpForLevel(Number(order.slice(2))) - magicXp) / (53 * xpRate)));
+    }
+    if (!/^\d+$/.test(order) || !Number.isSafeInteger(Number(order))) throw Error('STUN_SUPERHEAT_IRON expects a cast count or to<level>');
+    return Number(order);
+}
+
 export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
     const spotArg = cfg.spot ?? resolveSetting(cfg, 'KNIGHT_SPOT') ?? '';
     const spotMatch = spotArg.match(/^(\d+),(\d+)$/);
@@ -2792,6 +2816,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const TICKS = cfg.target?.capTicks ?? Number(resolveSetting(cfg, 'TICKS') ?? resolveSetting(cfg, 'CAP') ?? 9000);
     const explicitBankAt = resolveSetting(cfg, 'BANK_AT');
     const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
+    const heatOrder = resolveSetting(cfg, 'STUN_SUPERHEAT_IRON');
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const plateauDone = () => questFlags(s.client)?.some(f => f.name === 'Death Plateau' && f.state === 'complete') === true;
     const bankFood = (room: number) => {
@@ -3000,6 +3025,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let relogFails = 0;
     const xpOf = () => s.sdk.getSkillXp?.('Thieving') ?? 0;
     const xp0 = xpOf();
+    const magicXp0 = heatOrder ? s.sdk.getSkillXp('Magic') ?? NaN : 0;
+    const heatTarget = stunIronCasts(heatOrder, magicXp0, Number(resolveSetting(cfg, 'XP_RATE') ?? 25));
+    let bars = 0, heatTicks = 0;
+    const heatLeft = () => heatTarget - bars;
+    const needsOre = () => heatLeft() > 0 && countById(inv(), IRON_ORE) === 0;
     // The watches of one session: its end, its death and the tick tracker. A relog unbinds them before the planned
     // logout, so that logout is not read as the end of the run.
     const bindSession = (cur: Session) => {
@@ -3066,7 +3096,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             `hpMin=${hpMin} died=${died} banked=${banked} packCoins=${coins()} bigFood=${bigFood()} food=${food()} tradesIn=${tradesIn} tradeTicks=${tradeTicks} hp=${hp()} at=${p?.worldX},${p?.worldZ},${p?.level} ` +
             `idleNone=${idleWhy.none} idleFar=${idleWhy.far} idleUnreach=${idleWhy.unreachable} idleBanned=${idleWhy.banned} idleAvoid=${idleWhy.avoided} idleOption=${idleWhy.option} idleHp=${idleWhy.hp} idleStall=${idleWhy.stall} ` +
             `noopStun=${noopStun} noopFar=${noopFar} noopNear=${noopNear} knightsInView=${(knightsSeen / Math.max(1, knightPasses)).toFixed(2)} spot=${spot.x},${spot.z} refugeAt=${refugeAt} ` +
-            `relogs=${relogs} relogFails=${relogFails} relogMode=${relogMode} thievingLevel=${thievingBaseLevel()} xpGained=${xpOf() - xp0} xpPerTick=${((xpOf() - xp0) / Math.max(1, ticks)).toFixed(1)}`;
+            `relogs=${relogs} relogFails=${relogFails} relogMode=${relogMode} thievingLevel=${thievingBaseLevel()} xpGained=${xpOf() - xp0} xpPerTick=${((xpOf() - xp0) / Math.max(1, ticks)).toFixed(1)}` +
+            (heatOrder ? ` ironBars=${bars} heatTicks=${heatTicks} magicGained=${(s.sdk.getSkillXp('Magic') ?? 0) - magicXp0} magicLevel=${s.sdk.getSkill('Magic')?.baseLevel} magicStart=${magicXp0}` : '');
+        if (ok && (heatLeft() || (heatOrder?.startsWith('to') && (s.sdk.getSkill('Magic')?.baseLevel ?? 0) < Number(heatOrder.slice(2))))) {
+            ok = false;
+            why = 'stun iron target unmet';
+        }
         const finalLine = ok ? detail : `${why} ${detail} last=${lastFail}`;
         throw new GoldfarmEnd(ok, finalLine, { ticks, picks, fails, coinsGained: gained, banked, died, hpMin });
     };
@@ -3159,6 +3194,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (!opened) lastFail = `bank:${openRes.message ?? 'open failed'}`;
             if (!opened) {
                 if (++bankFails >= 3) bankEmpty = true;
+                if (bankEmpty && needsOre()) end(false, 'stun iron bank unavailable');
                 return;
             }
             const c = coins();
@@ -3166,6 +3202,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (fastBank) {
                 const depReqs: { id: number; amount?: number }[] = [];
                 const coinItem = c > 0 ? inv().find(i => COINS_RE.test(i.name)) : undefined;
+                if (heatTarget && countById(inv(), IRON_BAR)) depReqs.push({ id: IRON_BAR, amount: -1 });
                 if (coinItem) depReqs.push({ id: coinItem.id, amount: -1 });
                 for (const id of new Set(noteItems.map(n => n.id as number))) depReqs.push({ id, amount: -1 });
                 if (depReqs.length > 0) {
@@ -3187,11 +3224,17 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (knightPackDepositDue(inv().length)) {
                 await depositPack(
                     s,
-                    i => /^coins$/i.test(i.name) || FOOD_ORDER.some(re => re.test(i.name)) || (stunMuxEnabled && isStunMultiplexSupply(i, stunAlchIds)),
+                    i => /^coins$/i.test(i.name) || FOOD_ORDER.some(re => re.test(i.name)) || (heatLeft() > 0 && i.id === IRON_ORE) || (stunMuxEnabled && isStunMultiplexSupply(i, stunAlchIds)),
                 );
             }
             const food0 = inv().length;
             const room = () => 28 - inv().length - KEEP_FREE;
+            if (needsOre()) {
+                const batch = Math.min(heatLeft(), room() - Math.max(0, KNIGHT_FOOD_ROOM - food()));
+                if (batch <= 0) end(false, 'no room for stun iron beside food');
+                const result = await withdrawManyFast(s, [{ id: IRON_ORE, amount: batch }], { asNote: false });
+                if (!result.ok || needsOre()) end(false, 'stun iron withdrawal failed');
+            }
             const takeFood = bankFood(room());
             if (fastBank) {
                 const wReqs = takeFood.flatMap(f => toInstantBankWithdrawRequests(f.item.id, f.amount, f.item.count));
@@ -3267,8 +3310,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
 
     const stunMuxStop = () => died || stop() || now() >= TICKS || stopFilePresent() || targetReached();
     const stepStun = async (): Promise<boolean> => {
-        const stunUntilTick = tracker.readyTick();
+        // The tracker counts all sessions. The guest compares its deadline with this session's tick.
+        const stunUntilTick = tracker.readyTick() - tickBase;
         if (stunMuxEnabled) {
+            const started = s.tick();
+            const before = heatLeft() ? countById(inv(), IRON_BAR) : 0;
             const act = await runStunMultiplexAction(s, {
                 stunUntil: stunUntilTick,
                 hp,
@@ -3276,8 +3322,14 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 hasFood: () => food() > 0,
                 eat,
                 extraAlchIds: stunAlchIds,
+                superheatIron: heatLeft() > 0,
                 stop: stunMuxStop,
             });
+            if (act === 'superheat') {
+                if (countById(inv(), IRON_BAR) !== before + 1) end(false, 'stun iron bar unobserved');
+                bars++;
+                heatTicks += s.tick() - started;
+            }
             if (act !== 'none') return true;
         } else if (food() > 0 && hp() <= emergencyEatAt()) {
             await eat();
@@ -3293,6 +3345,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         magic: s.sdk.getSkill('Magic')?.level ?? 1,
         fletch: s.sdk.getSkill('Fletching')?.level ?? 1,
         alchIds: stunAlchIds,
+        superheatIron: heatLeft() > 0,
+        smithing: heatLeft() ? s.sdk.getSkill('Smithing')?.level : undefined,
         remaining: 8,
     }) !== undefined;
 
@@ -3340,7 +3394,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 const why = noKnightReason(knights.map(view));
                 idleTicks++;
                 idleWhy[why]++;
-                if (range === RANGE && why === 'none') {
+                // A knight can remain visible through a wall for hundreds of ticks. Search the other
+                // market tiles as for an empty view. Leave banned and event targets alone.
+                if (range === RANGE && (why === 'none' || why === 'unreachable' || why === 'far')) {
                     refugeWindow.none++;
                     idleNoneStreak++;
                     if (idleNoneStreak >= KNIGHT_PATROL_IDLE_TICKS && !died && !ended && !stop()) {
@@ -3634,7 +3690,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         console.log(
             `GOLDFARM ticks=${TICKS} pickTicks=${PICK_TICKS} eatAt=${eatAt()} maxHp=${maxHp()} bigFood=${bigFood()} notes=${notes().length} coins=${coins0} foodFrom=${FOOD_FROM || '-'}`,
         );
-        if (!targetReached() && (bigFood() < 2 || notes().length > 0 || diamondsToSell > 0)) {
+        if (heatTarget && (!stunMuxEnabled || relogMode === 'always' || (s.sdk.getSkill('Magic')?.level ?? 0) < 43
+            || (s.sdk.getSkill('Smithing')?.level ?? 0) < 15 || countById(inv(), COAL) >= 2
+            || !hasRunesOrStaff(inv(), s.sdk.getEquipment(), [{ id: NATURE_RUNE, count: heatTarget }, { id: 554, count: 4 * heatTarget }]))) {
+            end(false, 'stun iron needs Magic 43, Smithing 15, runes, no coal and available stuns');
+        }
+        if (!targetReached() && (bigFood() < 2 || notes().length > 0 || diamondsToSell > 0 || needsOre())) {
             await refill();
             if (diamondsToSell > 0) await sellDiamonds();
             if (bigFood() === 0 && bankEmpty && FOOD_FROM) await foodByTrade();
@@ -3670,7 +3731,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     continue;
                 }
             }
-            if ((bigFood() < 2 && low && !bankEmpty) || coins() >= BANK_AT || notes().length > 0) {
+            if ((bigFood() < 2 && low && !bankEmpty) || coins() >= BANK_AT || notes().length > 0 || needsOre()) {
                 await refill();
                 if (!canSkipKnightReturnWalk(s, randomEventsOf(s)?.avoid().npcs, banned, spot)) await walk(spot, 3);
                 continue;

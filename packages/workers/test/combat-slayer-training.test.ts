@@ -616,6 +616,22 @@ test('Slayer takes only castable travel supplies and tops up a held stack', () =
     expect(slayerWithdrawals([{ id: 772, count: 1 }], [{ id: 772, count: 1 }])).toEqual([]);
 });
 
+test('Taverley supplies travel together from the existing bank stop, after food, boosts and the gem', () => {
+    const key = { id: 1590, count: 1 }, shield = { id: 1540, count: 1 }, gem = { id: 4155, count: 1 };
+    const bank = [key, shield];
+    const both = [{ id: 1590, amount: 1 }, { id: 1540, amount: 1 }];
+    expect(slayerWithdrawals([], bank)).toEqual(both);
+    expect(slayerWithdrawals([], [key])).toEqual([]);
+    expect(slayerWithdrawals([], [shield])).toEqual([]);
+    expect(slayerWithdrawals([key], bank)).toEqual(both.slice(1));
+    expect(slayerWithdrawals([shield], bank)).toEqual(both.slice(0, 1));
+    expect(slayerWithdrawals([], bank, 99, 90, [shield])).toEqual(both.slice(0, 1));
+    const crowded = Array.from({ length: 19 }, () => ({ id: 329, count: 1 }));
+    expect(slayerWithdrawals(crowded, [...bank, gem])).toEqual([{ id: 4155, amount: 1 }, ...both]);
+    expect(slayerWithdrawals([...crowded, gem], [...bank, { id: 995, count: 900 }])).toEqual([{ id: 995, amount: 900 }]);
+    expect(slayerWithdrawals(crowded, [...bank, { id: 157, count: 2 }])).toEqual([{ id: 157, amount: 1 }]);
+});
+
 test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third teleport after two Camelot casts', () => {
     const bank = [{ id: 563, count: 15 }, { id: 556, count: 83 }, { id: 554, count: 8 },
         { id: 557, count: 9 }, { id: 555, count: 9 }];

@@ -261,6 +261,12 @@ const SLAYER_AFTER_LOST_CITY = {
 const keyTripPack = () => [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 555, count: 1 }, { id: 554, count: 1 },
     ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))];
 
+const HAGGIS_AFTER_SMITH_20 = {
+    position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 53, Smithing: 20, Cooking: 1 },
+    equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 564, count: 90 }, { id: 557, count: 810 }],
+    bank: [{ id: 1641, count: 9 }, { id: 1643, count: 81 }],
+};
+
 export function buildSkillerAndWorkerCases(): BenchCase[] {
   return [
     skiller('fishing', 'cage', 'gather_fish_catherby', ['cage', '1500'], { output: /totalCaught=(\d+)/ }),
@@ -1270,6 +1276,35 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 55, Hitpoints: 40 },
         inventory: [...Array.from({ length: 10 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 2000 }, { id: 52, count: 2000 }])] },
     })),
+    // Haggis after Fight Arena. The level-57 preset starts at 53,593 XP, 782 below the quest reward.
+    // Iron is unnoted at the bank, so every refill, bank visit and walk is on the clock.
+    ...(['off', 'auto', 'heat-off', 'heat-auto'] as const).map((mode): BenchCase => {
+      const heat = mode.startsWith('heat-');
+      return {
+        ...skiller('thieving', 'knights', 'fresh_lumbridge', ['TARGET_LEVEL=99', 'TICKS=6000',
+          `STUN_RELOG=${mode.endsWith('off') ? '0' : 'auto'}`, ...(heat ? ['STUN_SUPERHEAT_IRON=49'] : [])]),
+        key: `extra:haggis-knights-${mode}`, timeoutMs: 600_000,
+        presetConfig: { position: { x: 2654, z: 3283, level: 0 },
+          skills: { Thieving: 57, Hitpoints: 99, Attack: 99, Defence: 99, Strength: 99, Magic: 76, Smithing: 99, Agility: 77 },
+          equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 49 }],
+          bank: [{ id: 440, count: 49 }, { id: 379, count: 40 }] },
+        pass: s => ok(s) && /died=false .*relogFails=0 .*thievingLevel=99 /.test(s)
+          && (!heat || /ironBars=49 heatTicks=\d+ magicGained=64925 magicLevel=80\b/.test(s)),
+      };
+    }),
+    // Fight Arena grants 54,375 Thieving XP. On this same save pay for the walk to the knights
+    // and top up the Magic XP still needed for Charge after fighting with Fire Wave.
+    { key: 'extra:haggis-arena-knights', script: 'scripts/chain.ts', preset: 'quest_arena', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-quester.ts arena', 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=6000 STUN_RELOG=auto STUN_SUPERHEAT_IRON=to80'],
+      presetConfig: { position: PRESETS.quest_arena!.position, coins: 20,
+        skills: { ...SLAYER_AFTER_LOST_CITY.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Slayer: 99, Fishing: 99, Thieving: 1 },
+        varps: { ...SLAYER_AFTER_LOST_CITY.varps, 101: 22, 159: 12 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [{ id: 565, count: 60 }, { id: 556, count: 300 }, { id: 561, count: 49 },
+          ...[2434, 2434, 379, 379, 379, 379].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 440, count: 49 }, { id: 379, count: 40 }] },
+      pass: s => ok(s) && /qp=2 .*casts=[1-9]\d* .*thieving=54375\b.*died=false/.test(s)
+        && /died=false .*relogFails=0 .*thievingLevel=99 .*magicLevel=8\d\b/.test(s) && s.includes('ok=2 failed=0') },
     // The thieve-knights plan row as IronHaggis starts it (Thieving 68, Hitpoints 99) to Thieving 99, with the stun
     // relog off and on (STUN_RELOG, runGoldfarmKnights). ticks= counts logged-in ticks only, the board time.
     ...(['off', 'relog'] as const).map(mode => ({
@@ -1821,6 +1856,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 394: left, 395: task }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
+    })),
+    // A resumed assignment from Varrock East with the key and shield in the bank. Stop at the first Slayer credit
+    // to include the bank visits, journey and one kill without rolling a different second task.
+    ...([['blue dragons', 25, 500], ['black demons', 30, 1570], ['hellhounds', 31, 1160]] as const).map(([name, task, xp]): BenchCase => ({
+      key: 'extra:slayer-bank-taverley-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['2', 'CAP=2500'], timeoutMs: 90_000,
+      pass: s => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=' + name + ' credited=1 xp=' + xp) && !s.includes('HP_FLOOR escape'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3253, z: 3420, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 394: 60, 395: task }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
+        bank: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 1540, count: 1 }, { id: 995, count: 9000 },
+          { id: 175, count: 3 }, { id: 329, count: 30 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }] },
     })),
     // Five hellhounds with a poison that runs since before the login, so the client shows no onset message. It takes about 55 HP.
     // The run must leave the chambers by teleport, take a dose and food at the bank, and end with no poison (slayerHandOver).
@@ -3338,6 +3386,32 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 7 }, equipment: [{ id: 1381, count: 1, slot: 3 }], inventory: [{ id: 564, count: 50 }, { id: 555, count: 50 }], bank: [{ id: 1637, count: 14 }, { id: 1639, count: 18 }] } },
     { key: 'extra:haggis-smith-20', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts', preset: 'tutorial_done', scriptArgs: ['smith-20'], pass: ok, output: /\bticks=(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 43, Smithing: 1 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 20 }], bank: [{ id: 436, count: 14 }, { id: 438, count: 14 }, { id: 440, count: 6 }] } },
+    { key: 'extra:haggis-cook-35', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts',
+      preset: 'tutorial_done', scriptArgs: ['cook-35'], output: /\bticks=(\d+)/,
+      pass: s => ok(s) && /\blevel=3[5-9] wine=1 finalLevel=99 timer=\d+ .*mode=magic-anvil .*level=75\b/.test(s),
+      presetConfig: { ...HAGGIS_AFTER_SMITH_20, bank: [...HAGGIS_AFTER_SMITH_20.bank, { id: 1995, count: 600 }],
+        inventory: [...HAGGIS_AFTER_SMITH_20.inventory, ...[...Array.from({ length: 8 }, () => [2082, 2106]).flat(), 1987, 1937].map(id => ({ id, count: 1 }))] } },
+    { key: 'extra:haggis-magic-anvil', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/measure/haggis-tt-prep.ts',
+      preset: 'tutorial_done', scriptArgs: ['magic-anvil'], output: /\bticks=(\d+)/,
+      pass: s => ok(s) && /\blevel=75\b/.test(s),
+      presetConfig: HAGGIS_AFTER_SMITH_20 },
+    { key: 'extra:haggis-witch', script: 'scripts/aio-quester.ts', preset: 'quest_ball_partner', scriptArgs: ['ball'],
+      pass: s => ok(s) && /qp=4 .*hitpoints=\d+.*died=false/.test(s) && Number(/hitpoints=(\d+)/.exec(s)?.[1]) >= 158125,
+      presetConfig: { position: PRESETS.quest_ball_partner!.position,
+        skills: { Attack: 68, Strength: 1, Defence: 1, Hitpoints: 10, Magic: 75, Prayer: 43, Crafting: 99, Mining: 49,
+          Smithing: 99, Cooking: 99, Fletching: 99 }, varps: { 29: 2, 31: 100, 101: 5, 178: 3 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }, { id: 1059, count: 1, slot: 9 }],
+        inventory: [{ id: 1985, count: 1 }, { id: 565, count: 30 }, { id: 556, count: 150 }, { id: 2434, count: 1 },
+          ...Array.from({ length: 4 }, () => ({ id: 379, count: 1 }))] } },
+    ...([['dagger', 1231], ['whip', 4151]] as const).map(([weapon, id]): BenchCase => ({
+      key: 'extra:haggis-arena-' + weapon, script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['arena'],
+      pass: s => ok(s) && /qp=2 .*thieving=54375\b.*died=false/.test(s) && Number(/attack=(\d+)/.exec(s)?.[1]) >= 304375,
+      presetConfig: { position: PRESETS.quest_arena!.position, coins: 20,
+        skills: { ...SLAYER_AFTER_LOST_CITY.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Slayer: 99, Fishing: 99, Thieving: 1 },
+        varps: { ...SLAYER_AFTER_LOST_CITY.varps, 101: 22, 159: 12 },
+        equipment: [{ id, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
+        inventory: [2434, 2434, 379, 379, 379, 379].map(id => ({ id, count: 1 })) },
+    })),
     { key: 'extra:cook-catherby-shilo-99', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['cooking', 'food', '3500', 'shilo', 'TARGET_LEVEL=99'],
       timeoutMs: 900_000,
