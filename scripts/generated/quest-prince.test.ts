@@ -157,6 +157,14 @@ function runPrinceAtCombat75(
     return { code: res.exitCode, ...(JSON.parse(json) as { ok: boolean; msg: string; events: any[] }) };
 }
 
+test('Joe gets a fresh set from the pub if the first beer was lost to an interruption', () => {
+    const run = runPrinceAtCombat75('1', 1, { initialBeers: 3, attackLevel: 99, coins: 2, canTeleport: true });
+    expect(run.ok).toBe(true);
+    expect(run.events.filter(e => e.type === 'offer').map(e => e.beers)).toEqual([3, 3]);
+    expect(run.events.filter(e => e.label === 'rusty anchor beer')).toHaveLength(1);
+    expect(run.events.some(e => e.label === 'rusty anchor door out')).toBe(true);
+});
+
 test('Joe gets three beers in one conversation after two interrupted offers', () => {
     const run = runPrinceAtCombat75('1', 2);
     expect(run.ok).toBe(true);
