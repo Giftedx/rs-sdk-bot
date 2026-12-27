@@ -1030,7 +1030,10 @@ export async function acquireCosmicRunes(
         // Eat to the top-up line before the lever: the Wilderness (level 56 at Mage Arena) starts at full HP less one shark.
         const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
         if (q.hp() <= hpLine) await stealMeals(q, hpLine);
-        if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp} with no food to reach ${hpLine + 1} before the Wilderness`);
+        if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) {
+            const meals = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
+            await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp}, need ${hpLine + 1} before the Wilderness, ${meals} meals left`);
+        }
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
 
         if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
