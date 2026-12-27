@@ -9,7 +9,7 @@
 //   [UNLOCK_SUPERHEAT=1: Superheat Item makes the bars (superheatUnlock); without its level or runes the furnace does]
 //   [UNLOCK_BUCKET=1: buys the bucket for the pie of The Knight's Sword where the teleport lands]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for the casts of the quest sweep]
-import { parsePackKeep, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
+import { depositFast, parsePackKeep, withdrawFast, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -50,7 +50,7 @@ export function knifeKitGathers(packIds: Iterable<number>, bankIds: Iterable<num
     if (!bankIds) return [];
     const owned = new Set([...packIds, ...bankIds]);
     // A short walk to the foot of the tower pays. From Falador, crossing to Draynor and back costs more than plain mining.
-    const nearLog = !at || spawnsByDistance(NORMAL_LOG, { x: at.worldX, z: at.worldZ, level: at.level })
+    const nearLog = !at || owned.has(NORMAL_LOG) || spawnsByDistance(NORMAL_LOG, { x: at.worldX, z: at.worldZ, level: at.level })
         .some(t => Math.max(Math.abs(t.x - at.worldX), Math.abs(t.z - at.worldZ)) <= 32);
     return [NORMAL_LOG, KNIFE].filter(id => !owned.has(id) && (id !== NORMAL_LOG || nearLog)).map(id => ({ id, count: 1, how: 'spawn' }));
 }
@@ -337,7 +337,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         return !!p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
     };
     const startAtVarrock = near(VARROCK_EAST_BANK, 30);
-    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id), pos());
+    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id), pos() ?? undefined);
     for (const g of kit) {
         // The reset only saves ticks: a refused pickup leaves plain mining.
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);
@@ -372,13 +372,14 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
         if (logRow) await s.bot.withdrawItem(logRow, 1);
         else if (!startAtVarrock && bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0) > 0) {
+            // The starter axe works at level 1. Return it for the Firemaking row and free the iron ore slot.
             const axe = s.sdk.getState()?.bank?.items.find(i => i.id === 1351);
-            if (axe && (await s.bot.withdrawItem(axe, 1)).success) {
+            if (axe && (await withdrawFast(s, axe.id, 1)).success) {
                 await leaveBank(s);
                 await cutMiningLog(s, 'SMITH_LOG').catch(err => console.log('SMITH_LOG ' + String(err)));
                 if (!(await ensureBankOpen(s, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('bank after mining log unavailable');
                 const tool = s.sdk.getInventory().find(i => i.id === axe.id);
-                if (tool) await s.bot.depositItem(tool, 1);
+                if (tool) await depositFast(s, tool.id, 1);
             }
         }
     }
