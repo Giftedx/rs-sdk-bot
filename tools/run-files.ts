@@ -90,7 +90,7 @@ export function isReceiptFile(name: string): boolean {
     if (!/^seed-\d+\//.test(name)) return false;
     const path = name.slice(name.indexOf('/') + 1);
     return /^(?:report\.json|route-manifest\.json|[^/]+\.(?:log|modules\.json|sav))$/.test(path)
-        || /^trace\/[^/]+\/[^/]+\.(?:ticks|sav)$/.test(path);
+        || /^trace\/[^/]+\/[^/]+\.(?:ticks|sav|actions|jsonl)$/.test(path);
 }
 
 async function main(argv: string[]): Promise<number> {

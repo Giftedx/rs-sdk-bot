@@ -2256,7 +2256,7 @@ try {
                         // hp-floor stop). While one targets the bot, the wait and the walk hold Protect from Melee
                         // (gardenWalkPrayer); Missiles go on for the archers when the guard is off.
                         const selfSlot = (q.s.client as any)?.selfSlot;
-                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => gardenGuardThreat(n, selfSlot));
+                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => gardenGuardThreat(n, selfSlot, q.pos()));
                         let held = -1;
                         const hold = (prayer: number) => {
                             if (held === prayer) return;
