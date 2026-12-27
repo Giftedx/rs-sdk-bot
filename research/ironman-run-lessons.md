@@ -89,9 +89,29 @@ The audit verified 79 stages and 22 boards per seed, including packets and relog
 The board sums were 1,684,369 / 1,692,470 / 1,684,575.
 Defence finished at 30,818 / 31,480 / 30,978.
 
-To replay this order on a practice branch, select `ironman-plan-stages` for `route_chain` in the CI workflow.
-Use the JSON file contents for `public_plan`.
-For the local receipt check, set `IRONMAN_PUBLIC_PLAN` to the same JSON text.
+### Replay a practice order
+
+Use a clean practice branch. Push the commit you want to test. Use the same commit for the local audit.
+The PowerShell commands below select early Dragon Slayer. For early Grand Tree, change the file to `ironman-early-tree.json`.
+Read the settings from the verifier so the run includes packet traces, the Iron Man rules and the correct tick length.
+
+```powershell
+$env:IRONMAN_PUBLIC_PLAN = (Get-Content -Raw research/ironman-early-dragon.json).Trim()
+$routeArgs = bun -e 'import {proofSettings} from "./tools/ironman-receipts"; console.log("--no-cache --trace " + proofSettings(process.env.IRONMAN_PUBLIC_PLAN).sets.map(s => "--set " + s).join(" "))'
+$branch = git branch --show-current
+$commit = git rev-parse HEAD
+if ($LASTEXITCODE -eq 0 -and $branch -and $routeArgs) {
+    gh workflow run CI --ref $branch -f route_chain=ironman-plan-stages -f 'bench_seeds=7,8,9' -f "route_args=$routeArgs" -f "public_plan=$env:IRONMAN_PUBLIC_PLAN"
+}
+```
+
+After all three seeds finish, set `$run` to the run number. In the same shell, fetch the receipts and check all 22 boards.
+
+```powershell
+bun tools/run-files.ts $run --receipts --get
+bun tools/ironman-receipts.ts ".practice/run-files/$run" $commit 7,8,9 --qualify
+Remove-Item Env:IRONMAN_PUBLIC_PLAN
+```
 
 ## The order of the next account
 
