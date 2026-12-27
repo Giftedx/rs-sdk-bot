@@ -974,6 +974,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // bones. The second holds no bow: the staff of fire gives the fire runes of the strikes and of the heat.
     ...([
       { name: 'bow', by: 'bow', bank: [[554, 75], [556, 7], [558, 14], [1387, 1], [841, 1], [884, 93]] },
+      { name: 'mixed', by: 'bow', bank: [[554, 75], [556, 7], [558, 14], [1387, 1], [841, 1], [886, 135], [884, 88], [882, 85]] },
       { name: 'strikes', by: 'strikes', bank: [[554, 16], [556, 33], [558, 14], [1387, 1], [561, 1], [3125, 1]] },
     ] as const).map(c => ({ key: `extra:tbwt-few-runes-${c.name}`, script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],

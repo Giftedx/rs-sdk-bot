@@ -15,6 +15,16 @@ import { magicKit, rangedKit, denseSpawns, killSpawns } from '../src/gather';
 import { classifyTick, startLedger } from '../src/ledger';
 import { safeCandidates } from '../src/combat-end';
 
+test('a quest bow can fire its selected arrows, even when a larger stack is too strong', () => {
+    const short = { id: 841, count: 1 }, steel = { id: 886, count: 135 }, oak = { id: 843, count: 1 };
+    const pack = [short, steel, { id: 884, count: 88 }, { id: 882, count: 85 }];
+    expect(rangedKit(pack)).toEqual({ bow: 841, arrows: 884 });
+    expect(rangedKit([short, steel])).toBeNull();
+    expect(rangedKit([...pack, oak], 5)).toEqual({ bow: 843, arrows: 886 });
+    expect(rangedKit([...pack, oak], 4)).toEqual({ bow: 841, arrows: 884 });
+    expect(rangedKit([short, { id: 884, count: 1 }], 1, 1)).toEqual({ bow: 841, arrows: 884 });
+});
+
 test('loadTravel cache matches cold parse and recovers cleanly from corrupt cache files', () => {
     const dir = mkdtempSync(join(tmpdir(), 'travel-cache-'));
     try {
