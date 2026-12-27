@@ -96,13 +96,15 @@ async function withdrawStage4Pack(main: Session, featherCount: number): Promise<
         }
         await waitUntil(main, () => inv(main).length === 0, { timeoutTicks: 10 });
     }
+    const glory = FISHING_GLORY_IDS.find(id => main.sdk.getState()?.bank?.items.some(i => i.id === id && i.count > 0));
+    if (glory === undefined) throw Error('haggis-stage4: missing charged glory');
     const items: ReadonlyArray<readonly [number, number, number]> = [
         [OBJ_SWAMP_PASTE, 1, 1],
         [OBJ_FLY_ROD, 1, 1],
         [OBJ_FEATHER, -1, featherCount],
         [OBJ_KNIFE, 1, 1],
         [OBJ_LOGS, 1, 1],
-        [OBJ_GLORY_4, 1, 1],
+        [glory, 1, 1],
     ];
     for (const [id, withdrawAmt, minCount] of items) {
         const bankItem = main.sdk.getState()?.bank?.items.find(i => i.id === id);

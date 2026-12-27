@@ -830,7 +830,30 @@ async function burnFromAltar(name: string) {
     console.log(`FIRES ticks=${after - before} lit=${phases.logsLit} burn=${phases.fmBurnTicks}`);
 }
 
-async function westernQuests(name: string) {
+export function checkArdougneSave(quest: number | undefined, mining: number, fishing: number) {
+    if (quest !== 12 || !(mining >= xpForLevel(99) && fishing >= xpForLevel(99))) {
+        throw Error(`Incomplete Ardougne save Sea Slug=${quest} Mining=${mining} Fishing=${fishing}`);
+    }
+}
+
+async function gatherFromFalls(name: string) {
+    const path = playerSavePath(name);
+    const start = readHandoffClock(path);
+    const mine = await runChild(['scripts/route/zoo-iron.ts', name, '99'], { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0' });
+    if (!/^RESULT ok\b/.test(mine)) throw Error(mine);
+    const mined = readHandoffClock(path);
+    console.log(`MINE ticks=${mined.playtime - start.playtime}`);
+    const { phases } = await runHaggisStage4(name, { featherCount: 800 });
+    const { skills, vars } = readPracticeSave(path);
+    checkArdougneSave(vars[159], skills[14]!.xp, skills[10]!.xp);
+    const end = readHandoffClock(path);
+    if (!(mined.playtime > start.playtime && end.playtime > mined.playtime && end.relogs - start.relogs >= 2)) {
+        throw Error('Missing Ardougne clock');
+    }
+    console.log(`FISH ticks=${end.playtime - mined.playtime} seaSlug=${phases.seaSlugTicks} fly=${phases.flyFishingTicks}`);
+}
+
+async function westernQuests(name: string, gather: boolean) {
     await burnFromAltar(name);
     const cannon = await sweepFromSave(name, 'dwarfcannon');
     if (cannon.after.vars[0] !== 11) throw Error('Missing Dwarf Cannon completion');
@@ -838,6 +861,7 @@ async function westernQuests(name: string) {
     if (falls.after.vars[65] !== 10 || falls.after.skills[2]!.xp - falls.before.skills[2]!.xp < 343750) {
         throw Error('Missing Waterfall reward');
     }
+    if (gather) await gatherFromFalls(name);
     const { after } = await sweepFromSave(name, 'zanaris');
     checkWesternSave(after.vars, after.skills[11]!.xp);
 }
@@ -880,10 +904,10 @@ async function slayerFromShed(name: string) {
     console.log('SLAYER ' + JSON.stringify(slayerReceipt(bank, readHandoffClock(path), readPracticeSave(path).skills)));
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer';
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const western = mode === 'western' || mode === 'slayer';
+    const western = mode === 'western' || mode === 'slayer' || mode === 'ardougne';
     const altars = mode === 'altars' || western;
     const desert = mode === 'desert' || altars;
     const imp = mode === 'imp' || desert;
@@ -994,7 +1018,7 @@ async function stageBill(mode: BillMode) {
                 if (altars) {
                     await altarFromSave(mainName, 'air', carriers);
                     await altarFromSave(mainName, 'body', carriers);
-                    if (western) await westernQuests(mainName);
+                    if (western) await westernQuests(mainName, mode === 'ardougne');
                     if (mode === 'slayer') await slayerFromShed(mainName);
                 }
             }
@@ -1136,6 +1160,7 @@ if (import.meta.main) {
         else if (name === '--isolated-altars' && !mode) await runIsolated('altars');
         else if (name === '--isolated-western' && !mode) await runIsolated('western');
         else if (name === '--isolated-slayer' && !mode) await runIsolated('slayer');
+        else if (name === '--isolated-ardougne' && !mode) await runIsolated('ardougne');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');

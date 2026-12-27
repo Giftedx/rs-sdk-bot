@@ -5110,6 +5110,7 @@
   {
    "id": "rival-seaslug",
    "label": "Sea Slug (Fishing 1-74)",
+   "supplies": [{ "item": "swamp paste", "itemId": 1941, "count": 1 }],
    "serves": [
     "fishing",
     "questpoints"

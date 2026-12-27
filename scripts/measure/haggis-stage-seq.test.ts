@@ -7,6 +7,7 @@ import {
     buildStagingPlan,
     firemakingPack,
     checkWesternSave,
+    checkArdougneSave,
     slayerReceipt,
     gemJobs,
     kitchenPack,
@@ -24,6 +25,16 @@ import { OBJ_GLORY_4 } from '../gathering-specialist-lib';
 import { meter, openBank } from '../../packages/practice/src/floor-lib';
 
 describe('haggis-stage-seq', () => {
+    test('the Ardougne trips require Sea Slug and both finishes on the same save', () => {
+        const { stock } = buildStagingPlan(true, true, true);
+        for (const [id, count] of [[1941, 1], [1275, 1], [309, 1], [314, 800]] as const) {
+            expect(stock.find(i => i.id === id)?.count ?? 0).toBeGreaterThanOrEqual(count);
+        }
+        expect(() => checkArdougneSave(12, 1_000_000, 1_000_000)).not.toThrow();
+        expect(() => checkArdougneSave(11, 1_000_000, 1_000_000)).toThrow();
+        expect(() => checkArdougneSave(12, 1, 1_000_000)).toThrow();
+        expect(() => checkArdougneSave(12, 1_000_000, 1)).toThrow();
+    });
     test('the Slayer finish requires all five saved skills and counts the key trip and every relog', () => {
         const start = { playtime: 15400, relogs: 90 };
         const end = { playtime: 66750, relogs: 97 };
