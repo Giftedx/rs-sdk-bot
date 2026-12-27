@@ -23,6 +23,13 @@ import { applyPreset } from '../../packages/practice/src/presets';
 import { runBotName } from '../../packages/practice/src/prove';
 import { ISOLATED, pointBotAt, startIsolatedStack } from '../../packages/practice/src/rehearse';
 import { playerSavePath } from '../../packages/practice/src/save-library';
+import { serverLineOf } from '../../packages/core/src/bot-env-server';
+import { isLocalServer } from '../../packages/core/src/localserver';
+import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
+import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
+import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
+import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
+import { slayerDelivery } from './bench-case-helpers';
 import { GLORY_IDS } from '../fast-skills-lib';
 import {
     HELPER_SPAWN,
@@ -205,7 +212,7 @@ function ensurePackedGameAssets(): void {
 
 async function depositAllOpenBank(main: Session, m: ReturnType<typeof meter>, isStopped: () => boolean): Promise<void> {
     if (dialogOpen(main)) await send(main, m, { type: 'closeModal' });
-    if (await openBank(main, m) < 0) throw Error('haggis-stage-seq: Draynor bank did not open');
+    if (await openBank(main, m) < 0) throw Error('haggis-stage-seq: bank did not open');
     const seen = new Set<number>();
     for (const it of inv(main)) {
         if (seen.has(it.id)) continue;
@@ -213,7 +220,62 @@ async function depositAllOpenBank(main: Session, m: ReturnType<typeof meter>, is
         await send(main, m, { type: 'bankDeposit', slot: it.slot, amount: -1 });
     }
     const cleared = await waitUntil(main, () => inv(main).length === 0 || isStopped(), { timeoutTicks: 15 });
-    if (!cleared || inv(main).length > 0) throw Error('haggis-stage-seq: failed clearing inventory at Draynor bank');
+    if (!cleared || inv(main).length > 0) throw Error('haggis-stage-seq: failed clearing inventory at bank');
+}
+
+/** AIO practice only. One save carries the trade through Entrana and the Slayer handoff. */
+async function stageSlayer(name: string, mode: string, courier?: string) {
+    const key = mode === 'key-pack', whip = key || mode === 'deliver-whip';
+    if (!key && !whip && mode !== 'deliver-dagger') throw Error('unknown Slayer preparation');
+    assertSafeRehearsalAccounts(name, courier);
+    if (!/^aiob[a-z0-9_]{1,7}$/i.test(name) || (key ? courier !== undefined : courier !== name + 'b')) throw Error('expected bench actors');
+    const endpoint = (actor: string) => serverLineOf(readFileSync(resolveBotEnvPath(actor), 'utf8'));
+    const server = endpoint(name);
+    if (!server || !isLocalServer(server) || (courier && endpoint(courier) !== server)) throw Error('expected one practice server');
+    const kit = slayerDelivery(whip);
+    let stopped = false;
+    const onStop = async () => { stopped = true; };
+    const main = await openBot(name, { onStop });
+    const start = main.tick(), stop = () => stopped || main.tick() - start > 400;
+    const m = meter(main, 'Slayer');
+    try {
+        await tick(main, 2);
+        if (courier) {
+            if (inv(main).length) throw Error('delivery requires a clear pack');
+            const helper = await openBot(courier, { onStop });
+            const expected = Object.fromEntries(kit.offer.map(i => [i.id, i.count]));
+            const arm = startHelperTradeArm(helper, name, stop, undefined, new Set(kit.offer.map(i => i.id)));
+            try {
+                await receiveTradeFast(main, helper, expected, stop, arm);
+                if (!kit.offer.every(i => countId(main, i.id) === i.count)) throw Error('trade quantities differ');
+            } finally {
+                arm.close();
+                await settleHelper(helper);
+            }
+        } else {
+            if (!await castTeleport(main, { spell: 'magic:varrock_teleport', x: 3212, z: 3424 }, stop)) throw Error('return to Varrock');
+            await walkWaypointsSafe(main, [[3253, 3420, 2]], stop);
+        }
+        await depositAllOpenBank(main, m, stop);
+        const banked = () => kit.bank.every(i => main.sdk.getState()?.bank?.items.some(b => b.id === i.id && b.count >= i.count));
+        if (!key && !await waitUntil(main, banked, { timeoutTicks: 8 })) throw Error('bank did not confirm the delivery');
+        const pack = key ? kit.key : kit.swamp;
+        const take = await withdrawItemsBatchFast(main, pack.map(({ id, count }) => ({ id, amount: count })), { stop });
+        if (!take.ok || !pack.every(i => countId(main, i.id) === i.count)) throw Error('pack short: ' + JSON.stringify(take));
+        await send(main, m, { type: 'closeModal' });
+        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        if (key) {
+            if (!(await equipBatchFastOrBot(main, [4151, 1725], { stop })).ok) throw Error('key trip gear');
+        } else if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) {
+            throw Error('Lumbridge arrival');
+        }
+        if (stop()) throw Error('Slayer preparation stopped');
+    } catch (e) {
+        await settle([main], false, String(e)).catch(() => {});
+        throw e;
+    }
+    const label = key ? mode : 'delivery-' + (whip ? 'whip' : 'dagger');
+    if (!await settle([main], true, label + ' ticks=' + (main.tick() - start))) throw Error('Slayer preparation logout failed');
 }
 
 /** Teleports post-Stage-1 account from Lumbridge Kitchen to Draynor Bank, banks Stage 2..7 supplies via trade, and equips Stage 2 kit. */
@@ -421,7 +483,9 @@ async function runIsolated(): Promise<void> {
 
 if (import.meta.main) {
     try {
-        await runIsolated();
+        const [name, mode, courier] = process.argv.slice(2);
+        if (name && mode) await stageSlayer(name, mode, courier);
+        else await runIsolated();
         process.exit(0);
     } catch (err) {
         console.error(`STAGE_SEQ fail ${err instanceof Error ? err.message : String(err)}`);

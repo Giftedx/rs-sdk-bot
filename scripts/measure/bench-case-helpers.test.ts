@@ -5,6 +5,26 @@ import { agilityFixturePreset, bothEntries, NATIVE_NULL_VARPS } from './bench-ca
 import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
+import { baseId } from '../../packages/core/src/obj-pack';
+
+test('Slayer staging moves only tradeable stock and requires the handoff, quest, and five level 99s', () => {
+    const cases = buildSkillerAndWorkerCases();
+    for (const weapon of ['whip', 'dagger']) {
+        const c = cases.find(c => c.key === 'extra:slayer-haggis-delivery-' + weapon)!;
+        expect(c.presetConfig!.bank).toEqual([{ id: 294, count: 1 }]);
+        expect(c.presetConfig!.varps).toMatchObject({101: 18, 147: 0});
+        const kit = c.companions![0]!.presetConfig!.inventory!;
+        const sent = new Map(kit.map(i => [baseId(i.id), i.count]));
+        expect(sent.size).toBe(kit.length);
+        expect(sent.get(weapon === 'whip' ? 4151 : 1231)).toBe(1);
+        expect(sent.get(385)).toBe(weapon === 'whip' ? 68 : 60);
+        for (const id of [294, 772, 1590]) expect(sent.has(id)).toBe(false);
+        expect(c.pass('RESULT ok ok=5 failed=0')).toBe(false);
+        const steps = c.scriptArgs!.join(' ');
+        expect(steps).toContain('zanaris');
+        expect(steps.includes('dusty-key')).toBe(weapon === 'whip');
+    }
+});
 
 test('the Lundail detour needs five paid laps, including when a fall costs one circuit its bonus', () => {
     const pass = buildSkillerAndWorkerCases().find(c => c.key === 'extra:lundail-wild-laps')!.pass;
