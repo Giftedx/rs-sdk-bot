@@ -46,7 +46,7 @@ import {
     weaveCooldownTick,
     withdrawFastOrBot,
 } from './tick-combat';
-import { awaitRespawn, watchNpcRespawns } from './npc-spot';
+import { awaitRespawn, meleeStand, watchNpcRespawns } from './npc-spot';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { watchFightTicks } from './swing-gaps';
 import {
@@ -615,7 +615,23 @@ export function genericCombatNpc<T extends { id: number; distance: number; reach
 export function combatTargetPicker(s: CombatSession, target: string) {
     const retry = new Map<number, number>();
     return {
-        missed: (index: number) => { retry.set(index, s.tick() + 12); },
+        async recover(index: number, site: { x: number; z: number }, failed: Set<string>,
+            walk: (x: number, z: number, tol: number) => Promise<boolean>) {
+            retry.set(index, s.tick() + 12);
+            const st = s.sdk.getState(), p = st?.player;
+            const npc = st?.nearbyNpcs.find(n => n.index === index);
+            if (!p || p.combat?.inCombat || !npc || npc.hp === 0 || npc.inCombat !== false || npc.targetIndex !== -1
+                || !genericCombatNpcIds(target).has(npc.id) || isNpcTargetingOtherPlayer(st, npc, resolveSelfSlot(st, s.client))) return;
+            // A second click from the same side cannot cross a wall or table. Try a different side once.
+            const spawn = { x: npc.tileX ?? npc.x, z: npc.tileZ ?? npc.z };
+            const skip = new Set(failed).add(`${p.worldX},${p.worldZ}`);
+            const stand = meleeStand(s, { index, spawn, size: npc.size ?? 1, dueTicks: 0 }, skip);
+            if (!stand || Math.max(Math.abs(site.x - stand.x), Math.abs(site.z - stand.z)) > 14) return;
+            const arrived = await walk(stand.x, stand.z, 0);
+            const after = s.sdk.getState()?.player;
+            if (arrived && after?.worldX === stand.x && after.worldZ === stand.z) retry.delete(index);
+            else failed.add(`${stand.x},${stand.z}`);
+        },
         pick(st: ReturnType<CombatSession['sdk']['getState']>) {
             const self = resolveSelfSlot(st, s.client);
             const npcs = st?.nearbyNpcs ?? [];
@@ -3623,7 +3639,7 @@ export async function runGenericCombatSession(
                 sent,
             });
             if (res.dead) kills++;
-            if (res.missed) targets.missed(monster.index);
+            if (res.missed && !travelStop() && !lifeDied()) await targets.recover(monster.index, conf.spot, failedStands, siteWalk);
             if (res.leaveFight) await bankUntil();
         }
         } finally {
@@ -4266,7 +4282,7 @@ export async function runMeleeGatherCli(
                 sent,
             });
             if (res.dead) kills++;
-            if (res.missed) targets.missed(monster.index);
+            if (res.missed && !travelStop() && !lifeDied()) await targets.recover(monster.index, conf.spot, failedStands, siteWalk);
             if (res.leaveFight) await bankUntil();
         }
         } finally {

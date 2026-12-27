@@ -133,6 +133,15 @@ export function respawnStand(
         .sort((a, b) => cheb(a, me) - cheb(b, me))[0];
 }
 
+/** Find a side from which the player can hit the footprint, whether occupied now or due to respawn. */
+export function meleeStand(s: CombatSession, due: DueSpawn | null, skip: ReadonlySet<string>) {
+    const p = s.sdk.getState()?.player;
+    if (!p || !due) return undefined;
+    const here = { x: p.worldX, z: p.worldZ, level: p.level ?? 0 };
+    const step = clientStep(s.client, () => here);
+    return respawnStand(due, here, skip, step && ((a, b) => step({ ...a, level: here.level }, { ...b, level: here.level })));
+}
+
 /** True when strikeOnSight can send the attack itself (attackNpcNonBlocking's direct path). */
 export function canStrikeInTick(s: CombatSession): boolean {
     return typeof s.direct === 'function' && typeof s.onTick === 'function' && typeof s.tick === 'function'
@@ -194,11 +203,7 @@ export async function awaitRespawn<T extends StrikeNpc>(
 ): Promise<T | null> {
     const p = s.sdk.getState()?.player;
     const here = p ? { x: p.worldX, z: p.worldZ } : undefined;
-    const level = p?.level ?? 0;
-    const step = clientStep(s.client, () => (here ? { ...here, level } : null));
-    const stand = here
-        ? respawnStand(o.spotter.next(s.tick()), here, o.failedStands, step && ((a, b) => step({ ...a, level }, { ...b, level })))
-        : undefined;
+    const stand = meleeStand(s, o.spotter.next(s.tick()), o.failedStands);
     if (here && stand && cheb(stand, o.site) <= (o.leash ?? 14) && cheb(stand, here) > 0) {
         if (!(await o.step(stand.x, stand.z))) o.failedStands.add(`${stand.x},${stand.z}`);
         return null;
