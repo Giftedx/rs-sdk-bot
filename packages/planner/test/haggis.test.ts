@@ -84,6 +84,20 @@ test('the historical 19 skills and 145 QP cannot win public Overall or Quest Poi
     expect(finish(schedule([{ id: 'questpoints', label: 'QP', rule: { kind: 'qp', leaderPoints: 147, leaderTicks: 500, maxPoints: 145 } }], acts, opts), 'questpoints').status).toBe('NEVER');
 });
 
+test('Waterfall can stage Prayer without borrowing later Thieving stuns', () => {
+    const boards = boardsFromSnapshot({ takenAt: '', boards: [{ board: 'Overall', rows: [{ name: 'leader', level: 1980, ticks: 99854 }] }] });
+    const acts = haggisActivities();
+    for (const mode of ['floor', 'realistic'] as const) {
+        const r = scheduleOverall(boards, acts, { mode, tricks: new Set(), travel: haggisTravel(),
+            disable: new Set(['rival-bury-in-knife-wc']), force: { 'slayer-start': 'waterfall' } });
+        expect(r.blocked).toEqual([]);
+        expect(r.overallFinish).toBeGreaterThan(0);
+        const prayer = r.order.find(p => p.id === 'prayer')!;
+        expect(prayer.ticks).toBe(1260);
+        expect(prayer.landsAt).toBeLessThanOrEqual(r.order.find(p => p.id === 'slayer-stage')!.start);
+    }
+});
+
 test('public Overall can finish melee on Slayer and keep all 147 points on their own clock', () => {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });

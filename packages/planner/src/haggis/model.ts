@@ -288,6 +288,12 @@ export function chooseVariants(activities: Activity[], opts: ScheduleOptions, le
 // boards closed. Keep the quest rewards on the Quest Points clock and keep the top-ups as zero-work checks.
 function earlySlayerActivity(a: Activity): Activity {
     switch (a.id) {
+        case 'prayer':
+            // Both gates precede Slayer. Only an earlier host, such as Woodcutting, can absorb this work.
+            return a.inside === 'thieve' ? { ...a, inside: undefined } : a;
+        case 'magic':
+            // The jewellery ladder starts at 7. Wind Strike or Imp Catcher supplies the first levels.
+            return { ...a, inside: a.inside === 'thieve' ? undefined : a.inside, minLevel: { ...a.minLevel, magic: 7 } };
         case 'quest-zanaris':
             return { ...a, requires: ['slayer-stage'], minLevel: { crafting: 31, woodcutting: 36, prayer: 43 },
                 at: 'lumbridge-spawn', endAt: 'lumbridge-spawn' };
