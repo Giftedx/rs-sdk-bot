@@ -895,6 +895,20 @@ export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number 
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
 export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && MEAL_SET.has(id);
+
+// A full withdrawal replaces the pack's meals only if it supplies every requested type as well as the fight minimum.
+// Exclude edible quest inputs. A substituted or partial kit may depend on the food already in the pack.
+export function fullFightWithdrawal(fight: number, food: ReadonlyMap<number, number>, withdraw: readonly Item[], need: ReadonlyMap<number, number>): boolean {
+    if (fight <= 0) return false;
+    let requested = 0;
+    for (const [id, count] of food) {
+        if (!MEAL_SET.has(id)) continue;
+        if (countItems(withdraw, id) < count + (need.get(id) ?? 0)) return false;
+        requested += count;
+    }
+    return requested >= fight;
+}
+
 // The withdraw rows a sturdy account (STURDY Hitpoints and Defence) leaves in the bank when the quest inputs do not fit:
 // every MEALS row that is not a quest item. The meal plan can choose any meal the bank holds, not only the preset's
 // food. A quest with a scripted fight (fightMeals) keeps its meals.

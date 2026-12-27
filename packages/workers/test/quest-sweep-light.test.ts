@@ -327,6 +327,20 @@ test('gatherSlotRows takes no slot for a combine or identify of a held item, and
     expect(gatherSlotRows(gathers, [], []).map((g) => g.id)).toContain(2116);
 });
 
+test('only a complete fight kit can displace meals from another quest', async () => {
+    const { fullFightWithdrawal } = await import('../src/quest/sweep-plan');
+    const sharks = new Map([[385, 21]]);
+    const take = [{ id: 385, count: 21 }];
+    expect(fullFightWithdrawal(9, sharks, take, new Map())).toBe(true);
+    expect(fullFightWithdrawal(9, sharks, take, new Map([[385, 1]]))).toBe(false);
+    expect(fullFightWithdrawal(9, sharks, [{ id: 385, count: 20 }], new Map())).toBe(false);
+    expect(fullFightWithdrawal(9, sharks, [{ id: 379, count: 21 }], new Map())).toBe(false);
+    expect(fullFightWithdrawal(9, new Map([[379, 1]]), [{ id: 379, count: 1 }], new Map())).toBe(false);
+    expect(fullFightWithdrawal(1, new Map([[379, 1]]), [{ id: 379, count: 1 }], new Map())).toBe(true);
+    expect(fullFightWithdrawal(0, sharks, take, new Map())).toBe(false);
+    expect(fullFightWithdrawal(9, new Map(), take, new Map())).toBe(false);
+});
+
 test('sturdyFoodTrim drops every non-quest meal row for a sturdy account with no scripted fight', async () => {
     const { sturdyFoodTrim } = await import('../src/quest/sweep-plan');
     // Eadgar's Ruse on IronHaggis: the meal plan withdrew 3 salmon (329), which is not the preset's food id.

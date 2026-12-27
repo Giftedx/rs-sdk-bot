@@ -173,6 +173,7 @@ import {
     returnToAmik,
     withFightMeals,
     keepsFightMeal,
+    fullFightWithdrawal,
     withExitRunes,
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
@@ -2822,7 +2823,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
             // `held`: the quest items that a resumed stage still needs. A full pack banked the serums of Shades of Mort'ton.
-            const keep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins) || keepsFightMeal(fight, id);
+            const requiredItem = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins);
+            const keep = (id: number) => requiredItem(id) || keepsFightMeal(fight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
@@ -2964,12 +2966,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
             const carryBank = rows();
             const keptStack = (id: number) => keep(id) || inputRows().some((i) => i.id === id);
-            const reserve = (trimStacks = false) => {
+            const reserve = (trimStacks = false, protect = keep) => {
                 const inputs = inputRows();
                 return reserveInputSlots(
                     s,
                     inputs,
-                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => (keep(id) && !leftover(id)) || (STACKS.has(id) && !trimStacks))]),
+                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => (protect(id) && !leftover(id)) || (STACKS.has(id) && !trimStacks))]),
                 );
             };
             let capacity = await reserve();
@@ -3069,6 +3071,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         capacity = await reserve(true);
                     }
                 }
+            }
+            if (capacity?.startsWith('input capacity short') && fullFightWithdrawal(fight, food, p.withdraw, need)) {
+                // The Myreque lobsters can fill the last slots even with all 21 Treus sharks in the withdrawal.
+                capacity = await reserve(true, requiredItem);
             }
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;

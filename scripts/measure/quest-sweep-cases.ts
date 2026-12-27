@@ -1355,6 +1355,11 @@ export function buildQuestSweepCases(): BenchCase[] {
           bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: chaos },
             { id: 385, count: 14 }, { id: 329, count: 20 }] },
         pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_HAUNTED_CAST .*"owned":\[/m.test(s) === (mode === 'owned') } as BenchCase)),
+    { key: 'extra:ironman-hauntedmine-lobsters', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 180_000,
+      presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3502, z: 3477, level: 0 }, coins: 8000,
+        inventory: [{ id: 2958, count: 4 }, ...Array.from({ length: 4 }, () => ({ id: 379, count: 1 }))],
+        bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 400 }, { id: 565, count: 80 }, { id: 385, count: 21 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_BANK_PASS .*"id":385,"count":21/m.test(s) },
     // The way out after Haunted Mine: a full bag with 33 banked laws gives one meal slot to a Law rune and the exit step
     // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus. After Legends' Quest the last
     // law pays the way out too.
