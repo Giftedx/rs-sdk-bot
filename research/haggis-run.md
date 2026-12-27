@@ -23,6 +23,8 @@ The [courier-first run](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52042
 
 [Cooking and Magic](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040251707) share 301 ticks in each seed. The wine lands 21 ticks into the enchantments. [Fight Arena and the knights](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52040727482) take 2,544 / 2,610 / 2,887 ticks including 73 / 82 / 99 relogs. Fire Wave leaves 24 / 22 / 24 iron casts to reach Magic 80 during stuns.
 
+If the bank already holds the wine at login, finish the eight cocktails first. The login timer starts at 20 ticks (`login.rs2`, `wine.rs2`). Waiting through Superheat can spend the banked wine at Cooking 1. [The joined practice cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52048043537) start with 600 banked wines, Cooking 1 and Smithing 1. Both finish at Cooking 99, Smithing 20 and Magic 75. On seeds 7, 8 and 9, `extra:haggis-bank-1-75` took 491, 491 and 492 ticks including Wind Strike at the chickens and a glory to Draynor. `extra:haggis-bank-7-75` took 463 ticks each from Magic 7 at the bank. The cases start with supplies in place. They do not time the trade or tutorial.
+
 These are separate practice starts. The [fresh seven-stage sequence](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52042152040) uses a different order and stops at Herblore. Only a fresh full run checks the missing journeys, supplies and board clocks.
 
 The following comparisons start with a stocked bank.

@@ -7,6 +7,25 @@ import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
 import { baseId } from '../../packages/core/src/obj-pack';
 import { applyLevers, haggisActivities } from '../../packages/planner/src/haggis';
+import { buildStagingPlan } from './haggis-stage-seq';
+
+test.each([1, 7])('the joined bank job from Magic %i fits the bill and checks all three finishes', start => {
+    const c = buildSkillerAndWorkerCases().find(c => c.key === `extra:haggis-bank-${start}-75`)!;
+    const { bank, inventory, equipment, skills } = c.presetConfig!;
+    expect(skills).toEqual({ Magic: start, Smithing: 1, Cooking: 1 });
+    if (start === 1) expect(inventory!.find(i => i.id === 558)?.count).toBe(5);
+    expect(inventory!.filter(i => i.id === 2082)).toHaveLength(8);
+    expect(inventory!.filter(i => i.id === 2106)).toHaveLength(8);
+    const stock = new Map(buildStagingPlan().stock.map(i => [i.id, i.count]));
+    for (const { id, count } of [...bank!, ...inventory!, ...equipment!]) {
+        const left = (stock.get(id) ?? 0) - count;
+        expect(left).toBeGreaterThanOrEqual(0);
+        stock.set(id, left);
+    }
+    const done = 'RESULT ok bank smithing=20 cooking=99 magic=75';
+    expect(c.pass(done)).toBe(true);
+    for (const level of ['20', '99', '75']) expect(c.pass(done.replace(level, '1'))).toBe(false);
+});
 
 test('Slayer staging moves only tradeable stock and requires the handoff, quest, and five level 99s', () => {
     const cases = buildSkillerAndWorkerCases();

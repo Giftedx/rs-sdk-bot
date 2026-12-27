@@ -9,8 +9,11 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/planner/src/curve';
+import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { bankItems, bankOpen, clearDialogs, countId, inv, level, meter, openBank, send, tick, withdrawN, xp } from '../../packages/practice/src/floor-lib';
 import { OBJ_UNFINISHED_FRUIT_BLAST, OBJ_LEMON_SLICES } from '../cooking-specialist';
+import { GLORY_IDS } from '../fast-skills-lib';
+import { rubTeleport, walkWaypointsSafe } from '../gathering-specialist-lib';
 
 const HEADLESS_ARROW = 53;
 const BRONZE_ARROWTIPS = 39;
@@ -20,9 +23,9 @@ const COPPER_ORE = 436;
 const TIN_ORE = 438;
 const IRON_ORE = 440;
 
-const MODES = ['fletch-10', 'magic-wind-1-7', 'magic-enchant-7-43', 'smith-20', 'cook-35', 'magic-anvil'];
+const MODES = ['fletch-10', 'magic-wind-1-7', 'magic-enchant-7-43', 'smith-20', 'cook-35', 'magic-anvil', 'bank-7-75', 'bank-1-75'];
 
-async function runCook35(s: Session): Promise<string> {
+async function runCook35(s: Session, next = () => runEnchant(s, 75)): Promise<string> {
     const start = s.tick();
     const xp0 = xp(s, 'Cooking');
     for (let t = 0; t < 8 && level(s, 'Cooking') < 35; t++) {
@@ -49,7 +52,7 @@ async function runCook35(s: Session): Promise<string> {
     const stop = s.onTick(() => {
         if (timer === undefined && level(s, 'Cooking') >= 99) timer = s.tick() - start - ticks;
     });
-    const enchant = await runEnchant(s, 75).finally(stop);
+    const enchant = await next().finally(stop);
     const finalLevel = level(s, 'Cooking');
     const detail = `mode=cook-35 ticks=${ticks} xp=${gain} level=${lvl} wine=1 finalLevel=${finalLevel} timer=${timer} totalXp=${xp(s, 'Cooking')} ${enchant}`;
     if (finalLevel < 99 || timer === undefined) throw Error(detail);
@@ -86,7 +89,8 @@ async function runWind1To7(s: Session): Promise<string> {
     const xp0 = xp(s, 'Magic');
     const targetXp = xpForLevel(7);
     const windStrike = componentId('magic:wind_strike');
-    let casts = 0;
+    const minds = countId(s, 558);
+    let requests = 0;
     let prevXp = xp0;
     let lastCastTick = -99;
     while (s.tick() - t0 < 150 && (level(s, 'Magic') < 7 || xp(s, 'Magic') < targetXp)) {
@@ -104,17 +108,18 @@ async function runWind1To7(s: Session): Promise<string> {
         const npc = npcs.sort((a: any, b: any) => a.distance - b.distance)[0];
         if (npc && s.tick() - lastCastTick >= 5) {
             await s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' });
-            casts++;
+            requests++;
         }
         await tick(s, 1);
     }
     const ticks = s.tick() - t0;
     const gained = xp(s, 'Magic') - xp0;
+    const casts = minds - countId(s, 558);
     const lvl = level(s, 'Magic');
-    if (lvl < 7 || gained < targetXp) {
-        throw Error(`magic-wind-1-7 incomplete: level=${lvl} xp=${gained} casts=${casts} ticks=${ticks}`);
+    if (lvl < 7 || gained < targetXp || casts < 1 || casts > requests) {
+        throw Error(`magic-wind-1-7 incomplete: level=${lvl} xp=${gained} casts=${casts} requests=${requests} ticks=${ticks}`);
     }
-    return `mode=magic-wind-1-7 ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)}`;
+    return `mode=magic-wind-1-7 ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)} requests=${requests}`;
 }
 
 async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [number, number]>): Promise<void> {
@@ -134,13 +139,16 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
             b = bankItems(s).find(x => x.id === id);
         }
         if (!b || b.count < count) throw Error(`bank missing item ${id} (need ${count}, have ${b?.count ?? 0})`);
-        await withdrawN(s, m, b.slot, count);
+        if (b.count === count) await send(s, m, { type: 'bankWithdraw', slot: b.slot, amount: -1 });
+        else await withdrawN(s, m, b.slot, count);
     }
     await send(s, m, { type: 'closeModal' });
-    await waitUntil(s, () => !bankOpen(s) && want.every(([id, count]) => countId(s, id) >= count), { timeoutTicks: 20 });
+    if (!await waitUntil(s, () => !bankOpen(s) && want.every(([id, count]) => countId(s, id) >= count), { timeoutTicks: 20 })) {
+        throw Error(`bank withdrawal incomplete: ${JSON.stringify(want)}`);
+    }
 }
 
-async function runEnchant(s: Session, target: 43 | 75): Promise<string> {
+async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readonly [number, number])[] = []): Promise<string> {
     const t0 = s.tick();
     const xp0 = xp(s, 'Magic');
     const targetXp = xpForLevel(target);
@@ -155,7 +163,7 @@ async function runEnchant(s: Session, target: 43 | 75): Promise<string> {
     // 2 rune stacks occupy 2 slots -> 26 rings fit in trip 1 (12 Sapphire + 14 Emerald), remaining 2 Emerald in trip 2.
     const batches: ReadonlyArray<readonly (readonly [number, number])[]> = target === 43 ? [
         [[SAPPHIRE_RING, 12], [EMERALD_RING, 14]],
-        [[EMERALD_RING, 2]],
+        [[EMERALD_RING, 2], ...nextKit],
     ] : [
         // From the level 53 floor after smith-20: 9 ruby then 81 diamond rings.
         [[lower, 9], [upper, 17]], [[upper, 26]], [[upper, 26]], [[upper, 12]],
@@ -191,7 +199,7 @@ async function runEnchant(s: Session, target: 43 | 75): Promise<string> {
     return `mode=${mode} ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)}`;
 }
 
-async function runSmith20(s: Session): Promise<string> {
+async function runSmith20(s: Session, nextKit: readonly (readonly [number, number])[] = []): Promise<string> {
     const t0 = s.tick();
     const smithXp0 = xp(s, 'Smithing');
     const magicXp0 = xp(s, 'Magic');
@@ -201,7 +209,7 @@ async function runSmith20(s: Session): Promise<string> {
 
     const batches: ReadonlyArray<{ withdraw: readonly (readonly [number, number])[]; oreId: number }> = [
         { withdraw: [[COPPER_ORE, 12], [TIN_ORE, 12]], oreId: COPPER_ORE },
-        { withdraw: [[IRON_ORE, 4]], oreId: IRON_ORE },
+        { withdraw: [[IRON_ORE, 4], ...nextKit], oreId: IRON_ORE },
     ];
     for (const batch of batches) {
         if (level(s, 'Smithing') >= 20 && xp(s, 'Smithing') >= targetXp) break;
@@ -232,6 +240,30 @@ async function runSmith20(s: Session): Promise<string> {
     return `mode=smith-20 ticks=${ticks} casts=${casts} smithLvl=${smithLvl} smithXp=${smithGained} magicLvl=${magicLvl} magicXp=${magicGained} smithPerTick=${(smithGained / Math.max(1, ticks)).toFixed(2)}`;
 }
 
+async function runBankPrep(s: Session, fromChickens: boolean): Promise<string> {
+    const start = s.tick();
+    const stop = () => s.tick() - start >= 300;
+    // Login starts the bank wine timer. Raise Cooking before the first enchant batch.
+    const cooking = await runCook35(s, async () => {
+        if (fromChickens) {
+            console.log('BANK_PHASE ' + await runWind1To7(s));
+            await rubTeleport(s, GLORY_IDS, /draynor/i,
+                p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+            await walkWaypointsSafe(s, [[3092, 3243, 2]], stop);
+        }
+        return runEnchant(s, 43, [[1387, 1], [561, 16]]);
+    });
+    console.log('BANK_PHASE ' + cooking);
+    // Take the next supplies with the last, short load of each job.
+    if (!countId(s, 1387) || countId(s, 561) < 16) await withdrawExactBatch(s, [[1387, 1], [561, 16]]);
+    if (!(await equipBatchFastOrBot(s, [1387], { stop })).ok) {
+        throw Error('Superheat requires the fire staff');
+    }
+    console.log('BANK_PHASE ' + await runSmith20(s, [[557, 810]]));
+    console.log('BANK_PHASE ' + await runEnchant(s, 75));
+    return `bank smithing=${level(s, 'Smithing')} cooking=${level(s, 'Cooking')} magic=${level(s, 'Magic')} ticks=${s.tick() - start}`;
+}
+
 if (import.meta.main) {
     const bot = process.argv[2];
     const mode = process.argv[3];
@@ -246,6 +278,7 @@ if (import.meta.main) {
             : mode === 'magic-enchant-7-43' ? runEnchant(s, 43)
             : mode === 'magic-anvil' ? runEnchant(s, 75)
             : mode === 'cook-35' ? runCook35(s)
+            : mode === 'bank-7-75' || mode === 'bank-1-75' ? runBankPrep(s, mode === 'bank-1-75')
             : runSmith20(s));
         await finish([s], true, detail);
     } catch (err) {
