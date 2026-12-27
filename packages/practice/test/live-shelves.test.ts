@@ -1,72 +1,99 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { capShelves, shelfCaps, shelfPercentile, shelfRows, SHELVES_FILE, type InventoryClass, type ShelfInventory, type Shelves } from '../src/live-shelves';
+import { buyDown, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
 import { engineCommand } from '../src/stack';
 
-const NATURE = 561, FIRE = 554;
-/** One shop (type 7) with 1,000 nature runes and 3,000 fire runes, and a player's pack (type 93). */
-const engine = () => {
-    class Inventory implements ShelfInventory {
-        constructor(readonly type: number, readonly items: ({ id: number; count: number } | null)[]) {}
-        static fromType(type: number) {
-            return new Inventory(type, type === 7 ? [{ id: NATURE, count: 1000 }, { id: FIRE, count: 3000 }] : [null]);
-        }
-        add(id: number, count = 1) {
-            const item = this.items.find(i => i?.id === id);
-            if (item) item.count += count; else this.items[0] = { id, count };
-            return count;
-        }
-    }
-    const made = Inventory as unknown as InventoryClass;
-    capShelves(made, type => type === 7 ? shelfCaps({ shop: { [NATURE]: [0, 5, 23, 97] } }, 50).get('shop') : undefined);
-    return made;
+const NATURE = 561, FIRE = 554, FULL = 1000;
+/** A shop (type 7) with nature and fire runes, a player's pack (type 93), and an engine that restocks one nature rune each 10 ticks. */
+const world = (every: number, seen: number[], seed = 'a') => {
+    const inv = (type: number): ShelfInventory => {
+        const items = [{ id: NATURE, count: FULL }, { id: FIRE, count: 3000 }] as ShelfInventory['items'];
+        return { type, items, set(slot, item) { items[slot] = item; } };
+    };
+    const shop = inv(7), pack = inv(93), invs = new Set([shop, pack]);
+    const buy = shelfBuyers({ shop: { [NATURE]: { every, seen } } }, type => type === 7 ? 'shop' : 'inv', () => FULL, shelfRandom(seed));
+    let tick = 0;
+    const run = (ticks: number) => Array.from({ length: ticks }, () => {
+        buy(invs, tick++);
+        const nature = shop.items[0]!;
+        if (tick % 10 === 0 && nature.count < FULL) shop.set(0, { id: NATURE, count: nature.count + 1 });
+        return shop.items[0]!.count;
+    });
+    return { shop, pack, invs, run, fresh: () => { invs.clear(); invs.add(inv(7)); return [...invs][0]!; }, tick: () => buy(invs, tick++) };
 };
 
-test('a camped shelf starts at the live count, restocks to it and never above it', () => {
-    const shop = engine().fromType(7), nature = shop.items[0]!;
-    expect(shop.items).toEqual([{ id: NATURE, count: 23 }, { id: FIRE, count: 3000 }]);
-    nature.count = 21;
-    for (let i = 0; i < 5; i++) shop.add(NATURE);
-    expect(nature.count).toBe(23);
-    shop.add(FIRE, 4);
-    expect(shop.items[1]!.count).toBe(3004);
+test('a shelf starts at a live count, refills at the shop rate and falls when a buyer comes', () => {
+    const { shop, pack, run } = world(400, [0, 20, 40, 60]);
+    const counts = run(20_000);
+    expect([0, 20, 40, 60]).toContain(counts[0]!);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(61);
+    const steps = counts.slice(1).map((c, i) => c - counts[i]!), falls = steps.filter(s => s < 0);
+    expect(Math.max(...steps)).toBe(1);
+    expect(falls.length).toBeGreaterThan(15);
+    expect(new Set(counts).size).toBeGreaterThan(30);
+    expect(shop.items[1]!.count).toBe(3000);
+    expect(pack.items[0]!.count).toBe(FULL);
 });
 
-test('a pack holds more than the shelf', () => {
-    const pack = engine().fromType(93);
-    expect(pack.add(NATURE, 500)).toBe(500);
-    expect(pack.items[0]!.count).toBe(500);
+test('a camped shelf stays near empty, and a shelf with no buyer only refills', () => {
+    const camped = world(5, [0, 0, 0, 0]).run(2_000);
+    expect(camped.every(c => c <= 1)).toBe(true);
+    const calm = world(0, [30, 30]).run(2_000);
+    expect(calm[0]).toBe(30);
+    expect(Math.max(...calm)).toBeLessThanOrEqual(31);
 });
 
-test('the rows hold the shelves that live opens find low, and opens of one visit count once', () => {
-    const open = (at: number, nature: number) => ({ at: at * 60_000, items: [{ id: NATURE, count: nature }, { id: FIRE, count: 2900 }] });
-    const opens = [open(0, 0), open(1, 900), open(2, 900), open(20, 40), open(40, 100), open(60, 1200), open(80, 60)];
-    expect(shelfRows(opens, new Map([[NATURE, 1000], [FIRE, 3000]]))).toEqual({ [NATURE]: [0, 40, 60, 100] });
-    // No live open: nothing is known of the shelf, so it stays full.
-    expect(shelfRows([], new Map([[NATURE, 1000]]))).toEqual({});
+test('units that a player sells above the full count stay until a buyer comes', () => {
+    const { shop, tick } = world(0, [30, 30]);
+    tick();
+    shop.set(0, { id: NATURE, count: FULL + 5 });
+    tick();
+    expect(shop.items[0]!.count).toBe(FULL + 5);
 });
 
-test('the lockstep engine alone gets the shelves, and only with a known percentile', () => {
+test('a repeat of a seed meets the same shelves, another seed other ones, and a content reload starts again', () => {
+    const seen = [0, 20, 40, 60, 200, 500];
+    expect(world(400, seen).run(3_000)).toEqual(world(400, seen).run(3_000));
+    expect(world(400, seen, 'b').run(3_000)).not.toEqual(world(400, seen).run(3_000));
+    const { fresh, tick } = world(0, [30, 30]);
+    tick();
+    const shop = fresh();
+    tick();
+    expect(shop.items[0]!.count).toBe(30);
+});
+
+test('a buyer leaves a lower live count, and comes at the mean gap', () => {
+    const random = shelfRandom('buyers');
+    const left = Array.from({ length: 300 }, () => buyDown([0, 5, 23, 97], 23, random));
+    expect(new Set(left)).toEqual(new Set([0, 5]));
+    expect(buyDown([10, 20], 10, random)).toBe(10);
+    const gaps = Array.from({ length: 4_000 }, () => nextBuyer(500, random));
+    expect(gaps.reduce((a, b) => a + b) / gaps.length).toBeWithin(460, 540);
+    expect(nextBuyer(0, random)).toBe(Infinity);
+});
+
+test('the lockstep engine alone gets the buyers', () => {
     const start = (shelves: string | undefined, lockstep = true) =>
         engineCommand(lockstep ? { lockstep: { seed: 7 } } : {}, 8888, 'linux', undefined, false, undefined, shelves);
-    expect(start('50').cmd.join(' ')).toMatch(/--preload \S*live-shelves\.ts/);
-    expect(start('50').env).toMatchObject({ SIM_ENGINE_LIVE_SHELVES: '50' });
+    expect(start('1').cmd.join(' ')).toMatch(/--preload \S*live-shelves\.ts/);
+    expect(start('1').env).toMatchObject({ SIM_ENGINE_LIVE_SHELVES: '1' });
     expect(start(undefined).cmd.join(' ')).not.toContain('live-shelves');
-    expect(start('50', false).cmd.join(' ')).not.toContain('live-shelves');
-    for (const bad of ['5', 'x', '51']) expect(() => shelfPercentile(bad)).toThrow('SIM_LIVE_SHELVES');
-    expect(shelfPercentile(undefined)).toBe(0);
+    expect(start('1', false).cmd.join(' ')).not.toContain('live-shelves');
+    expect(() => shelvesOn('50')).toThrow('SIM_LIVE_SHELVES');
 });
 
-test('each shelf of the tracked file stands in the shop, at rising counts not above its full count', () => {
+test('each shelf of the tracked file stands in the shop, with rising counts not above its full count', () => {
     const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
     const knowledge = resolve(import.meta.dir, '../../../knowledge');
     const shops = json(resolve(knowledge, 'shops.json')) as { inv: string; stock: { item: string; count: number }[] }[];
     const items = new Map((json(resolve(knowledge, 'items.json')) as { id: number; debugname: string }[]).map(i => [i.id, i.debugname]));
-    for (const [inv, rows] of Object.entries(json(SHELVES_FILE) as Shelves)) for (const [id, counts] of Object.entries(rows)) {
+    const shelves = Object.entries(json(SHELVES_FILE) as Shelves).flatMap(([inv, rows]) => Object.entries(rows).map(([id, live]) => ({ inv, id, live })));
+    expect(shelves.length).toBeGreaterThan(100);
+    for (const { inv, id, live } of shelves) {
         const full = shops.find(s => s.inv === inv)?.stock.find(s => s.item === items.get(Number(id)))?.count;
-        expect(full).toBeGreaterThanOrEqual(counts.at(-1)!);
-        expect(counts).toEqual(counts.toSorted((a, b) => a - b));
-        expect(counts).toHaveLength(4);
+        expect(full).toBeGreaterThanOrEqual(live.seen.at(-1)!);
+        expect(live.seen).toEqual(live.seen.toSorted((a, b) => a - b));
+        expect(live.every).toBeGreaterThanOrEqual(0);
     }
 });

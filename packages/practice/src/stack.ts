@@ -7,7 +7,7 @@ import { canBind, portInUse } from './ports';
 import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
 import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
-import { ENGINE_SHELVES_ENV, shelfPercentile, SHELVES_ENV } from './live-shelves';
+import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
 
 export interface Stack {
     stop(): Promise<void>;
@@ -87,10 +87,10 @@ export function engineCommand(
         timers.push('--preload', DROP_ACTIONS);
         env[ENGINE_DROP_ENV] = String(dropEvery(drops));
     }
-    // SIM_LIVE_SHELVES=<percentile>: the shops that live players empty hold only the count seen there (live-shelves.ts).
-    if (opts.lockstep && shelves) {
+    // SIM_LIVE_SHELVES=1: other players buy from the shop shelves, as on the live server (live-shelves.ts).
+    if (opts.lockstep && shelvesOn(shelves)) {
         timers.push('--preload', LIVE_SHELVES);
-        env[ENGINE_SHELVES_ENV] = String(shelfPercentile(shelves));
+        env[ENGINE_SHELVES_ENV] = '1';
     }
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };

@@ -1,112 +1,114 @@
-// Practice-only: holds the shop shelves that other players keep low on the live server at a count seen there.
-// A practice world has one player, so its shelves are full: a route that needs a camped shelf passes there, and stops or
-// takes a longer way live.
-// stack.ts preloads this module into a local practice engine when SIM_LIVE_SHELVES holds a percentile of the live opens.
-// It changes no pinned source: it wraps two functions of the engine's Inventory. The full count and so the price of each
-// unit stay those of the shop.
+// Practice-only: other players buy from the shop shelves, as on the live server. A practice world has one player, so its
+// shelves are full: a route that needs a camped shelf passes there, and stops or takes a longer way live.
+// stack.ts preloads this module into a local practice engine when SIM_LIVE_SHELVES=1.
 //
-// A probe or a whole route takes it as a setting: tools/hosted-route.ts --args "... --set SIM_LIVE_SHELVES=25".
-// Read the counts again from the live record: bun packages/practice/src/live-shelves.ts --write
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// Each shelf of live-shelves.json starts at the count of a random live look at it. The engine restocks it at the shop's own
+// rate. A buyer comes after `every` ticks on average and buys the shelf down to the count of a random lower live look.
+// tools/live-shelves.ts fits `every`, so that the counts over a run match the live looks.
+// No pinned source changes: the module wraps one method of the engine's World. The full count, and so the price of each
+// unit, stay those of the shop.
+//
+// A probe or a whole route takes it as a setting: tools/hosted-route.ts --args "... --set SIM_LIVE_SHELVES=1".
+import { readFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 
 export const SHELVES_ENV = 'SIM_LIVE_SHELVES';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_SHELVES and may import this module. */
 export const ENGINE_SHELVES_ENV = 'SIM_ENGINE_LIVE_SHELVES';
-const PERCENTILES = [10, 25, 50, 75] as const;
 export const SHELVES_FILE = resolve(import.meta.dir, 'live-shelves.json');
 
-/** For each shop (.inv name) and item id: the counts at PERCENTILES of the live opens. */
-export type Shelves = Readonly<Record<string, Readonly<Record<string, readonly number[]>>>>;
+/** `seen`: the counts of the live looks in rising order, at equal steps of their share. `every`: mean ticks between buyers, 0 for none. */
+export interface LiveShelf { readonly every: number; readonly seen: readonly number[] }
+/** For each shop (.inv name) and item id. */
+export type Shelves = Readonly<Record<string, Readonly<Record<string, LiveShelf>>>>;
 
-/** The percentile of SIM_LIVE_SHELVES, or 0 when it is not set. */
-export function shelfPercentile(value: string | undefined): number {
-    if (!value) return 0;
-    const p = Number(value);
-    if (!(PERCENTILES as readonly number[]).includes(p)) throw Error(`${SHELVES_ENV} needs a percentile: ${PERCENTILES.join(', ')}`);
-    return p;
+export function shelvesOn(value: string | undefined): boolean {
+    if (value && value !== '1') throw Error(`${SHELVES_ENV} takes only 1`);
+    return value === '1';
 }
 
-/** The most units of each item on each shelf at that percentile. */
-export function shelfCaps(shelves: Shelves, percentile: number): Map<string, Map<number, number>> {
-    const at = (PERCENTILES as readonly number[]).indexOf(percentile);
-    return new Map(Object.entries(shelves).map(([inv, items]) => [inv, new Map(Object.entries(items).map(([id, counts]) => [Number(id), counts[at]!]))]));
+/** A repeatable source of numbers from 0 to 1 (mulberry32). The engine's own Math.random must not move with the buyers. */
+export function shelfRandom(text: string): () => number {
+    let a = 2166136261;
+    for (const c of text) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
+    return () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/** The ticks until the next buyer: buyers come at random, at the mean gap `every`. */
+export const nextBuyer = (every: number, random: () => number): number =>
+    every > 0 ? Math.max(1, Math.round(-every * Math.log(1 - random()))) : Infinity;
+
+/** What a buyer leaves of `count` units: the count of a random live look below it, or all of them when no look is lower. */
+export function buyDown(seen: readonly number[], count: number, random: () => number): number {
+    let lower = 0;
+    while (lower < seen.length && seen[lower]! < count) lower++;
+    return lower ? seen[Math.floor(random() * lower)]! : count;
 }
 
 interface Item { id: number; count: number }
-export interface ShelfInventory { type: number; items: (Item | null)[]; add(id: number, count?: number, slot?: number): number }
-export interface InventoryClass { fromType(inv: number): ShelfInventory; prototype: ShelfInventory }
+export interface ShelfInventory { type: number; items: (Item | null)[]; set(slot: number, item: Item | null): void }
 
-/** No shelf with caps (`capsOf` its inventory type) starts above its cap or restocks above it: another player takes the unit. */
-export function capShelves(Inventory: InventoryClass, capsOf: (type: number) => ReadonlyMap<number, number> | undefined): void {
-    const hold = (inv: ShelfInventory) => {
-        const shelf = capsOf(inv.type);
-        if (shelf) for (const item of inv.items) if (item) item.count = Math.min(item.count, shelf.get(item.id) ?? item.count);
-    };
-    const fromType = Inventory.fromType, add = Inventory.prototype.add;
-    Inventory.fromType = inv => {
-        const made = fromType.call(Inventory, inv);
-        hold(made);
-        return made;
-    };
-    Inventory.prototype.add = function (this: ShelfInventory, id, count, slot) {
-        const added = add.call(this, id, count, slot);
-        hold(this);
-        return added;
+/** One call for each world tick, before the restock. A new set of inventories (a content reload) starts again. */
+export function shelfBuyers(shelves: Shelves, nameOf: (type: number) => string | null | undefined, fullOf: (type: number, slot: number) => number, random: () => number) {
+    let first: ShelfInventory | undefined;
+    let camped: { inv: ShelfInventory; slot: number; id: number; full: number; live: LiveShelf; next: number }[] = [];
+    return (invs: ReadonlySet<ShelfInventory>, tick: number): void => {
+        if (!invs.size) return;
+        if (!first || !invs.has(first)) {
+            camped = [];
+            for (const inv of invs) {
+                const shop = shelves[nameOf(inv.type) ?? ''];
+                if (shop) inv.items.forEach((item, slot) => {
+                    const live = item && shop[item.id];
+                    if (!live) return;
+                    const start = live.seen[Math.floor(random() * live.seen.length)]!;
+                    inv.set(slot, { id: item.id, count: Math.min(item.count, start) });
+                    camped.push({ inv, slot, id: item.id, full: fullOf(inv.type, slot), live, next: tick + nextBuyer(live.every, random) });
+                });
+            }
+            first = camped[0]?.inv ?? invs.values().next().value;
+            return;
+        }
+        for (const s of camped) {
+            const item = s.inv.items[s.slot];
+            if (!item || item.id !== s.id) continue;
+            let left = item.count;
+            // No live look is above the highest one. Units that a player sold above the full count are not a restock.
+            if (left <= s.full) left = Math.min(left, s.live.seen.at(-1)!);
+            if (tick >= s.next) {
+                left = buyDown(s.live.seen, left, random);
+                s.next = tick + nextBuyer(s.live.every, random);
+            }
+            if (left !== item.count) s.inv.set(s.slot, { id: s.id, count: left });
+        }
     };
 }
 
-type Open = { at: number; items: readonly { id: number; count: number }[] };
-/** Opens closer together than this are one look at the shelf. */
-const SAME_LOOK_MS = 10 * 60_000;
-/** The items of a shop that the live opens find below half of the full count at the 25th percentile. */
-export function shelfRows(opens: readonly Open[], full: ReadonlyMap<number, number>): Record<string, number[]> {
-    const looks = opens.toSorted((a, b) => a.at - b.at).filter((o, i, all) => i === 0 || o.at - all[i - 1]!.at >= SAME_LOOK_MS);
-    const rows: Record<string, number[]> = {};
-    for (const [id, stock] of full) {
-        const seen = looks.map(o => o.items.find(i => i.id === id)?.count ?? 0).sort((a, b) => a - b);
-        const counts = PERCENTILES.map(p => Math.min(stock, seen[Math.floor((seen.length - 1) * p / 100)] ?? stock));
-        if (counts[1]! * 2 < stock) rows[id] = counts;
-    }
-    return rows;
-}
-
-async function install(engineRoot: string, percentile: number) {
+async function install(engineRoot: string) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
-    // The import order of save-endpoint.ts: the pack tools first, then the engine.
+    // The import order of save-endpoint.ts: the pack tools first, then World.
     await load('tools/pack/PackAll.ts');
-    const { Inventory } = await load('src/engine/Inventory.ts') as { Inventory: InventoryClass };
-    const InvType = (await load('src/cache/config/InvType.ts')).default as { getId(name: string): number; get(id: number): { debugname: string | null } };
-    const byName = shelfCaps(JSON.parse(readFileSync(SHELVES_FILE, 'utf8')) as Shelves, percentile);
-    // The types are read when the world makes its first shelf: this module loads before the packed content.
-    capShelves(Inventory, type => byName.get(InvType.get(type)?.debugname ?? ''));
-    console.log(`SIM_LIVE_SHELVES ${percentile}: ${byName.size} shops`);
+    const World = (await load('src/engine/World.ts')).default as { currentTick: number; invs: Set<ShelfInventory>; processCleanup?: () => void };
+    const InvType = (await load('src/cache/config/InvType.ts')).default as { get(id: number): { debugname: string | null; stockcount: ArrayLike<number> | null } };
+    const cleanup = World.processCleanup;
+    if (!cleanup) throw Error('the engine has no processCleanup to wrap');
+    const shelves = JSON.parse(readFileSync(SHELVES_FILE, 'utf8')) as Shelves;
+    // Each seed and each bench case meets other shelves, and a repeat of the case meets the same ones.
+    const random = shelfRandom(`${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
+    const buy = shelfBuyers(shelves, type => InvType.get(type)?.debugname, (type, slot) => InvType.get(type).stockcount?.[slot] ?? 0, random);
+    World.processCleanup = function (this: typeof World) {
+        buy(World.invs, World.currentTick);
+        cleanup.call(World);
+    };
+    console.log(`SIM_LIVE_SHELVES ${Object.keys(shelves).length} shops`);
 }
 
 // Main engine thread only: the worker threads must never load a second World.
-if (!import.meta.main && isMainThread && process.env[ENGINE_SHELVES_ENV])
-    await install(process.cwd(), shelfPercentile(process.env[ENGINE_SHELVES_ENV]));
-
-/** The shops where a route buys more than a few units, by the slug of their live record (shop-seen.ts shopSlug). */
-const RECORDS: Readonly<Record<string, string>> = {
-    magicguildshop: 'magic-guild-store', runeshop: 'auburys-rune-shop', magicshop: 'bettys-magic-emporium',
-    herbloreshop: 'jatixs-herblore-shop', adventurershop: 'aemads-adventuring-supplies', bakery: 'ardougne-bakers-stall',
-};
-
-if (import.meta.main) {
-    const { readShopSeen } = await import('../../core/src/shop-seen');
-    const { mainCheckout } = await import('../../core/src/heavy-admission');
-    const root = resolve(import.meta.dir, '..', '..', '..'), base = mainCheckout(root) ?? root;
-    const shops = JSON.parse(readFileSync(join(root, 'knowledge', 'shops.json'), 'utf8')) as { inv: string; stock: { item: string; count: number }[] }[];
-    const items = JSON.parse(readFileSync(join(root, 'knowledge', 'items.json'), 'utf8')) as { id: number; debugname: string }[];
-    const ids = new Map(items.map(i => [i.debugname, i.id]));
-    const out = Object.fromEntries(Object.entries(RECORDS).map(([inv, slug]) => {
-        const stock = shops.find(s => s.inv === inv)!.stock;
-        return [inv, shelfRows(readShopSeen('live', slug, base), new Map(stock.map(s => [ids.get(s.item)!, s.count])))];
-    }));
-    const text = JSON.stringify(out, null, 1).replace(/\[\s+([\d,\s]+?)\s+\]/g, (_, n: string) => `[${n.replace(/\s+/g, ' ')}]`) + '\n';
-    if (process.argv.includes('--write')) writeFileSync(SHELVES_FILE, text);
-    else console.log(existsSync(SHELVES_FILE) && readFileSync(SHELVES_FILE, 'utf8') === text ? 'live-shelves.json is current' : text);
-}
+if (!import.meta.main && isMainThread && process.env[ENGINE_SHELVES_ENV]) await install(process.cwd());
