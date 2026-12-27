@@ -62,6 +62,12 @@ export function pendingQuestMagicXp(done: (quest: string) => boolean, late: Read
 /** LATE_QUESTS: the journal names of the quests that the plan plays after the rows which need the XP. */
 export const parseLateQuests = (v: string | undefined): ReadonlySet<string> => new Set((v ?? '').split(',').map(name => name.trim()).filter(Boolean));
 
+/** Keep a body slot free of the budget. Only the spare platebodies can pay for casts at the Guild. */
+export function alchBowReserve(alch: { magicXp: number; plates: number; done: (quest: string) => boolean }): number {
+    const casts = lundailAlchCasts(alch.magicXp + pendingQuestMagicXp(alch.done), 99);
+    return Math.max(0, casts - Math.max(0, alch.plates - 1));
+}
+
 /** The High Alchemy casts from `magicXp` to `toLevel`, at most the natures one Lundail shelf holds. */
 export function lundailAlchCasts(magicXp: number, toLevel: number): number {
     return Math.min(LUNDAIL_SHELF[NATURE_RUNE]!.base, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));

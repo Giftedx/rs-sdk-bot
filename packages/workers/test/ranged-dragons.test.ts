@@ -2703,6 +2703,15 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(walkOnly!.buy.qty).toBeGreaterThanOrEqual(270);
     });
 
+    test('a refill cannot spend the last 83 bows for alchemy even at high Magic', () => {
+        const trip = { stock: { 847: 83 }, magicLevel: 93, thievingLevel: 99, home: 'falador' as const,
+            minArrows: 100, targetXpShort: 200_000 };
+        expect(planEmergencyDargaudArrowRestock(trip)?.bowsToSell).toBeGreaterThan(0);
+        const restock = planEmergencyDargaudArrowRestock({ ...trip, alchBows: 83 });
+        expect(restock?.bowsToSell).toBe(0);
+        expect(restock?.thieveCoinsNeeded).toBeGreaterThan(0);
+    });
+
     test('planEmergencyDargaudArrowRestock uses Oak longbows and Ardougne Knight coins for MoreHaggis Trip-2 depleted bank', () => {
         const plan = planEmergencyDargaudArrowRestock({
             stock: {

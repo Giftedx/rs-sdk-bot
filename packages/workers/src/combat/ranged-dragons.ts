@@ -13,6 +13,7 @@ import { envReserveCounts } from '../../../core/src/walk-leg';
 import { BIG_BONES, pendingQuestPrayerXp, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { questFlags } from '../../../core/src/quest-status';
+import { alchBowReserve } from '../market/lundail-shelf';
 import { runDustyKey } from '../quest/helpers';
 import { TBWT_SPEARS } from '../quest/sweep-plan';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
@@ -177,6 +178,13 @@ export const BLUE_ARROW_SPECS: readonly { id: number; name: BlueArrowName }[] = 
 ];
 
 export type StockMap = Record<number, number>;
+
+function campAlchBows(s: CombatSession, stock: StockMap): number {
+    if (process.env.KEEP_ALCH_BOWS !== '1') return 0;
+    const flags = questFlags(s.client);
+    return alchBowReserve({ magicXp: s.sdk.getSkillXp('Magic') ?? 0, plates: stock[1115] ?? 0,
+        done: name => !flags || flags.some(f => f.name === name && f.state === 'complete') });
+}
 
 export type RangedDragonsOptions = {
     targetLevel: number;
@@ -481,6 +489,7 @@ export function selectBlueDragonExtraWorn(
  */
 export function planRangingGuildArmourTrip(o: {
     stock: StockMap;
+    alchBows?: number;
     rangedLevel: number;
     defenceLevel: number;
     magicLevel: number;
@@ -515,7 +524,7 @@ export function planRangingGuildArmourTrip(o: {
     if (shortCoins > 0) {
         // Dargaud's Bow and Arrows (ranging.npc: shop_buy_multiplier=500, shop_delta=10, willow_longbow cost=320, base=20).
         let proceeds = 0;
-        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - willowLongbowReserve(o.magicLevel)));
+        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - Math.max(willowLongbowReserve(o.magicLevel), o.alchBows ?? 0)));
         while (bowsToSell < maxBows && proceeds < shortCoins) {
             const mult = Math.max(100, 500 - 10 * bowsToSell);
             proceeds += Math.floor((320 * mult) / 1000);
@@ -580,6 +589,7 @@ export interface DargaudArrowBuy {
  */
 export function planDargaudArrowUpgrade(o: {
     stock: StockMap;
+    alchBows?: number;
     magicLevel: number;
     armourTotalCost: number;
     armourCoinsToWithdraw: number;
@@ -596,7 +606,7 @@ export function planDargaudArrowUpgrade(o: {
     if (o.preferredArrow === 'mithril_arrow' || o.preferredArrow === 'adamant_arrow' || o.preferredArrow === 'rune_arrow') return null;
     const alreadyUpgraded = (o.stock[888] ?? 0) + (o.stock[890] ?? 0) + (o.stock[892] ?? 0) + (o.stock[886] ?? 0);
     if (alreadyUpgraded >= 150) return null;
-    const reserve = willowLongbowReserve(o.magicLevel);
+    const reserve = Math.max(willowLongbowReserve(o.magicLevel), o.alchBows ?? 0);
     const maxTotalBows = Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserve);
     if (maxTotalBows <= o.armourBowsToSell) return null;
 
@@ -695,6 +705,7 @@ export const FUNDED_REFILL_SHARE = 0.6;
  */
 export function planEmergencyDargaudArrowRestock(o: {
     stock: StockMap;
+    alchBows?: number;
     magicLevel: number;
     thievingLevel?: number;
     home: TripHome;
@@ -715,7 +726,7 @@ export function planEmergencyDargaudArrowRestock(o: {
         && freeRunes(homeElem.id, homeElem.name) >= homeElemCost;
 
     const availCoins = Math.max(0, o.stock[COINS_ID] ?? 0);
-    const reserveBows = o.magicLevel >= 90 ? 0 : WILLOW_LONGBOW_RESERVE;
+    const reserveBows = Math.max(o.magicLevel >= 90 ? 0 : WILLOW_LONGBOW_RESERVE, o.alchBows ?? 0);
     const maxWillowBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserveBows));
     const maxOakBows = Math.min(20, Math.max(0, o.stock[OAK_LONGBOW_ID] ?? 0));
     const bowBudget = availCoins + dargaudWillowSellProceeds(maxWillowBows) + dargaudOakSellProceeds(maxOakBows);
@@ -1889,7 +1900,9 @@ export async function runRangedDragons(
         // plus zero-coin Mithril + Steel arrow upgrade right inside the same open Dargaud shop window using surplus
         // noted Willow longbows above reserve.
         const magicLevelNow = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+        const alchBows = campAlchBows(s, stock);
         const armourPlan = planRangingGuildArmourTrip({
+            alchBows,
             stock,
             rangedLevel: currentLevel(),
             defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
@@ -1900,6 +1913,7 @@ export async function runRangedDragons(
         });
         if (armourPlan && !stop()) {
             const arrowUpgrade = planDargaudArrowUpgrade({
+                alchBows,
                 stock,
                 magicLevel: magicLevelNow,
                 armourTotalCost: armourPlan.totalCost,
@@ -2311,6 +2325,7 @@ export async function runRangedDragons(
         if (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
             emergencyArrowRestocks++;
             const restockPlan = planEmergencyDargaudArrowRestock({
+                alchBows: campAlchBows(s, stock),
                 stock,
                 magicLevel: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
                 thievingLevel: s.sdk.getSkill('Thieving')?.baseLevel ?? 1,

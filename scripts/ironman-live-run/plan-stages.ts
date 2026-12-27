@@ -1881,6 +1881,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         const beforeAlch = order.slice(0, Math.max(0, order.indexOf('magic-alch-lundail')));
         if ([row, 'smith-superheat-shop-99', 'qp-frem-ikov-misc', 'witchs-potion', 'watchtower'].every(id => beforeAlch.includes(id))) {
             spec = stepSetting(spec, 'arrows-own.ts', 'KEEP_ALCH_BOWS=1');
+            if (spec.steps.some(s => s.text.includes('ranged-dragons.ts'))) spec = stepSetting(spec, 'ranged-dragons.ts', 'KEEP_ALCH_BOWS=1');
         }
     }
     // In a saved order Superheat can sit after both the furnace and every customer of its stock.

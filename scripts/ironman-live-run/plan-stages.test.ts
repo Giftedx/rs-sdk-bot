@@ -86,6 +86,7 @@ describe('the optimized-order stage plan', () => {
             const spec = planRowSpec(row, order);
             if (!spec || !('steps' in spec)) throw Error(row);
             expect(spec.steps.find(s => s.text.includes('arrows-own.ts'))?.text).toContain('KEEP_ALCH_BOWS=1');
+            if (row === 'ranged-dragons') expect(spec.steps.find(s => s.text.includes('ranged-dragons.ts'))?.text).toContain('KEEP_ALCH_BOWS=1');
         }
     });
 
