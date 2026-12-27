@@ -1276,6 +1276,35 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 55, Hitpoints: 40 },
         inventory: [...Array.from({ length: 10 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 2000 }, { id: 52, count: 2000 }])] },
     })),
+    // Haggis after Fight Arena. The level-57 preset starts at 53,593 XP, 782 below the quest reward.
+    // Iron is unnoted at the bank, so every refill, bank visit and walk is on the clock.
+    ...(['off', 'auto', 'heat-off', 'heat-auto'] as const).map((mode): BenchCase => {
+      const heat = mode.startsWith('heat-');
+      return {
+        ...skiller('thieving', 'knights', 'fresh_lumbridge', ['TARGET_LEVEL=99', 'TICKS=6000',
+          `STUN_RELOG=${mode.endsWith('off') ? '0' : 'auto'}`, ...(heat ? ['STUN_SUPERHEAT_IRON=49'] : [])]),
+        key: `extra:haggis-knights-${mode}`, timeoutMs: 600_000,
+        presetConfig: { position: { x: 2654, z: 3283, level: 0 },
+          skills: { Thieving: 57, Hitpoints: 99, Attack: 99, Defence: 99, Strength: 99, Magic: 76, Smithing: 99, Agility: 77 },
+          equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 49 }],
+          bank: [{ id: 440, count: 49 }, { id: 379, count: 40 }] },
+        pass: s => ok(s) && /died=false .*relogFails=0 .*thievingLevel=99 /.test(s)
+          && (!heat || /ironBars=49 heatTicks=\d+ magicGained=64925 magicLevel=80\b/.test(s)),
+      };
+    }),
+    // Fight Arena grants 54,375 Thieving XP. On this same save pay for the walk to the knights
+    // and top up the Magic XP still needed for Charge after fighting with Fire Wave.
+    { key: 'extra:haggis-arena-knights', script: 'scripts/chain.ts', preset: 'quest_arena', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-quester.ts arena', 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=6000 STUN_RELOG=auto STUN_SUPERHEAT_IRON=to80'],
+      presetConfig: { position: PRESETS.quest_arena!.position, coins: 20,
+        skills: { ...SLAYER_AFTER_LOST_CITY.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Slayer: 99, Fishing: 99, Thieving: 1 },
+        varps: { ...SLAYER_AFTER_LOST_CITY.varps, 101: 22, 159: 12 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [{ id: 565, count: 60 }, { id: 556, count: 300 }, { id: 561, count: 49 },
+          ...[2434, 2434, 379, 379, 379, 379].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 440, count: 49 }, { id: 379, count: 40 }] },
+      pass: s => ok(s) && /qp=2 .*casts=[1-9]\d* .*thieving=54375\b.*died=false/.test(s)
+        && /died=false .*relogFails=0 .*thievingLevel=99 .*magicLevel=8\d\b/.test(s) && s.includes('ok=2 failed=0') },
     // The thieve-knights plan row as IronHaggis starts it (Thieving 68, Hitpoints 99) to Thieving 99, with the stun
     // relog off and on (STUN_RELOG, runGoldfarmKnights). ticks= counts logged-in ticks only, the board time.
     ...(['off', 'relog'] as const).map(mode => ({
