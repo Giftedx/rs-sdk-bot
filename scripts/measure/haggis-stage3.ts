@@ -29,8 +29,11 @@ import {
 import { THIEVING_PIZZAS, runArdougneStunRelogThieving } from '../thieving-specialist';
 import { DRAYNOR_BANK } from './haggis-stage2';
 import { dialogOpen, inv, level, meter, send, tick, xp } from '../../packages/practice/src/floor-lib';
+import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 
-export const STAGE3_PIZZA_COUNT = THIEVING_PIZZAS;
+// The flee guard needs plain food. Pizza halves are for the pickpocket worker only.
+const plainReserve = 6;
+export const STAGE3_PIZZA_COUNT = THIEVING_PIZZAS - plainReserve;
 
 export interface Stage3Phases {
     readonly bankTicks: number;
@@ -67,11 +70,13 @@ export function buildStage3Plan(pizzaCount = STAGE3_PIZZA_COUNT): Stage3Plan {
     if (!Number.isSafeInteger(pizzaCount) || pizzaCount < 10 || pizzaCount > 26) {
         throw Error(`haggis-stage3: pizzaCount must be between 10 and 26, got ${pizzaCount}`);
     }
+    const sharks = Math.min(plainReserve, THIEVING_PIZZAS - pizzaCount);
     return {
         pizzaCount,
         mainBank: [
             { id: OBJ_DUELING_8, count: 1 },
             { id: OBJ_PINEAPPLE_PIZZA, count: pizzaCount },
+            ...(sharks ? [{ id: 385, count: sharks }] : []),
         ],
         startingPosition: DRAYNOR_BANK,
         startingSkills: { Cooking: 99, Fletching: 99, Firemaking: 99, Prayer: 43, Hitpoints: 10 },
@@ -106,12 +111,10 @@ async function withdrawStage3Pack(main: Session, pizzaCount: number): Promise<vo
     await send(main, m, { type: 'bankWithdraw', slot: ring.slot, amount: 1 });
     await waitUntil(main, () => inv(main).some(i => (RING_OF_DUELING_IDS as readonly number[]).includes(i.id)), { timeoutTicks: 10 });
 
-    const pizzas = main.sdk.getState()?.bank?.items.find(i => i.id === OBJ_PINEAPPLE_PIZZA);
-    if (!pizzas || pizzas.count < pizzaCount) {
-        throw Error(`haggis-stage3: bank short of pineapple pizzas (${pizzas?.count ?? 0} < ${pizzaCount})`);
-    }
-    await send(main, m, { type: 'bankWithdraw', slot: pizzas.slot, amount: -1 });
-    await waitUntil(main, () => inv(main).filter(i => i.id === OBJ_PINEAPPLE_PIZZA).length >= Math.min(pizzaCount, 26), { timeoutTicks: 10 });
+    const food = buildStage3Plan(pizzaCount).mainBank.filter(i => i.id !== OBJ_DUELING_8);
+    const got = await withdrawItemsBatchFast(main, food.map(i => ({ id: i.id, amount: i.count })));
+    if (!got.ok || food.some(i => inv(main).filter(x => x.id === i.id).length < i.count))
+        throw Error('haggis-stage3: missing food ' + JSON.stringify(got));
     await main.bot.closeBank();
     await waitUntil(main, () => !main.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
 }
