@@ -540,6 +540,9 @@ export async function runRotationMining(
             throw Error('mining pack full; retain ore for owned bank route');
         }
         if (active && !locAt(active.rock)) active = undefined;
+        // The server dropped the click. A player beside the rock looks as if it mines, so without this it waits there for good.
+        const sent = active?.sent;
+        if (sent !== undefined && s.gameMessages?.some(m => m.tick >= sent && m.tick >= n - 2 && /can't reach/i.test(m.text))) active = undefined;
         const modal = !!(s.dialog?.isOpen || s.interface?.isOpen || (s as any).modalOpen);
         if (active && ((modal && n >= active.sent) || (active.arrival === undefined && n >= active.sent + 8))) active = undefined;
         if (active) {

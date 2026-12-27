@@ -169,6 +169,9 @@ async function install(engineRoot: string) {
     const cleanup = World.processCleanup, info = World.processInfo, total = World.getTotalPlayers;
     if (!cleanup || !info || !total) throw Error('the engine has no processCleanup, processInfo or getTotalPlayers to wrap');
     World.getTotalPlayers = () => total.call(World) && ONLINE;
+    // A login is refused above this count, and the default is 1,000.
+    const { node } = (await load('src/util/Environment.ts')).default as { node: { maxConnected: number } };
+    node.maxConnected = Math.max(node.maxConnected, 2 * ONLINE);
     const random = shelfRandom(`crowd ${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
     const count = { shown: 0, taken: 0, killed: 0, locked: 0, emptied: 0 };
     const people = new Map<number, EnginePlayer>();
