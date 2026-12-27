@@ -310,6 +310,34 @@ body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transitio
 .mark-dot.rival{background:#19b3ff}
 .mark-dot.farm{background:#9a9a9a}
 .lookup-worn{grid-template-columns:repeat(auto-fill,40px)}
+
+/* Keep the comparison in the existing Hiscores pane, including at the narrowest rail width. */
+.client-plugin-body:has(.practice-open)>.progress-head{display:none}
+.client-plugin .boards:has(.practice-open){flex:none!important;min-height:0}
+.client-plugin .board-grid.practice-open{display:flex!important;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums}
+.practice-open .run-compare{background:#202020;border:1px solid #141414;border-top:2px solid #d29748;padding:10px;margin-bottom:6px;text-align:left}
+.run-compare header,.run-clock{display:flex;align-items:baseline;gap:6px}
+.run-compare header{justify-content:space-between;color:#f9be72;margin-bottom:9px;font-size:13px}
+.run-compare header span,.run-compare small{font-size:11px;color:#c0bbb2}
+.run-clock{align-items:center;height:23px;color:#e3dfd9}
+.run-clock span{width:90px}
+.run-clock strong{min-width:51px;text-align:right;color:#fff}
+.run-clock i{background:#131313;flex:1;height:6px}
+.run-clock b{display:block;height:100%;background:#c3c3c3}
+.run-clock.estimate b{background:#e0a350}
+.run-clock.sample b{background:#66c9b5}
+.run-compare p{margin:6px 0 2px;color:#e3dfd9;font-size:12px}
+.run-compare p+p{margin:0 0 6px}
+.practice-open .run-head,.client-plugin .practice-open .board.run-split{display:grid;grid-template-columns:19px minmax(0,1fr) 60px 86px;align-items:center;gap:3px;text-align:right;padding:0 7px}
+.practice-open .run-head{color:#cdc5b9;font-size:11px;line-height:22px}
+.practice-open .run-head span:first-child{grid-column:span 2;text-align:left}
+.client-plugin .practice-open .board{min-height:34px;flex:none}
+.client-plugin .practice-open .board.run-split .bname{text-align:left;min-width:0;font-size:12px}
+.client-plugin .practice-open .board.run-split span:nth-last-child(2){color:#f8c481}
+.client-plugin .practice-open .board.run-split b{color:#88ddcb}
+.client-plugin .practice-open .board:focus-visible{outline:2px solid #ffc777;outline-offset:-2px}
+@media(pointer:coarse){.client-plugin .practice-open .board{min-height:44px}}
+
 .public-view .client-plugin-body .boards>.bar{display:none}
 .public-view .client-plugin-body .board-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
 .public-view .client-plugin-body .board .bname{display:none}

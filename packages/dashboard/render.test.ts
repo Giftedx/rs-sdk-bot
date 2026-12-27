@@ -279,6 +279,26 @@ test('specialist ranks include observed Slayer even if the route model omits it'
     expect(render('model')).not.toContain('data-board="Slayer"');
 });
 
+test('the Haggis model compares all three clocks and never treats practice as a rank',()=>{
+    const source=html.slice(html.indexOf('function boardGrid(){'),html.indexOf('// The one way to change the watched account.'));
+    const draw=new Function('boardMode','S','specialistRows','window','$','boardKey','E','nf','skillIcon','safeName','age',
+      'let output;const put=(_,html)=>output=html;'+source+';boardGrid();return output;');
+    const render=(practice:unknown,owner=true)=>draw('model',{race:{rows:[{id:'overall',label:'Overall',deadline:99854,real:{status:'WIN',finish:87312},practice}]}},()=>[],{atlasOperator:()=>owner},()=>({}),String,String,String,String,String,()=>'?');
+    const result=render([88049,79723,87543]);
+    expect(result).toContain('Practice');
+    expect(result).toContain('79723');
+    expect(result).toContain('87543');
+    expect(result).toContain('88049');
+    expect(result).toContain('87312');
+    expect(result).toContain('99854');
+    expect(result).not.toContain('>WIN<');
+    expect(render([88049,79723,87543],false)).not.toContain('79723');
+    for(const bad of [undefined,[],[1,2],[1,NaN,3],[1,2,-1],[1,2,'<script>']]) {
+        expect(render(bad)).not.toContain('Practice median');
+        expect(render(bad)).not.toContain('<script>');
+    }
+});
+
 test('Runite inspector uses the known value-board record despite display-name differences',()=>{
     const source=html.slice(html.indexOf('function boardView(){'),html.indexOf('function inspect(){'));
     let rows:string[]=[];
