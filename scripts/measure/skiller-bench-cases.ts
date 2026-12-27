@@ -2179,6 +2179,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           // For the games necklace: a chisel, the mould and the cosmic runes. Legends' Quest took the gold bars and the sapphire.
           { id: 1755, count: 1 }, { id: 1597, count: 1 }, { id: 564, count: 10 }] },
     })),
+    // The end of the Runecraft loop with a whole live bank: 89 coins, 3 swordfish, no weapon poison, no attack potion, no amulet
+    // but accuracy, and studded armour. The row fights with the dagger that it buys, with no poison (1215).
+    { key: 'extra:slayer-row-sale-bare', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s) && / weapon=(1215|1231) /.test(s) && /^RESULT ok spare-alch .*"sold":1275/m.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2523, z: 4838, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
+        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1383, count: 1, slot: 3 }],
+        inventory: [{ id: 1275, count: 1 }, { id: 1446, count: 1 }, { id: 556, count: 56 }, { id: 563, count: 120 }],
+        bank: [...([[882, 23], [299, 40], [557, 87], [564, 11], [2349, 5], [1931, 2], [592, 2], [1059, 3], [1823, 2], [806, 6], [694, 3], [1061, 3], [946, 2], [2231, 3],
+            [1793, 2], [1777, 2], [1925, 6], [56, 8], [209, 4], [555, 48], [203, 5], [313, 22], [40, 64], [52, 49], [78, 12], [205, 2], [1590, 2], [884, 13],
+            [2313, 2], [554, 204], [1621, 4], [2323, 3], [229, 4], [1625, 3], [1627, 2], [1480, 3], [847, 10], [314, 38], [2472, 17], [2866, 5], [1619, 2], [560, 2],
+            [562, 37], [373, 3], [995, 89], [559, 162]] as const).map(([id, count]) => ({ id, count })),
+          ...[1171, 292, 297, 294, 1601, 76, 589, 298, 1468, 1469, 1277, 2409, 2411, 1843, 1848, 1839, 788, 786, 784, 785, 787, 4021, 4031, 4020, 607, 4035, 605, 608,
+            611, 676, 677, 669, 526, 1237, 670, 616, 1844, 1845, 1846, 759, 769, 1542, 602, 32, 15, 16, 17, 2888, 2886, 2887, 1785, 1586, 1588, 1577, 1585, 58,
+            772, 35, 2890, 74, 75, 1580, 86, 87, 88, 886, 888, 1751, 1506, 1169, 1063, 594, 2376, 426, 428, 425, 423, 430, 1357, 3206, 1035, 1033, 2293, 309,
+            3097, 1887, 1617, 28, 4084, 433, 1005, 275, 305, 1139, 1101, 1592, 1597, 2327, 3436, 3414, 3396, 279, 278, 284, 285, 1623, 143, 722, 1523, 975, 1495, 2402,
+            1735, 1, 3849, 1591, 33, 3689, 2861, 2864, 2871, 1351, 3036, 233, 2351, 1897, 3183, 2003, 2883, 307, 27, 1550, 590, 2976, 1265, 311, 1511, 2964, 2952, 2966,
+            2963, 2347, 2959, 3899, 1755, 4078, 2958, 4077, 4082, 952, 4193, 4200, 4202, 413, 552, 1387, 1151, 1478, 1329, 1133, 1540, 1097, 776, 3105, 1458].map(id => ({ id, count: 1 }))] } },
     // The row right after Legends' Quest and the Rogue's Purse wall, before Runecraft: Prayer and Herblore 99, few fire runes and
     // coins, no rune pickaxe, a poisoned dragon dagger and the fish of the quests.
     { key: 'extra:slayer-row-before-runecraft', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
