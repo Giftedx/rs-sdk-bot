@@ -535,6 +535,18 @@ test('a burst of confirmed hits can bridge a dry streak, without counting stale 
     expect(stalled(37869, [events[3]!, { ...events[2]!, sourceType: 'other_player' }])).toBe(true);
 });
 
+test('leaf-bladed spear gets 35 swings only after damaging this target, with the same hard stop', () => {
+    const hunt = { now: 142, since: 0, victim: 1608, victimSince: 0 };
+    for (const name of ['kurask', 'turoth']) {
+        const budget = slayerStallBudget(name, false, true);
+        expect(slayerHuntEnded(hunt, [], budget)).toBe(false);
+        expect(slayerHuntEnded(hunt, [], slayerStallBudget(name))).toBe(true);
+        expect(slayerHuntEnded({ ...hunt, now: 175 }, [], budget)).toBe(true);
+        expect(budget.maxTicks).toBe(200);
+    }
+    expect(slayerHuntEnded(hunt, [], slayerStallBudget('wolves', false, true))).toBe(true);
+});
+
 test('the wait for a respawn does not use up the time to kill, and a camp without credit still ends the hunt', () => {
     const budget = slayerStallBudget('kalphite');
     const hunt = { since: 24_914, victim: 6946, victimSince: 24_995 };
