@@ -288,14 +288,8 @@ async function stageSlayer(name: string, mode: string, courier?: string) {
         await depositAllOpenBank(main, m, stop);
         const banked = () => kit.bank.every(i => main.sdk.getState()?.bank?.items.some(b => b.id === i.id && b.count >= i.count));
         if (!key && !await waitUntil(main, banked, { timeoutTicks: 8 })) throw Error('bank did not confirm the delivery');
-        const pack = key ? kit.key : kit.swamp;
-        const take = await withdrawItemsBatchFast(main, pack.map(({ id, count }) => ({ id, amount: count })), { stop });
-        if (!take.ok || !pack.every(i => countId(main, i.id) === i.count)) throw Error('pack short: ' + JSON.stringify(take));
-        await send(main, m, { type: 'closeModal' });
-        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
-        if (key) {
-            if (!(await equipBatchFastOrBot(main, [4151, 1725], { stop })).ok) throw Error('key trip gear');
-        } else if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) {
+        await takeSlayerPack(main, key, stop, kit);
+        if (!key && !await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) {
             throw Error('Lumbridge arrival');
         }
         if (stop()) throw Error('Slayer preparation stopped');
@@ -617,6 +611,22 @@ async function druidAndHerblore(main: Session, stop: () => boolean, woods: boole
 
 type HandoffClock = { playtime: number; relogs: number };
 
+function readHandoffClock(path: string): HandoffClock {
+    const raw = readFileSync(path);
+    const stamp = relogsOfSave(raw);
+    if (!stamp) throw Error('Missing practice relog stamp');
+    return { playtime: saveClock(raw).playtime, relogs: stamp.relogs };
+}
+
+export function slayerReceipt(bank: HandoffClock, end: HandoffClock, skills: readonly { xp: number }[]) {
+    const ticks = end.playtime - bank.playtime, relogs = end.relogs - bank.relogs;
+    const levels = [0, 1, 2, 3, 18].map(i => skills[i]?.xp ?? 0);
+    if (!(ticks > 0 && relogs >= 3 && levels.every(x => x >= xpForLevel(99)))) {
+        throw Error('Incomplete Slayer handoff ' + JSON.stringify({ bank, end, levels }));
+    }
+    return { ticks, relogs, charged: ticks + relogs * RELOG_PENALTY_TICKS };
+}
+
 export function woodcutReceipt(bank: HandoffClock, end: HandoffClock & { woodcutting: number; prayer: number }) {
     const ticks = end.playtime - bank.playtime, relogs = end.relogs - bank.relogs;
     if (!(ticks > 0 && relogs >= 1 && end.woodcutting >= xpForLevel(99) && end.prayer >= xpForLevel(99))) {
@@ -630,20 +640,14 @@ async function cutAndBury(name: string) {
     const server = serverLineOf(readFileSync(resolveBotEnvPath(name), 'utf8'));
     if (!server || !isLocalServer(server)) throw Error('Woodcut handoff requires the practice server');
     const path = playerSavePath(name);
-    const clock = () => {
-        const raw = readFileSync(path);
-        const stamp = relogsOfSave(raw);
-        if (!stamp) throw Error('Missing woodcut relog stamp');
-        return { playtime: saveClock(raw).playtime, relogs: stamp.relogs };
-    };
-    const bank = clock();
+    const bank = readHandoffClock(path);
     const result = await runChild(['scripts/generated/woodcutting.ts', name], {
         ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0', WC_GIVERS: '', WC_SITE: 'draynor',
         TARGET: '99', PRAYER_TARGET: '99', WC_BANK_BONES: '1', WC_BURY: '1', CAP: '9000',
     });
     if (!/^RESULT ok\b/.test(result)) throw Error(result);
     const { skills } = readPracticeSave(path);
-    const receipt = woodcutReceipt(bank, { ...clock(), woodcutting: skills[8]?.xp ?? 0, prayer: skills[5]?.xp ?? 0 });
+    const receipt = woodcutReceipt(bank, { ...readHandoffClock(path), woodcutting: skills[8]?.xp ?? 0, prayer: skills[5]?.xp ?? 0 });
     console.log('WOODS ' + JSON.stringify(receipt));
 }
 
@@ -838,10 +842,49 @@ async function westernQuests(name: string) {
     checkWesternSave(after.vars, after.skills[11]!.xp);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western';
+async function takeSlayerPack(main: Session, key: boolean, stop: () => boolean, kit = slayerDelivery(true)) {
+    const pack = key ? kit.key : kit.swamp;
+    const take = await withdrawItemsBatchFast(main, pack.map(({ id, count }) => ({ id, amount: count })), { stop });
+    if (!take.ok || !pack.every(i => countId(main, i.id) === i.count)) throw Error('pack short: ' + JSON.stringify(take));
+    await send(main, meter(main, 'Slayer'), { type: 'closeModal' });
+    await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+    if (key && !(await equipBatchFastOrBot(main, [4151, 1725], { stop })).ok) throw Error('key trip gear');
+}
+
+async function slayerFromShed(name: string) {
+    assertSafeRehearsalAccounts(name);
+    const server = serverLineOf(readFileSync(resolveBotEnvPath(name), 'utf8'));
+    if (!server || !isLocalServer(server)) throw Error('Slayer handoff requires the practice server');
+    const path = playerSavePath(name);
+    const bank = readHandoffClock(path);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick(), stop = () => stopped || main.tick() - start >= 400;
+    try {
+        await tick(main, 2);
+        await walkWaypointsSafe(main, [[3092, 3243, 2]], stop);
+        await depositAllOpenBank(main, meter(main, 'Slayer'), stop);
+        await takeSlayerPack(main, true, stop);
+        pass = !stop();
+        if (!pass) throw Error('Slayer preparation stopped');
+    } finally {
+        if (!await settle([main], pass, 'key-pack') && pass) throw Error('Key pack logout failed');
+    }
+    const env = { ...process.env, DEMO_OK: '', RANDOM_EVENTS: '0' };
+    const key = await runChild(['scripts/aio-quester.ts', name, 'dusty-key'], env);
+    if (!/^RESULT ok\b/.test(key) || !readPracticeSave(path).inventories[93]?.some(i => i.id === 1590 && i.count > 0)) {
+        throw Error('Missing dusty key ' + key);
+    }
+    const result = await runChild(['scripts/route/slayer-training.ts', name, '99', 'CAP=150000'], env);
+    if (!/^RESULT ok Slayer\b/.test(result)) throw Error(result);
+    console.log('SLAYER ' + JSON.stringify(slayerReceipt(bank, readHandoffClock(path), readPracticeSave(path).skills)));
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const altars = mode === 'altars' || mode === 'western';
+    const western = mode === 'western' || mode === 'slayer';
+    const altars = mode === 'altars' || western;
     const desert = mode === 'desert' || altars;
     const imp = mode === 'imp' || desert;
     const woods = mode === 'woods' || imp;
@@ -851,7 +894,7 @@ async function stageBill(mode: BillMode) {
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, mode === 'western');
+    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, western);
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
@@ -951,7 +994,8 @@ async function stageBill(mode: BillMode) {
                 if (altars) {
                     await altarFromSave(mainName, 'air', carriers);
                     await altarFromSave(mainName, 'body', carriers);
-                    if (mode === 'western') await westernQuests(mainName);
+                    if (western) await westernQuests(mainName);
+                    if (mode === 'slayer') await slayerFromShed(mainName);
                 }
             }
         } finally {
@@ -971,7 +1015,8 @@ async function stageBill(mode: BillMode) {
                 // The saved current level includes Prayer points spent protecting the fight.
                 if (!skill || skill.xp < xpForLevel(target)) throw Error(`Opening skill ${index} saved at ${skill?.xp} XP, need ${xpForLevel(target)}`);
             }
-            console.log(`OPENING pass deliveries=${batches.length} ${clock}`);
+            const { relogs } = readHandoffClock(playerSavePath(mainName));
+            console.log(`OPENING pass deliveries=${batches.length} ${clock} relogs=${relogs} charged=${final - initial + relogs * RELOG_PENALTY_TICKS}`);
             return;
         }
         const bank = save.inventories[95] ?? [];
@@ -1090,6 +1135,7 @@ if (import.meta.main) {
         else if (name === '--isolated-desert' && !mode) await runIsolated('desert');
         else if (name === '--isolated-altars' && !mode) await runIsolated('altars');
         else if (name === '--isolated-western' && !mode) await runIsolated('western');
+        else if (name === '--isolated-slayer' && !mode) await runIsolated('slayer');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
