@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { addRecord, crowdOf, crowdSums } from '../../../tools/live-crowd';
-import { CROWD_FILE, crowdKey, crowdOn, crowdTicks, LOCKS, takeChance, type Crowd, type CrowdNpc } from '../src/live-crowd';
+import { CROWD_FILE, crowdKey, crowdOn, crowdTicks, LOCKS, stockTicks, takeChance, type Crowd, type CrowdNpc } from '../src/live-crowd';
 import { shelfRandom } from '../src/live-shelves';
 import { engineCommand } from '../src/stack';
 
@@ -28,7 +28,7 @@ const world = (crowd: Crowd, seed = 'a', count = 40) => {
     });
     return { npcs, held, ours, deaths, locks, run };
 };
-const dragons = (share: number, hold: number, dies = 1): Crowd => ({ npcs: { [crowdKey(DRAGON, HERE.x, HERE.z)]: { share, hold, dies } }, locks: {} });
+const dragons = (share: number, hold: number, dies = 1): Crowd => ({ npcs: { [crowdKey(DRAGON, HERE.x, HERE.z)]: { share, hold, dies } }, locks: {}, stock: {} });
 const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 
 test('the crowd holds the live share of the monsters, from the first tick on, and kills them', () => {
@@ -55,7 +55,7 @@ test('a monster that our account fights is never taken, and nothing is taken far
 });
 
 test('other players enter each pipe at the live gap, and only while an account is near', () => {
-    const name = 'gnome_obstacle_pipe_used', w = world({ npcs: {}, locks: { [name]: 6 } });
+    const name = 'gnome_obstacle_pipe_used', w = world({ npcs: {}, locks: { [name]: 6 }, stock: {} });
     w.run(18_000, { x: 2484, z: 3428, level: 0 });
     // One entry each 12 + 6 ticks, locked for 12.
     expect(w.locks.length).toBeWithin(900, 1_100);
@@ -112,4 +112,33 @@ test('the tracked file holds monsters that stand in their map square, and obstac
         expect(f.dies).toBeWithin(0, 1.01);
     }
     expect(Object.keys(crowd.locks).every(name => LOCKS[name])).toBe(true);
+});
+
+const rock = (id: number, x: number, distance: number) => `{"id":${id},"name":"${id === 450 ? 'Rocks' : 'Rocks iron ore'}","x":${x},"z":9800,"level":0,"distance":${distance},"options":[]}`;
+test('the tool counts how often other players empty a rock and how long, and leaves out what stands beside our account', () => {
+    const line = (t: number, parts: string) => `{"k":"s","t":${t},"d":{"tick":${t},${parts}}}`, locs = (far: number, near: number) => `"nearbyLocs":[${rock(far, 2910, 6)},${rock(near, 2905, 1)}]`;
+    const sums = crowdSums(), rounds = 40;
+    addRecord(Array.from({ length: rounds }, (_, r) => [
+        line(1 + 100 * r, `"player":{"name":"Us","combatLevel":3,"worldX":2904,"worldZ":9800,"level":0},${locs(2092, 2092)}`),
+        ...Array.from({ length: 22 }, (_, i) => line(5 + 100 * r + 4 * i, i === 2 ? locs(450, 450) : i === 7 ? locs(2092, 2092) : '"tickOnly":1')),
+    ]).flat(), sums);
+    // Each round is 100 ticks long, and a gap of more than 5 ticks ends the look. The far rock is empty for 20 of them.
+    expect(sums.stock.get('2910 9800 0')).toMatchObject({ full: 2092, empty: 450, takes: rounds, emptyTicks: 20 * rounds });
+    expect(sums.stock.get('2905 9800 0')).toMatchObject({ takes: 0, emptyTicks: 0, fullTicks: 0 });
+    const { stock } = crowdOf(sums, 1);
+    expect(stock['2910 9800 0']!.slice(0, 2)).toEqual([2092, 450]);
+    expect(stock['2910 9800 0']![3]).toBe(20);
+});
+
+test('a rock is empty for the live share of the time, and only near an account', () => {
+    const stock = { '2910 9800 0': [2092, 450, 1_000, 25] as const, '3300 9800 0': [2092, 450, 50_000, 25] as const };
+    let until = -1, now = 0, away = 0, gone = 0;
+    const step = stockTicks(stock, (x, _z, _level, full, empty, ticks) => {
+        expect([full, empty]).toEqual([2092, 450]);
+        if (x !== 2910) away++; else if (now >= until) until = now + ticks;
+    }, shelfRandom('rocks'));
+    for (; now < 100_000; now++) { step([{ x: 2904, z: 9800, level: 0 }], now); if (now < until) gone++; }
+    // 1 chance in 100 for each full tick and 25 empty ticks: 20% of the time.
+    expect(gone / now).toBeWithin(0.17, 0.23);
+    expect(away).toBe(0);
 });

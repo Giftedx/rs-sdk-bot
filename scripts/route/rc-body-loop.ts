@@ -13,11 +13,11 @@ import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
-import { castTeleport, FALADOR, inEssenceMine, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
+import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openQuest } from '../generated/quest-lib';
 
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
-const LAW_RUNE = 563, LAW_TALISMAN = 1458;
+const LAW_RUNE = 563, AIR_RUNE = 556, LAW_TALISMAN = 1458;
 /** Falador Teleport, from the essence bank to the bank of the Law altar route. */
 const FALADOR_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }];
 
@@ -32,8 +32,8 @@ function packReady(s: Session): boolean {
         && inv.every(i => kit.has(i.id)) && count(loopAltar(level).talisman) > 0 && Object.entries(runes).every(([id, n]) => count(Number(id)) >= n);
 }
 
-/** Banks the pack and takes the kit. False when the laws are short: a batch from the bank comes first. */
-async function takeKit(s: Session, account: string, cap: number): Promise<boolean> {
+/** Banks the pack and takes the kit. `law` or `air` when those runes are short: a batch from the bank comes first. */
+async function takeKit(s: Session, account: string, cap: number): Promise<'ready' | 'law' | 'air'> {
     const q0 = await openQuest({ session: s, ownsSession: false, name: account, cap, eatAt: 0, food: [] });
     try {
         const q = prepHandle(q0);
@@ -41,11 +41,12 @@ async function takeKit(s: Session, account: string, cap: number): Promise<boolea
         await unequipAll(q);
         await depositAllExcept(q, new Set());
         const owned = bankCounts(s), level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
-        if ((owned[LAW_RUNE] ?? 0) < LOOP_TRIP_RUNES[LAW_RUNE]!) return false;
+        if ((owned[LAW_RUNE] ?? 0) < LOOP_TRIP_RUNES[LAW_RUNE]!) return 'law';
         const pick = PICKAXES.find(id => (owned[id] ?? 0) > 0), staff = (owned[WATER_STAFF] ?? 0) > 0;
         const runes = Object.entries(tripRunes(staff)).map(([id, n]) => ({ id: Number(id), n }));
         const talismans = [...new Set([loopAltar(level).talisman, loopAltar(20).talisman])];
         const missing = [...(pick ? [] : ['pickaxe']), ...talismans.filter(id => !owned[id]).map(id => `talisman ${id}`), ...runes.filter(r => (owned[r.id] ?? 0) < r.n).map(r => `rune ${r.id}`)];
+        if (missing.length === 1 && missing[0] === `rune ${AIR_RUNE}` && owned[loopAltar(1).talisman]) return 'air';
         if (missing.length) await q.fail(`the bank has no ${missing.join(', ')}`);
         await withdrawIdsChecked(q, [{ id: pick!, amount: 1 }, ...talismans.map(id => ({ id, amount: 1 })), ...runes.map(r => ({ id: r.id, amount: owned[r.id]! })), ...(staff ? [{ id: WATER_STAFF, amount: 1 }] : [])]);
         await closeBankChecked(q);
@@ -53,7 +54,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<boolea
         const worn = () => s.sdk.getEquipment().some(e => e.id === hand);
         const wield = await s.bot.equipItem(s.sdk.getInventory().find(i => i.id === hand)!);
         if (!await waitUntil(s, worn, { timeoutTicks: 5 })) await q.fail(`item ${hand} is not worn: ${wield.message}`);
-        return true;
+        return 'ready';
     } finally {
         await q0.dispose();
     }
@@ -61,7 +62,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<boolea
 
 /** Mines and crafts the essence that the laws of the loop need, or below Runecraft 54 the essence to the next altar. The
  *  banked essence of a stopped batch counts. */
-async function bankBatch(s: Session, account: string, cap: number, keepLaws: number): Promise<void> {
+async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, runes: 'law' | 'air' = 'law'): Promise<void> {
     const start = s.tick(), left = () => Math.max(1, cap - (s.tick() - start));
     const banked = async (work: (q: ReturnType<typeof prepHandle>, owned: Record<number, number>) => Promise<void>) => {
         const q0 = await openQuest({ session: s, ownsSession: false, name: account, cap: left(), eatAt: 0, food: [] });
@@ -74,11 +75,11 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
         } finally { await q0.dispose(); }
     };
     const xp0 = s.sdk.getSkillXp('Runecraft') ?? 0, level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
-    const altar = level >= 54 ? 'law' : loopAltar(level).name;
+    const altar = runes === 'air' ? 'air' : level >= 54 ? 'law' : loopAltar(level).name;
     let essence = 0, held = 0;
     await banked(async (q, owned) => {
         if (altar === 'law' && !owned[LAW_TALISMAN]) await q.fail('the bank has no law talisman for the law batch');
-        essence = altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, undefined, keepLaws) : lowBatchEssence(xp0);
+        essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, undefined, keepLaws) : lowBatchEssence(xp0);
         held = owned[ESSENCE] ?? 0;
     });
     console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held })}`);
@@ -105,8 +106,9 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     let result: Awaited<ReturnType<typeof runTeleportLoop>> | undefined, failure: string | undefined;
     try {
         for (;;) {
-            if (!packReady(s) && !await takeKit(s, account, left())) {
-                await bankBatch(s, account, left(), keepLaws);
+            const kit = packReady(s) ? 'ready' : await takeKit(s, account, left());
+            if (kit !== 'ready') {
+                await bankBatch(s, account, left(), keepLaws, kit);
                 total.batches++;
                 continue;
             }

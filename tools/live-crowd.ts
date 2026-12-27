@@ -1,6 +1,7 @@
 // Fits packages/practice/src/live-crowd.json, the other players of a practice world (SIM_LIVE_CROWD), to the live tick
 // records (.practice/ticks): how many of the monsters near an account of ours another player fights, how long such a fight
-// takes, and how often another player uses a pipe that holds one player at a time.
+// takes, how often another player uses a pipe that holds one player at a time, and how often other players empty each rock,
+// tree and stall.
 // The file holds monster ids and map squares, and no player name.
 // Usage: bun tools/live-crowd.ts [--write] [--base <checkout with the live records>]
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -8,11 +9,18 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { constants, gunzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
-import { CROWD_FILE, crowdKey, LOCKS, type Crowd } from '../packages/practice/src/live-crowd';
+import { CROWD_FILE, crowdKey, LOCKS, type Crowd, type CrowdStock } from '../packages/practice/src/live-crowd';
 
 const NPC = /"kind":"npc","id":(\d+),"index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":(\d+),"z":(\d+).*?"distance":(\d+).*?"targetIndex":(-?\d+)/g;
 const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":\d+,"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
-const TICK = /"t":(\d+)/, SELF = /"player":\{.*?"worldX":(\d+),"worldZ":(\d+)/;
+const TICK = /"t":(\d+)/, SELF = /"player":\{.*?"worldX":(\d+),"worldZ":(\d+)(?:,"level":(\d))?/;
+const LOC = /\{"id":(\d+),"name":"([^"]*)","x":(\d+),"z":(\d+),"level":\d+,"distance":(\d+)/g;
+/** The locs that a player empties and that come back alone. A door or a chest is no stock. */
+const FULL = /^(?:Rocks\b.*|.*\b[Tt]ree|Oak|Willow|Maple|Yew|.* stall)$/, EMPTY = /^(?:Tree stump|Market stall)$/;
+/** An empty rock has the name of a full one. */
+const EMPTY_ROCKS: ReadonlySet<number> = new Set([450, 451, 452, 453]);
+/** Our account can empty what stands this near, and no message tells it apart from a player beside us. */
+const OURS = 2;
 /** The server keeps a monster for its fighter for this long after a hit. A shorter look at a player is no fight: a pickpocket turns a knight for 2 ticks. */
 const FIGHT_TICKS = 8;
 /** The distance at which monsters, pipes and players are in view. */
@@ -20,8 +28,61 @@ const VIEW = 14;
 
 export interface FightSum { seen: number; fights: number; deaths: number; ticks: number }
 export interface LockSum { watched: number; entries: number }
-export interface CrowdSums { npcs: Map<string, FightSum>; locks: Map<string, LockSum> }
-export const crowdSums = (): CrowdSums => ({ npcs: new Map(), locks: new Map() });
+/** One rock, tree or stall: its full and empty loc, the ticks in view of each, and how often another player emptied it. */
+export interface StockSum { full: number; empty: number; fullTicks: number; emptyTicks: number; takes: number }
+export interface CrowdSums { npcs: Map<string, FightSum>; locks: Map<string, LockSum>; stock: Map<string, StockSum> }
+export const crowdSums = (): CrowdSums => ({ npcs: new Map(), locks: new Map(), stock: new Map() });
+
+/** Follows the rocks, trees and stalls in view of one record. What stands within OURS tiles of our account does not count, and one that was emptied there counts again when it is full. */
+function stockWatch(stock: Map<string, StockSum>) {
+    interface Seen { id: number; empty: boolean; since: number; ours: boolean; taken: boolean }
+    const view = new Map<string, Seen>();
+    const settle = (key: string, v: Seen, now: number) => {
+        const s = stock.get(key) ?? stock.set(key, { full: 0, empty: 0, fullTicks: 0, emptyTicks: 0, takes: 0 }).get(key)!;
+        s[v.empty ? 'empty' : 'full'] = v.id;
+        if (v.ours) return;
+        s[v.empty ? 'emptyTicks' : 'fullTicks'] += now - v.since;
+        if (v.taken) s.takes++;
+    };
+    return {
+        list(now: number, level: number, list: string) {
+            const seen = new Set<string>();
+            for (const [, id, name, x, z, far] of list.matchAll(LOC)) {
+                const loc = Number(id), empty = EMPTY.test(name!) || EMPTY_ROCKS.has(loc);
+                if (!empty && !FULL.test(name!)) continue;
+                const key = `${x} ${z} ${level}`, old = view.get(key), near = Number(far) <= OURS;
+                seen.add(key);
+                const ours = near || empty && !!old?.ours;
+                if (old && old.id === loc && old.ours === ours) continue;
+                if (old) settle(key, old, now);
+                view.set(key, { id: loc, empty, since: now, ours, taken: empty && !!old && !old.empty });
+            }
+            for (const [key, v] of view) if (!seen.has(key)) { settle(key, v, now); view.delete(key); }
+        },
+        close(now: number) { for (const [key, v] of view) settle(key, v, now); view.clear(); },
+    };
+}
+
+/**
+ * How often other players empty each rock, tree and stall. One of them is not in view long enough for a rate of its own, so
+ * it leans on the others of its kind in the same map square with the weight of KIND_TICKS ticks.
+ */
+const KIND_TICKS = 1_000;
+export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3): Record<string, CrowdStock> {
+    const kind = (key: string, s: StockSum) => { const [x, z] = key.split(' ').map(Number) as [number, number]; return crowdKey(s.full, x, z); };
+    const kinds = new Map<string, StockSum>();
+    for (const [key, s] of stock) {
+        if (!s.full) continue;
+        const k = kinds.get(kind(key, s)) ?? kinds.set(kind(key, s), { full: s.full, empty: 0, fullTicks: 0, emptyTicks: 0, takes: 0 }).get(kind(key, s))!;
+        k.fullTicks += s.fullTicks; k.emptyTicks += s.emptyTicks; k.takes += s.takes; k.empty ||= s.empty;
+    }
+    return Object.fromEntries([...stock].sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, s]) => {
+        const k = s.full ? kinds.get(kind(key, s))! : undefined;
+        if (!k || k.takes < minTakes || !k.empty) return [];
+        const rate = (s.takes + KIND_TICKS * k.takes / k.fullTicks) / (s.fullTicks + KIND_TICKS);
+        return [[key, [s.full, s.empty || k.empty, Math.round(100_000 * rate), Math.max(1, Math.round(k.emptyTicks / k.takes))] as const]];
+    }));
+}
 
 /** The part of a list in one record line: a state line holds the whole list when the list changed. */
 export function part(line: string, name: string): string | undefined {
@@ -36,6 +97,8 @@ export function part(line: string, name: string): string | undefined {
 
 /** Adds the lines of one live record. A monster is taken while it faces a player in view that is not our account. */
 export function addRecord(lines: Iterable<string>, sums: CrowdSums): void {
+    const watch = stockWatch(sums.stock);
+    let level = 0;
     let tick = -1, at: { x: number; z: number } | undefined, others = new Set<number>();
     let npcs: { key: string; index: number; far: number; target: number }[] = [];
     const fights = new Map<number, { key: string; from: number; to: number; far: number }>(), inside = new Map<string, number>();
@@ -44,7 +107,10 @@ export function addRecord(lines: Iterable<string>, sums: CrowdSums): void {
         const now = Number(TICK.exec(line)?.[1] ?? -1), passed = tick >= 0 && now > tick ? Math.min(now - tick, 5) : 0;
         for (const n of npcs) (sums.npcs.get(n.key) ?? sums.npcs.set(n.key, { seen: 0, fights: 0, deaths: 0, ticks: 0 }).get(n.key)!).seen += passed;
         const self = SELF.exec(line);
-        if (self) at = { x: Number(self[1]), z: Number(self[2]) };
+        if (tick >= 0 && (now < tick || now - tick > 5 || self && Number(self[3] ?? 0) !== level)) watch.close(tick);
+        if (self) { at = { x: Number(self[1]), z: Number(self[2]) }; level = Number(self[3] ?? 0); }
+        const locs = part(line, 'nearbyLocs');
+        if (locs !== undefined) watch.list(now, level, locs);
         for (const [name, l] of Object.entries(LOCKS)) if (at && Math.max(Math.abs(at.x - l.x), Math.abs(at.z - l.z)) <= VIEW) {
             const sum = sums.locks.get(name) ?? sums.locks.set(name, { watched: 0, entries: 0 }).get(name)!;
             sum.watched += passed;
@@ -81,6 +147,7 @@ export function addRecord(lines: Iterable<string>, sums: CrowdSums): void {
             sum.ticks += f.to - f.from;
         }
     }
+    watch.close(tick);
 }
 
 /** The monsters with at least `minFights` fights of other players and a share of 1% or more, and the pipes with an entry. */
@@ -91,7 +158,7 @@ export function crowdOf(sums: CrowdSums, minFights = 5): Crowd {
         .map(([key, s]) => [key, { share: round(s.ticks / s.seen, 1000), hold: Math.max(1, Math.round(s.ticks / s.fights)), dies: round(s.deaths / s.fights, 100) }] as const);
     const locks = [...sums.locks].filter(([, s]) => s.entries > 0)
         .map(([name, s]) => [name, Math.max(1, Math.round(s.watched / s.entries - LOCKS[name]!.lock))] as const);
-    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks) };
+    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks), stock: stockOf(sums.stock) };
 }
 
 export function* linesOf(file: string): Generator<string> {
@@ -119,8 +186,8 @@ if (import.meta.main) {
             read++;
         } catch (e) { torn++; console.error(`${file}: ${String(e).slice(0, 120)}`); }
     }
-    const crowd = crowdOf(sums), text = JSON.stringify(crowd, null, 1).replace(/\{\s+"share": ([\d.]+),\s+"hold": (\d+),\s+"dies": ([\d.]+)\s+\}/g, '{ "share": $1, "hold": $2, "dies": $3 }') + '\n';
-    console.log(`${read} live records read, ${practice} of practice left out, ${torn} not readable: ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles.`);
+    const crowd = crowdOf(sums), text = JSON.stringify(crowd, null, 1).replace(/\{\s+"share": ([\d.]+),\s+"hold": (\d+),\s+"dies": ([\d.]+)\s+\}/g, '{ "share": $1, "hold": $2, "dies": $3 }').replace(/\[\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, '[$1, $2, $3, $4]') + '\n';
+    console.log(`${read} live records read, ${practice} of practice left out, ${torn} not readable: ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles, ${Object.keys(crowd.stock).length} rocks, trees and stalls.`);
     const busiest = Object.entries(crowd.npcs).sort(([, a], [, b]) => b.share - a.share).slice(0, 12);
     console.log(`Most taken: ${busiest.map(([key, f]) => `${key} ${(100 * f.share).toFixed(0)}% for ${f.hold} t, ${(100 * f.dies).toFixed(0)}% die`).join(', ')}`);
     console.log(`Obstacles: ${[...sums.locks].map(([name, s]) => `${name} ${s.entries} players in ${s.watched} t`).join(', ')}`);

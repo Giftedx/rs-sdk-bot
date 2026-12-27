@@ -10,8 +10,8 @@
 // tools/live-crowd.ts fits the file to the live tick records. No pinned source changes: the module wraps World methods.
 //
 // live-tapes.ts plays recorded players back where the live records show the place. Those players are in view of the account,
-// and they take the monsters, pipes, rocks, trees and stalls that they took on the live server. live-crowd.json serves the
-// other places. The game also brings rocks, trees, stalls, monsters and items back sooner when more players are online:
+// and they take the monsters and pipes that they took on the live server. live-crowd.json serves the other places. It also
+// holds, for each rock, tree and stall, how often other players empty it and how long it stays empty. The game also brings rocks, trees, stalls, monsters and items back sooner when more players are online:
 // the practice world counts ONLINE players.
 //
 // A probe or a whole route takes it as a setting: tools/hosted-route.ts --args "... --set SIM_LIVE_CROWD=1".
@@ -34,7 +34,10 @@ export interface Crowd {
     readonly npcs: Readonly<Record<string, CrowdFight>>;
     /** For each shared varp of an obstacle: the mean ticks from the end of its lock to the next other player. */
     readonly locks: Readonly<Record<string, number>>;
+    /** For each rock, tree and stall, by `x z level`: the full loc, the empty loc, how often another player empties it in 100,000 full ticks, and the ticks until it is full again. */
+    readonly stock: Readonly<Record<string, CrowdStock>>;
 }
+export type CrowdStock = readonly [full: number, empty: number, takes: number, hold: number];
 
 /** The players online on the live server. `/playercount` of that server names them. */
 export const ONLINE = 1163;
@@ -116,6 +119,27 @@ export function crowdTicks<N extends CrowdNpc>(crowd: Crowd, npcs: Iterable<N>, 
             if (tick < l.next) continue;
             world.lock(l.name, tick + l.at.lock);
             l.next = tick + l.at.lock + nextBuyer(l.every, random);
+        }
+    };
+}
+
+/** One call for each world tick, with every account: each rock, tree and stall near one is emptied as often as on the live server. */
+export function stockTicks(stock: Crowd['stock'], empty: (x: number, z: number, level: number, full: number, empty: number, ticks: number) => void, random: () => number) {
+    const squares = new Map<string, { x: number; z: number; level: number; of: CrowdStock; seen: number }[]>();
+    for (const [key, of] of Object.entries(stock)) {
+        const [x, z, level] = key.split(' ').map(Number) as [number, number, number], square = `${x >> 5}_${z >> 5}`;
+        (squares.get(square) ?? squares.set(square, []).get(square)!).push({ x, z, level, of, seen: -Infinity });
+    }
+    return (players: readonly CrowdPlayer[], tick: number): void => {
+        for (const p of players) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            for (const row of squares.get(`${(p.x >> 5) + dx}_${(p.z >> 5) + dz}`) ?? []) {
+                if (row.seen === tick || row.level !== p.level || Math.max(Math.abs(p.x - row.x), Math.abs(p.z - row.z)) > NEAR) continue;
+                const [full, none, takes, hold] = row.of, chance = takes / 100_000;
+                // Other players emptied some of them before an account arrives.
+                if (tick - row.seen > 100) { if (random() < chance * hold / (1 + chance * hold)) empty(row.x, row.z, row.level, full, none, 1 + Math.floor(random() * hold)); }
+                else if (random() < chance) empty(row.x, row.z, row.level, full, none, hold);
+                row.seen = tick;
+            }
         }
     };
 }
@@ -270,16 +294,17 @@ async function install(engineRoot: string) {
                 const npc = (byType.get(type) ?? []).filter(n => n.isActive && n.level === level && away(n) <= FIGHT_REACH && !fights.has(n) && !busy(n)).sort((a, b) => away(a) - away(b))[0];
                 if (npc) fights.set(npc, { until: World.currentTick + ticks, dies, face: FACE + (people.get(person)?.slot ?? LAST_SLOT) });
             },
-            empty(x, z, level, from, to, ticks) {
-                const loc = World.getLoc(x, z, level, from);
-                if (!loc) return;
-                count.emptied++;
-                World.changeLoc(loc, to, loc.shape, loc.angle, ticks);
-            },
         }, random);
         const rest = crowdTicks(crowd, all, world, random);
+        const stock = stockTicks(crowd.stock, (x, z, level, from, to, ticks) => {
+            const loc = World.getLoc(x, z, level, from);
+            if (!loc) return;
+            count.emptied++;
+            World.changeLoc(loc, to, loc.shape, loc.angle, ticks);
+        }, random);
         step = (players, tick) => {
             rest(play(players), tick);
+            stock(players, tick);
             for (const [npc, f] of fights) {
                 if (!npc.isActive || busy(npc)) fights.delete(npc);
                 else if (tick < f.until) hold(npc, f.face);
@@ -310,7 +335,7 @@ async function install(engineRoot: string) {
         step!(players, World.currentTick);
         if (World.currentTick % 5_000 === 0) console.log(`SIM_LIVE_CROWD ${JSON.stringify({ tick: World.currentTick, ...count })}`);
     };
-    console.log(`SIM_LIVE_CROWD ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles, ${tapes.length} tapes, ${ONLINE} players online`);
+    console.log(`SIM_LIVE_CROWD ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles, ${Object.keys(crowd.stock).length} rocks, trees and stalls, ${tapes.length} tapes, ${ONLINE} players online`);
 }
 
 // Main engine thread only: the worker threads must never load a second World.

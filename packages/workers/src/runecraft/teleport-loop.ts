@@ -66,6 +66,13 @@ export function lowBatchEssence(xp: number): number {
     return Math.max(0, Math.ceil((xpForLevel(body ? LAW_LEVEL : 20) - xp) / (body ? BODY_XP : 125)));
 }
 
+/** The essence for the Air altar that gives the air runes of every trip up to `goal`. */
+export function airBatchEssence(xp: number, level: number, held: number, goal = xpForLevel(99)): number {
+    const trips = loopLaws(xp, goal) / LOOP_TRIP_RUNES[LAW_RUNE]!;
+    // Two more casts: the way to the altar bank and the way back.
+    return Math.max(0, Math.ceil((LOOP_TRIP_RUNES[AIR_RUNE]! * (trips + 2) - held) / (Math.floor(level / 11) + 1)));
+}
+
 export interface TeleportLoopOptions {
     cap: number;
     maxTrips?: number;

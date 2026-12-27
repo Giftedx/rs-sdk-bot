@@ -200,10 +200,10 @@ export { withoutReserveCounts };
 export function canBankStop(s: { name?: string; bot?: unknown; client?: unknown }): boolean {
     return Boolean(s.name && typeof (s.bot as { openBank?: unknown } | undefined)?.openBank === 'function') && !hasWatchOnlyGate(s.client);
 }
-const applyWalkMask = (a: Account, opts: WalkOptions): Account => {
+const applyWalkMask = (a: Account, opts: WalkOptions, env: Readonly<Record<string, string | undefined>> = process.env): Account => {
     let out = opts.noJewelry ? withoutJewelry(a) : a;
     if (opts.noSpells) out = withoutSpells(out);
-    const reserve = opts.bankedAfterStaging ? walkReserves(opts).pack : envReserveCounts(process.env, opts.reserveCounts);
+    const reserve = opts.bankedAfterStaging ? walkReserves(opts).pack : envReserveCounts(env, opts.reserveCounts);
     if (reserve) out = withoutReserveCounts(out, reserve);
     return out;
 };
@@ -517,6 +517,14 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             acct = applyWalkMask(refreshAccount(s.sdk, acct), opts);
             r = await plan(acct);
         }
+    }
+    // A login that has not seen the bank takes the hold of a later row off the pack. The last law rune then stays in the pack
+    // of an account that has no other way off Karamja. The hold ends for a walk that has no route.
+    if (!r && why !== 'unavailable' && why !== 'timeout' && !opts.signal?.aborted && !stock && !opts.bankedAfterStaging && process.env.WALK_RESERVE_COUNTS) {
+        const whole = applyWalkMask(refreshAccount(s.sdk, acct), opts, {});
+        r = await plan(whole);
+        console.log(`WALK_RESERVE_LIFT ${JSON.stringify({ from, to, reserve: process.env.WALK_RESERVE_COUNTS, ok: !!r })}`);
+        if (r) acct = whole;
     }
     // A slow plan that found a route: the live logs show how often a walk waits on a cold search (tools/route-prewarm.ts
     // reads these lines and WALK_NO_ROUTE).

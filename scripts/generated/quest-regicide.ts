@@ -28,6 +28,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import type { Buy } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
+import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, PASS_TUNNELS, passBridgeOps } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
@@ -140,6 +141,7 @@ const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM
 export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood(REGICIDE_FOOD).includes(id));
 /** Coins for the Baker's meals below. */
 const BAKER_COINS = 400;
+const STALL_THIEVING = 5, STALL_CAP = 300;
 /**
  * The next buy at the Baker of the Ardougne market, 30 tiles from the bank, when the bank has no more meals: cakes, then
  * bread. An empty shelf buys nothing (`atLeast: 0`). A steal from his stall would lock his shop for 1,500 ticks, and
@@ -901,6 +903,16 @@ try {
             if (!buy) continue;
             const why = await buyFromShops(q.s, await getWorld(), [buy]);
             console.log(`REGICIDE_BAKER ${JSON.stringify({ id, count: buy.count, supply: supply(), ...(why ? { why } : {}) })}`);
+        }
+        // Other players empty the Baker's shop. His stall beside it fills again in 8 ticks.
+        if (supply() < RETURN_FLOOR && (q.s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= STALL_THIEVING) {
+            const stolen = await stealAtBakerTuck(q.s, {
+                done: () => supply() >= RETURN_SUPPLY || q.inv().length >= 28 - 5,
+                deadline: q.s.tick() + STALL_CAP,
+                hpLow: () => q.hp() < 50,
+                walkTo: t => q.walk('to the baker stall', [{ x: t.x, z: t.z, tol: 0 }]),
+            });
+            console.log(`REGICIDE_STALL ${JSON.stringify({ stolen: stolen.stolen, supply: supply(), ticks: stolen.ticks, why: stolen.why })}`);
         }
         if (supply() < RETURN_FLOOR) await q.fail(`return trip short of food ${waitOfflineText(BAKER_RESTOCK_WAIT)}`);
     }
