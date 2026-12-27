@@ -1008,7 +1008,7 @@ export async function acquireCosmicRunes(
 ): Promise<void> {
     const exitLaws = lundailExitLaws(cellarTeleportKnown(q), !!opts.laps);
     const extraShort: { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = lundailExitWaters(extra.filter((e) => e.short > 0), exitLaws);
-    const wants = needCosmic > 0 || needLaw > 0 || extra.some((e) => e.short > 0);
+    const wants = needCosmic > 0 || needLaw > 0 || extra.some((e) => e.short > 0) || (opts.laps?.left(2) ?? 0) > 0;
     const here = inLundailCellar(q.pos());
     if (!wants && !here) return;
     const slash = lundailSlashSource(bank, wornIds(q), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);

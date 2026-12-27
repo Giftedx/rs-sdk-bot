@@ -3216,6 +3216,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99, Agility: 82 },
         inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
+    // Live WeeHaggis after a death on the course: the laws and runes are banked and 5 laps are due. The trip goes for the laps.
+    { key: 'extra:lundail-laps-only', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/lundail-laws.ts 107 RUNES_HELD=554:70,555:16,556:100,557:15 LAPS_TO_AGILITY=99 "LATE_QUESTS=The Fremennik Trials"'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":107,"bought":0,"laws":1\d\d,/.test(s) && /\bLUNDAIL_LAPS \{"laps":[56],[^\n]*"left":0,/.test(s),
+      output: /RESULT ok lundail-laws .* ticks=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3245, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 91, Thieving: 99, Agility: 82 },
+        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 170 }, { id: 555, count: 116 }, { id: 556, count: 300 }, { id: 557, count: 115 }, { id: 558, count: 200 }, { id: 560, count: 60 }, { id: 561, count: 60 }, { id: 562, count: 200 }, { id: 563, count: 120 }, { id: 564, count: 60 }] } },
     // Live HaggisBTW before the Morytania chain (plan-stages.ts MORYTANIA_LAW_STEP): 5 laws, 16,038 coins, from Draynor.
     { key: 'extra:lundail-laws-morytania', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 32 RUNES_HELD=554:9,555:7,556:107,557:3'], timeoutMs: 600_000,
