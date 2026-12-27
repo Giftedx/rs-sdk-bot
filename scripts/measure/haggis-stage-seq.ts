@@ -414,7 +414,7 @@ export async function runHaggisStageSeq(
 }
 
 /** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
-export function buildStagingPlan(opener = false, sendCarriers = false) {
+export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false) {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
     const acts = haggisActivities();
@@ -429,6 +429,11 @@ export function buildStagingPlan(opener = false, sendCarriers = false) {
         return { id: item.id, count: r.count };
     }));
     const player = stock.map(i => ({ ...i }));
+    const fires = stageFires ? buildStage2Plan().helperChunks : [];
+    for (const log of fires.flat()) {
+        const stack = player.find(i => i.id === log.id);
+        if (!stack || --stack.count < 0) throw Error('Insufficient firemaking stock ' + log.id);
+    }
     const carriers: { name: string; altar: 'air' | 'body'; loads: number }[] = [];
     if (sendCarriers) {
         const essence = player.find(i => i.id === 1436);
@@ -469,7 +474,7 @@ export function buildStagingPlan(opener = false, sendCarriers = false) {
         { id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 },
     ].map(({ id, amount }) => ({ id, count: amount }))).map(({ id, count }) => ({ id, amount: count }));
     const druid = questKit('druid');
-    return { stock, batches, vampire, falador, druid, carriers };
+    return { stock, batches, vampire, falador, druid, carriers, fires };
 }
 
 async function delivery(main: Session, mainName: string, helper: string, batch: StageSeqPlan['bankerBatches'][number],
@@ -779,10 +784,65 @@ async function altarFromSave(name: string, altar: 'air' | 'body', carriers: Retu
     console.log(`ALTAR ${altar} ticks=${after - before} xp=${xp}`);
 }
 
-type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars';
+export function firemakingPack() {
+    const logs = buildStage2Plan().packLogs.map(p => ({ id: p.id, count: 1 }));
+    return mergeBankStacks([{ id: OBJ_TINDERBOX, count: 1 }], logs).map(({ id, count }) => ({ id, amount: count }));
+}
+
+export function checkWesternSave(vars: Record<number, number>, firemaking: number) {
+    if (!(firemaking >= xpForLevel(99)) || vars[0] !== 11 || vars[65] !== 10 || vars[147] !== 6) {
+        throw Error(`Incomplete western save FM=${firemaking} cannon=${vars[0]} waterfall=${vars[65]} zanaris=${vars[147]}`);
+    }
+}
+
+async function burnFromAltar(name: string) {
+    const before = readPlaytimeTicks(name);
+    let stopped = false, pass = false;
+    const main = await openBot(name, { onStop: async () => { stopped = true; } });
+    const start = main.tick();
+    const stop = () => stopped || main.tick() - start >= 600;
+    try {
+        await tick(main, 2);
+        await leaveBody(main);
+        const bank = carrierAltar('body').bank, m = meter(main, 'Firemaking');
+        await walkWaypointsSafe(main, [[bank.x, bank.z, 2]], stop);
+        await depositAllOpenBank(main, m, stop);
+        const pack = firemakingPack();
+        const take = await withdrawItemsBatchFast(main, pack, { stop });
+        if (!take.ok || !pack.every(i => countId(main, i.id) === i.amount)) throw Error('Firemaking pack ' + JSON.stringify(take));
+        await send(main, m, { type: 'closeModal' });
+        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        const first = buildStage2Plan().packLogs[0]!;
+        await walkWaypointsSafe(main, [[first.x, first.z, 0]], stop);
+        pass = true;
+    } finally {
+        if (!await settle([main], pass, 'Firemaking pack') && pass) throw Error('Firemaking pack logout failed');
+    }
+    const { phases } = await runHaggisStage2(name, { fromLine: true });
+    const after = readPlaytimeTicks(name);
+    if (before === null || after === null || after <= before || !(readPracticeSave(playerSavePath(name)).skills[11]!.xp >= xpForLevel(99))) {
+        throw Error('Missing Firemaking 99');
+    }
+    console.log(`FIRES ticks=${after - before} lit=${phases.logsLit} burn=${phases.fmBurnTicks}`);
+}
+
+async function westernQuests(name: string) {
+    await burnFromAltar(name);
+    const cannon = await sweepFromSave(name, 'dwarfcannon');
+    if (cannon.after.vars[0] !== 11) throw Error('Missing Dwarf Cannon completion');
+    const falls = await sweepFromSave(name, 'waterfall');
+    if (falls.after.vars[65] !== 10 || falls.after.skills[2]!.xp - falls.before.skills[2]!.xp < 343750) {
+        throw Error('Missing Waterfall reward');
+    }
+    const { after } = await sweepFromSave(name, 'zanaris');
+    checkWesternSave(after.vars, after.skills[11]!.xp);
+}
+
+type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western';
 async function stageBill(mode: BillMode) {
     const prayerGoal = mode === 'bill' ? undefined : mode === 'bank-prayer' ? 99 : 43;
-    const desert = mode === 'desert' || mode === 'altars';
+    const altars = mode === 'altars' || mode === 'western';
+    const desert = mode === 'desert' || altars;
     const imp = mode === 'imp' || desert;
     const woods = mode === 'woods' || imp;
     const herb = mode === 'herb' || woods;
@@ -791,15 +851,16 @@ async function stageBill(mode: BillMode) {
     const kitchen = mode === 'kitchen' || anvil;
     const quest = mode === 'vampire' || kitchen;
     const opener = prayerGoal !== undefined;
-    const { stock, batches, vampire, falador, druid, carriers } = buildStagingPlan(opener, mode === 'altars');
+    const { stock, batches, vampire, falador, druid, carriers, fires } = buildStagingPlan(opener, altars, mode === 'western');
     if (kitchen) vampire.push({ id: objId('chisel'), amount: 1 });
     const pen = { x: 3229, z: 3298, level: 0 };
     const mainName = runBotName('hbill', 1);
+    const fireNames = fires.length ? assertSafeStage2Accounts(mainName, fires.length).helperNames : [];
     const helpers = batches.map((_, i) => runBotName('hpack', i + 1));
     const created: string[] = [];
     const botDir = (name: string) => join(rsSdkRoot(), 'bots', name);
     try {
-        for (const [i, name] of [mainName, ...helpers, ...carriers.map(c => c.name)].entries()) {
+        for (const [i, name] of [mainName, ...helpers, ...carriers.map(c => c.name), ...fireNames].entries()) {
             if (RESERVED_ACCOUNTS.some(n => n.toLowerCase() === name) || existsSync(botDir(name)) || existsSync(playerSavePath(name))) {
                 throw Error('Staging needs unused practice names');
             }
@@ -807,6 +868,14 @@ async function stageBill(mode: BillMode) {
             created.push(name);
             pointBotAt(bot.envPath, ISOLATED.engine, ISOLATED.gateway, 'localhost');
             const carrier = carriers.find(c => c.name === name);
+            const chunk = fires[fireNames.indexOf(name)];
+            if (chunk) {
+                await applyPreset(name, {
+                    position: { x: chunk[0]!.x, z: chunk[0]!.z, level: 0 }, varps: { 281: 1000, 173: 1 },
+                    inventory: chunk.map(p => ({ id: p.id, count: 1 })),
+                });
+                continue;
+            }
             if (carrier) {
                 const a = carrierAltar(carrier.altar);
                 await applyPreset(name, {
@@ -879,9 +948,10 @@ async function stageBill(mode: BillMode) {
                 });
                 const gain = checkDesertReward(before.skills[16]!.xp, after.skills[16]!.xp, after.vars[197]);
                 console.log(`DESERT agilityGain=${gain}`);
-                if (mode === 'altars') {
+                if (altars) {
                     await altarFromSave(mainName, 'air', carriers);
                     await altarFromSave(mainName, 'body', carriers);
+                    if (mode === 'western') await westernQuests(mainName);
                 }
             }
         } finally {
@@ -1019,6 +1089,7 @@ if (import.meta.main) {
         else if (name === '--isolated-imp' && !mode) await runIsolated('imp');
         else if (name === '--isolated-desert' && !mode) await runIsolated('desert');
         else if (name === '--isolated-altars' && !mode) await runIsolated('altars');
+        else if (name === '--isolated-western' && !mode) await runIsolated('western');
         else if (name === '--isolated-bank-prayer' && !mode) await runIsolated('bank-prayer');
         else if (name && mode) await stageSlayer(name, mode, courier);
         else throw Error('Expected --isolated or a practice account and a Slayer preparation mode');
