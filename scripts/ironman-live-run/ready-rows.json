@@ -794,7 +794,7 @@
  },
  "orders": {
   "HardRockCafe": {
-   "practice": "hosted route chain 51855714391 (commit 5f52e4651f of #3688, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet frames of 442/442 sessions complete, clocks 236539/237594/239137 t)",
+   "practice": "hosted route chain 52084321665 (commit f30c86148c of #3796, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet audit verified, clocks 237531/239198/236741 t)",
    "cuts": [
     "camp-99",
     "bone-yard",
