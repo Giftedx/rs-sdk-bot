@@ -205,8 +205,7 @@ export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: nu
     30: { name: 'beehive', option: /take-from/i, uses: [28, 1925], tiles: [{ x: 2755, z: 3440, level: 0 }, { x: 2755, z: 3443, level: 0 }, { x: 2755, z: 3447, level: 0 }, { x: 2758, z: 3440, level: 0 }, { x: 2758, z: 3447, level: 0 }, { x: 2759, z: 3444, level: 0 }, { x: 2762, z: 3440, level: 0 }, { x: 2762, z: 3443, level: 0 }] },
 };
 
-// A bow and arrows the account owns: shortbow or longbow, bronze, iron or steel arrows (the kinds the fleet's banks hold).
-export const BOWS = [841, 839, 843, 845], ARROWS = [884, 886, 882], ARROWS_PER_KILL = 6;
+export { BOWS, ARROWS, ARROWS_PER_KILL } from '../ranged-tiers';
 // The strike spells (skill_combat/configs/magic/magic_combat_spells.dbrow): level, runes per cast and max hit. A worn
 // elemental staff stands in for its rune (skill_magic/configs/magic_staff.dbrow). Fire Strike's 8 kills a goblin in one
 // cast and a bear in four.

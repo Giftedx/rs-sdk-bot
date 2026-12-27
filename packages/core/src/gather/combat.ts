@@ -1,27 +1,16 @@
 // Combat kit selection, cast/arrow budgeting, and kill-style checks for gathered drops.
 import { npcHitChance } from '../combat-admission';
+export { rangedKit } from '../ranged-tiers';
 import { magicKit, type MagicKit } from '../magic-kit';
 import {
-    ARROWS,
     ARROWS_PER_KILL,
-    BOWS,
     EASY_KILL,
     KILL_SOURCES,
     type Gather,
-    type Item,
 } from './sources';
 
 export { magicKit, type MagicKit };
 export type KillStyle = 'melee' | 'ranged' | 'magic';
-
-function countOwned(owned: readonly Item[]): Map<number, number> {
-    const counts = new Map<number, number>();
-    for (let i = 0; i < owned.length; i++) {
-        const item = owned[i]!;
-        counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
-    }
-    return counts;
-}
 
 // The chance that a strike hits the animal: randominc(attack roll) > randominc(defence roll) (player_combat.rs2:55).
 // Attack roll (Magic + 8 + 1 style bonus) * (magic bonus + 64) (player_combat_stat.rs2:75,89); defence roll (npc magic
@@ -81,22 +70,6 @@ export const castsFor = (id: number, count: number, maxhit: number, magic = 1, m
     const kills = src.chance < 1 ? killAttempts(id, count) : count;
     return castsForKills(id, kills, maxhit, magic, magicBonus);
 };
-
-// The arrows are the kind owned in the greatest number (UnderMyKilt: 21 bronze, 19 iron): the shortfall for a long kill
-// series is bought, and bronze arrows are the kind most shops sell.
-export function rangedKit(owned: readonly Item[]): { bow: number; arrows: number } | null {
-    const counts = countOwned(owned);
-    const have = (id: number) => counts.get(id) ?? 0;
-    const bow = BOWS.find(id => have(id) >= 1);
-    let arrows: number | undefined;
-    let bestCount = -1;
-    for (let i = 0; i < ARROWS.length; i++) {
-        const id = ARROWS[i]!;
-        const c = have(id);
-        if (c >= ARROWS_PER_KILL && c > bestCount) { bestCount = c; arrows = id; }
-    }
-    return bow !== undefined && arrows !== undefined ? { bow, arrows } : null;
-}
 
 // The drops a kill series takes: its own item and every later kill item of the same animal still short (the four
 // beads fall from the same imps, so a red bead lying by a black-bead kill is picked up, not killed for again).

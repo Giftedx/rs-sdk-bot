@@ -2451,7 +2451,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             const worn = (): Item[] => s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
             const owned = [...pack(), ...rows(), ...worn()];
-            const kit = rangedKit(owned);
+            const kit = rangedKit(owned, skill('Ranged'));
             const mkit = magicKit(owned, skill('Magic'), undefined, (id) => sellerAt(id) < Infinity);
             const seen = (ids: readonly number[]) => Object.fromEntries(ids.filter((id) => owned.some((i) => i.id === id)).map((id) => [id, countItems(owned, id)]));
             console.log(

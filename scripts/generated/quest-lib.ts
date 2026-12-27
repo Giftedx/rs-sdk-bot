@@ -28,7 +28,7 @@ import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-ne
 import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
 import { loadOwners } from '../../packages/core/src/fleet';
 import { magicKit, type MagicKit } from '../../packages/core/src/magic-kit';
-import { GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/core/src/ranged-tiers';
+import { GIANT_BOWS, GIANT_ARROWS, rangedKit, selectGiantArrows } from '../../packages/core/src/ranged-tiers';
 import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages/core/src/opponent';
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
@@ -1902,20 +1902,17 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // jail guard, Hazeel Cult's Alomone): at a low Attack its hands cut nothing down. The sweep brings them as
     // QUEST_ARROWS; a pack without them wields nothing and the fight goes on as it stands. A bow with no arrow left in
     // the quiver or the pack is no weapon.
-    const BOWS = [841, 839, 843, 845], ARROWS = [884, 886, 882];
-    const bowReady = (): boolean => {
-        const worn: any[] = s.sdk.getEquipment(), held = [...worn, ...(st()?.inventory ?? [])];
-        return held.some((i: any) => BOWS.includes(i.id)) && (worn.some((i: any) => i.slot === AMMO_SLOT) || held.some((i: any) => ARROWS.includes(i.id)));
-    };
-    const wieldBow = async (): Promise<void> => {
-        if (!bowReady()) return;
+    const bowKit = () => rangedKit([...s.sdk.getEquipment(), ...(st()?.inventory ?? [])],
+        st()?.skills?.find((k: any) => k.name === 'Ranged')?.baseLevel, 1);
+    const wieldBow = async (kit = bowKit()): Promise<void> => {
+        if (!kit) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
-        for (const ids of [BOWS, ARROWS]) {
-            if (ids.some(id => worn().includes(id))) continue;
-            const item: any = (st()?.inventory ?? []).find((i: any) => ids.includes(i.id));
-            if (!item) return;
+        for (const id of [kit.bow, kit.arrows]) {
+            if (worn().includes(id)) continue;
+            const item: any = (st()?.inventory ?? []).find((i: any) => i.id === id);
+            if (!item) throw Error('Missing ranged item ' + id);
             await s.bot.equipItem(item);
-            await waitUntil(s, () => worn().includes(item.id), { timeoutTicks: 5 });
+            if (!await waitUntil(s, () => worn().includes(id), { timeoutTicks: 5 })) throw Error('Could not equip ranged item ' + id);
         }
     };
     // One blow at an NPC in a fight the quest script runs itself, with the kit the account fights with: a bow in the pack
@@ -1931,8 +1928,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         if (isDyingNpc(n)) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
-        const hasBow = bowReady();
-        const kit = hasBow ? null : strikeKit();
+        const bow = bowKit();
+        const kit = bow ? null : strikeKit();
         if (kit) {
             if (kit.staff !== undefined && !worn().includes(kit.staff)) { const staff = (st()?.inventory ?? []).find((i: any) => i.id === kit.staff); if (staff) { await s.bot.equipItem(staff); await waitUntil(s, () => worn().includes(kit.staff!), { timeoutTicks: 5 }); } }
             if (T() - lastStrikeAt < 5) return;
@@ -1941,7 +1938,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             return;
         }
         if (opts?.keepTarget && engaged(n)) return;
-        if (hasBow) await wieldBow();
+        if (bow) await wieldBow(bow);
         return s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     };
     // One blow at a foe of a fire quest (Tree Gnome Village, The Grand Tree, Fight Arena), called each tick: the
