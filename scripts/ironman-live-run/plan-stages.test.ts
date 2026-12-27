@@ -78,6 +78,17 @@ describe('the optimized-order stage plan', () => {
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
     const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 30 };
 
+    test('the fresh order earns the quest XP before alchemy and holds its bows at both arrow shops', () => {
+        const order = loadIronmanNextOrder()!;
+        expect(order.indexOf('witchs-potion')).toBe(order.indexOf('ranged-dragons') + 1);
+        expect(order.indexOf('watchtower')).toBeLessThan(order.indexOf('magic-alch-lundail'));
+        for (const row of ['arrows-own', 'ranged-dragons']) {
+            const spec = planRowSpec(row, order);
+            if (!spec || !('steps' in spec)) throw Error(row);
+            expect(spec.steps.find(s => s.text.includes('arrows-own.ts'))?.text).toContain('KEEP_ALCH_BOWS=1');
+        }
+    });
+
     test('each live account order and the next order hold every planner row once; played rows keep their index', () => {
         const shared = loadIronmanSeeds('realistic')[0]!;
         const rows = [...shared].sort();

@@ -363,7 +363,12 @@ export async function makeArrowsOwn(
     let activeBank: { x: number; z: number; level: number } = inspectBank;
     let shoppedAtLowe = false, shelfEmpty = false;
     // The store beside Lowe buys the spare longbows, so the row farms fewer coins (plan-row-live.ts purchaseCost).
-    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spareBows(bankCount(WILLOW_LONGBOW)));
+    const flags = process.env.KEEP_ALCH_BOWS === '1' ? questFlags(s.client) : undefined;
+    const spare = spareBows(bankCount(WILLOW_LONGBOW), flags === undefined ? undefined : {
+        magicXp: s.sdk.getSkillXp('Magic') ?? 0, plates: bankCount(1115),
+        done: name => !flags || flags.some(f => f.name === name && f.state === 'complete'),
+    });
+    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spare);
     const needToBuy = opts.shopOnly ? CAMP_START_ARROWS : arrowsToBuy(needArrows, stockNow());
     let bought = 0;
     if (toBuy > 0 && total(COINS) + bows > 0 && process.env.ARROW_SHOP !== '0' && !over()) {

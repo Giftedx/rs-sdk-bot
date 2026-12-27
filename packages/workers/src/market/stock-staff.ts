@@ -13,7 +13,7 @@ import { stopFilePaths } from '../../../core/src/practice-paths';
 import { waitUntil } from '../../../core/src/ticks';
 import { withdrawFastOrBot } from '../combat/tick-combat';
 import { isStopFilePresent } from '../stop';
-import { SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES } from './lundail-shelf';
+import { SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, pendingQuestMagicXp } from './lundail-shelf';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 import { storeTrip } from './spare-alch';
@@ -59,7 +59,10 @@ const WILLOW_LONGBOW = 847;
  */
 export const CAMP_BOWS_KEPT = 60;
 /** The owned willow longbows that Lowe's arrows may cost. */
-export const spareBows = (owned: number): number => Math.max(0, owned - CAMP_BOWS_KEPT);
+export function spareBows(owned: number, alch?: { magicXp: number; plates: number; done: (quest: string) => boolean }): number {
+    const needed = alch ? lundailAlchCasts(alch.magicXp + pendingQuestMagicXp(alch.done), 99) - alch.plates : 0;
+    return Math.max(0, owned - Math.max(CAMP_BOWS_KEPT, needed));
+}
 /** The willow longbows to sell for `short` coins, priced at the floor. The store takes any number of notes. */
 export const bowsForCoins = (short: number, owned: number): number => Math.min(owned, Math.ceil(Math.max(0, short) / BOW_FLOOR_COINS));
 

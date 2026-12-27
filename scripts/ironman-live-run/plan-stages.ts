@@ -1876,6 +1876,13 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // When Superheat and all three Magic rewards precede Lundail, the trip must finish Magic.
+    if ((row === 'arrows-own' || row === 'ranged-dragons') && spec.steps.some(s => s.text.includes('arrows-own.ts'))) {
+        const beforeAlch = order.slice(0, Math.max(0, order.indexOf('magic-alch-lundail')));
+        if ([row, 'smith-superheat-shop-99', 'qp-frem-ikov-misc', 'witchs-potion', 'watchtower'].every(id => beforeAlch.includes(id))) {
+            spec = stepSetting(spec, 'arrows-own.ts', 'KEEP_ALCH_BOWS=1');
+        }
+    }
     // In a saved order Superheat can sit after both the furnace and every customer of its stock.
     // At 99 the worker skips all three steps. Prove that the skip preserved the remaining stock.
     if (row === 'smith-superheat-shop-99' && spec.checkSaves) {
