@@ -1286,6 +1286,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           && (!heat || /ironBars=49 heatTicks=\d+ magicGained=64925 magicLevel=80\b/.test(s)),
       };
     }),
+    // Fight Arena grants 54,375 Thieving XP. On this same save pay for the walk to the knights
+    // and top up the Magic XP still needed for Charge after fighting with Fire Wave.
+    { key: 'extra:haggis-arena-knights', script: 'scripts/chain.ts', preset: 'quest_arena', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-quester.ts arena', 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=6000 STUN_RELOG=auto STUN_SUPERHEAT_IRON=to80'],
+      presetConfig: { position: PRESETS.quest_arena!.position, coins: 20,
+        skills: { ...SLAYER_AFTER_LOST_CITY.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Slayer: 99, Fishing: 99, Thieving: 1 },
+        varps: { ...SLAYER_AFTER_LOST_CITY.varps, 101: 22, 159: 12 },
+        equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [{ id: 565, count: 60 }, { id: 556, count: 300 }, { id: 561, count: 49 },
+          ...[2434, 2434, 379, 379, 379, 379].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 440, count: 49 }, { id: 379, count: 40 }] },
+      pass: s => ok(s) && /qp=2 .*casts=[1-9]\d* .*thieving=54375\b.*died=false/.test(s)
+        && /died=false .*relogFails=0 .*thievingLevel=99 .*magicLevel=8\d\b/.test(s) && s.includes('ok=2 failed=0') },
     // The thieve-knights plan row as IronHaggis starts it (Thieving 68, Hitpoints 99) to Thieving 99, with the stun
     // relog off and on (STUN_RELOG, runGoldfarmKnights). ticks= counts logged-in ticks only, the board time.
     ...(['off', 'relog'] as const).map(mode => ({

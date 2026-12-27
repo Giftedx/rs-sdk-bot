@@ -2793,6 +2793,17 @@ export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | 
     return n;
 }
 
+/** A fixed order, or only the casts still needed after the quest fights. Superheat gives 53 XP at 1x. */
+export function stunIronCasts(order: string | undefined, magicXp: number): number {
+    if (order === undefined) return 0;
+    if (/^to[1-9]\d?$/.test(order)) {
+        if (!Number.isFinite(magicXp) || magicXp < 0) throw Error('Stun iron needs a current Magic XP reading');
+        return Math.max(0, Math.ceil((xpForLevel(Number(order.slice(2))) - magicXp) / (53 * 25)));
+    }
+    if (!/^\d+$/.test(order) || !Number.isSafeInteger(Number(order))) throw Error('STUN_SUPERHEAT_IRON expects a cast count or to<level>');
+    return Number(order);
+}
+
 export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
     const spotArg = cfg.spot ?? resolveSetting(cfg, 'KNIGHT_SPOT') ?? '';
     const spotMatch = spotArg.match(/^(\d+),(\d+)$/);
@@ -2804,8 +2815,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const TICKS = cfg.target?.capTicks ?? Number(resolveSetting(cfg, 'TICKS') ?? resolveSetting(cfg, 'CAP') ?? 9000);
     const explicitBankAt = resolveSetting(cfg, 'BANK_AT');
     const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
-    const heatTarget = Number(resolveSetting(cfg, 'STUN_SUPERHEAT_IRON') ?? 0);
-    if (!Number.isSafeInteger(heatTarget) || heatTarget < 0) throw Error('STUN_SUPERHEAT_IRON must be a nonnegative whole number');
+    const heatOrder = resolveSetting(cfg, 'STUN_SUPERHEAT_IRON');
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const plateauDone = () => questFlags(s.client)?.some(f => f.name === 'Death Plateau' && f.state === 'complete') === true;
     const bankFood = (room: number) => {
@@ -3014,7 +3024,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let relogFails = 0;
     const xpOf = () => s.sdk.getSkillXp?.('Thieving') ?? 0;
     const xp0 = xpOf();
-    const magicXp0 = heatTarget ? s.sdk.getSkillXp('Magic') ?? 0 : 0;
+    const magicXp0 = heatOrder ? s.sdk.getSkillXp('Magic') ?? NaN : 0;
+    const heatTarget = stunIronCasts(heatOrder, magicXp0);
     let bars = 0, heatTicks = 0;
     const heatLeft = () => heatTarget - bars;
     const needsOre = () => heatLeft() > 0 && countById(inv(), IRON_ORE) === 0;
@@ -3085,7 +3096,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             `idleNone=${idleWhy.none} idleFar=${idleWhy.far} idleUnreach=${idleWhy.unreachable} idleBanned=${idleWhy.banned} idleAvoid=${idleWhy.avoided} idleOption=${idleWhy.option} idleHp=${idleWhy.hp} idleStall=${idleWhy.stall} ` +
             `noopStun=${noopStun} noopFar=${noopFar} noopNear=${noopNear} knightsInView=${(knightsSeen / Math.max(1, knightPasses)).toFixed(2)} spot=${spot.x},${spot.z} refugeAt=${refugeAt} ` +
             `relogs=${relogs} relogFails=${relogFails} relogMode=${relogMode} thievingLevel=${thievingBaseLevel()} xpGained=${xpOf() - xp0} xpPerTick=${((xpOf() - xp0) / Math.max(1, ticks)).toFixed(1)}` +
-            (heatTarget ? ` ironBars=${bars} heatTicks=${heatTicks} magicGained=${(s.sdk.getSkillXp('Magic') ?? 0) - magicXp0} magicLevel=${s.sdk.getSkill('Magic')?.baseLevel}` : '');
+            (heatOrder ? ` ironBars=${bars} heatTicks=${heatTicks} magicGained=${(s.sdk.getSkillXp('Magic') ?? 0) - magicXp0} magicLevel=${s.sdk.getSkill('Magic')?.baseLevel} magicStart=${magicXp0}` : '');
         if (ok && heatLeft()) { ok = false; why = 'stun iron target unmet'; }
         const finalLine = ok ? detail : `${why} ${detail} last=${lastFail}`;
         throw new GoldfarmEnd(ok, finalLine, { ticks, picks, fails, coinsGained: gained, banked, died, hpMin });
@@ -3378,7 +3389,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 const why = noKnightReason(knights.map(view));
                 idleTicks++;
                 idleWhy[why]++;
-                if (range === RANGE && why === 'none') {
+                // A knight can remain visible through a wall for hundreds of ticks. Search the other
+                // market tiles as for an empty view. Leave banned and event targets alone.
+                if (range === RANGE && (why === 'none' || why === 'unreachable' || why === 'far')) {
                     refugeWindow.none++;
                     idleNoneStreak++;
                     if (idleNoneStreak >= KNIGHT_PATROL_IDLE_TICKS && !died && !ended && !stop()) {

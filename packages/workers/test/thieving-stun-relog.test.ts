@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { STUN_FAIL_SKIP_TICKS, STUN_HIT_SKIP_TICKS, planStunGuest, shouldStunRelog, stunRelogMode } from '../src/gather/thieving';
+import { STUN_FAIL_SKIP_TICKS, STUN_HIT_SKIP_TICKS, planStunGuest, shouldStunRelog, stunIronCasts, stunRelogMode } from '../src/gather/thieving';
 import type { Session } from '../../core/src/inprocess';
 import { RELOG_LOGOUT, RELOG_REOPEN, relogSession, setRelogHook } from '../../core/src/bot';
 import { watchWorkerStop } from '../src/stop';
@@ -36,6 +36,14 @@ describe('knight stun relog', () => {
 });
 
 describe('planStunGuest', () => {
+    test('Fight Arena combat XP reduces the banked iron needed for Magic 80', () => {
+        expect(stunIronCasts('49', 202317)).toBe(49);
+        expect(stunIronCasts('to80', 202317)).toBe(49);
+        expect(stunIronCasts('to80', 267168)).toBe(1);
+        expect(stunIronCasts('to80', 267169)).toBe(0);
+        expect(stunIronCasts(undefined, 202317)).toBe(0);
+        for (const bad of ['-2', 'to0', 'to100', '42.5']) expect(() => stunIronCasts(bad, 202317)).toThrow();
+    });
     const base = { eq: [], magic: 1, fletch: 1, alchIds: new Set<number>(), remaining: 8 };
 
     test('food, coins and runes alone give no stun action, so the knight farm relogs', () => {
