@@ -33,6 +33,7 @@ import { slayerDelivery } from './bench-case-helpers';
 import { readPracticeSave, saveClock } from '../../packages/core/src/player-save';
 import { runPrayer } from '../../packages/workers/src/bank-artisan/prayer';
 import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadItems } from '../../packages/knowledge/src/catalog-items';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, REHEARSAL_ROUTE, scheduleOverall, TRICKS } from '../../packages/planner/src/haggis';
 import { stagingRequirements } from '../../packages/planner/src/supply-bill';
@@ -540,7 +541,8 @@ async function stageBill(prayerGoal?: 43 | 99, quest = false) {
             if (quest && (save.skills[0]?.xp ?? 0) < 120625) throw Error('Missing Vampire Slayer Attack reward');
             for (const [index, target] of [[9, 99], [7, 99], [6, 75], [13, 20], [5, prayerGoal]] as const) {
                 const skill = save.skills.find(s => s.index === index);
-                if (!skill || skill.level < target) throw Error(`Opening skill ${index} saved at ${skill?.level}, need ${target}`);
+                // The saved current level includes Prayer points spent protecting the fight.
+                if (!skill || skill.xp < xpForLevel(target)) throw Error(`Opening skill ${index} saved at ${skill?.xp} XP, need ${xpForLevel(target)}`);
             }
             console.log(`OPENING pass deliveries=${batches.length} ${clock}`);
             return;
