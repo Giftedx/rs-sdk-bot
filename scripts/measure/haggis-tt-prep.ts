@@ -50,7 +50,7 @@ async function runCook35(s: Session, enchantTarget: 43 | 75 = 75): Promise<strin
     const stop = s.onTick(() => {
         if (timer === undefined && level(s, 'Cooking') >= 99) timer = s.tick() - start - ticks;
     });
-    const enchant = await runEnchant(s, enchantTarget).finally(stop);
+    const enchant = await runEnchant(s, enchantTarget, enchantTarget === 43 ? [[1387, 1], [561, 16]] : []).finally(stop);
     const finalLevel = level(s, 'Cooking');
     const detail = `mode=cook-35 ticks=${ticks} xp=${gain} level=${lvl} wine=1 finalLevel=${finalLevel} timer=${timer} totalXp=${xp(s, 'Cooking')} ${enchant}`;
     if (finalLevel < 99 || timer === undefined) throw Error(detail);
@@ -144,7 +144,7 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
     }
 }
 
-async function runEnchant(s: Session, target: 43 | 75): Promise<string> {
+async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readonly [number, number])[] = []): Promise<string> {
     const t0 = s.tick();
     const xp0 = xp(s, 'Magic');
     const targetXp = xpForLevel(target);
@@ -159,7 +159,7 @@ async function runEnchant(s: Session, target: 43 | 75): Promise<string> {
     // 2 rune stacks occupy 2 slots -> 26 rings fit in trip 1 (12 Sapphire + 14 Emerald), remaining 2 Emerald in trip 2.
     const batches: ReadonlyArray<readonly (readonly [number, number])[]> = target === 43 ? [
         [[SAPPHIRE_RING, 12], [EMERALD_RING, 14]],
-        [[EMERALD_RING, 2]],
+        [[EMERALD_RING, 2], ...nextKit],
     ] : [
         // From the level 53 floor after smith-20: 9 ruby then 81 diamond rings.
         [[lower, 9], [upper, 17]], [[upper, 26]], [[upper, 26]], [[upper, 12]],
@@ -195,7 +195,7 @@ async function runEnchant(s: Session, target: 43 | 75): Promise<string> {
     return `mode=${mode} ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)}`;
 }
 
-async function runSmith20(s: Session): Promise<string> {
+async function runSmith20(s: Session, nextKit: readonly (readonly [number, number])[] = []): Promise<string> {
     const t0 = s.tick();
     const smithXp0 = xp(s, 'Smithing');
     const magicXp0 = xp(s, 'Magic');
@@ -205,7 +205,7 @@ async function runSmith20(s: Session): Promise<string> {
 
     const batches: ReadonlyArray<{ withdraw: readonly (readonly [number, number])[]; oreId: number }> = [
         { withdraw: [[COPPER_ORE, 12], [TIN_ORE, 12]], oreId: COPPER_ORE },
-        { withdraw: [[IRON_ORE, 4]], oreId: IRON_ORE },
+        { withdraw: [[IRON_ORE, 4], ...nextKit], oreId: IRON_ORE },
     ];
     for (const batch of batches) {
         if (level(s, 'Smithing') >= 20 && xp(s, 'Smithing') >= targetXp) break;
@@ -240,12 +240,12 @@ async function runBankPrep(s: Session): Promise<string> {
     const start = s.tick();
     // Login starts the bank wine timer. Raise Cooking before the first enchant batch.
     console.log('BANK_PHASE ' + await runCook35(s, 43));
-    await withdrawExactBatch(s, [[1387, 1], [561, 16]]);
+    // Take the next supplies with the last, short load of each job.
+    if (!countId(s, 1387) || countId(s, 561) < 16) await withdrawExactBatch(s, [[1387, 1], [561, 16]]);
     if (!(await equipBatchFastOrBot(s, [1387], { stop: () => s.tick() - start >= 300 })).ok) {
         throw Error('Superheat requires the fire staff');
     }
-    console.log('BANK_PHASE ' + await runSmith20(s));
-    await withdrawExactBatch(s, [[557, 810]]);
+    console.log('BANK_PHASE ' + await runSmith20(s, [[557, 810]]));
     console.log('BANK_PHASE ' + await runEnchant(s, 75));
     return `bank smithing=${level(s, 'Smithing')} cooking=${level(s, 'Cooking')} magic=${level(s, 'Magic')} ticks=${s.tick() - start}`;
 }
