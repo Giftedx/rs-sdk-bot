@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -154,6 +154,20 @@ test('the Guild order replaces only the nature runes spent from the nail reserve
     expect(short(1)).toEqual([{ id: 563, short: 2 }, { id: 561, short: 2 }]);
     expect(short(3)).toEqual([{ id: 563, short: 2 }]);
     expect(rows[0]!.count).toBe(19);
+});
+
+test('the rune pickaxe goes to Nurmof from the Body altar when no nature rune is owned', () => {
+    const at = { x: 2523, z: 4838 };
+    expect(pickaxeSaleNear(view(), at)).toBe(!view().ownedCounts!.get(561));
+    const none = { ...view(), ownedCounts: new Map([[1275, 1], [554, 100]]) };
+    expect(pickaxeSaleNear(none, at)).toBe(true);
+    expect(pickaxeSaleNear(none, { x: 3053, z: 3445 })).toBe(true);
+    expect(pickaxeSaleNear(none, { x: 2655, z: 3283 })).toBe(false);
+    // The altars stand 64 tiles apart on one map strip: the Fire altar is not the Body altar.
+    expect(pickaxeSaleNear(none, { x: 2576, z: 4848 })).toBe(false);
+    expect(pickaxeSaleNear(none, undefined)).toBe(false);
+    expect(pickaxeSaleNear({ ...none, ownedCounts: new Map([[1275, 1], [561, 1]]) }, at)).toBe(false);
+    expect(pickaxeSaleNear({ ...view({ skills: { Mining: 0 } }), ownedCounts: none.ownedCounts }, at)).toBe(false);
 });
 
 test('the price of the elemental runes follows the shelf of the last visit', () => {

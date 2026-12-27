@@ -2051,6 +2051,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 54_500 }, { id: 772, count: 1 }, { id: 333, count: 60 }, { id: 563, count: 60 }, { id: 556, count: 300 }, { id: 555, count: 60 }, { id: 557, count: 74 }, { id: 554, count: 40 },
           { id: 564, count: 14 }, { id: gem, count: gems }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 2357, count: 2 }, { id: 1275, count: 1 }, { id: 4156, count: 1 },
           ...(name === 'strength' ? [{ id: 1595, count: 1 }] : [])] } })),
+    // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
+    { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'SELL_AT=nurmof'], timeoutMs: 60_000,
+      pass: (s: string) => /^RESULT ok spare-alch .*"sold":1275,"coins":19[2-9]\d\d/m.test(s), output: /spare-alch .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2523, z: 4838, level: 0 }, skills: { Magic: 99, Agility: 99, Runecraft: 99, Mining: 99, Smithing: 99, Attack: 99 },
+        equipment: [{ id: 1383, count: 1, slot: 3 }], inventory: [{ id: 1275, count: 1 }, { id: 563, count: 120 }, { id: 556, count: 41 }, { id: 1446, count: 1 }], bank: [{ id: 995, count: 89 }] } },
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.
