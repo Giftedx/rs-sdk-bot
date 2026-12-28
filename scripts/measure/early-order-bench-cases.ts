@@ -73,6 +73,21 @@ function unlockCases(): BenchCase[] {
             inventory: [...items({ [COINS]: 20_694, ...TELEPORT }), ...CAKES],
             bank: items({ [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, [NATURE]: 14, [FIRE]: 99, [LAW]: 86, [AIR]: 200, [WATER]: 20, [IRON_ORE]: 272 }),
         }, s => done(s) && casts(s) && !line(s, /SMITH_MINE/)),
+        // Post-fish-3t-shilo state at the Lumbridge river with 0 laws in pack and Falador Teleport runes banked:
+        // matched pair comparing walking to Falador east bank vs banking at Lumbridge Castle and teleporting.
+        ...(['walk', 'superheat'] as const).map(mode => {
+            const tele = mode === 'superheat';
+            const settings = tele ? all : all.replace(' UNLOCK_TELEPORT=1', '');
+            return chain(`extra:smith-15-river-${mode}`, [`${UNLOCK}${settings}`], {
+                position: { x: 3240, z: 3243, level: 0 },
+                skills: { ...LEVELS, Cooking: 99, Fishing: 99, Magic: 44 },
+                inventory: [
+                    ...items({ [COINS]: 3_746, 309: 1, 314: 38, [KNIFE]: 1, 1511: 1 }),
+                    ...Array.from({ length: 22 }, (): Stack => ({ id: 329, count: 1 })),
+                ],
+                bank: items({ [BRONZE_PICKAXE]: 1, [NATURE]: 21, [FIRE]: 129, [LAW]: 93, [AIR]: 216, [WATER]: 30, [BUCKET]: 1 }),
+            }, s => done(s) && casts(s) && (tele ? teleports(s) : !teleports(s)));
+        }),
         ...stoppedAt(superheat, [70, 140, 210], s => done(s) && casts(s) && teleports(bothEntries(s))),
     ];
 }
