@@ -3239,6 +3239,8 @@ export async function buyFromShops(
                 : left.splice(nextBuyIndex(here(), left.map(x => x.tile), dest, gliderUnlocked), 1)[0]!;
             const before = held(b.id);
             const target = before + b.count;
+            // Spares alone (rollShopBuys, laterVialBuys): an empty shelf or a shop with no route ends this buy, not the sweep.
+            const optional = b.atLeast !== undefined && b.atLeast <= 0;
             const rawSellers = [b, ...(b.alts ?? [])];
             const sellers = sellerOrder(rawSellers, {
                 open: npcId => openNpcId !== null && !!st()?.shop?.isOpen && npcId === openNpcId && !emptyAt.get(npcId)?.has(b.id),
@@ -3277,6 +3279,7 @@ export async function buyFromShops(
             const allDrainedWait = openSeller ? 0 : drainedSellersWait(usableAtStart, b.id, undefined, readEmptyMs(b.id, b.count));
             if (allDrainedWait > 0) {
                 console.log(`QUEST_SWEEP_SELLERS_DRAINED ${JSON.stringify({ item: b.id, name: b.name, sellers: usableAtStart.map(c => c.npc), waitTicks: allDrainedWait })}`);
+                if (optional) continue;
                 return drainedBuyText(b, usableAtStart.length, allDrainedWait);
             }
             let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
@@ -3495,6 +3498,7 @@ export async function buyFromShops(
                 if (drainedWait > slowWait) return tried ? shortBuyText(held(b.id) - before, b, tried, drainedWait) : drainedBuyText(b, usableNow.length, drainedWait);
             }
             if (!tried) {
+                if (optional) continue;
                 // A seller with no route sells nothing now. The others are only empty, and a shelf fills again.
                 const reached = usable().filter(c => !noRoute.has(c.npcId));
                 const restock = noRoute.size && reached.length ? drainedSellersWait(reached, b.id, undefined, readEmptyMs(b.id, target - held(b.id))) : 0;

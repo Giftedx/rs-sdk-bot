@@ -1052,9 +1052,9 @@ export function statRandomChance(level: number, low: number, high: number): numb
 // the dart's refill trip (quest-desertrescue.ts gatherLumbridgeFeathers) walks out of the Bedabin camp, through the
 // Shantay Pass to the Lumbridge chickens and back, about 620 tiles, and gathers 60 feathers: about 450 ticks.
 // `shop` sells the item at the quest start, so the sweep takes what the account owns and buys more tries there on its way
-// (rollKit, rollShopBuys). Shantay had feathers on 34 of 45 live opens (packages/practice/src/live-shelves.json), at 2
-// coins each from a full shelf of 500: `unitTicks` is their price in ticks of coin income, and `missTicks` the way back
-// to him from the Bedabin camp. The chickens instead held a live run for 171 ticks on the way.
+// (rollKit, rollShopBuys). Shantay had feathers on 34 of 45 live opens (packages/practice/src/live-shelves.json), 80 for
+// 190 coins: `unitTicks` is their price in ticks of coin income, and `missTicks` estimates the way back to him from the
+// Bedabin camp. The chickens instead held a live run for 171 ticks on the way.
 type RollShop = { npc: string; npcId: number; tile: Tile; unitTicks: number; missTicks: number };
 export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number; unitTicks: number; missTicks: number; shop?: RollShop }[]>> = {
     desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254, unitTicks: 2.3, missTicks: 450,
