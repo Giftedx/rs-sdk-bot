@@ -892,6 +892,61 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             rmSync(statusRoot, { recursive: true, force: true });
         }
     });
+
+    test('training step skips fletch-10-unlock on live session progress when status.json lags', async () => {
+        const account = 'IronFletchSkipTest';
+        const statusRoot = mkdtempSync(join(tmpdir(), 'plan-row-fletch-'));
+        const statusPath = statusFileFor(account, statusRoot);
+        try {
+            mkdirSync(join(statusPath, '..'), { recursive: true });
+            writeFileSync(statusPath, JSON.stringify({
+                name: account,
+                quests: [],
+                skills: [{ name: 'Fletching', xp: 0 }],
+                inventory: [],
+                bank: [],
+            }));
+            const { session: fletchSession } = makeFakeSession({
+                questJournalReady: true,
+                skills: { Fletching: xpForLevel(10) },
+            });
+            Object.assign(fletchSession, { name: account });
+            setEquipmentObserved((fletchSession as unknown as { client: object }).client, true);
+            let openCalls = 0;
+            const ctx: RunnerContext = {
+                account,
+                alt: 'Mightyrod',
+                portBase: 0,
+                enginePort: 0,
+                gatewayPort: 0,
+                instance: 'test',
+                discrepanciesFile: '',
+                root: ROOT,
+                stack: {} as never,
+                startStack: (async () => ({}) as never) as never,
+                stopStack: (async () => {}) as never,
+                openBot: (async () => { openCalls++; return fletchSession; }) as never,
+                openQuest: (async () => { throw new Error('unused'); }) as never,
+                settle: (async () => true) as never,
+                setHpFloor: () => {},
+                helpers: {} as never,
+                presetUtil: {} as never,
+            };
+            const fletchLines: string[] = [];
+            const resFletch = await runPlanRow(ctx, {
+                row: 'fletch-10-unlock',
+                session: fletchSession,
+                onLine: l => fletchLines.push(l),
+                statusRoot,
+            });
+            expect(openCalls).toBe(0);
+            expect(resFletch.session).toBe(fletchSession);
+            expect(fletchLines.some(l => l.startsWith('PLAN_ROW_IDLE '))).toBe(true);
+            expect(fletchLines.find(l => l.startsWith('PLAN_ROW_DONE '))).toContain('"ran":0,"skipped":2');
+        } finally {
+            rmSync(statusRoot, { recursive: true, force: true });
+        }
+    });
 });
 
 // Stop test of the Slayer row at 10%, seed 7: the account died alone at the hellhounds and lost its purse. The row read

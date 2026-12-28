@@ -426,10 +426,15 @@ const strictSweep = (key: string, quest: string, env: readonly string[] = []): R
 const noTollSweep = (key: string, quest: string, env: readonly string[] = []): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${['QUEST_SWEEP_NO_TOLL_BANK=1', ...env].join(' ')}`, quest });
 
 export const BALL_OF_WOOL = 1759;
-/** One ball of wool for Monkey Madness, skipped while the account owns one. No quest key: a step's quest is an output of
- *  its stage (planStages), and this step also runs in a row before the quest. */
+/** One ball of wool for Monkey Madness, skipped once the account owns one, wears the amulet that uses it, or finishes
+ *  Monkey Madness. No quest key: a step's quest is an output of its stage (planStages), and this step also runs in a row
+ *  before the quest. */
 const MONKEY_SPEAK_AMULET = 4021;
-export const MM_WOOL_STEP: RowStep = { text: 'scripts/route/strict-wool.ts 1', skipIfOwnedIds: [BALL_OF_WOOL] };
+export const MM_WOOL_STEP: RowStep = {
+    text: 'scripts/route/strict-wool.ts 1',
+    skipIfOwnedIds: [BALL_OF_WOOL, MONKEY_SPEAK_AMULET],
+    skipIfQuest: 'Monkey Madness',
+};
 
 // Witch's House takes a cheese and leather gloves, both ground spawns. Its own sweep walked Falador -> the Draynor cheese
 // -> the Lumbridge swamp gloves -> Taverley (plan-cost 831 tiles against 101 direct; 548 live gather ticks). The
@@ -786,7 +791,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'monkey-madness': {
         steps: [
             // The amulet of monkey speak has used the wool: a rerun of a stopped quest needs no second one.
-            { ...MM_WOOL_STEP, skipIfOwnedIds: [BALL_OF_WOOL, MONKEY_SPEAK_AMULET], quest: 'Monkey Madness' },
+            { ...MM_WOOL_STEP, quest: 'Monkey Madness' },
             { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')} MM_TRAVEL_RUNES=1`, quest: 'Monkey Madness' },
         ],
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
