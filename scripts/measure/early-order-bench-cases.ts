@@ -7,7 +7,7 @@ import type { BenchCase } from './bench-case-types';
 
 type Stack = { id: number; count: number };
 const items = (counts: Readonly<Record<number, number>>): Stack[] => Object.entries(counts).map(([id, count]) => ({ id: Number(id), count }));
-const COINS = 995, LAW = 563, AIR = 556, WATER = 555, FIRE = 554, NATURE = 561, KNIFE = 946, BUCKET = 1925, BRONZE_AXE = 1351, BRONZE_PICKAXE = 1265, IRON_BAR = 2351;
+const COINS = 995, LAW = 563, AIR = 556, WATER = 555, FIRE = 554, NATURE = 561, KNIFE = 946, BUCKET = 1925, BRONZE_AXE = 1351, BRONZE_PICKAXE = 1265, IRON_BAR = 2351, IRON_ORE = 440;
 
 const LEVELS = { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Thieving: 99, Mining: 51 };
 /** The runes of one Falador Teleport: what the Lundail trip leaves in the pack for smith-unlock.ts. */
@@ -66,6 +66,12 @@ function unlockCases(): BenchCase[] {
         // Settings on and no runes: the walk and the furnace, as without the settings.
         unlock('-no-runes', all, {}, {}, s => !teleports(s) && !casts(s)),
         superheat,
+        // After the zoo iron row and Smithing 15: both ores are in the bank, so no walk to the mine closes it before the casts.
+        chain('extra:smith-15-banked-ore', [`${UNLOCK}${all}`], {
+            position: { x: 3104, z: 3163, level: 2 }, skills: { ...LEVELS, Magic: 44, Smithing: 15 },
+            inventory: [...items({ [COINS]: 20_694, ...TELEPORT }), ...CAKES],
+            bank: items({ [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, [NATURE]: 14, [FIRE]: 99, [LAW]: 86, [AIR]: 200, [WATER]: 20, [IRON_ORE]: 272 }),
+        }, s => done(s) && casts(s) && !line(s, /SMITH_MINE/)),
         ...stoppedAt(superheat, [70, 140, 210], s => done(s) && casts(s) && teleports(bothEntries(s))),
     ];
 }
