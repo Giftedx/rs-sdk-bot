@@ -1354,6 +1354,8 @@ describe('the row runner rules', () => {
         expect(order.indexOf('fletch-10-unlock')).toBeLessThan(order.indexOf('monkey-madness'));
         const fletch = (PLAN_ROWS['fletch-10-unlock'] as { steps: RowStep[] }).steps;
         const mm = (PLAN_ROWS['monkey-madness'] as { steps: RowStep[] }).steps;
+        expect(MM_WOOL_STEP.skipIfQuest).toBe('Monkey Madness');
+        expect(MM_WOOL_STEP.skipIfOwnedIds).toEqual([BALL_OF_WOOL, 4021]);
         expect(fletch[0]).toEqual(MM_WOOL_STEP);
         expect(fletch[0]!.quest).toBeUndefined();
         // 4021: the amulet of monkey speak, which has used the wool.
@@ -1366,6 +1368,16 @@ describe('the row runner rules', () => {
         expect(stepDecision(mm[0]!, wool)).toEqual({ run: false, why: `item ${BALL_OF_WOOL} already owned` });
         expect(stepDecision(mm[0]!, view()).run).toBe(true);
         expect(stepDecision(fletch[0]!, wool).run).toBe(false);
+        const amulet = parseStatusView({ name: 'Iron', bank: [{ id: 4021, name: "M'speak amulet", count: 1 }] }, 'Iron');
+        expect(stepDecision(fletch[0]!, amulet)).toEqual({ run: false, why: 'item 4021 already owned' });
+        const mmDone = parseStatusView({ name: 'Iron', quests: [{ name: 'Monkey Madness', state: 'complete' }] }, 'Iron');
+        expect(stepDecision(fletch[0]!, mmDone)).toEqual({ run: false, why: 'Monkey Madness complete' });
+        const fletchDone = parseStatusView({
+            name: 'Iron',
+            quests: [{ name: 'Monkey Madness', state: 'complete' }],
+            skills: [{ name: 'Fletching', xp: xpForLevel(10) }],
+        }, 'Iron');
+        expect(rowIdle(fletch, fletchDone)).toBe(true);
     });
 
     test('the Doric and Imp Catcher sweeps bank this side of the Al Kharid toll', () => {
