@@ -10,6 +10,11 @@
 //                character stands alone in the world until the engine takes it out, and those ticks count on the clock
 //   --cut-tasks  the second entry ends after k Slayer tasks: slayer-99 has no task cap of its own
 //   --cut-gap    world ticks with nobody logged in between the entries (default CUT_GAP_TICKS)
+//        bun scripts/measure/cut-row.ts <bench account> --cut-live <live account>[@<percent>] <run-module arguments>
+//   --cut-live   the failed tries of the live account in this row (live-goods.ts LiveTries): each stop at its live tick,
+//                with its live gap, and each attack of another player (live-attack.ts). An entry that ends after an attack
+//                is entered again, as live. <percent> moves the ticks for a row that practice ends before its first stop
+// ROW_TRIES names the stops that were played and how each attack ended.
 // The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. Two
 // kinds keep their form for the bench: START, which it compares with the tile of the start save, and LEDGER, which it
 // adds up over both entries.
@@ -18,7 +23,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
+import type { AttackRun } from '../../packages/practice/src/live-attack';
 import { abortFlagPath } from '../ironman-live-run/live-flags';
+import type { LiveStop } from './live-goods';
 
 const root = resolve(import.meta.dir, '..', '..');
 const RUN_MODULE = 'scripts/ironman-live-run/run-module.ts';
@@ -39,7 +46,7 @@ export const CRASH_STAND_MAX_TICKS = 1_200;
  */
 const CRASH_STATUS_MS = 25;
 
-export interface CutArgs { account: string; tick: number; crash: boolean; tasks: number; gap: number; first: boolean; module: string[] }
+export interface CutArgs { account: string; tick: number; crash: boolean; tasks: number; gap: number; first: boolean; live?: { account: string; percent: number }; module: string[] }
 
 /** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
 export function parseCutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): CutArgs {
@@ -49,13 +56,14 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
     const has = (flag: string) => { const i = args.indexOf(flag); if (i >= 0) args.splice(i, 1); return i >= 0; };
     const first = has(FIRST), crash = has('--cut-crash');
     const tick = Number(take('--cut-tick')), tasks = Number(take('--cut-tasks') ?? 0), gap = Number(take('--cut-gap') ?? CUT_GAP_TICKS);
+    const live = /^(\w{1,12})(?:@(\d{1,3}))?$/.exec(take('--cut-live') ?? '');
     const port = Number(env.BENCH_SNAPSHOT_PORT);
     if (env.SIM_LOCKSTEP !== '1' || !/^aiob[a-z0-9_]+$/.test(account) || !env.BENCH_START_SAVE ||
         !Number.isInteger(port) || port < 1 || port > 65535) throw Error('A row cut requires a local lockstep bench account');
-    if (!Number.isSafeInteger(tick) || tick < 1) throw Error('A row cut needs --cut-tick <logged-in tick of the row>');
+    if (!live && (!Number.isSafeInteger(tick) || tick < 1)) throw Error('A row cut needs --cut-tick <logged-in tick of the row>');
     if (!Number.isSafeInteger(tasks) || tasks < 0 || !Number.isSafeInteger(gap) || gap < 1 || gap > 3000) throw Error('Invalid --cut-tasks or --cut-gap');
     if (!args.includes('--row')) throw Error('A row cut needs the --row argument of run-module.ts');
-    return { account, tick, crash, tasks, gap, first, module: args };
+    return { account, tick, crash, tasks, gap, first, ...(live ? { live: { account: live[1]!, percent: Number(live[2] ?? 100) } } : {}), module: args };
 }
 
 const TASK_DONE = /^MILESTONE slayer task=/;
@@ -67,8 +75,8 @@ export const firstEntryLine = (line: string): string => (/^(?:START|LEDGER) /.te
  * True when the first entry logged out at its cut and the second entry passed. With `tasks` the second entry passes when
  * it made that many Slayer tasks; else `receipt` (the stage receipt check of the row) decides.
  */
-export function cutPassed(stdout: string, tasks: number, receipt: (stdout: string) => boolean): boolean {
-    if ((stdout.match(/^ROW_CUT \{.*\}\r?$/gm) ?? []).length !== 1) return false;
+export function cutPassed(stdout: string, tasks: number, receipt: (stdout: string) => boolean, live = false): boolean {
+    if (live ? !/^ROW_TRIES \{/m.test(stdout) : (stdout.match(/^ROW_CUT \{.*\}\r?$/gm) ?? []).length !== 1) return false;
     if (tasks > 0) return new RegExp(`^ROW_CUT_TASKS ${tasks}\\r?$`, 'm').test(stdout);
     // A second entry that finds the row complete closes it without a login: the logout of the first entry is the last one.
     return receipt(/^PLAN_ROW_OFFLINE \{/m.test(stdout) && !/^LOGOUT /m.test(stdout) ? `${stdout}\nLOGOUT logged-out\n` : stdout);
@@ -95,11 +103,11 @@ const HITPOINTS = 3;
 
 export interface CrashStand { ticks: number; left: boolean; low: number | null }
 
-/** Runs the parked world while the character of the dead first entry stands in it, until the engine takes it out. */
-export async function standAlone(port: number, account: string, fetchFn: typeof fetch = fetch): Promise<CrashStand> {
+/** Runs the parked world while the character of the dead first entry stands in it, until the engine takes it out or `most` ticks passed. */
+export async function standAlone(port: number, account: string, fetchFn: typeof fetch = fetch, most = CRASH_STAND_MAX_TICKS): Promise<CrashStand> {
     let ticks = 0, low: number | null = null;
-    while (ticks < CRASH_STAND_MAX_TICKS) {
-        const out = await fetchFn(`http://127.0.0.1:${port}/alone/100`, { method: 'POST', signal: AbortSignal.timeout(60_000) });
+    while (ticks < most) {
+        const out = await fetchFn(`http://127.0.0.1:${port}/alone/${Math.min(100, most - ticks)}`, { method: 'POST', signal: AbortSignal.timeout(60_000) });
         if (!out.ok) throw Error(`the world did not run after the crash: ${out.status} ${await out.text()}`);
         const part = await out.json() as { start: number; tick: number; standing: string[]; low: Record<string, number> };
         ticks += part.tick - part.start;
@@ -143,6 +151,8 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
         else process.env[k] = v;
     }
     assertStageGuards(process.env);
+    // The receipt check reads one such line, from the entry that ends the row (run-module.ts prints it too).
+    console.log('IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS));
     restorePracticeShops(process.env.BENCH_START_SAVE!, true);
     const flag = abortFlagPath(cut.account);
     let ticks = 0, raised = false;
@@ -166,7 +176,93 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
             });
         },
     });
+    // An entry that completes the row is the last one: the bench keeps its shop marks beside the end save.
+    if (res.ok && !raised) console.log('IRONMAN_SHOPS ' + JSON.stringify(practiceShopSnapshot()));
     process.exit(res.ok ? 0 : 1);
+}
+
+type RunEntry = (args: string[], env: Record<string, string>, take: (line: string) => void) => Promise<number>;
+/** No stop: the entry plays to its end. */
+const NO_STOP = 1_000_000_000;
+
+export interface NextStop { tick: number; crash: boolean; gap: number }
+/** The next live stop after `played` ticks of the row, at `percent` of its live tick. Stops that lie behind are gone. */
+export function nextStop(stops: readonly LiveStop[], played: number, percent: number): { stop: NextStop | null; index: number } {
+    const index = stops.findIndex(s => Math.round(s.at * percent / 100) > played);
+    if (index < 0) return { stop: null, index: stops.length };
+    const s = stops[index]!;
+    return { stop: { tick: Math.round(s.at * percent / 100) - played, crash: s.how === 'drop', gap: s.gap }, index: index + 1 };
+}
+
+/** Plays the row with the failed tries of the live account. */
+async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; save: string; startPlaytime: number; run: RunEntry }): Promise<number> {
+    const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
+    const { practiceOfflineWait } = await import('../../packages/core/src/wait-offline');
+    const { advancePracticeShops, practiceShopSnapshot, startPracticeShops, writePracticeShops } = await import('../../packages/core/src/shop-memory');
+    const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
+    const { captureSave, onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
+    const { liveStagesOf } = await import('./live-goods');
+    const port = Number(process.env.BENCH_SNAPSHOT_PORT), { account, percent } = cut.live!;
+    const row = cut.module[cut.module.indexOf('--row') + 1]!, tries = liveStagesOf(account)[row]?.tries;
+    if (!tries) throw Error(`${account} has no failed try in ${row}`);
+    const attack = async (body?: unknown) => {
+        const out = await fetch(`http://127.0.0.1:${port}/attack/${cut.account}`, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10_000) });
+        if (!out.ok) throw Error(`the practice world took no attack: ${out.status} ${await out.text()}`);
+        return await out.json() as AttackRun[];
+    };
+    if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
+    const ledgers: string[] = [], stops: { at: number; ticks: number; how: string; stood?: number }[] = [];
+    // `away`: the ticks that the character stood with no client. The live records do not have them, and no attack comes in them.
+    let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0, away = 0;
+    const tell = (runs: AttackRun[]) => console.log('ROW_TRIES ' + JSON.stringify({ stops, of: tries.stops.length, attacks: runs, armed: tries.attacks.length }));
+    // Each stop and each attack ends at most one entry.
+    for (let entry = 0; entry <= tries.stops.length + tries.attacks.length; entry++) {
+        const { stop } = nextStop(tries.stops, played - away, percent), lines: string[] = [], done = ledgers.length;
+        rmSync(at.flag, { force: true });
+        rmSync(at.handoff, { force: true });
+        const code = await at.run([import.meta.path, cut.account, FIRST, '--cut-tick', String(stop?.tick ?? NO_STOP), ...(stop?.crash ? ['--cut-crash'] : []), ...cut.module],
+            { BENCH_START_SAVE: start, ...(stop?.crash ? { STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) } : {}) },
+            line => { if (line.startsWith('LEDGER ')) ledgers.push(line); lines.push(line); });
+        rmSync(at.flag, { force: true });
+        const first = existsSync(at.handoff) ? JSON.parse(readFileSync(at.handoff, 'utf8')) as Handoff : null;
+        const runs = tries.attacks.length ? await attack() : [], struck = runs.filter(r => r.end).length > answered;
+        const again = !!first && (first.raised || code !== 0 && struck);
+        // Only the entry that ends the row speaks to the receipt check.
+        for (const line of lines) console.log(again ? firstEntryLine(line) : line);
+        if (!again) {
+            tell(runs);
+            return code;
+        }
+        answered = runs.length;
+        startPracticeShops(first.shops);
+        const how = first.raised ? stop!.crash ? 'drop' : 'stop' : 'attack', gap = first.raised ? stop!.gap : CUT_GAP_TICKS;
+        // The character of a dead client stands alone for the live gap. The next login takes it over, as live.
+        let stood = 0, standing = false;
+        if ((await onlineState(cut.account, port)).online && first.raised && stop!.crash) {
+            const stand = await standAlone(port, cut.account, fetch, gap);
+            stood = stand.ticks;
+            standing = !stand.left;
+            advancePracticeShops(stood * LIVE_TICK_MS);
+            away += stood;
+        }
+        if (!standing) await practiceOfflineWait(port, Math.max(1, gap - stood));
+        const bytes = standing ? (await captureSave(cut.account, port)).bytes : readFileSync(playerSavePath(cut.account));
+        writeFileSync(at.save, bytes);
+        writePracticeShops(at.save, practiceShopSnapshot());
+        start = at.save;
+        const before = played;
+        played = saveClock(bytes).playtime - at.startPlaytime;
+        if (first.raised && stop!.crash) {
+            const line = crashLedger(played - before, ledgers.slice(done), cut.account);
+            ledgers.push(line);
+            console.log(line);
+        }
+        const { x, z, level } = parsePracticeSave(bytes).position;
+        stops.push({ at: played, ticks: first.ticks, how, ...(stood ? { stood } : {}) });
+        console.log('ROW_TRY ' + JSON.stringify({ at: played, how, position: [x, z, level], ...(stood ? { stood } : {}) }));
+    }
+    console.log('RESULT fail row cut: the row did not end after its live tries');
+    return 1;
 }
 
 async function main(): Promise<number> {
@@ -192,6 +288,7 @@ async function main(): Promise<number> {
         const proc = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...env } });
         return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
     };
+    if (cut.live) return liveEntries(cut, { flag, handoff, save, startPlaytime, run });
     const ledgers: string[] = [];
     const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...cut.module],
         cut.crash ? { STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) } : {},

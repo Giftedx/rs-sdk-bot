@@ -4,6 +4,7 @@
 // POST /reset when idle to reset ticks, queues, NPCs, shared inventories/vars, map state, and deterministic RNG.
 // World.cycle() is synchronous, so a request runs between two ticks and the snapshot is a whole tick boundary. It binds 127.0.0.1 only.
 // Idea source: UberMouse/rs-sdk conductor `GET /save/<name>` (9df2d4c9, MIT). No code is copied.
+import { armAttacks, attackRuns, type Attack } from './live-attack';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {isMainThread} from 'node:worker_threads';
@@ -347,6 +348,8 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
         return json({ok: true, tick: world.currentTick, resetMs: Math.round(performance.now() - t0)});
     }
     if (req.method !== 'GET') return json({error: 'method'}, 405);
+    // The attacks of a live stage that began in this world (live-attack.ts).
+    if (parts.length === 2 && parts[0] === 'attack') return json(attackRuns(decodeURIComponent(parts[1]!)));
     if (parts.length === 1 && parts[0] === 'tick') return json({tick: world.currentTick});
     const [route, raw] = parts;
     if (parts.length !== 2 || (route !== 'online' && route !== 'save')) return json({error: 'not found'}, 404);
@@ -368,6 +371,12 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
 // Wait before the first cycle only. Replaying a partially advanced request would duplicate world ticks.
 export async function serveSaveRequest(world: SaveWorld, req: Request, resetWorld?: (world: SaveWorld) => void): Promise<Response> {
     const path = new URL(req.url).pathname;
+    if (req.method === 'POST' && path.startsWith('/attack/')) {
+        if (!parkedLockstep()) return json({error: 'requires parked lockstep'}, 409);
+        const { clock, attacks } = await req.json() as { clock: number; attacks: Attack[] };
+        try { armAttacks(decodeURIComponent(path.slice('/attack/'.length)), clock, attacks); } catch (e) { return json({error: String(e)}, 400); }
+        return json({armed: attacks.length});
+    }
     const ready = req.method !== 'POST' ? null : path.startsWith('/offline/') ? () => isWorldIdle(world) : path.startsWith('/alone/') ? () => !hasClient(world) : null;
     if (ready) {
         const deadline = performance.now() + 3000;
