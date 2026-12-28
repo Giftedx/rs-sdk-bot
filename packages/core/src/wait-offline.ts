@@ -34,9 +34,9 @@ export function parseWaitOffline(result: string): number | null {
 export const LIVE_DIAL_TICKS = 17;
 export const PRACTICE_DIAL_TICKS = 3;
 
-/** Runs the parked practice world `ticks` ticks with nobody logged in (packages/practice/src/save-endpoint.ts). */
-export async function practiceOfflineWait(port: number, ticks: number, fetchFn: typeof fetch = fetch): Promise<{ start: number; tick: number }> {
-    const out = await fetchFn(`http://127.0.0.1:${port}/offline/${ticks}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+/** Runs the parked practice world `ticks` ticks with nobody logged in (packages/practice/src/save-endpoint.ts). `site`: the box of a contested site, which is empty at the next login. */
+export async function practiceOfflineWait(port: number, ticks: number, fetchFn: typeof fetch = fetch, site?: { minX: number; maxX: number; minZ: number; maxZ: number }): Promise<{ start: number; tick: number }> {
+    const out = await fetchFn(`http://127.0.0.1:${port}/offline/${ticks}${site ? `?clear=${site.minX},${site.maxX},${site.minZ},${site.maxZ}` : ''}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
     if (!out.ok) throw Error(`Practice offline wait failed: ${out.status} ${await out.text()}`);
     const { start, tick } = await out.json() as { start: number; tick: number };
     if (tick - start !== ticks) throw Error('Incorrect offline world tick count');

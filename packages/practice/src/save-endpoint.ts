@@ -5,6 +5,7 @@
 // World.cycle() is synchronous, so a request runs between two ticks and the snapshot is a whole tick boundary. It binds 127.0.0.1 only.
 // Idea source: UberMouse/rs-sdk conductor `GET /save/<name>` (9df2d4c9, MIT). No code is copied.
 import { armAttacks, attackRuns, type Attack } from './live-attack';
+import { clearSite, type SiteTiles } from './live-tapes';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {isMainThread} from 'node:worker_threads';
@@ -382,7 +383,10 @@ export async function serveSaveRequest(world: SaveWorld, req: Request, resetWorl
         const deadline = performance.now() + 3000;
         while (!ready() && performance.now() < deadline) await Bun.sleep(20);
     }
-    return handleSaveRequest(world, req, resetWorld);
+    const answer = await handleSaveRequest(world, req, resetWorld);
+    const site = new URL(req.url).searchParams.get('clear')?.split(',').map(Number);
+    if (answer.ok && path.startsWith('/offline/') && site?.length === 4 && site.every(Number.isFinite)) clearSite(site as unknown as SiteTiles);
+    return answer;
 }
 
 export function serveSaves(world: SaveWorld, port: number, resetWorld?: (world: SaveWorld) => void) {
