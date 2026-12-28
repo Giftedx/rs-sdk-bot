@@ -1241,8 +1241,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
+    // guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000.
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {

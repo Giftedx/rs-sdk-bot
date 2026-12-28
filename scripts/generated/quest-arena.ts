@@ -36,7 +36,7 @@ import {
     npcDead,
     protectSessionPrayer,
 } from '../../packages/core/src/prayer-guard';
-import { arenaContactTick, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, arenaFoe, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
 import { arenaPlace } from '../../packages/workers/src/quest/resume';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { bearStop, passingStopsOn } from '../../packages/workers/src/quest/passing-stops';
@@ -167,14 +167,15 @@ try {
     // static spawn (2608,3159 / 3162 / 3165, maps/m40_49.jm2); when one is out of its cage the cutscene sends it at the
     // player and adds another (jeremy_servil.rs2:95-111), so the target is the one attacking the player, else the
     // nearest one out ("I'm already under attack!" for 300 ticks in a test run that cast on the wrong ogre).
-    const attacker = () => {
+    let refused: number | undefined, refusedAt = -1;
+    const attacker = (ignore?: number) => {
         const slot = (q.s as any).client?.selfSlot;
-        return findAttackerNpc(q.st() ?? {}, Number.isSafeInteger(slot) && slot >= 0 ? 32768 + slot : undefined);
+        return findAttackerNpc(q.st() ?? {}, Number.isSafeInteger(slot) && slot >= 0 ? 32768 + slot : undefined, ignore);
     };
     const target = (re: RegExp): any => {
         const all: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name) && !npcDead(n, q.st()) && n.distance <= 20).sort((a: any, b: any) => a.distance - b.distance);
         // Any NPC already on the player first (a scorpion left out by an earlier run attacked during the ogre fight).
-        const foe = attacker();
+        const foe = arenaFoe(attacker, refused);
         return foe ?? all.find(n => (n.tileX ?? n.x) <= 2605);
     };
     const meleeOffence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
@@ -200,6 +201,7 @@ try {
     // `retrigger`: Jeremy's talk brings the fighter out when none is out after ARENA_RETRIGGER_TICKS; 'now': at once.
     const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger: boolean | 'now' = false): Promise<void> => {
         const t0 = q.T();
+        refused = undefined;
         const runes0 = lastMsg(/do not have enough/i);
         // Magic XP for a cast, Attack, Strength or Defence XP for a melee hit; Hitpoints XP comes with either.
         const combatXp = (): number => q.xp('Hitpoints');
@@ -225,6 +227,8 @@ try {
             const ua = lastMsg(/already under attack/i);
             if (ua > blocked) {
                 blocked = ua;
+                // The answer to a click from before the change can come one or two ticks after it.
+                if (lastTarget >= 0 && q.T() - refusedAt > 2) { refused = lastTarget; refusedAt = q.T(); }
                 const near: any[] = (q.st()?.nearbyNpcs ?? []).filter((x: any) => x.distance <= 10);
                 console.log(`WARN under attack at ${q.T()}: ${near.map((x: any) => `${x.name}@${x.tileX ?? x.x},${x.tileZ ?? x.z} t=${x.targetIndex} c=${x.inCombat}`).join('; ')}`);
             }
