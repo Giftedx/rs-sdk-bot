@@ -553,6 +553,21 @@ describe('the cuts of an account order', () => {
         for (const row of ['qp-early-xp', 'legends-quest', 'qp-fenkenstrain']) expect(qpAfter(cuts, row, NEXT)).toBe(qpAfter(base, row, NEXT));
         expect(sweeps('family-crest', cuts)).not.toContain('rj');
     });
+    // Live Haggisnt, Imp Catcher: the Lundail shelf had 19 laws, the hold came to -5 and the walk refused the row.
+    test('a short bank of laws never gives a hold below zero, at any row of the order', () => {
+        asAccount('HardRockCafe', () => {
+            const order = planOrder(), holds = planHolds();
+            for (const row of order) {
+                const held = runeHolds(row, order, holds);
+                for (const laws of [0, 5, 13, 19, 24, 30, 47, 94, 140]) {
+                    const hold = shortBankHolds(held, row, order, laws, holds).lawrune;
+                    if (hold !== undefined && (hold < 0 || hold > held.lawrune!)) throw Error(`${row} with ${laws} laws holds ${hold} of ${held.lawrune}`);
+                }
+            }
+            // The hold is the 8 teleports of Heroes' Quest, and 11 laws stay free for the walks.
+            expect(shortBankHolds(runeHolds('imp-catcher', order, holds), 'imp-catcher', order, 19, holds).lawrune).toBe(8);
+        });
+    });
     // Route chain 52354566621 seed 9: the quests ate each of the 44 river meals, and Slayer refused its start.
     test('river-fish cooks a few sharks before Slayer when fewer than 2 meals are left', () => {
         const step = (planRowSpec('slayer-99', NEXT, ['river-fish']) as { steps: RowStep[] }).steps[0]!;

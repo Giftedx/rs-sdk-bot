@@ -549,14 +549,15 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
  * (bench: extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does not shrink, and with
  * no bank read (`ownedLaws` undefined) nothing does. The optional holds of the late rows leave SHORT_BANK_FREE_LAWS to each
  * row: a teleport now saves as much as one later. FastHaggis held 28 laws against 40 before In Search of the Myreque, whose
- * plank trip takes 565 ticks with two teleports and about 1,200 without.
+ * plank trip takes 565 ticks with two teleports and about 1,200 without. `holds` are the holds that `reserve` came from:
+ * an order whose cut drops the Grab hold (planHolds) has none to shrink.
  */
 export const SHORT_BANK_FREE_LAWS = 6;
-export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: string, order: readonly string[], ownedLaws: number | undefined): Record<string, number> {
+export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: string, order: readonly string[], ownedLaws: number | undefined, holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
     const out = { ...reserve };
-    const grab = runeHolds(row, order, RUNE_HOLDS.filter(h => h.until === 'craft-flax')).lawrune ?? 0;
+    const grab = runeHolds(row, order, holds.filter(h => h.until === 'craft-flax')).lawrune ?? 0;
     if (ownedLaws === undefined || out.lawrune === undefined) return out;
-    const optional = Math.min(out.lawrune, runeHolds(row, order, RUNE_HOLDS.filter(h => h.optional)).lawrune ?? 0);
+    const optional = Math.min(out.lawrune, runeHolds(row, order, holds.filter(h => h.optional)).lawrune ?? 0);
     if (optional) {
         const needed = out.lawrune - optional;
         out.lawrune = needed + Math.max(0, Math.min(optional, ownedLaws - SHORT_BANK_FREE_LAWS - needed));

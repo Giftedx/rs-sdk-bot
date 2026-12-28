@@ -2307,7 +2307,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
     const order = planStages().map(s => String(s.args?.[1] ?? ''));
     const ownedLaws = curView?.bankObserved ? curView.ownedCounts?.get(LAW_RUNE) ?? 0 : undefined;
-    const reserve = shortBankHolds(runeHolds(row, order, planHolds()), row, order, ownedLaws);
+    const reserve = shortBankHolds(runeHolds(row, order, planHolds()), row, order, ownedLaws, planHolds());
     if (Object.keys(reserve).length) {
         process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
         emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve, ownedLaws })}`);
