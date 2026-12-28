@@ -323,18 +323,34 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
     return outside ? 'hold' : 'door';
 }
 
-// Three Varrock Teleports: out of the dungeon after each Zooknock visit, and the return after the demon.
+// Three Varrock or Lumbridge Teleports: out of the dungeon after each Zooknock visit, and the return after the demon.
 const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
+const LUMBRIDGE_CAST = [[563, 1], [557, 1], [556, 3]] as const;
 export const MM_VARROCK_CASTS = 3;
+export const MM_GLIDER_TOLL = 10;
 
 export const mmVarrockCasts = (have: (id: number) => number): number =>
     Math.min(...VARROCK_CAST.map(([id, n]) => Math.floor(have(id) / n)));
 
-/** The banked runes to pack for the quest's Varrock Teleports. They come before a later row's rune hold (sweep-plan.ts
- *  GRAND_TREE_CASTS). `want`: the casts that the rest of the quest has a use for (mmCastsLeft). */
-export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number, want = MM_VARROCK_CASTS): { id: number; amount: number }[] {
-    const casts = Math.min(want, mmVarrockCasts(id => held(id) + banked(id)));
-    return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
+export const mmLumbridgeCasts = (have: (id: number) => number): number =>
+    Math.min(...LUMBRIDGE_CAST.map(([id, n]) => Math.floor(have(id) / n)));
+
+/** The banked runes to pack for the quest's return teleports. They come before a later row's rune hold (sweep-plan.ts
+ *  GRAND_TREE_CASTS). `want`: the casts that the rest of the quest has a use for (mmCastsLeft). When `preferLumbridge`
+ *  is set, Earth runes are packed in place of Fire runes only if they yield at least as many casts as Varrock Teleport. */
+export function mmTeleportRunes(
+    held: (id: number) => number,
+    banked: (id: number) => number,
+    want = MM_VARROCK_CASTS,
+    preferLumbridge = false,
+): { id: number; amount: number }[] {
+    const total = (id: number) => held(id) + banked(id);
+    const varrock = Math.min(want, mmVarrockCasts(total));
+    const lumbridge = preferLumbridge ? Math.min(want, mmLumbridgeCasts(total)) : 0;
+    const useLumbridge = lumbridge > 0 && lumbridge >= varrock;
+    const spell = useLumbridge ? LUMBRIDGE_CAST : VARROCK_CAST;
+    const casts = useLumbridge ? lumbridge : varrock;
+    return spell.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
 }
 
 /** The game ticks for the whole temple box, fights included, before the Varrock Teleport and back (about 290 ticks to the
@@ -355,8 +371,8 @@ export const TEMPLE_POCKET_TICKS = 20;
 export const restockTripFits = (meals: number, room: number): boolean => meals < 8 && room >= 8 - meals;
 
 /** Keep one law for the final return from Ape Atoll. */
-export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }): boolean {
-    return q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport');
+export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }, freeToll = false): boolean {
+    return q.cnt(563) >= 2 && (q.canCast('magic:varrock_teleport') || (q.canCast('magic:lumbridge_teleport') && (freeToll || q.cnt(995) >= MM_GLIDER_TOLL)));
 }
 
 export interface GuardFootprint {

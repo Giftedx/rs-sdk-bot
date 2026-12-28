@@ -60,7 +60,10 @@ import {
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
+    mmLumbridgeCasts,
+    mmVarrockCasts,
     mmTeleportRunes,
+    MM_GLIDER_TOLL,
     MM_VARROCK_CASTS,
     templeBoxTicks,
     templeMove,
@@ -116,6 +119,8 @@ const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Gra
 const TALK_PAGE_TICKS = 200;                           // a talkChoose try sends Talk-to for up to this many ticks
 const TREE_LADDER = { x: 2466, z: 3495 };              // l0 ladder, l1 laddermiddle, l2 grandtree_laddermiddle, l3 top
 const PILOT = { x: 2464, z: 3501 };                    // l3 gnomepilot (^ta_quir_priw 3_38_54_33_45)
+const AL_KHARID_GATE = { x: 3268, z: 3227 };           // Al Kharid toll gate (border_gate.rs2, 10 coins)
+const KAR_HEWO = { x: 3284, z: 3212 };                 // ^kar_hewo 0_51_50_20_11 (glider.constant:5, m51_50.jm2:5592)
 const GANDIUS = { x: 2971, z: 2969 };                  // ^gandius 0_46_46_27_25 (glider.constant:1)
 const GANDIUS_PILOT = { x: 2970, z: 2973 };
 const SHIP_GATE = { x: 2945, z: 3041 };                // grandtree_fencegate_l
@@ -207,6 +212,7 @@ const q = await openQuest({
     food: opts.food ?? MEALS,
     reservedFood: () => eatBananas ? {} : { [ITEM.banana]: 5 },
     burst: opts.burst ?? true,
+    lumbridgeOk: true,
     keepAlive: opts.keepAlive,
 });
 const tickOffs: (() => void)[] = [];
@@ -583,11 +589,21 @@ try {
     // The staged kit has seven items. Daero takes the orders before the
     // five-banana handoff, releasing the fifth slot.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = process.env.IRONMAN_LIVE_STAGE === '1' ? 4 : 6;
+    const freeAlKharidToll = (): boolean =>
+        questFlags(q.s.client)?.some(f => /prince ali rescue/i.test(f.name) && f.state === 'complete') ?? false;
+    const canGliderReturn = (): boolean =>
+        q.canCast('magic:lumbridge_teleport') && (freeAlKharidToll() || q.cnt(995) >= MM_GLIDER_TOLL);
+    const canReturnTele = (): boolean => canGliderReturn() || q.canCast('magic:varrock_teleport');
+    const tollReserve = (): number =>
+        freeAlKharidToll() || !q.canCast('magic:lumbridge_teleport')
+            ? 0
+            : Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(id => q.cnt(id))) * MM_GLIDER_TOLL;
     let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
+        const reserve = travelCoins + tollReserve();
         // A return crossing can be one meal short with only a crunchy (85) left in the purse.
-        if (want <= 0 || q.cnt(995) - travelCoins < 85 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
+        if (want <= 0 || q.cnt(995) - reserve < 85 || (q.inv()?.length ?? 28) + MEAL_SPARE_SLOTS >= 28) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -599,7 +615,7 @@ try {
         }
         if (!o.success) { console.log(`WARN gnome waiter shop: ${o.message}`); return; }
         const coins0 = q.cnt(995), meals0 = meals();
-        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - travelCoins, left = want, sent = 0;
+        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - reserve, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
         // With a small HP bar and a short purse, poison costs bites. Buy
         // enough for both crossings when the pack has room for them.
@@ -648,11 +664,19 @@ try {
         }
         const bankRows = (): Array<{ id: number; count: number }> => (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
         const bankCoins = countById(bankRows(), 995);
-        const runes = mmTeleportRunes(id => q.cnt(id), id => countById(bankRows(), id));
+        const totalHave = (id: number) => q.cnt(id) + countById(bankRows(), id);
+        const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
+        const freeToll = freeAlKharidToll();
+        const preferLumbridge = magicLevel >= 31 && (freeToll || q.cnt(995) + bankCoins >= MM_VARROCK_CASTS * MM_GLIDER_TOLL);
+        const runes = mmTeleportRunes(id => q.cnt(id), id => countById(bankRows(), id), MM_VARROCK_CASTS, preferLumbridge);
+        const lumbridgeCasts = preferLumbridge ? Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(totalHave)) : 0;
+        const gliderToll = !freeToll && lumbridgeCasts > 0 && lumbridgeCasts >= Math.min(MM_VARROCK_CASTS, mmVarrockCasts(totalHave))
+            ? lumbridgeCasts * MM_GLIDER_TOLL
+            : 0;
         const lawsReady = q.cnt(563) + (runes.find(r => r.id === 563)?.amount ?? 0);
         // Laws packed here cover every teleport, so Tutab's shelf is no stop.
         const extra = process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
-        const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra - q.cnt(995)));
+        const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra + gliderToll - q.cnt(995)));
         const batch: { id: number; amount: number }[] = [];
         let addedSlots = 0;
         for (const k of kit) {
@@ -709,6 +733,28 @@ try {
         want = null;
         await setPfm(false);
     };
+    const lumbridgeToGrandTree = async (label: string, holdPfm = true): Promise<void> => {
+        if (holdPfm) want = PFM;
+        await q.teleport(`${label} tele`, 'magic:lumbridge_teleport', 3221, 3218);
+        if (holdPfm) { want = null; await setPfm(false); }
+        const wx = () => q.pos()?.worldX ?? 0;
+        if (wx() < AL_KHARID_GATE.x) {
+            const tollPlan: readonly PlanToken[] = freeAlKharidToll() ? ['R', 'R'] : ['R', 'R', 2473, 'R'];
+            await walk('to al kharid toll gate', [{ x: AL_KHARID_GATE.x - 1, z: AL_KHARID_GATE.z, tol: 1 }]);
+            for (let i = 0; i < 4 && wx() < AL_KHARID_GATE.x; i++) {
+                await q.guard('al kharid toll gate');
+                const g = q.findLoc(l => /gate/i.test(l.name) && l.x === AL_KHARID_GATE.x && Math.abs(l.z - AL_KHARID_GATE.z) <= 1);
+                if (!g) { console.log('WARN no al kharid toll gate loc'); await q.waitTicks(1); continue; }
+                await q.opLoc(g, q.opIndex(g, /open|pay/i));
+                await q.waitUntil(() => q.dialogOpen() || wx() >= AL_KHARID_GATE.x, 10);
+                if (wx() >= AL_KHARID_GATE.x) break;
+                await q.converse([/^yes, ok/i], () => wx() >= AL_KHARID_GATE.x && !q.dialogOpen(), 30, true, i === 0 ? tollPlan : undefined);
+            }
+            if (wx() < AL_KHARID_GATE.x) await q.fail('al kharid toll gate');
+        }
+        await walk('to kar-hewo glider', [{ x: KAR_HEWO.x, z: KAR_HEWO.z, tol: 2 }]);
+        await glide('kar-hewo tree', KAR_HEWO, GLIDER_TREE, PILOT, 3);
+    };
     /** To the village spirit tree (2542,3169): through the Varrock tree when that one is nearer. */
     const toVillageTree = async (): Promise<void> => {
         if (away(VARROCK_TREE) < away(VILLAGE_TREE)) await spirit('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
@@ -720,7 +766,10 @@ try {
         if (FROM < 70) return;   // the bank stop beside Daero (stageKit) packs chapter 1's kit
         const held = (id: number) => q.cnt(id) + wornCnt(id);
         const needs = mmResumeKit(FROM, journal!, held);
-        const castsShort = mmTeleportRunes(held, () => 1_000_000, mmCastsLeft(FROM)).length > 0;
+        const wantCasts = mmCastsLeft(FROM);
+        const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
+        const haveCasts = Math.max(mmVarrockCasts(held), magicLevel >= 31 ? mmLumbridgeCasts(held) : 0);
+        const castsShort = haveCasts < wantCasts;
         if (!needs.length && !castsShort) return;
         await walk('to the resume bank', [{ ...bank, tol: 3 }]);
         const o = await q.s.bot.openBank();
@@ -728,10 +777,18 @@ try {
         await q.waitTicks(1);
         const rows = (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
         const banked = (id: number) => countById(rows, id);
+        const freeToll = freeAlKharidToll();
+        const preferLumbridge = magicLevel >= 31 && (freeToll || q.cnt(995) + banked(995) >= wantCasts * MM_GLIDER_TOLL);
+        const totalHave = (id: number) => held(id) + banked(id);
+        const lumbridgeCasts = preferLumbridge ? Math.min(wantCasts, mmLumbridgeCasts(totalHave)) : 0;
+        const gliderToll = !freeToll && lumbridgeCasts > 0 && lumbridgeCasts >= Math.min(wantCasts, mmVarrockCasts(totalHave))
+            ? lumbridgeCasts * MM_GLIDER_TOLL
+            : 0;
         const batch = [...needs, ...MM_QUEST_ITEMS.filter(id => !held(id))].filter(id => banked(id) > 0).map(id => ({ id, amount: 1 }))
-            .concat(mmTeleportRunes(held, banked, mmCastsLeft(FROM)));
-        const coins = Math.min(banked(995), Math.max(0, MEAL_COINS - q.cnt(995)));
-        if (coins > 0 && meals() < 8) batch.push({ id: 995, amount: coins });
+            .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge));
+        const coinsNeed = (meals() < 8 ? MEAL_COINS : 0) + gliderToll;
+        const coins = Math.min(banked(995), Math.max(0, coinsNeed - q.cnt(995)));
+        if (coins > 0) batch.push({ id: 995, amount: coins });
         if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         await q.s.bot.closeBank();
         console.log(`NOTE resume kit ${batch.map(b => `${b.id}x${b.amount}`).join(' ')} laws=${q.cnt(563)} pack=${q.inv()?.length ?? 0} missing=${mmResumeKit(FROM, journal!, held).join('/') || '-'}`);
@@ -1617,7 +1674,7 @@ try {
       if (place() !== 'hangar' && place() !== 'crash') {
         await enterTree();
         await treeTo(1);
-        const food = atollRestock(q.has(ITEM.greegree), q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99, meals(), q.cnt(995), travelCoins);
+        const food = atollRestock(q.has(ITEM.greegree), q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99, meals(), q.cnt(995), travelCoins + tollReserve());
         if (meals() < food.minimum) {
             if (food.withdraw > 0) {
                 await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
@@ -1644,9 +1701,13 @@ try {
         await q.waitTicks(1);   // mm_lumdo.rs2:26: p_delay(0) after p_teleport
     };
     const returnToAtollViaVarrock = async (label: string): Promise<void> => {
-        await varrockTele(label);
-        await toVillageTree();
-        await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        if (canGliderReturn()) {
+            await lumbridgeToGrandTree(label);
+        } else {
+            await varrockTele(label);
+            await toVillageTree();
+            await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        }
         await hangarToAtoll();
     };
     const offAtoll = (): boolean => /^(mainland|stronghold|hangar|crash)$/.test(place());
@@ -2022,7 +2083,7 @@ try {
         await q.step('string amulet', () => q.useOnItem(ITEM.wool, ITEM.amuletUnstrung), () => q.has(ITEM.amulet), 6, 3);
       } else {
        if (place() !== 'fire') {
-        if (z() > 6400 && canReturnViaVarrock(q)) {
+        if (z() > 6400 && canReturnViaVarrock(q, freeAlKharidToll())) {
             await returnToAtollViaVarrock('zooknock1');
         } else if (z() > 6400) {
             want = PFM;
@@ -2092,7 +2153,7 @@ try {
         // temple guard at 2802,2788 after 600 ticks of escape plans that counted it.
         const templeGuards = () => templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
         const boxAt = q.T();
-        const lawLeft = () => canReturnViaVarrock(q) ? 'spare' as const : q.cnt(563) > 0 && q.canCast('magic:varrock_teleport') ? 'last' as const : 'none' as const;
+        const lawLeft = () => canReturnViaVarrock(q, freeAlKharidToll()) ? 'spare' as const : q.cnt(563) > 0 && canReturnTele() ? 'last' as const : 'none' as const;
         // One clock of game ticks for the whole box, the fights and the new landings included.
         const boxLeft = (): number => boxAt + templeBoxTicks(lawLeft()) - q.T();
         const boxed = (): boolean => level() === 0 && z() < 6400 && !floorOut();
@@ -2447,7 +2508,7 @@ try {
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
     }
     if (FROM < 110) {
-        if (canReturnViaVarrock(q) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
+        if (canReturnViaVarrock(q, freeAlKharidToll()) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
             await returnToAtollViaVarrock('zooknock2 restock');
         }
         await toDungeon('zooknock2');
@@ -2568,7 +2629,7 @@ try {
     // (else dungeon exit), then west gate, Garkor, Elder guard, Kruk over the watchtower bridge, and Awowogei.
     if (FROM < 115) {
         if (inCell() && !greegree()) await knockout('jail monkey', 110);
-        if (z() > 6400 && !greegree() && canReturnViaVarrock(q)) {
+        if (z() > 6400 && !greegree() && canReturnViaVarrock(q, freeAlKharidToll())) {
             await returnToAtollViaVarrock('zooknock2');
             want = 'auto';
             await wearGreegree('greegree');
@@ -3071,14 +3132,18 @@ try {
     if (FROM < 150) {
         await q.converse([], () => !q.dialogOpen(), 10);
         // A resume can stand outside the battle zone.
-        if (inBattle() && !(q.cnt(563) >= 1 && q.canCast('magic:varrock_teleport'))) await battleOnFoot();
+        if (inBattle() && !(q.cnt(563) >= 1 && canReturnTele())) await battleOnFoot();
         else if (inBattle()) {
-            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-            await toVillageTree();
-            await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+            if (canGliderReturn()) await lumbridgeToGrandTree('report', false);
+            else {
+                await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+                await toVillageTree();
+                await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+            }
         } else {
             if (/^(village|landing|cell)$/.test(place())) {
-                if (q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele('report');
+                if (q.cnt(563) > 0 && canGliderReturn()) await lumbridgeToGrandTree('report');
+                else if (q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele('report');
                 else {
                     if (q.has(ITEM.greegree) && !greegree()) await wearGreegree('report greegree');
                     await toLanding('report');

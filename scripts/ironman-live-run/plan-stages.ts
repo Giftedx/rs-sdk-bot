@@ -251,8 +251,9 @@ export const FORGING_LUNDAIL_RUNES = { 564: 4, 554: 22, 557: 2 } as const;
  *  HaggisBTW bought 31 fires, came to smith-superheat-shop-99 with 13 to 16 of its 20, and each made a trip of about 300
  *  ticks for the rest, with the nature shelf reserved. The waters and airs run out sooner: live HaggisAgain and HaggisBTW
  *  came to Holy Grail with 2 and 1 waters for its 3 Falador Teleports and walked those legs in 160 to 240 ticks more each,
- *  and every run ended qp-mid-skilling with 0 airs. The airs take the whole shelf of 200. */
-export const LUNDAIL_TELEPORT_SPARE = { 554: 12, 555: 13, 556: 31, 557: 5 } as const;
+ *  and every run ended qp-mid-skilling with 0 airs. The airs take the whole shelf of 200. The 3 extra earths fund
+ *  Monkey Madness's Lumbridge Teleport + Kar-Hewo glider returns so smith-superheat-shop-99 keeps its 2 earths. */
+export const LUNDAIL_TELEPORT_SPARE = { 554: 12, 555: 13, 556: 31, 557: 8 } as const;
 /** The lundail-runes buy: the teleport float with its spare, the Telekinetic Grab runes, and smith-superheat-shop-99's forging/teleport runes. Regicide's float stays LUNDAIL_FLOAT. */
 export const LUNDAIL_ROW_BUY = {
     law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,

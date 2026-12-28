@@ -374,7 +374,7 @@ describe('the cuts of an account order', () => {
 
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
-        expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:10,561:21,564:4']);
+        expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:13,561:21,564:4']);
         const trip = (planRowSpec('lundail-runes', NEXT, cuts) as { steps: RowStep[] }).steps[0]!;
         expect([trip.needsLevel, trip.skipIfOwnedMin]).toEqual([undefined, 94]);
         // Lundail stocks 200 of each rune, and the tutorial leaves 19 airs.

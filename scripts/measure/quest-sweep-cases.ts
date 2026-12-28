@@ -1660,6 +1660,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
         bank: [[563, 82], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
+    // Same as extra:mm-row-shilo-food plus 8 Earth runes in the bank: returns via Lumbridge Teleport and Kar-Hewo glider.
+    { key: 'extra:mm-row-glider', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness'],
+      presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
+        varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
+        bank: [[563, 82], [556, 183], [554, 42], [557, 8], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s)
+        && (s.match(/QUEST_TELEPORT .*lumbridge_teleport/g) ?? []).length >= 3 },
     // The Grand Tree black demon with a shop weapon banked in place of the bronze sword.
     ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([weapon, id]) => ({
       key: `extra:ironman-grandtree-melee-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], timeoutMs: 900_000,
@@ -1677,7 +1686,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2716, z: 3303, level: 0 }, varps: { 111: 9 }, inventory: [], equipment: [],
         skills: { Attack: 99, Strength: 83, Defence: 50, Prayer: 47, Hitpoints: 75, Magic: 44, Agility: 68, Thieving: 99, Smithing: 87, Mining: 99, Woodcutting: 99, Firemaking: 99, Cooking: 33, Crafting: 6, Fletching: 12, Herblore: 57, Runecraft: 1 },
         bank: [[1329, 1], [558, 15], [559, 2], [556, 19], [995, 22_369], [2357, 4], [1759, 1], [1601, 2], [589, 1], [946, 1], [2347, 1], [590, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => new RegExp(`ok=${casts ? 3 : 2} failed=0`).test(s) && (s.match(/QUEST_TELEPORT .*varrock_teleport/g) ?? []).length >= casts }) as BenchCase),
+      pass: (s: string) => new RegExp(`ok=${casts ? 3 : 2} failed=0`).test(s) && (s.match(/QUEST_TELEPORT .*(varrock|lumbridge)_teleport/g) ?? []).length >= casts }) as BenchCase),
     // The same two rows after a short Lundail buy (live FastHaggis: 52 laws, 7,328 coins, 62 laws held for craft-flax).
     // `held` casts below the hold (sweep-plan.ts GRAND_TREE_CASTS); `held-walk` has no law, as when the hold comes first.
     ...([['held', 52, 5], ['held-walk', 0, 0]] as const).map(([tag, laws, casts]) => ({
@@ -1688,7 +1697,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 83, Defence: 50, Prayer: 47, Hitpoints: 75, Magic: 44, Agility: 68, Thieving: 99, Smithing: 87, Mining: 99, Woodcutting: 99, Firemaking: 99, Cooking: 33, Crafting: 6, Fletching: 12, Herblore: 57, Runecraft: 1 },
         bank: [[1329, 1], [558, 15], [559, 2], [554, 31], [555, 7], [556, 169], [557, 5], [564, 4], [563, laws], [995, 7328], [2357, 4], [1759, 1], [1601, 2], [589, 1], [946, 1], [2347, 1], [590, 1]]
           .filter(([, count]) => count! > 0).map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => /ok=2 failed=0/.test(s) && (s.match(/QUEST_TELEPORT .*varrock_teleport/g) ?? []).length >= casts }) as BenchCase),
+      pass: (s: string) => /ok=2 failed=0/.test(s) && (s.match(/QUEST_TELEPORT .*(varrock|lumbridge)_teleport/g) ?? []).length >= casts }) as BenchCase),
     // The Monkey Madness jungle demon in melee (quest-mm.ts kiteDemon) at the strict state below the row's gates: The
     // Grand Tree's Attack 99, Agility 82 and Magic 61, Waterfall's Strength 83, Prayer 47, Hitpoints 37; the starter
     // bronze sword, the sigil and the Karamjan greegree, no runes, no prayer potions, no food. With no law rune the bot
