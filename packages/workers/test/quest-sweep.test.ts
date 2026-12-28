@@ -5063,3 +5063,36 @@ test('a start tile behind a shut door asks for a walk in; an open way, a far til
     expect(startBehindDoor(() => false, { ...outside, z: 3490 }, start)).toBe(false);
     expect(startBehindDoor(() => false, { ...outside, level: 1 }, start)).toBe(false);
 });
+
+test('the Tourist Trap takes its feathers from the bank and from Shantay, not from chickens', async () => {
+    const { questGatherPlan, rollKit, rollQuestPack, rollShopBuys } = await import('../src/quest/sweep-plan');
+    const level = (skill: string) => (skill === 'Fletching' ? 13 : 99);
+    const pack = rollQuestPack('desertrescue', new Map([[314, 40], [2349, 3]]), level);
+    const at = { x: 3092, z: 3245, level: 0 };
+    // Live WeeHaggis: 36 of 50 feathers in the bank, so a kill gather went to the Lumbridge pen for 14.
+    const kills = (need: ReadonlyMap<number, number>, owned: number) =>
+        questGatherPlan('desertrescue', [{ id: 314, count: need.get(314)! - owned }].filter((i) => i.count > 0), at, () => Infinity, undefined, 99).gathers;
+    expect(kills(pack, 36).map((g) => [g.id, g.how, g.count])).toEqual([[314, 'kill', 14]]);
+
+    const stocked = () => true, need = rollKit('desertrescue', pack, () => 36, level, stocked);
+    expect(need.get(314)).toBe(36);
+    expect(need.get(2349)).toBe(3);
+    expect(kills(need, 36)).toEqual([]);
+    const buy = (over: Partial<Parameters<typeof rollShopBuys>[0]> = {}) => rollShopBuys({ quest: 'desertrescue', need, coins: 2000, level, stocked, ...over });
+    const { buys, extraCoins } = buy();
+    // An empty shelf must not fail the sweep.
+    expect(buys.map((b) => [b.id, b.npc, b.atLeast])).toEqual([[314, 'Shantay', 0]]);
+    expect(36 + buys[0]!.count).toBeGreaterThanOrEqual(80);
+    expect(extraCoins).toBeLessThan(500);
+
+    // Al Shabim asks for the feathers of one try, so none owned still leaves ten to find before the quest.
+    expect(rollKit('desertrescue', pack, () => 0, level, stocked).get(314)).toBe(10);
+    expect(rollKit('desertrescue', pack, () => 5000, level, stocked).get(314)).toBe(36 + buys[0]!.count);
+    // A shelf known to be empty keeps the pack of rollQuestPack. No coins, another quest and a spent item buy nothing.
+    const empty = () => false;
+    expect(rollKit('desertrescue', pack, () => 36, level, empty)).toBe(pack);
+    expect(buy({ stocked: empty }).buys).toEqual([]);
+    expect(buy({ coins: 20 }).buys).toEqual([]);
+    expect(buy({ quest: 'tree' }).buys).toEqual([]);
+    expect(buy({ need: new Map([[2349, 3]]) }).buys).toEqual([]);
+});

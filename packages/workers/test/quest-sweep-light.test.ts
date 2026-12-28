@@ -410,6 +410,25 @@ function deathRuneShops(stock: Record<number, number>, magic = 99) {
     return { s, world, opened, goTo, stop: () => clearInterval(timer), death: () => inv.find((x) => x.id === 560)?.count ?? 0 };
 }
 
+test('an extra buy with no need behind it ends at drained sellers, and the sweep goes on to the next buy', async () => {
+    resetDrainedShopsForTest();
+    for (const npc of [583, 461]) markShopItemDrained(npc, 560, Date.now());
+    const shops = deathRuneShops({ 553: 9 });
+    shops.goTo({ x: 3253, z: 3402, level: 0 });
+    try {
+        const extra = { ...DEATH_BUY, atLeast: 0, alts: DEATH_BUY.alts.slice(0, 1) };
+        const { alts: _, ...needed } = { ...DEATH_BUY, ...DEATH_BUY.alts[1]! };
+        expect(await buyFromShops(shops.s, shops.world, [extra])).toBeNull();
+        expect(shops.opened).toEqual([]);
+        expect(await buyFromShops(shops.s, shops.world, [extra, needed])).toBeNull();
+        expect(shops.opened).toEqual([553]);
+        expect(shops.death()).toBe(9);
+    } finally {
+        shops.stop();
+        resetDrainedShopsForTest();
+    }
+});
+
 test('buyFromShops walks to no seller when every death-rune seller is marked drained, and asks for the wait left', async () => {
     resetDrainedShopsForTest();
     const now = Date.now();
