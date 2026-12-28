@@ -5223,6 +5223,8 @@ const LUMBRIDGE_FIRE_STEPS: Readonly<Record<string, number>> = {
     '3238,3251': 18, '3238,3252': 18, '3238,3254': 20, '3238,3255': 21,
 };
 const RAW_TROUT = 335, RAW_SALMON = 331;
+const RAW_SARDINE = 327, COOKED_SARDINE = 325, BURNT_SARDINE = 369;
+const SARDINE_COOK_XP = 1000, SARDINE_TARGET_LEVEL = 15, SARDINE_BASE_PRICE = 10;
 /** Cooking XP of a raw fish at 25x (cooking_generic.dbrow). */
 const RIVER_COOK_XP: Readonly<Record<number, number>> = { [RAW_TROUT]: 1750, [RAW_SALMON]: 2250 };
 /** Mean Fishing and Cooking XP of a catch from Fishing 74 to 99: 43 of 100 are salmon (extra:fishing-lumbridge-fly-74-99, 561 fish). */
@@ -5294,17 +5296,37 @@ const riverFeathers = (fishingLeft: number, cooksShort: number) => ({
     want: Math.max(Math.ceil(fishingLeft / 1400), cooksShort) + 10,
 });
 
+/** Raw sardines from Gerrant to lift Cooking to 15 (trout level) when `cook99` is set. */
+export function sardinesNeeded(cookingXp: number, cook99: boolean): { least: number; want: number } {
+    if (!cook99 || cookingXp >= xpForLevel(SARDINE_TARGET_LEVEL)) return { least: 0, want: 0 };
+    const cooks = Math.ceil((xpForLevel(SARDINE_TARGET_LEVEL) - cookingXp) / SARDINE_COOK_XP);
+    return { least: cooks, want: cooks * 4 + 3 };
+}
+/** Conservative upper bound for `count` raw sardines at Gerrant's 200-stock shelf. */
+export function sardineCoins(count: number): number {
+    return Math.max(0, count) * 15;
+}
+
 /** What a pack lacks for `fishingLeft` XP at the river (riverFeathers). */
-export function lumbridgeKitLack(held: (id: number) => number, fishingLeft: number, cooksShort = 0): { rod: boolean; feathers: number; knife: boolean; log: boolean } | undefined {
-    if (fishingLeft <= 0 && cooksShort <= 0) return undefined;
+export function lumbridgeKitLack(
+    held: (id: number) => number,
+    fishingLeft: number,
+    cooksShort = 0,
+    cookingXp = xpForLevel(SARDINE_TARGET_LEVEL),
+    cook99 = false,
+): { rod: boolean; feathers: number; knife: boolean; log: boolean; sardines?: number } | undefined {
+    const s = sardinesNeeded(cookingXp, cook99);
+    const sardines = s.least > 0 && held(RAW_SARDINE) < s.least ? s.want - held(RAW_SARDINE) : 0;
+    if (fishingLeft <= 0 && cooksShort <= 0 && sardines <= 0) return undefined;
     const { least, want } = riverFeathers(fishingLeft, cooksShort);
     const lack = {
         rod: held(FISH_PROFILES.fly.tool) < 1,
         feathers: held(FISH_PROFILES.fly.bait) >= least ? 0 : want - held(FISH_PROFILES.fly.bait),
         knife: held(KNIFE) < 1,
         log: held(NORMAL_LOGS) < 1,
+        ...(sardines > 0 ? { sardines } : {}),
     };
-    return lack.rod || lack.feathers > 0 || lack.knife || lack.log ? lack : undefined;
+    return lack.rod || lack.feathers > 0 || lack.knife || lack.log || sardines > 0 ? lack : undefined;
 }
 
 /** Gerrant's full shelf of feathers. One feather comes back each tick, and a rod each 100 (port_sarim.inv fishingshop). */
@@ -5417,9 +5439,9 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const res = await go(to);
         if (!res.ok) throw Error(`lumbridge fly walk to ${label} failed: ${res.detail ?? res.reason ?? 'unreachable'}`);
     };
-    const lackNow = () => lumbridgeKitLack(held, fishingLeft(), cooksShort());
+    const lackNow = () => lumbridgeKitLack(held, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
 
-    const KIT = new Set<number>([ROD, FEATHERS, KNIFE, NORMAL_LOGS, COINS, RAW_TROUT, RAW_SALMON, ...also]);
+    const KIT = new Set<number>([ROD, FEATHERS, KNIFE, NORMAL_LOGS, COINS, RAW_TROUT, RAW_SALMON, RAW_SARDINE, ...also]);
     /** Takes the kit and the coins of the shop from the nearest bank, and leaves everything else there. */
     const kitFromBank = async (coins: number) => {
         const p = pos()!;
@@ -5433,6 +5455,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const take = (id: number, n: number) => ({ id, amount: Math.min(n, countById(rows, id)), asNote: false });
         const wants = [
             take(ROD, lack?.rod ? 1 : 0), take(FEATHERS, lack?.feathers ?? 0), take(KNIFE, lack?.knife ? 1 : 0), take(NORMAL_LOGS, lack?.log ? 1 : 0),
+            take(RAW_SARDINE, lack?.sardines ?? 0),
             // The whole coin stack is one click, and an exact count takes the count dialog.
             take(COINS, held(COINS) < coins ? countById(rows, COINS) : 0), ...also.map(id => take(id, held(id) < 1 ? 1 : 0)),
         ].filter(r => r.amount > 0);
@@ -5456,8 +5479,14 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const { openShopNpc } = await import('../bank-artisan/amulet-trip');
         await walkTo(GERRANT_SHOP, 'Gerrant');
         const { least, want } = riverFeathers(fishingLeft(), cooksShort());
-        const lacks = () => ({ rod: held(ROD) < 1, feathers: held(FEATHERS) < least ? want - held(FEATHERS) : 0 });
-        const complete = () => !lacks().rod && lacks().feathers < 1;
+        const sardineNeed = sardinesNeeded(s.sdk.getSkillXp('Cooking') ?? 0, cook99);
+        const lacks = (): { rod: boolean; feathers: number; sardines?: number } => {
+            const base = { rod: held(ROD) < 1, feathers: held(FEATHERS) < least ? want - held(FEATHERS) : 0 };
+            return sardineNeed.least > 0
+                ? { ...base, sardines: held(RAW_SARDINE) < sardineNeed.least ? sardineNeed.want - held(RAW_SARDINE) : 0 }
+                : base;
+        };
+        const complete = () => { const l = lacks(); return !l.rod && l.feathers < 1 && (l.sardines ?? 0) < 1; };
         const shelf = (id: number) => (s.sdk.getState()?.shop?.shopItems ?? []).find(i => i.id === id)?.count ?? 0;
         /** Ticks until the shelf sells the rest of the feathers for the coins in the pack. */
         const fills = () => [want, least].map(n => gerrantWait(n - held(FEATHERS), shelf(FEATHERS), held(COINS))).find(ticks => ticks !== undefined);
@@ -5470,7 +5499,12 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const leave = (shown: number) => (drained(shown) ? held(FEATHERS) >= least || beatsRelog(least - held(FEATHERS) - shown) : dear(shown));
         /** What stops the buy of a kit that is not complete: undefined when the next burst can still land. */
         const ends = (): 'shelf' | 'coins' | 'pack' | undefined => {
-            const { rod } = lacks(), ticks = fills(), shown = shelf(FEATHERS);
+            const l = lacks(), { rod } = l, ticks = fills(), shown = shelf(FEATHERS);
+            if (!rod && l.feathers <= 0 && (l.sardines ?? 0) > 0) {
+                if (free() < 1) return 'pack';
+                if (held(COINS) < SARDINE_BASE_PRICE) return 'coins';
+                return shelf(RAW_SARDINE) < 1 ? 'shelf' : undefined;
+            }
             if (free() < 1 && held(rod ? ROD : FEATHERS) < 1) return 'pack';
             if (rod ? held(COINS) < gerrantCoins(0, true) : ticks === undefined) return 'coins';
             return (rod ? shelf(ROD) < 1 : drained(shown) || dear(shown) || beatsRelog(ticks!)) ? 'shelf' : undefined;
@@ -5481,6 +5515,10 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             await openShopNpc(s, /^gerrant$/i, 'fly fishing');
             if (lacks().rod) await burstShopBuy(s, /^fly fishing rod$/i, 1, over);
             if (lacks().feathers > 0) await burstShopBuy(s, /^feather$/i, want, over, leave);
+            if (!lacks().rod && lacks().feathers <= 0 && (lacks().sardines ?? 0) > 0) {
+                const sardineTarget = Math.min(sardineNeed.want, held(RAW_SARDINE) + free());
+                if (sardineTarget > held(RAW_SARDINE)) await burstShopBuy(s, /^raw sardine$/i, sardineTarget, over);
+            }
             if (s.sdk.getState()?.shop?.isOpen && !complete()) end = ends();
         }
         const onShelf = { rods: shelf(ROD), feathers: shelf(FEATHERS) }, ticks = fills() ?? 0;
@@ -5521,11 +5559,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                 await runFeathers(s, { pen: '3229,3298', target: held(FEATHERS) + lack.feathers, ticks: Math.max(200, cap - used()), stop: over, deps: cfg.deps });
                 continue;
             }
-            const shop = !!lack && (lack.rod || lack.feathers > 0);
-            const coins = shop ? gerrantCoins(lack.feathers, lack.rod) + boatCoins(p.worldX) : 0;
-            const slots = shop ? (lack.rod ? 1 : 0) + (lack.feathers > 0 && held(FEATHERS) < 1 ? 1 : 0) : 0;
+            const shop = !!lack && (lack.rod || lack.feathers > 0 || (lack.sardines ?? 0) > 0);
+            const coins = shop ? gerrantCoins(lack.feathers, lack.rod) + sardineCoins(lack.sardines ?? 0) + boatCoins(p.worldX) : 0;
+            const slots = shop ? (lack.rod ? 1 : 0) + (lack.feathers > 0 && held(FEATHERS) < 1 ? 1 : 0) + (lack.sardines ?? 0) : 0;
             // A bank that no session saw can hold the coins too.
-            if (alsoBanked || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
+            if (alsoBanked || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || ((lack.sardines ?? 0) > 0 && banked(RAW_SARDINE)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
                 await kitFromBank(coins);
                 continue;
             }
@@ -5595,8 +5633,47 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     };
 
     const food = () => inv().filter(i => (RIVER_COOKED as readonly number[]).includes(i.id) || i.id === RIVER_BURNT);
+    const sardineTrash = () => inv().filter(i => i.id === COOKED_SARDINE || i.id === BURNT_SARDINE || (level('Cooking') >= SARDINE_TARGET_LEVEL && i.id === RAW_SARDINE));
     const cooked = () => RIVER_COOKED.reduce((n, id) => n + held(id), 0);
     const drop = (i: { slot: number }) => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+    /** Cooks raw sardines on the Lumbridge fire until Cooking 15 (trout level), then drops the leftovers. */
+    const cookSardines = async () => {
+        const p0 = pos();
+        if (!p0 || Math.max(Math.abs(p0.worldX - LUMBRIDGE_FIRE.x), Math.abs(p0.worldZ - LUMBRIDGE_FIRE.z)) > 16) {
+            await walkTo(LUMBRIDGE_RIVER, 'the Lumbridge fire');
+        }
+        for (let miss = 0; miss < 5 && !over() && level('Cooking') < SARDINE_TARGET_LEVEL && held(RAW_SARDINE) > 0;) {
+            const p = pos();
+            if (!p || (!inFireHouse(p) && !(await openFireDoor()))) { miss++; continue; }
+            const outside = !inFireHouse(p);
+            const raw = inv().find(i => i.id === RAW_SARDINE);
+            if (!raw) break;
+            const had = held(RAW_SARDINE), xp = cookingLeft();
+            await Promise.all([
+                ...sardineTrash().slice(0, USER_EVENT_CAP - 1).map(drop),
+                s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: LUMBRIDGE_FIRE.x, z: LUMBRIDGE_FIRE.z, locId: LUMBRIDGE_FIRE.id, reason: 'SDK' }),
+            ]);
+            await waitPastLevelBox(s, () => {
+                const me = pos();
+                return over() || held(RAW_SARDINE) < had || (outside && !!me && !inFireHouse(me) && !!shutFireDoor());
+            }, outside ? 32 : 6);
+            if (held(RAW_SARDINE) < had) {
+                miss = 0;
+                if (cookingLeft() < xp) got.cooked++;
+                else got.burnt++;
+            } else miss++;
+        }
+        while (!over() && sardineTrash().length > 0) {
+            const batch = sardineTrash().slice(0, USER_EVENT_CAP);
+            const lastBatch = sardineTrash().length <= USER_EVENT_CAP;
+            const spot = lastBatch ? pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo, cookingLeft() > 0) : undefined;
+            const at = spot && pickFishingApproachTile(s, spot);
+            const back = at && !shutFireDoor() ? [s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' })] : [];
+            const had = sardineTrash().length;
+            await Promise.all([...batch.map(drop), ...back]);
+            await waitUntil(s, () => over() || sardineTrash().length < had, { timeoutTicks: 4 });
+        }
+    };
     /** Leaves the cooked fish at the nearest bank and keeps the kit. The loop walks back to the river. */
     const bankFood = async () => {
         const p = pos()!, n = cooked();
@@ -5675,6 +5752,20 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             // A cooked food load goes to the bank, also in a run that goes on after a stop with it in the pack.
             if (foodLoads > 0 && rawHeld() === 0 && cooked() >= RIVER_FOOD_LOAD) {
                 await split.time('bank', bankFood);
+                continue;
+            }
+            if (cook99 && level('Cooking') < SARDINE_TARGET_LEVEL) {
+                if (held(RAW_SARDINE) < 1) {
+                    await split.time('kit', () => ensureKit(LUMBRIDGE_RIVER));
+                    continue;
+                }
+                await split.time('cook', cookSardines);
+                continue;
+            }
+            if (cook99 && level('Cooking') >= SARDINE_TARGET_LEVEL && sardineTrash().length > 0) {
+                const n = sardineTrash().length;
+                await Promise.all(sardineTrash().slice(0, USER_EVENT_CAP).map(drop));
+                await waitUntil(s, () => over() || sardineTrash().length < n, { timeoutTicks: 4 });
                 continue;
             }
             if (lackNow()) await split.time('kit', () => ensureKit(LUMBRIDGE_RIVER));

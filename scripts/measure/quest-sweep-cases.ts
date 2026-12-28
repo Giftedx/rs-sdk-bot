@@ -2243,6 +2243,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         && s.includes('phoenix-ready half=1 key=1') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
+    // Late Cook's Assistant starting from East Varrock (end of family-crest) with teleports and banked empty containers.
+    { key: 'extra:cook-late-sweep', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['sweep', 'cook'], timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 3278, z: 3402, level: 0 },
+        skills: { Magic: 99, Cooking: 99, Hitpoints: 99 },
+        coins: 500,
+        inventory: [{ id: 563, count: 5 }, { id: 556, count: 5 }, { id: 557, count: 5 }, { id: 555, count: 5 }],
+        bank: [{ id: 1925, count: 10 }, { id: 1931, count: 1 }],
+      },
+      pass: s => ok(s) && s.includes('Cook flag=complete') },
     // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles
     // and Jatix 118, so with no record the sweep buys at Betty. shop-seen-seed.ts writes a camped record for Betty's eye
     // of newt (2 of 30 opens stocked, the last 13 hours before the run): 14 expected misses at 12 ticks each put Jatix

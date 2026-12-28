@@ -1712,6 +1712,8 @@ const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: Ironm
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
 /** The coins of plan-stages.ts EARLY_LUNDAIL_BUY from a full shelf, less the runes of the tutorial. */
 const EARLY_LUNDAIL_COINS = 14_054;
+/** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late). */
+const COOK_LATE_SARDINE_TICKS = 35, COOK_LATE_SARDINE_COINS = 180;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
@@ -1797,6 +1799,19 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
     'pirate-early': early("Pirate's Treasure", 2, 320, 'rune-mysteries'),
+    // Cook's Assistant runs after Family Crest (6 open boards instead of 22); Gerrant's raw sardines lift Cooking 1 -> 15
+    // on the Lumbridge river fire before trout and salmon finish Cooking 99 in fish-3t-shilo.
+    'cook-late': {
+        rows: {
+            'fish-3t-shilo': ({ minLevel: { cooking: _, ...minLevel } = {}, train, coins, ...row }) =>
+                setup(COOK_LATE_SARDINE_TICKS)({
+                    ...row,
+                    minLevel,
+                    ...(train ? { train: { ...train, side: { ...train.side, cooking: 1.22 } } } : {}),
+                    ...(coins ? { coins: { ...coins, cost: (coins.cost ?? 0) + COOK_LATE_SARDINE_COINS } } : {}),
+                }),
+        },
+    },
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {

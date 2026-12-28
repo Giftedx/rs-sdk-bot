@@ -536,6 +536,28 @@ describe('the cuts of an account order', () => {
         });
     });
 
+    test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
+        expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);
+        expect(texts('cooks-assistant', [])[0]).toContain('cook-job');
+        const baseKit = (planRowSpec('imp-catcher', NEXT, ['river-fish']) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        const lateKit = (planRowSpec('imp-catcher', NEXT, ['river-fish', 'cook-late']) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        expect(lateKit.needsCoins).toBe((baseKit.needsCoins ?? 0) + 250);
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        const acts = loadIronmanActivities();
+        const baseSim = simulateIronmanSchedule(NEXT, acts, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+        const moved = NEXT.filter(id => id !== 'cooks-assistant');
+        moved.splice(moved.indexOf('family-crest') + 1, 0, 'cooks-assistant');
+        const withLate = [...cuts, 'cook-late'];
+        const lateFish = withQuestMoves(moved, acts, withLate).find(a => a.id === 'fish-3t-shilo')!;
+        expect(lateFish.minLevel?.cooking).toBeUndefined();
+        expect(lateFish.train?.side?.cooking).toBe(1.22);
+        const lateSim = simulateIronmanSchedule(moved, acts, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, withLate);
+        const qpAfterIn = (sim: typeof lateSim, row: string) => sim.order.slice(0, sim.order.findIndex(s => s.id === row) + 1).reduce((sum, s) => sum + s.qpGained, 0);
+        expect(qpAfterIn(lateSim, 'qp-morytania-chain')).toBe(107);
+        expect(qpAfterIn(lateSim, 'qp-fenkenstrain')).toBe(147);
+        expect(lateSim.boardTickSum).toBeLessThan(baseSim.boardTickSum);
+    });
+
     test('the next account plays every planner row once', () => {
         const order = loadIronmanAccountOrder('HardRockCafe')!;
         expect([...order].sort()).toEqual([...loadIronmanAccountOrder('HaggisNew')!].sort());

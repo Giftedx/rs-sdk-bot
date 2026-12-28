@@ -211,4 +211,13 @@ const riverShortShelf: BenchCase = {
   companions: [{suffix: 'b', preset: 'fresh_lumbridge', presetConfig: {position: {x: 3014, z: 3224, level: 0}, inventory: [{id: 995, count: 1_000_000}]}}],
 };
 
-export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, fishCookLumbridgeFood, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, riverShortShelf, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
+const fishCookLumbridgeCook1: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:fish-cook-lumbridge-cook1',
+  presetConfig: {
+    ...fishCookLumbridge.presetConfig!,
+    skills: { ...RIVER_SKILLS, Cooking: 1 },
+  },
+};
+
+export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, fishCookLumbridgeCook1, fishCookLumbridgeFood, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, riverShortShelf, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
