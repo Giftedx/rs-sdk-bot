@@ -1184,3 +1184,22 @@ test('a bank pass takes the spawns beside the account before it leaves for a far
     expect(besideGathers([plank], sets, here, near, 6)).toEqual([]);
     expect(besideGathers([plank], sets, here, undefined, 6)).toEqual([]);
 });
+
+test('leaveStronghold with stopOutsideTree exits the Grand Tree trunk without walking to the Stronghold gate', async () => {
+    const { leaveStronghold } = await import('../src/quest/sweep-travel');
+    let player = { worldX: 2466, worldZ: 3495, level: 0 };
+    const walks: { x: number; z: number }[] = [];
+    const s = {
+        sdk: { getState: () => ({ player }) },
+        direct: async (cmd: { type: string; locId?: number }) => {
+            if (cmd.type === 'interactLoc' && cmd.locId === 1968) player = { worldX: 2466, worldZ: 3491, level: 0 };
+            return { success: true };
+        },
+        waitTicks: async () => undefined,
+        tick: () => 0,
+    } as unknown as Session;
+    const res = await leaveStronghold(s, async (to) => { walks.push(to); return { ok: true }; }, true);
+    expect(res).toEqual({ ok: true });
+    expect(player).toEqual({ worldX: 2466, worldZ: 3491, level: 0 });
+    expect(walks).toEqual([]);
+});

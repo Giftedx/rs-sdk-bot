@@ -829,9 +829,9 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // of 99 with no food. Its entry is the worst run plus 20.
 export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130, hauntedmine: 155, zombiequeen: 89 };
 export const MEAL_HEAL = 12;
-// The Hitpoints level from which a quest's pack brings no meal. A ghast of Nature Spirit rots one meal, or takes 1 to 3
-// Hitpoints from an account with none (ghast.rs2). 30 plays at Hitpoints 99 ate nothing and lost 3 of their 4 meals each.
-export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90 };
+// The Hitpoints level from which a quest's pack brings no meal. Nature Spirit and In Search of the Myreque cross Mort
+// Myre Swamp, where ghasts rot carried meals or take 1 to 3 Hitpoints from an account with none (ghast.rs2).
+export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90, routequest: 90 };
 export function zombiequeenMealCap(hitpoints: number, owned: readonly Item[] = []): number {
     const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
     const minMeals = fightMeals('zombiequeen', hitpoints);

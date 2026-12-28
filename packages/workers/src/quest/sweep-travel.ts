@@ -481,6 +481,7 @@ export async function lightAtBank(s: Session, lights: readonly LightStep[], keep
 export async function leaveStronghold(
     s: Session,
     approach: (to: Tile) => Promise<{ ok: boolean }> = async (to) => walkPath(await sessionWalker(s), [{ ...to, tol: 0 }], { maxTicks: 150 }),
+    stopOutsideTree = false,
 ) {
     const pos = () => s.sdk.getState()?.player;
     const p = pos();
@@ -494,6 +495,7 @@ export async function leaveStronghold(
         console.log(`QUEST_SWEEP_TREE_EXIT ${JSON.stringify({ ok: outside, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
         if (!outside) return { ok: false, detail: 'Grand Tree southern landing unobserved' };
     }
+    if (stopOutsideTree) return { ok: true };
     const walked = await approach({ x: 2461, z: 3385, level: 0 });
     const n = pos();
     // The walker can take the gate itself. A second click from the verified south landing re-enters.

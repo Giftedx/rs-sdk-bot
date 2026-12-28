@@ -2088,7 +2088,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             startLawsShort(quest, skill('Magic'), pack()) ||
             questSkillTraining(quest, skill)
         ) {
-            const exit = await leaveStronghold(s);
+            const grandTreeComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.grandtree)?.state === 'complete';
+            const exit = await leaveStronghold(s, undefined, grandTreeComplete);
             if (!exit.ok) return fail(exit.detail!);
             // The pass plans first from the bank as the status row last saw it, where the account stands. When that plan
             // has nothing to light, deposit or withdraw, the pass skips the bank walk: a need that only a spawn, a mine
@@ -2664,10 +2665,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
             }
+            const chainFight = fight || (jungle ? fightMeals('zombiequeen', baseLevel('Hitpoints')) : 0);
+            const vialTradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
+            const vialJournal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
+            const vialLeftover = (id: number) => vialJournal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && vialTradeable(id) === false;
+            const vialKeep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || keepsItem(quest, id, vialTradeable, shop.coins) || keepsFightMeal(chainFight, id);
+            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id));
             const vials = laterVialBuys({
                 quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
-                freeSlots: 28 - pack().length - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
-                coins: Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0)),
+                freeSlots: 28 - vialStays - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
+                coins: Math.max(0, countItems(pack(), COINS) + countItems(rows(), COINS) - shop.coins - (need.get(COINS) ?? 0)),
             });
             if (vials.buys.length) {
                 console.log(`QUEST_SWEEP_LATER_VIALS ${JSON.stringify(vials.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })))}`);
@@ -2855,7 +2862,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const hubIds = new Set<number>();
             // `held`: the quest items that a resumed stage still needs. A full pack banked the serums of Shades of Mort'ton.
             const requiredItem = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins);
-            const keep = (id: number) => requiredItem(id) || keepsFightMeal(fight, id);
+            const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
