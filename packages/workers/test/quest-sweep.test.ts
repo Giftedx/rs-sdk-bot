@@ -3003,6 +3003,12 @@ test('a base Prayer level that covers a fight quest restores drained points at t
  expect(prayerWanted('grail',47,false,true)).toBe(10);
  expect(prayerWanted('grail',42,false,true)).toBe(PRAYER_QUESTS.grail);
  expect(prayerWanted('grail',47,false,false)).toBe(PRAYER_QUESTS.grail);
+ expect(prayerWanted('dragon',47,false,true)).toBe(15);
+ expect(prayerWanted('dragon',42,false,true)).toBe(PRAYER_QUESTS.dragon);
+ expect(prayerWanted('dragon',47,false,false)).toBe(PRAYER_QUESTS.dragon);
+ expect(prayerWanted('merlin',47,false,true)).toBe(10);
+ expect(prayerWanted('merlin',42,false,true)).toBe(PRAYER_QUESTS.merlin);
+ expect(prayerWanted('merlin',47,false,false)).toBe(PRAYER_QUESTS.merlin);
  for (const quest of ['zombiequeen','scorpion','elemental','chompybird']) {
   expect(prayerWanted(quest,81,false,true)).toBe(PRAYER_MARGIN);
   expect(prayerShort(6,81,prayerWanted(quest,81,false,true)!)).toBe(true);
@@ -3011,6 +3017,14 @@ test('a base Prayer level that covers a fight quest restores drained points at t
   expect(prayerWanted(quest,81,false,false)).toBeUndefined();
  }
  expect(prayerWanted('merlin',1)).toBe(PRAYER_QUESTS.merlin);
+});
+test('DRAGON_STALL_SKIP_FISH counts gnome meals and 9+ HP fish above the 260 sailing floor', async () => {
+ const {DRAGON_GNOME_MEALS,DRAGON_STALL_SKIP_FISH,DRAGON_STALL_SKIP_MIN}=await import('../src/quest/sweep-plan');
+ for (const id of DRAGON_GNOME_MEALS) expect(DRAGON_STALL_SKIP_FISH).toContain(id);
+ expect(DRAGON_STALL_SKIP_FISH).toContain(2231);
+ expect(DRAGON_STALL_SKIP_FISH).toContain(329);
+ expect(DRAGON_STALL_SKIP_FISH).not.toContain(333);
+ expect(99+DRAGON_STALL_SKIP_MIN*9).toBeGreaterThanOrEqual(260);
 });
 test('a preset antipoison is a food row, never a need: Monkey Madness carries its superantipoison only when held', async () => {
  const {ANTIPOISONS}=await import('../src/quest/sweep');

@@ -933,11 +933,11 @@ export function elvargBlocked(npc: Parameters<typeof elvargApproach>[0], player:
 // the river fires (extra:fish-cook-shilo-fire); two of five are salmon.
 // The Draynor repack fills the slots that no gnome meal or cake takes with them.
 export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
-// The fish that make the baker's stall cakes unnecessary: 22 fish that heal 9 or more fill the 22 slots the Draynor
-// repack has (live DRAGON_SAIL: 22 meals) to 99 + 198 = 297 effective Hitpoints, above the 260 sailing floor of
-// quest-dragon.ts. Live Elvarg and Melzar took 66 and 71 (PRAYER_GUARD taken, IronKilt and HaggisIron).
-export const DRAGON_STALL_SKIP_FISH = DRAGON_FISH.filter(id => id !== 333);
-export const DRAGON_STALL_SKIP_MIN = 22;
+// Meals that make the baker's stall cakes unnecessary: dragonSailingMeals withdraws DRAGON_GNOME_MEALS (15 HP each)
+// before fish, and 19 meals healing 9+ fill 19 of the 22 sailing slots to 99 + 171 = 270 effective Hitpoints, above
+// the 260 sailing floor of quest-dragon.ts (90 + 171 = 261).
+export const DRAGON_STALL_SKIP_FISH = [...DRAGON_GNOME_MEALS, ...DRAGON_FISH.filter(id => id !== 333)];
+export const DRAGON_STALL_SKIP_MIN = 19;
 
 export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
     const requests: { id: number; amount: number }[] = [];
@@ -1993,7 +1993,8 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 // which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
 // budget that removed its potions.
 export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
-    if (guard && quest === 'grail' && level >= 43) return 10;
+    if (guard && level >= 43 && (quest === 'grail' || quest === 'merlin')) return 10;
+    if (guard && level >= 43 && quest === 'dragon') return 15;
     // Elvarg can leave only six points. The Shilo crossing, Taverley jailer,
     // earth elemental and wolves each need points for Protect from Melee.
     if (guard && level >= 43 && ['zombiequeen', 'scorpion', 'elemental', 'chompybird'].includes(quest)) return PRAYER_MARGIN;
