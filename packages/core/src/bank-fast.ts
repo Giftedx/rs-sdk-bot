@@ -50,7 +50,7 @@ const bankOpen = (s: BankFastSession) => !!s.sdk.getState()?.bank?.isOpen;
 const invRows = (s: BankFastSession): Row[] => s.sdk.getInventory?.() ?? s.sdk.getState()?.inventory ?? [];
 const bankRows = (s: BankFastSession): Row[] => s.sdk.getState()?.bank?.items ?? [];
 const nameRe = (t: string | RegExp) => (typeof t === 'string' ? new RegExp(t, 'i') : t);
-const count = (rows: readonly Row[], id: number) => rows.reduce((n, r) => n + (r.id === id ? r.count : 0), 0);
+const count = (rows: readonly { id: number; count: number }[], id: number) => rows.reduce((n, r) => n + (r.id === id ? r.count : 0), 0);
 
 /** Opens the bank banker-first (ensureBankOpen); the SDK openBank only when the session has no direct channel. */
 export async function openBankFast(s: BankFastSession, o: OpenBankFastOptions = {}): Promise<Reply & { ok: boolean }> {
@@ -189,22 +189,65 @@ export async function withdrawManyFast(
  return { ok: r.ok && missing.length === 0, withdrawn: r.withdrawn, missing };
 }
 
+export type PackKeepItem = { id: number; alts?: readonly number[]; amount: number };
+
+const packKeepIds = (k: PackKeepItem): readonly number[] => (k.alts?.length ? [k.id, ...k.alts] : [k.id]);
+
 /**
- * PACK_KEEP=<item id>:<count>,...: a row ends with these items in the pack, for a later row that casts or uses them before
- * it sees a bank.
+ * PACK_KEEP=<item id>[|<fallback id>...]:<count>,...: a row ends with these items in the pack, for a later row that
+ * casts or uses them before it sees a bank.
  */
-export function parsePackKeep(v: string | undefined): { id: number; amount: number }[] {
+export function parsePackKeep(v: string | undefined): PackKeepItem[] {
  return (v ?? '').split(',').filter(Boolean).map(part => {
-  const [id, amount] = part.split(':').map(Number);
-  if (!Number.isSafeInteger(id) || id! < 1 || !Number.isSafeInteger(amount) || amount! < 1) throw Error(`PACK_KEEP=${v}: expected <item id>:<count>,...`);
-  return { id: id!, amount: amount! };
+  const pieces = part.split(':');
+  if (pieces.length !== 2) throw Error(`PACK_KEEP=${v}: expected <item id>:<count>,...`);
+  const ids = pieces[0]!.split('|').map(Number);
+  const amount = Number(pieces[1]);
+  if (!ids.length || ids.some(id => !Number.isSafeInteger(id) || id < 1) || !Number.isSafeInteger(amount) || amount < 1) {
+   throw Error(`PACK_KEEP=${v}: expected <item id>:<count>,...`);
+  }
+  return ids.length > 1 ? { id: ids[0]!, alts: ids.slice(1), amount } : { id: ids[0]!, amount };
+ });
+}
+
+export function packKeepNeedsBank(
+ keep: readonly PackKeepItem[],
+ inv: readonly { id: number; count: number }[],
+ bank: readonly { id: number; count: number }[] | null | undefined,
+): boolean {
+ return keep.some(k => {
+  const ids = packKeepIds(k);
+  const have = ids.reduce((n, id) => n + count(inv, id), 0);
+  return have < k.amount && (!bank || ids.some(id => count(bank, id) > 0));
  });
 }
 
 /** Takes what the pack lacks of the PACK_KEEP items from the open bank, as far as the bank holds it. */
-export async function withdrawPackKeep(s: BankFastSession, keep: readonly { id: number; amount: number }[]): Promise<void> {
+export async function withdrawPackKeep(s: BankFastSession, keep: readonly PackKeepItem[]): Promise<void> {
  if (!keep.length || !bankOpen(s)) return;
- const lacks = keep.map(k => ({ id: k.id, amount: Math.min(count(bankRows(s), k.id), k.amount - count(invRows(s), k.id)) })).filter(k => k.amount > 0);
+ const left = new Map<number, number>();
+ for (const row of bankRows(s)) left.set(row.id, (left.get(row.id) ?? 0) + row.count);
+ const takeById = new Map<number, number>();
+ for (const k of keep) {
+  const ids = packKeepIds(k);
+  let need = k.amount - ids.reduce((n, id) => n + count(invRows(s), id), 0);
+  for (const id of ids) {
+   if (need <= 0) break;
+   const avail = left.get(id) ?? 0;
+   const take = Math.min(need, avail);
+   if (take > 0) {
+    takeById.set(id, (takeById.get(id) ?? 0) + take);
+    left.set(id, avail - take);
+    need -= take;
+   }
+  }
+ }
+ const lacks = [...takeById.entries()].map(([id, amount]) => ({ id, amount }));
  if (lacks.length) await withdrawManyFast(s, lacks);
- console.log(`PACK_KEEP ${JSON.stringify(keep.map(k => ({ ...k, held: count(invRows(s), k.id) })))}`);
+ console.log(`PACK_KEEP ${JSON.stringify(keep.map(k => ({
+  id: k.id,
+  ...(k.alts?.length ? { alts: k.alts } : {}),
+  amount: k.amount,
+  held: packKeepIds(k).reduce((n, id) => n + count(invRows(s), id), 0),
+ })))}`);
 }

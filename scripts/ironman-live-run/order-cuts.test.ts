@@ -386,11 +386,14 @@ describe('the cuts of an account order', () => {
         for (const [id, n] of Object.entries(lundailRowBuy(cuts).held)) expect(n).toBeLessThanOrEqual(LUNDAIL_SHELF[Number(id)]!.base + (id === '556' ? 19 : 0));
         // smith-unlock.ts reads its environment, and steel-nails.ts reads the words behind the --.
         expect(step('smith-15-unlock', 'smith-unlock.ts').env).toMatchObject({ UNLOCK_TELEPORT: '1', UNLOCK_SUPERHEAT: '1', UNLOCK_BUCKET: '1', PACK_KEEP: '563:6,556:18,554:2,555:5' });
+        expect(step('sea-slug', 'sweep seaslug').env.QUEST_PASSING_STOPS).toBe('1');
+        expect(step('fight-arena', 'sweep arena').env.QUEST_PASSING_STOPS).toBeUndefined();
         expect(step('knights-sword', 'sweep squire').env.QUEST_PASSING_STOPS).toBe('1');
         for (const row of ['knights-sword', 'dragon-slayer']) {
             const nails = step(row, 'steel-nails.ts');
             expect(nails.args).toEqual(expect.arrayContaining(['QUEST=dragon', 'GUILD_COAL=1', 'STEEL_SUPERHEAT=1']));
             expect(nails.args.some(a => a.startsWith('PACK_KEEP='))).toBe(row === 'knights-sword');
+            if (row === 'knights-sword') expect(nails.args.find(a => a.startsWith('PACK_KEEP='))).toContain('329|333|1891|1893:4');
             expect(nails.args.includes('BRONZE_WIRE=4')).toBe(row === 'knights-sword');
         }
         // The order: the trip before the Magic of Imp Catcher, and the ritual behind the meats.

@@ -3,6 +3,7 @@ import { canWear, loadGear, weaponSupportsTrainSkill } from '../../../knowledge/
 import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { SHOP_GATES } from '../../../knowledge/src/shops';
 import type { SessionCore as Session } from '../contracts';
+import { ensureBankOpen, type FastBankSession } from '../../../core/src/bank-trip';
 import { carriedItemId } from '../../../core/src/inventory-count';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitUntil } from '../../../core/src/ticks';
@@ -1165,10 +1166,8 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
 
     const openBank = o.openBank ?? (async () => {
         if (state()?.bank?.isOpen && s.bankObservation?.()) return;
-        const generation = s.bankObservation?.()?.generation ?? 0;
-        if (!(await s.bot.openBank()).success || !(await waitUntil(s, () => !!state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 20 }))) {
-            throw Error(`${label}: bank readiness unknown`);
-        }
+        const res = await ensureBankOpen(s as unknown as FastBankSession, { requireObservation: true, timeoutTicks: 20, stop });
+        if (!res.ok) throw Error(`${label}: bank readiness unknown`);
     });
     const closeBank = o.closeBank ?? (() => s.bot.closeBank());
     const bankCount = (id: number) => countPackItems(bankNow() ?? [], id);

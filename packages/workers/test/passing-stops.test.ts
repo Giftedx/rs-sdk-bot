@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -238,6 +238,20 @@ describe('passing stops', () => {
         expect(due(state('not started', 'complete'))).toBe(false);
         expect(due(state('complete', 'started'))).toBe(false);
         expect(due(state('not started', 'started'), { [RAW_BEAR]: 1 })).toBe(false);
+        expect(due(null)).toBe(false);
+    });
+
+    test('Sea Slug takes the bear meat only when melee beats a level-21 bear and the pack has room', () => {
+        const state = (ritual: string) => [{ name: 'Druidic Ritual', state: ritual }];
+        const due = (f: Parameters<typeof seaslugBearDue>[0], owned: Record<number, number> = {}, free = 1, attack = 99, strength = 83) =>
+            seaslugBearDue(f, of(owned), { free, attack, strength });
+        expect(due(state('not started'))).toBe(true);
+        expect(due(state('not started'), {}, 1, 1, 1)).toBe(false);
+        expect(due(state('not started'), {}, 1, 21, 20)).toBe(false);
+        expect(due(state('not started'), {}, 0)).toBe(false);
+        expect(due(state('not started'), { [RAW_BEAR]: 1 })).toBe(false);
+        expect(due(state('started'))).toBe(false);
+        expect(due(state('complete'))).toBe(false);
         expect(due(null)).toBe(false);
     });
 

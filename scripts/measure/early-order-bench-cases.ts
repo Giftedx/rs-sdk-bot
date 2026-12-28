@@ -19,6 +19,7 @@ const UNLOCK = 'scripts/route/smith-unlock.ts';
 const SQUIRE = `scripts/aio-quester.ts sweep squire ${STRICT_SWEEP_ENV.join(' ')}`;
 const NAILS = 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1';
 const LUNDAIL = 'scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:10,564:4';
+const SEASLUG = 'scripts/aio-quester.ts sweep seaslug';
 /**
  * The Lundail trip with the runes of the rows after it: 8 laws, 21 natures and 86 fires for the casts of the unlock, the
  * quest and the nail trip. Air rune: the 200 of the shelf beside the 19 of the save. The pack keeps the runes of the
@@ -131,9 +132,22 @@ function ritualCases(): BenchCase[] {
         ],
         bank: items({ 303: 1, 590: 1, 1205: 1, [BRONZE_AXE]: 1, 1982: 1, [CHEESE]: 1 }),
     };
+    const witchaven = {
+        position: { x: 2716, z: 3302, level: 0 },
+        varps: { 29: 2, 31: 100, 65: 10, 107: 5, 111: 9 },
+        skills: { Attack: 99, Strength: 83, Hitpoints: 34, Prayer: 47, Firemaking: 31, Thieving: 99, Mining: 51, Woodcutting: 26, Cooking: 30 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, { id: 552, count: 1, slot: 2 }, { id: 1277, count: 1, slot: 3 }, { id: 75, count: 1, slot: 4 }],
+        inventory: items({ [COINS]: 20_227, [AIR]: 19, 1941: 1 }),
+        bank: items({ [COINS]: 2_372, [KNIFE]: 1, [BRONZE_AXE]: 1 }),
+    };
     const bear = chain('extra:ritual-bear-stop', [`${ARENA} QUEST_PASSING_STOPS=1`, TREE], waterfall, s => line(s, /QUEST_PASSING_STOP \{"stop":"gnome-bear","item":2136,"took":1,/));
     const four = ritual('door-four-meats', door, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1 });
     return [
+        chain('extra:ritual-seaslug-bear-plain', [SEASLUG, LUNDAIL_FIRST], witchaven),
+        chain('extra:ritual-seaslug-bear-stop', [`${SEASLUG} QUEST_PASSING_STOPS=1`, LUNDAIL_FIRST], witchaven, s =>
+            line(s, /QUEST_PASSING_STOP \{"stop":"witchaven-bear","item":2136,"took":1,/)
+            && line(s, /DEPOSIT_RECEIPT \{.*"itemId":2136,/)
+            && line(s, /RESULT ok lundail-laws /)),
         chain('extra:ritual-bear-none', [ARENA, TREE], waterfall),
         bear,
         // Fight Arena alone, stopped on the way to the bear and in its fight. The quest is complete there, so a live row goes
@@ -150,6 +164,28 @@ function ritualCases(): BenchCase[] {
         ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /) && meats(bothEntries(s))),
         chain('extra:ritual-order-after-nails', [SQUIRE_STOPS, `${NAILS_NEW} ${NAILS_KEEP}`, DRUID, BALL], live, s => done(s) && meats(s)),
         chain('extra:ritual-order-live', [SQUIRE, NAILS_NEW, BALL], live),
+        // Post-knights-sword HardRockCafe state at Doric's anvil with all 4 raw meats, cheese, gloves, bronze wire, and 4 salmon
+        // on hand (19 slots, 9 free): both Druidic Ritual and Witch's House skip Falador West Bank completely.
+        chain('extra:ritual-kit-on-hand', [DRUID, BALL], {
+            position: { x: 2951, z: 3451, level: 0 },
+            varps: { 17: 14, 29: 2, 31: 100, 65: 10, 107: 5, 111: 9, 122: 7, 160: 2, 172: 1 },
+            skills: {
+                Attack: 99, Strength: 83, Hitpoints: 45, Defence: 1, Prayer: 47, Magic: 58,
+                Smithing: 83, Mining: 70, Fishing: 99, Cooking: 99, Thieving: 99,
+            },
+            inventory: [
+                ...items({ 1539: 12, 1357: 1, 1265: 1, 2347: 1, [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1, [CHEESE]: 1, [GLOVES]: 1, [COINS]: 100 }),
+                ...Array.from({ length: 4 }, (): Stack => ({ id: 1794, count: 1 })),
+                ...Array.from({ length: 4 }, (): Stack => ({ id: 329, count: 1 })),
+            ],
+            bank: items({ 329: 29, 333: 11, [LAW]: 87, [AIR]: 198, [WATER]: 25, [FIRE]: 44, 557: 12, [KNIFE]: 1, 1511: 1, [COINS]: 3690 }),
+        }, s => done(s)
+            && line(s, /RESULT ok qp=4 /)
+            && line(s, /QUEST_SWEEP_BANK_SKIP /)
+            && !line(s, /QUEST_SWEEP_BANK /)
+            && !line(s, /QUEST_SWEEP_BANK_WORK /)
+            && line(s, /MILESTONE quest-sweep druid staged at \{.*"ticks":([1-5]?\d)\}/)
+            && line(s, /QUEST_PASSING_SHOP \{"shop":"Jatix",.*"bought":\[229,233\]/)),
     ];
 }
 

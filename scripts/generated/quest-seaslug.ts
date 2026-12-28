@@ -14,6 +14,7 @@ import { openQuest, type PlanToken } from './quest-lib';
 import { fixBridgedLocChanges } from '../../packages/core/src/bridgefix';
 import { countById } from '../../packages/core/src/inventory-count';
 import { seaslugAtSea } from '../../packages/workers/src/quest/resume';
+import { passingStopsOn, seaslugBearStop } from '../../packages/workers/src/quest/passing-stops';
 
 const CAROLINE = { x: 2716, z: 3302 };
 const HOLGART_LAND = { x: 2720, z: 3306 };
@@ -277,6 +278,7 @@ try {
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');
     offDone();
+    if (questDone && passingStopsOn()) await seaslugBearStop(q);
     await q.end(questDone, `qp=1 questMsg=${questDone}`);
     return questDone;
 } catch (e) { return await q.fail(String(e)); }

@@ -125,13 +125,26 @@ test('openBankFast makes no call when the bank is already open',async()=>{
 });
 
 test('PACK_KEEP names the items that a row leaves in the pack, and the bank gives what it holds of them',async()=>{
+ const {packKeepNeedsBank}=await import('../src/bank-fast');
  expect(parsePackKeep(undefined)).toEqual([]);
  expect(parsePackKeep('563:1,556:3')).toEqual([{id:563,amount:1},{id:556,amount:3}]);
- for(const bad of['563','563:0','law:1','563:1.5'])expect(()=>parsePackKeep(bad)).toThrow('PACK_KEEP');
+ expect(parsePackKeep('329|333|1891|1893:4')).toEqual([{id:329,alts:[333,1891,1893],amount:4}]);
+ for(const bad of['563','563:0','law:1','563:1.5','329|:4','|329:4','329|bad:4','329:4:1'])expect(()=>parsePackKeep(bad)).toThrow('PACK_KEEP');
  const h=harness({bank:[{slot:0,id:995,count:50},{slot:1,id:946,count:1}],inv:[{slot:0,id:995,count:8}]});
  await h.drive(withdrawPackKeep(h.s,parsePackKeep('995:20,946:2,1275:1')));
  expect(h.s.sdk.getState().inventory.map((i:{id:number;count:number})=>[i.id,i.count])).toEqual([[995,20],[946,1]]);
  const packets=h.packets.length;
  await h.drive(withdrawPackKeep(h.s,parsePackKeep('995:20,946:1')));
  expect(h.packets.length).toBe(packets);
+
+ const foodKeep=parsePackKeep('329|333|1891|1893:4');
+ expect(packKeepNeedsBank(foodKeep,[{id:333,count:4}],[{id:329,count:10}])).toBe(false);
+ expect(packKeepNeedsBank(foodKeep,[{id:333,count:2}],[{id:329,count:1}])).toBe(true);
+ expect(packKeepNeedsBank(foodKeep,[{id:333,count:2}],[{id:995,count:10}])).toBe(false);
+ const mf=harness({bank:[{slot:0,id:329,count:2},{slot:1,id:333,count:5}],inv:[{slot:0,id:1891,count:1}]});
+ await mf.drive(withdrawPackKeep(mf.s,foodKeep));
+ expect(mf.s.sdk.getState().inventory.map((i:{id:number;count:number})=>[i.id,i.count])).toEqual([[1891,1],[329,1],[329,1],[333,1]]);
+ const prev=mf.packets.length;
+ await mf.drive(withdrawPackKeep(mf.s,foodKeep));
+ expect(mf.packets.length).toBe(prev);
 });

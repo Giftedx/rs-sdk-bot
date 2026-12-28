@@ -75,6 +75,11 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...(quest === 'death'
             ? { inventory: (p.inventory ?? []).map((i) => (i.id === 2064 ? { ...i, id: 2028 } : i)) }
             : {}),
+        // Druidic Ritual has no fight beyond waking two level-19 suits of armour at the prison door (zero hits taken across
+        // practice seeds); four meals match Witch's House next door so knights-sword's PACK_KEEP skips Falador West Bank.
+        ...(quest === 'druid'
+            ? { inventory: [...(inventory ?? []).filter((i) => i.id !== 379), ...Array.from({ length: 4 }, () => ({ id: 379, count: 1 }))] }
+            : {}),
     };
 }
 

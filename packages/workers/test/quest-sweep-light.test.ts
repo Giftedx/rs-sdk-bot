@@ -1252,3 +1252,11 @@ test('leaveStronghold with stopOutsideTree exits the Grand Tree trunk without wa
     expect(player).toEqual({ worldX: 2466, worldZ: 3491, level: 0 });
     expect(walks).toEqual([]);
 });
+
+test('druid preset trims meals to four lobsters so knights-sword PACK_KEEP skips Falador West Bank', async () => {
+    const { needs, presetFor, foodShort } = await import('../src/quest/sweep-plan');
+    const food = needs(presetFor('druid'), true, 'druid');
+    expect(food.get(379)).toBe(4);
+    expect(foodShort(food, [{ id: 329, count: 4 }])).toBe(false);
+    expect(foodShort(food, [{ id: 329, count: 3 }])).toBe(true);
+});
