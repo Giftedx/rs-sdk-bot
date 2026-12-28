@@ -295,3 +295,27 @@ test('the result line of a combat worker ends with the ticks of the end step and
         leave: async () => { throw Error('route data missing'); }, logout: async () => ({ out: 'timeout', tries: 3 }), finish: fakeFinish });
     expect(line).toBe('RESULT fail Error: bank retreat failed endTicks=0 endUnderAttack=true endLeft=false endQuiet=false endTiles=0 endEats=0 endDetail="Error: route data missing" logout=timeout logoutTries=3');
 });
+
+test('an account that a player hunts in the Wilderness runs south, and eats each meal that heals in full', async () => {
+    const heal = questFoodDefinitions().get(TROUT)!.heal;
+    // 45 of 60 is above the usual eat level. The hunter hits until the account is 12 tiles away, and turns away between two hits.
+    let tick = 100, z = 3745, lastHit = 100, hp = 60 - heal - 1, stops = 0;
+    const pack = [TROUT, TROUT], callbacks = new Set<() => void>(), eats: number[] = [], targets: { x: number; z: number }[] = [];
+    const state = () => ({ player: { worldX: 3226, worldZ: z, level: 0, combatLevel: 126, combat: { inCombat: tick - lastHit < 8, lastDamageTick: lastHit } }, nearbyNpcs: [], autoRetaliateEnabled: false,
+        nearbyPlayers: [{ index: 865, name: 'hunter', combatLevel: 126, worldX: 3226, worldZ: z + 1, distance: 1, combatTargetType: tick % 4 ? 'player' : 'none', combatTargetIndex: tick % 4 ? 11 : -1 }],
+        skills: [{ name: 'Hitpoints', level: hp, baseLevel: 60 }], inventory: pack.map((id, slot) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] })) });
+    const s: any = { name: 'Fixture', client: { selfSlot: 11 }, sdk: { getState: state }, tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
+        direct: async (a: { type: string }) => { if (a.type === 'useInventoryItem') { pack.pop(); hp += heal; eats.push(hp); } return { success: true }; } };
+    const timer = setInterval(() => { tick++; for (const cb of [...callbacks]) cb(); }, 1);
+    try {
+        const end = await leaveCombat(s, { log: () => {}, walk: async () => { throw Error('no safe tile stops a player'); }, run: async (to, stop) => {
+            targets.push(to);
+            while (!stop()) { if (3745 - z < 12) lastHit = tick; z -= 2; await new Promise(r => setTimeout(r, 2)); }
+            stops++;
+        } });
+        expect(end).toMatchObject({ underAttack: true, left: true, quiet: true, eats: 1 });
+        expect(targets).toEqual([{ x: 3226, z: 3514, level: 0 }] as never);
+        expect([stops, eats]).toEqual([1, [59]]);
+    } finally { clearInterval(timer); }
+}, 30_000);

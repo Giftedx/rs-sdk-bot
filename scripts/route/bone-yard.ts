@@ -16,7 +16,7 @@ import { nextWait } from '../../packages/core/src/wait-offline';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
-import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, PLAIN_BONES, VISITOR_CLEAR_MS, yardHunterError, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
+import { bonesToKeep, boneYardSpawns, keepWaitOver, mealToDrop, nextYardBone, PLAIN_BONES, VISITOR_CLEAR_MS, yardHunterError, yardMeals, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
 import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
@@ -48,18 +48,17 @@ let practiceHunterAt = Number(process.env.PRACTICE_HUNTER_AT ?? 0);
 interface YardResult { buried: number; trips: number; deaths: number; stop: string }
 
 /** Kits the account at a bank and takes it to the yard. */
-async function goToYard(q: QuestPrepHandle, keep: number): Promise<void> {
+async function goToYard(q: QuestPrepHandle): Promise<void> {
     const s = q.s;
     const bank = await openBankChecked(q, 'bone yard bank');
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     const owned = bankCounts(s);
-    const food = FOOD.find(id => (owned[id] ?? 0) > 0);
     const teleport = VARROCK_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     const runes = teleport ? VARROCK_RUNES : [];
-    const meals = food === undefined ? 0 : Math.max(0, Math.min(FOOD_PACK, owned[food]!, PACK_SLOTS - runes.length - keep));
-    await withdrawIdsChecked(q, [...runes, ...(meals ? [{ id: food!, amount: meals }] : [])]);
-    console.log(`BONE_YARD_KIT ${JSON.stringify({ food: food ?? null, teleport, bank: Object.keys(bank).length })}`);
+    const meals = yardMeals(owned, FOOD, FOOD_PACK);
+    await withdrawIdsChecked(q, [...runes, ...meals]);
+    console.log(`BONE_YARD_KIT ${JSON.stringify({ meals, teleport, bank: Object.keys(bank).length })}`);
     await fromBank(q, async () => {
         if (teleport && ((q.st() as any)?.prayers?.prayerPoints ?? 0) < YARD_PRAYER) {
             const altar = await rechargePrayerNearest(s, await getWorld(), { altars: WAY_ALTARS, maxCost: ALTAR_COST, legTimeoutTicks: 150 });
@@ -74,7 +73,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
     const s = q.s, here = q.pos();
     // A trip that logged out for a hunter stands near the yard with nothing to bank.
     if (here && inWilderness(here.worldX, here.worldZ)) await q.travel('back to the bone yard', YARD_ENTRY);
-    else await goToYard(q, keep);
+    else await goToYard(q);
 
     const watch = new YardWatch(boneYardSpawns(objSpawns()));
     const spawns = watch.spawns;
@@ -118,6 +117,8 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
         const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1);
         const spawn = spawns[i];
         if (!spawn) await q.fail('no bone spawns in the server maps');
+        const spare = mealToDrop(q.inv(), FOOD, PACK_SLOTS);
+        if (spare && up(i)) await s.direct({ type: 'dropItem', slot: spare.slot, reason: 'SDK' });
         if (up(i)) {
             const had = q.cnt(spawn!.id), got = () => q.cnt(spawn!.id) > had;
             await s.direct({ type: 'pickupItem', x: spawn!.x, z: spawn!.z, itemId: spawn!.id, reason: 'SDK' });

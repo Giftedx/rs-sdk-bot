@@ -56,3 +56,12 @@ test('a stop is a session that a new stage entry follows, not a wait of the bot 
         'slayer-99': { stops: [{ at: 399, how: 'drop', gap: 101 }], attacks: [] },
     });
 });
+
+test('an attack keeps the weapon of each hit and says if our prayer covered it', () => {
+    const WHIP = 4151, STAFF = 2415, prayers = (on: number) => ({ prayers: { activePrayers: Array.from({ length: 18 }, (_, i) => i === on), prayerPoints: 50 } });
+    const armed = (weaponId: number) => ({ nearbyPlayers: [{ ...killer(3227, 3745), weaponId }] });
+    const s = sessionOf([row('pray-finish'), tick(1, { player: place(3226, 3745), nearbyPlayers: [], ...prayers(14) }), ...Array.from({ length: 18 }, (_, i) => tick(i + 2, {})),
+        tick(20, armed(WHIP)), tick(22, hit(22, 12)), tick(24, armed(STAFF)), tick(25, { gameMessages: [frozen(25)] }), tick(26, prayers(12)),
+        tick(27, { ...armed(WHIP), ...hit(27, 35) }), tick(34, { gameMessages: [{ text: 'Oh dear you are dead!', tick: 34 }] })]);
+    expect(s.stages[0]!.attacks[0]).toMatchObject({ hits: [[15, 12, 0, 1], [20, 35, 0, 0]], holds: [[18, 1, 0]], w: [[13, WHIP, 17, STAFF, 20, WHIP]] });
+});
