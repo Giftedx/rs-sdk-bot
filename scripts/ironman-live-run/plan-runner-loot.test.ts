@@ -840,6 +840,47 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             }
             expect(kitLines.filter(l => l.includes('FISH_KIT_ONLY')).join()).toContain(`Fishing ${xpForLevel(73)} XP < level 74`);
 
+            // A step that checks owned item counts reads the carried session instead of stale status.json:
+            // status holds 10 trout (333), while the live session holds 7 in pack + 2 in bank (9 < 10).
+            const troutLines: string[] = [];
+            const troutFlag = abortFlagPath(account);
+            writeFileSync(statusPath, JSON.stringify({
+                name: account,
+                quests: [],
+                skills: [{ name: 'Attack', xp: xpForLevel(99) }],
+                inventory: Array.from({ length: 7 }, () => ({ id: 333, name: 'Trout', count: 1 })),
+                bank: [{ id: 333, name: 'Trout', count: 3 }],
+            }));
+            const { session: troutSession } = makeFakeSession({ questJournalReady: false });
+            const troutBaseState = troutSession.sdk.getState();
+            const troutPack = Array.from({ length: 7 }, (_, slot) => ({ id: 333, name: 'Trout', count: 1, slot }));
+            Object.assign(troutSession, {
+                name: account,
+                bankObservation: () => ({ generation: 1, items: [{ id: 333, name: 'Trout', count: 2 }] }),
+            });
+            Object.assign(troutSession.sdk, {
+                getInventory: () => troutPack,
+                getState: () => ({ ...troutBaseState, inventory: troutPack }),
+            });
+            setEquipmentObserved((troutSession as unknown as { client: object }).client, true);
+            try {
+                await runPlanRow(ctx, {
+                    row: 'qp-troll-chain',
+                    session: troutSession,
+                    onLine: l => {
+                        troutLines.push(l);
+                        if (l.startsWith('STAGE_SUPPLY ')) writeFileSync(troutFlag, 'stopped');
+                    },
+                    statusRoot,
+                }).catch(e => {
+                    expect((e as Error).message).toContain('LIVE_ANOMALY_ABORT: stopped');
+                });
+            } finally {
+                rmSync(troutFlag, { force: true });
+            }
+            expect(troutLines.filter(l => l.startsWith('PLAN_ROW_SKIP ') && l.includes('river-trout.ts'))).toEqual([]);
+            expect(troutLines.some(l => l.startsWith('STAGE_SUPPLY '))).toBe(true);
+
             openCalls = 0;
             const startLines: string[] = [];
             const resStart = await runPlanRow(ctx, { row: 'start', onLine: l => startLines.push(l), statusRoot });

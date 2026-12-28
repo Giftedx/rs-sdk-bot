@@ -1263,6 +1263,72 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
                 clearInterval(timer);
             }
         });
+
+        test('reconcileCombatLoadout reopens a bank chest through ensureBankOpen when bot.openBank fails', async () => {
+            const clock = makeTickClock(0);
+            let open = true;
+            let gen = 1;
+            let chestOpens = 0;
+            const inv: any[] = [];
+            const eq: any[] = [];
+            const bank: any[] = [{ id: 1323, count: 1, slot: 0, name: 'Iron scimitar' }];
+            const chestLoc = {
+                id: 4483,
+                name: 'Bank chest',
+                x: 3308,
+                z: 3120,
+                distance: 1,
+                reachable: true,
+                optionsWithIndex: [{ text: 'Use', opIndex: 1 }],
+            };
+            const s: any = {
+                tick: clock.tick,
+                onTick: clock.onTick,
+                bankObservation: () => (open ? { generation: gen, items: bank } : null),
+                bot: {
+                    openBank: async () => ({ success: false, message: 'no booth' }),
+                    closeBank: async () => {
+                        open = false;
+                        return { success: true };
+                    },
+                    withdrawItem: async (row: any) => {
+                        bank.splice(bank.indexOf(row), 1);
+                        inv.push({ id: row.id, count: 1, slot: 0, name: row.name, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        return { success: true };
+                    },
+                    depositItem: async () => ({ success: true }),
+                    equipItem: async (item: any) => {
+                        inv.splice(inv.indexOf(item), 1);
+                        eq.push({ id: item.id, count: 1, slot: 3, name: item.name });
+                        return { success: true };
+                    },
+                },
+                sdk: {
+                    getInventory: () => inv,
+                    getEquipment: () => eq,
+                    getSkill: () => ({ level: 20, baseLevel: 20 }),
+                    getNearbyLocs: () => [chestLoc],
+                    sendInteractLoc: async (x: number, z: number, id: number, opIndex: number) => {
+                        expect({ x, z, id, opIndex }).toEqual({ x: chestLoc.x, z: chestLoc.z, id: chestLoc.id, opIndex: 1 });
+                        chestOpens++;
+                        open = true;
+                        gen++;
+                        return { success: true };
+                    },
+                    getState: () => ({ bank: { isOpen: open, items: bank, noteMode: false }, inventory: inv, equipment: eq, nearbyLocs: [chestLoc] }),
+                },
+            };
+
+            const timer = setInterval(() => clock.advance(1), 1);
+            try {
+                const res = await reconcileCombatLoadout(s as CombatSession, { style: 'melee', bankOpen: true, leaveBankOpen: true, label: 'Slayer' });
+                expect(res.worn).toEqual([1323]);
+                expect(chestOpens).toBe(1);
+                expect(open).toBe(true);
+            } finally {
+                clearInterval(timer);
+            }
+        });
     });
 
     describe('Regressions: Ranged Camp Single-Combat Admission, Retreat Re-Attack Cancellation & Post-Alch Delay Gating', () => {
