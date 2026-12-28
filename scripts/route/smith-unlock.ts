@@ -65,9 +65,9 @@ export function unlockOres(bronze: number, slots: number, mining: number): Gathe
 
 export const NATURE_RUNE = 561, FIRE_RUNE = 554, SUPERHEAT_MAGIC = 43, FIRES_A_CAST = 4;
 export const FALADOR_EAST_BANK = { x: 3013, z: 3355, level: 0 };
-export const LUMBRIDGE_CASTLE_BANK = { x: 3208, z: 3220, level: 2 };
-const TELEPORT_PREP_BANKS: readonly { name: string; tile: { x: number; z: number; level: number } }[] = [
-    { name: 'Lumbridge Castle bank', tile: LUMBRIDGE_CASTLE_BANK },
+export const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
+const TELEPORT_PREP_BANKS: readonly { name: string; tile: { x: number; z: number; level: number }; toll?: boolean }[] = [
+    { name: 'Al Kharid bank', tile: AL_KHARID_BANK, toll: true },
     { name: 'Draynor bank', tile: { x: 3092, z: 3245, level: 0 } },
     { name: 'Varrock west bank', tile: { x: 3185, z: 3436, level: 0 } },
     { name: 'Varrock east bank', tile: { x: 3253, z: 3420, level: 0 } },
@@ -80,28 +80,29 @@ const TELEPORT_PREP_BANKS: readonly { name: string; tile: { x: number; z: number
 ];
 /**
  * Picks the bank where `superheatUnlock` stages its kit: when a Falador Teleport is enabled and funded outside Falador,
- * banking at a closer safe bank and teleporting into Falador Square beats walking across the map to Falador east bank.
+ * banking at a closer bank and teleporting into Falador Square beats walking across the map to Falador east bank.
  */
 export function superheatPrepBank(
     pos: { worldX: number; worldZ: number; level: number } | undefined,
-    opts: { teleport?: boolean; canTele?: boolean },
+    opts: { teleport?: boolean; canTele?: boolean; hasTollCoins?: boolean },
 ): { name: string; tile: { x: number; z: number; level: number }; teleportAfter: boolean } {
     if (!pos || !opts.teleport || !opts.canTele || inFalador(pos)) {
         return { name: 'Falador east bank', tile: FALADOR_EAST_BANK, teleportAfter: false };
     }
-    const cost = (t: { x: number; z: number; level: number }) =>
-        Math.max(Math.abs(pos.worldX - t.x), Math.abs(pos.worldZ - t.z)) + (t.level > 0 ? 25 : 0);
-    let best = TELEPORT_PREP_BANKS[0]!;
-    let bestCost = cost(best.tile);
-    for (const candidate of TELEPORT_PREP_BANKS.slice(1)) {
-        const c = cost(candidate.tile);
+    const cost = (t: { x: number; z: number; level: number }, toll?: boolean) =>
+        Math.max(Math.abs(pos.worldX - t.x), Math.abs(pos.worldZ - t.z)) + (toll && pos.worldX < 3268 ? 10 : 0);
+    let best: (typeof TELEPORT_PREP_BANKS)[number] | undefined;
+    let bestCost = Infinity;
+    for (const candidate of TELEPORT_PREP_BANKS) {
+        if (candidate.toll && !opts.hasTollCoins && pos.worldX < 3268) continue;
+        const c = cost(candidate.tile, candidate.toll);
         if (c < bestCost) {
             best = candidate;
             bestCost = c;
         }
     }
-    return bestCost + 55 < cost(FALADOR_EAST_BANK)
-        ? { ...best, teleportAfter: true }
+    return best && bestCost + 55 < cost(FALADOR_EAST_BANK)
+        ? { name: best.name, tile: best.tile, teleportAfter: true }
         : { name: 'Falador east bank', tile: FALADOR_EAST_BANK, teleportAfter: false };
 }
 /** The north chamber of the Dwarven Mine beside its stairs to east Falador: 5 tin, 4 copper and 5 iron rocks. */
@@ -315,7 +316,7 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
             && s.bankView?.()
             && FALADOR_TELEPORT_RUNES.every(r => held(s, r.id) + banked(r.id) >= r.amount),
         );
-        const prepBank = superheatPrepBank(s.sdk.getState()?.player ?? undefined, { teleport: opts.teleport, canTele });
+        const prepBank = superheatPrepBank(s.sdk.getState()?.player ?? undefined, { teleport: opts.teleport, canTele, hasTollCoins: held(s, COINS) >= 10 });
         await walk(s, prepBank.tile, prepBank.name);
         if (!(await ensureBankOpen(s as any, { targetBank: prepBank.tile, boundsRadius: 6 })).ok) throw Error(`${prepBank.name} did not open`);
         await depositPack(s, i => SUPERHEAT_KIT.has(i.id) && i.id !== BRONZE_BAR && i.id !== IRON_BAR);

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { BRONZE_BAR_XP, FALADOR_EAST_BANK, LUMBRIDGE_CASTLE_BANK, bronzeBarsFor, ironOresFor, knifeKitGathers, superheatPrepBank, superheatStep, unlockOres } from './smith-unlock';
+import { AL_KHARID_BANK, BRONZE_BAR_XP, FALADOR_EAST_BANK, bronzeBarsFor, ironOresFor, knifeKitGathers, superheatPrepBank, superheatStep, unlockOres } from './smith-unlock';
 
 test('the Falador unlock takes iron on the bronze trip without crowding out tin or the pickaxe', () => {
     const bronze: ReturnType<typeof unlockOres> = [{ id: 436, count: 12, how: 'mine' }, { id: 438, count: 12, how: 'mine' }];
@@ -77,33 +77,38 @@ test('the Superheat unlock mines what the pack holds, casts only to make room, a
     expect(() => superheatStep(12, 2, { copper: 0, tin: 0, iron: 0, free: 0 })).toThrow('no room');
 });
 
-test('superheatPrepBank picks the nearest safe bank and teleports into Falador when enabled and funded', () => {
-    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: true, canTele: true })).toEqual({
-        name: 'Lumbridge Castle bank',
-        tile: LUMBRIDGE_CASTLE_BANK,
+test('superheatPrepBank picks the nearest reachable bank and teleports into Falador when enabled and funded', () => {
+    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: true, canTele: true, hasTollCoins: true })).toEqual({
+        name: 'Al Kharid bank',
+        tile: AL_KHARID_BANK,
         teleportAfter: true,
     });
-    expect(superheatPrepBank({ worldX: 3104, worldZ: 3163, level: 2 }, { teleport: true, canTele: true })).toEqual({
+    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: true, canTele: true, hasTollCoins: false })).toEqual({
         name: 'Draynor bank',
         tile: { x: 3092, z: 3245, level: 0 },
         teleportAfter: true,
     });
-    expect(superheatPrepBank({ worldX: 2965, worldZ: 3378, level: 0 }, { teleport: true, canTele: true })).toEqual({
+    expect(superheatPrepBank({ worldX: 3104, worldZ: 3163, level: 2 }, { teleport: true, canTele: true, hasTollCoins: true })).toEqual({
+        name: 'Draynor bank',
+        tile: { x: 3092, z: 3245, level: 0 },
+        teleportAfter: true,
+    });
+    expect(superheatPrepBank({ worldX: 2965, worldZ: 3378, level: 0 }, { teleport: true, canTele: true, hasTollCoins: true })).toEqual({
         name: 'Falador east bank',
         tile: FALADOR_EAST_BANK,
         teleportAfter: false,
     });
-    expect(superheatPrepBank({ worldX: 3013, worldZ: 3355, level: 0 }, { teleport: true, canTele: true })).toEqual({
+    expect(superheatPrepBank({ worldX: 3013, worldZ: 3355, level: 0 }, { teleport: true, canTele: true, hasTollCoins: true })).toEqual({
         name: 'Falador east bank',
         tile: FALADOR_EAST_BANK,
         teleportAfter: false,
     });
-    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: false, canTele: true })).toEqual({
+    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: false, canTele: true, hasTollCoins: true })).toEqual({
         name: 'Falador east bank',
         tile: FALADOR_EAST_BANK,
         teleportAfter: false,
     });
-    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: true, canTele: false })).toEqual({
+    expect(superheatPrepBank({ worldX: 3240, worldZ: 3243, level: 0 }, { teleport: true, canTele: false, hasTollCoins: true })).toEqual({
         name: 'Falador east bank',
         tile: FALADOR_EAST_BANK,
         teleportAfter: false,
