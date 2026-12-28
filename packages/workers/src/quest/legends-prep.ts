@@ -97,6 +97,7 @@ import {
     withdrawIdsChecked,
     type QuestPrepHandle,
 } from './prep-utils';
+import { PACK_SLOTS } from '../logistics/loadout-space';
 
 const SHILO_BANK = { x: 2852, z: 2955 };
 const OBLI_SHILO_STORE = { x: 2824, z: 2959 };
@@ -796,10 +797,14 @@ export function onWildLapsWay(p: LevelPos): boolean {
 }
 
 /** The meals of the pack that the laps need: the 4 of the trip, and one for each two laps beyond the first 4. With 4
- *  salmon a run of 10 laps with 8 falls ended 3 laps early (hosted seed 9). */
-export function lapMeals(laps: number): number {
-    return LUNDAIL_MEALS + Math.max(0, Math.ceil((laps - 4) / 2));
+ *  salmon a run of 10 laps with 8 falls ended 3 laps early (hosted seed 9). Before laps the meals also fill the `room`
+ *  of the pack: live WeeHaggis lost 163 HP to a player here with 8 meals, and the bank kept 33. */
+export function lapMeals(laps: number, room = 0): number {
+    const need = LUNDAIL_MEALS + Math.max(0, Math.ceil((laps - 4) / 2));
+    return laps > 0 ? Math.max(need, room) : need;
 }
+/** The pack slots that the laps leave free, for the worn slash item and one swap. */
+const LAP_FREE_SLOTS = 2;
 
 export interface WildLaps {
     /** The laps that are still to run when the ridge of the course is crossed `crossings` more times (courses.ts wildernessLapsTo). */
@@ -980,14 +985,21 @@ export interface AcquireLundailOptions {
     laps?: WildLaps;
 }
 
-/** At Gundai's open bank: the meals that the laps need beyond those in the pack. */
-async function takeLapMeals(q: QuestPrepHandle, laps?: WildLaps): Promise<void> {
-    let short = laps ? lapMeals(laps.left(2)) - LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) : 0;
-    const bank = bankCounts(q.s), take: Array<{ id: number; amount: number }> = [];
+/** The meals to take from `bank` for the laps, beyond those in the pack. */
+export function lapMealTake(laps: number, pack: readonly { id: number; count?: number }[], bank: Readonly<Record<number, number>>): { id: number; amount: number }[] {
+    const food = new Set<number>(LEGENDS_FOOD_PRIORITY), held = pack.reduce((n, i) => n + (food.has(i.id) ? i.count ?? 1 : 0), 0);
+    let short = lapMeals(laps, held + PACK_SLOTS - pack.length - LAP_FREE_SLOTS) - held;
+    const take: { id: number; amount: number }[] = [];
     for (const id of LEGENDS_FOOD_PRIORITY) {
         const amount = Math.min(short, bank[id] ?? 0);
         if (amount > 0) { take.push({ id, amount }); short -= amount; }
     }
+    return take;
+}
+
+/** At Gundai's open bank: the meals that the laps need beyond those in the pack. */
+async function takeLapMeals(q: QuestPrepHandle, laps?: WildLaps): Promise<void> {
+    const take = laps ? lapMealTake(laps.left(2), q.inv(), bankCounts(q.s)) : [];
     if (take.length) await withdrawIdsChecked(q, take);
 }
 
