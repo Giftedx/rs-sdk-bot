@@ -330,6 +330,18 @@ export function arenaReleaseTicks(label: string, npc: { tileX?: number; tileZ?: 
     return 0;
 }
 
+/**
+ * The NPC to fight in the arena. General Khazard faces the player after each of his talks, so his target index alone is
+ * no attack, and a blow at him starts a second fight that locks out Bouncer. `refused` is the NPC whose click gave "I'm
+ * already under attack!": the other attacker holds the fight, General Khazard included.
+ */
+export function arenaFoe<T extends { index: number; name?: string }>(attacker: (ignore?: number) => T | null, refused?: number): T | null {
+    const other = refused === undefined ? null : attacker(refused);
+    if (other) return other;
+    const foe = attacker();
+    return foe && /^general khazard$/i.test(foe.name ?? '') ? attacker(foe.index) : foe;
+}
+
 // Zero-damage splats prove contact even when no Hitpoints XP is awarded.
 export function arenaContactTick(events: readonly { tick: number; type: string; targetType: string; targetIndex: number }[],
     target: number, previous: number, now: number, sessionTick = now): number {

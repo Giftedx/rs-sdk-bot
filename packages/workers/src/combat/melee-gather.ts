@@ -3281,6 +3281,7 @@ export async function runGenericCombatSession(
     const lifeDied = combatLifeWatch(ownedSession, cleanupScope);
     const runEnd = () => (lifeDied() ? 'died' : undefined) ?? stopEnd();
     const foodWant = combatFoodWanted(targetConf);
+    let foodless = false;
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
     const includeGlobalLoot = opts.includeGlobalLoot ?? (!targetConf.gatherOnly && !untilTargets);
@@ -3441,7 +3442,7 @@ export async function runGenericCombatSession(
                 ? 'falador'
                 : undefined;
             const extras = await prepareGenericCombatBankExtras(s, targetConf, wantReturnTele);
-            // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
+            // A trip that leaves no food in the pack ends the run, unless the Hitpoints alone cover the fight. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
             const fed = foodWant === 0 || recoveringPotions || (await withdrawCombatFood(s, admissionGuard ? admissionGuard.foodWant(foodWant) : foodWant)) > 0;
             bankTrips++;
@@ -3452,7 +3453,8 @@ export async function runGenericCombatSession(
             if (extras.equipShield) {
                 await equipBatchFastOrBot(s, [TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID], { timeoutTicks: 6, stop: travelStop });
             }
-            if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
+            foodless = !fed;
+            if (!fed && !(untilTargets && until.allHeldInBank()) && !admissionGuard?.foodOptional()) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && !opts.walk && (!targetConf.gatherOnly || targetConf.prayer || opts.protectIndex !== undefined) && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 const skip = altarTripSkipped({ targetPrayer: !!targetConf.prayer, protect: opts.protectIndex !== undefined, guard: admissionGuard });
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
@@ -3552,9 +3554,10 @@ export async function runGenericCombatSession(
                 }
                 continue;
             }
-            // No food left (or below target resupply floor after a fight): bank before crowdDanger trips.
+            // No food left (or below target resupply floor after a fight): bank before crowdDanger trips. When the bank has
+            // none either, the run fights on while its Hitpoints alone cover the fight.
             const heldFood = combatFoodHeld(s.sdk.getInventory());
-            if (foodWant > 0 && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
+            if (foodWant > 0 && !(foodless && admissionGuard?.foodOptional()) && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;
             }
@@ -3933,6 +3936,7 @@ export async function runMeleeGatherCli(
     const lifeDied = combatLifeWatch(ownedSession, cleanupScope);
     const runEnd = () => (lifeDied() ? 'died' : undefined) ?? stopEnd();
     const foodWant = combatFoodWanted(targetConf);
+    let foodless = false;
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
     const includeGlobalLoot = !targetConf.gatherOnly && (!untilTargets || Boolean(alch) || Boolean(effectiveTelegrab));
@@ -4082,7 +4086,7 @@ export async function runMeleeGatherCli(
             }
             await prepareGenericCombatBankExtras(s, targetConf);
 
-            // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
+            // A trip that leaves no food in the pack ends the run, unless the Hitpoints alone cover the fight. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
             const fed = foodWant === 0 || recoveringPotions || (await withdrawCombatFood(s, admissionGuard ? admissionGuard.foodWant(foodWant) : foodWant)) > 0;
 
@@ -4091,7 +4095,8 @@ export async function runMeleeGatherCli(
             until.syncBank();
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
-            if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
+            foodless = !fed;
+            if (!fed && !(untilTargets && until.allHeldInBank()) && !admissionGuard?.foodOptional()) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && (!targetConf.gatherOnly || targetConf.prayer) && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 const skip = altarTripSkipped({ targetPrayer: !!targetConf.prayer, protect: false, guard: admissionGuard });
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
@@ -4197,9 +4202,10 @@ export async function runMeleeGatherCli(
                 }
                 continue;
             }
-            // No food left (or below target resupply floor after a fight): bank before crowdDanger trips.
+            // No food left (or below target resupply floor after a fight): bank before crowdDanger trips. When the bank has
+            // none either, the run fights on while its Hitpoints alone cover the fight.
             const heldFood = combatFoodHeld(s.sdk.getInventory());
-            if (foodWant > 0 && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
+            if (foodWant > 0 && !(foodless && admissionGuard?.foodOptional()) && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;
             }

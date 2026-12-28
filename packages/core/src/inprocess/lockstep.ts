@@ -120,6 +120,27 @@ function dialogWaiting(executor: object | undefined): boolean {
     return dialogWaits.has(executor);
 }
 
+/**
+ * Lockstep: the effect wait of a BotActions call (attack, equip, pickup) counts its timeout in game ticks of
+ * SIM_WAIT_TICK_MS, as installSdkHooks does for the SDK waits. The SDK counts it in wall time (actions.ts
+ * waitForActionCondition), and practice plays over 600 ticks a second: an attack that a window cancelled stood still
+ * until the 1,200-tick stall stop. A live session keeps the SDK's wait.
+ */
+export function installTickActionWaits(bot: unknown, tick: () => number): void {
+    const actions = bot as { waitForActionCondition?: (predicate: (state: unknown) => boolean, timeout: number) => Promise<unknown> };
+    const wait = actions.waitForActionCondition;
+    if (process.env.SIM_LOCKSTEP !== '1' || typeof wait !== 'function') return;
+    const waitTickMs = Math.max(1, Number(process.env.SIM_WAIT_TICK_MS ?? LIVE_TICK_MS));
+    actions.waitForActionCondition = (predicate, timeout) => {
+        const end = tick() + Math.max(1, Math.ceil(timeout / waitTickMs));
+        return wait.call(actions, state => {
+            if (predicate(state)) return true;
+            if (tick() >= end) throw new Error('waitForActionCondition timed out');
+            return false;
+        }, timeout);
+    };
+}
+
 export interface LockstepClockState {
     getTick(): number;
     isStopped(): boolean;

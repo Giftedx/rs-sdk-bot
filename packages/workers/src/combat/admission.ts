@@ -122,6 +122,11 @@ export function createCombatAdmissionGuard(s: CombatSession, target: string, ids
             if (!a || base === 0) return base;
             return Math.max(base, Math.min(opts.carryMax ?? 20, a.foodNeeded));
         },
+        // True when the present Hitpoints alone cover the fight, one attacker more included: a bank with no food is then no
+        // reason to end the run. At the eat level the run comes back to the bank, and the answer is no.
+        foodOptional(): boolean {
+            return hp() > defaultEatAt(maxHp()) && check(1)?.verdict === 'admit';
+        },
         // Prayer points matter to the fight only when full Hitpoints with no food do not cover the expected damage of
         // one attacker: a target that the Hitpoints alone cover needs no altar trip. With no threat data the answer is yes.
         needsPrayer(): boolean {

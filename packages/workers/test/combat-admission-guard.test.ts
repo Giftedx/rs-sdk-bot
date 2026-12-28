@@ -44,6 +44,14 @@ describe('combat admission guard', () => {
         expect(after.kind === 'refuse' && after.detail).toStartWith('no food: wizard admission');
     });
 
+    test('food is optional only while the Hitpoints alone cover the fight', () => {
+        const optional = (o: Parameters<typeof fakeSession>[0]) =>
+            createCombatAdmissionGuard(fakeSession(o).s, 'ardougne_guard', genericCombatNpcIds('ardougne_guard'), quiet).foodOptional();
+        expect(optional({ hp: 99, maxHp: 99, defence: 99, bankFood: 0 })).toBe(true);
+        expect(optional({ hp: 40, maxHp: 99, defence: 99, bankFood: 0 })).toBe(false);
+        expect(optional({ hp: 20, maxHp: 20, defence: 1, bankFood: 0 })).toBe(false);
+    });
+
     test('a bank trip takes the food the admission needs', () => {
         const { s } = fakeSession({ hp: 60, maxHp: 60 });
         const g = createCombatAdmissionGuard(s, 'wizard', genericCombatNpcIds('wizard'), quiet);

@@ -15,6 +15,7 @@ import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_M
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
+import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -346,6 +347,11 @@ export const FIRE_STAVES = [1387, 1393, 1401];
 export const WEAPON_POISON_STEP: RowStep = {
     text: 'scripts/route/weapon-poison.ts', extra: true, skipIfOwnedIds: [187, 1231, 5698],
     needsLevel: { skill: 'Herblore', level: 60 }, skipAtLevel: { skill: 'Slayer', level: 99 },
+};
+/** Slayer refuses a start with no meal. The one river load feeds each quest before it, and an unlucky run ends them with none:
+ *  the step then fishes and cooks a few sharks. With 2 meals or more it costs no tick. */
+export const SLAYER_MEALS_STEP: RowStep = {
+    text: 'scripts/route/morytania-prep.ts meals', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 2, skipAtLevel: { skill: 'Slayer', level: 99 },
 };
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
@@ -1241,8 +1247,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
+    // guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000.
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {
@@ -1826,6 +1833,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // The quests after it eat about 28 fish, and Dragon Slayer steals cakes for 363 to 407 ticks when the bank holds fewer
         // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
+        'slayer-99': spec => ({ ...spec, steps: [SLAYER_MEALS_STEP, ...spec.steps] }),
     },
     'river-reserve': {
         'fish-3t-shilo': spec => stepReplace(spec, 'FISH_FOOD_LOADS=1', 'FISH_FOOD_LOADS=3'),

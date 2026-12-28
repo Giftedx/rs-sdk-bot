@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { doorThresholdStep, emptyKillSpawns, farFromNear, gatherItems, NEAR_BLOCKED, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
+import { doorThresholdStep, emptyKillSpawns, farFromNear, gatherItems, NEAR_BLOCKED, MINE_SOURCES, nextMineSite, noRouteLast, talkToWalking } from '../src/gather';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
@@ -880,4 +880,22 @@ test('farFromNear compares the round trip with one respawn', () => {
     expect(farFromNear(near, { x: 3187, z: 3261, level: 0 })).toBe(false);
     expect(farFromNear(near, { x: 3188, z: 3261, level: 0 })).toBe(true);
     expect(farFromNear(near, { x: 3087, z: 3261, level: 1 })).toBe(true);
+});
+
+// Route chain 52341837754 seed 8: the Squire stepped after the first click, the bot stood 8 ticks at 2979,3342 and the
+// run ended with "Dialog did not open".
+test('a talk that opens no page is clicked again at the present tile of the NPC, three times at most', async () => {
+    const run = async (opensAt: number, message = 'Dialog did not open') => {
+        const npc = { id: 606, index: 5, name: 'Squire', x: 2978, z: 3342 };
+        const clicks: number[] = [];
+        const s = {
+            sdk: { getState: () => ({ nearbyNpcs: [{ ...npc, x: npc.x - clicks.length }] }), getDialog: () => null },
+            bot: { talkTo: async (n: { x: number }) => { clicks.push(n.x); return clicks.length === opensAt ? { success: true } : { success: false, message }; } },
+        } as unknown as Session;
+        return { why: await talkToWalking(s, npc), clicks };
+    };
+    expect(await run(1)).toEqual({ why: null, clicks: [2978] });
+    expect(await run(2)).toEqual({ why: null, clicks: [2978, 2977] });
+    expect(await run(9)).toEqual({ why: 'Dialog did not open', clicks: [2978, 2977, 2976] });
+    expect(await run(9, 'Cannot reach Squire')).toEqual({ why: 'Cannot reach Squire', clicks: [2978] });
 });

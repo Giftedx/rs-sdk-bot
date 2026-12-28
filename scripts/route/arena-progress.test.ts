@@ -1,8 +1,21 @@
 import { expect, test } from 'bun:test';
 import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
-import { arenaContactTick, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
 import { ARENA_RETRIGGER_TICKS, arenaCanClearOffenceNow, arenaPostKillDialog } from '../generated/quest-arena';
 import { bfsNextPlatform } from './tbwt-agility-potion';
+
+// Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
+// ticks while Bouncer held the fight.
+test('the arena fight leaves General Khazard alone until he holds the fight', () => {
+    const khazard = { index: 5, name: 'General Khazard' }, bouncer = { index: 9, name: 'Bouncer' };
+    const facing = (...npcs: typeof khazard[]) => (ignore?: number) => npcs.find(n => n.index !== ignore) ?? null;
+    expect(arenaFoe(facing(khazard))).toBeNull();
+    expect(arenaFoe(facing(khazard, bouncer))).toBe(bouncer);
+    expect(arenaFoe(facing(khazard, bouncer), khazard.index)).toBe(bouncer);
+    expect(arenaFoe(facing(khazard, bouncer), bouncer.index)).toBe(khazard);
+    expect(arenaFoe(facing(bouncer), bouncer.index)).toBe(bouncer);
+    expect(arenaFoe(facing())).toBeNull();
+});
 
 test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {
     const ogre = { tileX: 2605, tileZ: 3165, targetIndex: -1 };

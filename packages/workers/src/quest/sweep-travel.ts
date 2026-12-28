@@ -10,7 +10,7 @@ import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { climbDownToGround, TINDERBOX } from '../../../core/src/gather';
+import { climbDownToGround, talkToWalking, TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
@@ -3619,8 +3619,8 @@ export async function talkOpener(
     if (!walked.ok) return `opener walk failed: ${walked.reason ?? ''} ${walked.detail ?? ''}`.trim();
     const npc = (st()?.nearbyNpcs ?? []).filter((n: any) => opener.npc.test(n.name ?? '')).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!npc) return `opener ${opener.npc.source} not in sight at ${opener.tile.x},${opener.tile.z}`;
-    const t: any = await s.bot.talkTo(npc);
-    if (!t?.success) return `opener ${npc.name} did not talk: ${t?.message ?? ''}`;
+    const refusal = await talkToWalking(s, npc);
+    if (refusal !== null) return `opener ${npc.name} did not talk: ${refusal}`;
     for (let i = 0, next = 0; i < 60 && !started(); i++) {
         const dlg: any = s.sdk.getDialog();
         if (dlg?.isOpen && !dlg.isWaiting) {
