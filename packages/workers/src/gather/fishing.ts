@@ -5296,11 +5296,18 @@ const riverFeathers = (fishingLeft: number, cooksShort: number) => ({
     want: Math.max(Math.ceil(fishingLeft / 1400), cooksShort) + 10,
 });
 
-/** Raw sardines from Gerrant to lift Cooking to 15 (trout level) when `cook99` is set. */
+/** Raw sardines from Gerrant for Cooking 1 -> 15 (trout level) when `cook99` is set. */
 export function sardinesNeeded(cookingXp: number, cook99: boolean): { least: number; want: number } {
     if (!cook99 || cookingXp >= xpForLevel(SARDINE_TARGET_LEVEL)) return { least: 0, want: 0 };
     const cooks = Math.ceil((xpForLevel(SARDINE_TARGET_LEVEL) - cookingXp) / SARDINE_COOK_XP);
     return { least: cooks, want: cooks * 4 + 3 };
+}
+/** Slots to drop when Lumbridge fly fishing finishes at 99: spare raw fish, or 1 cooked fish (salmon first so Death Plateau keeps trout) if the pack is full — never dropping the rod while food can free the slot. */
+export function lumbridgeFinishDrops(inv: readonly { id: number; slot: number }[], freeSlots: number): number[] {
+    const spare = inv.filter(i => i.id === RAW_TROUT || i.id === RAW_SALMON).slice(0, USER_EVENT_CAP);
+    if (spare.length > 0 || freeSlots > 0) return spare.map(i => i.slot);
+    const one = inv.find(i => i.id === 329) ?? inv.find(i => i.id === 333) ?? inv.find(i => i.id === FISH_PROFILES.fly.tool);
+    return one ? [one.slot] : [];
 }
 /** Conservative upper bound for `count` raw sardines at Gerrant's 200-stock shelf. */
 export function sardineCoins(count: number): number {
@@ -5804,11 +5811,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             else if (++idle > 5) throw Error('lumbridge fly: no progress');
             else await waitTicks(s, 1);
         }
-        // Raw fish that no cook takes any more only fill the pack of the next row. A pack full of food drops the rod, so
-        // that the next row has a free slot.
+        // Raw fish that no cook takes any more only fill the pack of the next row. A pack full of food drops one cooked
+        // fish (salmon first so Death Plateau keeps trout) before touching the rod, so later rows still have the rod.
         if (done() && untilLevel === 99 && !kitFor) {
-            const spare = inv().filter(i => i.id === RAW_TROUT || i.id === RAW_SALMON).slice(0, USER_EVENT_CAP);
-            await Promise.all((spare.length > 0 || free() > 0 ? spare : inv().filter(i => i.id === ROD)).map(drop));
+            const slots = lumbridgeFinishDrops(inv(), free());
+            await Promise.all(slots.map(slot => drop({ slot })));
         }
     } catch (e) {
         failure = e instanceof Error ? e.message : String(e);

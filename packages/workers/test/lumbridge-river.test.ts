@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { safeStop } from '../../../scripts/route/retry-safe-stop';
@@ -154,6 +154,15 @@ describe('the kit', () => {
         });
         expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1, 327: 2 }), FISHING_LEFT, 0, 0, true)).toBeUndefined();
         expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1 }), FISHING_LEFT, 0, xpForLevel(15), true)).toBeUndefined();
+    });
+
+    test('lumbridgeFinishDrops drops cooked food before the rod when the pack is full', () => {
+        const rod = { id: 309, slot: 0 }, salmon = { id: 329, slot: 5 }, trout = { id: 333, slot: 3 }, raw = { id: 335, slot: 9 };
+        expect(lumbridgeFinishDrops([rod, trout, salmon], 0)).toEqual([5]);
+        expect(lumbridgeFinishDrops([rod, trout], 0)).toEqual([3]);
+        expect(lumbridgeFinishDrops([rod, salmon, raw], 0)).toEqual([9]);
+        expect(lumbridgeFinishDrops([rod, trout, salmon], 1)).toEqual([]);
+        expect(lumbridgeFinishDrops([rod], 0)).toEqual([0]);
     });
 });
 
