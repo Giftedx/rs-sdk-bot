@@ -805,7 +805,6 @@
     ],
     "HardRockCafe": [
       "restless-ghost",
-      "cooks-assistant",
       "fm-30-unlock",
       "dorics-quest",
       "waterfall",
@@ -860,6 +859,7 @@
       "qp-troll-chain",
       "rune-mysteries",
       "family-crest",
+      "cooks-assistant",
       "qp-morytania-chain",
       "legends-quest",
       "pray-finish",
@@ -910,7 +910,8 @@
       "river-fish",
       "early-lundail",
       "first-quests-carry",
-      "glass-relog"
+      "glass-relog",
+      "cook-late"
     ]
   },
   "next": [

@@ -52,7 +52,8 @@ describe('ready gate', () => {
             // Changed by a cut, and by the place of the row. A row that every order plays alike is not in the list.
             expect(own.rows.has('smith-superheat-shop-99')).toBe(true);
             expect(own.rows.has('body-talisman')).toBe(true);
-            expect(own.rows.has('cooks-assistant')).toBe(false);
+            expect(own.rows.has('cooks-assistant')).toBe(true);
+            expect(own.rows.has('merlins-crystal')).toBe(false);
             // Without the proof, or with the proof of other cuts, the run stops before the first changed row.
             for (const ready of [parseReadyRows(JSON.stringify(rowsOnly)), proof(cuts.slice(1))]) {
                 const { run, stop } = readyCut(stages, ready, own);
