@@ -20,7 +20,8 @@ import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 import { nextBuyer, shelfRandom } from './live-shelves';
-import { readTapes, tapeTicks, type Tape } from './live-tapes';
+import { attackTicks } from './live-attack';
+import { readTapes, tapeTicks, type Tape, type TapeWorld } from './live-tapes';
 
 export const CROWD_ENV = 'SIM_LIVE_CROWD';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_CROWD and may import this module. */
@@ -148,6 +149,10 @@ interface EngineNpc extends CrowdNpc { nid: number; target: unknown; faceEntity:
 interface EngineLoc { x: number; z: number; level: number; type: number; shape: number; angle: number }
 interface EnginePlayer extends CrowdPlayer {
     x: number; z: number; level: number; slot: number; tele: boolean; walkDir: number; runDir: number; combatLevel: number; isActive: boolean;
+    username: string; playtime: number; levels: ArrayLike<number>; vars: Int32Array; hash64: bigint;
+    heroPoints: { addHero(hash64: bigint, points: number): void };
+    preventLogoutMessage: string | null; preventLogoutUntil: number;
+    enqueueScript(script: unknown, type: number, delay: number, args: number[]): void;
     buildAppearance(inv: number): void; resetEntity(respawn: boolean): void; unlink(): void;
 }
 interface EngineWorld {
@@ -163,6 +168,8 @@ interface EngineWorld {
     getLoc(x: number, z: number, level: number, type: number): EngineLoc | null;
     changeLoc(loc: EngineLoc, type: number, shape: number, angle: number, ticks: number): void;
     getTotalPlayers(): number;
+    getPlayerByUsername(name: string): EnginePlayer | undefined;
+    getPlayerByHash64(hash64: bigint): EnginePlayer | undefined;
     processInfo?: () => void;
     processCleanup?: () => void;
 }
@@ -170,6 +177,7 @@ interface EngineWorld {
 const LAST_SLOT = 2046, FACE = 32768, NOBODY_FACE = FACE + LAST_SLOT, NOBODY_UID = 0x7ffffff0;
 /** A recorded fight starts near the tile of its monster. In practice the monster of that id stands elsewhere in the room. */
 const FIGHT_REACH = 10;
+const HITPOINTS = 3;
 
 async function install(engineRoot: string) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
@@ -184,6 +192,9 @@ async function install(engineRoot: string) {
     const { CoordGrid } = await load('src/engine/CoordGrid.ts') as { CoordGrid: { face(x: number, z: number, toX: number, toZ: number): number } };
     const rsbuf = await load('src/network/rsbuf/index.ts') as { addPlayer(slot: number): void; removePlayer(slot: number): void };
     const { toBase37 } = await load('src/util/JString.ts') as { toBase37(name: string): bigint };
+    const VarPlayer = (await load('src/cache/config/VarPlayerType.ts')).default as Named;
+    const scripts = (await load('src/engine/script/ScriptProvider.ts')).default as { getByName(name: string): unknown };
+    const { PlayerQueueType } = await load('src/engine/entity/PlayerQueueRequest.ts') as { PlayerQueueType: { STRONG: number } };
     const id = (type: Named, name: string) => {
         const found = type.getId(name);
         if (!(found >= 0)) throw Error(`the engine has no ${name}`);
@@ -199,6 +210,15 @@ async function install(engineRoot: string) {
     const random = shelfRandom(`crowd ${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
     const count = { shown: 0, taken: 0, killed: 0, locked: 0, emptied: 0 };
     const people = new Map<number, EnginePlayer>();
+    // The death script asks for the player with the most damage: a kill by a player drops the goods for that player, and
+    // the account returns with 1 hitpoint. An attacker stays known after it left the view.
+    const attackers = new Map<bigint, EnginePlayer>(), byHash = World.getPlayerByHash64;
+    World.getPlayerByHash64 = hash => byHash.call(World, hash) ?? attackers.get(hash);
+    const queue = (name: string, to: EnginePlayer, arg: number) => {
+        const script = scripts.getByName(`[queue,${name}]`);
+        if (!script) throw Error(`the engine has no queue script ${name}`);
+        to.enqueueScript(script, PlayerQueueType.STRONG, 0, [arg]);
+    };
     let first: EngineNpc | undefined, step: ((players: readonly CrowdPlayer[], tick: number) => void) | undefined;
     const start = () => {
         const lastCombat = id(VarNpc, 'npc_lastcombat'), fighter = id(VarNpc, 'npc_aggressive_player');
@@ -257,7 +277,7 @@ async function install(engineRoot: string) {
         };
         const freeSlots: number[] = [];
         let nextSlot = LAST_SLOT - 1;
-        const play = tapeTicks(tapes, {
+        const stageOf: TapeWorld = {
             show(person, combat, x, z, level) {
                 const slot = freeSlots.pop() ?? nextSlot--;
                 if (World.players[slot]) return;
@@ -294,7 +314,24 @@ async function install(engineRoot: string) {
                 const npc = (byType.get(type) ?? []).filter(n => n.isActive && n.level === level && away(n) <= FIGHT_REACH && !fights.has(n) && !busy(n)).sort((a, b) => away(a) - away(b))[0];
                 if (npc) fights.set(npc, { until: World.currentTick + ticks, dies, face: FACE + (people.get(person)?.slot ?? LAST_SLOT) });
             },
-        }, random);
+        };
+        const play = tapeTicks(tapes, stageOf, random);
+        const attack = attackTicks({
+            ...stageOf,
+            hit(account, damage, person) {
+                const p = World.getPlayerByUsername(account), by = people.get(person);
+                if (!p) return;
+                if (by) { attackers.set(by.hash64, by); p.heroPoints.addHero(by.hash64, damage); }
+                p.vars[id(VarPlayer, 'lastcombat_pvp')] = World.currentTick;
+                p.preventLogoutMessage = "You can't log out until 10 seconds after the end of combat.";
+                p.preventLogoutUntil = World.currentTick + 16;
+                queue('damage_player', p, damage);
+            },
+            hold(account, ticks) {
+                const p = World.getPlayerByUsername(account);
+                if (p) queue('npc_freeze_player', p, ticks);
+            },
+        });
         const rest = crowdTicks(crowd, all, world, random);
         const stock = stockTicks(crowd.stock, (x, z, level, from, to, ticks) => {
             const loc = World.getLoc(x, z, level, from);
@@ -303,6 +340,7 @@ async function install(engineRoot: string) {
             World.changeLoc(loc, to, loc.shape, loc.angle, ticks);
         }, random);
         step = (players, tick) => {
+            attack((players as readonly EnginePlayer[]).map(p => ({ username: p.username, playtime: p.playtime, x: p.x, z: p.z, level: p.level, hp: p.levels[HITPOINTS]! })));
             rest(play(players), tick);
             stock(players, tick);
             for (const [npc, f] of fights) {

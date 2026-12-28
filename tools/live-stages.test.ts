@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { liveStagesOf } from '../scripts/measure/live-goods';
-import { stageQuests, stageStarts } from './live-stages';
+import { ownWaits, sessionOf, stageQuests, stageStarts, stageTries } from './live-stages';
 
 const xp = (n: number) => Array.from({ length: 21 }, () => ({ baseLevel: 10, experience: n }));
 const coins = (count: number) => [{ slot: 0, id: 995, name: 'Coins', count }];
@@ -27,4 +27,31 @@ test('the file holds the stages of a live run', () => {
     expect(Object.keys(liveStagesOf('WeeHaggis')).length).toBeGreaterThan(60);
     expect(liveStagesOf('WeeHaggis')['wc-36-unlock']!.goods.quests).toContain('Waterfall Quest');
     expect(() => liveStagesOf('Nobody')).toThrow('no recorded stages');
+});
+
+const row = (stage: string) => `{"k":"meta","startedAt":1000,"row":"plan-59-${stage}"}`;
+const tick = (t: number, d: object) => JSON.stringify({ k: 's', t, d });
+const place = (x: number, z: number) => ({ name: 'Us', combatLevel: 100, worldX: x, worldZ: z, level: 0 });
+const killer = (x: number, z: number) => ({ kind: 'player', index: 7, name: 'someone', combatLevel: 90, x: 1, z: 1, worldX: x, worldZ: z });
+const hit = (t: number, damage: number) => ({ combatEvents: [{ tick: t, type: 'damage_taken', damage, observationId: t }] });
+
+test('a live death by a player becomes an attack with its steps, hits and holds', () => {
+    const quiet = Array.from({ length: 20 }, (_, i) => tick(i + 1, i ? {} : { player: place(3226, 3745), nearbyPlayers: [] }));
+    const s = sessionOf([row('pray-finish'), ...quiet,
+        tick(21, { nearbyPlayers: [killer(3235, 3745)] }), tick(24, { nearbyPlayers: [killer(3229, 3745)], gameMessages: [{ text: 'A magical force stops you from moving.' }] }),
+        tick(25, hit(25, 24)), tick(26, { gameMessages: ['A magical force stops you from moving.'] }), tick(29, hit(29, 35)),
+        tick(36, { player: place(3221, 3217), gameMessages: ['Oh dear you are dead!'] }), '{"k":"end","t":36,"reason":"logged-out"}']);
+    expect(s).toMatchObject({ startedAt: 1000, ledger: 36, dropped: false });
+    expect(s.stages[0]!.attacks).toEqual([{ at: 8, x: 3226, z: 3745, l: 0, n: 20, p: [[90, 12, 9, 0, 15, 3, 0]], hits: [[16, 24], [20, 35]], holds: [[15, 3]] }]);
+});
+
+test('a stop is a session that a new stage entry follows, not a wait of the bot itself', () => {
+    const logs = { 'arrows-own': 'PLAN_ROW_START {}\nLEDGER ticks=254 xp=1\nPLAN_ROW_START {}\nLEDGER ticks=50 xp=1\nPLAN_ROW_WAIT_OFFLINE {}\nPLAN_ROW_START {}\n' };
+    expect([...ownWaits(logs)]).toEqual(['arrows-own 50']);
+    const at = (startedAt: number, ledger: number, ticks: number, stage = 'arrows-own', dropped = false) => ({ startedAt, ledger, ticks: ledger - 1, dropped, stages: [{ stage, ticks, attacks: [] }] });
+    const tries = stageTries([at(0, 254, 76), at(200_000, 50, 49), at(300_000, 62, 61), at(400_000, 400, 399, 'slayer-99', true), at(600_000, 90, 89, 'slayer-99')], ownWaits(logs));
+    expect(Object.fromEntries(tries)).toEqual({
+        'arrows-own': { stops: [{ at: 76, how: 'stop', gap: 247 }], attacks: [] },
+        'slayer-99': { stops: [{ at: 399, how: 'drop', gap: 101 }], attacks: [] },
+    });
 });

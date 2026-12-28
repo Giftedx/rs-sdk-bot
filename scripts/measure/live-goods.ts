@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parsePracticeSave } from '../../packages/core/src/player-save';
+import type { Attack } from '../../packages/practice/src/live-attack';
 
 /** Slot, item and count. */
 type Item = [number, number, number];
@@ -63,8 +64,13 @@ export const writeSeenGoods = (save: string, goods: LiveGoods): void => writeFil
 export const readSeenGoods = (save: string): LiveGoods | null =>
   existsSync(seenFile(save)) ? checkGoods(JSON.parse(readFileSync(seenFile(save), 'utf8'))) : null;
 
+/** A live entry that ended before the stage was done: its last logged-in tick in the stage, how it ended, and the ticks
+ *  that nobody was logged in after it. After a `drop` the character stood in the world with no client. */
+export interface LiveStop { at: number; how: 'stop' | 'drop'; gap: number }
+/** The failed tries of a stage. An entry that another player killed has an attack here and no stop. */
+export interface LiveTries { stops: LiveStop[]; attacks: Attack[] }
 /** One stage of a live run: the account at its start, and the logged-in ticks that it took. */
-export interface LiveStage { ticks: number; goods: LiveGoods }
+export interface LiveStage { ticks: number; goods: LiveGoods; tries?: LiveTries }
 export type LiveStages = Record<string, Record<string, LiveStage>>;
 /** tools/live-stages.ts writes this file from the live tick records. */
 export const LIVE_STAGES_FILE = resolve(import.meta.dir, 'live-stages.json.gz');

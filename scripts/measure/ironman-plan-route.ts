@@ -81,10 +81,12 @@ const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_4
  * them (cut-row.ts), for the stage probe.
  */
 export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut };
-export type RowCut = { tick: number; tasks: number; crash?: true };
+/** `live`: the failed tries of this live account in place of one cut (cut-row.ts --cut-live). */
+export type RowCut = { tick: number; tasks: number; crash?: true; live?: string };
 
 /** The cut of route-chain.ts --cut-tick, --cut-crash and --cut-tasks, which its bench child reads from the environment. */
 export function rowCutOf(env: Readonly<Record<string, string | undefined>>): RowCut | undefined {
+    if (env.PRACTICE_CUT_LIVE) return { tick: 0, tasks: 0, live: env.PRACTICE_CUT_LIVE };
     if (!env.PRACTICE_CUT_TICK) return undefined;
     const cut: RowCut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0), ...(env.PRACTICE_CUT_CRASH === '1' ? { crash: true } : {}) };
     if (!Number.isSafeInteger(cut.tick) || cut.tick < 1 || !Number.isSafeInteger(cut.tasks) || cut.tasks < 0) throw new Error('Invalid practice cut');
@@ -96,8 +98,8 @@ function cutSegment(seg: PlanRouteSegment, cut: RowCut): PlanRouteSegment {
     return {
         ...rest,
         script: 'scripts/measure/cut-row.ts',
-        args: ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
-        pass: s => cutPassed(s, cut.tasks, seg.pass),
+        args: cut.live ? ['--cut-live', cut.live, ...seg.args] : ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
+        pass: s => cutPassed(s, cut.tasks, seg.pass, !!cut.live),
         // A second entry that ends after its Slayer tasks leaves the row open.
         ...(checkSaves && !cut.tasks ? { checkSaves } : {}),
     };

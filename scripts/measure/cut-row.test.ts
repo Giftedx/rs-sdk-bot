@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, parseCutArgs, raiseStop, standAlone } from './cut-row';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, nextStop, parseCutArgs, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -129,5 +129,30 @@ describe('the cut segments of the plan route', () => {
         expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_TASKS: '2', PRACTICE_CUT_CRASH: '' })).toEqual({ tick: 300, tasks: 2 });
         expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_CRASH: '1' })).toEqual({ tick: 300, tasks: 0, crash: true });
         expect(() => rowCutOf({ PRACTICE_CUT_TICK: '-1' })).toThrow('Invalid practice cut');
+    });
+});
+
+describe('the failed tries of a live account', () => {
+    const stops = [{ at: 3052, how: 'drop', gap: 88 }, { at: 3254, how: 'stop', gap: 107 }] as const;
+
+    test('each entry stops at the live tick of the row, and a stop that lies behind is gone', () => {
+        expect(nextStop(stops, 0, 100)).toEqual({ stop: { tick: 3052, crash: true, gap: 88 }, index: 1 });
+        // The character stood 501 ticks alone after the lost connection, so the next stop is over.
+        expect(nextStop(stops, 3553, 100)).toEqual({ stop: null, index: 2 });
+        expect(nextStop(stops, 3100, 100)).toEqual({ stop: { tick: 154, crash: false, gap: 107 }, index: 2 });
+        expect(nextStop(stops, 0, 50)).toEqual({ stop: { tick: 1526, crash: true, gap: 88 }, index: 1 });
+    });
+
+    test('the arguments name the account and the share of its ticks', () => {
+        const env = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'x.sav', BENCH_SNAPSHOT_PORT: '8892' };
+        expect(parseCutArgs(['aiob_7', '--cut-live', 'WeeHaggis@87', '--row', 'pray-finish'], env)).toMatchObject({ live: { account: 'WeeHaggis', percent: 87 }, module: ['--row', 'pray-finish'] });
+        expect(() => parseCutArgs(['aiob_7', '--cut-live', 'no name', '--row', 'x'], env)).toThrow('--cut-tick');
+        expect(planRouteSegments({ perRow: true, staged: true, cut: rowCutOf({ PRACTICE_CUT_LIVE: 'WeeHaggis' }) })[0]!.args.slice(0, 2)).toEqual(['--cut-live', 'WeeHaggis']);
+    });
+
+    test('a row passes on its receipt and its line of tries', () => {
+        expect(cutPassed('ROW_TRIES {"stops":[]}\n', 0, () => true, true)).toBe(true);
+        expect(cutPassed('ROW_TRIES {"stops":[]}\n', 0, () => false, true)).toBe(false);
+        expect(cutPassed('RESULT ok\n', 0, () => true, true)).toBe(false);
     });
 });

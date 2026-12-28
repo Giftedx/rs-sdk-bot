@@ -6,7 +6,8 @@
 //        bun tools/cut-sweep.ts [rows...] [--at ...] --list       the cuts from practice-ticks.json, without a run
 //        bun tools/cut-sweep.ts [rows...] --hydrate-run <id> --live <account>   no cut: each row starts with what the live
 //                  account held there (live-stages.json.gz), among the recorded players and shops, and its ticks stand
-//                  beside the live ticks. The rehearsal gives the quests and the place
+//                  beside the live ticks. The rehearsal gives the quests and the place. A row that live entered more than
+//                  once is stopped, cut off and attacked at the same ticks (cut-row.ts --cut-live)
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
 //   rows           plan rows of the account's order; none is every row, or every row from --from on. <row>@<percent> is
 //                  one cut of that row, whatever --at holds
@@ -36,7 +37,8 @@ const LONG_ROWS: Readonly<Record<string, { at: readonly number[]; tasks: number 
 /** The engine start, the world load and the relog of one cut, in ticks of a lockstep run. */
 const CUT_START_TICKS = 5_000;
 
-export interface Cut { row: string; at: number; tick: number | null; tasks: number; uncut: number | null }
+/** `live`: the failed tries of this live account, as `<account>` or `<account>@<percent>`. */
+export interface Cut { row: string; at: number; tick: number | null; tasks: number; uncut: number | null; live?: string }
 
 /** A shorter row only logs in and skips its steps, so a cut finds no work to stop. */
 const MIN_ROW_TICKS = 40;
@@ -87,7 +89,10 @@ export interface CutResult extends Cut {
     crash?: CutCrash;
     /** A failed crash played again with a planned stop at the same tick. */
     planned?: { ok: boolean; ticks: number | null; step: string | null; line: string | null };
+    /** The live stops that were played, and how each attack ended. */
+    tries?: RowTries;
 }
+interface RowTries { stops: { at: number; how: string; stood?: number }[]; of: number; attacks: { at: number; hits: number; end: string | null }[]; armed: number }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 3) + '...' : s);
 
@@ -110,8 +115,16 @@ export function readCut(cut: Cut, seed: number, out: string, log: string | null,
     const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), played = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null } : null;
     const row = played && !played.ok && endedOffline(log) ? { ok: true, ticks: 0 } : played;
     const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[]; crash?: CutCrash } : null;
+    const tries = log && /^ROW_TRIES (\{.*\})\r?$/m.exec(log);
     const fail = row?.ok ? { step: null, line: null } : cutFailure(log ?? out);
-    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...fail, wallMs };
+    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...(tries ? { tries: JSON.parse(tries[1]!) as RowTries } : {}), ...fail, wallMs };
+}
+
+/** The row again when practice ended it before its first live stop: each stop at the same share of the row. */
+export function rescaled(cut: Cut, result: CutResult): Cut | null {
+    const t = result.tries;
+    if (!cut.live || !t || t.stops.length || t.attacks.length || !result.ok || !result.ticks || !cut.uncut || result.ticks >= cut.uncut || result.ticks < MIN_ROW_TICKS) return null;
+    return { ...cut, live: `${cut.live}@${Math.max(1, Math.floor(100 * result.ticks / cut.uncut))}` };
 }
 
 /** The cut to play again when the row ended before its cut (a lucky drop): the same share of the ticks it took. */
@@ -123,6 +136,8 @@ export function recut(cut: Cut, log: string): Cut | null {
 /** The time alone of a crash as `ticks, Hitpoints before>after (lowest)`, and the tile it began on when the character moved. */
 const crashText = (c: CutCrash | undefined, end: number[] | null): string =>
     c ? `${c.stood} hp ${c.hp.join('>')} (${c.low ?? '?'})${end && c.from.join() !== end.join() ? ` from ${c.from.join(',')}` : ''}` : '-';
+/** The live tries of a row: the ticks of its stops, and the end of each attack. */
+const triesText = (t: RowTries): string => [...t.stops.map(s => `${s.how} ${s.at}${s.stood ? `+${s.stood}` : ''}`), ...t.attacks.map(a => `${a.end ?? 'attacked'} ${a.at}`), `${t.stops.length + t.attacks.length}/${t.of + t.armed}`].join(' ');
 const FAILED = (r: CutResult) => (!r.planned ? 'FAILED' : r.planned.ok ? 'CRASH FAILED' : 'BOTH FAILED');
 
 export function sweepTable(results: readonly CutResult[]): string {
@@ -130,7 +145,7 @@ export function sweepTable(results: readonly CutResult[]): string {
     const body = results.map(r => [
         r.row, r.tick === null ? '-' : `${r.at}%`, String(r.tick ?? '-'), r.tick === null ? 'no start save' : r.ok ? r.tasks ? `passed (${r.tasks} tasks)` : 'passed' : FAILED(r),
         String(r.ticks ?? '-'), String(r.uncut ?? '-'), r.ticks !== null && r.uncut !== null && !r.tasks ? `${r.ticks >= r.uncut ? '+' : ''}${r.ticks - r.uncut}` : '-',
-        r.position ? r.position.join(',') : '-', crashText(r.crash, r.position), r.ok ? '' : `${r.step ?? '?'} | ${r.line ?? '?'}`,
+        r.position ? r.position.join(',') : '-', r.tries ? triesText(r.tries) : crashText(r.crash, r.position), r.ok ? '' : `${r.step ?? '?'} | ${r.line ?? '?'}`,
     ]);
     const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
     const line = (c: string[]) => c.map((x, i) => (i >= 4 && i <= 6 || i === 2 ? x.padStart(w[i]!) : i === c.length - 1 ? x : x.padEnd(w[i]!))).join('  ');
@@ -141,8 +156,8 @@ export const cutResults = (log: string): CutResult[] =>
     [...log.matchAll(/(?:^|\s)CUT_RESULT (\{.*\})\s*$/gm)].map(m => JSON.parse(m[1]!) as CutResult);
 
 /** The rows that the live account played, whole. `uncut` holds the live ticks, so `extra` is practice minus live. */
-export const liveCuts = (rows: readonly string[], stages: Readonly<Record<string, { ticks: number }>>): Cut[] =>
-    rows.flatMap(row => stages[row] ? [{ row, at: 0, tick: 0, tasks: 0, uncut: stages[row]!.ticks }] : []);
+export const liveCuts = (rows: readonly string[], stages: Readonly<Record<string, { ticks: number; tries?: unknown }>>, account = ''): Cut[] =>
+    rows.flatMap(row => stages[row] ? [{ row, at: 0, tick: 0, tasks: 0, uncut: stages[row]!.ticks, ...(stages[row]!.tries && account ? { live: account } : {}) }] : []);
 
 /** One line that says how near the rows come to live. */
 export function liveScore(results: readonly CutResult[]): string {
@@ -156,7 +171,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
     const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as { rows: { ok: boolean; rows?: { row: string; ticks: number }[] }[] };
     const uncut = new Map(report.rows.filter(r => r.ok).flatMap(r => r.rows ?? []).map(r => [r.row, r.ticks]));
     const stages = args.live ? liveStagesOf(args.live) : null;
-    const cuts = shardCuts(stages ? liveCuts(args.rows, stages) : cutPlan(args.rows, row => uncut.get(row), args.at), shard, args.shards);
+    const cuts = shardCuts(stages ? liveCuts(args.rows, stages, args.live) : cutPlan(args.rows, row => uncut.get(row), args.at), shard, args.shards);
     const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);
     mkdirSync(logs, { recursive: true });
     let failed = 0;
@@ -164,7 +179,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         const t0 = Date.now(), name = `${cut.row}-${cut.at}${args.crash && !crash ? '-planned' : ''}`;
         if (cut.tick === null) return { result: readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0), log: '' };
         const goods = stages && encodeGoods(stages[cut.row]!.goods);
-        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods)] : ['--cut-tick', String(cut.tick)]), ...(crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
+        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods), ...(cut.live ? ['--cut-live', cut.live] : [])] : ['--cut-tick', String(cut.tick)]), ...(crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
             '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(goods ? { ROUTE_GOODS: goods } : {}) } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         await proc.exited;
@@ -179,7 +194,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
     };
     for (const cut of cuts) {
         let { result, log } = await play(cut);
-        const again = recut(cut, log);
+        const again = recut(cut, log) ?? rescaled(cut, result);
         if (again) ({ result } = await play(again));
         if (args.crash && !result.ok && cut.tick !== null) {
             const { ok, ticks, step, line } = (await play(again ?? cut, false)).result;
