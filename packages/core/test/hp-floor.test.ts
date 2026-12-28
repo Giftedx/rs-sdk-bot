@@ -395,7 +395,7 @@ test.each(['seen', 'out of sight'])('a chased player never runs back to the far 
     for (let i = 0; i < 25; i++) { w.x++; w.z++; advance(1); }
     advance(3);
     const yard = { x: w.x, z: w.z };
-    const hunter: any = { index: 865, name: 'Hunter', combatLevel: 126, targetIndex: 32768 + SELF, x: w.x + 1, z: w.z };
+    const hunter: any = { index: 865, name: 'Hunter', combatLevel: 126, combatTargetType: 'player', combatTargetIndex: SELF, x: w.x + 1, z: w.z };
     w.players = [hunter];
     hit(60);
     advance(1);
