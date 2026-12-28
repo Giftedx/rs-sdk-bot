@@ -1796,6 +1796,11 @@ test('withdrawal slots count a stack once and nothing for a stack the pack alrea
  expect(depositPlan(cakes,slotNeed(27,1),keep)).toEqual([{id:1895,count:7}]);
  // Three pots of flour beside the coins keep the whole reserve and allowance.
  expect(slotNeed(3,1)).toBe(11);
+ // The Dig Site keeps up to 14 finds: six items of an earlier row go to the bank, or the rock sample has no slot (run 52303563732).
+ const digPack=[{id:946,count:1},{id:52,count:90},{id:1519,count:1},{id:1519,count:1},{id:1735,count:1},{id:1759,count:1}];
+ expect(slotNeed(13,0,'dig')).toBe(27);
+ expect(depositPlan(digPack,slotNeed(13,0,'dig'),()=>false).map(d=>d.id)).toEqual([946,52,1519,1735]);
+ expect(depositPlan(digPack,slotNeed(13,0),()=>false)).toEqual([]);
 });
 
 test('a far start walks hub to hub in hops of at most 150 tiles that each bring the goal nearer; a near start has no hops',async()=>{

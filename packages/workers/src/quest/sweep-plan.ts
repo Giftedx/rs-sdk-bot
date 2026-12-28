@@ -1379,12 +1379,21 @@ export const questSkillTraining = (
 export const staysCount = (pack: readonly Item[], keep: (id: number) => boolean) =>
     pack.filter((i) => i.id === COINS || keep(i.id) || (STACKS.has(i.id) && isEdible(i.id))).length;
 
+/**
+ * The slots that a quest fills with finds it keeps, for a quest that keeps more than QUEST_PICKUP_SLOTS. The Dig Site holds
+ * the jar, the letter, the tray, three rock samples, a brush, gloves, opals and charcoal beside its inputs. The server gives a
+ * rock sample to a full pack with no message: a pack with six items of an earlier row made 60 picks and got none (hosted
+ * route run 52303563732, seed 9).
+ */
+export const QUEST_FIND_SLOTS: Readonly<Record<string, number>> = { dig: 14 };
+
 export function slotNeed(supplies: number, stays: number, quest?: string): number {
     const room = 28 - supplies - stays;
     // The trap requires a free slot for the final orb (upass_obstacles.rs2).
     // All four stay in the pack until the furnace, even on a damage-free crossing.
     const minimum = quest === 'upass' ? PASS_ORBS.length : MIN_PICKUP_SLOTS;
-    const reserve = Math.max(minimum, Math.min(QUEST_PICKUP_SLOTS, room - KEEP_FOOD));
+    const finds = QUEST_FIND_SLOTS[quest ?? ''];
+    const reserve = finds ?? Math.max(minimum, Math.min(QUEST_PICKUP_SLOTS, room - KEEP_FOOD));
     return Math.min(28 - stays, supplies + reserve);
 }
 
