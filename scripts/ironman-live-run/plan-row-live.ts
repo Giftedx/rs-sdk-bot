@@ -54,7 +54,7 @@ import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
-import { mmBankMeals, GRAND_TREE_BANK, MM_VARROCK_CASTS, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
+import { mmBankMeals, GRAND_TREE_BANK, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -718,9 +718,9 @@ const EMPTY_SHELF_LAW_COINS = 240;
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
     if (row === 'monkey-madness' && view?.bankObserved && view.ownedCounts && !view.startedQuests?.has('monkey madness')) {
         const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
-        // At the Grand Tree the bar, wool, three Varrock Teleports and food are already paid for.
-        if (have(2357) && have(1759) && (view.skills.Magic ?? 0) >= xpForLevel(25)
-            && mmVarrockCasts(have) >= MM_VARROCK_CASTS) {
+        // At the Grand Tree the bar, wool, three return teleports and food are already paid for.
+        if (have(2357) && have(1759) && (((view.skills.Magic ?? 0) >= xpForLevel(25) && mmVarrockCasts(have) >= MM_VARROCK_CASTS)
+            || ((view.skills.Magic ?? 0) >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) {
             const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
             if (plan) return Math.min(cost, plan.coins);
         }

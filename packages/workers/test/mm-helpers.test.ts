@@ -58,6 +58,7 @@ import {
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
+    mmLumbridgeCasts,
     mmTeleportRunes,
     templeBoxTicks,
     templeMove,
@@ -112,6 +113,41 @@ describe('Monkey Madness pure helpers', () => {
         expect(plan({ 563: 1, 554: 1, 556: 3 }, { 563: 84, 554: 29, 556: 163 })).toEqual([{ id: 563, amount: 2 }, { id: 554, amount: 2 }, { id: 556, amount: 6 }]);
         expect(plan({}, { 563: 1, 554: 29, 556: 163 })).toEqual([{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }]);
         expect(plan({}, { 556: 19 })).toEqual([]);
+    });
+
+    test('mmLumbridgeCasts, preferLumbridge rune packing, and Lumbridge return gating', () => {
+        const have = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+        expect(mmLumbridgeCasts(have({ 563: 5, 557: 3, 556: 12 }))).toBe(3);
+        expect(mmLumbridgeCasts(have({ 563: 5, 557: 2, 556: 12 }))).toBe(2);
+        expect(mmLumbridgeCasts(have({ 563: 5, 557: 5, 556: 8 }))).toBe(2);
+
+        const plan = (pack: Record<number, number>, bank: Record<number, number>, prefer = true) =>
+            mmTeleportRunes(have(pack), have(bank), 3, prefer);
+        // Uses Earth runes in place of Fire when Earth provides at least as many casts.
+        expect(plan({}, { 563: 82, 554: 42, 557: 8, 556: 183 })).toEqual([
+            { id: 563, amount: 3 }, { id: 557, amount: 3 }, { id: 556, amount: 9 },
+        ]);
+        // Accounts for already-held Earth runes.
+        expect(plan({ 563: 1, 557: 1, 556: 3 }, { 563: 10, 554: 10, 557: 5, 556: 20 })).toEqual([
+            { id: 563, amount: 2 }, { id: 557, amount: 2 }, { id: 556, amount: 6 },
+        ]);
+        // Falls back to Fire runes when Earth yields fewer casts than Varrock Teleport.
+        expect(plan({}, { 563: 10, 554: 10, 557: 2, 556: 20 })).toEqual([
+            { id: 563, amount: 3 }, { id: 554, amount: 3 }, { id: 556, amount: 9 },
+        ]);
+        // Default preferLumbridge=false keeps Varrock Teleport.
+        expect(plan({}, { 563: 82, 554: 42, 557: 8, 556: 183 }, false)).toEqual([
+            { id: 563, amount: 3 }, { id: 554, amount: 3 }, { id: 556, amount: 9 },
+        ]);
+
+        const lumb = (laws: number, coins: number, freeToll = false) => canReturnViaVarrock({
+            cnt: id => id === 563 ? laws : id === 995 ? coins : 0,
+            canCast: spell => spell === 'magic:lumbridge_teleport',
+        }, freeToll);
+        expect(lumb(1, 100)).toBe(false);
+        expect(lumb(2, 9)).toBe(false);
+        expect(lumb(2, 9, true)).toBe(true);
+        expect(lumb(2, 10)).toBe(true);
     });
 
     test('a restock trip needs room in the pack for the meals that the crossing asks for', () => {

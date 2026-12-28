@@ -990,7 +990,7 @@ describe('the row runner rules', () => {
         expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
         // The teleport float (24 laws, 107 airs), craft-flax's 62 Telekinetic Grab casts, and smith-superheat-shop-99's forging/teleport runes.
-        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:10,564:4');
+        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:13,564:4');
         // Lundail stocks 200 of each. The waters cover the Falador Teleports up to Heroes' Quest: 7 before Holy Grail, 3 in it.
         for (const id of [554, 555, 556, 557] as const) expect(LUNDAIL_ROW_BUY.held[id]).toBeLessThanOrEqual(LUNDAIL_SHELF[id]!.base);
         expect(LUNDAIL_ROW_BUY.held[555]).toBeGreaterThanOrEqual(7 + 3 + heroTeleportBill()[555]!);
@@ -1193,7 +1193,7 @@ describe('the row runner rules', () => {
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
         // HaggisIron before row 31: no laws, no airs.
         const v = parseStatusView({ name: 'Solo', skills: [{ name: 'Magic', xp: 99_500 }, { name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: 9038 }] }, 'Solo')!;
-        const runes = lundailShelfCost(556, 200) + lundailShelfCost(554, 43) + lundailShelfCost(555, 20) + lundailShelfCost(557, 10) + lundailShelfCost(564, 4);
+        const runes = lundailShelfCost(556, 200) + lundailShelfCost(554, 43) + lundailShelfCost(555, 20) + lundailShelfCost(557, 13) + lundailShelfCost(564, 4);
         const price = lundailShelfCost(563, 86) + runes;
         expect(purchaseCost('lundail-runes', 0, v)).toBe(price);
         expect(price).toBeGreaterThan(10_000);
