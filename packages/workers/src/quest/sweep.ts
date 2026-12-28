@@ -124,6 +124,8 @@ import {
     shopFailedSpawns,
     shopKnownEmpty,
     START_SHOP_REACH,
+    startShopReach,
+    zombiequeenLightNeeds,
     noTollBank,
     sweepCarry,
     carryGathers,
@@ -1849,7 +1851,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (gateItems.length) console.log(`QUEST_SWEEP_TRAVEL_ITEMS ${JSON.stringify({ quest, at: atTile(s), items: gateItems })}`);
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
         const fight = fightMeals(quest, baseLevel('Hitpoints'));
-        dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'));
+        const zombiequeenRawMeals = (quest === 'zombiequeen' || jungle)
+            ? new Map([...withFightMeals(food, 'zombiequeen', baseLevel('Hitpoints'))].filter(([id]) => MEALS.includes(id)))
+            : undefined;
+        dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'), st()?.inventory ?? [], [], base);
         if (fight) {
             for (const [id, n] of withFightMeals(food, quest, baseLevel('Hitpoints'))) food.set(id, n);
             console.log(`QUEST_SWEEP_FIGHT_MEALS ${JSON.stringify({ quest, hitpoints: baseLevel('Hitpoints'), meals: fight })}`);
@@ -1865,6 +1870,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], [], resumed?.stage);
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
+        if (quest === 'zombiequeen' || jungle) base = zombiequeenLightNeeds(base, st()?.inventory ?? [], []);
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
@@ -2085,7 +2091,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             startLawsShort(quest, skill('Magic'), pack()) ||
             questSkillTraining(quest, skill)
         ) {
-            const exit = await leaveStronghold(s);
+            const grandTreeComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.grandtree)?.state === 'complete';
+            const exit = await leaveStronghold(s, undefined, grandTreeComplete);
             if (!exit.ok) return fail(exit.detail!);
             // The pass plans first from the bank as the status row last saw it, where the account stands. When that plan
             // has nothing to light, deposit or withdraw, the pass skips the bank walk: a need that only a spawn, a mine
@@ -2301,6 +2308,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const rows = (): Item[] => viewRows ?? (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the
             // plan, so that the plan finds it in the pack and sends no gather to a candle spawn.
+            if (quest === 'zombiequeen' || jungle) {
+                base = zombiequeenLightNeeds(base, pack(), rows());
+                need = zombiequeenLightNeeds(need, pack(), rows());
+            }
             const lights = lightPlan(need, pack(), rows());
             if (lights.length) {
                 if (viewRows) {
@@ -2409,6 +2420,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const emptied = emptySteps(need, pack(), rows());
             if (emptied.steps.length) need = emptied.need;
             const p = plan(need, pack(), rows());
+            if (zombiequeenRawMeals) {
+                for (const [id, count] of zombiequeenRawMeals) food.set(id, count);
+                dropSpareMeals(food, 'zombiequeen', baseLevel('Hitpoints'), pack(), rows(), need, p.withdraw);
+            }
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
             const fightShort = fightMealsShort(fight, pack(), p.withdraw, need);
@@ -2483,7 +2498,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const it = catalogItem(id);
                 // The seller that the shop plan buys from (the first ranked from here) stands at the quest start.
                 const n = it && id !== COINS ? ranked(it.debugname, here())[0] : undefined;
-                return !!n && n.tile.level === preset.position.level && travelDistance(n.tile, preset.position as Tile) <= START_SHOP_REACH;
+                return !!n && n.tile.level === preset.position.level && travelDistance(n.tile, preset.position as Tile) <= startShopReach(quest);
             };
             const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
                 const plan = (sell: (id: number) => number) => {
@@ -2656,10 +2671,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
             }
+            const chainFight = fight || (jungle ? fightMeals('zombiequeen', baseLevel('Hitpoints')) : 0);
+            const vialTradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
+            const vialJournal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
+            const vialLeftover = (id: number) => vialJournal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && vialTradeable(id) === false;
+            const vialKeep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || keepsItem(quest, id, vialTradeable, shop.coins) || keepsFightMeal(chainFight, id);
+            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id));
             const vials = laterVialBuys({
                 quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
-                freeSlots: 28 - pack().length - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
-                coins: Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0)),
+                freeSlots: 28 - vialStays - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
+                coins: Math.max(0, countItems(pack(), COINS) + countItems(rows(), COINS) - shop.coins - (need.get(COINS) ?? 0)),
             });
             if (vials.buys.length) {
                 console.log(`QUEST_SWEEP_LATER_VIALS ${JSON.stringify(vials.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })))}`);
@@ -2847,7 +2868,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const hubIds = new Set<number>();
             // `held`: the quest items that a resumed stage still needs. A full pack banked the serums of Shades of Mort'ton.
             const requiredItem = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins);
-            const keep = (id: number) => requiredItem(id) || keepsFightMeal(fight, id);
+            const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
@@ -3143,7 +3164,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
             const stageReserve = stagingReserve(need, food);
-            const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length);
+            const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length, startShopReach(quest));
             if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
                 const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
                 if (loaf) {

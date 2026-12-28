@@ -32,7 +32,7 @@ import {
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import {
-    FALADOR_EAST_BANK, FALADOR_FURNACE_STAND, FALADOR_TELEPORT_RUNES, FALADOR_WEST_BANK, FIRES_A_CAST, FIRE_RUNE, IRON_ORE, KNIFE, NATURE_RUNE,
+    BRONZE_BAR, FALADOR_EAST_BANK, FALADOR_FURNACE_STAND, FALADOR_TELEPORT_RUNES, FALADOR_WEST_BANK, FIRES_A_CAST, FIRE_RUNE, IRON_ORE, KNIFE, NATURE_RUNE,
     NORMAL_LOG, PICKAXES, SUPERHEAT_MAGIC, castFalador, mine, smelt, superheater, walk,
 } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -186,6 +186,8 @@ const MINE_ROUNDS = 4;
 /** The iron pass between two looks at bare mithril rocks: its XP counts toward Mining 99. */
 const BARE_ROCK_IRON_TICKS = 60;
 const NAILS = smithRecipe(STEEL_NAILS);
+export const BRONZE_WIRE = 1794;
+const WIRE = smithRecipe(BRONZE_WIRE);
 /** The nails of a trip that has no runes for its bars (LEAST=): the furnace takes one pack of ores. */
 export const nailGoal = (nails: number, least: number | undefined, heated: boolean) => heated || least === undefined ? nails : Math.min(nails, least);
 // Steel bars for a nail count: the anvil makes NAILS.amount (2) a bar.
@@ -328,6 +330,42 @@ async function questSpent(s: Session, key: string): Promise<readonly number[] | 
     const spent = spentAt(s, r, stage);
     console.log(`STEEL_NAILS_QUEST ${JSON.stringify({ quest: key, stage, spent })}`);
     return spent;
+}
+
+export async function smithBronzeWire(s: Session, want: number): Promise<number> {
+    const start = held(s, BRONZE_WIRE);
+    const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
+    let idle = 0;
+    for (let tries = 0; tries < want * 3 + 6 && held(s, BRONZE_BAR) > 0 && held(s, BRONZE_WIRE) - start < want; tries++) {
+        if (!open()) {
+            const bar = s.sdk.getInventory().find(i => i.id === BRONZE_BAR)!;
+            const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
+            const u = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
+            if (!u.success) throw Error(`anvil use refused: ${u.message}`);
+            if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) {
+                if (++idle >= 3) throw Error('the smithing window did not open for bronze wire in 3 tries');
+                continue;
+            }
+        }
+        const before = held(s, BRONZE_BAR);
+        const left = want - (held(s, BRONZE_WIRE) - start);
+        const click = smithBatchClickOption(left, before);
+        const goal = Math.max(0, before - click.count);
+        await s.sdk.sendClickComponentWithOption(WIRE.component, click.option, WIRE.slot);
+        const used = await waitUntil(s, () => held(s, BRONZE_BAR) < before, { timeoutTicks: 8 });
+        if (used) {
+            await waitUntil(
+                s,
+                () => held(s, BRONZE_BAR) <= goal || held(s, BRONZE_WIRE) - start >= want || !!s.sdk.getDialog()?.isOpen,
+                { timeoutTicks: smithBatchTimeoutTicks(click.count) },
+            );
+            if (!s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
+        }
+        idle = used ? 0 : idle + 1;
+        console.log(`STEEL_NAILS_WIRE ${JSON.stringify({ tries, option: click.option, used, bars: held(s, BRONZE_BAR), wire: held(s, BRONZE_WIRE) })}`);
+        if (idle >= 3) throw Error('3 bronze wire clicks used no bar');
+    }
+    return held(s, BRONZE_WIRE) - start;
 }
 
 export async function smithAxe(s: Session, tier: AxeTier = 'mithril'): Promise<void> {
@@ -531,7 +569,7 @@ async function takeNextKit(s: Session, keep: Stock) {
     await s.bot.closeBank();
 }
 
-export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean; superheat?: boolean; keep?: Stock; least?: number } = {}) {
+export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean; superheat?: boolean; keep?: Stock; least?: number; bronzeWire?: number } = {}) {
     const start = s.tick();
     let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     const axeWanted = (ids: Iterable<number>) =>
@@ -549,7 +587,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     const lh = await leaveLighthouse(s);
     if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
     const at = s.sdk.getState()?.player, banked = (s.bankView?.() ?? []).map(i => i.id);
-    const { guildCoal, superheat, keep = [] } = opts;
+    const { guildCoal, superheat, keep = [], bronzeWire } = opts;
     const inMine = !!at && goesOnInMine({ x: at.worldX, z: at.worldZ }, ownedIds(false), banked, guildCoal);
     // A trip that stopped after the mine holds its ores or bars: the furnace is next, and the bank would take them.
     const loaded = !!guildCoal && hasHammerMoney(ownedIds(false)) && !banked.includes(STEEL_NAILS)
@@ -557,7 +595,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     if (at && (inMine || loaded)) {
         const axe = axeWanted([...ownedIds(false), ...banked]);
         console.log(`STEEL_NAILS_IN_MINE ${JSON.stringify({ at: [at.worldX, at.worldZ], bars, axe, loaded })}`);
-        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start, guildCoal, superheat, keep });
+        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start, guildCoal, superheat, keep, bronzeWire });
     }
     const prepBank = async () => {
         await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
@@ -672,10 +710,10 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     }
     const spareLog = bankCount(s, NORMAL_LOG) > 0;
     await s.bot.closeBank();
-    return finishSteelTrip(s, { bars, nails, axe, spareLog, start, guildCoal, superheat, keep });
+    return finishSteelTrip(s, { bars, nails, axe, spareLog, start, guildCoal, superheat, keep, bronzeWire });
 }
 
-export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; guildCoal?: boolean; superheat?: boolean; keep?: Stock }) {
+export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; guildCoal?: boolean; superheat?: boolean; keep?: Stock; bronzeWire?: number }) {
     const { bars, nails, start } = plan;
     let axe = plan.axe;
     // The adamant pack needs 29 slots with the tools and the coins. The next chop takes a new log from the trees.
@@ -802,16 +840,27 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
     } else if (heater && inMine()) await castFalador(s);
     heater?.off();
     if (held(s, STEEL_BAR) < bars) throw Error(`${held(s, STEEL_BAR)} steel bars of ${bars}`);
-    if (plan.keep?.length) await takeNextKit(s, plan.keep).catch(err => console.log(`STEEL_NAILS_KEEP ${JSON.stringify({ err: String(err) })}`));
+    const wireNeed = Math.max(0, (plan.bronzeWire ?? 0) - held(s, BRONZE_WIRE) - countById(s.bankView?.() ?? [], BRONZE_WIRE));
+    const keepWithWire = wireNeed > 0 ? [{ id: BRONZE_BAR, amount: wireNeed }, ...(plan.keep ?? [])] : (plan.keep ?? []);
+    if (keepWithWire.length) await takeNextKit(s, keepWithWire).catch(err => console.log(`STEEL_NAILS_KEEP ${JSON.stringify({ err: String(err) })}`));
     if (needsHammer([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id))) await buyHammer(s);
     await walk(s, DORIC_ANVIL_STAND, "Doric's anvil");
     const made = bars > 0 ? await smithNails(s, bars) : 0;
     if (held(s, STEEL_NAILS) < nails) throw Error(`${held(s, STEEL_NAILS)} steel nails of ${nails} (made ${made})`);
     if (axe) await smithAxe(s, axe);
+    if (wireNeed > 0 && held(s, BRONZE_BAR) > 0) await smithBronzeWire(s, Math.min(wireNeed, held(s, BRONZE_BAR)));
     // A quest sweep looks for a pickaxe in the pack and the bank.
     const worn = plan.guildCoal ? s.sdk.getEquipment().find(e => PICKAXES.includes(e.id)) : undefined;
     if (worn && s.sdk.getInventory().length < 28) await s.bot.unequipItem(worn);
-    return { nails: held(s, STEEL_NAILS), bars, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, mithrilAxe: held(s, MITHRIL_AXE) > 0, adamantAxe: held(s, ADAMANT_AXE) > 0, ticks: s.tick() - start };
+    return {
+        nails: held(s, STEEL_NAILS),
+        bars,
+        smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0,
+        mithrilAxe: held(s, MITHRIL_AXE) > 0,
+        adamantAxe: held(s, ADAMANT_AXE) > 0,
+        ...(plan.bronzeWire ? { bronzeWire: held(s, BRONZE_WIRE) } : {}),
+        ticks: s.tick() - start,
+    };
 }
 
 if (import.meta.main) {
@@ -828,11 +877,12 @@ if (import.meta.main) {
         const mithrilAxe = kv.get('MITHRIL_AXE') === '1', adamantAxe = kv.get('ADAMANT_AXE') === '1', guildCoal = kv.get('GUILD_COAL') === '1', superheat = kv.get('STEEL_SUPERHEAT') === '1';
         const keep = parsePackKeep(kv.get('PACK_KEEP'));
         const least = kv.has('LEAST') ? Number(kv.get('LEAST')) : undefined;
+        const bronzeWire = kv.has('BRONZE_WIRE') ? Number(kv.get('BRONZE_WIRE')) : 0;
         const spent = !!questKey && nailsSpent(await questSpent(s, questKey));
         // Spent nails leave an axe-only trip (0 nails) when the axe is asked for.
         const receipt = spent && !mithrilAxe && !adamantAxe
             ? { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0, skipped: `${questKey} journal stage spent the nails` }
-            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe, adamantAxe, guildCoal, superheat, keep, least });
+            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe, adamantAxe, guildCoal, superheat, keep, least, bronzeWire });
         const ok = await settle([s], true, `steel-nails ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} steel-nails ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

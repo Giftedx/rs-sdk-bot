@@ -21,6 +21,7 @@ import { ZQ_FOOD } from '../route/zombiequeen-food';
 const ITEM = { belt: 625, spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, zbones: 610,
     shard: 604, key: 605, tattered: 607, crumpled: 608, pommel: 623, crystal: 611, notes: 624, ibeads: 618,
     dbeads: 616, corpse: 609 };
+const LIGHTS = [33, 32, 594] as const;
 const FOOD: number[] = [...ZQ_FOOD];
 const MOSOL = { x: 2883, z: 2951 };
 const TRUFITUS = { x: 2809, z: 3086 };
@@ -305,7 +306,9 @@ try {
         else if (FROM < SHILO_STAGE.ropedMound) await act('look at mound', () => q.opLoc(mound(), 1), [], () => mound().id !== 2217, 10, 3);
         for (const label of ['candle', 'rope'] as const) {
             if (FROM >= (label === 'candle' ? SHILO_STAGE.litMound : SHILO_STAGE.ropedMound)) continue;
-            const id = ITEM[label], before = q.cnt(id);
+            const id = label === 'candle' ? LIGHTS.find(x => q.cnt(x) > 0) : ITEM.rope;
+            if (id === undefined) { await q.fail('missing light source at mound'); continue; }
+            const before = q.cnt(id);
             if (!before) await q.fail('missing ' + label + ' at mound');
             await act(label, () => q.useOnLoc(id, mound()), [], () => q.cnt(id) === before - 1, 15, 3);
         }
