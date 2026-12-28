@@ -553,6 +553,14 @@ describe('the cuts of an account order', () => {
         for (const row of ['qp-early-xp', 'legends-quest', 'qp-fenkenstrain']) expect(qpAfter(cuts, row, NEXT)).toBe(qpAfter(base, row, NEXT));
         expect(sweeps('family-crest', cuts)).not.toContain('rj');
     });
+    // Route chain 52354566621 seed 9: the quests ate each of the 44 river meals, and Slayer refused its start.
+    test('river-fish cooks a few sharks before Slayer when fewer than 2 meals are left', () => {
+        const step = (planRowSpec('slayer-99', NEXT, ['river-fish']) as { steps: RowStep[] }).steps[0]!;
+        expect(step.text).toBe('scripts/route/morytania-prep.ts meals');
+        const run = (meals: [number, number][]) => stepDecision(step, view({ Slayer: 0 }, meals)).run;
+        expect([run([]), run([[329, 1]]), run([[329, 1], [385, 1]]), run([[379, 6]])]).toEqual([true, true, false, false]);
+        expect(texts('slayer-99', [])).not.toContain(step.text);
+    });
     test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
         expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);
         expect(texts('cooks-assistant', [])[0]).toContain('cook-job');

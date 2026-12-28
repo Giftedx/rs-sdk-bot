@@ -1,7 +1,7 @@
 // Prepare Morytania chain quest inputs: Silver sickle (2961, Nature Spirit), 30x Steel nails (1539, Myreque),
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
-// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|mortton]
+// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|mortton|meals]
 // mortton makes nothing for Nature Spirit, In Search of the Myreque and Haunted Mine, which a later row plays.
 // fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
@@ -1722,6 +1722,18 @@ export async function buyInPassing(s: Session, what: PassingBuy) {
     return { what, bought: held(s, buy.id), ticks: s.tick() - start };
 }
 
+/** The sharks that the Slayer row takes when the quests before it ate every meal: one Slayer pack (slayer-training.ts). */
+export const SLAYER_MEALS = 6;
+
+/** Fishes and cooks the meals of the Slayer row at Catherby (plan-stages.ts SLAYER_MEALS_STEP). */
+export async function stockSlayerMeals(s: Session) {
+    const start = s.tick();
+    await ensureFallbackMeals(s, true, SLAYER_MEALS);
+    const meals = PLAIN_FOOD.reduce((n, id) => n + bankCount(s, id) + held(s, id), 0);
+    if (meals === 0) throw Error('no meal after the Catherby trip');
+    return { meals, ticks: s.tick() - start };
+}
+
 export async function morytaniaExit(s: Session) {
     const start = s.tick();
     const tele = await castMorytaniaTeleport(s, 'varrock');
@@ -1741,13 +1753,14 @@ export async function morytaniaExit(s: Session) {
 if (import.meta.main) {
     const [name, mode] = process.argv.slice(2);
     if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton|warhammer|mould]');
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton|warhammer|mould|meals]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
         const receipt = mode === 'exit' ? await morytaniaExit(s)
             : mode === 'warhammer' || mode === 'mould' ? await buyInPassing(s, mode)
+            : mode === 'meals' ? await stockSlayerMeals(s)
             : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'mortton' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
