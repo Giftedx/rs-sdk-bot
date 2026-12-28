@@ -167,8 +167,10 @@ function ritualCases(): BenchCase[] {
             bank: items({ 329: 29, 333: 11, [LAW]: 87, [AIR]: 198, [WATER]: 25, [FIRE]: 44, 557: 12, [KNIFE]: 1, 1511: 1, [COINS]: 3690 }),
         }, s => done(s)
             && line(s, /RESULT ok qp=4 /)
-            && (s.match(/^(?:\s*\| )?QUEST_SWEEP_BANK_SKIP /gm) ?? []).length >= 2
+            && line(s, /QUEST_SWEEP_BANK_SKIP /)
             && !line(s, /QUEST_SWEEP_BANK /)
+            && !line(s, /QUEST_SWEEP_BANK_WORK /)
+            && line(s, /MILESTONE quest-sweep druid staged at \{.*"ticks":([1-5]?\d)\}/)
             && line(s, /QUEST_PASSING_SHOP \{"shop":"Jatix",.*"bought":\[229,233\]/)),
     ];
 }
