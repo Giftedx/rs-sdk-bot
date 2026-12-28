@@ -300,6 +300,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // Free prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
     // turns the guard off, PRAYER_OFFENCE=0 turns its Strength and Attack prayers off.
     if (guardTables) {
+        const rivalStyles = new prayerMod!.RivalStyles();
         prayerGuards.set(s, prayerMod!.startPrayerGuard(s, {
             log: line => log(`${line} bot=${name}`),
             ...(process.env.PRAYER_GUARD_TRACE === '1' ? { trace: log } : {}),
@@ -308,7 +309,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             melee: st => opponentMod!.wornWeaponStyle((st?.equipment ?? []).find((i: any) => i.slot === 3)?.id) === 'melee',
             players: {
                 ignore: ownerFriends!,
-                style: q => { const seen = opponentMod!.readOpponents(s.client).find(v => v.index === q.index); return seen ? opponentMod!.wornWeaponStyle(seen.worn.rhand) : null; },
+                style: q => { const seen = opponentMod!.readOpponents(s.client).find(v => v.index === q.index); return rivalStyles.of(q, seen ? opponentMod!.wornWeaponStyle(seen.worn.rhand) : null, s.tick()); },
             },
         }));
     }

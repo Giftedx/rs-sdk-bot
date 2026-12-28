@@ -13,11 +13,19 @@ export interface Attack {
     /** Ticks. */
     readonly n: number;
     readonly p: readonly Attacker[];
-    /** Tick and damage. */
-    readonly hits: readonly (readonly [number, number])[];
-    /** Tick and length of each hold. */
-    readonly holds: readonly (readonly [number, number])[];
+    /** Tick and damage, then the style of the attacker's weapon, and 1 when our prayer covered that style. */
+    readonly hits: readonly (readonly [tick: number, damage: number, style?: Style, covered?: number])[];
+    /** Tick and length of each hold, and 1 when Protect from Magic was on. */
+    readonly holds: readonly (readonly [tick: number, ticks: number, covered?: number])[];
+    /** For each attacker: the tick and the weapon, at each change. */
+    readonly w?: readonly (readonly number[])[];
 }
+/** 0 melee, 1 ranged, 2 magic. */
+export type Style = 0 | 1 | 2;
+/** Another prayer than the live one changes a hit: a protect prayer takes 40% off (pvp_combat_damage.rs2). */
+export const hitNow = (damage: number, was: boolean, now: boolean): number => was === now ? damage : now ? Math.floor(damage * 0.6) : Math.round(damage / 0.6);
+/** Protect from Magic halves a hold (pvp_magic.rs2 pvp_freeze_effect). */
+export const holdNow = (ticks: number, was: boolean, now: boolean): number => was === now ? ticks : now ? Math.floor(ticks / 2) : ticks * 2;
 
 /** Players attack only here. */
 export const inWilderness = (z: number): boolean => z >= 3520 && z < 3968;
@@ -28,11 +36,15 @@ const LAST_HIT = 8;
 /** More tiles than this in one tick are a teleport: the attackers lose the account. */
 const TELEPORT = 8;
 
-export interface Target { readonly username: string; readonly playtime: number; readonly x: number; readonly z: number; readonly level: number; readonly hp: number }
+export interface Target { readonly username: string; readonly playtime: number; readonly x: number; readonly z: number; readonly level: number; readonly hp: number;
+    /** The style that a protect prayer of the account covers now. */
+    readonly cover?: Style | null }
 export interface AttackWorld {
     show(player: number, combat: number, x: number, z: number, level: number): void;
     move(player: number, x: number, z: number): void;
     hide(player: number): void;
+    /** Puts a weapon in the hand of the player and turns it to the account. */
+    wield(player: number, weapon: number, account: string): void;
     hit(account: string, damage: number, player: number): void;
     hold(account: string, ticks: number): void;
 }
@@ -85,10 +97,17 @@ export function attackTicks(world: AttackWorld) {
                 else if (play.shown.has(id)) world.move(id, p.x + dx, p.z + dz);
                 else { play.shown.add(id); world.show(id, combat!, p.x + dx, p.z + dz, p.level); }
             });
-            for (const [tick, ticks] of attack.holds) if (tick === t) world.hold(play.account, ticks);
-            for (const [tick, damage] of attack.hits) if (tick === t) {
+            attack.w?.forEach((steps, i) => {
+                const id = at.get(attack)! + i;
+                if (!play.shown.has(id)) return;
+                let now = -1;
+                for (let s = 0; s < steps.length && steps[s]! <= t; s += 2) now = s;
+                if (now >= 0) world.wield(id, steps[now + 1]!, play.account);
+            });
+            for (const [tick, ticks, was] of attack.holds) if (tick === t) world.hold(play.account, was === undefined ? ticks : holdNow(ticks, was === 1, p.cover === 2));
+            for (const [tick, damage, style, was] of attack.hits) if (tick === t) {
                 play.run.hits++;
-                world.hit(play.account, damage, [...play.shown][0] ?? at.get(attack)!);
+                world.hit(play.account, style === undefined ? damage : hitNow(damage, was === 1, p.cover === style), [...play.shown][0] ?? at.get(attack)!);
             }
             play.run.ticks = ++play.t;
             return true;

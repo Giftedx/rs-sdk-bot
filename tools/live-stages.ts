@@ -9,7 +9,9 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
-import { GONE, inWilderness, type Attack } from '../packages/practice/src/live-attack';
+import { wornWeaponStyle } from '../packages/core/src/opponent';
+import { PROTECT } from '../packages/core/src/prayer-guard';
+import { GONE, inWilderness, type Attack, type Style } from '../packages/practice/src/live-attack';
 import { goodsOf, LIVE_STAGES_FILE, type GoodsStatus, type LiveStage, type LiveStages, type LiveTries } from '../scripts/measure/live-goods';
 import { linesOf, part as partOf } from './live-crowd';
 import { addWorld, emptyWorld, stageName } from './live-parity';
@@ -69,7 +71,13 @@ const QUIET = 20;
 const MIN_ENTRY = 10;
 const LIVE_TICK_MS = 400, MAX_GAP = 3_000;
 
-interface Frame { t: number; x: number; z: number; l: number; players: Map<number, [combat: number, x: number, z: number]> }
+interface Frame { t: number; x: number; z: number; l: number; players: Map<number, [combat: number, x: number, z: number, weapon: number]>;
+    /** The style that our protect prayer covers. */
+    cover: Style | null }
+const STYLES = ['melee', 'ranged', 'magic'] as const;
+const styleOf = (weapon: number): Style => STYLES.indexOf(wornWeaponStyle(weapon)) as Style;
+/** The index of each protect prayer in `activePrayers`, by style (prayer-guard PROTECT). */
+const PROTECTS = [PROTECT.melee, PROTECT.missiles, PROTECT.magic];
 /** The attack that killed the account at tick `dead`, from the frames, hits and holds of its record. */
 export function attackOf(frames: readonly Frame[], hits: readonly (readonly [number, number])[], holds: readonly number[], dead: number): Omit<Attack, 'at'> & { from: number } | null {
     const marks = [...hits.map(h => h[0]), ...holds].filter(t => t <= dead).sort((a, b) => b - a);
@@ -81,7 +89,8 @@ export function attackOf(frames: readonly Frame[], hits: readonly (readonly [num
     // An attacker is in view for most of the hits. The others walk past.
     const count = new Map<number, number>(), struck = hits.filter(([t]) => t >= first! && t <= marks[0]!);
     for (const [t] of struck) for (const index of seen.findLast(f => f.t <= t)?.players.keys() ?? []) count.set(index, (count.get(index) ?? 0) + 1);
-    const p = [...count].filter(([, n]) => n >= struck.length / 2).map(([index]) => {
+    const attackers = [...count].filter(([, n]) => n >= struck.length / 2).map(([index]) => index);
+    const p = attackers.map(index => {
         const steps: number[] = [];
         let combat = 0, last = '';
         for (const f of seen) {
@@ -93,23 +102,39 @@ export function attackOf(frames: readonly Frame[], hits: readonly (readonly [num
         }
         return [combat, ...steps];
     });
+    const w = attackers.map(index => seen.reduce<number[]>((steps, f) => {
+        const weapon = f.players.get(index)?.[3];
+        return weapon === undefined || weapon < 0 || weapon === steps.at(-1) ? steps : [...steps, f.t - from, weapon];
+    }, []));
+    // The weapon in the hand at a hit is the one that hit, and the prayer of that tick is the one that the server read.
+    const mark = (t: number): [] | [Style, number] => {
+        const f = seen.findLast(f => f.t <= t), weapon = f?.players.get(attackers[0]!)?.[3];
+        if (!f || weapon === undefined || weapon < 0) return [];
+        const style = styleOf(weapon);
+        return [style, f.cover === style ? 1 : 0];
+    };
+    // The hold shows at the first step that it stops. The spell came at the last tick with a staff in the hand.
+    const heldUnder = (t: number): [] | [number] => {
+        const f = seen.findLast(f => f.t <= t && attackers.some(i => { const weapon = f.players.get(i)?.[3] ?? -1; return weapon >= 0 && styleOf(weapon) === 2; }));
+        return f ? [f.cover === 2 ? 1 : 0] : [];
+    };
     const spans: [number, number][] = [];
     for (const t of holds.filter(t => t >= first! && t <= marks[0]!)) {
         const last = spans.at(-1);
         if (last && t - last[0] - last[1] <= 5) last[1] = t - last[0] + 1;
         else spans.push([t, 1]);
     }
-    return { from, x: start.x, z: start.z, l: start.l, n: marks[0]! - from, p, hits: struck.map(([t, d]) => [t - from, d]), holds: spans.map(([t, n]) => [t - from, n]) };
+    return { from, x: start.x, z: start.z, l: start.l, n: marks[0]! - from, p, hits: struck.map(([t, d]) => [t - from, d, ...mark(t)] as const), holds: spans.map(([t, n]) => [t - from, n, ...heldUnder(t)] as const), ...(w.some(s => s.length) ? { w } : {}) };
 }
 
-const PLAYER = /"kind":"player","index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
+const PLAYER = /"kind":"player","index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)(?:[^{}]*?"weaponId":(-?\d+))?/g;
 const SELF = /"player":\{"name":"[^"]*".*?"worldX":(\d+),"worldZ":(\d+),"level":(\d)/;
 /** `ledger` is the count that the log prints for the session. */
 export interface Session { startedAt: number; ticks: number; ledger: number; dropped: boolean; stages: { stage: string; ticks: number; attacks: Attack[] }[] }
 /** One live session: the ticks that it gave to each stage, and the attacks that killed the account there. */
 export function sessionOf(lines: Iterable<string>): Session {
     const out: Session = { startedAt: 0, ticks: 0, ledger: 0, dropped: false, stages: [] };
-    let stage = '', last = -1, me = { x: 0, z: 0, l: 0 }, players: Frame['players'] = new Map(), part: Session['stages'][number] | undefined;
+    let stage = '', last = -1, me = { x: 0, z: 0, l: 0 }, players: Frame['players'] = new Map(), cover: Style | null = null, part: Session['stages'][number] | undefined;
     const frames: (Frame & { stageTick: number })[] = [], hits: [number, number][] = [], holds: number[] = [], told = new Set<string>();
     for (const line of lines) {
         if (/^\{"k":"m(eta)?"/.test(line)) {
@@ -130,9 +155,11 @@ export function sessionOf(lines: Iterable<string>): Session {
         const at = SELF.exec(line);
         if (at) me = { x: Number(at[1]), z: Number(at[2]), l: Number(at[3]) };
         const near = partOf(line, 'nearbyPlayers');
-        if (near !== undefined) players = new Map([...near.matchAll(PLAYER)].map(m => [Number(m[1]), [Number(m[2]), Number(m[3]), Number(m[4])]]));
+        if (near !== undefined) players = new Map([...near.matchAll(PLAYER)].map(m => [Number(m[1]), [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5] ?? -1)]]));
+        const prayers = /"activePrayers":\[([^\]]*)\]/.exec(line)?.[1]?.split(',');
+        if (prayers) cover = ([0, 1, 2] as const).find(i => prayers[PROTECTS[i]!] === 'true') ?? null;
         if (!inWilderness(me.z) && !/you are dead/i.test(line)) { if (frames.length) { frames.length = hits.length = holds.length = 0; } continue; }
-        frames.push({ t, ...me, players, stageTick: part.ticks });
+        frames.push({ t, ...me, players, cover, stageTick: part.ticks });
         if (frames.length > 400) frames.shift();
         if (/"(?:combatEvents|gameMessages)":/.test(line)) {
             const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number }[]; gameMessages?: { text: string; tick: number }[] } }).d;

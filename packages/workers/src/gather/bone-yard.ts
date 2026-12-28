@@ -34,6 +34,22 @@ const KEEP_FROM_XP = 300;
 export const bonesToKeep = (keep: number, shortXp: number): number =>
     shortXp <= 0 ? keep : shortXp <= keep * KEEP_FROM_XP ? Math.max(0, keep - 1) : 0;
 
+/**
+ * The meals of a trip, the best food first and then the next kinds: the bank can hold one tuna and many salmon. The kept
+ * bones come last (bonesToKeep) and take the slots of meals that are left (mealToDrop), so they take no meal off the kit.
+ */
+export function yardMeals(owned: Readonly<Record<number, number>>, foods: readonly number[], slots: number): { id: number; amount: number }[] {
+    const out: { id: number; amount: number }[] = [];
+    for (const id of foods) {
+        const amount = Math.min(owned[id] ?? 0, slots);
+        if (amount > 0) { out.push({ id, amount }); slots -= amount; }
+    }
+    return out;
+}
+/** The meal that makes room for the next bone in a full pack: the last kind of `foods` that the pack holds. */
+export const mealToDrop = <T extends { id: number }>(pack: readonly T[], foods: readonly number[], packSlots: number): T | undefined =>
+    pack.length < packSlots ? undefined : [...foods].reverse().map(id => pack.find(i => i.id === id)).find(Boolean);
+
 /** Each of the 34 plain bones is back within 100 ticks. A trip at its Prayer level that gets none for so long leaves the rest to the quest. */
 const KEEP_WAIT_TICKS = 100;
 export const keepWaitOver = (shortXp: number, ticksWithoutBone: number): boolean => shortXp <= 0 && ticksWithoutBone >= KEEP_WAIT_TICKS;

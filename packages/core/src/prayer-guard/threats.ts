@@ -1,5 +1,5 @@
 import { isThrowerTroll, wildernessLevel } from '../danger';
-import type { Action, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
+import type { Action, AttackStyle, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
 
 const PROTECT_MELEE = 14;
 
@@ -39,6 +39,24 @@ export function rivalPlayer(st: any, p: any, self: unknown, players?: PrayerGuar
         if (!best || (attacks && !best.attacks) || (attacks === best.attacks && q.distance < best.player.distance)) best = { player: q, attacks };
     }
     return best;
+}
+
+/** A rival who runs this far in one tick can still hit with a melee weapon on that tick: 2 tiles and the reach of 1. */
+const MELEE_RUSH = 3;
+/** A rival who held a melee weapon in this many ticks still has it in the pack. */
+const SWAP_MEMORY = 50;
+/**
+ * The style to protect from, for a rival who swaps weapons. The weapon in view is the one of the last tick: a rival with a
+ * staff can wield a whip and hit on the same tick, before a new prayer counts. A hold spell hits for little, so a rival
+ * near enough for melee who showed a melee weapon counts as melee, with any weapon in the hand.
+ */
+export class RivalStyles {
+    private readonly melee = new Map<number, number>();
+    of(rival: { index: number; distance: number }, held: AttackStyle | null, tick: number): AttackStyle | null {
+        if (held === 'melee') this.melee.set(rival.index, tick);
+        const seen = this.melee.get(rival.index);
+        return seen !== undefined && tick - seen <= SWAP_MEMORY && rival.distance <= MELEE_RUSH ? 'melee' : held;
+    }
 }
 
 // Ape Atoll monkeys do not hunt a player wearing any Monkey Greegree (mm_archer.rs2:24, aa_monkey_guard.rs2:27).

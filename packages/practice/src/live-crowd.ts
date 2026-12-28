@@ -153,6 +153,8 @@ interface EnginePlayer extends CrowdPlayer {
     heroPoints: { addHero(hash64: bigint, points: number): void };
     preventLogoutMessage: string | null; preventLogoutUntil: number;
     enqueueScript(script: unknown, type: number, delay: number, args: number[]): void;
+    faceEntity: number; masks: number; entitymask: number;
+    getInventory(inv: number): { items: ({ id: number } | null)[]; set(slot: number, item: { id: number; count: number }): void } | null;
     buildAppearance(inv: number): void; resetEntity(respawn: boolean): void; unlink(): void;
 }
 interface EngineWorld {
@@ -177,7 +179,9 @@ interface EngineWorld {
 const LAST_SLOT = 2046, FACE = 32768, NOBODY_FACE = FACE + LAST_SLOT, NOBODY_UID = 0x7ffffff0;
 /** A recorded fight starts near the tile of its monster. In practice the monster of that id stands elsewhere in the room. */
 const FIGHT_REACH = 10;
-const HITPOINTS = 3;
+const HITPOINTS = 3, WEAPON_SLOT = 3;
+/** The varp of each protect prayer, and the style that it covers (player_combat_stat.rs2 check_protect_prayer). */
+const COVERS = [['prayer14', 0], ['prayer13', 1], ['prayer12', 2]] as const;
 
 async function install(engineRoot: string) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
@@ -318,6 +322,18 @@ async function install(engineRoot: string) {
         const play = tapeTicks(tapes, stageOf, random);
         const attack = attackTicks({
             ...stageOf,
+            wield(person, weapon, account) {
+                const p = people.get(person), of = World.getPlayerByUsername(account), worn = p?.getInventory(InvType.WORN);
+                if (!p || !of || !worn) return;
+                if (worn.items[WEAPON_SLOT]?.id !== weapon) {
+                    worn.set(WEAPON_SLOT, { id: weapon, count: 1 });
+                    p.buildAppearance(InvType.WORN);
+                }
+                if (p.faceEntity !== FACE + of.slot) {
+                    p.faceEntity = FACE + of.slot;
+                    p.masks |= p.entitymask;
+                }
+            },
             hit(account, damage, person) {
                 const p = World.getPlayerByUsername(account), by = people.get(person);
                 if (!p) return;
@@ -340,7 +356,7 @@ async function install(engineRoot: string) {
             World.changeLoc(loc, to, loc.shape, loc.angle, ticks);
         }, random);
         step = (players, tick) => {
-            attack((players as readonly EnginePlayer[]).map(p => ({ username: p.username, playtime: p.playtime, x: p.x, z: p.z, level: p.level, hp: p.levels[HITPOINTS]! })));
+            attack((players as readonly EnginePlayer[]).map(p => ({ username: p.username, playtime: p.playtime, x: p.x, z: p.z, level: p.level, hp: p.levels[HITPOINTS]!, cover: COVERS.find(([prayer]) => p.vars[id(VarPlayer, prayer)] === 1)?.[1] ?? null })));
             rest(play(players), tick);
             stock(players, tick);
             for (const [npc, f] of fights) {
