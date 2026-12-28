@@ -603,6 +603,29 @@ export function toolPlan(
 // swaps it for its product (skill_firemaking/scripts/firemaking.rs2:26, light_source.rs2 ignite_light_source), and the
 // tinderbox stays. No shop sells a lit one; candle shops sell the unlit candle.
 export const LIGHT_SOURCES: Readonly<Record<number, number>> = { 33: 36, 32: 38, 594: 596 };
+export const ZOMBIEQUEEN_LIGHTS: readonly number[] = [33, 32, 594];
+
+/**
+ * Shilo Village's fissure accepts lit_candle (33), lit_black_candle (32) or torch_lit (594)
+ * (quest_zombiequeen.rs2:474). Reuse an owned lit source or an owned unlit torch/black candle
+ * (with a tinderbox and no unlit candle) instead of detouring for a Varrock lit candle spawn.
+ */
+export function zombiequeenLightNeeds(need: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+    const out = new Map(need);
+    const want = out.get(33);
+    if (!want) return out;
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (owned(33) > 0) return out;
+    const alt = owned(32) > 0 ? 32
+        : owned(594) > 0 ? 594
+        : owned(TINDERBOX) > 0 && owned(36) === 0
+            ? (owned(596) > 0 ? 594 : owned(38) > 0 ? 32 : undefined)
+            : undefined;
+    if (alt === undefined) return out;
+    out.delete(33);
+    out.set(alt, (out.get(alt) ?? 0) + want);
+    return out;
+}
 export type LightStep = { lit: number; unlit: number; count: number };
 
 // The lit light sources that the sweep lights at the bank: the count of each that the quest pack needs beyond the
@@ -815,9 +838,11 @@ export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoin
     // The first search spends the free paper even when the notes do not fit
     // (quest_zombiequeen.rs2, oploc2 zqdolmen). Reserve enough meals even for bread.
     if (quest === 'zombiequeen') {
-        const heal = (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2);
-        const meals = Math.ceil(heal / (foodTotalHeal(BREAD) ?? 4));
-        for (const id of MEALS) if ((food.get(id) ?? 0) > meals) food.set(id, meals);
+        const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
+        for (const id of MEALS) {
+            const cap = Math.ceil(heal / Math.max(1, foodTotalHeal(id) ?? 4));
+            if ((food.get(id) ?? 0) > cap) food.set(id, cap);
+        }
     }
 }
 
@@ -1138,6 +1163,8 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
 // A seller within START_SHOP_REACH of the quest start is on the way too (`atStart`): Shantay stands 11 tiles from
 // Irena, the Tourist Trap start.
 export const START_SHOP_REACH = 20;
+// Jiminua's Jungle Store (2767,3122) is 43 tiles from Trufitus (2810,3086), +6 running ticks off the Brimhaven path.
+export const startShopReach = (quest: string): number => (quest === 'junglepotion' ? 50 : START_SHOP_REACH);
 export function visitedShopSeller(
     still: readonly Item[],
     shops: (id: number) => readonly string[],
@@ -2297,11 +2324,11 @@ export function requeueBuy(b: Buy, next: { npc: string; npcId: number; tile: Til
 export const AT_START = 20;
 // The buys to make after the gathers: a seller at the start, of an item that no gather uses (`gatherInputs`: the gather
 // tools and the ingredients of its recipes). With no gathers every buy is early.
-export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: ReadonlySet<number>, gathers: number): { early: Buy[]; late: Buy[] } {
+export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: ReadonlySet<number>, gathers: number, reach = AT_START): { early: Buy[]; late: Buy[] } {
     const early: Buy[] = [], late: Buy[] = [];
     for (const b of buys) {
         const atStart = gathers > 0 && !gatherInputs.has(b.id) && b.tile.level === start.level
-            && Math.max(Math.abs(b.tile.x - start.x), Math.abs(b.tile.z - start.z)) <= AT_START;
+            && Math.max(Math.abs(b.tile.x - start.x), Math.abs(b.tile.z - start.z)) <= reach;
         (atStart ? late : early).push(b);
     }
     return { early, late };

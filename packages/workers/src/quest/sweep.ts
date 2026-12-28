@@ -124,6 +124,8 @@ import {
     shopFailedSpawns,
     shopKnownEmpty,
     START_SHOP_REACH,
+    startShopReach,
+    zombiequeenLightNeeds,
     noTollBank,
     sweepCarry,
     carryGathers,
@@ -2301,6 +2303,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const rows = (): Item[] => viewRows ?? (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the
             // plan, so that the plan finds it in the pack and sends no gather to a candle spawn.
+            if (quest === 'zombiequeen' || jungle) {
+                base = zombiequeenLightNeeds(base, pack(), rows());
+                need = zombiequeenLightNeeds(need, pack(), rows());
+            }
             const lights = lightPlan(need, pack(), rows());
             if (lights.length) {
                 if (viewRows) {
@@ -2483,7 +2489,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const it = catalogItem(id);
                 // The seller that the shop plan buys from (the first ranked from here) stands at the quest start.
                 const n = it && id !== COINS ? ranked(it.debugname, here())[0] : undefined;
-                return !!n && n.tile.level === preset.position.level && travelDistance(n.tile, preset.position as Tile) <= START_SHOP_REACH;
+                return !!n && n.tile.level === preset.position.level && travelDistance(n.tile, preset.position as Tile) <= startShopReach(quest);
             };
             const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
                 const plan = (sell: (id: number) => number) => {
@@ -3143,7 +3149,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
             const stageReserve = stagingReserve(need, food);
-            const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length);
+            const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length, startShopReach(quest));
             if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
                 const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
                 if (loaf) {

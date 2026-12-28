@@ -679,6 +679,31 @@ test('buys from a seller at the quest start run after the gathers; a gather inpu
     expect(buysAtStart([buy(1823, { ...shantay, level: 1 })], start, new Set(), 1).late).toEqual([]);
 });
 
+test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombiequeen meals by food heal', async () => {
+    const { zombiequeenLightNeeds, startShopReach, buysAtStart, dropSpareMeals } = await import('../src/quest/sweep-plan');
+    const items = (...ids: number[]) => ids.map((id) => ({ id, count: 1 }));
+    // Owned torch (596) + tinderbox (590) replaces lit candle (33) with torch_lit (594).
+    const needTorch = zombiequeenLightNeeds(new Map([[33, 1], [954, 1]]), [], items(596, 590));
+    expect([...needTorch.entries()]).toEqual([[954, 1], [594, 1]]);
+    // Already-lit torch (594) also replaces 33.
+    expect([...zombiequeenLightNeeds(new Map([[33, 1]]), items(594), []).entries()]).toEqual([[594, 1]]);
+    // Owned lit candle (33) or unlit candle (36) keeps 33.
+    expect([...zombiequeenLightNeeds(new Map([[33, 1]]), items(33), items(596, 590)).entries()]).toEqual([[33, 1]]);
+    expect([...zombiequeenLightNeeds(new Map([[33, 1]]), [], items(36, 596, 590)).entries()]).toEqual([[33, 1]]);
+    // Jiminua (43 tiles from Trufitus) is within junglepotion's start shop reach (50).
+    expect(startShopReach('junglepotion')).toBe(50);
+    expect(startShopReach('desertrescue')).toBe(20);
+    const trufitus = { x: 2810, z: 3086, level: 0 };
+    const jiminua = { x: 2767, z: 3122, level: 0 };
+    const buy = (id: number) => ({ id, count: 1, name: String(id), npcId: 560, npc: 'Jiminua', tile: jiminua });
+    expect(buysAtStart([buy(952), buy(1755)], trufitus, new Set(), 1, startShopReach('junglepotion')).late.map((b) => b.id)).toEqual([952, 1755]);
+    // At 99 HP (need 40 heal), Salmon (9 HP) caps to 5 slots while Bread (4 HP) caps to 10.
+    const food = new Map([[329, 10], [2309, 10]]);
+    dropSpareMeals(food, 'zombiequeen', 99);
+    expect(food.get(329)).toBe(5);
+    expect(food.get(2309)).toBe(10);
+});
+
 test('a late buy that a gather replan already bought is not bought again', async () => {
     const { lessBought } = await import('../src/quest/sweep-plan');
     const shantay = { x: 3304, z: 3124, level: 0 };

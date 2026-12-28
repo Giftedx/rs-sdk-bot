@@ -391,6 +391,7 @@ describe('the cuts of an account order', () => {
             const nails = step(row, 'steel-nails.ts');
             expect(nails.args).toEqual(expect.arrayContaining(['QUEST=dragon', 'GUILD_COAL=1', 'STEEL_SUPERHEAT=1']));
             expect(nails.args.some(a => a.startsWith('PACK_KEEP='))).toBe(row === 'knights-sword');
+            expect(nails.args.includes('BRONZE_WIRE=4')).toBe(row === 'knights-sword');
         }
         // The order: the trip before the Magic of Imp Catcher, and the ritual behind the meats.
         const at = (row: string) => NEXT.indexOf(row);

@@ -1826,6 +1826,7 @@ export function shiloPlace(here: { x: number; z: number; level: number }): Shilo
     return within(2880, 9472, 2943, 9535) ? 'rashiliyia' : undefined;
 }
 
+const SHILO_LIGHTS = [33, 32, 594] as const;
 const SHILO_ITEM = {
     spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, tattered: 607, crumpled: 608, zadimus: 610,
     shard: 604, key: 605, pommel: 623, ivoryBeads: 618, beads: 616, corpse: 609,
@@ -1839,7 +1840,7 @@ export function shiloSpent(stage: number, held: (id: number) => number = () => 0
     const beads = stage >= S.remains || held(I.beads) > 0;
     const key = stage >= S.tombOpen || held(I.key) > 0;
     return [
-        ...(stage >= S.dugMound ? [I.spade] : []), ...(stage >= S.litMound ? [I.candle] : []), ...(stage >= S.ropedMound ? [I.rope] : []),
+        ...(stage >= S.dugMound ? [I.spade] : []), ...(stage >= S.litMound ? SHILO_LIGHTS : []), ...(stage >= S.ropedMound ? [I.rope] : []),
         ...(beads ? [I.wire] : []), ...(beads && key ? [I.chisel] : []), ...(stage >= S.tombDoor ? [I.bones] : []),
     ];
 }
@@ -1866,7 +1867,7 @@ export function shiloInPlace(stage: number, here: { x: number; z: number; level:
     const S = SHILO_STAGE, I = SHILO_ITEM;
     const has = (id: number) => held(id) > 0;
     if (stage >= S.remains) return has(I.corpse) ? stage : undefined;
-    const mound = (stage >= S.dugMound || has(I.spade)) && (stage >= S.litMound || has(I.candle)) && (stage >= S.ropedMound || has(I.rope));
+    const mound = (stage >= S.dugMound || has(I.spade)) && (stage >= S.litMound || SHILO_LIGHTS.some(has)) && (stage >= S.ropedMound || has(I.rope));
     const pommel = stage < S.dolmen || has(I.pommel);
     const beads = has(I.beads) || (stage < S.tombOpen && has(I.wire) && (has(I.ivoryBeads) || (pommel && has(I.chisel))));
     const shard = stage < S.dolmen || has(I.zadimus) || has(I.shard);
