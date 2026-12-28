@@ -8,7 +8,7 @@
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
 import { OVERWORLD_BANKS, ensureBankOpen, findNearestBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, openBot, settle } from '../../packages/core/src/bot';
-import { parsePackKeep, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
+import { depositAllFast, packKeepNeedsBank, parsePackKeep, type PackKeepItem, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { MINE_SOURCES, dueTarget, respawnSpotter } from '../../packages/core/src/gather';
@@ -560,16 +560,18 @@ export async function makeSteelSpace(s: Session, missing: number, spareLog: bool
  * PACK_KEEP=<item id>:<count>,...: what the next rows carry. The trip takes it at the Falador west bank between the furnace
  * and the anvil, 14 tiles off that walk, because the ores fill the pack before it.
  */
-async function takeNextKit(s: Session, keep: Stock) {
-    const bank = s.bankView?.();
-    if (!keep.some(k => held(s, k.id) < k.amount && (!bank || countById(bank, k.id) > 0))) return;
+async function takeNextKit(s: Session, keep: readonly PackKeepItem[]) {
+    if (!packKeepNeedsBank(keep, s.sdk.getInventory(), s.bankView?.())) return;
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    const keepIds = new Set(keep.flatMap(k => [k.id, ...(k.alts ?? [])]));
+    const dropIds = [KNIFE, NORMAL_LOG].filter(id => !keepIds.has(id) && held(s, id) > 0);
+    if (dropIds.length) await depositAllFast(s as any, dropIds);
     await withdrawPackKeep(s as any, keep);
     await s.bot.closeBank();
 }
 
-export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean; superheat?: boolean; keep?: Stock; least?: number; bronzeWire?: number } = {}) {
+export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean; superheat?: boolean; keep?: readonly PackKeepItem[]; least?: number; bronzeWire?: number } = {}) {
     const start = s.tick();
     let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     const axeWanted = (ids: Iterable<number>) =>
@@ -713,7 +715,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     return finishSteelTrip(s, { bars, nails, axe, spareLog, start, guildCoal, superheat, keep, bronzeWire });
 }
 
-export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; guildCoal?: boolean; superheat?: boolean; keep?: Stock; bronzeWire?: number }) {
+export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; guildCoal?: boolean; superheat?: boolean; keep?: readonly PackKeepItem[]; bronzeWire?: number }) {
     const { bars, nails, start } = plan;
     let axe = plan.axe;
     // The adamant pack needs 29 slots with the tools and the coins. The next chop takes a new log from the trees.

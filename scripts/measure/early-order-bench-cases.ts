@@ -150,6 +150,26 @@ function ritualCases(): BenchCase[] {
         ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /) && meats(bothEntries(s))),
         chain('extra:ritual-order-after-nails', [SQUIRE_STOPS, `${NAILS_NEW} ${NAILS_KEEP}`, DRUID, BALL], live, s => done(s) && meats(s)),
         chain('extra:ritual-order-live', [SQUIRE, NAILS_NEW, BALL], live),
+        // Post-knights-sword HardRockCafe state at Doric's anvil with all 4 raw meats, cheese, gloves, bronze wire, and 4 salmon
+        // on hand (19 slots, 9 free): both Druidic Ritual and Witch's House skip Falador West Bank completely.
+        chain('extra:ritual-kit-on-hand', [DRUID, BALL], {
+            position: { x: 2951, z: 3451, level: 0 },
+            varps: { 17: 14, 29: 2, 31: 100, 65: 10, 107: 5, 111: 9, 122: 7, 160: 2, 172: 1 },
+            skills: {
+                Attack: 99, Strength: 83, Hitpoints: 45, Defence: 1, Prayer: 47, Magic: 58,
+                Smithing: 83, Mining: 70, Fishing: 99, Cooking: 99, Thieving: 99,
+            },
+            inventory: [
+                ...items({ 1539: 12, 1357: 1, 1265: 1, 2347: 1, [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1, [CHEESE]: 1, [GLOVES]: 1, [COINS]: 100 }),
+                ...Array.from({ length: 4 }, (): Stack => ({ id: 1794, count: 1 })),
+                ...Array.from({ length: 4 }, (): Stack => ({ id: 329, count: 1 })),
+            ],
+            bank: items({ 329: 29, 333: 11, [LAW]: 87, [AIR]: 198, [WATER]: 25, [FIRE]: 44, 557: 12, [KNIFE]: 1, 1511: 1, [COINS]: 3690 }),
+        }, s => done(s)
+            && line(s, /RESULT ok qp=4 /)
+            && (s.match(/^(?:\s*\| )?QUEST_SWEEP_BANK_SKIP /gm) ?? []).length >= 2
+            && !line(s, /QUEST_SWEEP_BANK /)
+            && line(s, /QUEST_PASSING_SHOP \{"shop":"Jatix",.*"bought":\[229,233\]/)),
     ];
 }
 
