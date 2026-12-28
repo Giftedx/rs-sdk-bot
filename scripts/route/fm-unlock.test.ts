@@ -269,3 +269,47 @@ test("the pack brings the starter runes for Betty's shelf, and one mind rune sta
     // Waterfall Quest lacks no earth rune, or its stop is off: the runes go to the bank with the rest.
     expect(moves({ 995: 25 }, { 558: 15, 559: 2 }, []).ids).toEqual(new Set([946, 1511, 995]));
 });
+
+test('a five-slot shortage wears sword, shield, bronze arrows, and leather gloves and eats shrimps', async () => {
+    const pack4 = [{ id: 1277, slot: 0 }, { id: 1171, slot: 1 }, { id: 882, slot: 2 }, { id: 1059, slot: 3 }];
+    expect(starterWear(4, pack4, [])).toEqual([1277, 1171, 882, 1059]);
+    expect(starterWear(4, pack4, [{ slot: 13 }])).toEqual([1277, 1171, 1059]);
+    expect(starterWear(4, pack4, [{ slot: 9 }])).toEqual([1277, 1171, 882]);
+    expect(starterWear(4, pack4, [{ slot: 13 }, { slot: 9 }])).toEqual([1277, 1171]);
+
+    let tick = 0;
+    const actions: { slot: number; optionIndex: number }[] = [];
+    const worn: { slot: number }[] = [];
+    const pack = [...pack4, { id: 315, slot: 4 }];
+    const listeners = new Set<() => void>();
+    const slotById = new Map<number, number>([[1277, 3], [1171, 5], [882, 13], [1059, 9]]);
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async ({ slot, optionIndex }: { slot: number; optionIndex: number }) => {
+            actions.push({ slot, optionIndex });
+            const idx = pack.findIndex(i => i.slot === slot);
+            if (idx >= 0) {
+                const [item] = pack.splice(idx, 1);
+                const wornSlot = slotById.get(item!.id);
+                if (wornSlot !== undefined) worn.push({ slot: wornSlot });
+            }
+        },
+        sdk: { getInventory: () => pack, getEquipment: () => worn, getState: () => ({}) },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        await starterRoom(s as unknown as Parameters<typeof starterRoom>[0], () => pack.length);
+        expect(pack).toEqual([]);
+        expect(actions).toEqual([
+            { slot: 0, optionIndex: 2 },
+            { slot: 1, optionIndex: 2 },
+            { slot: 2, optionIndex: 2 },
+            { slot: 3, optionIndex: 2 },
+            { slot: 4, optionIndex: 1 },
+        ]);
+    } finally { clearInterval(timer); }
+});

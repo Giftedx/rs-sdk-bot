@@ -1712,8 +1712,8 @@ const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: Ironm
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
 /** The coins of plan-stages.ts EARLY_LUNDAIL_BUY from a full shelf, less the runes of the tutorial. */
 const EARLY_LUNDAIL_COINS = 14_054;
-/** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late). */
-const COOK_LATE_SARDINE_TICKS = 35, COOK_LATE_SARDINE_COINS = 180;
+/** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late, +61 t mean on fish-3t-shilo). */
+const COOK_LATE_SARDINE_TICKS = 61, COOK_LATE_SARDINE_COINS = 180;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },

@@ -155,9 +155,9 @@ export function fmUnlockKit(env: Readonly<Record<string, string | undefined>> = 
     return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null, waterfall: env.FM_UNLOCK_WATERFALL === '1', cheese: env.FM_UNLOCK_CHEESE === '1' };
 }
 
-/** The starter sword and shield: worn, they free two slots for logs. */
-const STARTER_WEAR = [{ id: 1277, slot: 3 }, { id: 1171, slot: 5 }];
-/** The starter sword and shield that a pack `short` slots too full puts on, none on an occupied slot. */
+/** Starter gear that can be worn to free pack slots for logs: sword, shield, bronze arrows, leather gloves. */
+const STARTER_WEAR = [{ id: 1277, slot: 3 }, { id: 1171, slot: 5 }, { id: 882, slot: 13 }, { id: 1059, slot: 9 }];
+/** The starter gear that a pack `short` slots too full puts on, none on an occupied slot. */
 export const starterWear = (short: number, pack: readonly { id: number }[], worn: readonly { slot: number }[]): number[] =>
     short > 0 ? STARTER_WEAR.filter(w => pack.some(i => i.id === w.id) && !worn.some(e => e.slot === w.slot)).map(w => w.id).slice(0, short) : [];
 
@@ -197,6 +197,11 @@ async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs:
         for (const { id, amount } of moves.give) await s.direct({ type: 'bankDeposit', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, amount, reason: 'SDK' });
     } catch (err) { why = String(err); }
     await s.bot.closeBank();
+    for (const w of STARTER_WEAR) {
+        if (!keep.has(w.id) || s.sdk.getEquipment().some(e => e.slot === w.slot)) continue;
+        const item = s.sdk.getInventory().find(i => i.id === w.id);
+        if (item) await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 2, reason: 'SDK' });
+    }
     console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: !why, ...(why ? { why } : {}), banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
 }
 
