@@ -973,6 +973,17 @@ test('a fight job with no food in the bank or the pack ends with RESULT fail no 
  }finally{g.stop();}
 });
 
+// Route chain 52351696789 seed 18: an account with 99 Hitpoints and 99 Defence had no food left, and the talisman row
+// ended at the bank, although its admission asks for no food.
+test('a fight job whose Hitpoints cover the fight goes on with no food in the bank',async()=>{
+ const g=bankingCombat([],[]);
+ g.s.sdk.getSkill=(name:string)=>({name,level:99,baseLevel:99,experience:0});
+ try{
+  const r=await runGenericCombatSession(g.s,{target:'giant',cap:120,env:{},walk:g.walk,stop:()=>false});
+  expect(r.bankTrips).toBe(1);expect(r.detail).not.toContain('no food');
+ }finally{g.stop();}
+});
+
 test('with BANK_PACK=1 a bank trip banks the items of an earlier job, keeps the combat kit and goes on with the job',async()=>{
  // Magicwanda's leftovers beside kit that the loop, the eat guard and the walker read: a Shark, Coins and a Law rune.
  const g=bankingCombat([{id:1438,name:'Air talisman'},...Array.from({length:24},()=>({id:1436,name:'Rune essence'})),
