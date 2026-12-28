@@ -1051,8 +1051,14 @@ export function statRandomChance(level: number, low: number, high: number): numb
 // tries than leave a ROLL_PACK_RISK risk. Chickens give about 2.3 ticks a feather (22 kills, 110 feathers, 250 ticks);
 // the dart's refill trip (quest-desertrescue.ts gatherLumbridgeFeathers) walks out of the Bedabin camp, through the
 // Shantay Pass to the Lumbridge chickens and back, about 620 tiles, and gathers 60 feathers: about 450 ticks.
-export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number; unitTicks: number; missTicks: number }[]>> = {
-    desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254, unitTicks: 2.3, missTicks: 450 }],
+// `shop` sells the item at the quest start, so the sweep takes what the account owns and buys more tries there on its way
+// (rollKit, rollShopBuys). Shantay had feathers on 34 of 45 live opens (packages/practice/src/live-shelves.json), at 2
+// coins each from a full shelf of 500: `unitTicks` is their price in ticks of coin income, and `missTicks` the way back
+// to him from the Bedabin camp. The chickens instead held a live run for 171 ticks on the way.
+type RollShop = { npc: string; npcId: number; tile: Tile; unitTicks: number; missTicks: number };
+export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number; unitTicks: number; missTicks: number; shop?: RollShop }[]>> = {
+    desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254, unitTicks: 2.3, missTicks: 450,
+        shop: { npc: 'Shantay', npcId: 836, tile: { x: 3304, z: 3123, level: 0 }, unitTicks: 0.15, missTicks: 170 } }],
 };
 export const ROLL_PACK_RISK = 1 / 50;
 export function refillTries(p: number): number {
@@ -1079,6 +1085,36 @@ export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, 
         out.set(r.id, Math.max(out.get(r.id)!, rollTries(p, r.each, r.unitTicks, r.missTicks) * r.each));
     }
     return out;
+}
+/** The items that a roll with a shop at the quest start is worth (ROLL_PACK `shop`). */
+const rollShopWant = (r: (typeof ROLL_PACK)[string][number], level: (skill: string) => number): number =>
+    rollTries(statRandomChance(level(r.skill), r.low, r.high), r.each, r.shop!.unitTicks, r.shop!.missTicks) * r.each;
+/**
+ * The need of a rolled step whose item the shop at the quest start sells: what the account owns, from one try to all
+ * that are worth it. So no walk and no kill goes for the rest, which rollShopBuys buys. `stocked` is false for a shop
+ * whose shelf is known to be empty, and then the pack of rollQuestPack stays.
+ */
+export function rollKit(quest: string, need: Map<number, number>, owned: (id: number) => number, level: (skill: string) => number, stocked: (npcId: number, id: number) => boolean): Map<number, number> {
+    const rolls = (ROLL_PACK[quest] ?? []).filter((r) => need.has(r.id) && r.shop && stocked(r.shop.npcId, r.id));
+    if (!rolls.length) return need;
+    const out = new Map(need);
+    for (const r of rolls) out.set(r.id, Math.min(rollShopWant(r, level), Math.max(r.each, owned(r.id))));
+    return out;
+}
+/** The tries beyond the need of rollKit, from the shop at the quest start. `atLeast: 0` keeps a short shelf from failing the sweep. */
+export function rollShopBuys(o: { quest: string; need: ReadonlyMap<number, number>; coins: number; level: (skill: string) => number; stocked: (npcId: number, id: number) => boolean }): { buys: Buy[]; extraCoins: number } {
+    const buys: Buy[] = [];
+    let extraCoins = 0;
+    for (const r of ROLL_PACK[o.quest] ?? []) {
+        const it = catalogItem(r.id);
+        if (!r.shop || !it || !o.need.has(r.id) || !o.stocked(r.shop.npcId, r.id)) continue;
+        const price = 3 * Math.max(1, it.cost);
+        const count = Math.min(rollShopWant(r, o.level) - o.need.get(r.id)!, Math.floor((o.coins - extraCoins) / price / r.each) * r.each);
+        if (count <= 0) continue;
+        extraCoins += price * count;
+        buys.push({ id: r.id, count, name: it.name, npcId: r.shop.npcId, npc: r.shop.npc, tile: r.shop.tile, atLeast: 0 });
+    }
+    return { buys, extraCoins };
 }
 // The gather rows that take pack slots. Milk goes into a carried bucket. A use or combine row turns an ingredient into the
 // product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an

@@ -62,6 +62,8 @@ import {
     visitedShopSeller,
     withOwnedWeapon,
     rollQuestPack,
+    rollKit,
+    rollShopBuys,
     questWornKit,
     teleportWalkFare,
     HECKEL_DUST,
@@ -2391,6 +2393,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             wornKit = wornKitPlan(quest, castStaff(rows(), true), pack(), rows(), s.sdk.getEquipment(), fireKit(rows()), baseLevel('Attack'));
             need = withJungleChainBread(wornKit.need, quest, process.env.QUEST_CHAIN_NEXT, baseLevel('Hitpoints'), pack(), rows());
+            const rollStocked = (npcId: number, id: number) => {
+                const title = sellersByDistance(catalogItem(id)!.debugname, here()).find((x) => x.npcId === npcId)?.title;
+                return !shopKnownEmpty(account, title, id) && !shelfCamped(account, title, id);
+            };
+            need = rollKit(quest, need, (id) => countItems(pack(), id) + countItems(rows(), id), baseLevel, rollStocked);
             const questNeed = need;
             const emptied = emptySteps(need, pack(), rows());
             if (emptied.steps.length) need = emptied.need;
@@ -2651,6 +2658,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_LATER_VIALS ${JSON.stringify(vials.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })))}`);
                 shop.buys.push(...vials.buys);
                 shop.coins += vials.extraCoins;
+            }
+            const rolls = rollShopBuys({
+                quest, need, level: baseLevel, stocked: rollStocked,
+                coins: Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0)),
+            });
+            if (rolls.buys.length) {
+                console.log(`QUEST_SWEEP_ROLL_BUYS ${JSON.stringify(rolls.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })))}`);
+                shop.buys.push(...rolls.buys);
+                shop.coins += rolls.extraCoins;
             }
             // After the prestage merges, which can raise a count and its atLeast.
             spareBuys(shop.buys, gather.still);

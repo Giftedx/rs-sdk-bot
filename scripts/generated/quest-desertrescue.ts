@@ -15,7 +15,7 @@
 // gives the stage of its journal (packages/workers/src/quest/resume.ts); the place and the pack say the rest.
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
-import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
+import { ROLL_PACK, refillTries, rollTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
 import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
 import { inMineJail, leaveMineJail } from '../../packages/core/src/walk';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
@@ -465,7 +465,10 @@ try {
         // Keep the expected-cost opening pack. On a miss, price the risk of
         // another crossing and collect complete rolls from our own kills.
         const rule = ROLL_PACK.desertrescue![0]!;
-        const featherTarget = () => rule.each * refillTries(statRandomChance(q.s.sdk.getSkill('Fletching')?.level ?? 10, rule.low, rule.high));
+        const chance = () => statRandomChance(q.s.sdk.getSkill('Fletching')?.level ?? 10, rule.low, rule.high);
+        const featherTarget = () => rule.each * refillTries(chance());
+        // Shantay sells the rest at the pass. A short shelf that gives the opening pack sends the account back too.
+        const featherLeast = () => rule.each * rollTries(chance(), rule.each, rule.unitTicks, rule.missTicks);
         const gatherLumbridgeFeathers = async () => {
             const target = featherTarget();
             await q.walk('to lumbridge chickens', [{ x: 3229, z: 3298, tol: 3 }]);
@@ -482,8 +485,8 @@ try {
         // way to them, past the bank and the shop at the pass.
         for (let trip = 0; trip < 3 && !q.has(ITEM.dart); trip++) {
             await northward();
-            if (q.near(3306, 3121, 15)) await shantayStock(ITEM.feather, featherTarget());
-            if (q.cnt(ITEM.feather) < featherTarget()) await gatherLumbridgeFeathers();
+            if (q.near(3306, 3121, 15)) await shantayStock(ITEM.feather, featherTarget(), /^feather$/i);
+            if (q.cnt(ITEM.feather) < featherLeast()) await gatherLumbridgeFeathers();
             await fletchDart();
         }
         if (!q.has(ITEM.dart)) await q.fail('no dart');
