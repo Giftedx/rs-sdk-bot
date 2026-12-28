@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { loadRoamers, parseRoamer } from '../src/danger';
 import { LOGOUT_QUIET_TICKS, combatEndText, combatSquares, confirmedLogout, finishCombat, leaveCombat, nearestSafeTile, outside, safeCandidates, type CombatLeave } from '../src/combat-end';
+import { wildernessExit } from '../src/combat-leave';
 import { defaultEatAt, questFoodDefinitions, registerSessionEater } from '../src/sustain';
 import { waitTicks } from '../src/ticks';
 
@@ -296,9 +297,9 @@ test('the result line of a combat worker ends with the ticks of the end step and
     expect(line).toBe('RESULT fail Error: bank retreat failed endTicks=0 endUnderAttack=true endLeft=false endQuiet=false endTiles=0 endEats=0 endDetail="Error: route data missing" logout=timeout logoutTries=3');
 });
 
-test('an account that a player hunts in the Wilderness runs south, and eats each meal that heals in full', async () => {
+test.each([[Infinity, 1, 12], [40, 2, 44]])('an account that a player hunts in the Wilderness runs south and eats each meal that heals in full (walks of %p tiles, %p runs)', async (walkTiles, runs, chaseTiles) => {
     const heal = questFoodDefinitions().get(TROUT)!.heal;
-    // 45 of 60 is above the usual eat level. The hunter hits until the account is 12 tiles away, and turns away between two hits.
+    // 45 of 60 is above the usual eat level. The hunter hits until the account is `chaseTiles` away, and turns away between two hits.
     let tick = 100, z = 3745, lastHit = 100, hp = 60 - heal - 1, stops = 0;
     const pack = [TROUT, TROUT], callbacks = new Set<() => void>(), eats: number[] = [], targets: { x: number; z: number }[] = [];
     const state = () => ({ player: { worldX: 3226, worldZ: z, level: 0, combatLevel: 126, combat: { inCombat: tick - lastHit < 8, lastDamageTick: lastHit } }, nearbyNpcs: [], autoRetaliateEnabled: false,
@@ -311,11 +312,16 @@ test('an account that a player hunts in the Wilderness runs south, and eats each
     try {
         const end = await leaveCombat(s, { log: () => {}, walk: async () => { throw Error('no safe tile stops a player'); }, run: async (to, stop) => {
             targets.push(to);
-            while (!stop()) { if (3745 - z < 12) lastHit = tick; z -= 2; await new Promise(r => setTimeout(r, 2)); }
+            for (const from = z; !stop() && from - z < walkTiles;) { if (3745 - z < chaseTiles) lastHit = tick; z -= 2; await new Promise(r => setTimeout(r, 2)); }
             stops++;
         } });
         expect(end).toMatchObject({ underAttack: true, left: true, quiet: true, eats: 1 });
-        expect(targets).toEqual([{ x: 3226, z: 3514, level: 0 }] as never);
-        expect([stops, eats]).toEqual([1, [59]]);
+        expect(targets).toEqual(Array(runs).fill({ x: 3226, z: 3514, level: 0 }));
+        expect([stops, eats]).toEqual([runs, [59]]);
     } finally { clearInterval(timer); }
 }, 30_000);
+
+test('the way out of the Wilderness is the south edge, or the gate below Edgeville for the dungeon', () => {
+    expect(wildernessExit({ x: 3004, z: 3937, level: 0 })).toEqual({ x: 3004, z: 3514, level: 0 });
+    expect(wildernessExit({ x: 3120, z: 9950, level: 0 })).toEqual({ x: 3132, z: 9912, level: 0 });
+});
