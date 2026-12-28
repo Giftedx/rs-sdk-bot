@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -78,6 +78,10 @@ describe('passing stops', () => {
         expect(take(48_000, 4)).toEqual([]);
         expect(take(1_000, 3)).toEqual([]);
         expect(take(48_000, 3, {})).toEqual([]);
+        // The bank visit keeps the slots of the five meals free of the next quests' kit.
+        const slots = (coins: number, salmon: number, env: Record<string, string> = ON) => passingSlots('scorpion', horror('not started'), { pack, bank: bank(coins, salmon) }, env);
+        expect([slots(48_000, 3), slots(48_000, 4), slots(1_000, 3), slots(48_000, 3, {})]).toEqual([5, 0, 0, 0]);
+        expect(passingSlots('grail', horror('not started'), { pack, bank: bank(48_000, 3) }, ON)).toBe(0);
         // The coins of the two shops come as one withdrawal.
         const both = [...horror('not started'), { name: 'Big Chompy Bird Hunting', state: 'not started' }];
         expect(passingWithdraw('scorpion', both, { pack, bank: bank(48_000, 0), free: 19 }, ON)).toEqual([{ id: COINS, count: HORROR_MEAL_COINS + HUDO_COINS }]);

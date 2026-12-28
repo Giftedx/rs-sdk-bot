@@ -1104,3 +1104,27 @@ test('safe: half of the maximum Hitpoints is not enough, and a floor that stoppe
     floor.stop();
     expect(floor.safe()).toBe(false);
 });
+
+test('eats that a knockout drops never start an escape once the server carries the player to the jail', () => {
+    const lobsters = [{ slot: 0, id: 379, name: 'Lobster', count: 7, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    const run = (jail: boolean) => {
+        const { w, s, client, advance, hit } = world({ hp: 63, max: 77, inventory: structuredClone(lobsters), at: { x: 2803, z: 2733 } });
+        const { floor, lines } = start(s);
+        advance(2);
+        // The knockout: the server drops each input of the held player, and the jump to the cell ends the hold.
+        const send = client.executeBotAction;
+        client.executeBotAction = (a: any) => (a.type === 'useInventoryItem' ? { success: true } : send(a));
+        hit(30);
+        advance(6);
+        if (jail) { w.x = 2776; w.z = 2793; }
+        advance(4);
+        client.executeBotAction = send;
+        advance(4);
+        return { floor, lines, eaten: w.eaten };
+    };
+    const jailed = run(true);
+    expect(jailed.lines.filter(l => l.startsWith('HP_FLOOR escape '))).toEqual([]);
+    expect(jailed.eaten).toBeGreaterThan(0);
+    // The same dropped eats with no jump still start the escape.
+    expect(run(false).floor.escaping()).toBe(true);
+});
