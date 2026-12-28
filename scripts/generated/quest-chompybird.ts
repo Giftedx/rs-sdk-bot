@@ -173,14 +173,16 @@ try {
                 const pIdx = (q.st()?.player as { index?: unknown } | undefined)?.index;
                 return typeof pIdx === 'number' && Number.isInteger(pIdx) && pIdx >= 0 ? pIdx : undefined;
             };
+            const wolfPfm = prayLevel >= 43 ? q.protectPrayer(PFM) : undefined;
             const releaseWolfPrayer = () => {
                 if (!wolfHold) return;
                 const active = q.st()?.prayers?.activePrayers;
                 for (const idx of wolfOffence) {
                     if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 }
-                // The guard flicks a prayer that a holder left on until the session ends, and each flick clears a Make X craft.
-                if (active?.[PFM]) {
+                // Keep Protect from Melee on when prayer-guard is active so the guard adopts it into owned
+                // across the handoff and drops it once no wolf threatens.
+                if (!q.prayerGuardOn() && active?.[PFM]) {
                     void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 }
                 wolfHold.release();
@@ -266,6 +268,7 @@ try {
                 }
             } finally {
                 releaseWolfPrayer();
+                wolfPfm?.release();
             }
             if (q.cnt(ITEM.tips) < targetTips && !q.has(ITEM.tips)) await q.fail('wolf bones');
         };

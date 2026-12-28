@@ -699,7 +699,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
-        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) { lost = { pending, at: now }; pending = { kind: 'none' }; }
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem' || pending.type === 'useItemOnItem') && protectMissing))) { lost = { pending, at: now }; pending = { kind: 'none' }; }
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.
