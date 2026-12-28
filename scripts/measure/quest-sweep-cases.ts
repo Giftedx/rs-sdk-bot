@@ -1752,7 +1752,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }],
         bank: [[1794, 4], [596, 1], [590, 1], [954, 3], [329, 24], [563, 80], [556, 174], [995, 12022]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s)
-        && /PLAN_ROW_SKIP.*"bronze-wire\.ts/.test(s)
+        && /PLAN_ROW_SKIP.*"step":"scripts\/route\/bronze-wire\.ts/.test(s)
         && /QUEST_SWEEP_LIGHT \{"lights":\[\{"lit":594,"unlit":596,"count":1\}\],"made":\{"594":1\}/.test(s)
         && /QUEST_SWEEP_BUY \{"item":952,/.test(s)
         && /QUEST_SWEEP_BUY \{"item":1755,/.test(s)
