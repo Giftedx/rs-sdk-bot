@@ -26,7 +26,7 @@ import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCell
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
-import { censusExclude, playersIn, readWorldRoster, RESOURCE_SITES, watchSite } from '../../packages/core/src/site-census';
+import { censusExclude, playersIn, playersInView, readWorldRoster, RESOURCE_SITES, watchSite } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -227,7 +227,7 @@ if (import.meta.main) {
             return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
         };
         const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
-            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), ...(watch ? { hunters: watch.others } : {}) }
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => [...new Set([...(watch?.others() ?? []), ...playersIn(playersInView(q.s.sdk.getState()), RESOURCE_SITES['wild-course'], wild?.exclude ?? new Set([parsed.account.toLowerCase()]))])] }
             : undefined;
         const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
         let bank = await lundailStartBank(handle, laps);

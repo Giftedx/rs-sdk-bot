@@ -133,6 +133,8 @@ const STUCK_TICKS = 3;
 const RESEND_TICKS = 3;
 // The client routes inside its build area; a farther trail tile only gives a walk to the scene edge.
 const TRAIL_REACH = 40;
+/** An attacker beside the player can stand this much nearer to a trail tile. */
+const PASS_MARGIN = 2;
 
 // A shared Bun test process can keep another file's name in argv[1].
 // A PvP test filename cannot opt unrelated sessions out of their guards.
@@ -452,7 +454,9 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const t = trail[i]!;
             if (t.level !== me.level || refused.has(key(t)) || cheb(t, me) > TRAIL_REACH || cheb(t, me) <= 1) continue;
             const d = cheb(t, danger);
-            if (d >= ESCAPE_DIST) { best = t; break; }
+            // A pursuer comes along the trail behind the player: a tile that is nearer to him leads back through him.
+            if (d + PASS_MARGIN < cheb(t, me)) continue;
+            if (d >= ESCAPE_DIST && d > here) { best = t; break; }
             if (d > bestFarD) { bestFar = t; bestFarD = d; }
         }
         if (best ?? bestFar) return { x: (best ?? bestFar)!.x, z: (best ?? bestFar)!.z, level: me.level };

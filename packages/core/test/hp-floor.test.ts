@@ -388,6 +388,30 @@ test('with no food the floor refuses script moves, walks back along its trail, a
     expect(stops.length).toBe(1);
 });
 
+test.each(['seen', 'out of sight'])('a chased player never runs back to the far end of the trail, with the attacker %s', view => {
+    // A hunter in the Wilderness bone yard: the bot came from the south-west, stood in the yard, and fled the same way.
+    const { w, s, advance, hit } = world({ hp: 99, max: 99, at: { x: 3200, z: 3720 } });
+    start(s);
+    for (let i = 0; i < 25; i++) { w.x++; w.z++; advance(1); }
+    advance(3);
+    const yard = { x: w.x, z: w.z };
+    const hunter: any = { index: 865, name: 'Hunter', combatLevel: 126, targetIndex: 32768 + SELF, x: w.x + 1, z: w.z };
+    w.players = [hunter];
+    hit(60);
+    advance(1);
+    let far = 0;
+    for (let i = 0; i < 40; i++) {
+        hunter.x = w.x + 5; hunter.z = w.z + 5;
+        if (view !== 'seen') w.players = [];
+        if (i % 5 === 0) hit(1);
+        advance(1);
+        const away = Math.max(yard.x - w.x, yard.z - w.z);
+        expect(away).toBeGreaterThanOrEqual(far - 1);
+        far = Math.max(far, away);
+    }
+    expect(far).toBeGreaterThan(20);
+});
+
 test('crossing a locked boundary breaks the trail and a rejected direction costs no tick', async () => {
     const { w, s, advance, hit, attacker } = world({ hp: 10, max: 10, at: { x: 2617, z: 3168 } });
     const { floor } = start(s);

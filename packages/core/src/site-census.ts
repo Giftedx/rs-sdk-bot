@@ -84,6 +84,10 @@ export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: Rea
     return out.sort();
 }
 
+/** The players that the game shows the account now, as rows of the feed. The feed can lag, and a practice world has none. */
+export const playersInView = (st: { player?: { level?: number } | null; nearbyPlayers?: readonly { name: string; x: number; z: number; combatLevel: number }[] } | null): RosterRow[] =>
+    (st?.nearbyPlayers ?? []).map(p => [0, p.name, p.x, p.z, st?.player?.level ?? 0, p.combatLevel]);
+
 /**
  * The other players at each site of a job, from one read of the live world feed, or null on a practice server or a feed
  * fault. The farm of the limpwurt roots and the Slayer camps choose a site with it (cheapestSite).
