@@ -137,7 +137,6 @@ describe('the failed tries of a live account', () => {
 
     test('each entry stops at the live tick of the row, and a stop that lies behind is gone', () => {
         expect(nextStop(stops, 0, 100)).toEqual({ stop: { tick: 3052, crash: true, gap: 88 }, index: 1 });
-        // The character stood 501 ticks alone after the lost connection, so the next stop is over.
         expect(nextStop(stops, 3553, 100)).toEqual({ stop: null, index: 2 });
         expect(nextStop(stops, 3100, 100)).toEqual({ stop: { tick: 154, crash: false, gap: 107 }, index: 2 });
         expect(nextStop(stops, 0, 50)).toEqual({ stop: { tick: 1526, crash: true, gap: 88 }, index: 1 });

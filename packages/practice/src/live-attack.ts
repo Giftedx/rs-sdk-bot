@@ -23,6 +23,8 @@ export interface Attack {
 export const inWilderness = (z: number): boolean => z >= 3520 && z < 3968;
 /** An attack waits until our account is this near to the live place, and ends when the account is farther away. */
 export const ATTACK_REACH = 48;
+/** A death shows this many ticks after the last hit. */
+const LAST_HIT = 8;
 /** More tiles than this in one tick are a teleport: the attackers lose the account. */
 const TELEPORT = 8;
 
@@ -72,7 +74,7 @@ export function attackTicks(world: AttackWorld) {
             const { attack, t } = play, p = accounts.find(a => a.username === play.account);
             if (p && p.hp <= 0) { close(play, 'killed'); return false; }
             if (!p || off(attack, p) || Math.max(Math.abs(p.x - play.from.x), Math.abs(p.z - play.from.z)) > TELEPORT) { close(play, 'escaped'); return false; }
-            if (t > attack.n) { close(play, 'survived'); return false; }
+            if (t > attack.n + LAST_HIT) { close(play, 'survived'); return false; }
             play.from = { x: p.x, z: p.z };
             attack.p.forEach(([combat, ...steps], i) => {
                 let now = -1;

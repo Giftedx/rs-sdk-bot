@@ -135,8 +135,17 @@ export function sessionOf(lines: Iterable<string>): Session {
         frames.push({ t, ...me, players, stageTick: part.ticks });
         if (frames.length > 400) frames.shift();
         if (/"(?:combatEvents|gameMessages)":/.test(line)) {
-            const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number; observationId: number }[]; gameMessages?: (string | { text: string })[] } }).d;
-            for (const c of d.combatEvents ?? []) if (c.type === 'damage_taken' && !told.has(`${c.tick} ${c.observationId}`)) { told.add(`${c.tick} ${c.observationId}`); if (t - c.tick < 3) hits.push([c.tick, c.damage]); }
+            const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number }[]; gameMessages?: (string | { text: string })[] } }).d;
+            // Each state repeats the last events, and two hits of one tick can be equal.
+            const inLine = new Map<string, number>();
+            for (const c of d.combatEvents ?? []) {
+                if (c.type !== 'damage_taken') continue;
+                const same = `${c.tick} ${c.damage}`, nth = (inLine.get(same) ?? 0) + 1, key = `${same} ${nth}`;
+                inLine.set(same, nth);
+                if (told.has(key)) continue;
+                told.add(key);
+                if (t - c.tick < 3) hits.push([c.tick, c.damage]);
+            }
             const words = (d.gameMessages ?? []).map(m => typeof m === 'string' ? m : m.text).join('/');
             if (/magical force stops you/.test(words)) holds.push(t);
             if (/you are dead/i.test(words) && frames.length > 1) {

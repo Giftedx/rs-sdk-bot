@@ -17,11 +17,11 @@ test('the attacker walks into view, then hits and holds the account at the live 
     const step = attackTicks(world);
     step([us(1_099)]);
     expect(seen).toEqual([]);
-    for (let t = 0; t <= 11; t++) step([us(1_100 + t)]);
+    for (let t = 0; t <= 19; t++) step([us(1_100 + t)]);
     expect(seen[0]).toBe('show 99000 90 3235,3745');
     expect(seen.indexOf('move 99000 3229,3745')).toBeLessThan(seen.indexOf('hit aiob_7 24 by 99000'));
     expect(seen.filter(s => /^h/.test(s))).toEqual(['hold aiob_7 5', 'hit aiob_7 24 by 99000', 'hit aiob_7 35 by 99000', 'hide 99000']);
-    expect(attackRuns('aiob_7')).toEqual([{ at: 100, hits: 2, ticks: 11, end: 'survived' }]);
+    expect(attackRuns('aiob_7')).toEqual([{ at: 100, hits: 2, ticks: 19, end: 'survived' }]);
     step([us(1_300)]);
     expect(attackRuns('aiob_7')).toHaveLength(1);
 });

@@ -100,9 +100,10 @@ describe('a finished cut', () => {
         const cut: Cut = { row: 'qp-mid-late', at: 0, tick: 0, tasks: 0, uncut: 12_210, live: 'WeeHaggis' }, out = 'AUDIT_STAGE {"seed":7,"i":63,"id":"qp-mid-late","ok":true,"ticks":11400}';
         const none = readCut(cut, 7, out, 'ROW_TRIES {"stops":[],"of":1,"attacks":[],"armed":0}\n', 10);
         expect(rescaled(cut, none)?.live).toBe('WeeHaggis@93');
-        const one = readCut(cut, 7, out, 'ROW_TRIES {"stops":[{"at":10913,"how":"stop"}],"of":1,"attacks":[{"at":248,"hits":7,"end":"killed"}],"armed":1}\n', 10);
+        const one = readCut(cut, 7, out, 'ROW_TRIES {"stops":[{"at":311,"how":"attack"},{"at":10913,"how":"drop","stood":88}],"of":1,"attacks":[{"at":248,"hits":7,"end":"killed"}],"armed":1}\n', 10);
         expect(rescaled(cut, one)).toBeNull();
-        expect(sweepTable([one])).toContain('stop 10913 killed 248 2/2');
+        expect(one.ticks).toBe(11_312);
+        expect(sweepTable([one])).toContain('drop 10913+88 killed 248 2/2');
         expect(liveCuts(['a', 'b'], { a: { ticks: 5, tries: {} }, b: { ticks: 6 } }, 'WeeHaggis').map(c => c.live)).toEqual(['WeeHaggis', undefined]);
     });
 

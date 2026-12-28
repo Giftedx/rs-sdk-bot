@@ -103,11 +103,11 @@ const HITPOINTS = 3;
 
 export interface CrashStand { ticks: number; left: boolean; low: number | null }
 
-/** Runs the parked world while the character of the dead first entry stands in it, until the engine takes it out. */
-export async function standAlone(port: number, account: string, fetchFn: typeof fetch = fetch): Promise<CrashStand> {
+/** Runs the parked world while the character of the dead first entry stands in it, until the engine takes it out or `most` ticks passed. */
+export async function standAlone(port: number, account: string, fetchFn: typeof fetch = fetch, most = CRASH_STAND_MAX_TICKS): Promise<CrashStand> {
     let ticks = 0, low: number | null = null;
-    while (ticks < CRASH_STAND_MAX_TICKS) {
-        const out = await fetchFn(`http://127.0.0.1:${port}/alone/100`, { method: 'POST', signal: AbortSignal.timeout(60_000) });
+    while (ticks < most) {
+        const out = await fetchFn(`http://127.0.0.1:${port}/alone/${Math.min(100, most - ticks)}`, { method: 'POST', signal: AbortSignal.timeout(60_000) });
         if (!out.ok) throw Error(`the world did not run after the crash: ${out.status} ${await out.text()}`);
         const part = await out.json() as { start: number; tick: number; standing: string[]; low: Record<string, number> };
         ticks += part.tick - part.start;
@@ -151,6 +151,8 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
         else process.env[k] = v;
     }
     assertStageGuards(process.env);
+    // The receipt check reads one such line, from the entry that ends the row (run-module.ts prints it too).
+    console.log('IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS));
     restorePracticeShops(process.env.BENCH_START_SAVE!, true);
     const flag = abortFlagPath(cut.account);
     let ticks = 0, raised = false;
@@ -198,7 +200,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     const { practiceOfflineWait } = await import('../../packages/core/src/wait-offline');
     const { advancePracticeShops, practiceShopSnapshot, startPracticeShops, writePracticeShops } = await import('../../packages/core/src/shop-memory');
     const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
-    const { onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
+    const { captureSave, onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
     const { liveStagesOf } = await import('./live-goods');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT), { account, percent } = cut.live!;
     const row = cut.module[cut.module.indexOf('--row') + 1]!, tries = liveStagesOf(account)[row]?.tries;
@@ -210,11 +212,12 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     };
     if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
     const ledgers: string[] = [], stops: { at: number; ticks: number; how: string; stood?: number }[] = [];
-    let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0;
+    // `away`: the ticks that the character stood with no client. The live records do not have them, and no attack comes in them.
+    let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0, away = 0;
     const tell = (runs: AttackRun[]) => console.log('ROW_TRIES ' + JSON.stringify({ stops, of: tries.stops.length, attacks: runs, armed: tries.attacks.length }));
     // Each stop and each attack ends at most one entry.
     for (let entry = 0; entry <= tries.stops.length + tries.attacks.length; entry++) {
-        const { stop } = nextStop(tries.stops, played, percent), lines: string[] = [], done = ledgers.length;
+        const { stop } = nextStop(tries.stops, played - away, percent), lines: string[] = [], done = ledgers.length;
         rmSync(at.flag, { force: true });
         rmSync(at.handoff, { force: true });
         const code = await at.run([import.meta.path, cut.account, FIRST, '--cut-tick', String(stop?.tick ?? NO_STOP), ...(stop?.crash ? ['--cut-crash'] : []), ...cut.module],
@@ -232,16 +235,18 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         }
         answered = runs.length;
         startPracticeShops(first.shops);
-        const alone = (await onlineState(cut.account, port)).online, how = first.raised ? stop!.crash ? 'drop' : 'stop' : 'killed';
-        let stood: number | undefined;
-        if (alone) {
-            const stand = await standAlone(port, cut.account);
-            if (!stand.left) throw Error(`the server kept the account of the dead process in the world for ${stand.ticks} ticks`);
+        const how = first.raised ? stop!.crash ? 'drop' : 'stop' : 'attack', gap = first.raised ? stop!.gap : CUT_GAP_TICKS;
+        // The character of a dead client stands alone for the live gap. The next login takes it over, as live.
+        let stood = 0, standing = false;
+        if ((await onlineState(cut.account, port)).online && first.raised && stop!.crash) {
+            const stand = await standAlone(port, cut.account, fetch, gap);
             stood = stand.ticks;
-            advancePracticeShops(stand.ticks * LIVE_TICK_MS);
+            standing = !stand.left;
+            advancePracticeShops(stood * LIVE_TICK_MS);
+            away += stood;
         }
-        await practiceOfflineWait(port, first.raised ? stop!.gap : CUT_GAP_TICKS);
-        const bytes = readFileSync(playerSavePath(cut.account));
+        if (!standing) await practiceOfflineWait(port, Math.max(1, gap - stood));
+        const bytes = standing ? (await captureSave(cut.account, port)).bytes : readFileSync(playerSavePath(cut.account));
         writeFileSync(at.save, bytes);
         writePracticeShops(at.save, practiceShopSnapshot());
         start = at.save;
@@ -253,8 +258,8 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
             console.log(line);
         }
         const { x, z, level } = parsePracticeSave(bytes).position;
-        stops.push({ at: played, ticks: first.ticks, how, ...(stood === undefined ? {} : { stood }) });
-        console.log('ROW_TRY ' + JSON.stringify({ at: played, how, position: [x, z, level], ...(stood === undefined ? {} : { stood }) }));
+        stops.push({ at: played, ticks: first.ticks, how, ...(stood ? { stood } : {}) });
+        console.log('ROW_TRY ' + JSON.stringify({ at: played, how, position: [x, z, level], ...(stood ? { stood } : {}) }));
     }
     console.log('RESULT fail row cut: the row did not end after its live tries');
     return 1;

@@ -116,8 +116,10 @@ export function readCut(cut: Cut, seed: number, out: string, log: string | null,
     const row = played && !played.ok && endedOffline(log) ? { ok: true, ticks: 0 } : played;
     const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[]; crash?: CutCrash } : null;
     const tries = log && /^ROW_TRIES (\{.*\})\r?$/m.exec(log);
+    // The live records do not count the ticks that a character stood with no client.
+    const tried = tries ? JSON.parse(tries[1]!) as RowTries : null, stood = tried?.stops.reduce((n, s) => n + (s.stood ?? 0), 0) ?? 0;
     const fail = row?.ok ? { step: null, line: null } : cutFailure(log ?? out);
-    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...(tries ? { tries: JSON.parse(tries[1]!) as RowTries } : {}), ...fail, wallMs };
+    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok && row.ticks !== null ? row.ticks - stood : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...(tried ? { tries: tried } : {}), ...fail, wallMs };
 }
 
 /** The row again when practice ended it before its first live stop: each stop at the same share of the row. */
@@ -137,7 +139,10 @@ export function recut(cut: Cut, log: string): Cut | null {
 const crashText = (c: CutCrash | undefined, end: number[] | null): string =>
     c ? `${c.stood} hp ${c.hp.join('>')} (${c.low ?? '?'})${end && c.from.join() !== end.join() ? ` from ${c.from.join(',')}` : ''}` : '-';
 /** The live tries of a row: the ticks of its stops, and the end of each attack. */
-const triesText = (t: RowTries): string => [...t.stops.map(s => `${s.how} ${s.at}${s.stood ? `+${s.stood}` : ''}`), ...t.attacks.map(a => `${a.end ?? 'attacked'} ${a.at}`), `${t.stops.length + t.attacks.length}/${t.of + t.armed}`].join(' ');
+const triesText = (t: RowTries): string => {
+    const stops = t.stops.filter(s => s.how !== 'attack');
+    return [...stops.map(s => `${s.how} ${s.at}${s.stood ? `+${s.stood}` : ''}`), ...t.attacks.map(a => `${a.end ?? 'attacked'} ${a.at}`), `${stops.length + t.attacks.length}/${t.of + t.armed}`].join(' ');
+};
 const FAILED = (r: CutResult) => (!r.planned ? 'FAILED' : r.planned.ok ? 'CRASH FAILED' : 'BOTH FAILED');
 
 export function sweepTable(results: readonly CutResult[]): string {
