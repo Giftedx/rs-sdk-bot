@@ -9,7 +9,7 @@ import { waitTicks, waitUntil, type TickSource } from './ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath } from './walk';
 
 import { LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
-import { rivalPlayer } from './prayer-guard/threats';
+import { rivalPlayer } from './prayer-guard';
 import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './retaliate';
 
 export { inWilderness, RETALIATE_OFF, RETALIATE_ON };
@@ -196,7 +196,12 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
         // A tile that a walk of this step did not reach is not chosen again.
         const failed: Tile[] = [], untried = (a: Tile, b: Tile) => failed.some(f => f.x === b.x && f.z === b.z) ? null : length(a, b);
         const run = deps.run ?? (async (to: Tile, stop: () => boolean) => {
-            await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 5 }], { maxTicks: HUNT_RUN_TICKS, noPassingAltar: true, stop });
+            // An obstacle that still moves the account ends the first walk early.
+            for (let tries = 0; tries < 5 && !stop(); tries++) {
+                const walked = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 5 }], { maxTicks: HUNT_RUN_TICKS, noPassingAltar: true, stop });
+                if (walked.ok) return;
+                if (!stop()) { log(`COMBAT_END run-again ${JSON.stringify({ tick: s.tick(), detail: walked.detail ?? '' })}`); await waitTicks(s, 2); }
+            }
         });
         let ranOut = false;
         const eater = startEndEater(s, { ...deps, hunted });
