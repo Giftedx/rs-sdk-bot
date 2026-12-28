@@ -931,6 +931,22 @@ async function stepPick(ctx: GatherCtx, g: Gather, before: number, missed: Set<s
     return 'continue';
 }
 
+/**
+ * Talks to an NPC that can walk away. The server keeps its first route while the route ends within one tile of the NPC
+ * (Player.ts naivePathToTarget), so an NPC that steps can leave the player still and the page never opens. Each new click
+ * takes a new route to the NPC's present tile. Null when a page is open or `done` holds, else the last failure text.
+ */
+export async function talkToWalking(s: Session, npc: any, done: () => boolean = () => false): Promise<string | null> {
+    let target = npc;
+    for (let attempt = 0; ; attempt++) {
+        const talked = await s.bot.talkTo(target);
+        if (done() || talked?.success || s.sdk.getDialog()?.isOpen) return null;
+        const fresh = ((s.sdk.getState() as any)?.nearbyNpcs ?? []).find((n: any) => n.id === npc.id && n.index === npc.index);
+        if (talked?.message !== 'Dialog did not open' || !fresh || fresh.reachable === false || attempt === 2) return talked?.message ?? '';
+        target = fresh;
+    }
+}
+
 async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const r = NPC_SOURCES[g.id]!, have = (id: number) => held(id);
@@ -941,18 +957,9 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     if (!npc) return { error: `${r.name} not in sight at ${r.tile.x},${r.tile.z}` };
     // An NPC indoors behind a shut door (Ned's house in Draynor) has no route: the shut door nearest it opens first.
     if (npc.reachable === false) await openDoorTo(ctx, npc, () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id === r.npc && n.reachable !== false));
-    let target = npc;
-    for (let attempt = 0; attempt < 3; attempt++) {
-        const talked = await s.bot.talkTo(target);
-        if (held(g.id) > before) return 'continue';
-        if (talked?.success || s.sdk.getDialog()?.isOpen) break;
-        const fresh = (st()?.nearbyNpcs ?? []).find((n: any) => n.id === r.npc && n.index === npc.index);
-        if (talked?.message !== 'Dialog did not open' || !fresh || fresh.reachable === false || attempt === 2) {
-            return { error: `${r.name} did not talk: ${talked?.message ?? ''}` };
-        }
-        // Reissue the approach to the same walking NPC using its current tile.
-        target = fresh;
-    }
+    const refusal = await talkToWalking(s, npc, () => held(g.id) > before);
+    if (held(g.id) > before) return 'continue';
+    if (refusal !== null) return { error: `${r.name} did not talk: ${refusal}` };
     // One dialogue page per tick: the next choice when its option shows, else continue, until the item arrives. The page
     // just clicked can stay on screen a tick before the server's next page arrives, so a page that repeats the one
     // clicked waits, a menu shown again (an earlier choice) is clicked again, and an option page that matches no
@@ -1029,7 +1036,6 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= KILL_VIEW_TILES && n.reachable !== false && !npcDead(n, st());
     const npc = killTarget(st(), ids, (s.client as { selfSlot?: unknown } | undefined)?.selfSlot)
         ?? (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => Number(a.index === tally.lost) - Number(b.index === tally.lost) || a.distance - b.distance)[0];
-    console.log(`KTRACE ${JSON.stringify({ t: s.tick(), at: here(), lost: tally.lost, fights: tally.fights, win: isAnyWindowOpen(st()), npc: npc && [npc.index, npc.id, npc.x, npc.z, npc.distance, npc.reachable, npc.inCombat, npc.hp], me: st()?.player?.combat })}`);
     tally.lost = undefined;
     // A source that has given a kill is worth its respawn (goblins return within about 50 ticks); one that shows no free
     // animal at all is left after 30. When matching targets stand behind a locked barrier (Champions' Guild coop) with no
@@ -1114,7 +1120,6 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // The server refuses an attack on an animal that another player hit in the last 8 ticks.
     const refused = gameTextWatch(() => st()?.gameMessages, /someone else is fighting that/i);
     const r: any = spell ? await cast() : await s.bot.attack(npc);
-    console.log(`KTRACE_ATTACK ${JSON.stringify({ t: s.tick(), r: { success: r?.success, message: r?.message, reason: r?.reason }, win: isAnyWindowOpen(st()) })}`);
     if (!r?.success) {
         tally.lost = npc.index;
         await waitTicks(s, refused() ? 1 : 2);

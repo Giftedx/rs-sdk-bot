@@ -20,6 +20,7 @@ import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
 import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
+import { installTickActionWaits } from './lockstep';
 import { createShim } from './shim';
 import { practicePacketCounts } from './packet-counts';
 import { connectFailedDetail, inProcessSdkConfig, loginJitterFor, observeFetch, repoRoot, vendor } from './transport';
@@ -304,6 +305,7 @@ export async function startInProcessSession(
     (deps.recordOwned ?? recordOwnedAccount)(opts.name, host);
     try { tradePartners(host); } catch { /* test doubles may omit filesystem bots dir */ }
     const bot: BotActions = new Actions(sdk);
+    installTickActionWaits(bot, () => sh.tick());
     const result: Session = {
         name: opts.name,
         sdk,

@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {BotSDK} from '../../../vendor/rs-sdk/sdk/index';
 import {ClientProt} from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import {BotActions} from '../../../vendor/rs-sdk/sdk/actions';
 import {createShim} from '../src/inprocess';
+import {installTickActionWaits} from '../src/inprocess/lockstep';
 import {trackRemoteRouteWork} from '../src/route-query';
 
 // A client whose game ticks the test fires by hand.
@@ -411,4 +413,24 @@ test('lockstep wakes immediately on route completion without 1 ms timer spinning
         if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
         if (saved.route === undefined) delete process.env.SIM_ROUTE_MS; else process.env.SIM_ROUTE_MS = saved.route;
     }
+});
+
+// Route chain 52341853122 seed 16: the Wilderness warning cancelled an attack, and the attack's 5 s of wall time held the
+// bot for 1,230 practice ticks. Live, 5 s is 13 ticks.
+test('an action effect that never comes ends after its timeout in game ticks',async()=>{
+ process.env.SIM_LOCKSTEP='1';process.env.SIM_WAIT_TICK_MS='400';
+ const {client,sdk,state}=tickClient(),shim=createShim(client as any,sdk),bot=new BotActions(sdk);
+ Object.assign(state,{dialog:{isOpen:false,options:[]},interface:{isOpen:false}});
+ try{
+  shim.start();
+  installTickActionWaits(bot,()=>shim.tick());
+  let ended='';
+  client.fire();
+  const from=shim.tick();
+  const wait=(bot as any).waitForActionCondition(()=>false,5000).then(()=>{ended='true';},(e:Error)=>{ended=`${e.message} after ${shim.tick()-from}`;});
+  for(let i=0;i<40&&!ended;i++){client.fire();await new Promise<void>(r=>setImmediate(r));}
+  await Promise.race([wait,new Promise(r=>setTimeout(r,200))]);
+  expect(ended).toBe('waitForActionCondition timed out after 13');
+  expect(await (bot as any).waitForActionCondition(()=>true,5000)).toBeTruthy();
+ }finally{shim.stop('test end');}
 });
