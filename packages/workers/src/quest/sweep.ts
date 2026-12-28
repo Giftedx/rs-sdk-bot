@@ -1851,7 +1851,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (gateItems.length) console.log(`QUEST_SWEEP_TRAVEL_ITEMS ${JSON.stringify({ quest, at: atTile(s), items: gateItems })}`);
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
         const fight = fightMeals(quest, baseLevel('Hitpoints'));
-        dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'), st()?.inventory ?? []);
+        const zombiequeenRawMeals = (quest === 'zombiequeen' || jungle)
+            ? new Map([...withFightMeals(food, 'zombiequeen', baseLevel('Hitpoints'))].filter(([id]) => MEALS.includes(id)))
+            : undefined;
+        dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'), st()?.inventory ?? [], [], base);
         if (fight) {
             for (const [id, n] of withFightMeals(food, quest, baseLevel('Hitpoints'))) food.set(id, n);
             console.log(`QUEST_SWEEP_FIGHT_MEALS ${JSON.stringify({ quest, hitpoints: baseLevel('Hitpoints'), meals: fight })}`);
@@ -2306,7 +2309,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the
             // plan, so that the plan finds it in the pack and sends no gather to a candle spawn.
             if (quest === 'zombiequeen' || jungle) {
-                dropSpareMeals(food, 'zombiequeen', baseLevel('Hitpoints'), [...pack(), ...rows()]);
                 base = zombiequeenLightNeeds(base, pack(), rows());
                 need = zombiequeenLightNeeds(need, pack(), rows());
             }
@@ -2418,6 +2420,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const emptied = emptySteps(need, pack(), rows());
             if (emptied.steps.length) need = emptied.need;
             const p = plan(need, pack(), rows());
+            if (zombiequeenRawMeals) {
+                for (const [id, count] of zombiequeenRawMeals) food.set(id, count);
+                dropSpareMeals(food, 'zombiequeen', baseLevel('Hitpoints'), pack(), rows(), need, p.withdraw);
+            }
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
             const fightShort = fightMealsShort(fight, pack(), p.withdraw, need);

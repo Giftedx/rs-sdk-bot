@@ -832,29 +832,51 @@ export const MEAL_HEAL = 12;
 // The Hitpoints level from which a quest's pack brings no meal. Nature Spirit and In Search of the Myreque cross Mort
 // Myre Swamp, where ghasts rot carried meals or take 1 to 3 Hitpoints from an account with none (ghast.rs2).
 export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90, routequest: 90 };
-export function zombiequeenMealCap(hitpoints: number, owned: readonly Item[] = []): number {
+function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number> = new Map()): number {
+    let total = 0;
+    for (const id of MEALS) {
+        const usable = Math.max(0, countItems(items, id) - (need.get(id) ?? 0));
+        if (usable > 0) total += usable * Math.max(1, foodTotalHeal(id) ?? 4);
+    }
+    return total;
+}
+
+export function zombiequeenMealCap(
+    hitpoints: number,
+    pack: readonly Item[] = [],
+    bank: readonly Item[] = [],
+    food: ReadonlyMap<number, number> = new Map([[385, 14]]),
+    need: ReadonlyMap<number, number> = new Map(),
+    questWithdraw: readonly Item[] = [],
+): number {
     const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
     const minMeals = fightMeals('zombiequeen', hitpoints);
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
-    let left = heal, count = 0;
-    for (const id of MEALS) {
-        const n = countItems(owned, id);
-        if (!n) continue;
-        const h = Math.max(1, foodTotalHeal(id) ?? 4);
-        const take = Math.min(n, Math.ceil(Math.max(0, left) / h));
-        left -= take * h;
-        count += take;
-        if (left <= 0) return Math.max(minMeals, count);
+    const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
+    if (!mealEntries.length) return breadCap;
+    for (let cap = minMeals; cap <= breadCap; cap++) {
+        const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
+        const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
+        const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
+        if (mealHealTotal(carried, need) >= heal) return cap;
     }
     return breadCap;
 }
-export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoints: number, owned: readonly Item[] = []): void {
+export function dropSpareMeals(
+    food: Map<number, number>,
+    quest: string,
+    hitpoints: number,
+    pack: readonly Item[] = [],
+    bank: readonly Item[] = [],
+    need: ReadonlyMap<number, number> = new Map(),
+    questWithdraw: readonly Item[] = [],
+): void {
     if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
     // Shilo needs three empty slots at the dolmen for the pommel, crystal and notes.
     // The first search spends the free paper even when the notes do not fit
     // (quest_zombiequeen.rs2, oploc2 zqdolmen). Reserve enough meals even for bread.
     if (quest === 'zombiequeen') {
-        const cap = zombiequeenMealCap(hitpoints, owned);
+        const cap = zombiequeenMealCap(hitpoints, pack, bank, food, need, questWithdraw);
         for (const id of MEALS) if ((food.get(id) ?? 0) > cap) food.set(id, cap);
     }
 }

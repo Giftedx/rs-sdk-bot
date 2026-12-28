@@ -680,7 +680,7 @@ test('buys from a seller at the quest start run after the gathers; a gather inpu
 });
 
 test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombiequeen meals by owned food heal', async () => {
-    const { zombiequeenLightNeeds, zombiequeenMealCap, startShopReach, buysAtStart, dropSpareMeals } = await import('../src/quest/sweep-plan');
+    const { zombiequeenLightNeeds, zombiequeenMealCap, startShopReach, buysAtStart, dropSpareMeals, mealPlan, foodShort, fightMeals } = await import('../src/quest/sweep-plan');
     const items = (...ids: number[]) => ids.map((id) => ({ id, count: 1 }));
     // Owned torch (596) + tinderbox (590) replaces lit candle (33) with torch_lit (594).
     const needTorch = zombiequeenLightNeeds(new Map([[33, 1], [954, 1]]), [], items(596, 590));
@@ -699,16 +699,65 @@ test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombie
     expect(buysAtStart([buy(952), buy(1755)], trufitus, new Set(), 1, startShopReach('junglepotion')).late.map((b) => b.id)).toEqual([952, 1755]);
     // At 99 HP (need 40 heal, fightMeals = 4):
     expect(zombiequeenMealCap(99)).toBe(10);
-    expect(zombiequeenMealCap(99, [{ id: 329, count: 24 }])).toBe(5);
-    expect(zombiequeenMealCap(99, [{ id: 329, count: 5 }])).toBe(5);
-    expect(zombiequeenMealCap(99, [{ id: 385, count: 14 }])).toBe(4);
-    expect(zombiequeenMealCap(99, [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(4);
-    expect(zombiequeenMealCap(99, [{ id: 2309, count: 2 }])).toBe(10);
-    expect(zombiequeenMealCap(99, [{ id: 2309, count: 10 }])).toBe(10);
-    const food = new Map([[385, 14], [2309, 10]]);
-    dropSpareMeals(food, 'zombiequeen', 99, [{ id: 329, count: 24 }]);
+    expect(zombiequeenMealCap(99, [], [{ id: 329, count: 24 }])).toBe(5);
+    expect(zombiequeenMealCap(99, [], [{ id: 329, count: 5 }])).toBe(5);
+    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 14 }])).toBe(4);
+    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(4);
+    expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 2 }])).toBe(10);
+    expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 10 }])).toBe(10);
+    const food = new Map([[385, 14]]);
+    dropSpareMeals(food, 'zombiequeen', 99, [], [{ id: 329, count: 24 }]);
     expect(food.get(385)).toBe(5);
-    expect(food.get(2309)).toBe(5);
+    const twoMeals = new Map([[385, 14], [2309, 10]]);
+    dropSpareMeals(twoMeals, 'zombiequeen', 99, [], [{ id: 329, count: 24 }]);
+    // Two meal entries capped at 4 each ask mealPlan for 8 salmon (72 heal >= 40).
+    expect(twoMeals.get(385)).toBe(4);
+    expect(twoMeals.get(2309)).toBe(4);
+
+    // Mixed weaker pack food + stronger bank food: 4 bread (16 heal) + 3 salmon (27 heal) = 43 >= 40.
+    const mixedFood = new Map([[385, 14]]);
+    const mixedPack = [{ id: 2309, count: 4 }];
+    const mixedBank = [{ id: 329, count: 24 }];
+    expect(zombiequeenMealCap(99, mixedPack, mixedBank, mixedFood)).toBe(7);
+    dropSpareMeals(mixedFood, 'zombiequeen', 99, mixedPack, mixedBank);
+    expect(mixedFood.get(385)).toBe(7);
+    expect(mealPlan(mixedFood, mixedPack, mixedBank)).toEqual([{ id: 329, count: 3 }]);
+
+    // fullFightWithdrawal replaces weak pack food when the bank holds the requested meal type.
+    const troutFood = new Map([[333, 14]]);
+    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 333, count: 10 }], troutFood)).toBe(6);
+    const sharkFood = new Map([[385, 14]]);
+    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 385, count: 10 }], sharkFood)).toBe(4);
+
+    // Entry check (bank=[]): 4 bread does not satisfy cap (10); 5 salmon satisfies cap (4).
+    const entryBread = new Map([[385, 14]]);
+    dropSpareMeals(entryBread, 'zombiequeen', 99, [{ id: 2309, count: 4 }], []);
+    expect(entryBread.get(385)).toBe(10);
+    expect(foodShort(entryBread, [{ id: 2309, count: 4 }])).toBe(true);
+    const entrySalmon = new Map([[385, 14]]);
+    dropSpareMeals(entrySalmon, 'zombiequeen', 99, [{ id: 329, count: 5 }], []);
+    expect(entrySalmon.get(385)).toBe(4);
+    expect(foodShort(entrySalmon, [{ id: 329, count: 5 }])).toBe(false);
+    expect(fightMeals('zombiequeen', 99)).toBe(4);
+
+    // Quest-reserved edible item in need is excluded from usable meal healing.
+    const needBread = new Map([[2309, 1]]);
+    const reservedFood = new Map([[385, 14]]);
+    expect(zombiequeenMealCap(99, mixedPack, mixedBank, reservedFood, needBread)).toBe(7);
+    dropSpareMeals(reservedFood, 'zombiequeen', 99, mixedPack, mixedBank, needBread);
+    expect(mealPlan(reservedFood, mixedPack, mixedBank, [], needBread)).toEqual([{ id: 329, count: 4 }]);
+
+    // Retry / stale-view restoration: re-applying from raw counts raises cap from 4 (sharks) back to 7 or 10.
+    const raw = new Map([[385, 14]]);
+    const retryFood = new Map(raw);
+    dropSpareMeals(retryFood, 'zombiequeen', 99, [], [{ id: 385, count: 10 }]);
+    expect(retryFood.get(385)).toBe(4);
+    for (const [id, count] of raw) retryFood.set(id, count);
+    dropSpareMeals(retryFood, 'zombiequeen', 99, mixedPack, mixedBank);
+    expect(retryFood.get(385)).toBe(7);
+    for (const [id, count] of raw) retryFood.set(id, count);
+    dropSpareMeals(retryFood, 'zombiequeen', 99, [{ id: 2309, count: 4 }], []);
+    expect(retryFood.get(385)).toBe(10);
 });
 
 test('a late buy that a gather replan already bought is not bought again', async () => {
