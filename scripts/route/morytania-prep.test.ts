@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -512,4 +512,13 @@ test('a passing visit starts only beside its shop, with the coins in the pack', 
     expect(passingBuySkip('warhammer', { x: 2725, z: 3485, level: 0 }, 3_706, 0)).toBe('far');
     expect(passingBuySkip('warhammer', null, 3_706, 0)).toBe('far');
     expect(passingBuySkip('mould', { x: 3302, z: 3165, level: 0 }, 118, 0)).toBeNull();
+});
+
+// Probe 52357448900: 8 sharks went into the bank, the window shut, and the step counted 0 meals.
+test('the Slayer meals count the last seen bank after its window shut', () => {
+    const s = (bank: { id: number; count: number }[] | null, pack: { id: number; count: number }[] = []) =>
+        ({ bankView: () => bank, sdk: { getInventory: () => pack } }) as unknown as Parameters<typeof mealsOwned>[0];
+    expect(mealsOwned(s([{ id: 385, count: 8 }, { id: 311, count: 1 }]))).toBe(8);
+    expect(mealsOwned(s([{ id: 385, count: 1 }], [{ id: 329, count: 1 }]))).toBe(2);
+    expect(mealsOwned(s(null))).toBe(0);
 });

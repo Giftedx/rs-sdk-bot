@@ -1725,11 +1725,15 @@ export async function buyInPassing(s: Session, what: PassingBuy) {
 /** The sharks that the Slayer row takes when the quests before it ate every meal: one Slayer pack (slayer-training.ts). */
 export const SLAYER_MEALS = 6;
 
+/** The owned meals after the bank window shut: the open-bank rows are then gone, so the last seen bank counts. */
+export const mealsOwned = (s: Pick<Session, 'bankView'> & { sdk: Pick<Session['sdk'], 'getInventory'> }): number =>
+    countById(s.bankView?.() ?? [], PLAIN_FOOD) + countById(s.sdk.getInventory(), PLAIN_FOOD);
+
 /** Fishes and cooks the meals of the Slayer row at Catherby (plan-stages.ts SLAYER_MEALS_STEP). */
 export async function stockSlayerMeals(s: Session) {
     const start = s.tick();
     await ensureFallbackMeals(s, true, SLAYER_MEALS);
-    const meals = PLAIN_FOOD.reduce((n, id) => n + bankCount(s, id) + held(s, id), 0);
+    const meals = mealsOwned(s);
     if (meals === 0) throw Error('no meal after the Catherby trip');
     return { meals, ticks: s.tick() - start };
 }
