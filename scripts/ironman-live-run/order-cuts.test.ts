@@ -536,6 +536,14 @@ describe('the cuts of an account order', () => {
         });
     });
 
+    test('goblin-late gives the points of Goblin Diplomacy with Romeo & Juliet before Hero\'s Quest', () => {
+        const base = loadIronmanAccountCuts('HardRockCafe').filter(c => c !== 'goblin-late'), cuts = [...base, 'goblin-late'];
+        const sweeps = (row: string, of: string[]) => texts(row, of).map(t => /sweep (\w+)/.exec(t)?.[1]).filter(Boolean);
+        expect(sweeps('qp-early-xp', cuts)).toEqual(['murder', 'itgronigen', 'rj']);
+        expect(sweeps('rune-mysteries', cuts)).toContain('gobdip');
+        for (const row of ['qp-early-xp', 'legends-quest', 'qp-fenkenstrain']) expect(qpAfter(cuts, row, NEXT)).toBe(qpAfter(base, row, NEXT));
+        expect(sweeps('family-crest', cuts)).not.toContain('rj');
+    });
     test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
         expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);
         expect(texts('cooks-assistant', [])[0]).toContain('cook-job');
