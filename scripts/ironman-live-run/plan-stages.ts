@@ -661,6 +661,13 @@ export const GLASS_RUNES_STEP: RowStep = {
     text: guildRunes('', TELEGRAB_GLASS.law, { 556: TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS }),
     needsLevel: GUILD_DOOR, extra: true, skipAtLevel: { skill: 'Crafting', level: 99 }, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: GLASS_LAW_MIN, guildLaws: TELEGRAB_GLASS.law,
 };
+/** The laws that Lost City to the rune axe cast (13) with the holds on the way, up to the Lundail visit of magic-alch-lundail. */
+export const TOPUP_LAWS = 22;
+/** A Guild visit for a run that found Lundail's shelf empty: live Haggisnt got 19 of 94 laws. With none left the rows from
+ *  qp-mid-skilling to heroes-quest took 1,690 ticks more (route probe 52373190571, seeds 7 and 8). */
+export const LAW_TOPUP_STEP: RowStep = {
+    text: guildRunes('', TOPUP_LAWS, { 556: 60 }), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12,
+};
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
 // against 506, 357 and 346 (extra:ironman-grandtree-melee-mithril-scimitar against extra:ironman-grandtree-melee, seeds
@@ -924,6 +931,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // the current kit for the wolves in Feldip first. Lost City is last, and the quest worker leaves through Lumbridge.
     'qp-mid-skilling': {
         steps: [
+            LAW_TOPUP_STEP,
             // Scorpion Catcher first: its Barcrawl passes the coal of Elemental Workshop (passing-stops.ts coalStop) and
             // Hudo, who sells the onion, the equa leaves and the tomato of Big Chompy Bird Hunting (hudoStop).
             sweep('scorpion', 'Scorpion Catcher', PASSING_STOPS), sweep('elemental', 'Elemental Workshop'),
