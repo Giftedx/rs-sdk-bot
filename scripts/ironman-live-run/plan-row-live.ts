@@ -50,7 +50,7 @@ import { activePin, pinnedSource } from '../../packages/core/src/release-pin-loa
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
-import { gateRerunLogin, parseSiteToken, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
+import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
@@ -2237,7 +2237,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             let endHold = () => {};
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
-                const { start, tick } = await practiceOfflineWait(port, wait);
+                const { start, tick } = await practiceOfflineWait(port, wait, fetch, lostSite ? RESOURCE_SITES[lostSite] : undefined);
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
             } else {
                 if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
@@ -2246,8 +2246,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 endHold = await restOffline(result, offlineWaitMs(wait));
             }
             previous = result;
-            try { result = await execute(); }
-            finally { endHold(); }
+            try {
+                // A hunter can kill the account before its logout: the step would retreat at each check with 1 hitpoint.
+                const meals = healStep(view());
+                if (meals) await runStep(meals);
+                result = await execute();
+            } finally { endHold(); }
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();

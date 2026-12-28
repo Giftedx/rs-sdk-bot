@@ -21,6 +21,7 @@ import {
     lundailWayIn,
     lapMeals,
     lundailWayOut,
+    inLundailHut,
     onLundailWay,
     onWildLapsWay,
     openGundaiBank,
@@ -237,7 +238,7 @@ function lundailWorld(x: number, z: number, worn: number) {
     const webs = [web(3158, 3951), web(3095, 3957), web(3093, 3957)];
     const locs = [...webs, { id: 2871, x: 3091, z: 3957, name: 'Ladder' }, { id: 2872, x: 2542, z: 4713, name: 'Ladder' }, { id: 1815, x: 3153, z: 3923, name: 'Lever' }];
     // Web k stands between room k and room k + 1: the lever, the way, the gap between the two webs, the hut.
-    const room = (p: { x: number; z: number }) => p.z > 10000 ? -30 : p.z > 4600 ? -10 : p.z < 3500 ? -20 : p.x <= 3092 ? 3 : p.x <= 3094 ? 2 : p.z <= 3950 ? 0 : 1;
+    const room = (p: { x: number; z: number }) => p.z > 10000 ? -30 : p.z > 4600 ? -10 : p.z < 3500 ? -20 : inLundailHut({ worldX: p.x, worldZ: p.z, level: 0 }) ? (p.x <= 3092 ? 3 : 2) : p.x > 3085 && p.z <= 3950 ? 0 : 1;
     const go = (p: { x: number; z: number }) => {
         const [from, to] = [room({ x: at.worldX, z: at.worldZ }), room(p)];
         if (from !== to && (from < 0 || to < 0)) throw Error(`no way from ${at.worldX},${at.worldZ} to ${p.x},${p.z}`);
@@ -271,7 +272,7 @@ function lundailWorld(x: number, z: number, worn: number) {
 const RUNE_SCIMITAR = 1333, ARDOUGNE_LEVER = { worldX: 2562, worldZ: 3311 };
 
 test('from each place where a Lundail trip can stop, the way in ends in the cellar and the way out at Ardougne', async () => {
-    for (const [x, z] of [[3154, 3924], [3158, 3950], [3158, 3952], [3140, 3957], [3104, 3955], [3096, 3957], [3094, 3957], [3092, 3957], [3091, 3958]] as const) {
+    for (const [x, z] of [[3154, 3924], [3158, 3950], [3158, 3952], [3140, 3957], [3104, 3955], [3096, 3957], [3094, 3957], [3092, 3957], [3091, 3958], [3092, 3959], [3094, 3955], [3088, 3957]] as const) {
         expect(onLundailWay({ worldX: x, worldZ: z, level: 0 })).toBe(true);
         const inward = lundailWorld(x, z, RUNE_SCIMITAR);
         await lundailWayIn(inward.q, RUNE_SCIMITAR);

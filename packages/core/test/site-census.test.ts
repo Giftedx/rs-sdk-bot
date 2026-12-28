@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, RESOURCE_SITES, siteToken, waitSiteClear, watchSite } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -180,4 +180,11 @@ test('the course counts the players who can kill there, and a watch holds the la
     expect(watch.others()).toEqual([]);
     watch.stop();
     expect(closed).toBe(true);
+});
+
+test('the players in view count like the players of the feed', () => {
+    const seen = (name: string, x: number, z: number, combatLevel: number) => ({ name, x, z, combatLevel });
+    const state = { player: { level: 0 }, nearbyPlayers: [seen('Hunter', 3218, 3731, 126), seen('Own', 3226, 3745, 126), seen('Low', 3150, 3700, 40)] };
+    expect(playersIn(playersInView(state), siteBox('bone-yard', 126), new Set(['own']))).toEqual(['Hunter']);
+    expect(playersInView(null)).toEqual([]);
 });

@@ -9,6 +9,7 @@ import { waitTicks, waitUntil, type TickSource } from './ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath } from './walk';
 
 import { LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
+import { rivalPlayer } from './prayer-guard';
 import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './retaliate';
 
 export { inWilderness, RETALIATE_OFF, RETALIATE_ON };
@@ -17,12 +18,12 @@ export { LOGOUT_QUIET_TICKS, logoutQuiet };
 // Before logout: the retreat walk ends the player's own attack, then the wait runs until no hit lands for the
 // logout window. `between` runs before each tick of the wait (scripts/magic-order.ts eats there). The result is
 // observed, never assumed.
-export async function awaitLogoutQuiet(s: TickSource, o: { lastHit: () => number; retreat: () => Promise<void>; between: () => Promise<unknown>; timeoutTicks: number; targeted?: () => boolean }) {
+export async function awaitLogoutQuiet(s: TickSource, o: { lastHit: () => number; retreat: () => Promise<void>; between: () => Promise<unknown>; timeoutTicks: number; targeted?: () => boolean; stop?: () => boolean }) {
     let ended = false; void s.ended?.then(() => { ended = true; });
     const start = s.tick(), quiet = () => logoutQuiet(s.tick(), o.lastHit(), !!s.sdk.getState()?.player?.combat?.inCombat || !!o.targeted?.());
     if (quiet()) return { quiet: true, retreated: false, ticks: 0 };
     await o.retreat();
-    while (!ended && !quiet() && s.tick() - start < o.timeoutTicks) { await o.between(); await waitTicks(s, 1); }
+    while (!ended && !quiet() && !o.stop?.() && s.tick() - start < o.timeoutTicks) { await o.between(); await waitTicks(s, 1); }
     return { quiet: quiet(), retreated: true, ticks: s.tick() - start };
 }
 
@@ -112,6 +113,8 @@ export type LeaveDeps = EatPolicy & {
     // Walks to the tile and says if the account stands within 2 tiles of it. The default is the session walker.
     walk?: (to: Tile) => Promise<boolean>;
     pathLength?: (from: Tile, to: Tile) => number | null;
+    /** Runs from a player who attacks, until `stop`. */
+    run?: (to: Tile, stop: () => boolean) => Promise<void>;
     data?: Parameters<typeof combatSquares>[3];
     // A second monster can be following the account before its first hit reaches player.combat.
     targeted?: () => boolean;
@@ -125,8 +128,17 @@ export type LeaveDeps = EatPolicy & {
 // an Eat option, and the food delay of the last eat (3 ticks) is over. It holds the eat guard while it runs, so one
 // tick never gets two eats.
 const EAT_TICKS = 3;
+/** A hunter turns away between two attacks. */
+const HUNT_TICKS = 25, HUNT_REACH = 10;
+/** The ticks of all walks of one run: 219 from the Wilderness course, and the holds of the hunter. */
+const HUNT_RUN_TICKS = 350;
+const MAX_RUNS = 2;
+/** A run that moves fewer tiles than this has no way out. */
+const RUN_PROGRESS = 10;
+/** The tile behind the south edge of the Wilderness that `at` is in: the surface, or the gate of the Edgeville Dungeon. */
+export const wildernessExit = (at: Tile): Tile => at.z >= 6400 ? { x: 3132, z: 9912, level: 0 } : { x: at.x, z: 3514, level: 0 };
 export type EndEater = { eats(): number; stop(): void };
-export function startEndEater(s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'direct'> & { ended?: Promise<unknown> }, o: EatPolicy = {}): EndEater {
+export function startEndEater(s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'direct'> & { ended?: Promise<unknown> }, o: EatPolicy & { hunted?: () => boolean } = {}): EndEater {
     const food = o.food ?? [...questFoodDefinitions().keys()], held = holdSessionEater(s.sdk);
     const eatOption = (i: FoodItem) => i.optionsWithIndex?.find(v => /^eat$/i.test(v.text));
     let stopped = false, sentAt = held.ateAt, eats = 0;
@@ -134,8 +146,11 @@ export function startEndEater(s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'dire
         if (stopped || s.tick() - sentAt < EAT_TICKS) return;
         const st = s.sdk.getState();
         if (!st?.player || st.player.isDead) return;
-        const choice = selectQuestFood({ ...st, inventory: ((st.inventory ?? []) as FoodItem[]).filter(i => eatOption(i)) }, { food, eatAt: o.eatAt ?? defaultEatAt });
-        if (!choice) return;
+        // Two hits of a player can come from above the eat level, so a meal goes in as soon as all of it heals.
+        const hunted = o.hunted?.() === true, max = st.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.baseLevel ?? 0;
+        const usual = o.eatAt ?? defaultEatAt, line = typeof usual === 'function' ? usual(max) : usual;
+        const choice = selectQuestFood({ ...st, inventory: ((st.inventory ?? []) as FoodItem[]).filter(i => eatOption(i)) }, { food, eatAt: hunted ? max : usual });
+        if (!choice || hunted && choice.hp > line && choice.definition.heal > max - choice.hp) return;
         sentAt = s.tick(); eats++;
         try { void Promise.resolve(s.direct({ type: 'useInventoryItem', slot: choice.item.slot, optionIndex: eatOption(choice.item)!.opIndex, reason: 'SDK' })).catch(() => {}); } catch { /* the session ended */ }
     });
@@ -150,6 +165,12 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
     const log = deps.log ?? ((l: string) => console.log(l)), start = s.tick();
     const st = () => s.sdk.getState(), me = (): Tile | null => { const p = st()?.player; return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
     let ended = false; void s.ended?.then(() => { ended = true; });
+    const self = () => (s.client as { selfSlot?: number } | undefined)?.selfSlot;
+    let huntedAt = -Infinity;
+    // Under attack, a player in the Wilderness who can attack counts at once: a hunter turns away between two hits.
+    const rivalGround = () => { const at = me(); return !!at && at.level === 0 && inWilderness(at); };
+    const rival = () => rivalGround() ? rivalPlayer(st(), st()!.player, self(), {}) : null;
+    const hunted = () => { const by = rival(); if (by && (by.attacks || by.player.distance <= HUNT_REACH)) huntedAt = s.tick(); return s.tick() - huntedAt <= HUNT_TICKS; };
     // The last hit: the state's own tick of the last damage, and each fall of the hitpoints that this step sees.
     let lastHit = st()?.player?.combat?.lastDamageTick ?? -Infinity, hp = st()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.level ?? 0;
     const off = s.onTick(() => {
@@ -179,13 +200,39 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
         let to: Tile | undefined, left = false, moves = 0, detail: string | undefined;
         // A tile that a walk of this step did not reach is not chosen again.
         const failed: Tile[] = [], untried = (a: Tile, b: Tile) => failed.some(f => f.x === b.x && f.z === b.z) ? null : length(a, b);
-        const eater = startEndEater(s, deps);
+        const run = deps.run ?? (async (to: Tile, stop: () => boolean) => {
+            // An obstacle that still moves the account ends the first walk early.
+            const until = s.tick() + HUNT_RUN_TICKS;
+            for (let tries = 0; tries < 5 && !stop() && s.tick() < until; tries++) {
+                const walked = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 5 }], { maxTicks: until - s.tick(), noPassingAltar: true, stop });
+                if (walked.ok) return;
+                if (!stop()) { log(`COMBAT_END run-again ${JSON.stringify({ tick: s.tick(), detail: walked.detail ?? '' })}`); await waitTicks(s, 2); }
+            }
+        });
+        // Hunted inside the Wilderness, until a run finds no way: then the safe tiles are what is left.
+        let noWay = false, runs = 0;
+        const chased = () => !noWay && runs < MAX_RUNS && hunted() && rivalGround();
+        const eater = startEndEater(s, { ...deps, hunted });
         deps.keepEater?.(eater);
         try {
             await retaliate(false);
             // A second walk if a hit lands after the first: a different kind of monster was in reach of the first tile.
             for (; moves < (deps.moves ?? 2) && !ended && !quiet(); moves++) {
                 const at = me(); if (!at) break;
+                // A player follows to each safe tile and hits an account that stands. South of the Wilderness the attack ends.
+                if (chased()) {
+                    const out = wildernessExit(at);
+                    log(`COMBAT_END run ${JSON.stringify({ tick: s.tick(), at, to: out })}`);
+                    runs++;
+                    try { await run(out, () => ended || quiet() || !hunted()); }
+                    catch (error) { detail = `no way south: ${String(error).slice(0, 80)}`; }
+                    const now = me();
+                    noWay = !now || cheb(at, now) < RUN_PROGRESS;
+                    if (!noWay) { to = now!; left = true; }
+                    // A run is no walk to a safe tile, and an account that is still hunted runs again.
+                    moves--;
+                    continue;
+                }
                 const squares = combatSquares(at, st()?.nearbyNpcs ?? [], Object.fromEntries((st()?.skills ?? []).map((k: { name: string; baseLevel?: number; level: number }) => [k.name.toLowerCase(), k.baseLevel ?? k.level])), deps.data);
                 if (measure) shut = applyKnownDoorBlocks(s.sdk, at.level, { x: at.x - MAX_RING, z: at.z - MAX_RING }, { x: at.x + MAX_RING, z: at.z + MAX_RING });
                 const target = nearestSafeTile(at, squares, untried);
@@ -195,7 +242,7 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
                 if (cheb(at, target) > 0 && !await walk(target)) { failed.push(target); detail = 'walk to the safe tile did not arrive'; continue; }
                 left = true; detail = undefined;
                 // The eater of the step runs on each tick, so the wait has nothing more to do between two ticks.
-                const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, targeted: deps.targeted, retreat: async () => {}, between: async () => {}, timeoutTicks: deps.quietTicks ?? 60 });
+                const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, targeted: deps.targeted, retreat: async () => {}, between: async () => {}, stop: chased, timeoutTicks: deps.quietTicks ?? 60 });
                 if (waited.quiet) break;
                 // Mark the tile that failed to quiet as tried so the next move picks a different tile instead of
                 // repeating another quiet window in place.

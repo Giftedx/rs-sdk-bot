@@ -3,7 +3,7 @@ import { gateRerunLogin, gateSiteOf, playersIn, siteBox, type RosterRow } from '
 import { objSpawns } from '../../core/src/spawn-index';
 import { isContestedWait, shouldWaitOffline } from '../../core/src/wait-offline';
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
-import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, VISITOR_CLEAR_MS, yardHunterError, YardVisitors, YardWatch, type YardSpawn } from '../src/gather/bone-yard';
+import { bonesToKeep, boneYardSpawns, keepWaitOver, mealToDrop, nextYardBone, VISITOR_CLEAR_MS, yardHunterError, yardMeals, YardVisitors, YardWatch, type YardSpawn } from '../src/gather/bone-yard';
 
 const bones = (x: number): YardSpawn => ({ x, z: 0, id: 526, xp: 112.5, respawn: 100 });
 const big = (x: number): YardSpawn => ({ x, z: 0, id: 532, xp: 375, respawn: 50 });
@@ -28,6 +28,15 @@ describe('bone yard', () => {
         expect([20_000, 1, 0].map(short => bonesToKeep(0, short))).toEqual([0, 0, 0]);
         // At the level, a yard that another player empties holds the trip for one respawn time and no longer.
         expect([keepWaitOver(1, 5_000), keepWaitOver(0, 99), keepWaitOver(0, 100), keepWaitOver(-200, 140)]).toEqual([false, false, true, true]);
+    });
+    test('a trip takes ten meals of all kinds that the bank holds, and a full pack gives a meal for the next bone', () => {
+        // One tuna and many salmon in the bank: the live trip that a hunter ended had no meal at all.
+        expect(yardMeals({ 361: 1, 329: 40 }, [379, 361, 329], 10)).toEqual([{ id: 361, amount: 1 }, { id: 329, amount: 9 }]);
+        expect(yardMeals({}, [379, 361, 329], 10)).toEqual([]);
+        const pack = [...Array(24).fill({ id: 526 }), { id: 361 }, { id: 329 }, { id: 329 }, { id: 329 }];
+        expect(mealToDrop(pack, [379, 361, 329], 28)).toEqual({ id: 329 });
+        expect(mealToDrop(pack.slice(1), [379, 361, 329], 28)).toBeUndefined();
+        expect(mealToDrop(Array(28).fill({ id: 526 }), [379, 361, 329], 28)).toBeUndefined();
     });
     test('the respawn cut is learned from a spawn that comes back in view', () => {
         const watch = new YardWatch([big(5)]);

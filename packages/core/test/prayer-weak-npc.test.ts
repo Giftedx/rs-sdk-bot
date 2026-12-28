@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { npcThreats } from '../../knowledge/src/npc-threat';
-import { PROTECT, chooseWantedPrayers, weakNpc } from '../src/prayer-guard';
+import { PROTECT, chooseWantedPrayers, RivalStyles, weakNpc } from '../src/prayer-guard';
 
 // Live IronKilt (combat 100+) flicked Protect from Melee and Strength and Attack prayers on Lumbridge chickens for feathers.
 const chicken = { index: 7, id: 41, name: 'Chicken', combatLevel: 1, distance: 1, targetIndex: 32768, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
@@ -60,4 +60,17 @@ test('a protection the script asks for goes on beside a weak NPC', () => {
     expect(chooseWantedPrayers(me, { prayerLevel: 47, activePrayers: [] }, forced, threat, { kind: 'none' } as any, true)).toEqual([PROTECT.magic]);
     expect(chooseWantedPrayers(me, { prayerLevel: 47, activePrayers: [] }, forced, threat, { kind: 'none' } as any)).toEqual([]);
     expect(chooseWantedPrayers(me, { prayerLevel: 36, activePrayers: [] }, forced, threat, { kind: 'none' } as any, true)).toEqual([]);
+});
+
+test('a rival who swaps a whip for a staff beside us still counts as melee', () => {
+    const styles = new RivalStyles(), at = (distance: number) => ({ index: 865, distance });
+    expect(styles.of(at(1), 'magic', 90)).toBe('magic');
+    expect(styles.of(at(14), 'melee', 100)).toBe('melee');
+    // The live swap: a staff for one tick beside us, then the whip hits on the next tick.
+    expect(styles.of(at(1), 'magic', 143)).toBe('melee');
+    expect(styles.of(at(3), null, 143)).toBe('melee');
+    // Too far for a whip on the next tick: the staff is the threat.
+    expect(styles.of(at(5), 'magic', 143)).toBe('magic');
+    expect(styles.of({ index: 7, distance: 1 }, 'magic', 143)).toBe('magic');
+    expect(styles.of(at(1), 'magic', 151)).toBe('magic');
 });
