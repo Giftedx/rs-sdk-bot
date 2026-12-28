@@ -852,6 +852,13 @@ export function elvargApproach(
     return { x: 2847, z: 9634 };
 }
 
+/**
+ * The contact tile again when the fight put the player behind the skull. An attack click on a moving Elvarg can end there,
+ * and she then breathes fire at each attack: 222 ticks and 14 meals with no kill (hosted run 52316475864 seed 10).
+ */
+export const elvargBlocked = (npc: Parameters<typeof elvargApproach>[0], player: Parameters<typeof elvargApproach>[1]) =>
+    player?.worldX === 2849 && player.worldZ === 9634 ? elvargApproach(npc, player) : null;
+
 // Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
 // fish-3t-shilo and cook-catherby, which bank about 510 cooked trout and salmon from the Catherby range, or about 265 from
 // the river fires (extra:fish-cook-shilo-fire); two of five are salmon.

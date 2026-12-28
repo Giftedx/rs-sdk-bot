@@ -24,7 +24,7 @@ import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
@@ -158,12 +158,20 @@ try {
                 holdPrayer: () => holdSessionPrayer(q.s.sdk),
             })
             : null;
+        let moves = 0;
         try {
             for (let t = 0; t < ticks; t++) {
                 await q.guard(label);
                 if (drop && ground(drop)) break;
                 const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
                 if (!n || n.id !== id) break;
+                const clear = flickBoss && moves < 3 ? elvargBlocked(n, q.pos()) : null;
+                if (clear) {
+                    moves++;
+                    await q.walk('Elvarg contact past the skull', [{ ...clear, tol: 0 }]);
+                    console.log('DRAGON_CONTACT again');
+                    await attack(n);
+                }
                 const dialog = q.dialogOpen();
                 if (dialog && flick) {
                     const d: any = q.s.sdk.getDialog();

@@ -3,7 +3,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import Module from 'node:module';
 import {readFileSync} from 'node:fs';
-import {elvargApproach} from '../../packages/workers/src/quest/sweep-plan';
+import {elvargApproach, elvargBlocked} from '../../packages/workers/src/quest/sweep-plan';
 
 test('Elvarg can switch off ranged breath from the gate-side contact despite the skull',()=>{
  const file=resolve('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod-pathfinder.js');
@@ -21,6 +21,13 @@ test('Elvarg can switch off ranged breath from the gate-side contact despite the
  expect(elvargApproach({x:2847,z:9635},{worldX:2847,worldZ:9634})).toBeNull();
  expect(elvargApproach({x:2854,z:9638},{worldX:2847,worldZ:9636})).toBeNull();
  expect(elvargApproach(undefined,{worldX:2847,worldZ:9636})).toBeNull();
+ // In the fight only the tile behind the skull moves the player: the ray to each other contact tile is clear.
+ expect(elvargBlocked({x:2847,z:9635},{worldX:2849,worldZ:9634})).toEqual(contact);
+ expect(elvargBlocked({x:2848,z:9635},{worldX:2849,worldZ:9634})).toBeNull();
+ for(const [x,z] of [[2847,9634],[2850,9634],[2851,9636],[2846,9636]] as const){
+  expect(elvargBlocked({x:2847,z:9635},{worldX:x,worldZ:z})).toBeNull();
+  expect(line(x,z)).toBe(true);
+ }
 });
 
 // Elvarg's lair, where the kill leaves the player, and a tile above ground.
