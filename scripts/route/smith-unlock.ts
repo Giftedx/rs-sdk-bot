@@ -65,6 +65,46 @@ export function unlockOres(bronze: number, slots: number, mining: number): Gathe
 
 export const NATURE_RUNE = 561, FIRE_RUNE = 554, SUPERHEAT_MAGIC = 43, FIRES_A_CAST = 4;
 export const FALADOR_EAST_BANK = { x: 3013, z: 3355, level: 0 };
+export const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
+const TELEPORT_PREP_BANKS: readonly { name: string; tile: { x: number; z: number; level: number }; toll?: boolean }[] = [
+    { name: 'Al Kharid bank', tile: AL_KHARID_BANK, toll: true },
+    { name: 'Draynor bank', tile: { x: 3092, z: 3245, level: 0 } },
+    { name: 'Varrock west bank', tile: { x: 3185, z: 3436, level: 0 } },
+    { name: 'Varrock east bank', tile: { x: 3253, z: 3420, level: 0 } },
+    { name: 'Edgeville bank', tile: { x: 3094, z: 3491, level: 0 } },
+    { name: 'Catherby bank', tile: { x: 2808, z: 3441, level: 0 } },
+    { name: 'Seers bank', tile: { x: 2725, z: 3493, level: 0 } },
+    { name: 'Ardougne south bank', tile: { x: 2655, z: 3283, level: 0 } },
+    { name: 'Ardougne north bank', tile: { x: 2615, z: 3332, level: 0 } },
+    { name: 'Yanille bank', tile: { x: 2613, z: 3093, level: 0 } },
+];
+/**
+ * Picks the bank where `superheatUnlock` stages its kit: when a Falador Teleport is enabled and funded outside Falador,
+ * banking at a closer bank and teleporting into Falador Square beats walking across the map to Falador east bank.
+ */
+export function superheatPrepBank(
+    pos: { worldX: number; worldZ: number; level: number } | undefined,
+    opts: { teleport?: boolean; canTele?: boolean; hasTollCoins?: boolean },
+): { name: string; tile: { x: number; z: number; level: number }; teleportAfter: boolean } {
+    if (!pos || !opts.teleport || !opts.canTele || inFalador(pos)) {
+        return { name: 'Falador east bank', tile: FALADOR_EAST_BANK, teleportAfter: false };
+    }
+    const cost = (t: { x: number; z: number; level: number }, toll?: boolean) =>
+        Math.max(Math.abs(pos.worldX - t.x), Math.abs(pos.worldZ - t.z)) + (toll && pos.worldX < 3268 ? 10 : 0);
+    let best: (typeof TELEPORT_PREP_BANKS)[number] | undefined;
+    let bestCost = Infinity;
+    for (const candidate of TELEPORT_PREP_BANKS) {
+        if (candidate.toll && !opts.hasTollCoins && pos.worldX < 3268) continue;
+        const c = cost(candidate.tile, candidate.toll);
+        if (c < bestCost) {
+            best = candidate;
+            bestCost = c;
+        }
+    }
+    return best && bestCost + 55 < cost(FALADOR_EAST_BANK)
+        ? { name: best.name, tile: best.tile, teleportAfter: true }
+        : { name: 'Falador east bank', tile: FALADOR_EAST_BANK, teleportAfter: false };
+}
 /** The north chamber of the Dwarven Mine beside its stairs to east Falador: 5 tin, 4 copper and 5 iron rocks. */
 export const DWARVEN_ORES = { x: 3054, z: 9778, level: 0 };
 /** The foot of those stairs, and a tile past the door of the house at their top. */
@@ -242,7 +282,7 @@ export async function superheater(s: Session) {
  * back for iron when its smelts fail. Null when the level or the runes are short: the furnace path then runs. A second
  * start goes on with the ores and the bars of the pack.
  */
-async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep>) {
+async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep>, opts: { teleport?: boolean; bucket?: boolean } = {}) {
     const start = s.tick();
     const bankItems = () => (s.sdk.getState()?.bank?.isOpen ? s.sdk.getState()?.bank?.items : s.bankView?.()) ?? [];
     const banked = (id: number) => countById(bankItems(), id);
@@ -270,11 +310,24 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
     // and each bar still to come keeps its slot.
     const roomy = () => others() <= 2 && freeSlots(s) + oresHeld() > casts();
     if (casts() > 0 && (!pickaxe() || runesShort(id => held(s, id)) || !roomy())) {
-        await walk(s, FALADOR_EAST_BANK, 'Falador east bank');
-        if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_EAST_BANK, boundsRadius: 6 })).ok) throw Error('Falador east bank did not open');
+        const canTele = Boolean(
+            opts.teleport
+            && magic >= 37
+            && s.bankView?.()
+            && FALADOR_TELEPORT_RUNES.every(r => held(s, r.id) + banked(r.id) >= r.amount),
+        );
+        const prepBank = superheatPrepBank(s.sdk.getState()?.player ?? undefined, { teleport: opts.teleport, canTele, hasTollCoins: held(s, COINS) >= 10 });
+        await walk(s, prepBank.tile, prepBank.name);
+        if (!(await ensureBankOpen(s as any, { targetBank: prepBank.tile, boundsRadius: 6 })).ok) throw Error(`${prepBank.name} did not open`);
         await depositPack(s, i => SUPERHEAT_KIT.has(i.id) && i.id !== BRONZE_BAR && i.id !== IRON_BAR);
         bankedBars = banked(IRON_BAR);
         const lacks = runesShort(id => held(s, id) + banked(id)), n = casts();
+        const teleNow = prepBank.teleportAfter && FALADOR_TELEPORT_RUNES.every(r => held(s, r.id) + banked(r.id) >= r.amount);
+        const needBucketCoins = Boolean(
+            teleNow && opts.bucket
+            && banked(BUCKET) + held(s, BUCKET) + banked(BUCKET_OF_WATER) + held(s, BUCKET_OF_WATER) === 0
+            && banked(COINS) >= 10,
+        );
         const tools = [...(pickaxe() ? [] : [PICKAXES.find(id => banked(id) > 0) ?? 0]), ...[KNIFE, NORMAL_LOG].filter(id => held(s, id) === 0)];
         if (!lacks) {
             await withdrawManyFast(s as any, [
@@ -282,10 +335,23 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
                 { id: NATURE_RUNE, amount: Math.max(0, n - held(s, NATURE_RUNE)) },
                 { id: FIRE_RUNE, amount: Math.max(0, FIRES_A_CAST * n - held(s, FIRE_RUNE)) },
                 { id: IRON_ORE, amount: Math.max(0, Math.min(banked(IRON_ORE), ironLeft() - held(s, IRON_ORE))) },
+                ...(teleNow ? FALADOR_TELEPORT_RUNES.map(r => ({ id: r.id, amount: Math.max(0, r.amount - held(s, r.id)) })) : []),
+                ...(needBucketCoins ? [{ id: COINS, amount: Math.max(0, 10 - held(s, COINS)) }] : []),
             ].filter(r => r.amount > 0));
         }
-        console.log(`SMITH_SUPERHEAT_KIT ${JSON.stringify({ lacks, pickaxe: pickaxe(), pack: s.sdk.getInventory().length, casts: n, ticks: s.tick() - start })}`);
+        console.log(`SMITH_SUPERHEAT_KIT ${JSON.stringify({ bank: prepBank.name, tele: teleNow, lacks, pickaxe: pickaxe(), pack: s.sdk.getInventory().length, casts: n, ticks: s.tick() - start })}`);
         if (lacks || !pickaxe() || runesShort(id => held(s, id))) { await leaveBank(s); await bankShut(s); return null; }
+        if (teleNow) {
+            await leaveBank(s);
+            await bankShut(s);
+            const jumped = await castFalador(s);
+            if (jumped && opts.bucket) {
+                const p = s.sdk.getState()?.player;
+                if (p && p.level === FALADOR_TELEPORT_TILE.level && Math.max(Math.abs(p.worldX - FALADOR_TELEPORT_TILE.x), Math.abs(p.worldZ - FALADOR_TELEPORT_TILE.z)) <= 25) {
+                    await buyBucket(s).catch(err => console.log(`SMITH_BUCKET ${JSON.stringify({ err: String(err) })}`));
+                }
+            }
+        }
     }
     const made = casts();
     const { cast, castOnWalk, castOver, off } = await superheater(s);
@@ -350,7 +416,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         const p = pos();
         if (opts.teleport && p && !inFalador(p)) await castFalador(s);
         if (opts.bucket && near(FALADOR_TELEPORT_TILE, 25)) await buyBucket(s).catch(err => console.log(`SMITH_BUCKET ${JSON.stringify({ err: String(err) })}`));
-        const cast = opts.superheat ? await superheatUnlock(s, opts.keep ?? []) : null;
+        const cast = opts.superheat ? await superheatUnlock(s, opts.keep ?? [], { teleport: opts.teleport, bucket: opts.bucket }) : null;
         if (cast) return { ...cast, ticks: s.tick() - start };
     }
     const startBank = startAtVarrock ? VARROCK_EAST_BANK : FALADOR_WEST_BANK;
