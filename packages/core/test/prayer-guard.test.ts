@@ -2677,3 +2677,37 @@ test('stops resending interactNpc after "I can\'t reach that!"', async () => {
     expect(w.interaction).toBeNull();
     guard.stop();
 });
+
+test('protectSessionPrayer + holdSessionPrayer keeps Protect from Melee across useItemOnItem handoff and drops it once calm', () => {
+    const { w, s, client, advance } = world({ level: 45 });
+    const guard = startPrayerGuard(s);
+    const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+    const held = holdSessionPrayer(s.sdk);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.melee });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    w.npcs = [cow(32768 + 7)];
+    held.release();
+    scope.release();
+    client.executeBotAction({ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 1 });
+    advance(3);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    w.npcs = [];
+    advance(25);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+    guard.stop();
+});
+
+test('activating a missing protection prayer breaks pending useItemOnItem even while animating', () => {
+    const { w, s, client, advance } = world({ level: 45 });
+    const guard = startPrayerGuard(s);
+    w.anim = 1248;
+    client.executeBotAction({ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 1 });
+    advance(1);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    w.npcs = [cow(32768 + 7)];
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    guard.stop();
+});
