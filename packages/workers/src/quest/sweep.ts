@@ -294,6 +294,13 @@ export function stageOnCastleSide(
 
 export const MAX_BANK_CLOSE_RETRIES = 3;
 
+/** What the sweep eats on its walks. The game drops an eat on a log balance or another delayed step, so an eat with no
+ *  effect is sent again two times, as in the quest scripts (quest-lib.ts). Without a retry one lost eat ended all eating:
+ *  a poisoned account then came to the Dagannoth Mother and fled at 28 Hitpoints (hosted run 52306197517 seed 7). */
+export const sweepEatPolicy = (eatAt: number, reserved: Readonly<Record<number, number>>) => ({
+    food: [...questFoodDefinitions().keys()], eatAt, reserved, dropRetries: 2,
+});
+
 /** Retry a sweep bank pass only when an external action (e.g. urgent poison eat) closed the bank modal mid-pass. */
 export function shouldRetryClosedBankPass(
     bankOpen: boolean,
@@ -1880,7 +1887,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return { success: !!reply?.success, message: reply?.message === undefined ? undefined : String(reply.message) };
                 },
             },
-            { food: [...questFoodDefinitions().keys()], eatAt: eatAtFor(maxHp()), reserved: reservedEdible(need) },
+            sweepEatPolicy(eatAtFor(maxHp()), reservedEdible(need)),
         );
         void s.ended.then(() => sustain.stop());
         sustain.aborted.addEventListener('abort', () =>

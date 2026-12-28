@@ -1799,6 +1799,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
     'pirate-early': early("Pirate's Treasure", 2, 320, 'rune-mysteries'),
+    // Goblin Diplomacy gives 5,000 Crafting XP, 47 ticks of flax, and its mail and dyes take 765 to 1,102 ticks (52294886748).
+    // It waits for Black Knight's Fortress, beside the Goblin Village. Romeo & Juliet gives the same 5 points for Hero's Quest.
+    'goblin-late': {
+        moves: [
+            { quest: 'Goblin Diplomacy', qp: 5, ticks: 950, from: 'qp-early-xp', to: 'rune-mysteries', xp: { crafting: 5_000 } },
+            { quest: 'Romeo & Juliet', qp: 5, ticks: 360, from: 'qp-free-late', to: 'qp-early-xp' },
+        ],
+    },
     // Cook's Assistant runs after Family Crest (6 open boards instead of 22); Gerrant's raw sardines lift Cooking 1 -> 15
     // on the Lumbridge river fire before trout and salmon finish Cooking 99 in fish-3t-shilo.
     'cook-late': {

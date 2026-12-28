@@ -313,6 +313,9 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
             await castOver();
             await walk(s, STAIRS_HOUSE_EXIT, 'Falador mine stairs');
         }
+        // Bronze done and iron ore in the bank: no walk closed the bank, and the server refuses a cast while it is open.
+        await leaveBank(s);
+        await bankShut(s);
         // The casts at the bank make what this walk leaves.
         await castOnWalk(FALADOR_EAST_BANK, { metal: 'bronze', count: bronzeLeft() }, { metal: 'iron', count: ironLeft() });
         await castOver();

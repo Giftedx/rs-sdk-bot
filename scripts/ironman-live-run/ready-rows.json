@@ -794,7 +794,7 @@
  },
  "orders": {
   "HardRockCafe": {
-   "practice": "hosted route chain 52294886748 (commit 97a4f602b0, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet audit verified, clocks 234462/235512/235584 t)",
+   "practice": "hosted route chain 52309619622 (commit 7213e3208c, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet audit verified, clocks 233930/237075/241262 t)",
    "cuts": [
     "camp-99",
     "bone-yard",
@@ -813,7 +813,8 @@
     "early-lundail",
     "first-quests-carry",
     "glass-relog",
-    "cook-late"
+    "cook-late",
+    "goblin-late"
    ]
   }
  }

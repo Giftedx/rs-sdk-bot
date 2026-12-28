@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
+import { startQuestSustain } from '../../core/src/sustain';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { afterCrash, castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed } from '../src/quest/sweep';
+import { afterCrash, castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed, sweepEatPolicy } from '../src/quest/sweep';
 import { hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -598,4 +599,31 @@ test('the walk through a door to a start tile with a table on it ends beside the
     flags[6 * 104 + 10]! |= LOC;
     expect(startStand(client, start)).toBe(start);
     expect(startStand({}, start)).toBe(start);
+});
+
+test('the sweep eats again after the game drops an eat on a log balance', async () => {
+    let tick = 0, sent = 0;
+    const listeners = new Set<() => void>();
+    const salmon = { slot: 0, id: 329, count: 1, name: 'Salmon', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] };
+    const state = { player: { hp: 56 }, skills: [{ name: 'Hitpoints', level: 56, baseLevel: 99 }], inventory: [salmon] };
+    const eater = startQuestSustain(
+        {
+            sdk: { getState: () => state },
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            // The first eat has no effect. The second one takes the salmon.
+            direct: async () => {
+                if (++sent === 2) { state.inventory = []; state.skills[0]!.level = 65; }
+                return { success: true };
+            },
+        } as any,
+        sweepEatPolicy(60, {}),
+    );
+    for (let n = 0; n < 12; n++) {
+        tick++;
+        for (const cb of [...listeners]) cb();
+        await Promise.resolve();
+    }
+    expect([sent, state.inventory.length, eater.failure()]).toEqual([2, 0, null]);
+    eater.stop();
 });

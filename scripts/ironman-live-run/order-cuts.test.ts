@@ -9,6 +9,7 @@ import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/wor
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
+    FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
@@ -253,9 +254,11 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-mid-late', cuts).filter(t => t.includes('chompybird')).length).toBe(1);
         expect(texts('qp-free-early', []).some(t => t.includes('Bronze.arrow'))).toBe(true);
         expect(texts('qp-free-early', cuts).some(t => t.includes('Bronze.arrow'))).toBe(false);
-        // NEXT plays the fish row before Shilo Village, the Lundail trip at Magic 1, and Cook's Assistant after Family Crest.
-        expect(qpAfter([...cuts, 'river-fish', 'early-lundail', 'cook-late'], 'qp-morytania-chain', NEXT)).toBe(107);
-        expect(() => qpAfter(['monks-friend-early', 'river-fish', 'early-lundail', 'cook-late'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
+        // NEXT plays the fish row before Shilo Village, the Lundail trip at Magic 1, Cook's Assistant after Family Crest, and The
+        // Grand Tree before The Tourist Trap.
+        const late = ['river-fish', 'early-lundail', 'cook-late', 'two-smithing-picks'];
+        expect(qpAfter([...cuts, ...late], 'qp-morytania-chain', NEXT)).toBe(107);
+        expect(() => qpAfter(['monks-friend-early', ...late], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
@@ -296,9 +299,11 @@ describe('the cuts of an account order', () => {
 
     test('two-smithing-picks trains the Agility that The Grand Tree needs and runs the rest of the pick on the Wilderness course', () => {
         const cuts = ['two-smithing-picks'];
-        expect(texts('tourist-trap', cuts)).toEqual(texts('tourist-trap', []).map(t => t.replace('PICKS=agility,smithing', 'PICKS=smithing,smithing')));
+        // The Grand Tree comes first, so it buys the scimitar for its demon in place of The Tourist Trap.
+        expect(NEXT.indexOf('grand-tree')).toBeLessThan(NEXT.indexOf('tourist-trap'));
+        expect(texts('tourist-trap', cuts)).toEqual(texts('tourist-trap', []).filter(t => t !== FIRE_MELEE_WEAPON_STEP.text).map(t => t.replace('PICKS=agility,smithing', 'PICKS=smithing,smithing')));
         expect(parseStep(texts('tourist-trap', cuts)[0]!).env.TOURIST_TRAP_PICKS).toBe('smithing,smithing');
-        expect(texts('grand-tree', cuts)).toEqual([AGILITY_25_STEP.text, `${texts('grand-tree', [])[0]} GT_COURSE=1`]);
+        expect(texts('grand-tree', cuts)).toEqual([AGILITY_25_STEP.text, FIRE_MELEE_WEAPON_STEP.text, `${texts('grand-tree', [])[0]} GT_COURSE=1`]);
         // The quest plays the laps. The step before it runs only after a stop on the course: below the level, or on a platform.
         const resumes = (xp: number, pos?: { x: number; z: number; level: number }) => stepDecision(AGILITY_25_STEP, { ...view({ Agility: xp }), pos }).run;
         const below = xpForLevel(25) - 1, platform = { x: 2484, z: 3420, level: 2 }, ground = { x: 2487, z: 3420, level: 0 };
@@ -536,6 +541,14 @@ describe('the cuts of an account order', () => {
         });
     });
 
+    test('goblin-late gives the points of Goblin Diplomacy with Romeo & Juliet before Hero\'s Quest', () => {
+        const base = loadIronmanAccountCuts('HardRockCafe').filter(c => c !== 'goblin-late'), cuts = [...base, 'goblin-late'];
+        const sweeps = (row: string, of: string[]) => texts(row, of).map(t => /sweep (\w+)/.exec(t)?.[1]).filter(Boolean);
+        expect(sweeps('qp-early-xp', cuts)).toEqual(['murder', 'itgronigen', 'rj']);
+        expect(sweeps('rune-mysteries', cuts)).toContain('gobdip');
+        for (const row of ['qp-early-xp', 'legends-quest', 'qp-fenkenstrain']) expect(qpAfter(cuts, row, NEXT)).toBe(qpAfter(base, row, NEXT));
+        expect(sweeps('family-crest', cuts)).not.toContain('rj');
+    });
     test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
         expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);
         expect(texts('cooks-assistant', [])[0]).toContain('cook-job');
