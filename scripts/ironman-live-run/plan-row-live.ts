@@ -2246,8 +2246,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 endHold = await restOffline(result, offlineWaitMs(wait));
             }
             previous = result;
-            try { result = await execute(); }
-            finally { endHold(); }
+            try {
+                // A hunter can kill the account before its logout: the step would retreat at each check with 1 hitpoint.
+                const meals = healStep(view());
+                if (meals) await runStep(meals);
+                result = await execute();
+            } finally { endHold(); }
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();
