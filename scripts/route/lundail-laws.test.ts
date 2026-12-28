@@ -20,6 +20,7 @@ import {
     lundailTopUpFood,
     lundailWayIn,
     lapMeals,
+    lapMealTake,
     lundailWayOut,
     inLundailHut,
     onLundailWay,
@@ -339,7 +340,19 @@ test('laps that fail leave the trip its way out, and a death on the course ends 
 });
 
 test('the pack holds the 4 meals of the trip for 4 laps, and one more for each two laps beyond them', () => {
-    expect([0, 1, 4, 5, 6, 10, 13].map(lapMeals)).toEqual([4, 4, 4, 5, 5, 7, 9]);
+    expect([0, 1, 4, 5, 6, 10, 13].map((n) => lapMeals(n))).toEqual([4, 4, 4, 5, 5, 7, 9]);
+});
+
+test('the meals fill the pack before the laps, because a player can attack there', () => {
+    const salmon = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 })), slash = { id: RUNE_SCIMITAR, count: 1 };
+    // The bank of live WeeHaggis at the trip where a player took 163 HP and the 8 meals of the pack ran out.
+    const bank = { 329: 16, 333: 14, 361: 3 };
+    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 329, amount: 16 }, { id: 361, amount: 3 }, { id: 333, amount: 2 }]);
+    // Two slots stay free, also when the pack holds other items.
+    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 329, amount: 3 }]);
+    expect(lapMealTake(4, [slash, ...salmon(4)], {})).toEqual([]);
+    // No laps to run: the 4 meals of the trip are enough.
+    expect(lapMealTake(0, [slash, ...salmon(4)], bank)).toEqual([]);
 });
 
 test('the alch row runs the laps that the quests to Troll Romance leave to Agility 99', () => {
