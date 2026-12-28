@@ -2909,7 +2909,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
             const slots = hubBank.length || passing.length ? requiredSlots() : curSlots;
-            const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());

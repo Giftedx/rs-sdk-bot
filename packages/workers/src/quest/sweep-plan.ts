@@ -1413,6 +1413,8 @@ export function depositPlan(
     need: number,
     keep: (id: number) => boolean,
     spare: (id: number) => boolean = () => false,
+    // Horror from the Deep needs its meals, so the used keys of the quest before it leave the pack first.
+    spareFirst = false,
 ): Item[] {
     let free = 28 - pack.length;
     const out: Item[] = [];
@@ -1427,10 +1429,20 @@ export function depositPlan(
         out.push({ id, count: -1 });
         free += slots;
     }
+    const banked = (id: number): boolean => out.some((d) => d.id === id && d.count === -1);
+    const spares = (): void => {
+        for (const [id, slots] of slotCounts) {
+            if (free >= need) break;
+            if (!spare(id) || banked(id)) continue;
+            out.push({ id, count: -1 });
+            free += slots;
+        }
+    };
+    if (spareFirst) spares();
     let allowance = Math.max(0, Math.min(KEEP_FOOD, 28 - need - staysCount(pack, keep)));
     for (const [id, held] of slotCounts) {
         if (free >= need) break;
-        if (!isEdible(id) || STACKS.has(id) || keep(id)) continue;
+        if (!isEdible(id) || STACKS.has(id) || keep(id) || banked(id)) continue;
         const kept = Math.min(held, allowance);
         allowance -= kept;
         const bank = Math.min(held - kept, need - free);
@@ -1439,12 +1451,7 @@ export function depositPlan(
             free += bank;
         }
     }
-    for (const [id, slots] of slotCounts) {
-        if (free >= need) break;
-        if (!spare(id)) continue;
-        out.push({ id, count: -1 });
-        free += slots;
-    }
+    if (!spareFirst) spares();
     return out;
 }
 

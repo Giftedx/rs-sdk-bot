@@ -268,7 +268,9 @@ export const cowFoodIds=():number[]=>COW_FOOD_ROOTS.flatMap(n=>foodStages(objIdB
 
 // Food that no eater may take. The cooked rabbit heals 5 and is the item of the lazy guard in Regicide: an eater takes the
 // first fitting food in slot order, and without the rabbit the guard keeps the catapult shut (quest_regicide.rs2:500-503).
-const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit']);
+// The equa leaves heal 1 and season the chompy: the Hitpoints floor ate them beside 9 fish, and the walk to a shop for new
+// ones took 200 ticks (hosted run 52320048778 seeds 8 and 9).
+const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit','equa_leaves']);
 
 export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  if(definitions)return definitions;

@@ -642,7 +642,7 @@ test('questPickupSlots keeps the hard minimum and the gives of the quest folder'
 
 test('the bank view gives the pickup slots only when every deposit came from depositPlan', () => {
     const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
-    const plan = src.indexOf('const planDeposits = depositPlan(pack(), slots, keep, leftover);');
+    const plan = src.indexOf('const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === \'horror\');');
     const room = src.indexOf('const roomDeposits = planDeposits.length;');
     const cakes = src.indexOf('const extraCakes = dragonCakeDeposit(quest, pack());');
     expect(plan).toBeGreaterThan(0);

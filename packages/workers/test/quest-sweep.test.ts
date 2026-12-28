@@ -1768,6 +1768,11 @@ test('withdrawal slots count a stack once and nothing for a stack the pack alrea
  expect(depositPlan(full,3,keep)).toEqual([{id:1351,count:-1}]);
  // Six axes free six slots; the seventh to tenth come from food beyond the allowance of eight.
  expect(depositPlan(full,10,keep)).toEqual([{id:1351,count:-1},{id:385,count:4}]);
+ // Horror from the Deep banks the used jail key (1591) and dusty key (1590) before its meals, and the equa leaves are no meal.
+ const poor=[...Array.from({length:18},(_,i)=>({id:5000+i,count:1})),{id:2128,count:1},{id:1591,count:1},{id:1590,count:1},{id:373,count:1},{id:373,count:1},{id:379,count:1},{id:379,count:1},{id:379,count:1}];
+ const stay=(id:number)=>id>=5000||id===1590||id===1591,used=(id:number)=>id===1590||id===1591;
+ expect(depositPlan(poor,5,stay,used,true)).toEqual([{id:2128,count:-1},{id:1591,count:-1},{id:1590,count:-1}]);
+ expect(depositPlan(poor,5,stay,used)).toEqual([{id:2128,count:-1},{id:379,count:2}]);
  // A pack of 27 sharks and coins: only food can go, and only as much as the slots need.
  const sharks=[{id:995,count:30},...Array.from({length:27},()=>({id:385,count:1}))];
  expect(depositPlan(sharks,3,keep)).toEqual([{id:385,count:3}]);
