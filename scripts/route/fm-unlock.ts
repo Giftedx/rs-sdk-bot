@@ -30,7 +30,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { stoodIdle, waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { isItemStackable } from '../../packages/workers/src/bank-artisan/catalog';
-import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
+import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking, type FiremakingSite } from '../../packages/workers/src/bank-artisan/firemaking';
 import { parseStageKeep } from '../../packages/workers/src/logistics/stage-kit';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { bettyPurse, montaiWantsLogs, routeHandle, waterfallKitStop } from '../../packages/workers/src/quest/passing-stops';
@@ -155,11 +155,19 @@ export function fmUnlockKit(env: Readonly<Record<string, string | undefined>> = 
     return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null, waterfall: env.FM_UNLOCK_WATERFALL === '1', cheese: env.FM_UNLOCK_CHEESE === '1' };
 }
 
-/** Starter gear that can be worn to free pack slots for logs: sword, shield, bronze arrows, leather gloves. */
-const STARTER_WEAR = [{ id: 1277, slot: 3 }, { id: 1171, slot: 5 }, { id: 882, slot: 13 }, { id: 1059, slot: 9 }];
+/** Starter gear that can be worn to free pack slots for logs: sword, shield, bronze arrows. */
+const STARTER_WEAR = [{ id: 1277, slot: 3 }, { id: 1171, slot: 5 }, { id: 882, slot: 13 }];
 /** The starter gear that a pack `short` slots too full puts on, none on an occupied slot. */
 export const starterWear = (short: number, pack: readonly { id: number }[], worn: readonly { slot: number }[]): number[] =>
     short > 0 ? STARTER_WEAR.filter(w => pack.some(i => i.id === w.id) && !worn.some(e => e.slot === w.slot)).map(w => w.id).slice(0, short) : [];
+
+// Clear east-west road beside LUMBRIDGE_WEST_TREES (3192,3234); burning 1 held log here frees a slot while advancing Firemaking.
+const LUMBRIDGE_WEST_SITE: FiremakingSite = {
+    name: 'Lumbridge west',
+    bank: DRAYNOR_BANK,
+    rows: [{ z: 3235, sx: 3196, ex: 3188 }, { z: 3236, sx: 3196, ex: 3188 }],
+    localEntry: true,
+};
 
 /** The shrimps of the tutorial: an account that took no hit still holds them, and a bite frees one more slot. */
 const SHRIMPS = 315;
@@ -205,26 +213,45 @@ async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs:
     console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: !why, ...(why ? { why } : {}), banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
 }
 
-export async function starterRoom(s: Session, short: () => number) {
+export async function starterRoom(s: Session, short: () => number, extraRoom = 0) {
     // The pack can update a tick after the worn slots. Retry only gear still in the pack with a free slot.
     // Eating twice costs food, and an impossible fit needs the bank regardless.
     for (let attempt = 0; attempt < 2 && short() > 0; attempt++) {
         const need = short();
         const wear = starterWear(need, s.sdk.getInventory(), s.sdk.getEquipment());
         const bite = attempt === 0 && need === wear.length + 1 && held(s, SHRIMPS) > 0;
-        if (!bite && wear.length < need) return;
+        if (!bite && (wear.length === 0 || wear.length + extraRoom < need)) return;
+        const target = Math.max(0, need - (bite ? wear.length + 1 : wear.length));
         for (const id of bite ? [...wear, SHRIMPS] : wear) {
             const item = s.sdk.getInventory().find(i => i.id === id);
             if (item) await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: id === SHRIMPS ? 1 : 2, reason: 'SDK' });
         }
-        if (await waitUntil(s, () => short() === 0, { timeoutTicks: 3 })) return;
+        if (await waitUntil(s, () => short() <= target, { timeoutTicks: 3 })) return;
     }
 }
 
-async function prepare(s: Session, want: number, kit: FmUnlockKit) {
-    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
-    if (kit.spareLogs) await starterRoom(s, short);
-    if (hasAxe(s) && short() === 0) return;
+async function prepare(s: Session, level: number, goalFor: () => number, kit: FmUnlockKit): Promise<number> {
+    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), goalFor(), hasAxe(s), held(s, TINDERBOX) > 0);
+    const burnable = () => (hasAxe(s) && held(s, TINDERBOX) > 0 && selectChopZone(s.sdk.getState()?.player).name === 'lumbridge-west')
+        ? Math.min(held(s, LOGS.normal.id), logsFor(fmXp(s), level))
+        : 0;
+    let preBurnt = 0;
+    if (kit.spareLogs) {
+        await starterRoom(s, short, burnable());
+        const toBurn = short();
+        if (toBurn > 0 && toBurn <= burnable()) {
+            try {
+                const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: '80', MAX_LOGS: String(toBurn), KEEP_LOGS: '1' });
+                const r = await runFiremaking(s, o, LUMBRIDGE_WEST_SITE);
+                preBurnt = r.logsBurnt ?? 0;
+                console.log(`FM_UNLOCK_PREBURN ${JSON.stringify({ want: toBurn, ok: r.ok, logs: preBurnt, short: short() })}`);
+            } catch (err) {
+                console.log(`FM_UNLOCK_PREBURN ${JSON.stringify({ want: toBurn, ok: false, error: String(err), short: short() })}`);
+            }
+        }
+    }
+    if (hasAxe(s) && short() === 0) return preBurnt;
+    const want = goalFor();
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
     if (short() > 0) {
@@ -252,6 +279,7 @@ async function prepare(s: Session, want: number, kit: FmUnlockKit) {
         await s.bot.withdrawItem(knife, 1);
     }
     await s.bot.closeBank();
+    return preBurnt;
 }
 
 // Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
@@ -301,10 +329,13 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fm
     const kit = montaiWantsLogs(q) ? settings : { ...settings, spareLogs: 0 };
     let burnt = 0;
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
-        const want = logsFor(fmXp(s), level);
         // Spare logs in the bank come out at the stop after the burn (bankKit).
-        const goal = chopGoal(want, held(s, KNIFE) > 0, kit.spareLogs - (kit.keep ? countById(s.bankView?.() ?? [], LOGS.normal.id) : 0));
-        await prepare(s, goal, kit);
+        const spare = kit.spareLogs - (kit.keep ? countById(s.bankView?.() ?? [], LOGS.normal.id) : 0);
+        const goalFor = () => chopGoal(logsFor(fmXp(s), level), held(s, KNIFE) > 0, spare);
+        burnt += await prepare(s, level, goalFor, kit);
+        const want = logsFor(fmXp(s), level);
+        if (want <= 0) break;
+        const goal = goalFor();
         await chop(s, goal);
         const p = s.sdk.getState()?.player;
         if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {

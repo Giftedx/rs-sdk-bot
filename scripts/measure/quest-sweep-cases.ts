@@ -488,6 +488,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'plain' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
+    // Post-restless-ghost graveyard state under cook-late (no Cook's Assistant, shrimps eaten, bucket and pot still in pack).
+    {
+      key: 'extra:fm-30-cook-late', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: [`scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1`, 'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1'],
+      presetConfig: { position: { x: 3248, z: 3193, level: 0 }, varps: { 107: 5, 29: 0, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
+        equipment: [AMULET_WORN, GLOVES_WORN], inventory: [...KITCHEN_PACK, { id: 1925, count: 1 }, { id: 1931, count: 1 }, ...LOGS_OF(3)], bank: [{ id: 995, count: 25 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /FM_UNLOCK_PREBURN \{"want":1,"ok":true,"logs":1,"short":0\}/.test(s)
+        && !/FM_UNLOCK_BANK/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) && !/QUEST_SWEEP_BANK_WORK.*"doric"/.test(s),
+    } as BenchCase,
     // fm-30-unlock, Doric's Quest and the Waterfall row in one piece from the kitchen where Cook's Assistant ends. 'live' is
     // the plan. 'kit' buys the rope and the earth runes on the way to Doric's clay and lets the sweep travel to Almera.
     // 'walk' goes to Almera over White Wolf Mountain. 'cheese' also takes the cheese of Witch's House between Ned and Betty: 25
