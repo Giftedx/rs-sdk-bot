@@ -793,6 +793,30 @@
   }
  },
  "orders": {
+  "Haggisnt": {
+   "practice": "hosted route chain 52378149396 (commit a9ad6b2e0e, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account Haggisnt --qualify (79/79 receipts a seed, packet audit verified, clocks 236872/240395/234131 t)",
+   "cuts": [
+    "camp-99",
+    "bone-yard",
+    "horror-scorpion-late",
+    "trials-late",
+    "chompy-late",
+    "small-reserve",
+    "no-steel-kit",
+    "two-smithing-picks",
+    "forging-laws",
+    "all-strings",
+    "pirate-early",
+    "sheep-herder-early",
+    "monks-friend-early",
+    "river-fish",
+    "early-lundail",
+    "first-quests-carry",
+    "glass-relog",
+    "cook-late",
+    "goblin-late"
+   ]
+  },
   "HardRockCafe": {
    "practice": "hosted route chain 52352264392 (commit ef1ee046c7, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet audit verified, clocks 232292/236762/234055 t)",
    "cuts": [
