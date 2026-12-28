@@ -800,6 +800,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s)
         && !/^QUEST_PASSING_STOP .*"stop":"hudo".*"why"/m.test(s)
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) }) as BenchCase),
+    // The bank of the lost Dagannoth Mother fight (hosted run 52306197517 seed 7): 3 salmon, so the tour buys 5 fish at
+    // Alfonse. The bank holds the kit of Horror from the Deep, which filled the pack before the shop (52313524594 seed 9). -meals-owned: 8 salmon, and the tour leaves him out.
+    ...([['short', 3], ['owned', 8]] as const).map(([name, salmon]) => ({ key: `extra:sweep-scorpion-meals-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=horror', 'QUEST_PASSING_STOPS=1'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Hitpoints: 99, Defence: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 99 },
+        inventory: [{ id: 995, count: 154 }],
+        bank: [[995, 48_000], [563, 111], [556, 300], [555, 100], [554, 213], [557, 100], [329, salmon], [841, 1], [882, 25], [946, 1], [960, 2], [1939, 1], [1775, 1], [1329, 1], [177, 1], [1265, 1], [1511, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s)
+        && (name === 'short' ? /^QUEST_PASSING_STOP .*"stop":"horror-meals","item":373,"took":2,(?!.*"why")/m.test(s) : !/"stop":"horror-meals"/.test(s)) }) as BenchCase),
     // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
     // Rising Sun. The box of that level is no page of the barmaid.
     { key: 'extra:sweep-scorpion-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
@@ -1944,6 +1954,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 2555, z: 3324, level: 0 }, coins: 300, varps: { ...PRESETS.quest_biohazard!.varps, 68: 7 },
         equipment: [...PRESETS.quest_biohazard!.equipment!.filter(item => item.slot !== 4), { id: 430, count: 1, slot: 4 }],
         inventory: [{ id: 426, count: 1 }, { id: 428, count: 1 }, { id: 420, count: 1 }, { id: 423, count: 1 }, { id: 563, count: 4 }, { id: 379, count: 1 }, { id: 379, count: 1 }] } },
+    // The fight alone, from the beach of Crandor, with the route's skills, weapon and meals. A click on a moving Elvarg can end behind
+    // the skull at 2848,9634, where she only breathes fire.
+    ...([['', { x: 2851, z: 3235, level: 0 }], ['-skull', { x: 2849, z: 9634, level: 0 }]] as const).map(([name, position]) => ({ key: `extra:elvarg-fight${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon_s15', scriptArgs: ['dragon', 'DS_FROM=15'], timeoutMs: 180_000,
+      presetConfig: { position, varps: PRESETS.quest_dragon_s15!.varps,
+        skills: { Attack: 99, Strength: 99, Defence: 94, Prayer: 43, Hitpoints: 99, Magic: 69 },
+        equipment: [{ id: 1540, count: 1, slot: 5 }, { id: 1329, count: 1, slot: 3 }],
+        inventory: [...Array.from({ length: 14 }, () => ({ id: 329, count: 1 })), { id: 563, count: 1 }, { id: 556, count: 5 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 16 /m.test(s) && !/^HP_FLOOR (?:escape|dead)/m.test(s) }) as BenchCase),
     { key: 'extra:elvarg-escape', script: 'scripts/measure/elvarg-escape.ts', preset: 'quest_dragon_s15', scriptArgs: [], timeoutMs: 90_000,
       presetConfig: { position: { x: 2849, z: 9634, level: 0 }, varps: PRESETS.quest_dragon_s15!.varps,
         skills: { Attack: 1, Strength: 1, Defence: 1, Prayer: 47, Hitpoints: 99 },

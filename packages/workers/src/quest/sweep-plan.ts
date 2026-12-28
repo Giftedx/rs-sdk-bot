@@ -912,6 +912,17 @@ export function elvargApproach(
     return { x: 2847, z: 9634 };
 }
 
+/**
+ * The step away from the skull when the fight put the player behind it. An attack click on a moving Elvarg can end there,
+ * and she then breathes fire at each attack: 222 ticks and 14 meals with no kill (hosted run 52316475864 seed 10). The
+ * skull blocks her walk line to 2849,9634 from 2847,9635 and from 2848,9635 (52320392300 seed 203), and the next tile
+ * east is a clear contact for both.
+ */
+export function elvargBlocked(npc: Parameters<typeof elvargApproach>[0], player: Parameters<typeof elvargApproach>[1]) {
+    const x = npc?.tileX ?? npc?.x, z = npc?.tileZ ?? npc?.z;
+    return player?.worldX === 2849 && player.worldZ === 9634 && z === 9635 && (x === 2847 || x === 2848) ? { x: 2850, z: 9634 } : null;
+}
+
 // Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
 // fish-3t-shilo and cook-catherby, which bank about 510 cooked trout and salmon from the Catherby range, or about 265 from
 // the river fires (extra:fish-cook-shilo-fire); two of five are salmon.
@@ -1464,6 +1475,8 @@ export function depositPlan(
     need: number,
     keep: (id: number) => boolean,
     spare: (id: number) => boolean = () => false,
+    // Horror from the Deep needs its meals, so the used keys of the quest before it leave the pack first.
+    spareFirst = false,
 ): Item[] {
     let free = 28 - pack.length;
     const out: Item[] = [];
@@ -1478,10 +1491,20 @@ export function depositPlan(
         out.push({ id, count: -1 });
         free += slots;
     }
+    const banked = (id: number): boolean => out.some((d) => d.id === id && d.count === -1);
+    const spares = (): void => {
+        for (const [id, slots] of slotCounts) {
+            if (free >= need) break;
+            if (!spare(id) || banked(id)) continue;
+            out.push({ id, count: -1 });
+            free += slots;
+        }
+    };
+    if (spareFirst) spares();
     let allowance = Math.max(0, Math.min(KEEP_FOOD, 28 - need - staysCount(pack, keep)));
     for (const [id, held] of slotCounts) {
         if (free >= need) break;
-        if (!isEdible(id) || STACKS.has(id) || keep(id)) continue;
+        if (!isEdible(id) || STACKS.has(id) || keep(id) || banked(id)) continue;
         const kept = Math.min(held, allowance);
         allowance -= kept;
         const bank = Math.min(held - kept, need - free);
@@ -1490,12 +1513,7 @@ export function depositPlan(
             free += bank;
         }
     }
-    for (const [id, slots] of slotCounts) {
-        if (free >= need) break;
-        if (!spare(id)) continue;
-        out.push({ id, count: -1 });
-        free += slots;
-    }
+    if (!spareFirst) spares();
     return out;
 }
 

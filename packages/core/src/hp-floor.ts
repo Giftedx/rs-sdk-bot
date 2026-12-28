@@ -15,7 +15,7 @@
 //   ticks (consume_effects.rs2). Many attackers in view can give a line above the maximum Hitpoints, and an eat every 4
 //   ticks at such a line pins the player among them until the food is gone. The floor takes other food first, takes this
 //   food only at the freezeLine, and leaves FREEZE_RUN_TICKS ticks to move after it.
-// - With no food (or REFUSED_EATS eats in a row that removed no food), the floor escapes. It refuses each script input
+// - With no food (or REFUSED_EATS eats in a row that removed no food and no jump between them), the floor escapes. It refuses each script input
 //   that moves the player or starts an interaction, casts a free-to-play teleport when the runes and the Magic level
 //   are held outside deep Wilderness, and walks away from the attackers: first to a tile of its own trail from the
 //   last TRAIL_TICKS ticks (the client walked there, so it has a client route), then along eight rays. A tile that the
@@ -560,7 +560,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         foodCount = food;
         const last = trail.length > trailHead ? trail[trail.length - 1] : undefined;
         // A jump across a locked door (or a teleport) breaks the walkable trail.
-        if (last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick))) { trail.length = 0; trailHead = 0; }
+        const jumped = !!last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick));
+        if (jumped) { trail.length = 0; trailHead = 0; }
         const curLast = trail.length > trailHead ? trail[trail.length - 1] : undefined;
         if (!curLast || curLast.x !== me.x || curLast.z !== me.z || curLast.level !== me.level) trail.push({ x: me.x, z: me.z, level: me.level, tick: now });
         else curLast.tick = now;
@@ -624,6 +625,10 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             if (countOf(st, pendingEat.id) < pendingEat.before) { stats.eats++; refusedStreak = 0; pendingEat = null; }
             else if (now - pendingEat.at >= EAT_TICKS) { stats.refused++; refusedStreak++; pendingEat = null; }
         }
+        // A server script that moves the player also held it, and the server drops each eat of a held player. The guards of
+        // Ape Atoll knock the player out and carry it to the jail (aa_monkey_guard.rs2 aa_guard_knockout): three dropped
+        // eats there ended Monkey Madness with 7 meals in the pack (hosted run 52313530465 seed 10).
+        if (jumped) refusedStreak = 0;
         if (cfg.plannedLowHp?.()) return;
 
         // The eat: at or under the floor while damage arrives, with no eat of the session in the last EAT_TICKS ticks.

@@ -194,6 +194,9 @@ What a strict account meets on this route, and what the route does about it:
   It checks that the worker cuts a log near Falador west bank, uses the knife to reset mining and banks both bars.
   `extra:smith-15-banked-ore` starts with both ores in the bank. The bank must close before the casts, because the server
   refuses a spell on an item while the bank is open (52301258235 failed, 52302122863 passes).
+- **Meals of Horror from the Deep:** an account with 3 meals or fewer buys 2 swordfish and 3 lobsters from Alfonse on the
+  Barcrawl (`horrorMealStop` in `passing-stops.ts`). The bank held no meal at that quest in 6 of 33 practice routes, and the
+  poisoned one lost the fight. Cases: `extra:sweep-scorpion-meals-short` buys, `extra:sweep-scorpion-meals-owned` does not.
 - The prayer altar search gives each altar a share of its budget: a far altar that ranked first spent the whole
   budget, and tree-gnome-village failed "no reachable safe prayer altar" (`packages/core/src/altar-catalog.ts`).
 - The Tourist Trap's Rowdy Guards (huntmode=cowardly, huntrange=1) attack a player within 1 tile. Three wander by the

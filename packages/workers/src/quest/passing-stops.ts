@@ -103,19 +103,25 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
     const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id);
     if (quest === 'scorpion') {
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
-        const seasonings = hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? [{ id: COINS, count: HUDO_COINS }] : [];
+        const meals = passingSlots(quest, flags, o, env) > 0 ? HORROR_MEAL_COINS : 0;
+        const purse = meals + (hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
         // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
         const coal = coalShort(flags, owned(COAL)) > 0;
         const pickaxe = coal && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
         // A knife and a log give a swing each 3 ticks (gather/execute.ts stepMine) where a bronze pickaxe alone swings
         // each 8. The sweep takes the knife for the spider webs, so the log is the missing half.
         const log = coal && owned(KNIFE) > 0 && !countById(o.pack, LOGS) && countById(o.bank, LOGS) > 0 && o.free >= COAL_KIT_SLOTS;
-        return [...seasonings, ...(pickaxe === undefined ? [] : [{ id: pickaxe, count: 1 }]), ...(log ? [{ id: LOGS, count: 1 }] : [])];
+        return [...(purse ? [{ id: COINS, count: purse }] : []), ...(pickaxe === undefined ? [] : [{ id: pickaxe, count: 1 }]), ...(log ? [{ id: LOGS, count: 1 }] : [])];
     }
     if (quest !== 'grail') return [];
     const glass = glassWithdraw(flags, o);
     const woad = dyeStopCount('woad', flags, owned, countById(o.bank, COINS)) > 0;
     return woad ? [...glass, { id: COINS, count: WOAD_COINS }] : glass;
+}
+/** The pack slots that the stops of a quest fill, which its bank visit leaves free of the next quests' kit. */
+export function passingSlots(quest: string, flags: Flags, o: { pack: Rows; bank: Rows }, env: Readonly<Record<string, string | undefined>> = process.env): number {
+    if (quest !== 'scorpion' || !passingStopsOn(env) || countById(o.bank, COINS) < BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS) return 0;
+    return sumCounts(horrorMealsShort(flags, id => countById(o.pack, id) + countById(o.bank, id)));
 }
 function glassWithdraw(flags: Flags, o: { pack: Rows; bank: Rows; free: number }): { id: number; count: number }[] {
     const owned = countById(o.pack, GLASS) + countById(o.bank, GLASS);
@@ -303,6 +309,27 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
     const short = hudoShort(flagsOf(q), id => owned(q, id));
     if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
     await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
+}
+
+const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
+/** Two swordfish and three lobsters at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
+export const HORROR_MEAL_COINS = 1_300;
+const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }];
+const HORROR_FOOD: readonly number[] = [385, 373, 379, 365, 361, 329, 333, 1891];
+/**
+ * The meals to buy for Horror from the Deep, none for an account that owns more than three. Its bank held no meal at the
+ * sweep of the quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight
+ * with the Dagannoth Mother (hosted run 52306197517 seed 7).
+ */
+export const horrorMealsShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
+    HORROR_FOOD.reduce((n, id) => n + owned(id), 0) > 3 || !passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }]) ? [] : HORROR_MEALS;
+/** On the Barcrawl, after the Dead Man's Chest: Alfonse, 32 tiles north. `keep` is what the bars left still cost. */
+export async function horrorMealStop(q: Handle, keep: number): Promise<void> {
+    if (!passingStopsOn()) return;
+    const short = horrorMealsShort(flagsOf(q), id => owned(q, id));
+    if (!short.length) return;
+    if (freeSlots(q) < sumCounts(short) + SCORPION_KEY_SLOTS || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
+    await shopStop(q, 'horror-meals', ALFONSE, /^alfonse the waiter$/i, short);
 }
 
 const ROPE = 954, AEMAD: Tile = { x: 2613, z: 3293, level: 0 };

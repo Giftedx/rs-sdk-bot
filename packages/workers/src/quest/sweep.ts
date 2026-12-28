@@ -261,7 +261,7 @@ import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
 import { staffWieldable, withCastStaff } from './cast-staff';
-import { passingWithdraw } from './passing-stops';
+import { passingSlots, passingWithdraw } from './passing-stops';
 
 export * from './sweep-plan';
 export * from './sweep-travel';
@@ -2909,7 +2909,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
                 if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
             }
-            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots, baseLevel('Magic'));
+            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots - passingSlots(quest, questFlags(s.client), { pack: pack(), bank: rows() }), baseLevel('Magic'));
             if (hubBank.length) {
                 for (const item of hubBank) {
                     hubIds.add(item.id);
@@ -2930,7 +2930,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
             const slots = hubBank.length || passing.length ? requiredSlots() : curSlots;
-            const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());

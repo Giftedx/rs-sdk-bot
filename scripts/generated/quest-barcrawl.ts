@@ -11,8 +11,8 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
-import { coalStop, hudoStop } from '../../packages/workers/src/quest/passing-stops';
-import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlCostFrom, barcrawlPostSignDelay, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
+import { coalStop, horrorMealStop, hudoStop } from '../../packages/workers/src/quest/passing-stops';
+import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlCostFrom, barcrawlPostSignDelay, BARCRAWL_SHIP_FARE, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
 import { onKaramja } from '../../packages/core/src/spawn-index';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
@@ -166,6 +166,8 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
         signedNow.add(name);
         q.milestone(`${signed} ${name}`);
         if (name === 'blurberry') await hudoStop(q, barcrawlCost(signedNow));
+        // The ship to Ardougne still takes its fare when no teleport leaves the island.
+        if (name === 'deadman') await horrorMealStop(q, barcrawlCost(signedNow) + BARCRAWL_SHIP_FARE);
     };
     // The Stronghold gate. Femi (2459,3382) asks for help with boxes while %femi_help is 0 (gnome_gate.rs2:20-22,
     // quests/quest_grandtree/scripts/femi.rs2:75-86): "Sorry, I'm a bit busy." sets it, and the next click opens.
