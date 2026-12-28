@@ -19,15 +19,17 @@
 // The four kills of Druidic Ritual take 481 to 866 ticks before a quest of 190: a cow, a giant rat, a bear and a chicken,
 // each at its own place. The Knight's Sword opens Wydin's shop, whose shelf holds raw beef, raw chicken and cheese, and
 // passes the rats north of Thurgo. The bears by the Ice Mountain take 188 tiles more on the way from Doric to Kaqemeex.
-// The bear west of the gnome maze stands on the walk from Fight Arena to the log spawns of Tree Gnome Village, which it
-// makes 1 tile longer.
-// Practice cases: the stops and the ritual after them in extra:ritual-squire and extra:ritual-bear, extra:ritual-door-four-meats
-// against extra:ritual-grand-tree-no-meats, and the orders of the rows in extra:ritual-order.
+// The bears north of Witchaven stand 31 tiles north of Caroline, a 30-tile detour on the walk from Sea Slug to the
+// Ardougne bank, and the bear west of the gnome maze stands on the walk from Fight Arena to the log spawns of Tree
+// Gnome Village.
+// Practice cases: the stops and the ritual after them in extra:ritual-squire, extra:ritual-bear,
+// extra:ritual-seaslug-bear-stop against extra:ritual-seaslug-bear-plain, extra:ritual-door-four-meats against
+// extra:ritual-grand-tree-no-meats, and the orders of the rows in extra:ritual-order.
 //
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
-import { gatherItems, raceObjTake, type Gather } from '../../../core/src/gather';
+import { gatherItems, killStyle, raceObjTake, type Gather } from '../../../core/src/gather';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
@@ -408,6 +410,18 @@ export const bearDue = (flags: Flags, owned: (id: number) => number, o: { free: 
 export async function bearStop(q: Handle): Promise<void> {
     if (!passingStopsOn() || !bearDue(flagsOf(q), id => owned(q, id), { free: freeSlots(q), logs: q.cnt(LOGS) })) return;
     await logged('gnome-bear', q, RAW_BEAR, () => gatherNear(q, [{ id: RAW_BEAR, count: 1, how: 'kill' }], GNOME_BEAR, 8));
+}
+
+const WITCHAVEN_BEAR: Tile = { x: 2706, z: 3330, level: 0 };
+/** Whether the Witchaven bear stop runs: the ritual lacks the meat, the pack has room, and melee beats a level-21 bear. */
+export const seaslugBearDue = (flags: Flags, owned: (id: number) => number, o: { free: number; attack: number; strength: number }): boolean =>
+    passingShort(flags, owned(RAW_BEAR), [RITUAL]) > 0 && o.free > 0 && killStyle(RAW_BEAR, o.attack, 1, 1, o.strength) === 'melee';
+/** At the end of Sea Slug: the bear meat of Druidic Ritual from the bears north of Witchaven. */
+export async function seaslugBearStop(q: StopHandle): Promise<void> {
+    const skills = (q.st()?.skills ?? []) as { name: string; baseLevel?: number; level?: number }[];
+    const base = (name: string) => { const s = skills.find(k => k.name === name); return s?.baseLevel ?? s?.level ?? 1; };
+    if (!passingStopsOn() || !seaslugBearDue(flagsOf(q), id => owned(q, id), { free: freeSlots(q), attack: base('Attack'), strength: base('Strength') })) return;
+    await logged('witchaven-bear', q, RAW_BEAR, () => gatherNear(q, [{ id: RAW_BEAR, count: 1, how: 'kill' }], WITCHAVEN_BEAR, 16));
 }
 
 const COAL = 453;

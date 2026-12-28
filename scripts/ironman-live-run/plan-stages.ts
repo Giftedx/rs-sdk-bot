@@ -1759,7 +1759,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The Lundail trip stands before Imp Catcher, whose Magic 44 then casts the Falador Teleports and the Superheat bars of
     // the Smithing rows. The Knight's Sword takes the raw meats of Druidic Ritual, which stands after it.
     'early-lundail': {
-        'fight-arena': spec => stepSetting(spec, ' sweep arena ', PASSING_STOPS[0]!),
+        'sea-slug': spec => stepSetting(spec, ' sweep seaslug', PASSING_STOPS[0]!),
         'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(({ needsLevel: _, ...s }) => ({ ...s, text: lundailBuyText(EARLY_LUNDAIL_BUY), skipIfOwnedMin: EARLY_LUNDAIL_BUY.law })) }),
         'smith-15-unlock': spec => stepSetting(spec, 'smith-unlock.ts', 'UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=563:6,556:18,554:2,555:5'),
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),

@@ -19,6 +19,7 @@ const UNLOCK = 'scripts/route/smith-unlock.ts';
 const SQUIRE = `scripts/aio-quester.ts sweep squire ${STRICT_SWEEP_ENV.join(' ')}`;
 const NAILS = 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1';
 const LUNDAIL = 'scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:10,564:4';
+const SEASLUG = 'scripts/aio-quester.ts sweep seaslug';
 /**
  * The Lundail trip with the runes of the rows after it: 8 laws, 21 natures and 86 fires for the casts of the unlock, the
  * quest and the nail trip. Air rune: the 200 of the shelf beside the 19 of the save. The pack keeps the runes of the
@@ -131,9 +132,22 @@ function ritualCases(): BenchCase[] {
         ],
         bank: items({ 303: 1, 590: 1, 1205: 1, [BRONZE_AXE]: 1, 1982: 1, [CHEESE]: 1 }),
     };
+    const witchaven = {
+        position: { x: 2716, z: 3302, level: 0 },
+        varps: { 29: 2, 31: 100, 65: 10, 107: 5, 111: 9 },
+        skills: { Attack: 99, Strength: 83, Hitpoints: 34, Prayer: 47, Firemaking: 31, Thieving: 99, Mining: 51, Woodcutting: 26, Cooking: 30 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, { id: 552, count: 1, slot: 2 }, { id: 1277, count: 1, slot: 3 }, { id: 75, count: 1, slot: 4 }],
+        inventory: items({ [COINS]: 20_227, [AIR]: 19, 1941: 1 }),
+        bank: items({ [COINS]: 2_372, [KNIFE]: 1, [BRONZE_AXE]: 1 }),
+    };
     const bear = chain('extra:ritual-bear-stop', [`${ARENA} QUEST_PASSING_STOPS=1`, TREE], waterfall, s => line(s, /QUEST_PASSING_STOP \{"stop":"gnome-bear","item":2136,"took":1,/));
     const four = ritual('door-four-meats', door, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1 });
     return [
+        chain('extra:ritual-seaslug-bear-plain', [SEASLUG, LUNDAIL_FIRST], witchaven),
+        chain('extra:ritual-seaslug-bear-stop', [`${SEASLUG} QUEST_PASSING_STOPS=1`, LUNDAIL_FIRST], witchaven, s =>
+            line(s, /QUEST_PASSING_STOP \{"stop":"witchaven-bear","item":2136,"took":1,/)
+            && line(s, /DEPOSIT_RECEIPT \{.*"itemId":2136,/)
+            && line(s, /RESULT ok lundail-laws /)),
         chain('extra:ritual-bear-none', [ARENA, TREE], waterfall),
         bear,
         // Fight Arena alone, stopped on the way to the bear and in its fight. The quest is complete there, so a live row goes

@@ -386,7 +386,8 @@ describe('the cuts of an account order', () => {
         for (const [id, n] of Object.entries(lundailRowBuy(cuts).held)) expect(n).toBeLessThanOrEqual(LUNDAIL_SHELF[Number(id)]!.base + (id === '556' ? 19 : 0));
         // smith-unlock.ts reads its environment, and steel-nails.ts reads the words behind the --.
         expect(step('smith-15-unlock', 'smith-unlock.ts').env).toMatchObject({ UNLOCK_TELEPORT: '1', UNLOCK_SUPERHEAT: '1', UNLOCK_BUCKET: '1', PACK_KEEP: '563:6,556:18,554:2,555:5' });
-        expect(step('fight-arena', 'sweep arena').env.QUEST_PASSING_STOPS).toBe('1');
+        expect(step('sea-slug', 'sweep seaslug').env.QUEST_PASSING_STOPS).toBe('1');
+        expect(step('fight-arena', 'sweep arena').env.QUEST_PASSING_STOPS).toBeUndefined();
         expect(step('knights-sword', 'sweep squire').env.QUEST_PASSING_STOPS).toBe('1');
         for (const row of ['knights-sword', 'dragon-slayer']) {
             const nails = step(row, 'steel-nails.ts');
