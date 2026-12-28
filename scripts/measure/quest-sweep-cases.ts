@@ -1932,9 +1932,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 2555, z: 3324, level: 0 }, coins: 300, varps: { ...PRESETS.quest_biohazard!.varps, 68: 7 },
         equipment: [...PRESETS.quest_biohazard!.equipment!.filter(item => item.slot !== 4), { id: 430, count: 1, slot: 4 }],
         inventory: [{ id: 426, count: 1 }, { id: 428, count: 1 }, { id: 420, count: 1 }, { id: 423, count: 1 }, { id: 563, count: 4 }, { id: 379, count: 1 }, { id: 379, count: 1 }] } },
-    // The fight alone, from the gate, with the route's skills, weapon and meals. A click on a moving Elvarg can end behind
+    // The fight alone, from the beach of Crandor, with the route's skills, weapon and meals. A click on a moving Elvarg can end behind
     // the skull at 2848,9634, where she only breathes fire.
-    ...([['', { x: 2846, z: 9636, level: 0 }], ['-skull', { x: 2849, z: 9634, level: 0 }]] as const).map(([name, position]) => ({ key: `extra:elvarg-fight${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon_s15', scriptArgs: ['dragon', 'DS_FROM=15'], timeoutMs: 180_000,
+    ...([['', { x: 2851, z: 3235, level: 0 }], ['-skull', { x: 2849, z: 9634, level: 0 }]] as const).map(([name, position]) => ({ key: `extra:elvarg-fight${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon_s15', scriptArgs: ['dragon', 'DS_FROM=15'], timeoutMs: 180_000,
       presetConfig: { position, varps: PRESETS.quest_dragon_s15!.varps,
         skills: { Attack: 99, Strength: 99, Defence: 94, Prayer: 43, Hitpoints: 99, Magic: 69 },
         equipment: [{ id: 1540, count: 1, slot: 5 }, { id: 1329, count: 1, slot: 3 }],
