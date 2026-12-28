@@ -135,7 +135,7 @@ export function sessionOf(lines: Iterable<string>): Session {
         frames.push({ t, ...me, players, stageTick: part.ticks });
         if (frames.length > 400) frames.shift();
         if (/"(?:combatEvents|gameMessages)":/.test(line)) {
-            const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number }[]; gameMessages?: (string | { text: string })[] } }).d;
+            const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number }[]; gameMessages?: { text: string; tick: number }[] } }).d;
             // Each state repeats the last events, and two hits of one tick can be equal.
             const inLine = new Map<string, number>();
             for (const c of d.combatEvents ?? []) {
@@ -146,9 +146,10 @@ export function sessionOf(lines: Iterable<string>): Session {
                 told.add(key);
                 if (t - c.tick < 3) hits.push([c.tick, c.damage]);
             }
-            const words = (d.gameMessages ?? []).map(m => typeof m === 'string' ? m : m.text).join('/');
-            if (/magical force stops you/.test(words)) holds.push(t);
-            if (/you are dead/i.test(words) && frames.length > 1) {
+            // Each state repeats the last messages too.
+            const fresh = (d.gameMessages ?? []).filter(m => !told.has(`${m.tick} ${m.text}`) && told.add(`${m.tick} ${m.text}`) && t - m.tick < 3);
+            for (const m of fresh) if (/magical force stops you/.test(m.text)) holds.push(m.tick);
+            if (fresh.some(m => /you are dead/i.test(m.text)) && frames.length > 1) {
                 const attack = attackOf(frames, hits, holds, t);
                 if (attack) {
                     const { from, ...rest } = attack, first = frames.find(f => f.t >= from)!;
