@@ -508,6 +508,7 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
 /** The holds that a cut of an order adds (ironman-schedule.ts ORDER_CUTS). */
 const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
     'forging-laws': [{ name: 'lawrune', count: 2, from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Lumbridge Teleport to the ring trip and Varrock Teleport to the anvil' }],
+    'cook-late': [{ name: 'lawrune', count: 1, from: ['magic-alch-lundail'], until: 'cooks-assistant', why: "Lumbridge Teleport for late Cook's Assistant" }],
 };
 /** RUNE_HOLDS and the holds of `cuts`. */
 export const planHolds = (cuts: readonly string[] = planCuts()): readonly RuneHold[] =>
@@ -1844,6 +1845,18 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'grand-tree': spec => { const row = stepSetting(spec, ' sweep grandtree ', 'GT_COURSE=1'); return { ...row, steps: [AGILITY_25_STEP, ...row.steps] }; },
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
         'qp-troll-chain': agilityTo99,
+    },
+    // Cook's Assistant runs after Family Crest (6 open boards instead of 22); Gerrant's raw sardines lift Cooking 1 -> 15
+    // during river-fish. Uses sweep cook because cook-job refuses travel/banking from Varrock.
+    'cook-late': {
+        'imp-catcher': spec => ({
+            ...spec,
+            steps: spec.steps.map(s => (s.text.includes('FISH_KIT_ONLY=') ? { ...s, needsCoins: (s.needsCoins ?? 0) + 250 } : s)),
+        }),
+        'cooks-assistant': () => ({
+            steps: [sweep('cook', "Cook's Assistant")],
+            evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
+        }),
     },
 };
 

@@ -253,9 +253,9 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-mid-late', cuts).filter(t => t.includes('chompybird')).length).toBe(1);
         expect(texts('qp-free-early', []).some(t => t.includes('Bronze.arrow'))).toBe(true);
         expect(texts('qp-free-early', cuts).some(t => t.includes('Bronze.arrow'))).toBe(false);
-        // NEXT plays the fish row before Shilo Village and the Lundail trip at Magic 1, which only these two cuts allow.
-        expect(qpAfter([...cuts, 'river-fish', 'early-lundail'], 'qp-morytania-chain', NEXT)).toBe(107);
-        expect(() => qpAfter(['monks-friend-early', 'river-fish', 'early-lundail'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
+        // NEXT plays the fish row before Shilo Village, the Lundail trip at Magic 1, and Cook's Assistant after Family Crest.
+        expect(qpAfter([...cuts, 'river-fish', 'early-lundail', 'cook-late'], 'qp-morytania-chain', NEXT)).toBe(107);
+        expect(() => qpAfter(['monks-friend-early', 'river-fish', 'early-lundail', 'cook-late'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
@@ -422,8 +422,8 @@ describe('the cuts of an account order', () => {
         expect(shortBankHolds(runeHolds('qp-mid-skilling', NEXT, planHolds(['forging-laws'])), 'qp-mid-skilling', NEXT, 20).lawrune)
             .toBe(shortBankHolds(runeHolds('qp-mid-skilling', NEXT), 'qp-mid-skilling', NEXT, 20).lawrune! + 2);
         expect(asAccount('HaggisNew', () => planHolds())).toEqual([...RUNE_HOLDS]);
-        // `forging-laws` adds one hold, and `glass-relog` takes the hold of the Telekinetic Grab away.
-        expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length);
+        // `forging-laws` and `cook-late` add two holds, and `glass-relog` takes the hold of the Telekinetic Grab away.
+        expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length + 1);
     });
 
     test('no-steel-kit leaves the steel of two quests to the steps before them, after Herblore 99', () => {
@@ -534,6 +534,29 @@ describe('the cuts of an account order', () => {
             expect(yard(NEXT, loadIronmanAccountCuts('HardRockCafe'))).toEqual([`${BONE_YARD_STEP} KEEP_BONES=25`]);
             expect(yard(BASE)).toEqual([BONE_YARD_STEP]);
         });
+    });
+
+    test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
+        expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);
+        expect(texts('cooks-assistant', [])[0]).toContain('cook-job');
+        const baseKit = (planRowSpec('imp-catcher', NEXT, ['river-fish']) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        const lateKit = (planRowSpec('imp-catcher', NEXT, ['river-fish', 'cook-late']) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        expect(lateKit.needsCoins).toBe((baseKit.needsCoins ?? 0) + 250);
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        expect(cuts).toContain('cook-late');
+        expect(NEXT.indexOf('cooks-assistant')).toBe(NEXT.indexOf('family-crest') + 1);
+        const acts = loadIronmanActivities();
+        const earlyOrder = [NEXT[0]!, 'cooks-assistant', ...NEXT.slice(1).filter(id => id !== 'cooks-assistant')];
+        const withoutLate = cuts.filter(c => c !== 'cook-late');
+        const baseSim = simulateIronmanSchedule(earlyOrder, acts, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, withoutLate);
+        const lateFish = withQuestMoves(NEXT, acts, cuts).find(a => a.id === 'fish-3t-shilo')!;
+        expect(lateFish.minLevel?.cooking).toBeUndefined();
+        expect(lateFish.train?.side?.cooking).toBe(1.22);
+        const lateSim = simulateIronmanSchedule(NEXT, acts, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+        const qpAfterIn = (sim: typeof lateSim, row: string) => sim.order.slice(0, sim.order.findIndex(s => s.id === row) + 1).reduce((sum, s) => sum + s.qpGained, 0);
+        expect(qpAfterIn(lateSim, 'qp-morytania-chain')).toBe(107);
+        expect(qpAfterIn(lateSim, 'qp-fenkenstrain')).toBe(147);
+        expect(lateSim.boardTickSum).toBeLessThan(baseSim.boardTickSum);
     });
 
     test('the next account plays every planner row once', () => {

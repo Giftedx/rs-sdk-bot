@@ -488,6 +488,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'plain' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
+    // Post-restless-ghost graveyard state under cook-late (no Cook's Assistant, shrimps eaten, bucket and pot still in pack).
+    {
+      key: 'extra:fm-30-cook-late', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: [`scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1`, 'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1'],
+      presetConfig: { position: { x: 3248, z: 3193, level: 0 }, varps: { 107: 5, 29: 0, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
+        equipment: [AMULET_WORN, GLOVES_WORN], inventory: [...KITCHEN_PACK, { id: 1925, count: 1 }, { id: 1931, count: 1 }, ...LOGS_OF(3)], bank: [{ id: 995, count: 25 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /FM_UNLOCK_PREBURN \{"want":1,"ok":true,"logs":1,"short":0\}/.test(s)
+        && !/FM_UNLOCK_BANK/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) && !/QUEST_SWEEP_BANK_WORK.*"doric"/.test(s),
+    } as BenchCase,
     // fm-30-unlock, Doric's Quest and the Waterfall row in one piece from the kitchen where Cook's Assistant ends. 'live' is
     // the plan. 'kit' buys the rope and the earth runes on the way to Doric's clay and lets the sweep travel to Almera.
     // 'walk' goes to Almera over White Wolf Mountain. 'cheese' also takes the cheese of Witch's House between Ned and Betty: 25
@@ -2243,6 +2252,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         && s.includes('phoenix-ready half=1 key=1') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
+    // Late Cook's Assistant starting from East Varrock (end of family-crest) with teleports and banked empty containers.
+    { key: 'extra:cook-late-sweep', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['sweep', 'cook'], timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 3278, z: 3402, level: 0 },
+        skills: { Magic: 99, Cooking: 99, Hitpoints: 99 },
+        coins: 500,
+        inventory: [{ id: 563, count: 5 }, { id: 556, count: 5 }, { id: 557, count: 5 }, { id: 555, count: 5 }],
+        bank: [{ id: 1925, count: 10 }, { id: 1931, count: 1 }],
+      },
+      pass: s => ok(s) && s.includes('Cook flag=complete') },
     // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles
     // and Jatix 118, so with no record the sweep buys at Betty. shop-seen-seed.ts writes a camped record for Betty's eye
     // of newt (2 of 30 opens stocked, the last 13 hours before the run): 14 expected misses at 12 ticks each put Jatix

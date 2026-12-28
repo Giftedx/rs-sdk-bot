@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { safeStop } from '../../../scripts/route/retry-safe-stop';
@@ -142,6 +142,28 @@ describe('the kit', () => {
         expect(parseKitAlso(undefined)).toEqual([]);
         expect(() => parseKitAlso('beads')).toThrow('invalid FISH_KIT_ALSO');
     });
+
+    test('sardinesNeeded and lumbridgeKitLack ask for raw sardines only below Cooking 15 when cooking to 99', () => {
+        expect(sardinesNeeded(0, true)).toEqual({ least: 2, want: 11 });
+        expect(sardinesNeeded(1000, true)).toEqual({ least: 1, want: 7 });
+        expect(sardinesNeeded(xpForLevel(15), true)).toEqual({ least: 0, want: 0 });
+        expect(sardinesNeeded(0, false)).toEqual({ least: 0, want: 0 });
+        expect(sardineCoins(11)).toBe(165);
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1 }), FISHING_LEFT, 0, 0, true)).toEqual({
+            rod: false, feathers: 0, knife: false, log: false, sardines: 11,
+        });
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1, 327: 2 }), FISHING_LEFT, 0, 0, true)).toBeUndefined();
+        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1 }), FISHING_LEFT, 0, xpForLevel(15), true)).toBeUndefined();
+    });
+
+    test('lumbridgeFinishDrops drops cooked food before the rod when the pack is full', () => {
+        const rod = { id: 309, slot: 0 }, salmon = { id: 329, slot: 5 }, trout = { id: 333, slot: 3 }, raw = { id: 335, slot: 9 };
+        expect(lumbridgeFinishDrops([rod, trout, salmon], 0)).toEqual([5]);
+        expect(lumbridgeFinishDrops([rod, trout], 0)).toEqual([3]);
+        expect(lumbridgeFinishDrops([rod, salmon, raw], 0)).toEqual([9]);
+        expect(lumbridgeFinishDrops([rod, trout, salmon], 1)).toEqual([]);
+        expect(lumbridgeFinishDrops([rod], 0)).toEqual([0]);
+    });
 });
 
 describe('Gerrant', () => {
@@ -158,22 +180,26 @@ describe('Gerrant', () => {
      * the buys of another player, the buys of the account, the count that the client sees, and then one feather comes
      * back. `answer` is the ticks from a buy to its effect, and `fish` the raw trout in the pack.
      */
-    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0 } = {}) => {
+    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200 } = {}) => {
         let tick = 0, shopOpen = false, trade = false, bankOpen = false;
         const listeners = new Set<() => void>(), walks: string[] = [], buys: { at: number; id: number; n: number }[] = [];
         const player = { worldX: 3029, worldZ: 3217, level: 0 };
         const inv = [{ slot: 0, id: 995, name: 'Coins', count: coins }, { slot: 1, id: 946, name: 'Knife', count: 1 }, { slot: 2, id: 1511, name: 'Logs', count: 1 },
             ...Array.from({ length: fish }, (_, i) => ({ slot: 3 + i, id: 335, name: 'Raw trout', count: 1 }))];
-        const stock: Record<number, number> = { 309: rods, 314: feathers };
+        const stock: Record<number, number> = { 309: rods, 314: feathers, 327: sardines };
         // The client reads the price of a full shelf at each count (StateCollector.ts), and the server takes the real one.
-        const seen = [{ slot: 2, id: 309, name: 'Fly fishing rod', count: rods, buyPrice: 5 }, { slot: 6, id: 314, name: 'Feather', count: feathers, buyPrice: 2 }];
-        const price = (id: number) => (id === 309 ? 5 : 2 + Math.min(10, Math.floor((1_000 - stock[314]!) / 50)));
+        const seen = [
+            { slot: 2, id: 309, name: 'Fly fishing rod', count: rods, buyPrice: 5 },
+            { slot: 6, id: 314, name: 'Feather', count: feathers, buyPrice: 2 },
+            { slot: 8, id: 327, name: 'Raw sardine', count: sardines, buyPrice: 10 },
+        ];
+        const price = (id: number) => (id === 309 ? 5 : id === 327 ? 10 : 2 + Math.min(10, Math.floor((1_000 - stock[314]!) / 50)));
         const buy = (id: number) => {
             const have = inv.find(i => i.id === id), cost = price(id);
-            if (stock[id]! < 1 || inv[0]!.count < cost || (!have && inv.length >= 28)) return;
+            if (stock[id]! < 1 || inv[0]!.count < cost || ((!have || id === 327) && inv.length >= 28)) return;
             stock[id]!--;
             inv[0]!.count -= cost;
-            if (have) have.count++;
+            if (have && id !== 327) have.count++;
             else inv.push({ slot: inv.length, id, name: seen.find(r => r.id === id)!.name, count: 1 });
         };
         const timer = setInterval(() => {
@@ -190,8 +216,8 @@ describe('Gerrant', () => {
         }, 1);
         stops.push(() => clearInterval(timer));
         const gerrant = { index: 7, id: 558, name: 'Gerrant', x: 3014, z: 3224, distance: 1, optionsWithIndex: [{ opIndex: 3, text: 'Trade' }] };
-        const xp: Record<string, number> = { Fishing: xpForLevel(74), Cooking: xpForLevel(33) };
-        const skills = [{ name: 'Fishing', level: 74, baseLevel: 74, experience: xp.Fishing }, { name: 'Hitpoints', level: 75, baseLevel: 75, experience: 0 }];
+        const xp: Record<string, number> = { Fishing: xpForLevel(74), Cooking: xpForLevel(cooking) };
+        const skills = [{ name: 'Fishing', level: 74, baseLevel: 74, experience: xp.Fishing }, { name: 'Cooking', level: cooking, baseLevel: cooking, experience: xp.Cooking }, { name: 'Hitpoints', level: 75, baseLevel: 75, experience: 0 }];
         const s: any = {
             name: `RiverKit${++accounts}`, tick: () => tick, ended: new Promise(() => {}),
             onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
@@ -204,7 +230,7 @@ describe('Gerrant', () => {
             sdk: {
                 getState: () => ({ tick, player, skills, inventory: inv, nearbyNpcs: [gerrant], nearbyLocs: [], bank: { isOpen: bankOpen, items: [] }, shop: { isOpen: shopOpen, shopItems: shopOpen ? seen : [] } }),
                 getInventory: () => inv,
-                getSkill: (name: string) => (name === 'Fishing' ? { level: 74, baseLevel: 74 } : name === 'Cooking' ? { level: 33, baseLevel: 33 } : { level: 75, baseLevel: 75 }),
+                getSkill: (name: string) => (name === 'Fishing' ? { level: 74, baseLevel: 74 } : name === 'Cooking' ? { level: cooking, baseLevel: cooking } : { level: 75, baseLevel: 75 }),
                 getSkillXp: (name: string) => xp[name] ?? 0,
                 findNearbyNpc: () => gerrant,
                 sendInteractNpc: async () => { trade = true; return { success: true }; },
@@ -348,6 +374,22 @@ describe('Gerrant', () => {
         const { line } = await atShop({ coins: 5_000 }).login('kit', () => true);
         expect(line).toStartWith('RESULT fail ');
         expect(safeStop(line), line).toBe(true);
+    });
+
+    test('below Cooking 15 a kit-only run also buys raw sardines up to free pack slots', async () => {
+        const full = atShop({ cooking: 1, coins: 5_000 });
+        const first = await full.login('kit');
+        expect(first.line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(full.held(309)).toBe(1);
+        expect(full.held(314)).toBe(WANT);
+        expect(full.held(327)).toBe(11);
+        // 3 base items + 18 trout = 21 occupied (7 free); rod + feathers take 2, leaving 5 slots for sardines.
+        const tight = atShop({ cooking: 1, coins: 5_000, fish: 18 });
+        const second = await tight.login('kit');
+        expect(second.line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(tight.held(309)).toBe(1);
+        expect(tight.held(314)).toBe(WANT);
+        expect(tight.held(327)).toBe(5);
     });
 });
 

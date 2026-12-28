@@ -269,3 +269,62 @@ test("the pack brings the starter runes for Betty's shelf, and one mind rune sta
     // Waterfall Quest lacks no earth rune, or its stop is off: the runes go to the bank with the rest.
     expect(moves({ 995: 25 }, { 558: 15, 559: 2 }, []).ids).toEqual(new Set([946, 1511, 995]));
 });
+
+test('starterRoom wears sword, shield, and bronze arrows and leaves room for pre-burn logs', async () => {
+    const pack3 = [{ id: 1277, slot: 0 }, { id: 1171, slot: 1 }, { id: 882, slot: 2 }];
+    expect(starterWear(3, pack3, [])).toEqual([1277, 1171, 882]);
+    expect(starterWear(3, pack3, [{ slot: 13 }])).toEqual([1277, 1171]);
+
+    const run = async (items: { id: number; slot: number }[], startShort: number, extraRoom: number) => {
+        let tick = 0;
+        let curShort = startShort;
+        const actions: { slot: number; optionIndex: number }[] = [];
+        const worn: { slot: number }[] = [];
+        const pack = items.map(i => ({ ...i }));
+        const listeners = new Set<() => void>();
+        const slotById = new Map<number, number>([[1277, 3], [1171, 5], [882, 13]]);
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async ({ slot, optionIndex }: { slot: number; optionIndex: number }) => {
+                actions.push({ slot, optionIndex });
+                const idx = pack.findIndex(i => i.slot === slot);
+                if (idx >= 0) {
+                    const [item] = pack.splice(idx, 1);
+                    curShort--;
+                    const wornSlot = slotById.get(item!.id);
+                    if (wornSlot !== undefined) worn.push({ slot: wornSlot });
+                }
+            },
+            sdk: { getInventory: () => pack, getEquipment: () => worn, getState: () => ({}) },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        try {
+            await starterRoom(s as unknown as Parameters<typeof starterRoom>[0], () => curShort, extraRoom);
+            return { curShort, actions, tick };
+        } finally { clearInterval(timer); }
+    };
+
+    // short=4 with no shrimps and 3 burnable logs: wears all 3 starter pieces and returns with 1 slot left for pre-burn.
+    const withPreburn = await run(pack3, 4, 3);
+    expect(withPreburn.curShort).toBe(1);
+    expect(withPreburn.actions).toEqual([
+        { slot: 0, optionIndex: 2 },
+        { slot: 1, optionIndex: 2 },
+        { slot: 2, optionIndex: 2 },
+    ]);
+
+    // short=4 with no shrimps and no pre-burn room: bails out with 0 clicks.
+    const noRoom = await run(pack3, 4, 0);
+    expect(noRoom.curShort).toBe(4);
+    expect(noRoom.actions).toEqual([]);
+
+    // short=1 with nothing wearable and 1 burnable log: returns immediately with 0 clicks and 0 ticks.
+    const onlyPreburn = await run([], 1, 1);
+    expect(onlyPreburn.curShort).toBe(1);
+    expect(onlyPreburn.actions).toEqual([]);
+    expect(onlyPreburn.tick).toBe(0);
+});
