@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -64,6 +64,23 @@ describe('passing stops', () => {
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: [{ id: COINS, count: 100 }], free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', chompy('complete'), { pack, bank: rich, free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, {})).toEqual([]);
+    });
+
+    test('the Scorpion Catcher sweep takes coins for the meals of Horror from the Deep only when meals are short', () => {
+        const horror = (state: string) => [{ name: 'Horror from the Deep', state }], COINS = 995, SALMON = 329;
+        const own = (n: number) => (id: number) => id === SALMON ? n : 0;
+        expect(horrorMealsShort(horror('not started'), own(3)).map(i => [i.id, i.count])).toEqual([[373, 2], [379, 3]]);
+        expect(horrorMealsShort(horror('not started'), own(4))).toEqual([]);
+        expect(horrorMealsShort(horror('complete'), own(0))).toEqual([]);
+        const pack: { id: number; count: number }[] = [], bank = (coins: number, salmon: number) => [{ id: COINS, count: coins }, { id: SALMON, count: salmon }];
+        const take = (coins: number, salmon: number, env: Record<string, string> = ON) => passingWithdraw('scorpion', horror('not started'), { pack, bank: bank(coins, salmon), free: 19 }, env);
+        expect(take(48_000, 3)).toEqual([{ id: COINS, count: HORROR_MEAL_COINS }]);
+        expect(take(48_000, 4)).toEqual([]);
+        expect(take(1_000, 3)).toEqual([]);
+        expect(take(48_000, 3, {})).toEqual([]);
+        // The coins of the two shops come as one withdrawal.
+        const both = [...horror('not started'), { name: 'Big Chompy Bird Hunting', state: 'not started' }];
+        expect(passingWithdraw('scorpion', both, { pack, bank: bank(48_000, 0), free: 19 }, ON)).toEqual([{ id: COINS, count: HORROR_MEAL_COINS + HUDO_COINS }]);
     });
 
     test('the Scorpion Catcher sweep takes the best pickaxe for the coal of Elemental Workshop', () => {
