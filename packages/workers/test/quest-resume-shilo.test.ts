@@ -175,6 +175,7 @@ describe('Shilo Village resume', () => {
         expect(ok(S.tombDoor, BEADS)).toBe(true);
         expect(ok(S.remains, CORPSE)).toBe(true);
         expect(ok(S.remains)).toBe(false);
+        expect(ok(S.started, SPADE, 594, ROPE, WIRE, CHISEL, ...B3)).toBe(true);
         for (const here of [SHILO_BANK, CAMELOT]) expect(shiloInPlace(S.started, here, pack(...KIT))).toBeUndefined();
     });
 
@@ -185,15 +186,17 @@ describe('Shilo Village resume', () => {
         expect(spent(S.started)).toEqual([]);
         expect(spent(S.searchedMound)).toEqual([]);
         expect(spent(S.dugMound)).toEqual([SPADE]);
-        expect(spent(S.litMound)).toEqual([CANDLE, SPADE]);
-        expect(spent(S.ropedMound)).toEqual([CANDLE, SPADE, ROPE]);
-        expect(spent(S.dolmen, BEADS, SHARD)).toEqual([CANDLE, SPADE, ROPE, WIRE]);
-        expect(spent(S.doorFound, BEADS, KEY)).toEqual([CANDLE, SPADE, ROPE, CHISEL, WIRE]);
+        const LIGHTS = [32, CANDLE, 594];
+        const sorted = (...ids: number[]) => ids.sort((a, b) => a - b);
+        expect(spent(S.litMound)).toEqual(sorted(...LIGHTS, SPADE));
+        expect(spent(S.ropedMound)).toEqual(sorted(...LIGHTS, SPADE, ROPE));
+        expect(spent(S.dolmen, BEADS, SHARD)).toEqual(sorted(...LIGHTS, SPADE, ROPE, WIRE));
+        expect(spent(S.doorFound, BEADS, KEY)).toEqual(sorted(...LIGHTS, SPADE, ROPE, CHISEL, WIRE));
         // Without the beads in the pack the chisel and the wire stay on the list: the beads can lie in the bank or be lost.
-        expect(spent(S.doorFound, KEY)).toEqual([CANDLE, SPADE, ROPE]);
-        expect(spent(S.tombOpen, BEADS)).toEqual([CANDLE, SPADE, ROPE, CHISEL, WIRE]);
-        expect(spent(S.tombDoor, BEADS)).toEqual([CANDLE, BONES, SPADE, ROPE, CHISEL, WIRE]);
-        expect(spent(S.remains, CORPSE)).toEqual([CANDLE, BONES, SPADE, ROPE, CHISEL, WIRE]);
+        expect(spent(S.doorFound, KEY)).toEqual(sorted(...LIGHTS, SPADE, ROPE));
+        expect(spent(S.tombOpen, BEADS)).toEqual(sorted(...LIGHTS, SPADE, ROPE, CHISEL, WIRE));
+        expect(spent(S.tombDoor, BEADS)).toEqual(sorted(...LIGHTS, BONES, SPADE, ROPE, CHISEL, WIRE));
+        expect(spent(S.remains, CORPSE)).toEqual(sorted(...LIGHTS, BONES, SPADE, ROPE, CHISEL, WIRE));
         expect(shiloHeld(S.started)).toEqual([]);
         expect(shiloHeld(S.cave + 3)).toEqual([607, 608, REMAINS, SHARD, KEY, POMMEL, IVORY, BEADS]);
         expect(shiloHeld(S.tombOpen)).toEqual([KEY, BEADS]);

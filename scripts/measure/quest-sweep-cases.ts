@@ -1752,6 +1752,28 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229].includes(i.id)),
           { id: 329, count: 40 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=3 failed=0/.test(s) && /boughtTotal=3 /.test(s) },
+    // Post-MM HardRockCafe state at Grand Tree lvl 1 with bronze wire, torch + tinderbox, rope and salmon banked, plus real
+    // MM leftovers and coins in the pack: skips bronze-wire.ts, takes Spirit Tree (no Stronghold Gate), deposits MM
+    // leftovers, lights torch_lit (594), kills chickens before buying spade/chisel/3x227/1x229 at Jiminua from pack coins, skips Obli.
+    { key: 'extra:jungle-shilo-kit-on-hand', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_junglepotion', bankSeen: true, offlineWait: true, timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'shilo-village'],
+      presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 2484, z: 3486, level: 1 },
+        inventory: [[995, 11929], [329, 1], [329, 1], [1601, 1], [1601, 1], [1601, 1], [2231, 1], [2231, 1], [2231, 1], [4035, 1], [4021, 1], [4031, 1], [4020, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Prayer: 47, Agility: 82, Hitpoints: 99, Magic: 62, Herblore: 57, Crafting: 40, Smithing: 83, Mining: 99, Woodcutting: 99, Firemaking: 99, Thieving: 99, Fishing: 99, Cooking: 99 },
+        varps: { 14: 7, 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 130: 4, 131: 9, 150: 160, 160: 2, 176: 10, 197: 30, 226: 7, 365: 10 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }],
+        bank: [[1794, 4], [596, 1], [590, 1], [954, 3], [329, 22], [563, 80], [556, 174]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s)
+        && !/QUEST_SWEEP_GATE /m.test(s)
+        && /PLAN_ROW_SKIP.*"step":"scripts\/route\/bronze-wire\.ts/.test(s)
+        && /QUEST_SWEEP_LIGHT \{"lights":\[\{"lit":594,"unlit":596,"count":1\}\],"made":\{"594":1\}/.test(s)
+        && /QUEST_SWEEP_BUY \{"item":952,/.test(s)
+        && /QUEST_SWEEP_BUY \{"item":1755,/.test(s)
+        && /QUEST_SWEEP_BUY \{"item":227,[^}]*"count":3,/.test(s)
+        && /QUEST_SWEEP_BUY \{"item":229,[^}]*"count":1,/.test(s)
+        && /PLAN_ROW_SKIP.*"step":"scripts\/aio-market\.ts ITEMS=\^Vial\.of\.water\$/.test(s)
+        && !/QUEST_SWEEP_GATHER.*"item":(?:33|952|1755)\b/.test(s)
+        && (s.match(/^QUEST_SWEEP_BANK_DONE /gm) ?? []).length === 1 },
     // The rows between the Lundail trip and craft-flax that cast teleports, with a short bank: 47 laws, as FastHaggis has
     // after its 5 casts of The Grand Tree and Monkey Madness. `full` holds the 62 Telekinetic Grab laws and so casts
     // nothing; `short` holds 23 (plan-stages.ts shortBankHolds).
