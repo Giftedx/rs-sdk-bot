@@ -63,7 +63,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -831,6 +831,9 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // The kit step of row imp-catcher (RIVER_KIT_STEP) buys the fly rod and the feathers of this row, one for each 1,440 XP
     // (fishing.ts lumbridgeKitLack). With both owned nothing is left to pay.
     if (row === 'fish-3t-shilo' && view?.ownedCounts?.get(309) && (view.ownedCounts.get(314) ?? 0) * 1440 >= XP_99 - (view.skills.Fishing ?? 0)) return 0;
+    if (row === 'qp-mid-skilling' && view?.bankObserved && stepDecision(LAW_TOPUP_STEP, view).run) {
+        return cost + guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(LAW_TOPUP_STEP.text).env)), view.guildLaws) + 100;
+    }
     // The glass row's coins only pay Betty's air runes (TELEGRAB_AIR_STEP), at 4.9 each for all 68 from a full shelf.
     if (row === 'craft-flax' && planCuts().includes('glass-relog')) return 0;
     if (row === 'craft-flax' && view?.bankObserved) {
@@ -2011,7 +2014,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const statusPath = statusFileFor(ctx.account, opts.statusRoot);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
-    const guildLaws = row === 'craft-flax' ? guildLawShelf(ctx.account) : undefined;
+    const guildLaws = row === 'craft-flax' || row === 'qp-mid-skilling' ? guildLawShelf(ctx.account) : undefined;
     const guildShelf = row === 'rc-fire-yanille' || row === 'slayer-99' ? guildElementShelfOf(ctx.account) : undefined;
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
     const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || guildShelf || rubySoldOut) ? { ...v, guildLaws, guildShelf, rubySoldOut } : v);
