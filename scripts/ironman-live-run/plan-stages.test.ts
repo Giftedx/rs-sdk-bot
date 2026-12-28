@@ -129,7 +129,13 @@ describe('the optimized-order stage plan', () => {
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
         expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
-        for (const name of ['WeeHaggis', 'Haggisnt']) expect(loadIronmanAccountOrder(name)).toEqual(loadIronmanAccountOrder('HardRockCafe')!);
+        expect(loadIronmanAccountOrder('WeeHaggis')).toEqual(loadIronmanAccountOrder('HardRockCafe')!);
+        // Haggisnt plays the quests of no open skill after Slayer. Its rows up to Herblore keep their stage ids.
+        const base = loadIronmanAccountOrder('HardRockCafe')!, own = loadIronmanAccountOrder('Haggisnt')!, late = base.indexOf('qp-free-late');
+        expect([...own].sort()).toEqual(rows);
+        expect(own.slice(0, late)).toEqual(base.slice(0, late));
+        expect(own.slice(late, late + 13)).toEqual(['rune-pickaxe', 'body-talisman', 'rc-fire-yanille', 'slayer-99',
+            'qp-free-late', 'dwarf-cannon', 'qp-mid-late', 'qp-early-late', 'witchs-potion', 'fishing-contest', 'sheep-shearer', 'vampire-slayer', 'qp-fenkenstrain']);
         // HaggisNew starts on the first 12 rows of HaggisAgain, so their stage ids stay.
         expect(loadIronmanAccountOrder('HaggisNew')!.slice(0, 12)).toEqual(loadIronmanAccountOrder('HaggisAgain')!.slice(0, 12));
         // Witch's House gives about 160,000 Hitpoints XP. Without it Monkey Madness starts at Hitpoints 53, and the monkeys of
