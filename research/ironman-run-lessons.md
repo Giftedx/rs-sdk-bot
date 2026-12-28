@@ -232,7 +232,7 @@ A process that dies leaves the character alone in the world. `bun tools/cut-swee
 - **Jail of Monkey Madness:** the guards knock the player out, and the server drops each eat of a held player. The Hitpoints floor
   starts its count of dropped eats again at a jump, so the jail starts no escape (51800109697 seed 9, 52313530465 seed 10).
 - **Elvarg after the last meal:** on 2849,9634 the skull at 2848,9634 blocks her walk line, so each attack is fire. The kill loop
-  walks back to 2847,9634 (`elvargBlocked`). A lost fight stood there for 222 ticks and ate 14 meals (52316475864 seed 10).
+  steps to 2850,9634 (`elvargBlocked`). A lost fight stood there for 222 ticks and ate 14 meals (52316475864 seed 10).
   Cases: `extra:elvarg-fight` and `extra:elvarg-fight-skull`.
 - **Gap:** no stop has played a restart within the 500 ticks, where the new login takes the standing character over. The watchdog looks each 5 minutes, which is 750 ticks.
 
