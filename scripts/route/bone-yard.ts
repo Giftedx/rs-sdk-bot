@@ -8,7 +8,7 @@ import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
 import { accountServer } from '../../packages/core/src/ironman-status';
-import { censusExclude, playersIn, SITE_CLEARED_ENV, siteBox } from '../../packages/core/src/site-census';
+import { censusExclude, playersIn, playersInView, SITE_CLEARED_ENV, siteBox } from '../../packages/core/src/site-census';
 import { objSpawns } from '../../packages/core/src/spawn-index';
 import { isInputDelayed } from '../../packages/core/src/sustain';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
@@ -145,12 +145,14 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     const result: YardResult = { buried: 0, trips: 0, deaths: 0, stop: startXp >= targetXp ? 'target' : '' };
     // The practice world has no other players and no feed.
     const yardClear = () => { visitors.accept(radar.tracks.values(), Date.now()); return !live || visitors.clear(Date.now(), radar.fresh()); };
-    const own = live ? censusExclude({ site: 'bone-yard', account, owned: ownedAccounts(server) }) : new Set<string>();
+    const own = live ? censusExclude({ site: 'bone-yard', account, owned: ownedAccounts(server) }) : new Set([account.toLowerCase()]);
     const combat = s.sdk.getState()!.player!.combatLevel, box = siteBox('bone-yard', combat);
     let hunters: string[] = [];
     const offRadar = s.onTick(() => {
         yardClear();
         // The first sight ends the trip, also when a later frame shows nobody.
+        if (hunters.length) return;
+        hunters = playersIn(playersInView(s.sdk.getState()), box, own);
         if (hunters.length) return;
         if (live) hunters = radar.fresh() ? playersIn([...radar.tracks.values()].map(t => [0, t.name, t.x, t.z, 0, t.combatLevel]), box, own) : [];
         else if (practiceHunterAt > 0 && s.tick() - start >= practiceHunterAt) { practiceHunterAt = 0; hunters = ['practice']; }

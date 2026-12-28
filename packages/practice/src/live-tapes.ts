@@ -27,6 +27,12 @@ export const readTapes = (file = TAPE_FILE): Tape[] => JSON.parse(gunzipSync(rea
 export const TAPE_REACH = 12;
 const far = (t: Tape, p: Place) => t.l === p.level ? Math.max(Math.abs(t.x - p.x), Math.abs(t.z - p.z)) : Infinity;
 
+export type SiteTiles = readonly [minX: number, maxX: number, minZ: number, maxZ: number];
+let quiet: { box: SiteTiles; ticks: number } | null = null;
+/** A live account logs in at a contested site after the census found it empty. So for TAPE_TICKS ticks only the tapes with no player play there. */
+export const clearSite = (box: SiteTiles): void => { quiet = { box, ticks: TAPE_TICKS }; };
+const isQuiet = ({ x, z }: { x: number; z: number }) => !!quiet && x >= quiet.box[0] && x <= quiet.box[1] && z >= quiet.box[2] && z <= quiet.box[3];
+
 /** What a tape does to the world. The tiles are world tiles. A player is named by a number that no two players of a run share. */
 export interface TapeWorld {
     show(player: number, combat: number, x: number, z: number, level: number): void;
@@ -63,7 +69,7 @@ export function tapeTicks(tapes: readonly Tape[], world: TapeWorld, random: () =
     const pick = (p: Place, arrival: boolean): { tape: Tape; from: number } | undefined => {
         const near: Tape[] = [];
         for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-            for (const t of spots.get(spotKey(p.x + dx * 16, p.z + dz * 16, p.level)) ?? []) if (far(t, p) <= TAPE_REACH) near.push(t);
+            for (const t of spots.get(spotKey(p.x + dx * 16, p.z + dz * 16, p.level)) ?? []) if (far(t, p) <= TAPE_REACH && !(t.p.length && isQuiet(t))) near.push(t);
         }
         // The tapes of the nearest places show what this place looks like.
         const best = Math.min(...near.map(t => far(t, p))), list = near.filter(t => far(t, p) <= best + 4);
@@ -99,6 +105,7 @@ export function tapeTicks(tapes: readonly Tape[], world: TapeWorld, random: () =
         play.t++;
     };
     return <P extends Place>(accounts: readonly P[]): P[] => {
+        if (quiet && --quiet.ticks < 0) quiet = null;
         const ended: Tape[] = [];
         plays = plays.filter(play => {
             const near = accounts.some(p => far(play.tape, p) <= TAPE_REACH + 4), on = near && play.t < play.tape.n;

@@ -784,6 +784,11 @@ export function onLundailWay(p: LevelPos): boolean {
     return !!p && p.level === 0 && p.worldX >= 3085 && p.worldX <= 3165 && p.worldZ >= 3915 && p.worldZ <= 3965;
 }
 
+/** Lundail's hut with the ladder and the gap between its two webs (maps/m48_61.jm2). The way to the course passes close to its walls. */
+export function inLundailHut(p: LevelPos): boolean {
+    return !!p && p.level === 0 && p.worldX >= 3090 && ((p.worldX <= 3094 && p.worldZ >= 3956 && p.worldZ <= 3958) || (p.worldX <= 3091 && p.worldZ === 3955));
+}
+
 /** The Wilderness Agility course with the pit below its rope swing (maps/m46_161.jm2), and the way between it and Lundail's hut. */
 export function onWildLapsWay(p: LevelPos): boolean {
     return !!p && p.level === 0 && p.worldX >= 2985 && p.worldX < 3085
@@ -876,7 +881,8 @@ export async function lundailWayIn(q: QuestPrepHandle, slashId: number): Promise
         await q.walk('to wildy web 1 lundail', [{ x: 3158, z: 3950, tol: 1 }]);
         await slashLundailWeb(q, slashId, 'lundail web 1 in', 3158, 3951, 3158, 3952, () => z(q) >= 3952);
     }
-    const hut = [{ x: 3129, z: 3957, tol: 2 }, { x: 3111, z: 3955, tol: 2 }, { x: 3096, z: 3957, tol: 1 }].filter((p) => p.x < x(q));
+    const door = { x: 3096, z: 3957, tol: 1 };
+    const hut = inLundailHut(q.pos()) ? [] : [...[{ x: 3129, z: 3957, tol: 2 }, { x: 3111, z: 3955, tol: 2 }].filter((p) => p.x < x(q)), door];
     if (hut.length) await q.walk('to mage bank hut lundail', hut);
     await slashLundailWeb(q, slashId, 'lundail web 2 in', 3095, 3957, 3094, 3957, () => x(q) <= 3094);
     await slashLundailWeb(q, slashId, 'lundail web 3 in', 3093, 3957, 3092, 3957, () => x(q) <= 3092);
@@ -909,7 +915,7 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: 
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
         await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
     }
-    if (!onWildLapsWay(q.pos())) {
+    if (inLundailHut(q.pos())) {
         await slashLundailWeb(q, slashId, 'lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);
         await slashLundailWeb(q, slashId, 'lundail web 2 out', 3095, 3957, 3096, 3957, () => x(q) >= 3096);
     }

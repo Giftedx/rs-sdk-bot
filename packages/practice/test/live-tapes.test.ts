@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { sample, tapesOf } from '../../../tools/live-tapes';
 import { ONLINE } from '../src/live-crowd';
 import { shelfRandom } from '../src/live-shelves';
-import { readTapes, tapeTicks, TAPE_TICKS, type Tape, type TapeWorld } from '../src/live-tapes';
+import { clearSite, readTapes, tapeTicks, TAPE_TICKS, type Tape, type TapeWorld } from '../src/live-tapes';
 
 const player = (index: number, x: number, z: number, name = 'someone') => `{"kind":"player","index":${index},"name":"${name}","combatLevel":90,"x":1,"z":1,"worldX":${x},"worldZ":${z},"distance":3}`;
 const dragon = (index: number, target: number) => `{"kind":"npc","id":55,"index":${index},"name":"Blue dragon","combatLevel":111,"x":2904,"z":9810,"tileX":2903,"tileZ":9809,"size":4,"distance":5,"hp":null,"targetIndex":${target},"inCombat":true}`;
@@ -70,6 +70,17 @@ test('over time a place shows as many players as its tapes, the empty ones too',
     for (let t = 0; t < 60_000; t++) { play([AT]); sum += s.shown.size; }
     // 3 players in 100 of 400 ticks: the long empty tape counts 3 times, not 9 times.
     expect(sum / 60_000).toBeWithin(0.65, 0.85);
+});
+
+test('a cleared site shows no player for the length of a tape, and other places keep theirs', () => {
+    const other: Tape = { ...one, x: 3200, z: 3200 }, there = { x: 3200, z: 3200, level: 0 };
+    const s = stage(), play = tapeTicks([one, other], s.world, () => 0);
+    clearSite([2890, 2920, 9800, 9820]);
+    expect(play([AT])).toEqual([AT]);
+    expect(play([there])).toEqual([]);
+    for (let t = 2; t < TAPE_TICKS; t++) { play([AT]); expect(s.shown.size).toBe(0); }
+    play([AT]);
+    expect(s.shown.size).toBe(1);
 });
 
 test('the sample keeps whole tapes of each place up to the limit', () => {
