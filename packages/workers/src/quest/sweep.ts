@@ -1851,7 +1851,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (gateItems.length) console.log(`QUEST_SWEEP_TRAVEL_ITEMS ${JSON.stringify({ quest, at: atTile(s), items: gateItems })}`);
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
         const fight = fightMeals(quest, baseLevel('Hitpoints'));
-        dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'));
+        dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'), st()?.inventory ?? []);
         if (fight) {
             for (const [id, n] of withFightMeals(food, quest, baseLevel('Hitpoints'))) food.set(id, n);
             console.log(`QUEST_SWEEP_FIGHT_MEALS ${JSON.stringify({ quest, hitpoints: baseLevel('Hitpoints'), meals: fight })}`);
@@ -1867,6 +1867,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], [], resumed?.stage);
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
+        if (quest === 'zombiequeen' || jungle) base = zombiequeenLightNeeds(base, st()?.inventory ?? [], []);
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
@@ -2304,6 +2305,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the
             // plan, so that the plan finds it in the pack and sends no gather to a candle spawn.
             if (quest === 'zombiequeen' || jungle) {
+                dropSpareMeals(food, 'zombiequeen', baseLevel('Hitpoints'), [...pack(), ...rows()]);
                 base = zombiequeenLightNeeds(base, pack(), rows());
                 need = zombiequeenLightNeeds(need, pack(), rows());
             }

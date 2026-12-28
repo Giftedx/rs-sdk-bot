@@ -841,7 +841,7 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
     heater?.off();
     if (held(s, STEEL_BAR) < bars) throw Error(`${held(s, STEEL_BAR)} steel bars of ${bars}`);
     const wireNeed = Math.max(0, (plan.bronzeWire ?? 0) - held(s, BRONZE_WIRE) - countById(s.bankView?.() ?? [], BRONZE_WIRE));
-    const keepWithWire = wireNeed > 0 ? [...(plan.keep ?? []), { id: BRONZE_BAR, amount: wireNeed }] : (plan.keep ?? []);
+    const keepWithWire = wireNeed > 0 ? [{ id: BRONZE_BAR, amount: wireNeed }, ...(plan.keep ?? [])] : (plan.keep ?? []);
     if (keepWithWire.length) await takeNextKit(s, keepWithWire).catch(err => console.log(`STEEL_NAILS_KEEP ${JSON.stringify({ err: String(err) })}`));
     if (needsHammer([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id))) await buyHammer(s);
     await walk(s, DORIC_ANVIL_STAND, "Doric's anvil");

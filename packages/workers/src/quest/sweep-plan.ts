@@ -832,17 +832,30 @@ export const MEAL_HEAL = 12;
 // The Hitpoints level from which a quest's pack brings no meal. A ghast of Nature Spirit rots one meal, or takes 1 to 3
 // Hitpoints from an account with none (ghast.rs2). 30 plays at Hitpoints 99 ate nothing and lost 3 of their 4 meals each.
 export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90 };
-export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoints: number): void {
+export function zombiequeenMealCap(hitpoints: number, owned: readonly Item[] = []): number {
+    const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
+    const minMeals = fightMeals('zombiequeen', hitpoints);
+    const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
+    let left = heal, count = 0;
+    for (const id of MEALS) {
+        const n = countItems(owned, id);
+        if (!n) continue;
+        const h = Math.max(1, foodTotalHeal(id) ?? 4);
+        const take = Math.min(n, Math.ceil(Math.max(0, left) / h));
+        left -= take * h;
+        count += take;
+        if (left <= 0) return Math.max(minMeals, count);
+    }
+    return breadCap;
+}
+export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoints: number, owned: readonly Item[] = []): void {
     if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
     // Shilo needs three empty slots at the dolmen for the pommel, crystal and notes.
     // The first search spends the free paper even when the notes do not fit
     // (quest_zombiequeen.rs2, oploc2 zqdolmen). Reserve enough meals even for bread.
     if (quest === 'zombiequeen') {
-        const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
-        for (const id of MEALS) {
-            const cap = Math.ceil(heal / Math.max(1, foodTotalHeal(id) ?? 4));
-            if ((food.get(id) ?? 0) > cap) food.set(id, cap);
-        }
+        const cap = zombiequeenMealCap(hitpoints, owned);
+        for (const id of MEALS) if ((food.get(id) ?? 0) > cap) food.set(id, cap);
     }
 }
 
