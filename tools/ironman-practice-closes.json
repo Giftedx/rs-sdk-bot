@@ -52,16 +52,16 @@
     }
   },
   "Haggisnt": {
-    "run": "52294886748",
+    "run": "52309619622",
     "closes": {
       "attack": "knight-coins",
       "thieving": "thieve-knights",
       "cooking": "fish-3t-shilo",
       "fishing": "fish-3t-shilo",
-      "woodcutting": "wc-3t-draynor",
-      "firemaking": "wc-3t-draynor",
       "strength": "monkey-madness",
       "hitpoints": "monkey-madness",
+      "woodcutting": "wc-3t-draynor",
+      "firemaking": "wc-3t-draynor",
       "mining": "mine-zoo-iron",
       "defence": "dragon-slayer",
       "crafting": "craft-flax",
