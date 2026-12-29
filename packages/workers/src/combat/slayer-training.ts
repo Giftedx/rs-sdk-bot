@@ -254,14 +254,62 @@ const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
-/** Coins for a Chaeldar task: a cave crawler roll buys five bottles of antipoison (2,290), and 500 stay for the fares.
- *  Turael refuses to replace cave crawlers, so below these coins the row takes its tasks from Vannaka. */
+/** Coins that a purchase leaves for Chaeldar's tasks: four bottles of antipoison and the fares. */
 export const CHAELDAR_MIN_COINS = 2_800;
-export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity): MasterKey {
+/** Coins for the fares of a task: the ships, the carts and the Shantay pass. */
+const SLAYER_FARE_COINS = 500;
+/** The most cave crawlers that Chaeldar gives (chaeldar_cavecrawlers in slayer_tasks.dbrow). */
+export const CHAELDAR_MOST_CRAWLERS = 85;
+/** Coins with which the next task comes from Chaeldar. Turael refuses to replace cave crawlers, so the largest crawler task
+ *  must be payable: the bottles that the owned doses do not cover, and the fares. The first crawler task buys for the next
+ *  ones too. A floor that ignores those bottles sends the rest of the row to Vannaka. */
+export const chaeldarCoins = (owned: Stock): number => SLAYER_FARE_COINS
+    + Math.ceil(Math.max(0, crawlerBudget(CHAELDAR_MOST_CRAWLERS) - cover(owned)) / bottle) * ANTIDOTE_MAX_PRICE;
+export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
-    // Chaeldar gives 55 to 85 kills a task against Vannaka's 10 to 60, so fewer trips carry the same XP.
-    return reachesChaeldar && coins >= CHAELDAR_MIN_COINS ? 'chaeldar' : 'vannaka';
+    // Chaeldar gives 55 to 85 kills a task against Vannaka's 10 to 60, so fewer trips and laws carry the same XP.
+    return reachesChaeldar && coins >= chaeldarCoins(owned) ? 'chaeldar' : 'vannaka';
+}
+
+/** Slayer XP a tick of the row with trips, skips and the walks to the master. The draw odds of Chaeldar's table and
+ *  TASK_PACE give it (slayer-task-odds.test.ts). */
+export const SLAYER_ROW_PACE = 13.4;
+/** The replacement that Turael gives after a skip, from the last kill to the end of his task, `way` ticks of them outside
+ *  the fights (141 tasks). */
+export const TURAEL_SKIP = { xp: 7_956, ticks: 971, way: 413 } as const;
+/** Slayer XP a kill, ticks a kill with the altar trips, and ticks of the way to the master and to the camp. Dragon dagger(p),
+ *  combat levels 99, row slayer-99 on practice (21 rows, hosted runs 52599797153, 52601797504, 52618517761, 52609891624,
+ *  52600651523, 52598859617 and 52598475502). Jellies also count one live task (83 kills in 3,891 ticks). */
+export const TASK_PACE: Readonly<Record<string, { xp: number; kill: number; way: number; tasks: number }>> = {
+    'blue dragons': { xp: 500, kill: 35.8, way: 430, tasks: 37 },
+    'fire giants': { xp: 1_110, kill: 63.2, way: 477, tasks: 35 },
+    bloodveld: { xp: 1_200, kill: 60.5, way: 653, tasks: 35 },
+    'shadow warriors': { xp: 670, kill: 38.5, way: 306, tasks: 31 },
+    hellhounds: { xp: 1_160, kill: 81.4, way: 639, tasks: 29 },
+    trolls: { xp: 900, kill: 45.4, way: 254, tasks: 23 },
+    'lesser demons': { xp: 790, kill: 47.7, way: 298, tasks: 23 },
+    'ice giants': { xp: 700, kill: 40.2, way: 293, tasks: 14 },
+    'crawling hands': { xp: 175, kill: 11.1, way: 427, tasks: 11 },
+    'moss giant': { xp: 600, kill: 32.9, way: 240, tasks: 10 },
+    pyrefiends: { xp: 450, kill: 21.3, way: 462, tasks: 9 },
+    'cave crawlers': { xp: 220, kill: 13.6, way: 547, tasks: 8 },
+    banshees: { xp: 220, kill: 17, way: 403, tasks: 6 },
+    jellies: { xp: 750, kill: 51, way: 886, tasks: 5 },
+    'infernal mages': { xp: 600, kill: 47.9, way: 1_114, tasks: 3 },
+    'black demons': { xp: 1_570, kill: 144.9, way: 513, tasks: 2 },
+    werewolves: { xp: 1_000, kill: 52.1, way: 536, tasks: 2 },
+    kalphite: { xp: 400, kill: 26.9, way: 289, tasks: 1 },
+};
+/** Ticks that a skip must save. Below them the measured paces do not tell the two choices apart, and the skip casts 2 laws. */
+export const SLAYER_SKIP_MARGIN = 300;
+/** Ticks to the goal that a skip to Turael saves against `left` kills of this task, null for a task with no measured pace. */
+export function slayerSkipGain(name: string, left: number, remainingXp = Infinity): number | null {
+    const pace = Object.hasOwn(TASK_PACE, name) ? TASK_PACE[name]! : null;
+    if (!pace) return null;
+    const kills = Math.min(left, Math.ceil(remainingXp / pace.xp));
+    const keep = kills * pace.kill + pace.way, skip = TURAEL_SKIP.way + (TURAEL_SKIP.ticks - TURAEL_SKIP.way) * Math.min(1, remainingXp / TURAEL_SKIP.xp);
+    return keep - skip - (Math.min(kills * pace.xp, remainingXp) - Math.min(TURAEL_SKIP.xp, remainingXp)) / SLAYER_ROW_PACE;
 }
 
 export function shouldSkipSlayerTask(
@@ -285,10 +333,14 @@ export function shouldSkipSlayerTask(
         keepCoins?: number;
         /** The bot stands at a camp: the trip is paid. */
         atCamp?: boolean;
+        /** Kills of the task and Slayer XP to the goal: with them a slow task goes to Turael (slayerSkipGain). */
+        left?: number;
+        remainingXp?: number;
     },
 ): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
     if (!Object.hasOwn(VANNAKA_CAMPS, name)) return true;
+    if (opts.left !== undefined && !opts.atCamp && (slayerSkipGain(name, opts.left, opts.remainingXp) ?? 0) > SLAYER_SKIP_MARGIN) return true;
     // Four live basilisk tasks gave 13.0 Slayer XP a tick, the 117 live tasks 15.9 and a Turael task after a skip 10.2 with
     // half the ticks: a skip saves about 293 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
     if (name === 'basilisks' && !opts.atCamp) return true;
@@ -3287,7 +3339,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
         const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,
-            countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995));
+            countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995), [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]);
         // One read of the feed during the walk to the master counts the players at every camp. It costs no tick.
         let census: Census | null = null;
         let censusRead = false;
@@ -3321,7 +3373,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             totalCoins: countById(inv, 995) + countById(bank, 995),
             keepCoins: slayerCoinReserve(remainingXp, s.sdk.getSkill('Magic')?.baseLevel ?? 1, countById(inv, 563) + countById(bank, 563)),
-            atCamp,
+            atCamp, left: task.left, remainingXp,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
