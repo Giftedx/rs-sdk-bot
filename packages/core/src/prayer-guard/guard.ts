@@ -37,9 +37,12 @@ import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, npcsInView, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
 import { markGuardAttackSent, markPulseCover, registerSessionPrayer, unregisterSessionPrayer } from './hold';
-import { LOST_COVER_TICKS, protectPulse, swingPulse } from './pulse';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters } from './threats';
+import { LOST_COVER_TICKS, protectPulse, swingPulse, HARD_HIT } from './pulse';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters, findAttackerNpc } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
+
+// An NPC that has the player as its target and is this near can come into reach while an action runs.
+const CHASE_TILES = 6;
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
 // flick would then land in two ticks, with the prayer off for one tick. The guard therefore holds the client's
@@ -149,6 +152,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let careful = false, betweenHits = false;
     // The tick in which the state showed that a button of Protect from Melee was lost.
     let lostAt = -Infinity, onSentAt = -Infinity, onShown = true;
+    // The prayer against an NPC that chases the player and is not in reach yet. An action holds the player beside it, and a
+    // prayer button ends the action, so the action starts with this prayer on.
+    let chased: number | null = null;
     const pulse = protectPulse({ rate: id => o.npcThreats?.get(id)?.attackRate ?? 4, careful: () => careful });
     const swings = swingPulse();
 
@@ -232,13 +238,14 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (inputs > 0 || room <= 0) return;
         const healthyExpect = expect && now - expectAt >= STATE_LAG && expect.every(i => st?.prayers?.activePrayers?.[i]);
         // A flick of the last two ticks left these prayers on, and the state can show them late.
-        const active = healthyExpect ? believedPrayers(st, intents, now) : (expect ?? believedPrayers(st, intents, now));
+        const active = healthyExpect ? believedPrayers(st, intents, now, STATE_LAG - 1) : (expect ?? believedPrayers(st, intents, now, STATE_LAG - 1));
         // Between two pulses the prayer is off. It cannot go on during this action, because a prayer button ends the action.
-        if (betweenHits && !attack && a.type !== 'walkTo' && !skillTarget(a, st) && !active.includes(PROTECT.melee)) {
+        const through = betweenHits ? PROTECT.melee : chased;
+        if (through !== null && !attack && a.type !== 'walkTo' && !skillTarget(a, st) && !active.includes(through)) {
             why = 'before-action';
-            toggle(PROTECT.melee);
-            intents.set(PROTECT.melee, { on: true, at: now });
-            owned.set(PROTECT.melee, now);
+            toggle(through);
+            intents.set(through, { on: true, at: now });
+            owned.set(through, now);
             betweenHits = false;
             // The next button waits for the action, as after a flick.
             flickAt = now;
@@ -249,7 +256,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // others: when no threat is near and the input starts an action, because they cannot be flicked while that
         // action runs.
         const nonCombatTarget = (a.type === 'interactNpc' && !attack && !skillTarget(a, st)) || a.type === 'useItemOnNpc' || a.type === 'useItemOnLoc';
-        const dropThreat = nonCombatTarget ? activeThreat : threatNow;
+        const dropThreat = chased !== null || (nonCombatTarget ? activeThreat : threatNow);
         const drop = attack ? [] : active.filter(i => owned.has(i) && shouldDropOwned(i, a.type, dropThreat));
         if (drop.length) {
             if (nonCombatTarget && !activeThreat && lastEvent > ignoreHitsUpTo) ignoreHitsUpTo = lastEvent;
@@ -541,7 +548,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     taken += e.damage;
                     if (e.damage > 0) {
                         const worn = wornNow;
-                        const believed = activeProtectionIndex(believedPrayers(st, intents, now).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
+                        const believed = activeProtectionIndex(believedPrayers(st, intents, now, STATE_LAG - 1).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
                         const by = findDamageSourceNpc(st, selfSlot);
                         const key = `${fell ? 'fall' : damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
@@ -590,7 +597,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         if (protectsNow && wornNow >= 12) lastProtectedAt.set(wornNow, now);
         lastEvent = newest;
-        const active = believedPrayers(st, intents, now);
+        const active = believedPrayers(st, intents, now, STATE_LAG - 1);
         const caught = fish.observeTick(st, now, fishing(st), s.client);
 
         if (pending.kind === 'other' || (pending.kind === 'attack' && !attackTarget(pending.action, st))) flickCueAt = now;
@@ -681,7 +688,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         let wanted: number[] = [];
         threatNow = false;
         activeThreat = false;
-        let incoming: number | undefined, rivalNear = false;
+        let incoming: number | undefined, rivalNear = false, chaser: any = null;
         if (!stats.manual) {
             // Pickpocket failure sets npc_setmode(playerface) (thieving.rs2:33) without combat; ignore that stun face unless attacking.
             const stunFaceNpc = lastPickpocketNpcIndex !== null
@@ -692,6 +699,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const threat = assessThreat(st, p, selfSlot, { ...threatOpts, step }, hit, stunFaceNpc, !hasNpcThreat);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
             if (threat.npc || threat.rival) activeThreat = true;
+            else if (hasNpcThreat && o.protect !== false && Number.isSafeInteger(selfSlot)) {
+                chaser = findAttackerNpc(st, 32768 + (selfSlot as number), stunFaceNpc, o.protect);
+                if (chaser && !(chaser.distance <= CHASE_TILES)) chaser = null;
+            }
             if (!threat.npc && !threat.rival && hit) threat.incoming = hitDamage;
             if (threat.npc) threat.incoming = incomingMaxHit(st, selfSlot, threat.npc, { ...threatOpts, step });
             incoming = threat.incoming; rivalNear = threat.rival !== null;
@@ -703,10 +714,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined);
         }
         betweenHits = false;
+        chased = null;
+        if (chaser) {
+            const threat = { threatNow: true, rival: null, npc: chaser, incoming: incomingMaxHit(st, selfSlot, chaser, { ...threatOpts, step }) };
+            const named = forcedProtects.at(-1)?.index;
+            chased = chooseWantedPrayers(st, prayers, named === undefined ? o : { ...o, protect: () => named }, threat, { kind: 'none' }, named !== undefined)[0] ?? null;
+        }
         const p14 = PROTECT.melee, fresh = hitTicks.splice(0);
         const attackers = !stats.manual && wanted.includes(p14) && !forcedProtects.at(-1)?.steady && !rivalNear && pending.kind !== 'other'
             ? pulseAttackers(st, p, selfSlot, { ...threatOpts, step }) : null;
-        careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp);
+        careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp)
+            || !!attackers?.some(a => (o.npcThreats?.get(a.id)?.maxHit ?? 0) >= HARD_HIT);
         const pulseOn = pulse.want(now, { attackers: attackers ?? [], hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false });
         if (attackers && !pulseOn) {
             betweenHits = true;
@@ -868,8 +886,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 for (const i of sendMissing) { toggle(i); predicted = intendToggle(intents, predicted, i, now); }
                 if (!active.length && sendMissing.length) flickAt = now;
                 for (const i of active) if (!predicted.includes(i)) keep.delete(i);
+                // The guard's own prayer is off: the server dropped its button, as in the delay of a door.
+                const again = sendMissing.some(i => owned.has(i));
                 for (const i of sendMissing) owned.set(i, now);
-                if (sendMissing.length) stats.protects++;
+                if (sendMissing.length) again ? stats.repairs++ : stats.protects++;
             }
             if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + resendSlots <= TICK_INPUTS) resend(st);
             else if (fights(now)) pendingResend = true;
@@ -877,15 +897,6 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
 
         if (!active.length) return;
-        const dropped = active.filter(i => !prayers.activePrayers[i] && now - (intents.get(i)?.at ?? -Infinity) >= STATE_LAG);
-        if (dropped.length) {
-            for (const i of dropped) { toggle(i); intents.set(i, { on: true, at: now }); }
-            stats.repairs++;
-            flickAt = now;
-            if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + resendSlots <= TICK_INPUTS) resend(st);
-            else if (fights(now)) pendingResend = true;
-            return;
-        }
         if (regenOn(active)) { hold('regen'); return; }
         if (active.length > MAX_FLICKED) { hold('five'); return; }
         const attack = fights(now) ? 1 : 0;

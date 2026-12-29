@@ -136,7 +136,7 @@ try {
         }
         if (from <= 3) {
             // 3-4. The birdfeed on the watch tower (3), the pigeons opened in its zone (4) (quest_biohazard.rs2:24-52).
-            await q.walk('to tower', [{ x: TOWER_SPOT.x, z: TOWER_SPOT.z, tol: 1 }]);
+            await q.walk('to tower', [{ x: TOWER_SPOT.x, z: TOWER_SPOT.z, tol: 2 }]);
             await q.step('birdfeed', () => q.useOnLoc(ITEM.feed, q.findLoc(l => l.id === TOWER.id && l.distance <= 8) ?? TOWER), () => !q.has(ITEM.feed), 10, 4);
             await q.step('pigeons', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.pigeons)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(ITEM.pigeons), 8, 4);
             q.milestone(4);

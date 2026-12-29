@@ -58,7 +58,7 @@ const LOC = {
     mazeExit: { id: 4160, x: 2665, z: 10037 },
     tree: { id: 4142, x: 2738, z: 3638 },
     cauldron: { id: 4149, x: 2772, z: 3623 },
-    wheel: { id: 2644, x: 2711, z: 3471 },               // level 1
+    wheel: { id: 2644, x: 2710, z: 3471 },               // level 1
     altar: { id: 4141, x: 2626, z: 3598 },
     pipe: { id: 4162, x: 2663, z: 3674 },
     backstage: { id: 4148, x: 2667, z: 3683 },

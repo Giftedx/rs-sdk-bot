@@ -24,6 +24,7 @@ import {
     LEGENDS_RUNE_WALL,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
     legendsRockPocket,
+    legendsHoldPrayer,
     legendsSummonPrayer,
     type LegendsSummon,
     createTrainingPicker,
@@ -249,8 +250,9 @@ try {
             await q.waitTicks(1);
         }
     };
-    const withPfm = async <T>(fn: () => Promise<T>): Promise<T> => {
-        const h = q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM) : null;
+    const coverPfm = (mode?: 'steady') => q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM, mode) : null;
+    const withPfm = async <T>(fn: () => Promise<T>, mode?: 'steady'): Promise<T> => {
+        const h = coverPfm(mode);
         try { return await fn(); } finally { h?.release(); }
     };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
@@ -263,6 +265,7 @@ try {
             const weaponTicks = inferWeaponSpeedTicks(weapon?.id, weapon?.name);
             const phases = legendsFightLog(label, FIGHT_NAMES, tick(), weaponTicks);
             const offPhases = q.s.onTick(() => { for (const l of phases.observe(tick(), npcsOf(ids), q.st()?.combatEvents ?? [])) console.log(l); });
+            let held: ReturnType<typeof coverPfm> = null;
             try {
             let target = -1, last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
             let lastAttacked = -1, refuseMark = mark();
@@ -285,7 +288,7 @@ try {
                 }
                 const d: any = q.s.sdk.getDialog();
                 const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
-                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+                if (!playerDelayed && prayer() < 6 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
                 if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
                 if (!playerDelayed && o.boost && tick() - sip >= 3) {
@@ -295,6 +298,10 @@ try {
                 }
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }
+                if (o.summonMark !== undefined) {
+                    if (legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0)) held ??= coverPfm('steady');
+                    else { held?.release(); held = null; }
+                }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const npcKey = `${n.id}:${n.index}`;
                 const firstSeenTick = npcFirstSeen.get(npcKey) ?? tick();
@@ -327,6 +334,7 @@ try {
                 await q.waitTicks(1);
             }
             } finally {
+                held?.release();
                 (offPhases as any)?.();
                 for (const l of phases.end()) console.log(l);
             }
@@ -1293,7 +1301,7 @@ try {
         await withPfm(async () => {
             await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
             await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true, summonMark: m5 });
-        });
+        }, 'steady');
     };
 
     // ---- E: Radimus ----

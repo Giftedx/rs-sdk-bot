@@ -804,6 +804,20 @@ test('a fight: protection on at each attack of the NPC, strength on at each own 
     expect(on(w)).toEqual([]);
 });
 
+test('the prayer stays on between the attacks of an NPC that hits for 25 or more, also with full Hitpoints', () => {
+    for (const { maxHit, steady } of [{ maxHit: 38, steady: true }, { maxHit: 24, steady: false }]) {
+        const { w, s, advance } = world({ level: 45, points: 45 });
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit }]]) as any });
+        w.npcs = [cow(32768 + 7)];
+        w.hp = 99;
+        w.duel = duel();
+        advance(16);
+        Object.assign(w.duel, duel());
+        advance(40);
+        expect([maxHit, w.duel.protectedTicks === 40, w.duel.open]).toEqual([maxHit, steady, 0]);
+    }
+});
+
 test('an action of the script between two attacks runs with the prayer on, and no button of the guard ends it', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45 });
     startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
@@ -821,6 +835,20 @@ test('an action of the script between two attacks runs with the prayer on, and n
         expect(w.interaction).toBe('interactLoc:4775');
     }
     expect(w.duel.open).toBe(0);
+});
+
+test('an action with a chaser out of reach starts with the prayer on, and only for a hit that matters', () => {
+    for (const { hp, on: prayers } of [{ hp: 23, on: [PROTECT.melee] }, { hp: 99, on: [] }]) for (const held of [false, true]) {
+        const { w, s, client, advance } = world({ level: 45, points: 28, prayers: held ? [PROTECT.melee] : [] });
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 8 }]]) as any });
+        w.hp = hp;
+        w.npcs = [{ ...cow(32768 + 7), tileX: 3204, tileZ: 3200, distance: 4 }];
+        advance(3);
+        client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1747, optionIndex: 1, reason: 'SDK' });
+        advance(2);
+        if (!held || prayers.length) expect(on(w)).toEqual(prayers);
+        expect(w.interaction).toBe('interactLoc:1747');
+    }
 });
 
 test('protection stays on when one hit can kill', () => {
@@ -1773,6 +1801,30 @@ test('adjacent Pickpocket clears pending immediately so Guard dog attack flicks 
     expect(w.drains).toBe(0);
     expect(guard.stats().holdsBy.interactNpc ?? 0).toBe(0);
     guard.stop();
+});
+
+test('buttons that the server drops in the delay of a wall leave no wrong side: the next door click has the prayer on', () => {
+    for (const lost of [1, 2, 3, 4, 5]) {
+        const { w, s, client, advance } = world({ level: 45, points: 28 });
+        const origExec = client.executeBotAction;
+        let drop = lost;
+        client.executeBotAction = (a: any) => {
+            if (a?.type === 'togglePrayer' && drop > 0) { drop--; return { success: true }; }
+            return origExec.call(client, a);
+        };
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 8 }]]) as any });
+        w.hp = 23;
+        w.npcs = [cow(32768 + 7)];
+        for (let i = 0; i < 20 && drop > 0; i++) advance();
+        advance();
+        w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
+        advance();
+        w.npcs = [{ ...cow(32768 + 7), tileX: 3203, tileZ: 3200, distance: 3 }];
+        advance(1);
+        client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1530, optionIndex: 1, reason: 'SDK' });
+        advance(2);
+        expect([lost, on(w)]).toEqual([lost, [PROTECT.melee]]);
+    }
 });
 
 test('dropped off-toggle during beforeInput or calm transition stays owned and turns off after state lag', () => {

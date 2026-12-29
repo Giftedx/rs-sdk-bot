@@ -417,13 +417,13 @@ describe('the stops of the first rows', () => {
         }
     });
 
-    const CHEESE = 1985, cheese = [{ id: CHEESE, x: 3084, z: 3261, reachable: false }];
+    const CHEESE = 1985, cheese = [{ id: CHEESE, x: 3083, z: 3260, reachable: false }];
     test('the cheese on the table of Aggie is taken from the next tile, and an empty table costs 2 ticks', async () => {
         for (const [ground, takes] of [[cheese, 1], [[], 0]] as const) {
             const r = roadside({ ground: [...ground] }), walks: { x: number; z: number; level: number }[] = [];
             await aggieCheeseStop(r.q, async to => { walks.push(to); return { ok: true }; });
             r.end();
-            expect(walks).toEqual([{ x: 3085, z: 3261, level: 0 }]);
+            expect(walks).toEqual([{ x: 3084, z: 3260, level: 0 }]);
             expect(r.sent.map(a => a.type)).toEqual(Array(takes).fill('pickupItem'));
             expect(r.q.cnt(CHEESE)).toBe(takes);
             expect(r.ticks()).toBeLessThanOrEqual(4);
