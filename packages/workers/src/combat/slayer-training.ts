@@ -2481,11 +2481,13 @@ export const slayerProtectNeed = (killTicks: number, left: number, pulsed: boole
     12 + Math.ceil(1.2 * Math.max(0, left) * (seen && seen.kills >= 3 ? 0.2 * seen.onTicks / seen.kills : 2 * killTicks * (pulsed ? 0.05 : 0.2)));
 
 /** What the pulse reads from the state of one tick, or null for an account that cannot use the prayer. */
-export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean) {
+export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean, victim?: number) {
     const prayers = state?.prayers;
     if (!state?.player || state.player.isDead || !prayers?.activePrayers || (prayers.prayerLevel ?? 0) < prayerLevelOf(prayer)) return null;
     const self = resolveSelfSlot(state, client);
+    const fought = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && n.distance <= 2);
     return {
+        ...(fought ? { victim: { index: fought.index, id: fought.id } } : {}),
         attackers: state.nearbyNpcs.filter(n => n.hp !== 0 && isNpcTargetingMe(state, n, self)).map(n => ({ index: n.index, id: n.id })),
         hits: poisonOnly ? [] : (state.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').map(e => ({ tick: e.tick, damage: e.damage })),
         protectOn: !!prayers.activePrayers[prayer],
@@ -2622,7 +2624,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let swingSeen = s.tick(), credited = 0;
         pulse = createProtectPulse({
             tick: () => s.tick(),
-            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false),
+            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false, victim),
             toggle: prayerIndex => s.direct?.({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
             hold: () => holdSessionPrayer(s.sdk),
             rate: id => npcThreat(id)?.attackRate ?? 4,

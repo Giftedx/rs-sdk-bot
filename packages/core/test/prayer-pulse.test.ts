@@ -89,6 +89,21 @@ describe('the protection pulse', () => {
         expect(onTicks).toBeLessThan(400 * 0.7);
     });
 
+    test('a victim that hits back in the tick in which it targets the player is blocked', () => {
+        // 29 hits of extra:slayer-haggis-plan-dagger seed 7 came in the first tick of a new fire giant.
+        const run = (known: boolean) => {
+            const p = protectPulse({ rate: () => 5 });
+            let on = false, taken = 0;
+            for (let now = 1; now <= 40; now++) {
+                const hit = now >= 4 && (now - 4) % 5 === 0, giant = { index: 1, id: 110 };
+                if (hit && !on) taken++;
+                on = p.want(now, { attackers: now >= 4 ? [giant] : [], ...(known && now >= 2 ? { victim: giant } : {}), hits: hit ? [{ tick: now, damage: on ? 0 : 5 }] : [], protectOn: on, points: 50, dialogOpen: false });
+            }
+            return taken;
+        };
+        expect([run(false), run(true)]).toEqual([1, 0]);
+    });
+
     test('release turns the prayer off once and gives the guard back', () => {
         const sent: number[] = [];
         let held = 0;
