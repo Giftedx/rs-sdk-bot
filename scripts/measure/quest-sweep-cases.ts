@@ -2856,12 +2856,17 @@ const lateRow = (key: string, row: string, runecraft: number, state: Partial<Non
   presetConfig: { varps: lateVarps(), ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
     bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
 });
+const withoutBank = (ids: readonly number[], c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, bank: c.presetConfig!.bank!.filter(i => !ids.includes(i.id)) } });
 const withSlayer = (level: number, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, skills: { ...c.presetConfig!.skills, Slayer: level } } });
 const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
 FAVOUR_CASES.push(
   lateRow('extra:rc-row', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
   /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
+  // The next account trains Herblore at the wall of Rogue's Purse, so its bank can lack the herbs of the guam tea.
+  withoutBank([199, 249, 201, 251, 205, 255], lateRow('extra:rc-row-no-herbs', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
+    inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
+  /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/)),
   // The quest has no errand for stage 276, so its step fails each time.
   { ...lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 276 } },
     [[1446, 1], [1438, 1], [1383, 1], [555, 40], [556, 900], [557, 12], [563, 500], [561, 1], [329, 8]], /PLAN_ROW_STEP_GIVEN_UP [^]*RESULT ok rc-body-loop /, /"totalTicks":(\d+)/),
