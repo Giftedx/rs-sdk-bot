@@ -6,7 +6,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -406,4 +406,18 @@ test('a bow hunt leaves a target once the XP of its fired arrows covers the hitp
     expect(firedArrowsKill({ hitpoints: 4, rangedXpGained: 400 })).toBe(true);
     expect(firedArrowsKill({ hitpoints: undefined, rangedXpGained: 9_999 })).toBe(false);
     expect(firedArrowsKill({ hitpoints: 0, rangedXpGained: 0 })).toBe(false);
+});
+
+test('a refused attack of the hunt ends the wait for that fight', () => {
+    const refusal = (text: string, observationId = 490, sender = '') => [{ type: sender ? 2 : 0, text, sender, tick: 362, observationId }];
+    const at = { cursor: 480, stateTick: 362, lastDamageTick: 361 };
+    // The dying hobgoblin hit at tick 361, so the game refuses each other target up to tick 369.
+    expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!") })).toEqual({ kind: 'wait', ticks: 7 });
+    expect(huntRefusalStep({ ...at, stateTick: 375, messages: refusal("I'm already under attack!") })).toEqual({ kind: 'wait', ticks: 1 });
+    expect(huntRefusalStep({ ...at, attackerIndex: 5788, messages: refusal("I'm already under attack!") })).toEqual({ kind: 'fight-attacker', npcIndex: 5788 });
+    expect(huntRefusalStep({ ...at, messages: refusal('Someone else is fighting that.') })).toEqual({ kind: 'block', ticks: 8 });
+    // An old message, another message and the words of a player are no refusal.
+    expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 480) })).toBeNull();
+    expect(huntRefusalStep({ ...at, messages: refusal('Oh dear, you are low on arrows.') })).toBeNull();
+    expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 490, 'Someone') })).toBeNull();
 });
