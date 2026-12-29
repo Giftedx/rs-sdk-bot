@@ -13,7 +13,7 @@ import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
-import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
+import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openQuest } from '../generated/quest-lib';
 
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
@@ -24,8 +24,9 @@ const FALADOR_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: 556, amount: 3 }, { id
 /** The pack of a run that stopped between two banks: a worn pickaxe or staff of water, the talisman and the runes of a trip, and no other item. */
 function packReady(s: Session): boolean {
     const p = s.sdk.getState()?.player, inv = s.sdk.getInventory(), level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
-    if (inEssenceMine(p) || insideRuneAltar(loopAltar(level), p)) return true;
     const count = (id: number) => countById(inv, id);
+    // Inside the altar with no essence the trip is over, and the next one needs its runes.
+    if (inEssenceMine(p) || (insideRuneAltar(loopAltar(level), p) && count(ESSENCE) > 0)) return true;
     const staff = wearsWaterStaff(s), runes = tripRunes(staff);
     const kit = new Set([...Object.keys(LOOP_TRIP_RUNES).map(Number), ...(staff ? PICKAXES : []), loopAltar(1).talisman, loopAltar(20).talisman, loopAltar(20).rune, ESSENCE]);
     return (staff ? inv : s.sdk.getEquipment()).some(e => PICKAXES.includes(e.id))
@@ -61,7 +62,8 @@ async function takeKit(s: Session, account: string, cap: number): Promise<'ready
 }
 
 /** Mines and crafts the essence that the laws of the loop need, or below Runecraft 54 the essence to the next altar. The
- *  banked essence of a stopped batch counts. */
+ *  banked essence of a stopped batch counts. With no Falador Teleport for the way to the altar it mines at Varrock, which is
+ *  nearer to each altar than Yanille. */
 async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, runes: 'law' | 'air' = 'law'): Promise<void> {
     const start = s.tick(), left = () => Math.max(1, cap - (s.tick() - start));
     const banked = async (work: (q: ReturnType<typeof prepHandle>, owned: Record<number, number>) => Promise<void>) => {
@@ -76,21 +78,24 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     };
     const xp0 = s.sdk.getSkillXp('Runecraft') ?? 0, level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
     const altar = runes === 'air' ? 'air' : level >= 54 ? 'law' : loopAltar(level).name;
-    let essence = 0, held = 0;
+    let essence = 0, held = 0, falador = false;
+    const hasFalador = (owned: Record<number, number>) => FALADOR_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     await banked(async (q, owned) => {
         if (altar === 'law' && !owned[LAW_TALISMAN]) await q.fail('the bank has no law talisman for the law batch');
         essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, undefined, keepLaws) : lowBatchEssence(xp0);
         held = owned[ESSENCE] ?? 0;
+        falador = hasFalador(owned);
     });
-    console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held })}`);
+    const site = falador ? 'distentor' : 'aubury', target = essence + (runes === 'law' ? laterBatchEssence(xp0, keepLaws) : 0);
+    console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held, site, target })}`);
     for (let attempt = 0; attempt < 4 && held < essence; attempt++) {
-        const r = await runEssenceGatherer(s, { cap: left(), bankAt: 28, bankTarget: essence, allowShopUpgrade: false, site: 'distentor' });
+        const r = await runEssenceGatherer(s, { cap: left(), bankAt: 28, bankTarget: target, allowShopUpgrade: false, site });
         held += r.totalBanked;
         if (!r.ok) console.log(`RUNE_LOOP_BATCH_MINE ${JSON.stringify({ held, failure: r.failure })}`);
     }
     if (held < essence) throw Error(`the ${altar} batch has ${held} of ${essence} essence`);
     await banked(async (q, owned) => {
-        if (FALADOR_RUNES.some(r => (owned[r.id] ?? 0) < r.amount)) return;
+        if (!hasFalador(owned)) return;
         await withdrawIdsChecked(q, FALADOR_RUNES);
         await fromBank(q, async () => { await castTeleport(s, FALADOR, () => false); });
     });

@@ -66,6 +66,12 @@ export function lowBatchEssence(xp: number): number {
     return Math.max(0, Math.ceil((xpForLevel(body ? LAW_LEVEL : 20) - xp) / (body ? BODY_XP : 125)));
 }
 
+/** The essence of the batches that follow the low batch from `xp`: one stay at the essence bank mines for all of them. */
+export function laterBatchEssence(xp: number, keep: number): number {
+    if (xp >= xpForLevel(LAW_LEVEL)) return 0;
+    return (xp < xpForLevel(20) ? lowBatchEssence(xpForLevel(20)) : 0) + lawBatchEssence(xpForLevel(LAW_LEVEL), 0, undefined, keep);
+}
+
 /** The essence for the Air altar that gives the air runes of every trip up to `goal`. */
 export function airBatchEssence(xp: number, level: number, held: number, goal = xpForLevel(99)): number {
     const trips = loopLaws(xp, goal) / LOOP_TRIP_RUNES[LAW_RUNE]!;
@@ -224,7 +230,10 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
             if (count(ESSENCE) > 0) await craft(a);
             trips++;
             console.log('RUNE_LOOP_TRIP ' + JSON.stringify({ trip: trips, altar: a.name, ticks: s.tick() - at, level: level(), xp: xp(), laws: count(LAW_RUNE) }));
-            if (xp() < xpForLevel(target)) await teleport(ARDOUGNE);
+            if (xp() >= xpForLevel(target)) break;
+            // The next trip takes three laws, the way to the wizard included. With fewer the batch starts here, not in Ardougne.
+            if (count(LAW_RUNE) < LOOP_TRIP_RUNES[LAW_RUNE]!) return done('no teleport runes');
+            await teleport(ARDOUGNE);
         }
         return done();
     } catch (e) {

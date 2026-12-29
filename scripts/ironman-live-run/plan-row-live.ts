@@ -480,15 +480,21 @@ function questTook(step: RowStep, view: AccountView): string | undefined {
 
 // Quest rewards can unlock the Law altar before the first loop. A restart
 // with the staff and air for another trip can go straight back to the altar.
+// Below level 54 the first XP, the staff and most of the air runes show that the visit was made. A second one finds the shelf that sold
+// too few laws, and the bank batches of the loop make up for them (rc-body-loop.ts).
 function runecraftGuildLaws(view: AccountView): number | null {
     const xp = view.skills.Runecraft ?? 0;
-    if (xp < xpForLevel(54)) return RUNECRAFT_LAWS;
-    if (xp >= XP_99 || (view.ownedCounts?.get(1383) && (view.ownedCounts.get(556) ?? 0) >= 3)) return null;
+    const airs = view.ownedCounts?.get(1383) ? view.ownedCounts.get(556) ?? 0 : 0;
+    if (xp < xpForLevel(54)) return xp > 0 && airs >= RUNECRAFT_AIRS / 2 ? null : RUNECRAFT_LAWS;
+    if (xp >= XP_99 || airs >= 3) return null;
     return 0;
 }
 
 export function runecraftGuildStep(step: RowStep, view: AccountView | null): RowStep {
-    if (step.text !== RUNECRAFT_GUILD_STEP || !view || runecraftGuildLaws(view) !== 0) return step;
+    if (step.text !== RUNECRAFT_GUILD_STEP || !view) return step;
+    const laws = runecraftGuildLaws(view);
+    if (laws === null) return { ...step, skipReason: 'Runecraft 99, or the loop has its staff of water and air runes' };
+    if (laws !== 0) return step;
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
