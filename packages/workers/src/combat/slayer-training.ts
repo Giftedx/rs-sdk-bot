@@ -37,7 +37,7 @@ import { PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
-import { reconcileCombatLoadout } from './gear';
+import { prayerRobes, reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
@@ -73,6 +73,7 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
+const ULTIMATE_STRENGTH = 10;
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
@@ -1646,9 +1647,22 @@ export async function rechargeSlayerPrayer(
     return (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label });
 }
 
+/** The way to Chaeldar passes the church of Lumbridge. The altar is about 10 ticks off it, and full points give the boost of a whole task. */
+export const slayerTopUpDue = (points: number, max: number): boolean => max - points >= 20;
+export const SLAYER_TOP_UP_COST = 60;
+
+async function topUpSlayerPrayer(s: Session, walk: Walk, stop: () => boolean): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || inZanarisRealm(p) || !slayerTopUpDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, s.sdk.getSkill('Prayer')?.baseLevel ?? 1)) return;
+    await rechargeSlayerPrayer(s, walk, stop, 'Slayer way to Chaeldar', {
+        recharge: (session, o) => rechargeCombatAltarIfLow(session, { ...o, maxCost: SLAYER_TOP_UP_COST }),
+    });
+}
+
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
     if (masterKey === 'chaeldar') {
+        await topUpSlayerPrayer(s, walk, stop);
         if (!(await enterZanaris(s, walk, stop))) throw Error('Slayer Zanaris entry failed');
     } else await leaveCamp(s, walk, stop, masterKey === 'vannaka', true);
     await walk(spec.pos, 3);
@@ -2474,12 +2488,36 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
 export const slayerPulses = (protection: number, ids: readonly number[]): boolean =>
     protection === PROTECT.melee && ids.every(id => (npcAttackStyles().get(id) ?? ['melee']).every(style => style === 'melee'));
 
+/**
+ * The first hit of a new victim is blocked only below 70 % of the Hitpoints. The early prayer costs about 2 ticks a kill, and
+ * 3 replays of slayer-99 went from 94 to 109 altar trips with it (hosted runs 52599797153 and 52600651523). The damage
+ * without it, 457 a row, is less than the Hitpoints that come back in the same ticks.
+ */
+export const slayerVictimGuard = (p: { hp: number; maxHp: number } | null | undefined): boolean => !!p && p.hp < 0.7 * p.maxHp;
+
+/**
+ * No food left and less than 60 % of the Hitpoints. Two fire giants land a hit now and then between the pulses: 185 damage
+ * in 66 kills took an account without food to the floor of its Hitpoints, and the row ended (hosted run 52598852391).
+ */
+export const slayerHpCareful = (p: { hp: number; maxHp: number } | null | undefined, pack: Stock): boolean =>
+    !!p && p.hp < 0.6 * p.maxHp && countById(pack, PLAIN_FOOD) === 0;
+
+/**
+ * The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out.
+ * After three kills the ticks that the prayer was on give the points of a kill (0.2 a tick). Before that the model of
+ * the kill counts twice: a monster with a high defence takes almost two times its ticks.
+ */
+export const slayerProtectNeed = (killTicks: number, left: number, pulsed: boolean, seen?: { onTicks: number; kills: number }): number =>
+    12 + Math.ceil(1.2 * Math.max(0, left) * (seen && seen.kills >= 3 ? 0.2 * seen.onTicks / seen.kills : 2 * killTicks * (pulsed ? 0.05 : 0.2)));
+
 /** What the pulse reads from the state of one tick, or null for an account that cannot use the prayer. */
-export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean) {
+export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean, victim?: number) {
     const prayers = state?.prayers;
     if (!state?.player || state.player.isDead || !prayers?.activePrayers || (prayers.prayerLevel ?? 0) < prayerLevelOf(prayer)) return null;
     const self = resolveSelfSlot(state, client);
+    const fought = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && n.distance <= 2);
     return {
+        ...(fought ? { victim: { index: fought.index, id: fought.id } } : {}),
         attackers: state.nearbyNpcs.filter(n => n.hp !== 0 && isNpcTargetingMe(state, n, self)).map(n => ({ index: n.index, id: n.id })),
         hits: poisonOnly ? [] : (state.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').map(e => ({ tick: e.tick, damage: e.damage })),
         protectOn: !!prayers.activePrayers[prayer],
@@ -2596,9 +2634,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
-    // No Strength or Attack prayer: with both, a fight takes about 13 % fewer ticks, but they take a point each 2.5 ticks and
-    // an altar trip gives 95 points for about 200 ticks. The pulse holds the guard: each trip and walk releases it first.
-    let pulse: ReturnType<typeof createProtectPulse> | undefined;
+    // Ultimate Strength takes the max hit of the dragon dagger from 20 to 22 and drains a point in 5 swings. An altar trip
+    // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need.
+    // The pulse holds the guard: each trip and walk releases it first.
+    let pulse: ReturnType<typeof createProtectPulse> | undefined, maxHit = 0;
     const endPulse = () => pulse?.release(prayer !== null);
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     let others: number | undefined;
@@ -2612,21 +2651,39 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             away: () => !near(s, site, 45) });
         prayer ??= forceProtect();
         const splats = splatReader();
+        let swingSeen = s.tick(), credited = 0;
         pulse = createProtectPulse({
             tick: () => s.tick(),
-            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false),
+            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false,
+                slayerVictimGuard(s.sdk.getState()?.player) ? victim : undefined),
             toggle: prayerIndex => s.direct?.({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
             hold: () => holdSessionPrayer(s.sdk),
             rate: id => npcThreat(id)?.attackRate ?? 4,
             prayer: protection,
             steady: !pulsed,
+            careful: () => slayerHpCareful(s.sdk.getState()?.player, s.sdk.getInventory()),
+            boost: {
+                prayer: ULTIMATE_STRENGTH,
+                speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+                spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
+                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited }),
+                view: () => {
+                    const st = s.sdk.getState(), fight = st?.player?.combat;
+                    const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
+                    const swung = own.length > 0;
+                    maxHit = Math.max(maxHit, ...own.map(e => e.damage));
+                    swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
+                    return { on: !!st?.prayers?.activePrayers?.[ULTIMATE_STRENGTH], swung,
+                        engaged: fight?.targetType === 'npc' && !!st?.nearbyNpcs.some(n => n.index === fight.targetIndex && n.hp !== 0 && n.distance <= 2) };
+                },
+            },
         });
         const rooms = CAMP_ROOMS[task.name] !== undefined;
         const plan = burrow || rooms || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
-        let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
+        let last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
@@ -2922,7 +2979,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         eater.eatAtHp = undefined;
         endPulse();
         prayer?.release();
-        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats() }));
+        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit }));
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         if (fightTicks) {
             fightTicks.dispose();
@@ -3042,6 +3099,10 @@ export function slayerMinCoinReserve(ownedIds: ReadonlySet<number>): number {
     return hasTier1 ? 100 : 500;
 }
 
+/** The protection stops the melee hits, so the body and legs give Prayer bonus and not armour. */
+const slayerRobes = (s: Session) => prayerRobes([...s.sdk.getEquipment(), ...s.sdk.getInventory(), ...(s.bankObservation?.()?.items ?? s.bankView?.() ?? [])],
+    { prayer: s.sdk.getSkill('Prayer')?.baseLevel ?? 1, defence: s.sdk.getSkill('Defence')?.baseLevel ?? 1 }, questFlags(s.client));
+
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
     const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
@@ -3067,7 +3128,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
-            leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true, allowSharedXp: true } });
+            leaveBankOpen: true, strict: true, label: 'Slayer', stop, pin: slayerRobes(s), loadout: { requireWeapon: true, allowSharedXp: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
         observedBank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? observedBank;
         const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts, s.sdk.getEquipment());

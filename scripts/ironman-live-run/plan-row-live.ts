@@ -652,6 +652,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
+/** The fares and antipoison of the rest of a Slayer row. The runner repairs a step once, so the farm covers all of them. */
+export const SLAYER_REPAIR_COINS = 3_000;
+
 /**
  * The farm step after a step that failed for want of coins. The row prices its shops before the first visit, and a shelf
  * that other players keep low costs more, so the last purchase of the row can find no coins. Null for any other failure.
@@ -660,9 +663,13 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const unpaid = /\bstop=(?:coin-reserve|bounded-purchase-unaffordable)\b/.test(result);
-    if (!missing && !withdraw && !unpaid) return null;
+    // slayer-training.ts: a purchase that the coins of the pack do not pay, or a bank without the fares.
+    const slayer = /\bSlayer stock, cash or pack space short for \d+: want (\d+) stock (\d+) price (\d+) coins (\d+)/.exec(result)?.slice(1).map(Number);
+    const slayerUnpaid = /\bSlayer bank lacks fare and supply reserve\b/.test(result)
+        || !!slayer && slayer[1]! >= slayer[0]! && slayer[2]! > 0 && slayer[0]! * slayer[2]! + 60 > slayer[3]!;
+    if (!missing && !withdraw && !unpaid && !slayerUnpaid) return null;
     const env = parseStep(text).env;
-    const need = missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
+    const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
     const farm = coinFarmStep(need, view);
     return farm && !('error' in farm) ? farm.text : null;
 }

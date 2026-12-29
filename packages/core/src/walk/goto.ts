@@ -630,8 +630,10 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // walls: gear/stat changes and allowed exits must be re-evaluated.
     let first = await walkRoute(s, r.legs, opts);
     // A pocket exit that landed on another of its landings (the essence mine sends the player back to its wizard):
-    // the walk is planned again from there, once.
-    if (!first.ok && first.offPlan && (opts.offPlanReplans ?? 0) < 1) {
+    // the walk is planned again from there, once. The same for a leg with no path from the tile of the player: a fence
+    // stood between the player and the Sherpa's stile (hosted run 52597551653, extra:slayer-row-favour seed 9).
+    const noPath = !first.ok && first.reason === 'rejected' && /\bNo path to \(/.test(first.detail);
+    if (!first.ok && (first.offPlan || noPath) && (opts.offPlanReplans ?? 0) < 1) {
         const q = s.sdk.getState()?.player;
         console.log(`WALK_REPLAN_OFF_PLAN ${JSON.stringify({ from, to, at: q ? { x: q.worldX, z: q.worldZ, level: q.level } : null, failed: first.detail })}`);
         const again = await goTo(s, world, to, acct, { ...opts, offPlanReplans: (opts.offPlanReplans ?? 0) + 1, precomputedPlan: undefined });
