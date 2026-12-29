@@ -2733,7 +2733,9 @@ FAVOUR_CASES.push({
   scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^FAVOUR_LAMPS .*"xp":200000,"left":0/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
   output: /Slayer .*"ticks":(\d+)/,
-  presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, bank: [...FAVOUR_LIVE.bank, { id: 187, count: 1 }] },
+  // The shared order asks for 147 quest points after this row. The quest gives 2, so the state holds 145 (varp 101).
+  presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, bank: [...FAVOUR_LIVE.bank, { id: 187, count: 1 }],
+    varps: { ...FAVOUR_CASES[0]!.presetConfig!.varps, 101: 145 } },
 });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
