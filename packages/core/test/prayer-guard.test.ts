@@ -1803,6 +1803,8 @@ test('buttons that the server drops in the delay of a wall leave no wrong side: 
         w.npcs = [cow(32768 + 7)];
         for (let i = 0; i < 20 && drop > 0; i++) advance();
         advance();
+        w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
+        advance();
         w.npcs = [{ ...cow(32768 + 7), tileX: 3203, tileZ: 3200, distance: 3 }];
         advance(1);
         client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1530, optionIndex: 1, reason: 'SDK' });
