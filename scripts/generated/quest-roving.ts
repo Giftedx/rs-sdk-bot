@@ -8,7 +8,7 @@
 // packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
 import { openQuest } from './quest-lib';
 import {
-    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, elfWait, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn,
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn,
 } from '../../packages/workers/src/quest/roving';
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
@@ -46,8 +46,11 @@ const ISLWYN = /^islwyn$/i, ELUNED = /^eluned$/i, GUARDIAN = /^moss giant$/i;
 const GIFT = (process.argv.find(a => a.startsWith('ROVING_GIFT='))?.slice(12) ?? process.env.ROVING_GIFT ?? 'bow').toLowerCase();
 /** Logged-out waits for the elves in one run. Two are enough unless they leave in the middle of a talk. */
 const RELOG_MAX = 6;
+/** A relog costs 6 ticks and the login. */
+const RELOG_WORTH = 15;
 
-interface Leg { session?: Session; stage?: number; relogs: number; justBack: boolean }
+/** `tick0` is the tick of the run at which the session opened, and `phase` what the run knows of the elves. */
+interface Leg { session?: Session; stage?: number; relogs: number; tick0: number; phase: ElfPhase }
 /** Ends a leg: the next one goes on with the new session. */
 class Relogged extends Error { constructor(readonly leg: Leg) { super('relogged'); } }
 
@@ -177,30 +180,35 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             await walkLeg('to the elves', way);
             if (way) console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
         };
-        let seenAt: number | undefined;
         const elves = async (): Promise<void> => {
             const here = () => !!q.npc(ISLWYN) && !!q.npc(ELUNED);
+            const now = () => leg.tick0 + q.T();
             await toCamp();
-            if (await q.waitUntil(here, 3)) { seenAt = q.T(); return; }
-            const left = seenAt === undefined ? undefined : q.T() - seenAt;
-            // A login that is still early meets them within the last 20 ticks of their other stay.
-            if (leg.justBack) { leg.justBack = false; if (await q.waitUntil(here, 30)) { seenAt = q.T(); return; } }
-            const wait = elfWait(left);
-            const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
-            console.log(`ROVING_WAIT ${JSON.stringify({ stage, t: q.T(), wait, left, relogs: leg.relogs, clock: !!clock })}`);
-            if (clock && leg.relogs < RELOG_MAX && await relogAllowed(q.s)) {
-                await shut();
-                const session = await relogSession(q.s, { beforeLogin: () => clock.wait(Math.max(0, wait - clock.elapsed() - clock.dialTicks)) });
-                throw new Relogged({ session, stage, relogs: leg.relogs + 1, justBack: true });
+            await q.waitUntil(here, 3);
+            for (let online = 0; ; ) {
+                leg.phase.see(now(), here());
+                if (here()) return;
+                const wait = leg.phase.wait(now());
+                const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
+                const relog = !!clock && wait > RELOG_WORTH && leg.relogs < RELOG_MAX && await relogAllowed(q.s);
+                console.log(`ROVING_WAIT ${JSON.stringify({ stage, t: q.T(), wait, relogs: leg.relogs, relog })}`);
+                if (clock && relog) {
+                    const out = now();
+                    await shut();
+                    const session = await relogSession(q.s, { beforeLogin: () => clock.wait(Math.max(0, wait - clock.elapsed() - clock.dialTicks)) });
+                    throw new Relogged({ session, stage, relogs: leg.relogs + 1, tick0: out + clock.elapsed(), phase: leg.phase });
+                }
+                const t0 = q.T();
+                await q.waitUntil(here, Math.max(RELOG_WORTH, wait + 5));
+                online += q.T() - t0;
+                if (!here() && online > CAMP_WAIT) await q.fail(`the elves are away at tick ${q.T()} ${waitOfflineText(wait)}`);
             }
-            if (!await q.waitUntil(here, CAMP_WAIT)) await q.fail(`the elves are away at tick ${q.T()} ${waitOfflineText(wait)}`);
-            seenAt = q.T();
         };
         const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, max = 80) => {
             for (let k = 0; k < 3 && !ok(); k++) {
                 await elves();
                 await q.talk(label, re, pats, () => ok() || !q.npc(re), ELF_CAMP, max, true);
-                seenAt = q.T();
+                leg.phase.see(leg.tick0 + q.T(), !!q.npc(re));
             }
             if (!ok()) await q.fail(`${label}: no answer`);
         };
@@ -330,7 +338,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         // Eluned makes another seed only when the bank holds none.
         if (stage === ROVING.seedEnchanted && !held(ITEM.seed)) await bankStop();
         let stuck = 0;
-        const strength0 = q.xp('Strength');
+        const done = () => (questFlags(q.s.client) ?? []).some((f: any) => /^Roving Elves/i.test(f.name) && f.state === 'complete');
+        let gained = 0;
         while (stage < ROVING.complete) {
             const from = stage, t0 = q.T(), seeds = held(ITEM.oldSeed) + held(ITEM.seed);
             if (stage <= ROVING.toldIslwyn) {
@@ -349,8 +358,10 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 await falls();
                 stage = ROVING.seedPlanted;
             } else {
+                const strength0 = q.xp('Strength');
                 await roomForGift();
-                await talk('Islwyn gift', ISLWYN, [GIFT === 'shield' ? /Shield please/i : /Give me the bow/i], () => q.xp('Strength') > strength0 || held(ITEM.bow) + held(ITEM.shield) > 0);
+                await talk('Islwyn gift', ISLWYN, [GIFT === 'shield' ? /Shield please/i : /Give me the bow/i], done);
+                gained = q.xp('Strength') - strength0;
                 stage = ROVING.complete;
             }
             console.log(`ROVING ${JSON.stringify({ from, to: stage, ticks: q.T() - t0, t: q.T() })}`);
@@ -360,7 +371,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         }
         // The next row cannot walk out of Isafdar.
         if (place() !== 'outside') await toArdougne('leave Isafdar');
-        await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} strength=${q.xp('Strength') - strength0}`);
+        await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} strength=${gained}`);
         return null;
     } catch (error) {
         if (error instanceof Relogged) return error.leg;
@@ -371,6 +382,6 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
     }
 }
 /** Online ticks that a session with no logged-out wait spends at the camp. */
-const CAMP_WAIT = 520;
+const CAMP_WAIT = 1040;
 
-for (let leg: Leg | null = { relogs: 0, justBack: false }; leg;) leg = await runLeg(leg);
+for (let leg: Leg | null = { relogs: 0, tick0: 0, phase: new ElfPhase() }; leg;) leg = await runLeg(leg);

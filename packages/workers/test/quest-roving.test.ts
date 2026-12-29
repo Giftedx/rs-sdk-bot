@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contentRoot } from '../../knowledge/src/paths';
-import { ROVING, ROVING_ITEM as I, elfWait, rovingCasts, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn } from '../src/quest/roving';
+import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn } from '../src/quest/roving';
 
 const held = (...ids: number[]) => (id: number): number => ids.filter(i => i === id).length;
 const at = (x: number, z: number, level = 0) => ({ x, z, level });
@@ -64,12 +64,35 @@ describe('Roving Elves', () => {
         expect([{ id: 1231, slot: 3 }, { id: 426, slot: 4 }, { id: 1540, slot: 5 }, { id: 1061, slot: 10 }].some(tombWorn)).toBe(false);
     });
 
-    test('the wait for the elves ends while they are in the first clearing', () => {
-        // They left `gone` ticks ago, so they are back for the ticks 500 - gone to 1000 - gone.
-        for (let gone = 20; gone < 500; gone++) {
-            expect(elfWait()).toBeGreaterThanOrEqual(500 - gone);
-            expect(elfWait()).toBeLessThanOrEqual(1000 - gone - 20);
+    /** The elves of the server: `gone` ticks after tick 0 they are away for 500 ticks, and then here for 500. */
+    const elves = (gone: number) => (tick: number): boolean => (((tick - gone) % 1000) + 1000) % 1000 >= 500;
+
+    test('an empty clearing gives a wait that meets the elves about 19 times in 20', () => {
+        const phase = new ElfPhase();
+        phase.see(400, false);
+        const wait = phase.wait(400);
+        const met = Array.from({ length: 1000 }, (_, i) => i).filter(gone => !elves(gone)(400)).map(gone => elves(gone)(400 + wait) && elves(gone)(415 + wait));
+        expect(met.filter(Boolean).length / met.length).toBeGreaterThan(0.94);
+        expect(wait).toBeLessThan(500);
+    });
+
+    test('a second sight of an empty clearing leaves a sure wait, also after a trip to the falls', () => {
+        // Seen at the talk, away 640 ticks later: they left in the ticks 140 to 500 after the talk.
+        for (let gone = 145; gone < 500; gone += 5) {
+            const phase = new ElfPhase();
+            phase.see(0, true);
+            phase.see(640, false);
+            const back = 640 + phase.wait(640);
+            expect(elves(gone)(back) && elves(gone)(back + 15)).toBe(true);
         }
-        expect(elfWait(10)).toBe(493);
+    });
+
+    test('elves that leave in sight come back 500 ticks later', () => {
+        const phase = new ElfPhase();
+        phase.see(10, true);
+        phase.see(13, false);
+        expect(phase.wait(13)).toBeGreaterThanOrEqual(498);
+        expect(phase.wait(13)).toBeLessThanOrEqual(515);
+        expect(new ElfPhase().wait(0)).toBe(0);
     });
 });

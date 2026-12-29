@@ -79,9 +79,33 @@ export const tombWorn = (i: { id: number; slot: number }): boolean => i.slot ===
 export const ELF_CAMP = { x: 2290, z: 3146 };
 /** The elves stay this long in a clearing, then as long in the other one (roving_camps.rs2). */
 export const CAMP_TICKS = 500;
+/** The bot needs the elves for this long after it meets them. */
+const TALK_TICKS = 20;
+/** A login is some ticks early or late against the wait that the script asked for. */
+const DRIFT = 6;
 /**
- * The logged-out ticks after which the elves are back in the first clearing. They left at an unknown tick of the last 500,
- * so a wait of the whole stay less 20 finds them 24 times in 25, with 20 ticks or more left. `left` is the ticks since they
- * went, when the bot saw them go.
+ * Where the elves are in their two stays, from what the bot saw. The map clock of the server is not sent, so each sight at
+ * a tick of the run leaves the phases that agree with it. After a sight of an empty clearing with nothing else known, the
+ * best wait is a stay less TALK_TICKS: it meets them about 19 times in 20.
  */
-export const elfWait = (left?: number): number => left === undefined ? CAMP_TICKS - 20 : Math.max(0, CAMP_TICKS - left) + 3;
+export class ElfPhase {
+    private open: number[] = Array.from({ length: 2 * CAMP_TICKS }, (_, i) => i);
+    private static at(phase: number, tick: number): boolean {
+        return (((phase + Math.round(tick)) % (2 * CAMP_TICKS)) + 2 * CAMP_TICKS) % (2 * CAMP_TICKS) < CAMP_TICKS;
+    }
+    /** They stood in the first clearing at this tick of the run, or they did not. */
+    see(tick: number, here: boolean): void {
+        const left = this.open.filter(p => ElfPhase.at(p, tick) === here || ElfPhase.at(p, tick - DRIFT) === here || ElfPhase.at(p, tick + DRIFT) === here);
+        // No phase agrees after a restart of the server: only the last sight counts.
+        this.open = left.length ? left : Array.from({ length: 2 * CAMP_TICKS }, (_, i) => i).filter(p => ElfPhase.at(p, tick) === here);
+    }
+    /** The least wait from this tick with the best chance to meet them for a whole talk. */
+    wait(tick: number): number {
+        let best = 0, most = -1;
+        for (let w = 0; w <= 2 * CAMP_TICKS; w++) {
+            const n = this.open.filter(p => ElfPhase.at(p, tick + w) && ElfPhase.at(p, tick + w + TALK_TICKS)).length;
+            if (n > most) { most = n; best = w; }
+        }
+        return best;
+    }
+}

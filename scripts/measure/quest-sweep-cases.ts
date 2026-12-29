@@ -2820,9 +2820,9 @@ FAVOUR_CASES.push({
 // pebble and the key of the falls in the bank. The resume cases start with the quest items of the stage in the pack: at
 // the elves after Eluned's word, in the tomb with the old seed and no rune, at the ledge with the new seed and no key, in the
 // raised room after the planting, and at the elves for the gift with a full pack. extra:roving-early has the levels of the
-// `next` order at its Regicide row. %roving_elves_quest is varp 402 and its bits are 403.
+// `next` order after its Regicide row and starts where Regicide ends. %roving_elves_quest is varp 402 and its bits are 403.
 const ROVING_RUNES = [{ id: 556, count: 286 }, { id: 563, count: 24 }, { id: 554, count: 25 }, { id: 557, count: 31 }, { id: 555, count: 24 }];
-const ROVING_BANK = [...FAVOUR_LIVE.bank.filter(i => i.id !== 329), { id: 294, count: 1 }, { id: 298, count: 1 }, { id: 292, count: 1 }, { id: 952, count: 1 }, { id: 2347, count: 1 },
+const ROVING_BANK = [{ id: 563, count: 12 }, { id: 555, count: 40 }, ...FAVOUR_LIVE.bank.filter(i => i.id !== 329), { id: 294, count: 1 }, { id: 298, count: 1 }, { id: 292, count: 1 }, { id: 952, count: 1 }, { id: 2347, count: 1 },
   { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 379, count: 12 }];
 const ROVING_PACK = [...ROVING_RUNES, ...[4155, 772, 177, 1590, 329, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 }))];
 const ROVING_TOMB_WORN = FAVOUR_LIVE.equipment.filter(i => i.slot === 2 || i.slot === 10);
@@ -2841,7 +2841,7 @@ const ROVING_CASES: BenchCase[] = ([
     varps: { ...completeQuestVarps([...FAVOUR_EXCEPT, 'roving_elves_quest']), 65: 10, 165: 30, 212: 14, 328: 15, 402: stage, 403: 0 }, inventory: [...inventory], bank: ROVING_BANK },
 } as BenchCase));
 ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-early',
-  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Attack: 60, Strength: 60, Defence: 45, Hitpoints: 65, Prayer: 50, Ranged: 50, Magic: 60, Agility: 70, Slayer: 1 } } });
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Prayer: 70, Agility: 80, Herblore: 34, Runecraft: 20, Slayer: 18 } } });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,
