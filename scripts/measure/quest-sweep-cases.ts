@@ -2680,6 +2680,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
     ...FAVOUR_CASES,
+    ...ROVING_CASES,
   ];
 }
 
@@ -2814,6 +2815,33 @@ FAVOUR_CASES.push({
   presetConfig: { ...FEW_LAWS, skills: { ...FEW_LAWS.skills, Runecraft: runecraft }, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
     bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
 })));
+
+// Roving Elves with the levels, the worn kit and the bank of live Haggisnt in its Slayer row: no rope, weapon and robes worn, the
+// pebble and the key of the falls in the bank. The resume cases start with the quest items of the stage in the pack: at
+// the elves after Eluned's word, in the tomb with the old seed and no rune, at the ledge with the new seed and no key, in the
+// raised room after the planting, and at the elves for the gift with a full pack. extra:roving-early has the levels of the
+// `next` order at its Regicide row. %roving_elves_quest is varp 402 and its bits are 403.
+const ROVING_RUNES = [{ id: 556, count: 286 }, { id: 563, count: 24 }, { id: 554, count: 25 }, { id: 557, count: 31 }, { id: 555, count: 24 }];
+const ROVING_BANK = [...FAVOUR_LIVE.bank.filter(i => i.id !== 329), { id: 294, count: 1 }, { id: 298, count: 1 }, { id: 292, count: 1 }, { id: 952, count: 1 }, { id: 2347, count: 1 },
+  { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 379, count: 12 }];
+const ROVING_PACK = [...ROVING_RUNES, ...[4155, 772, 177, 1590, 329, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 }))];
+const ROVING_TOMB_WORN = FAVOUR_LIVE.equipment.filter(i => i.slot === 2 || i.slot === 10);
+const rovingKitPack = (casts: number, ...ids: number[]) => [...(casts ? [{ id: 563, count: 2 * casts }, { id: 555, count: 2 * casts }] : []), ...ids.map(id => ({ id, count: 1 }))];
+const ROVING_CASES: BenchCase[] = ([
+  ['extra:roving-full', 0, 3185, 3436, ROVING_PACK, FAVOUR_LIVE.equipment],
+  ['extra:roving-resume-3', 3, 2290, 3146, rovingKitPack(4, 294, 298, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-tomb', 3, 2554, 9844, rovingKitPack(0, 294, 298, 954, 952, 4205, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-ledge', 4, 2511, 3463, rovingKitPack(2, 295, 954, 952, 4206, 329, 329, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-5', 5, 2603, 9914, rovingKitPack(2, 295, 298, 954, 952, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-gift', 5, 2290, 3146, rovingKitPack(1, ...Array.from({ length: 26 }, () => 329)), ROVING_TOMB_WORN],
+] as const).map(([key, stage, x, z, inventory, equipment]) => ({
+  key, script: 'scripts/generated/quest-roving.ts', scriptArgs: [], preset: 'fresh_lumbridge', timeoutMs: 1_200_000, offlineWait: true,
+  pass: (s: string) => ok(s) && new RegExp(`^ROVING_START .*"stage":${stage},`, 'm').test(s) && /Roving Elves complete qp=1 .*strength=250000/.test(s),
+  presetConfig: { position: { x, z, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: [...equipment],
+    varps: { ...completeQuestVarps([...FAVOUR_EXCEPT, 'roving_elves_quest']), 65: 10, 165: 30, 212: 14, 328: 15, 402: stage, 403: 0 }, inventory: [...inventory], bank: ROVING_BANK },
+} as BenchCase));
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-early',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Attack: 60, Strength: 60, Defence: 45, Hitpoints: 65, Prayer: 50, Ranged: 50, Magic: 60, Agility: 70, Slayer: 1 } } });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

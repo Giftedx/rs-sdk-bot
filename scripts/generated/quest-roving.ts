@@ -1,0 +1,370 @@
+// Roving Elves from any state of the quest. Regicide and Waterfall Quest must be complete; Agility 56.
+// Reward: 1 QP, 10,000 Strength XP before the server rate and a crystal bow (ROVING_GIFT=shield: the shield).
+// The order: Islwyn and Eluned in Isafdar, the guardian of Glarial's tomb, Eluned again, the seed under the falls, Islwyn.
+// The tomb takes no weapon, no armour and no rune, so one bank stop at Ardougne lays everything else away and the runes of
+// the teleports wait on the ground before the tombstone (as scripts/generated/waterfall.ts does).
+// The elves stay 500 ticks in the first clearing and 500 in the second (roving_camps.rs2). The way always leads to the
+// first one, and the bot waits there logged out when they are away.
+// packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
+import { openQuest } from './quest-lib';
+import {
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, elfWait, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn,
+} from '../../packages/workers/src/quest/roving';
+import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
+import { mealTakes } from '../../packages/workers/src/quest/favour';
+import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { SUPER_STRENGTH_IDS } from '../../packages/workers/src/combat/slayer-training';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { offlineClock, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { relogAllowed, relogSession } from '../../packages/core/src/bot';
+import type { Session } from '../../packages/core/src/inprocess';
+import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+
+const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 };
+const AEMAD = { x: 2613, z: 3294 };
+const ARDY_LANDING = { x: 2661, z: 3305 };
+const GATE = { id: 3945, x: 2384, z: 3334 };                    // Arandar: it moves the player two tiles, both ways
+const TOMBSTONE = { id: 1992, x: 2558, z: 3444 };
+const TOMB_STAND = { x: 2557, z: 3444 };
+const TOMB_CHEST = { shut: 1994, open: 1995, x: 2530, z: 9844 };
+const RAFT = { id: 1987, x: 2509, z: 3493 };
+const ROCK = { id: 1996, roped: 1997, x: 2512, z: 3468 };
+const TREE = { id: 2020, x: 2512, z: 3465 };
+const LEDGE_DOOR = { id: 2010, x: 2511, z: 3464 };
+const KEY_CRATE = { id: 1999, x: 2589, z: 9888 };
+const HALL_DOORS = [1516, 1519], HALL_DOOR = { x: 2564, z: 9881 };
+const GIANT_DOOR = { id: 2002, x: 2568, z: 9893 };              // its tile is a corridor that a fire giant cannot enter
+const RAISED_DOOR = { id: 2002, x: 2566, z: 9901 };             // with the Waterfall Quest done it leads to the raised room
+const PLANTING = { x: 2603, z: 9912 };
+const PFM = 14;
+const RUNES = [ITEM.law, ITEM.water];
+/** Hitpoints of food for the guardian: about 25 blows of 0 to 16, and Protect from Melee does not stop half of them. */
+const FIGHT_HEAL = 130;
+const ISLWYN = /^islwyn$/i, ELUNED = /^eluned$/i, GUARDIAN = /^moss giant$/i;
+const GIFT = (process.argv.find(a => a.startsWith('ROVING_GIFT='))?.slice(12) ?? process.env.ROVING_GIFT ?? 'bow').toLowerCase();
+/** Logged-out waits for the elves in one run. Two are enough unless they leave in the middle of a talk. */
+const RELOG_MAX = 6;
+
+interface Leg { session?: Session; stage?: number; relogs: number; justBack: boolean }
+/** Ends a leg: the next one goes on with the new session. */
+class Relogged extends Error { constructor(readonly leg: Leg) { super('relogged'); } }
+
+async function runLeg(leg: Leg): Promise<Leg | null> {
+    const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
+    const prevQuestId = handoff.QUEST_SCRIPT_ID;
+    handoff.QUEST_SCRIPT_ID = 'quest-roving';
+    const q = await openQuest({ session: leg.session, ownsSession: !!leg.session, cap: 6000, eatAt: 45, burst: true });
+    try {
+        const p = prepHandle(q);
+        const held = (id: number) => q.cnt(id);
+        const x = () => q.pos()?.worldX ?? 0, z = () => q.pos()?.worldZ ?? 0;
+        const place = () => rovingPlace({ x: x(), z: z(), level: q.lvl() });
+        const worn = (): any[] => q.s.sdk.getEquipment().filter((i: any) => i.count > 0);
+        const { outOfPit, walkLeg } = tirannwnWalker(q);
+        let stage = leg.stage ?? 0;
+        const kit = () => rovingKit(stage, held, place());
+
+        const shut = async () => {
+            const modal = () => (q.s.client as any)?.mainModalId ?? -1;
+            if (!q.dialogOpen() && modal() === -1) return;
+            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+            await q.waitUntil(() => !q.dialogOpen() && modal() === -1, 3);
+        };
+        const toArdougne = async (label: string) => {
+            await shut();
+            await q.teleport(label, 'magic:ardougne_teleport', ARDY_LANDING.x, ARDY_LANDING.z, { noWalkFallback: true });
+            if (!q.near(ARDY_LANDING.x, ARDY_LANDING.z, 8)) await q.fail(`${label}: no Ardougne teleport from ${x()},${z()}`);
+        };
+        const doorTo = (label: string, l: { id: number; x: number; z: number }, arrived: () => boolean, ticks = 15) =>
+            q.step(label, () => q.opLoc(l), arrived, ticks, 4);
+
+        // The bank stop. Everything that the tomb refuses stays in the bank, so no later leg needs a bank.
+        const packHeal = () => totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food);
+        const tombAhead = () => stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) || (stage < ROVING.seedPlanted && !held(ITEM.amulet));
+        const kitIds = () => new Set<number>([...kit().map(n => n.id), ...RUNES, ITEM.pebble, ITEM.amulet, ITEM.key, ITEM.oldSeed, ITEM.seed, ITEM.coins, ITEM.climbingBoots, ...SUPER_STRENGTH_IDS, ...q.food]);
+        const clean = () => !tombAhead() || (q.inv().every((i: any) => kitIds().has(i.id)) && worn().every(tombWorn));
+        const ready = () => !rovingShort(kit(), held).length && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
+        const takeOff = async () => {
+            for (const i of worn().filter(i => !tombWorn(i))) await q.s.sdk.sendUseEquipmentItem(i.slot, 1);
+            await q.waitUntil(() => worn().every(tombWorn), 4);
+        };
+        const buyRope = async () => {
+            if (held(ITEM.rope) || !kit().some(n => n.id === ITEM.rope)) return;
+            await q.travel('to Aemad', { ...AEMAD, tol: 2 });
+            await buyFromNpcShop(p, /^(aemad|kortan)$/i, [{ id: ITEM.rope, pattern: /^rope$/i, wantTotal: 1 }]);
+            if (!held(ITEM.rope)) await q.fail(`no rope at Aemad ${waitOfflineText(100)}`);
+        };
+        const bankStop = async () => {
+            await shut();
+            if (place() !== 'outside') await toArdougne('to the bank');
+            if (tombAhead() && 28 - q.inv().length >= worn().filter(i => !tombWorn(i)).length) await takeOff();
+            const bank = await openBankChecked(p, 'roving kit', ARDY_NORTH_BANK);
+            await depositAllExcept(p, kitIds());
+            if (tombAhead() && !worn().every(tombWorn)) {
+                await closeBankChecked(p);
+                await takeOff();
+                await openBankChecked(p, 'roving armour', ARDY_NORTH_BANK);
+                await depositAllExcept(p, kitIds());
+            }
+            const stock = (id: number) => bank[id] ?? 0;
+            // The seeds, the amulet and the key can lie in the bank after an earlier run.
+            const extra = stage < ROVING.seedPlanted ? [ITEM.key, ITEM.amulet, ITEM.oldSeed, ITEM.seed].filter(id => !held(id) && stock(id)).map(id => ({ id, amount: 1 })) : [];
+            const take = [...extra, ...rovingShort(kit(), held).map(n => ({ id: n.id, amount: n.count }))];
+            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope);
+            if (missing.length) await q.fail(`Roving Elves needs ${missing.map(t => `${t.amount} of item ${t.id} (bank ${stock(t.id)})`).join(', ')}`);
+            const noRope = take.some(t => t.id === ITEM.rope && !stock(t.id));
+            if (noRope && held(ITEM.coins) < 60) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 60) });
+            const potion = tombAhead() && !SUPER_STRENGTH_IDS.some(held) ? [...SUPER_STRENGTH_IDS].reverse().find(stock) : undefined;
+            if (potion !== undefined) take.push({ id: potion, amount: 1 });
+            const boots = tombAhead() && !worn().some(i => i.slot === 10) && !held(ITEM.climbingBoots) && stock(ITEM.climbingBoots) > 0;
+            if (boots) take.push({ id: ITEM.climbingBoots, amount: 1 });
+            const want = take.filter(t => stock(t.id) >= t.amount);
+            const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
+            const slots = want.filter(t => !held(t.id)).length;
+            // Two slots stay free for the amulet and the seed.
+            want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) - packHeal(), 26 - q.inv().length - slots, meals, stock));
+            await withdrawIdsChecked(p, want);
+            console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want })}`);
+            await closeBankChecked(p);
+            if (boots) {
+                await q.s.bot.equipItem(q.inv().find((i: any) => i.id === ITEM.climbingBoots) as any);
+                await q.waitUntil(() => !held(ITEM.climbingBoots), 3);
+            }
+            await buyRope();
+            if (rovingShort(kit(), held).length) await q.fail(`Roving Elves kit short ${JSON.stringify(rovingShort(kit(), held))}`);
+        };
+        const outside = async () => {
+            if (!ready()) return bankStop();
+            if (place() !== 'outside') await toArdougne(`leave ${place()}`);
+        };
+
+        // Isafdar. The world router stops at the gate of Arandar.
+        let can: CanStep | undefined;
+        const toCamp = async () => {
+            if (place() !== 'tirannwn') {
+                await outside();
+                await q.travel('to Arandar', { x: 2385, z: 3336, tol: 1 });
+                await doorTo('Arandar gate', GATE, () => z() <= 3333 && z() > 3000);
+                await q.waitTicks(1);
+            }
+            await outOfPit();
+            can ??= await groundSteps();
+            const way = planTirannwn(can, { x: x(), z: z() }, ELF_CAMP);
+            if (way === undefined) {
+                // A tile that no leg passes, such as the camp of the Tyras: out and in again by the gate.
+                await toArdougne('off the ways of Isafdar');
+                return toCamp();
+            }
+            const t0 = q.T();
+            await walkLeg('to the elves', way);
+            if (way) console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
+        };
+        let seenAt: number | undefined;
+        const elves = async (): Promise<void> => {
+            const here = () => !!q.npc(ISLWYN) && !!q.npc(ELUNED);
+            await toCamp();
+            if (await q.waitUntil(here, 3)) { seenAt = q.T(); return; }
+            const left = seenAt === undefined ? undefined : q.T() - seenAt;
+            // A login that is still early meets them within the last 20 ticks of their other stay.
+            if (leg.justBack) { leg.justBack = false; if (await q.waitUntil(here, 30)) { seenAt = q.T(); return; } }
+            const wait = elfWait(left);
+            const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
+            console.log(`ROVING_WAIT ${JSON.stringify({ stage, t: q.T(), wait, left, relogs: leg.relogs, clock: !!clock })}`);
+            if (clock && leg.relogs < RELOG_MAX && await relogAllowed(q.s)) {
+                await shut();
+                const session = await relogSession(q.s, { beforeLogin: () => clock.wait(Math.max(0, wait - clock.elapsed() - clock.dialTicks)) });
+                throw new Relogged({ session, stage, relogs: leg.relogs + 1, justBack: true });
+            }
+            if (!await q.waitUntil(here, CAMP_WAIT)) await q.fail(`the elves are away at tick ${q.T()} ${waitOfflineText(wait)}`);
+            seenAt = q.T();
+        };
+        const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, max = 80) => {
+            for (let k = 0; k < 3 && !ok(); k++) {
+                await elves();
+                await q.talk(label, re, pats, () => ok() || !q.npc(re), ELF_CAMP, max, true);
+                seenAt = q.T();
+            }
+            if (!ok()) await q.fail(`${label}: no answer`);
+        };
+
+        const tomb = async () => {
+            if (place() !== 'tomb') {
+                await outside();
+                // The bank held the seed and the amulet of an earlier run.
+                if ((stage !== ROVING.fetchSeed || held(ITEM.oldSeed)) && held(ITEM.amulet)) return;
+                await q.travel('to the tombstone', { ...TOMB_STAND, tol: 1 });
+                await q.waitUntil(() => !q.st()?.player?.isMoving, 3);
+                const count = new Map(RUNES.map(id => [id, held(id)]));
+                dropped = [...count].filter(([, n]) => n > 0).map(([id, n]) => ({ id, n }));
+                await shut();
+                await q.step('runes down', async () => {
+                    for (const r of q.inv().filter((i: any) => RUNES.includes(i.id as never))) void q.s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' });
+                    return q.waitTicks(1);
+                }, () => !RUNES.some(held), 4);
+                droppedAt = q.T();
+                await q.step('pebble', () => q.useOnLoc(ITEM.pebble, TOMBSTONE), () => place() === 'tomb', 15);
+            }
+            if (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) await guardian();
+            if (!held(ITEM.amulet)) {
+                await q.walk('to the chest', [{ x: TOMB_CHEST.x, z: TOMB_CHEST.z + 1, tol: 1 }]);
+                const chest = (id: number) => q.findLoc((l: any) => l.id === id && l.x === TOMB_CHEST.x && l.z === TOMB_CHEST.z);
+                await q.step('amulet', async () => {
+                    const shutChest = chest(TOMB_CHEST.shut);
+                    if (shutChest) {
+                        await q.opLoc(shutChest, q.opIndex(shutChest, /open/i));
+                        await q.waitUntil(() => !!chest(TOMB_CHEST.open), 6);
+                    }
+                    const open = chest(TOMB_CHEST.open);
+                    if (open) await q.opLoc(open, q.opIndex(open, /search/i));
+                }, () => held(ITEM.amulet) > 0, 8, 6);
+            }
+            await q.climb('tomb ladder', () => q.locAt(2556, 9844), /climb-up/i, () => z() < 4000);
+            for (const { id, n } of dropped) {
+                for (let k = 0; k < 6 && held(id) < n && q.T() - droppedAt < 300; k++) {
+                    const pile = (q.st()?.groundItems ?? []).find((g: any) => g.id === id && canSessionLootGroundItem(q.s, g));
+                    if (pile) await q.s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: id, reason: 'SDK' });
+                    await q.waitUntil(() => held(id) >= n, 3);
+                }
+            }
+            console.log(`ROVING_RUNES ${JSON.stringify({ ground: q.T() - droppedAt, back: dropped.map(d => [d.id, held(d.id), d.n]) })}`);
+            dropped = [];
+        };
+        let dropped: { id: number; n: number }[] = [], droppedAt = 0;
+        // The guardian gives the seed only to an account with no seed in the pack, and the drop lies under the giant.
+        const guardian = async () => {
+            const t0 = q.T(), hp0 = q.hp();
+            const seed = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.oldSeed && canSessionLootGroundItem(q.s, g));
+            const giant = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => GUARDIAN.test(n.name) && n.hp !== 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+            if (!giant()) await q.walk('to the guardian', [{ x: 2543, z: 9845, tol: 2 }]);
+            const dose = [...SUPER_STRENGTH_IDS].reverse().find(held);
+            if (dose !== undefined) await q.step('super strength', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(dose)!, optionIndex: 1, reason: 'SDK' }), () => !held(dose) || (q.s.sdk.getSkill('Strength')?.level ?? 0) > (q.s.sdk.getSkill('Strength')?.baseLevel ?? 0), 4, 2);
+            await q.strengthStyle('guardian');
+            await q.fightReady('guardian');
+            const cover = q.protectPrayer(PFM);
+            try {
+                let target = -1, blow = -9;
+                for (let k = 0; k < 900 && !held(ITEM.oldSeed); k++) {
+                    await q.guard('guardian');
+                    const drop = seed();
+                    if (drop) {
+                        await q.s.bot.pickupItem(drop);
+                        await q.waitUntil(() => held(ITEM.oldSeed) > 0, 4);
+                        continue;
+                    }
+                    // The one that fights the bot stays the target: another one would make a second foe.
+                    const n = (q.st()?.nearbyNpcs ?? []).find((g: any) => g.index === target && g.hp !== 0) ?? giant();
+                    if (n && (n.index !== target || (!q.engaged(n) && q.s.tick() - blow > 3))) { target = n.index; blow = q.s.tick(); await q.attack(n); }
+                    await q.waitTicks(1);
+                }
+            } finally { cover.release(); }
+            if (!held(ITEM.oldSeed)) await q.fail('the guardian gave no seed');
+            console.log(`ROVING_GUARDIAN ${JSON.stringify({ ticks: q.T() - t0, hp0, hp: q.hp(), heal: packHeal() })}`);
+        };
+
+        const falls = async () => {
+            if (!['raft island', 'tree island', 'ledge', 'falls', 'key room', 'raised room'].includes(place())) {
+                await outside();
+                await q.travel('to the raft', { x: 2511, z: 3494, tol: 1 });
+                await doorTo('raft', RAFT, () => place() === 'raft island', 20);
+            }
+            if (place() === 'raft island') {
+                await q.dash('to the rock', 2512, 3477, 0);
+                await q.step('rope to the rock', async () => {
+                    if (q.findLoc((l: any) => l.id === ROCK.roped && l.x === ROCK.x && l.z === ROCK.z)) return q.waitTicks(3);
+                    return q.useOnLoc(ITEM.rope, ROCK);
+                }, () => q.near(2513, 3468, 0), 18, 5);
+                await q.waitTicks(1);
+            }
+            if (place() === 'tree island') await q.step('rope to the tree', () => q.useOnLoc(ITEM.rope, TREE), () => place() === 'ledge', 15, 4);
+            if (place() === 'ledge') await doorTo('ledge door', LEDGE_DOOR, () => place() === 'falls');
+            const cover = q.protectPrayer(PFM);
+            try {
+                if (place() === 'falls') {
+                    if (!held(ITEM.key)) {
+                        await q.walk('to the crate', [{ x: 2574, z: 9873, tol: 1 }, { x: 2584, z: 9876, tol: 1 }, { x: 2589, z: 9887, tol: 1 }]);
+                        await doorTo('key crate', KEY_CRATE, () => held(ITEM.key) > 0);
+                    }
+                    // The router takes a shut door for an open one, so the bot opens the double door from its south side.
+                    await q.dash('to the double door', HALL_DOOR.x, HALL_DOOR.z - 1, 1);
+                    const hallDoor = () => q.findLoc((l: any) => HALL_DOORS.includes(l.id) && l.z === HALL_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
+                    await q.step('double door', () => { const d = hallDoor(); return d ? q.opLoc(d, q.opIndex(d, /^open$/i)) : undefined; }, () => !hallDoor(), 6, 6);
+                    await q.step('past the giants', async () => {
+                        if (q.near(GIANT_DOOR.x, GIANT_DOOR.z, 0)) return q.useOnLoc(ITEM.key, GIANT_DOOR);
+                        const d = hallDoor();
+                        if (d && z() < HALL_DOOR.z) return q.opLoc(d, q.opIndex(d, /^open$/i));
+                        await q.s.direct({ type: 'walkTo', x: GIANT_DOOR.x, z: GIANT_DOOR.z, running: true, reason: 'SDK' });
+                        await q.waitUntil(() => q.near(GIANT_DOOR.x, GIANT_DOOR.z, 0), 9);
+                        if (q.near(GIANT_DOOR.x, GIANT_DOOR.z, 0)) return q.useOnLoc(ITEM.key, GIANT_DOOR);
+                    }, () => place() === 'key room', 6, 8);
+                }
+                if (place() === 'key room') await q.step('raised room door', () => q.useOnLoc(ITEM.key, RAISED_DOOR), () => place() === 'raised room', 15, 4);
+            } finally { cover.release(); }
+            if (!q.near(PLANTING.x, PLANTING.z, 6)) await q.walk('to the chalice', [{ ...PLANTING, tol: 4 }]);
+            await q.waitUntil(() => !q.st()?.player?.isMoving, 2);
+            await q.step('plant the seed', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.seed)!, optionIndex: 1, reason: 'SDK' }), () => !held(ITEM.seed), 9, 5);
+        };
+
+        const roomForGift = async () => {
+            if (q.inv().length < 28) return;
+            const spare = q.inv().find((i: any) => q.food.includes(i.id)) ?? q.inv().find((i: any) => i.id === ITEM.rope);
+            if (spare) await q.step('room for the gift', () => q.s.direct({ type: 'dropItem', slot: spare.slot, reason: 'SDK' }), () => q.inv().length < 28, 4);
+        };
+
+        const agility = q.s.sdk.getSkill('Agility')?.baseLevel ?? 0;
+        if (leg.stage === undefined) {
+            await shut();
+            stage = await readQuestJournalStage(q, 'roving', /Roving Elves/i, rovingStage);
+            const flags = questFlags(q.s.client) ?? [];
+            const open = ROVING_QUESTS.filter(name => flags.length && !flags.some((f: any) => f.name === name && f.state === 'complete'));
+            if (stage < ROVING.complete && (open.length || agility < ROVING_AGILITY)) await q.fail(`Roving Elves needs ${[...open, ...(agility < ROVING_AGILITY ? [`Agility ${ROVING_AGILITY}`] : [])].join(', ')}`);
+        }
+        console.log(`ROVING_START ${JSON.stringify({ stage, place: place(), relogs: leg.relogs, short: rovingShort(kit(), held) })}`);
+        // Eluned makes another seed only when the bank holds none.
+        if (stage === ROVING.seedEnchanted && !held(ITEM.seed)) await bankStop();
+        let stuck = 0;
+        const strength0 = q.xp('Strength');
+        while (stage < ROVING.complete) {
+            const from = stage, t0 = q.T(), seeds = held(ITEM.oldSeed) + held(ITEM.seed);
+            if (stage <= ROVING.toldIslwyn) {
+                await talk('Islwyn', ISLWYN, [/^Tell the truth\?/i, /^Maybe I could help/i], () => q.sawText(/don't know the consecration process/i));
+                stage = ROVING.offeredHelp;
+            } else if (stage === ROVING.offeredHelp) {
+                await talk('Eluned', ELUNED, [], () => q.sawText(/guardian will be protecting the seed/i));
+                stage = ROVING.fetchSeed;
+            } else if (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) {
+                await tomb();
+            } else if (stage === ROVING.fetchSeed || (stage === ROVING.seedEnchanted && !held(ITEM.seed))) {
+                await talk(stage === ROVING.fetchSeed ? 'Eluned seed' : 'Eluned another seed', ELUNED, [], () => held(ITEM.seed) > 0);
+                stage = ROVING.seedEnchanted;
+            } else if (stage === ROVING.seedEnchanted) {
+                if (!held(ITEM.amulet) && !['falls', 'key room', 'raised room'].includes(place())) await tomb();
+                await falls();
+                stage = ROVING.seedPlanted;
+            } else {
+                await roomForGift();
+                await talk('Islwyn gift', ISLWYN, [GIFT === 'shield' ? /Shield please/i : /Give me the bow/i], () => q.xp('Strength') > strength0 || held(ITEM.bow) + held(ITEM.shield) > 0);
+                stage = ROVING.complete;
+            }
+            console.log(`ROVING ${JSON.stringify({ from, to: stage, ticks: q.T() - t0, t: q.T() })}`);
+            q.milestone(stage);
+            stuck = stage === from && held(ITEM.oldSeed) + held(ITEM.seed) === seeds ? stuck + 1 : 0;
+            if (stuck >= 3) await q.fail(`stage ${stage} does not move`);
+        }
+        // The next row cannot walk out of Isafdar.
+        if (place() !== 'outside') await toArdougne('leave Isafdar');
+        await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} strength=${q.xp('Strength') - strength0}`);
+        return null;
+    } catch (error) {
+        if (error instanceof Relogged) return error.leg;
+        throw error;
+    } finally {
+        if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
+        await q.dispose().catch(() => undefined);
+    }
+}
+/** Online ticks that a session with no logged-out wait spends at the camp. */
+const CAMP_WAIT = 520;
+
+for (let leg: Leg | null = { relogs: 0, justBack: false }; leg;) leg = await runLeg(leg);

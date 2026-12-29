@@ -1,0 +1,87 @@
+// Roving Elves (vendor/rs-sdk/server/content/scripts/quests/quest_roving): what the journal, the pack and the tile say
+// about the work that is left. The server does not transmit %roving_elves_quest, so the stage comes from the journal.
+import { journalText } from '../../../core/src/quest-journal';
+import { tirannwnArea, pitTop } from './regicide-place';
+
+/** roving.constant. */
+export const ROVING = { notStarted: 0, toldIslwyn: 1, offeredHelp: 2, fetchSeed: 3, seedEnchanted: 4, seedPlanted: 5, complete: 6 } as const;
+export const ROVING_ITEM = {
+    pebble: 294, amulet: 295, key: 298, rope: 954, spade: 952, coins: 995, water: 555, law: 563,
+    oldSeed: 4205, seed: 4206, bow: 4222, shield: 4233, climbingBoots: 3105,
+} as const;
+const I = ROVING_ITEM;
+/** The quests that Islwyn asks for (roving_islwyn.rs2) and the level of the forest crossings on the way to him. */
+export const ROVING_QUESTS: readonly string[] = ['Regicide', 'Waterfall Quest'];
+export const ROVING_AGILITY = 56;
+
+/** The stage of the journal text (roving_journal.rs2), or undefined while the window does not show it. */
+export function rovingStage(body: string): number | undefined {
+    const text = journalText(body), has = (part: string) => text.includes(part);
+    if (has('QUEST COMPLETE!')) return ROVING.complete;
+    if (has('Planting the seed gave')) return ROVING.seedPlanted;
+    if (has('I have now been told I must plant')) return ROVING.seedEnchanted;
+    if (has('Eluned told me that I must acquire')) return ROVING.fetchSeed;
+    if (has('When I offered to help')) return ROVING.offeredHelp;
+    if (has('told me that elven tombs need consecration')) return ROVING.toldIslwyn;
+    if (has('I can start this quest') || has('recently used fire pit')) return ROVING.notStarted;
+    return undefined;
+}
+
+type Tile = { readonly x: number; readonly z: number; readonly level: number };
+type Box = readonly [x0: number, x1: number, z0: number, z1: number];
+const inBox = (t: Tile, [x0, x1, z0, z1]: Box): boolean => t.level === 0 && t.x >= x0 && t.x <= x1 && t.z >= z0 && t.z <= z1;
+export type RovingPlace = 'tirannwn' | 'tomb' | 'raft island' | 'tree island' | 'ledge' | 'falls' | 'key room' | 'raised room' | 'outside';
+/** Inner boxes come first: the key room and the raised room lie in the box of the falls. */
+const PLACES: readonly (readonly [RovingPlace, Box])[] = [
+    ['tomb', [2520, 2560, 9795, 9850]], ['raft island', [2510, 2514, 3476, 3481]], ['tree island', [2512, 2513, 3465, 3475]],
+    ['ledge', [2510, 2513, 3462, 3464]], ['raised room', [2598, 2612, 9890, 9920]], ['key room', [2562, 2572, 9894, 9901]],
+    ['falls', [2550, 2610, 9855, 9925]], ['tirannwn', [2140, 2392, 3100, 3334]],
+];
+export function rovingPlace(t: Tile): RovingPlace {
+    if (tirannwnArea(t) || pitTop(t)) return 'tirannwn';
+    return PLACES.find(([, box]) => inBox(t, box))?.[0] ?? 'outside';
+}
+
+type Count = (id: number) => number;
+/** Ardougne Teleport takes two law runes and two water runes. */
+const CAST = 2;
+/**
+ * The Ardougne teleports that the rest of the quest casts. Tirannwn has no exit by foot that the world router knows, and
+ * each visit there and the falls end with one.
+ */
+export function rovingCasts(stage: number, has: Count, place: RovingPlace): number {
+    if (stage >= ROVING.complete) return place === 'tirannwn' ? 1 : 0;
+    const here = place === 'tirannwn' ? 1 : 0;
+    if (stage <= ROVING.offeredHelp) return 4;
+    if (stage === ROVING.fetchSeed && !has(I.oldSeed)) return 3 + here;
+    if (stage === ROVING.fetchSeed || (stage === ROVING.seedEnchanted && !has(I.seed))) return 3;
+    if (stage === ROVING.seedEnchanted) return 2 + here;
+    return place === 'tirannwn' || place === 'outside' ? 1 : 2;
+}
+
+export interface RovingNeed { id: number; count: number }
+/** What the pack must hold for the rest of the quest. The tomb gives another amulet, and a crate in the falls another key. */
+export function rovingKit(stage: number, has: Count, place: RovingPlace): RovingNeed[] {
+    const casts = rovingCasts(stage, has, place) * CAST, out: RovingNeed[] = [];
+    if (stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !has(I.oldSeed)) || (stage < ROVING.seedPlanted && !has(I.amulet))) out.push({ id: I.pebble, count: 1 });
+    if (stage < ROVING.seedPlanted) out.push({ id: I.rope, count: 1 }, { id: I.spade, count: 1 });
+    if (casts) out.push({ id: I.law, count: casts }, { id: I.water, count: casts });
+    return out;
+}
+export const rovingShort = (kit: readonly RovingNeed[], has: Count): RovingNeed[] =>
+    kit.filter(n => has(n.id) < n.count).map(n => ({ id: n.id, count: n.count - has(n.id) }));
+
+/** Worn items that Glarial's tomb takes (quest_waterfall.rs2 waterfall_can_enter_glarials_tomb): amulets, rings and light boots. */
+const NECK = 2, RING = 12;
+export const tombWorn = (i: { id: number; slot: number }): boolean => i.slot === NECK || i.slot === RING || i.id === I.climbingBoots;
+
+/** The first clearing: Islwyn walks round 2291,3147 and Eluned round 2289,3145 (roving.constant). */
+export const ELF_CAMP = { x: 2290, z: 3146 };
+/** The elves stay this long in a clearing, then as long in the other one (roving_camps.rs2). */
+export const CAMP_TICKS = 500;
+/**
+ * The logged-out ticks after which the elves are back in the first clearing. They left at an unknown tick of the last 500,
+ * so a wait of the whole stay less 20 finds them 24 times in 25, with 20 ticks or more left. `left` is the ticks since they
+ * went, when the bot saw them go.
+ */
+export const elfWait = (left?: number): number => left === undefined ? CAMP_TICKS - 20 : Math.max(0, CAMP_TICKS - left) + 3;
