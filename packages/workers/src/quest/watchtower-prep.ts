@@ -765,11 +765,15 @@ export type HerbPlace = LegendsDruidSite | 'citizens';
 
 /**
  * The place with the lowest price: `herbs` drops at the rate of the place with its crowd, and the trip there and on to the
- * next stop. `trips` has no entry for a place that the account cannot use or reach.
+ * next stop. `trips` has no entry for a place that the account cannot use or reach. `starved` counts how often the druids of
+ * a place gave nothing in this trip: each time doubles the price of a herb there, because the crowd alone did not show it.
  */
-export function pickHerbPlace(o: { herbs: number; others: Partial<Record<LegendsDruidSite, number>>; trips: Partial<Record<HerbPlace, number>> }): { place: HerbPlace; price: number } | undefined {
+export function pickHerbPlace(o: {
+    herbs: number; others: Partial<Record<LegendsDruidSite, number>>; trips: Partial<Record<HerbPlace, number>>; starved?: Partial<Record<HerbPlace, number>>;
+}): { place: HerbPlace; price: number } | undefined {
+    const rate = (place: HerbPlace) => place === 'citizens' ? CITIZEN_TICKS_PER_HERB : censusTicksPerHerb(place, o.others[place]) * 2 ** (o.starved?.[place] ?? 0);
     return (Object.entries(o.trips) as [HerbPlace, number][])
-        .map(([place, trip]) => ({ place, price: Math.round(trip + o.herbs * (place === 'citizens' ? CITIZEN_TICKS_PER_HERB : censusTicksPerHerb(place, o.others[place]))) }))
+        .map(([place, trip]) => ({ place, price: Math.round(trip + o.herbs * rate(place)) }))
         .sort((a, b) => a.price - b.price)[0];
 }
 
@@ -812,6 +816,7 @@ export async function acquireHerbsAtBestPlace(
 ): Promise<void> {
     const deadline = q.s.tick() + HERB_TRIP_TICKS;
     let lockpickBanked = o.lockpickBanked;
+    const starved: Partial<Record<HerbPlace, number>> = {};
     while (herbsShort(q, herbs).length) {
         const left = deadline - q.s.tick();
         if (left <= 0) await q.fail(`herbs short after ${HERB_TRIP_TICKS} ticks`);
@@ -820,9 +825,9 @@ export async function acquireHerbsAtBestPlace(
         let wanted = 0;
         for (const h of herbsShort(q, herbs)) wanted += (h.count - herbHeld(q, h)) * 128 / (h.share ?? 32);
         const t0 = Date.now(), trips = await herbTrips(q, next, lockpickBanked), others = o.crowd.others();
-        const pick = pickHerbPlace({ herbs: wanted, others, trips });
+        const pick = pickHerbPlace({ herbs: wanted, others, trips, starved });
         const place = pick?.place ?? 'taverley';
-        console.log(`HERB_PLACE ${JSON.stringify({ place, price: pick?.price, herbs: wanted, others, trips, left, planMs: Date.now() - t0 })}`);
+        console.log(`HERB_PLACE ${JSON.stringify({ place, price: pick?.price, herbs: wanted, others, starved, trips, left, planMs: Date.now() - t0 })}`);
         o.crowd.refresh();
         const from = q.s.tick();
         let end: HerbTripEnd;
@@ -841,7 +846,10 @@ export async function acquireHerbsAtBestPlace(
             const there = q.s.tick();
             end = await fightDruidsForHerbs(q, herbs, DRUID_PLACES[place], left - (there - from));
         }
-        if (end === 'contested') o.crowd.seen(place as LegendsDruidSite, othersInPlace(q, DRUID_PLACES[place as LegendsDruidSite]));
+        if (end === 'contested') {
+            starved[place] = (starved[place] ?? 0) + 1;
+            o.crowd.seen(place as LegendsDruidSite, othersInPlace(q, DRUID_PLACES[place as LegendsDruidSite]));
+        }
         console.log(`HERB_PLACE_END ${JSON.stringify({ place, end, ticks: q.s.tick() - from })}`);
     }
     await cleanTripHerbs(q, herbs);
