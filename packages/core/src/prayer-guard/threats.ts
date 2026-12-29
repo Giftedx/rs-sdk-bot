@@ -1,4 +1,4 @@
-import { isThrowerTroll, wildernessLevel } from '../danger';
+import { isMulti, isThrowerTroll, wildernessLevel } from '../danger';
 import type { Action, AttackStyle, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
 
 const PROTECT_MELEE = 14;
@@ -365,25 +365,28 @@ export function assessThreat(st: any, p: any, self: unknown, o: ThreatOptions & 
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.
     const npc = rival?.attacks ? null : (adjacentHeavyMelee ?? near ?? hunter);
     // A hit without an NPC that can hit next: with the attacker in view and out of reach, the danger is past.
-    return { threatNow: Boolean(npc || rival || (hit && !attacker)), rival, npc };
+    return { threatNow: Boolean(npc || rival || (hit && !attacker)), rival, npc, attacks: npc !== null && (npc === attacker || npc === adjacentHeavyMelee) };
 }
 
 /**
  * The NPCs that a pulse of Protect from Melee can cover: each has the player as its target and stands in reach, and hits with
- * melee. Null when another NPC can hit too, or when one attacks from a distance: the prayer then stays on.
+ * melee. Null when another NPC can hit too, or when one attacks from a distance: the prayer then stays on. Outside the
+ * multi-combat zones a second NPC does not attack a player in a fight (npc_combat.rs2 npc_check_notcombat).
  */
 export function pulseAttackers(st: any, p: any, self: unknown, o: ThreatOptions): { index: number; id: number }[] | null {
     if (!Number.isSafeInteger(self)) return null;
     const me = 32768 + (self as number), hTable = o.hunters ? hunterTableOf(o.hunters) : null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0, greegree = wearsMonkeyGreegree(st);
     const out: { index: number; id: number }[] = [];
+    let other = false;
     for (const n of st?.nearbyNpcs ?? []) {
         const mine = n.targetIndex === me && !npcDead(n, st) && attackableNpc(n) && n.reachable !== false && canHitSoon(n, st, o.protect, o.step);
         if (!mine && !(hTable && activeHunterFor(st, p, n, greegree, wild, o.hunters!, hTable, o.protect, o.quiet, o.step))) continue;
-        if (!mine || (o.protect && o.protect(n, st) !== PROTECT_MELEE)) return null;
+        if (!mine) { other = true; continue; }
+        if (o.protect && o.protect(n, st) !== PROTECT_MELEE) return null;
         out.push({ index: n.index, id: n.id });
     }
-    return out.length ? out : null;
+    return out.length && !(other && isMulti(p.level ?? 0, p.worldX, p.worldZ)) ? out : null;
 }
 
 /** The sum of the max hits of the NPCs that can hit the player in the next tick, `npc` first. Undefined when `npc` has no known max hit. */

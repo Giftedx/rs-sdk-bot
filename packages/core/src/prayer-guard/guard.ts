@@ -215,7 +215,6 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Right before an input of the script that starts an action: prayer inputs sent here cancel nothing, because the
     // script's input comes after them.
     const beforeInput = (a: Action, attack: boolean, cost: number) => {
-        if (forcedProtects.length) threatNow = true;
         const st = s.sdk.getState(), prayers = st?.prayers;
         const now = s.tick();
         if (flicksPaused || forcedProtects.at(-1)?.steady) return;
@@ -246,7 +245,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // others: when no threat is near and the input starts an action, because they cannot be flicked while that
         // action runs.
         const nonCombatTarget = (a.type === 'interactNpc' && !attack && !skillTarget(a, st)) || a.type === 'useItemOnNpc' || a.type === 'useItemOnLoc';
-        const dropThreat = nonCombatTarget && !forcedProtects.length ? activeThreat : threatNow;
+        const dropThreat = nonCombatTarget ? activeThreat : threatNow;
         const drop = attack ? [] : active.filter(i => owned.has(i) && shouldDropOwned(i, a.type, dropThreat));
         if (drop.length) {
             if (nonCombatTarget && !activeThreat && lastEvent > ignoreHitsUpTo) ignoreHitsUpTo = lastEvent;
@@ -684,12 +683,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (threat.npc || threat.rival) activeThreat = true;
             if (threat.npc) threat.incoming = incomingMaxHit(st, selfSlot, threat.npc, { ...threatOpts, step });
             incoming = threat.incoming; rivalNear = threat.rival !== null;
-            const forced = forcedProtects.at(-1)?.index;
-            const effectiveThreat = forced !== undefined && !threat.threatNow
-                ? { ...threat, threatNow: true }
-                : threat;
+            // A steady scope keeps its prayer on. Any other scope names the prayer for the threats that come.
+            const scope = forcedProtects.at(-1), forced = scope?.index;
+            const effectiveThreat = scope?.steady ? { ...threat, threatNow: true, npc: null } : threat;
             const effectiveOpts = forced !== undefined ? { ...o, protect: () => forced } : o;
-            if (forced !== undefined) threatNow = true;
+            if (scope?.steady) threatNow = true;
             wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined);
         }
         betweenHits = false;
@@ -747,7 +745,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
-        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem' || pending.type === 'useItemOnItem') && protectMissing))) { lost = { pending, at: now }; pending = { kind: 'none' }; }
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && protectMissing && (required !== undefined || (p.animId ?? -1) === -1 || pending.type === 'useInventoryItem' || pending.type === 'useItemOnItem')) { lost = { pending, at: now }; pending = { kind: 'none' }; }
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.

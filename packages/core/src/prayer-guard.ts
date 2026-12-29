@@ -31,17 +31,11 @@ export { afterToggle, areExclusivePrayers, believedPrayers, chooseWantedPrayers,
 export { actionClosesChatModal, IDLE_TICKS, NEUTRAL, levelUpDialog } from './prayer-guard/interactions';
 export { startPrayerGuard } from './prayer-guard/guard';
 export { createProtectPulse, protectPulse } from './prayer-guard/pulse';
-export type { MeleeProtectPrayerInput } from './prayer-guard/hold';
 export {
-    canUseMeleeProtectFlick,
     guardAttackSentAt,
     hasSessionPrayerGuard,
     holdSessionPrayer,
     markGuardAttackSent,
-    MELEE_PROTECT_LEVEL,
-    MELEE_PROTECT_PRAYER,
-    meleeFlickDue,
-    meleeProtectPrayerOps,
     protectSessionPrayer,
     pulseCoversMelee,
 } from './prayer-guard/hold';

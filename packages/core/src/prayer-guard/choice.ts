@@ -160,24 +160,26 @@ const RESERVE = 1 / 4, WORTH_PART = 20;
 
 /**
  * Whether a protection prayer is worth its points: Protect from Melee takes 12 of the 60 drain a point on each tick
- * (prayer.rs2 prayer_drain). `incoming` is the sum of the max hits that can land in the next tick.
+ * (prayer.rs2 prayer_drain). `incoming` is the sum of the max hits that can land in the next tick. A hunter that has not
+ * chosen the player yet (`attacks` false) is worth them only when it is deadly: most of them never attack.
  */
-export function worthPoints(incoming: number, hp: number, points: number, base: number): boolean {
+export function worthPoints(incoming: number, hp: number, points: number, base: number, attacks = true): boolean {
     if (incoming * DEADLY_HITS >= hp) return true;
-    return incoming > 1 && incoming * WORTH_PART >= hp && points > base * RESERVE;
+    return attacks && incoming > 1 && incoming * WORTH_PART >= hp && points > base * RESERVE;
 }
 
-// `forced`: a script asks for this protection (hold.ts protectSessionPrayer), so the weak-NPC rule does not apply. The
+// `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The
 // Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
 // nearest hunter.
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    const { npc, rival, incoming } = threat;
+    const { npc, rival, incoming, attacks = true } = threat;
     const hp = st?.player?.hp;
     // Without the max hit the combat level decides.
-    const worth = incoming === undefined || typeof hp !== 'number' ? !weakNpc(npc, st) : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel);
-    if (threat.threatNow && (forced || !npc || rival || worth)) {
+    const worth = incoming === undefined || typeof hp !== 'number' ? forced || !weakNpc(npc, st)
+        : (forced && attacks) || worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks);
+    if (threat.threatNow && (!npc || rival || worth)) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
             : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;

@@ -75,6 +75,8 @@ export interface ThreatAssessment {
     threatNow: boolean;
     rival: { player: any; attacks: boolean } | null;
     npc: any | null;
+    /** `npc` has the player as its target. False for a hunter that can choose the player next. */
+    attacks?: boolean;
     /** The sum of the max hits that can land in the next tick. Undefined when it is not known. */
     incoming?: number;
 }
