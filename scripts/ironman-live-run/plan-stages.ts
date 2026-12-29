@@ -1249,7 +1249,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: FAVOUR_STEP_TEXT, trains: { skill: 'Slayer', level: 99 }, needsQuests: FAVOUR_QUESTS },
             { text: SLAYER_LAW_STEP, trains: { skill: 'Slayer', level: 99 }, extra: true },
             { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-row-law-batch plays the row from a live state with too few laws, and extra:law-stock-resume-mine and extra:law-stock-resume-entrana go on with a stopped law batch. extra:slayer-row-favour plays the row from the state of a run at Slayer 75, extra:favour-full the quest alone with both lamps, and extra:favour-resume-60, extra:favour-resume-120, extra:favour-resume-150, extra:favour-resume-180, extra:favour-resume-215, extra:favour-resume-245 and extra:favour-lamp-lost go on from a stop inside it. extra:favour-lamps-runecraft uses both lamps on Runecraft (LAMP_SKILL=runecraft). extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
+        evidence: 'extra:slayer-row-law-batch plays the row from a live state with too few laws, and extra:law-stock-resume-mine, extra:law-stock-resume-entrana and extra:law-stock-level-54 go on with a stopped law batch. extra:slayer-row-favour plays the row from the state of a run at Slayer 75, extra:favour-full the quest alone with both lamps, and extra:favour-resume-60, extra:favour-resume-120, extra:favour-resume-150, extra:favour-resume-180, extra:favour-resume-215, extra:favour-resume-245 and extra:favour-lamp-lost go on from a stop inside it. extra:favour-lamps-runecraft uses both lamps on Runecraft (LAMP_SKILL=runecraft). extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [
@@ -1917,9 +1917,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         },
         'slayer-99': spec => ({
             ...spec,
-            // The quest is done by then. It runs here only when the Runecraft row went on without it.
-            steps: spec.steps.map(s => s.text === FAVOUR_STEP_TEXT ? { ...s, skipIfQuest: 'One Small Favour', tries: 2 } : s),
-            evidence: 'extra:slayer-row plays the row from Slayer 1 and the bank of a whole run, and extra:slayer-row-sale-bare the kit of its start',
+            // The quest is done by then, and its script ends at once with no lamp left. It plays a quest and uses a lamp that the
+            // Runecraft row went on without.
+            steps: spec.steps.map(s => s.text === FAVOUR_STEP_TEXT ? { ...s, tries: 2 } : s),
+            evidence: 'extra:slayer-row plays the row from Slayer 1 and the bank of a whole run, extra:slayer-row-lamp-left a lamp that the row before left, and extra:slayer-row-sale-bare the kit of its start',
         }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.

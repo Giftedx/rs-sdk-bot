@@ -2317,7 +2317,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             return next === 'again' ? runStep(text, step, repaired, attempt + 1) : undefined;
         }
-        if (next === 'stop') throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);

@@ -42,7 +42,7 @@ describe('the cuts of an account order', () => {
     // HaggisNew plays these rows on the live server: a changed step, need, price or hold reaches the run at its next row.
     const HAGGIS_NEW_ROWS: Record<string, string> = {
         'rc-fire-yanille': 'e92006451ecd',
-        'slayer-99': '15d0efbcc750',
+        'slayer-99': '4c6b3340c814',
         'curse-kit': '293f7f184243',
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
@@ -281,7 +281,8 @@ describe('the cuts of an account order', () => {
         const late = spec('slayer-99', cuts).steps.find(s => s.text.includes('quest-favour.ts'))!, favourQuests = quest!.needsQuests!;
         const done = (quests: readonly string[]) => ({ ...view({ Slayer: 0 }), completeQuests: new Set(quests.map(q => q.toLowerCase())) });
         expect(stepDecision(late, done(favourQuests)).run).toBe(true);
-        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(false);
+        // With the quest done it still runs, for a lamp that the Runecraft row left.
+        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(true);
         // The guild visit: a stopped row with its runes makes no second one, and one past the loop buys nothing.
         const before = process.env.IRONMAN_PUBLIC_PLAN;
         try {
