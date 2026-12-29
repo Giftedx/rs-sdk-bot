@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { parsePracticeSave, SAVE_FINGERPRINT_VERSION, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
 import { simBenchDir, simBotsDir, simStatusDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
@@ -485,6 +486,13 @@ export function bankSeenRow(name: string, server: string, bank: readonly { id: n
   return { name, server, at, bankAt: at, bank: bank.filter(i => i.count > 0).map(i => ({ id: i.id, name: `item ${i.id}`, count: i.count })) };
 }
 
+/** bankSeen 'account': the row of a run that starts again, with the skills, the pack and the gear beside the bank. */
+export function accountSeenRow(name: string, server: string, conf: NonNullable<BenchCase['presetConfig']>, at: number) {
+  const named = (items: readonly { id: number; count: number }[] = []) => items.map(i => ({ id: i.id, name: `item ${i.id}`, count: i.count }));
+  return { ...bankSeenRow(name, server, conf.bank ?? [], at), pos: conf.position, inventory: named(conf.inventory), equipment: named(conf.equipment),
+    skills: Object.entries(conf.skills ?? {}).map(([skill, level]) => ({ name: skill, level, currentLevel: level, xp: xpForLevel(level!) })) };
+}
+
 function pinLoopbackToIpv4(envPath: string, enginePort = 8888) {
   const text = readFileSync(envPath, 'utf8');
   const next = text
@@ -555,7 +563,8 @@ export async function runBenchCase(
         }
         if (c.bankSeen && !partner) {
           mkdirSync(simStatusDir(), { recursive: true });
-          writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify(bankSeenRow(name, `127.0.0.1:${enginePort}`, conf.bank ?? [], Date.now())));
+          writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify(c.bankSeen === 'account'
+            ? accountSeenRow(name, `127.0.0.1:${enginePort}`, conf, Date.now()) : bankSeenRow(name, `127.0.0.1:${enginePort}`, conf.bank ?? [], Date.now())));
         }
       }),
       run: (script, name, timeoutMs, args = []) => timed('scriptMs', async () => {

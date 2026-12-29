@@ -4,7 +4,10 @@
 // Needs: Rune Mysteries, Plague City with the read scroll, the body talisman, and three air runes a trip.
 // LAMP_XP=<n>: a later step gives up to this Runecraft XP from the lamps of One Small Favour, so the loop and its batches stop
 // that much below the level. The lamps that the account has used already do not count.
-// Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>]
+// LAW_STOCK=<n>: no loop. One batch at the Law altar until the account owns this many laws, for the teleports of a later step.
+// It needs the law talisman, Runecraft 54 and a pickaxe, and leaves the whole pack and the gear in the bank. The banked
+// essence and laws of a stopped batch count, so a new start makes only the rest.
+// Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [LAW_STOCK=<n>]
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -67,7 +70,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<'ready
 /** Mines and crafts the essence that the laws of the loop need, or below Runecraft 54 the essence to the next altar. The
  *  banked essence of a stopped batch counts. With no Falador Teleport for the way to the altar it mines at Varrock, which is
  *  nearer to each altar than Yanille. */
-async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, goalXp: number, runes: 'law' | 'air' = 'law'): Promise<void> {
+async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, goalXp: number, runes: 'law' | 'air' = 'law'): Promise<number> {
     const start = s.tick(), left = () => Math.max(1, cap - (s.tick() - start));
     const banked = async (work: (q: ReturnType<typeof prepHandle>, owned: Record<number, number>) => Promise<void>) => {
         const q0 = await openQuest({ session: s, ownsSession: false, name: account, cap: left(), eatAt: 0, food: [] });
@@ -89,6 +92,7 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
         held = owned[ESSENCE] ?? 0;
         falador = hasFalador(owned);
     });
+    if (essence <= 0) return 0;
     // A stay at the essence bank ends with the later batches in the bank too. Enough essence for this batch makes no stay.
     const site = falador ? 'distentor' : 'aubury', goal = essence + (runes === 'law' && held < essence ? laterBatchEssence(xp0, keepLaws, goalXp) : 0);
     console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held, site, goal })}`);
@@ -105,6 +109,7 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     });
     const r = await runRuneBankCraft(s, 99, { altar, essenceTarget: essence, cap: left() });
     if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : 'craft failed'}`);
+    return essence;
 }
 
 export async function runBodyLoop(account: string, level = 99, cap = 60_000, maxTrips?: number, keepLaws = 0, lampXp = 0): Promise<void> {
@@ -148,13 +153,30 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     await finish([s], !failure && (reached || !!result?.ok), `rc-body-loop ${JSON.stringify({ ...result, ...total, ...(failure ? { failure } : {}), totalTicks: s.tick() - start })}`);
 }
 
+/** One batch at the Law altar up to `stock` owned laws. */
+export async function runLawStock(account: string, stock: number, cap = 6_000): Promise<void> {
+    const s = await openBot(account);
+    const start = s.tick();
+    let essence = 0, failure: string | undefined;
+    try {
+        if ((s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) < 54) throw Error('the Law altar needs Runecraft 54');
+        // The XP of the batch is no aim here, so the goal is the XP that the account has.
+        essence = await bankBatch(s, account, cap, stock, s.sdk.getSkillXp('Runecraft') ?? 0);
+    } catch (e) {
+        failure = String(e).slice(0, 300);
+    }
+    await finish([s], !failure, `law-stock ${JSON.stringify({ stock, essence, ...(failure ? { failure } : {}), ticks: s.tick() - start })}`);
+}
+
 if (import.meta.main) {
     const [account, ...rest] = process.argv.slice(2);
     const arg = (name: string) => { const v = rest.map(a => new RegExp(`^${name}=(\\d+)$`).exec(a)?.[1]).find(Boolean); return v ? Number(v) : undefined; };
     const level = rest.find(a => /^\d+$/.test(a));
     if (!account) {
-        console.error('RESULT fail usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>]');
+        console.error('RESULT fail usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [LAW_STOCK=<n>]');
         process.exit(2);
     }
-    await runBodyLoop(account, level ? Number(level) : 99, arg('CAP'), arg('MAX_TRIPS'), arg('KEEP_LAWS'), arg('LAMP_XP'));
+    const stock = arg('LAW_STOCK');
+    if (stock) await runLawStock(account, stock, arg('CAP'));
+    else await runBodyLoop(account, level ? Number(level) : 99, arg('CAP'), arg('MAX_TRIPS'), arg('KEEP_LAWS'), arg('LAMP_XP'));
 }
