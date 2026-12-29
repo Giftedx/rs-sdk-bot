@@ -567,6 +567,10 @@ const MASTER_CHOICE = /^(who are you\?|never heard of you\.*|wow, can you teach 
 const KEEP_TASK = /^no, thanks\.?$/i;
 const SKIP_CHOICE = /^(i need another assignment\.?|yes, please\.?|no that's okay, i'll take a task from you\.?|okay, great!)$/i;
 
+/** The page of the gem opens 2 ticks after its use. A prayer click in the tick between leaves no page, and the prayer flicks come
+ *  every 3 ticks under attack, so the interval of the next use must not be a multiple of 3. */
+const GEM_AGAIN_TICKS = 4;
+
 const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentDialogs ?? []).map(d => d.observationId ?? 0));
 
 // StateCollector publishes the page text in recentDialogs, sometimes a tick after the options.
@@ -576,7 +580,7 @@ export async function readSlayerDialogue(
     gem: boolean,
     stop: () => boolean,
     cursor: number,
-    opts?: { skip?: boolean; master?: MasterKey },
+    opts?: { skip?: boolean; master?: MasterKey; again?: () => Promise<unknown> },
 ): Promise<Task | 'unassigned' | 'open'> {
     let result: Task | 'unassigned' | 'open' | undefined;
     const read = (text: string) => {
@@ -590,17 +594,19 @@ export async function readSlayerDialogue(
     const npcSpec = MASTERS[opts?.master ?? 'turael'];
     const choiceRe = gem ? GEM_CHOICE : (opts?.skip ? SKIP_CHOICE : MASTER_CHOICE);
     const start = s.tick();
-    let clickedAt = start;
+    let clickedAt = start, pageAt = start, seen = cursor;
     while (!stop() && s.tick() - start < 65) {
         for (const entry of s.sdk.getState()?.recentDialogs ?? []) {
             if ((entry.observationId ?? 0) > cursor) {
                 opened = true;
+                if (entry.observationId! > seen) { seen = entry.observationId!; pageAt = s.tick(); }
                 read(entry.text.join(' '));
             }
         }
         const d = s.sdk.getDialog();
         if (d?.isOpen) {
             opened = true;
+            pageAt = s.tick();
             const text = [d.text, ...(d.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
             read(text);
             const page = d.pageId ?? JSON.stringify([text, d.options]);
@@ -631,6 +637,11 @@ export async function readSlayerDialogue(
                 if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
                 clickedAt = s.tick();
             }
+        } else if (opts?.again && s.tick() - pageAt >= GEM_AGAIN_TICKS) {
+            pageAt = s.tick();
+            sent = undefined;
+            console.log('SLAYER_GEM_AGAIN ' + JSON.stringify({ after: s.tick() - start }));
+            await opts.again();
         }
         await waitTicks(s, 1);
     }
@@ -1613,11 +1624,15 @@ async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: 
     return task;
 }
 
-/** Reads the open task from the enchanted gem in the pack. */
+/** Reads the open task from the enchanted gem in the pack (extra:slayer-resume-under-attack). */
 async function askSlayerGem(s: Session, stop: () => boolean) {
-    const gem = s.sdk.getInventory().find(i => i.id === GEM), cursor = dialogueCursor(s);
-    if (!gem || !(await s.sdk.sendUseItem(gem.slot, 1)).success) throw Error('Slayer gem rejected');
-    return await readSlayerDialogue(s, true, stop, cursor);
+    const cursor = dialogueCursor(s);
+    const use = async () => {
+        const gem = s.sdk.getInventory().find(i => i.id === GEM);
+        return Boolean(gem && (await s.sdk.sendUseItem(gem.slot, 1)).success);
+    };
+    if (!(await use())) throw Error('Slayer gem rejected');
+    return await readSlayerDialogue(s, true, stop, cursor, { again: use });
 }
 
 /**
