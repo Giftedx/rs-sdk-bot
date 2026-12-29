@@ -2754,6 +2754,12 @@ FAVOUR_CASES.push(
   { ...FAVOUR_CASES[0]!, key: 'extra:favour-full-bare', pass: (s: string) => FAVOUR_CASES[0]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && /"label":"favour second kit"/.test(s),
     presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, current: { Prayer: 0 },
       inventory: [...FAVOUR_LIVE.runes, ...[772, 177, 1590, 4155].map(id => ({ id, count: 1 }))] } },
+  // What a kit in the bank is worth: the two guams that the bank lacks, and then the steel, the bowl, the cup, the cages and the hammer too.
+  ...([['extra:favour-full-herbs', [[199, 1]]], ['extra:favour-full-kit', [[199, 1], [2353, 4], [1923, 1], [1980, 1], [425, 4], [2347, 1]]]] as const).map(([key, more]) => ({
+    ...FAVOUR_CASES[0]!, key, presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!,
+      bank: [...FAVOUR_LIVE.bank.map(i => ({ id: i.id, count: i.count + (more.find(([id]) => id === i.id)?.[1] ?? 0) })),
+        ...more.filter(([id]) => !FAVOUR_LIVE.bank.some(i => i.id === id)).map(([id, count]) => ({ id, count }))] },
+  } as BenchCase)),
   ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 44, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
     ...FAVOUR_CASES[3]!, key, scriptArgs: [...args], bankSeen: true,
     pass: (s: string) => FAVOUR_CASES[3]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && (args.length > 0) === /^FAVOUR_FIGHT_LEFT /m.test(s),
