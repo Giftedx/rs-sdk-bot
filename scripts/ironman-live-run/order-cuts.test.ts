@@ -42,7 +42,7 @@ describe('the cuts of an account order', () => {
     // HaggisNew plays these rows on the live server: a changed step, need, price or hold reaches the run at its next row.
     const HAGGIS_NEW_ROWS: Record<string, string> = {
         'rc-fire-yanille': 'e92006451ecd',
-        'slayer-99': 'e6e81d86bee8',
+        'slayer-99': '15d0efbcc750',
         'curse-kit': '293f7f184243',
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
@@ -268,7 +268,7 @@ describe('the cuts of an account order', () => {
     test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
         const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
         const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
-        expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=165', 'LAMP_XP=500000']);
+        expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=190', 'LAMP_XP=500000']);
         expect(quest).toMatchObject({ text: 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', needsQuests: ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'] });
         expect(rest).toEqual(spec('rc-fire-yanille', []).steps[1]!);
         // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.

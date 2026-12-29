@@ -67,6 +67,10 @@ describe('Runecraft teleport loop', () => {
         expect(laterBatchEssence(xpForLevel(20), 100, early)).toBe(lawBatchEssence(xpForLevel(54), 0, early, 100));
         expect(lawBatchEssence(early, 0, early)).toBe(0);
         expect(lawTopUp(early, 0, 100, early)).toBe(false);
+        // At the goal the XP is worth nothing: 64 laws and the six of the way take 75 essence at 24 laws a trip of 25.
+        expect(lawBatchEssence(goal, 40, goal, 104)).toBe(75);
+        expect(lawBatchEssence(goal + 500_000, 40, goal, 104)).toBe(75);
+        expect(lawBatchEssence(goal, 104, goal, 104)).toBe(0);
         // The laws that a row buys to reach the Law altar.
         expect(loopLaws(0, xpForLevel(54))).toBe(30);
     });

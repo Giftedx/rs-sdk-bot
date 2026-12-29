@@ -2781,6 +2781,43 @@ FAVOUR_CASES.push({
     varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110,
       351: 10 + (15 << 12) + (511 << 16), 416: 0, 417: 0 } },
 });
+// The tasks of the row from the goods of a live run at Slayer 85 with 45 laws, which do not last to 99.
+FAVOUR_CASES.push({
+  key: 'extra:slayer-row-few-laws', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['99'], timeoutMs: 1_200_000, bankSeen: true,
+  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { ...FAVOUR_CASES.at(-1)!.presetConfig!, position: { x: 3097, z: 9904, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Slayer: 85 },
+    varps: { ...FAVOUR_CASES.at(-1)!.presetConfig!.varps, 416: 285 },
+    equipment: FAVOUR_LIVE.equipment.map(i => ({ ...i, id: i.id === 1133 ? 426 : i.id === 1097 ? 428 : i.id })),
+    inventory: [...[4155, 772, 1590, 3857, 175, 177, 177, 177, 177, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 })),
+      ...[[556, 337], [563, 45], [554, 33], [557, 39], [555, 29], [995, 2194]].map(([id, count]) => ({ id: id!, count: count! }))],
+    bank: [{ id: 294, count: 1 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },
+});
+/** The bank of a live run in its Slayer row: Runecraft is 99, and of the pickaxes only the bronze one is left. */
+const LAW_BATCH_BANK = [[1458, 1], [1438, 1], [1446, 1], [1383, 1], [1265, 1], [559, 367], [564, 9], [329, 6], [313, 24], [2327, 3], [2323, 3], [1755, 1], [294, 1], [1329, 1]].map(([id, count]) => ({ id: id!, count: count! }));
+const FEW_LAWS = FAVOUR_CASES.find(c => c.key === 'extra:slayer-row-few-laws')!.presetConfig!;
+FAVOUR_CASES.push({
+  // The whole row from the middle of a blue dragon task with 40 laws: the batch, the gear back from the bank, the open task, then 99.
+  key: 'extra:slayer-row-law-batch', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000, bankSeen: 'account',
+  pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok law-stock .*"essence":[1-9]/.test(s) && /RESULT ok Slayer .*"level":99/.test(s)
+    && /SLAYER_TASK_START \{"task":"blue dragons","left":40/.test(s) && /weapon=1231/.test(s) && !/weapon=(?!1231)\d/.test(s),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { ...FEW_LAWS, position: { x: 2897, z: 9766, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Slayer: 87 },
+    varps: { ...FEW_LAWS.varps, 394: 40, 395: 25, 417: 510 | (1 << 25) | (7 << 20) | (2 << 29) },
+    inventory: FEW_LAWS.inventory!.map(i => i.id === 563 ? { ...i, count: 40 } : i), bank: LAW_BATCH_BANK },
+}, ...([
+  // A batch that stopped in the essence mine, and one that stopped before the Law altar with half of its laws made.
+  ['extra:law-stock-resume-mine', 2913, 4839, [[1265, 1], [1436, 10]], [[1436, 28], [563, 38], [556, 325], [555, 26]], 75],
+  ['extra:law-stock-resume-entrana', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50],
+] as const).map(([key, x, z, pack, bank, essence]): BenchCase => ({
+  key, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['LAW_STOCK=104', 'CAP=6000'], timeoutMs: 300_000,
+  pass: (s: string) => new RegExp(`^RESULT ok law-stock .*"essence":${essence},`, 'm').test(s),
+  output: /law-stock .*"ticks":(\d+)/,
+  // 64: the place of the wizard in Yanille, where the portal of the mine leads (essence_mine.rs2).
+  presetConfig: { ...FEW_LAWS, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
+    bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
+})));
 
 // The Runecraft row and the Slayer row after it, from the bank of a whole run (hosted run 52378149396, seed 8) at the start of
 // each. IRONMAN_PUBLIC_PLAN with an order and its cuts plays them as the next account does: there the lamps of One Small Favour
@@ -2812,7 +2849,7 @@ const lateVarps = (): Record<number, number> => {
 };
 const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
   key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
-  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], timeoutMs: 1_200_000, output,
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], bankSeen: 'account', timeoutMs: 1_200_000, output,
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && done.test(s),
   presetConfig: { varps: lateVarps(), ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
     bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
