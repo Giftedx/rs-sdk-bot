@@ -19,7 +19,6 @@
 // the maze and the Duke when the pack holds their piece or the shield: the journal reads a banked piece as not found
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
-import { LUMBRIDGE_CHURCH, prayAtChurch } from '../../packages/workers/src/quest/helpers';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
@@ -56,7 +55,6 @@ const DRAGON_OZIACH_PLAN = [
 const SAIL_FLOOR = 260;
 const DRAGON_CRASH_PLAN = ['R', 'R', 'R'] as const;
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
-const ELVARG_POINTS = 40;                                  // fewer than this before the ship: the church first
 
 const food = [...DRAGON_GNOME_MEALS, ...ITEM.meals, ...ITEM.cakes, ITEM.bread];
 const q = await openQuest({ cap: 6000, eatAt: 45, food, lumbridgeOk: true, burst: true });
@@ -382,12 +380,7 @@ try {
     const stairs = (re: RegExp) => () => q.findLoc(l => /stair/i.test(l.name) && Math.max(Math.abs(l.x - 3205), Math.abs(l.z - 3209)) <= 3 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
     const doDuke = async (): Promise<void> => {
         if ((FROM >= 10 && !resail) || holds(ITEM.shield)) return;
-        if (q.canCast('magic:lumbridge_teleport')) {
-            await tele('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
-            // Melzar's maze leaves about 25 points, and the fight with Elvarg takes about 45. With none left she dealt
-            // 76 to 157 more (hosted run 52630791976), and each meal costs an attack.
-            await prayAtChurch(q, LUMBRIDGE_CHURCH, ELVARG_POINTS, q.walk);
-        }
+        if (q.canCast('magic:lumbridge_teleport')) await tele('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
         await q.walk('to castle stairs', [{ x: 3206, z: 3210, tol: 1 }]);
         await q.climb('castle stairs up', stairs(/climb-up/i), /climb-up/i, levelIs(1));
         // The Duke's door: loc 1536 at 3207,3222 level 1, east wall (maps/m50_50.jm2 1 7 22).
