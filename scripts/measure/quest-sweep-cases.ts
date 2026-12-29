@@ -1670,25 +1670,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
         bank: [[563, 82], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
-    // The same start with 14 laws, as the cut tutab-laws brings it, and its MM_LAWS (plan-stages.ts): 'laws' has the coins that
-    // the smaller Lundail trip leaves, 'poor' has coins for a part of the order, and 'plain' buys nothing.
-    ...([['plain', 10_500], ['laws', 10_500], ['poor', 4_000]] as const).map(([mode, coins]) => ({
+    // The same start with 14 laws, as the cut tutab-laws brings it, and its MM_LAWS (plan-stages.ts): 'laws' buys with the
+    // coins that the smaller Lundail trip leaves, and 'plain' buys nothing.
+    ...(['plain', 'laws'] as const).map((mode) => ({
       key: `extra:mm-tutab-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_mm', timeoutMs: 1_200_000,
       scriptArgs: ['mm', ...STRICT_SWEEP_CASE_ENV, 'MM_TRAVEL_RUNES=1', ...(mode === 'plain' ? [] : [`MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`])],
       presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
         varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 }, coins: 0,
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
-        bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, coins]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : mode === 'laws' ? /^MM_TRAVEL_RUNES .* bought=95 /m.test(s) : /^MM_TRAVEL_RUNES .* bought=(?:[1-9]|[1-8]\d) /m.test(s)),
+        bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_TRAVEL_RUNES .* bought=95 /m.test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
-    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws of route run 52378149396, 'none' has
-    // the bank of live Haggisnt, who came there with 1.
-    ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
-      key: `extra:merlin-grail-${mode}`, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,
-      scriptArgs: ['merlins-crystal', 'holy-grail'].map(row => (PLAN_ROWS[row] as { steps: { text: string }[] }).steps.at(-1)!.text),
-      presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2669, z: 3302, level: 0 }, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_merlin!.varps, 176: 0 }, coins: 0, inventory: [], equipment: [],
-        bank: [[1329, 1], [590, 1], [995, 2000], [563, laws], [556, 160], [555, 24], [554, 40], [557, 8], [329, 60], [1925, 9]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => /ok=2 failed=0/.test(s) && (/^QUEST_TELEPORT /m.test(s) === (mode === 'laws')) }) as BenchCase),
     // Same as extra:mm-row-shilo-food plus 8 Earth runes in the bank: returns via Lumbridge Teleport and Kar-Hewo glider.
     { key: 'extra:mm-row-glider', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness'],

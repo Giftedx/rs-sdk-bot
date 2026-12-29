@@ -280,8 +280,8 @@ const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> }
     law: LUNDAIL_ROW_BUY.law + EARLY_SMITHING_RUNES[563]!,
     held: Object.fromEntries([554, 555, 556, 557, 561, 564].map(id => [id, ((LUNDAIL_ROW_BUY.held as Record<number, number>)[id] ?? 0) + (EARLY_SMITHING_RUNES[id] ?? 0)])),
 };
-/** The laws of an order with the cut `tutab-laws`. Lundail asks 3% more for each law and Tutab 1%: 102 laws cost 10,221 coins
- *  at Lundail, and 38 there with 95 at Tutab cost 7,900. Lundail sells those that the rows up to Monkey Madness cast. The
+/** The laws of an order with the cut `tutab-laws`. Lundail asks 3% more for each law and Tutab 1%: 94 laws cost 8,968 coins
+ *  at Lundail, and 38 there with 95 at Tutab cost 7,973. Lundail sells those that the rows up to Monkey Madness cast. The
  *  rows from there to magic-alch-lundail take 62 (route run 52378149396), with 8 to spare. */
 export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
 /** What the row lundail-runes buys in an order with `cuts`. */

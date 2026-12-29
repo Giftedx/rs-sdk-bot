@@ -13,7 +13,7 @@ import {
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
-import { tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
+import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
@@ -280,6 +280,37 @@ describe('the cuts of an account order', () => {
         // The coins that Lundail does not get pay for the laws of Tutab.
         const saved = lundailShelfCost(563, lundailRowBuy(['early-lundail']).law) - lundailShelfCost(563, TUTAB_CUT_LUNDAIL_LAWS);
         expect(tutabLawPlan({ want: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, owned: 14, casts: 3, coins: 2_700 + saved, meals: 2_800 }).laws).toBe(95);
+    });
+
+    test('tutab-laws charges the purchase to Monkey Madness, in the schedule and in the funding of the live row', () => {
+        const coins = (row: string, own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === row)!.coins!.cost!;
+        const plain = ['early-lundail'], cuts = [...plain, 'tutab-laws'], want = TUTAB_QUEST_LAWS + RUNECRAFT_LAWS;
+        const laws = (owned: number) => tutabLawPlan({ want, owned, casts: 3, coins: Infinity, meals: 0 }).coins;
+        expect(coins('monkey-madness', cuts) - coins('monkey-madness', plain)).toBe(laws(14));
+        expect(coins('lundail-runes', plain) - coins('lundail-runes', cuts))
+            .toBe(lundailShelfCost(563, lundailRowBuy(plain).law) - lundailShelfCost(563, TUTAB_CUT_LUNDAIL_LAWS));
+        const plan = process.env.IRONMAN_PUBLIC_PLAN;
+        const cost = { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 0 } };
+        const measurements = {
+            slayer: { ...cost, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 }, side: { hitpoints: 1 } },
+            fenkenstrain: { ...cost, ticks: { floor: 76, realistic: 101 } },
+        };
+        const price = (own: string[], owned: number, started = false) => {
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: NEXT, measurements, cuts: own });
+            const at = { ...view({ Hitpoints: xpForLevel(76), Magic: xpForLevel(58) }), bankObserved: true, startedQuests: new Set(started ? ['monkey madness'] : []),
+                ownedCounts: new Map([[2357, 1], [1759, 1], [563, owned], [554, 3], [556, 9], [1891, 6], [329, 9]]) };
+            return purchaseCost('monkey-madness', coins('monkey-madness', own), at);
+        };
+        try {
+            // The kit is owned: the meals alone without the cut, and the quest's own reserve for them with the laws.
+            expect(price(plain, 14)).toBe(7 * 212);
+            for (const owned of [14, 50]) expect(price(cuts, owned)).toBe(MM_MEAL_COINS + 3 * MM_GLIDER_TOLL + laws(owned));
+            expect(price(cuts, want + 3)).toBe(7 * 212);
+            // A started quest can be past the shop: no farm for the laws.
+            expect(price(cuts, 14, true)).toBe(coins('monkey-madness', plain));
+        } finally {
+            if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
+        }
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
