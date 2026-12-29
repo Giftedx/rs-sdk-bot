@@ -134,7 +134,7 @@ describe('the cuts of an account order', () => {
             // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the nine before.
             expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('8');
             const chain = texts('qp-morytania-chain', cuts), ecto = chain.indexOf(ECTO_STEP.text);
-            expect([chain[ecto - 1], chain[ecto + 1]].map(t => /sweep (\w+)/.exec(t!)?.[1])).toEqual(['priestperil', cuts.length > 1 ? 'mortton' : 'druidspirit']);
+            expect([chain[ecto - 1], chain[ecto + 1]].map(t => /sweep (\w+)/.exec(t!)?.[1])).toEqual(['priestperil', 'mortton']);
             expect(chain.at(-1)).toBe('scripts/route/morytania-prep.ts exit');
         }
         expect(texts('qp-morytania-chain', [])).not.toContain(ECTO_STEP.text);
