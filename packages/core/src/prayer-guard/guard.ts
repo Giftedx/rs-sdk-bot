@@ -37,7 +37,7 @@ import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, npcsInView, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
 import { markGuardAttackSent, markPulseCover, registerSessionPrayer, unregisterSessionPrayer } from './hold';
-import { protectPulse, swingPulse } from './pulse';
+import { HARD_HIT, protectPulse, swingPulse } from './pulse';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findAttackerNpc, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
@@ -714,7 +714,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const p14 = PROTECT.melee, fresh = hitTicks.splice(0);
         const attackers = !stats.manual && wanted.includes(p14) && !forcedProtects.at(-1)?.steady && !rivalNear && pending.kind !== 'other'
             ? pulseAttackers(st, p, selfSlot, { ...threatOpts, step }) : null;
-        careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp);
+        careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp)
+            || !!attackers?.some(a => (o.npcThreats?.get(a.id)?.maxHit ?? 0) >= HARD_HIT);
         const pulseOn = pulse.want(now, { attackers: attackers ?? [], hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false });
         if (attackers && !pulseOn) {
             betweenHits = true;

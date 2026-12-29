@@ -804,6 +804,20 @@ test('a fight: protection on at each attack of the NPC, strength on at each own 
     expect(on(w)).toEqual([]);
 });
 
+test('the prayer stays on between the attacks of an NPC that hits for 25 or more, also with full Hitpoints', () => {
+    for (const { maxHit, steady } of [{ maxHit: 38, steady: true }, { maxHit: 24, steady: false }]) {
+        const { w, s, advance } = world({ level: 45, points: 45 });
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit }]]) as any });
+        w.npcs = [cow(32768 + 7)];
+        w.hp = 99;
+        w.duel = duel();
+        advance(16);
+        Object.assign(w.duel, duel());
+        advance(40);
+        expect([maxHit, w.duel.protectedTicks === 40, w.duel.open]).toEqual([maxHit, steady, 0]);
+    }
+});
+
 test('an action of the script between two attacks runs with the prayer on, and no button of the guard ends it', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45 });
     startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
