@@ -2821,8 +2821,8 @@ FAVOUR_CASES.push(
   lateRow('extra:rc-row', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
   /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
-  // The varp is past the last stage with both lamps unused and none in the pack, so the quest step fails each time.
-  lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 300 } },
+  // The quest has no errand for stage 276, so its step fails each time.
+  lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 276 } },
     [[1446, 1], [1438, 1], [1383, 1], [555, 40], [556, 900], [557, 12], [563, 500], [561, 1], [329, 8]], /PLAN_ROW_STEP_GIVEN_UP [^]*RESULT ok rc-body-loop /, /"totalTicks":(\d+)/),
   lateRow('extra:slayer-row', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }],
     inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
