@@ -522,6 +522,7 @@ try {
     };
 
     const gang = async () => {
+        if (points() < 10 && !q.meal() && q.hp() < Math.ceil(maxHp() * 0.7)) await bankStop('favour gang meals', ['meals']);
         await wear(mainHand);
         const cover = q.protectPrayer(PFM);
         try {

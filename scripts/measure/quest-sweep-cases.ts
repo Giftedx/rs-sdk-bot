@@ -2746,14 +2746,15 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-80', script: 
     bank: [{ id: 1523, count: 1 }, { id: 424, count: 2 }, { id: 425, count: 1 }, { id: 2349, count: 6 }, { id: 2351, count: 2 }, { id: 1931, count: 4 }, { id: 946, count: 1 },
       { id: 201, count: 4 }, { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
 // The fight with the Slagilith without prayer points or a meal: the whole quest, the state in which a lost fight ends (Varrock,
-// 22 hitpoints, the scroll in the pack), and a fight that starts unready, so the account leaves it and comes back.
+// 22 hitpoints, the scroll in the pack), a fight that starts unready, so the account leaves it and comes back, and the gang.
 const FAVOUR_HURT_PACK = [2347, 4428, 424, 2349, 1231, 2351, 1931, 425, 4416, 424, 424, 2353, 424].map(id => ({ id, count: 1 }))
   .concat([[556, 393], [563, 69], [554, 39], [557, 44], [555, 40], [995, 4235]].map(([id, count]) => ({ id: id!, count: count! })));
 FAVOUR_CASES.push(
+  { ...FAVOUR_CASES[5]!, key: 'extra:favour-gang-bare', presetConfig: { ...FAVOUR_CASES[5]!.presetConfig!, current: { Prayer: 0 } } },
   { ...FAVOUR_CASES[0]!, key: 'extra:favour-full-bare', pass: (s: string) => FAVOUR_CASES[0]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && /"label":"favour second kit"/.test(s),
     presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, current: { Prayer: 0 },
       inventory: [...FAVOUR_LIVE.runes, ...[772, 177, 1590, 4155].map(id => ({ id, count: 1 }))] } },
-  ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 52, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
+  ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 44, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
     ...FAVOUR_CASES[3]!, key, scriptArgs: [...args], bankSeen: true,
     pass: (s: string) => FAVOUR_CASES[3]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && (args.length > 0) === /^FAVOUR_FIGHT_LEFT /m.test(s),
     presetConfig: { ...FAVOUR_CASES[3]!.presetConfig!, position: { x, z, level: 0 }, current: { Prayer: 0, Hitpoints: hp }, inventory: FAVOUR_HURT_PACK,
