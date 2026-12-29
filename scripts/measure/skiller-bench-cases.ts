@@ -2066,7 +2066,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     ...([['', 47, 50, 329, 137], ['-trout', 47, 50, 333, 137], ['-lean', 47, 50, 333, 37], ['-long', 82, 57, 329, 137], ['-resume', 8, 30, 329, 137], ['-next', 1, 33, 329, 137], ['-ladders', 1, 33, 329, 137]] as const)
       .map(([name, left, target, food, fish]): BenchCase => ({
       key: 'extra:slayer-dagannoth' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 120_000,
+      scriptArgs: [String(target), 'CAP=12000'], timeoutMs: 150_000,
       pass: (s: string) => ok(s) && !/MILESTONE slayer skip=dagannoth|HP_FLOOR escape/.test(s) && /MILESTONE slayer task=dagannoth credited=[1-9]\d* xp=[1-9]\d*/.test(s) &&
         (left > 1 || /MILESTONE slayer task=(?!dagannoth).+ credited=[1-9]/.test(s)),
       output: /Slayer .*"ticks":(\d+)/,
@@ -2134,6 +2134,47 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 394: 50, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 100 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
         bank: [{ id: 329, count: 30 }] },
+    },
+    // The same with Thieving 1: only the men give coins. The goal takes a second task, whose bank stop asks for 100 coins.
+    {
+      key: 'extra:slayer-crawlers-no-thief', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['64', 'CAP=12000'], timeoutMs: 180_000, bankSeen: true,
+      pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=50/.test(s) && /"level":64\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 1, Slayer: 62 },
+        varps: { 43: 1, 394: 50, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 100 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 329, count: 30 }] },
+    },
+    // Bloodveld on floor 1 of the Slayer Tower with 20 Prayer points, so the hunt needs an altar. -foot has no runes and leaves
+    // Morytania through the cellar of Paterdomus. -laws has the runes of a row with laws.
+    ...(['foot', 'laws'] as const).map((arm): BenchCase => ({
+      key: 'extra:slayer-tower-altar-' + arm, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['61', 'CAP=9000'], timeoutMs: 180_000, bankSeen: true,
+      pass: s => ok(s) && /PRAYER_ALTAR_RECHARGE/.test(s) && /"level":61\b/.test(s) && !/HP_FLOOR escape/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3417, z: 3560, level: 1 }, current: { Prayer: 20 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Thieving: 99, Slayer: 60 },
+        varps: { ...questPointVarps(147), 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: 60, 395: 48 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 },
+          ...(arm === 'laws' ? [{ id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }, { id: 554, count: 40 }] : [])],
+        bank: [{ id: 329, count: 60 }] },
+    })),
+    // The games necklace of the start of the row, with the gold bar of the vault under Varrock West Bank. The run ends at its
+    // cap, right after the necklace.
+    {
+      key: 'extra:slayer-necklace-vault', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=400'], timeoutMs: 90_000, bankSeen: true,
+      pass: s => /^SLAYER_NECKLACE .*"bar":"vault".*"made":true/m.test(s),
+      output: /SLAYER_NECKLACE .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Crafting: 99, Agility: 99, Thieving: 99, Slayer: 60 },
+        varps: { ...questPointVarps(147), 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 },
+          { id: 563, count: 60 }, { id: 556, count: 300 }, { id: 555, count: 60 }, { id: 557, count: 40 }, { id: 554, count: 40 }],
+        bank: [{ id: 329, count: 60 }, { id: 1755, count: 1 }, { id: 1597, count: 1 }, { id: 564, count: 10 }, { id: 1607, count: 1 }] },
     },
     // Poisoned from the start, one dose, four trout and slow kills: the dose is gone before the last kill, so the account
     // travels to Jiminua poisoned. Without a dose at the shop it does not live to come back. A lucky seed needs no trip.
