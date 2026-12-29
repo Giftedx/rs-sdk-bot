@@ -208,7 +208,9 @@ describe('skills perf pass 4 parity and lazy-loading', () => {
         expect(selectCombatLoadout('melee', whip, { Attack: 87 }, quests, strength).worn.weapon).toBeNull();
         expect(selectCombatLoadout('melee', whip, { Attack: 87 }, quests, shared).worn.weapon?.id).toBe(4151);
         expect(selectCombatLoadout('melee', whip, { Attack: 69 }, quests, shared).worn.weapon).toBeNull();
-        expect(melee.worn.weapon?.id).toBe(1333);
+        // The dragon scimitar needs Attack 60 and Monkey Madness (tier60.rs2).
+        expect(melee.worn.weapon?.id).toBe(4587);
+        expect(selectCombatLoadout('melee', stock, levels, new Set(['Dragon Slayer'])).worn.weapon?.id).toBe(1333);
         expect(melee.worn.body?.id).toBe(1127);
         expect(melee.worn.shield?.id).toBe(1201);
         expect(melee.bonuses.strength).toBeGreaterThanOrEqual(44);

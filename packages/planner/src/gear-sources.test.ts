@@ -31,8 +31,8 @@ test('a market ask over GEAR_ASK_LIMIT times the content value is not a source',
     expect(gearSources(chain, ctx({ market: { [chain.id]: { ask: limit, sell: 2 } } })).some(s => s.kind === 'ge')).toBe(true);
     expect(gearSources(chain, ctx({ market: { [chain.id]: { ask: limit, sell: 0 } } })).some(s => s.kind === 'ge')).toBe(false);
     expect(gearSources(chain, ctx({ market: { [chain.id]: { ask: null, sell: 2 } } })).some(s => s.kind === 'ge')).toBe(false);
-    // Dragon chainbody has no other source in the content, so it is the goal and never the want.
-    const levels = { attack: 99, strength: 99, defence: 99, hitpoints: 99 };
+    // Dragon chainbody has no other source in the content, so it is the goal and never the want. The Barrows bodies need Defence 70.
+    const levels = { attack: 99, strength: 99, defence: 69, hitpoints: 99 };
     const quests = ['Dragon Slayer', "Heroes' Quest", "Legends' Quest", 'Lost City'];
     const body = selectProgressiveLoadout('melee', [], levels, quests, { market: { [chain.id]: { ask: 350_000_000, sell: 1 } }, questPoints: 200 }).upgrades.body;
     expect(body?.acquirableUpgrade?.item.id).not.toBe(chain.id);

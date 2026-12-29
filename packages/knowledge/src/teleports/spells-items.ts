@@ -9,7 +9,7 @@ export function buildSpells(ctx: TeleportContext): Teleport[] {
     const out: Teleport[] = [];
     const rows = parseConfigs(readFileSync(join(ctx.root, SPELL_DB), 'utf8'), SPELL_DB);
     const label = ctx.block(SPELL_RS, /^\[label,magic_teleport\]/);
-    const move = ctx.find(SPELL_RS, /~player_teleport_normal\((.+)\);$/, label.start, label.end);
+    const move = ctx.find(SPELL_RS, /^def_coord \$coord = (map_findsquare\(.+\));$/, label.start, label.end);
     const fs = findsquareArgs(move.m[1]!);
     if (!fs || !/tele_coord/.test(move.m[1]!)) throw new Error('magic_teleport move line shape changed');
     const wild = ctx.wildLimit(SPELL_RS, label.start, label.end);

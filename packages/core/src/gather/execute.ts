@@ -27,7 +27,7 @@ import {
     COMBINE_CHOICE,
     COMBINE_COMPONENT,
     COMBINE_SOURCES,
-    COW,
+    COWS,
     FIRE_TICKS,
     IDENTIFY_SOURCES,
     KILL_SOURCES,
@@ -1231,8 +1231,8 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
 
 async function stepMilk(ctx: GatherCtx, before: number): Promise<StepOutcome> {
     const { s, st, held } = ctx;
-    if (!await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id === COW), { timeoutTicks: 20 })) return 'break';
-    const cow = (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === COW).sort((a: any, b: any) => a.distance - b.distance)[0];
+    if (!await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some((n: any) => COWS.includes(n.id)), { timeoutTicks: 20 })) return 'break';
+    const cow = (st()?.nearbyNpcs ?? []).filter((n: any) => COWS.includes(n.id)).sort((a: any, b: any) => a.distance - b.distance)[0];
     const bucket = (st()?.inventory ?? []).find((i: any) => i.id === BUCKET);
     if (!bucket) return { error: `milk needs an empty bucket (${BUCKET})` };
     const buckets = held(BUCKET);

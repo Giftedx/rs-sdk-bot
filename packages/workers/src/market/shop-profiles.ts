@@ -9,7 +9,8 @@ export type { ShopProfile };
 
 export const DATA_PROFILE = 'data:';
 export const DATA_BANK_RANGE = 120;
-export const HAND_ONLY_SHOPS: readonly string[] = ['dragonswordshop'];
+// Ali Morrisane's stall opens from his talk alone: he has no Trade option (ali_morrisane.npc).
+export const HAND_ONLY_SHOPS: readonly string[] = ['dragonswordshop', 'feud_morrisanes'];
 // Shops whose seller stands behind a skill door (knowledge/doors.json kind "skill"). The derived profile carries the
 // door's level as `need`, so shop-buy refuses at entry instead of walking to a door it cannot open.
 export const SKILL_DOOR_SHOPS: Readonly<Record<string, { skill: string; level: number }>> = {

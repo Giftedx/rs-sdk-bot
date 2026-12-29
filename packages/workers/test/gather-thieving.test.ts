@@ -1632,8 +1632,10 @@ test('a bank containing owned cake portions can replenish the same food the farm
 const pocketProfs = pickpocketProfiles();
 const pocketOpts: PocketOptions = { successes: 1, attempts: 3, cap: 100, maxNoProgress: 3, hpFloor: 10, eatAt: 15, food: 0, foodReserve: 0, xpRate: 1, members: true };
 
-test('all 12 native target rows have exact trigger-mapped NPCs and loot ranges', () => {
-    expect(pocketProfs.length).toBe(12);
+test('all 13 native target rows have exact trigger-mapped NPCs and loot ranges', () => {
+    expect(pocketProfs.length).toBe(13);
+    // The Pollnivneach rows open with a blackjack (blackjack.rs2).
+    expect(pocketProfs.some(p => p.name.startsWith('feud'))).toBe(false);
     expect(pocketProfs.every(p => p.npcs.length > 0 && p.loot.length > 0 && p.level > 0 && p.xp > 0 && p.damage > 0 && p.stunTicks >= 8)).toBe(true);
     expect(pocketProfs.find(p => p.name === 'hero')!.loot.length).toBe(7);
     expect(pocketProfs.find(p => p.name === 'viking')!.level).toBe(45);
@@ -2188,7 +2190,7 @@ function tripFixture(mode = 'normal') {
     };
 }
 
-test('all 12 native profile contracts accept actual declared spawns and source foods', () => {
+test('all 13 native profile contracts accept actual declared spawns and source foods', () => {
     const npcs = JSON.parse(readFileSync(resolve(import.meta.dir, '../../../knowledge/npcs.json'), 'utf8')) as any[];
     for (const p of pickpocketProfiles()) {
         const n = npcs.find(n => p.npcs.includes(n.id) && n.spawns.length);

@@ -6,6 +6,7 @@
 // --pause-only: with --fix, pause looping runs (fast-fail loops, status errors, walk loops) and clear resolved holds,
 // but start no extraction run. The watchdog runs it this way each pass.
 import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
+import { inZanarisRealm } from '../packages/core/src/zanaris';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { freemem } from 'node:os';
@@ -165,7 +166,7 @@ export const isHealthStopText = (text: string | undefined): boolean =>
     typeof text === 'string' && text.trim().startsWith(HEALTH_STOP_PREFIX);
 
 export function hubTargetFor(p: TilePos): { x: number; z: number; level: number } {
-    if (p.worldZ < 6400 && p.worldX < 2870) return { ...HUB_BANKS.ardougneNorth };
+    if (p.worldZ < 6400 && p.worldX < 2870 && !inZanarisRealm(p)) return { ...HUB_BANKS.ardougneNorth };
     if (p.worldX >= 2870 && p.worldX <= 3070) return { ...HUB_BANKS.faladorEast };
     return { ...HUB_BANKS.varrockWest };
 }
@@ -217,7 +218,7 @@ export function classifyLocation(
             summary: `Entrana Dungeon at ${pos.worldX},${pos.worldZ} (manual recovery avoids Wilderness magic door exit)`,
         };
     }
-    if (inBox(pos, 3136, 3263, 9536, 9599)) {
+    if (inZanarisRealm(pos)) {
         return { kind: 'zanaris', stranded: true, autoFixable: true, targetHub: HUB_BANKS.varrockWest, summary: `Zanaris at ${pos.worldX},${pos.worldZ}` };
     }
     if (offHub) {

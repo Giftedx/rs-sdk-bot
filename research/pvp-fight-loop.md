@@ -165,9 +165,8 @@ Read in the server scripts; each is a knob of the fight loop or a build of `pack
   for 2 ticks (`consume_messages.dbrow` message_delay). Eaten on every free tick (`freeFood`) the karambwan build lost
   to the shark build: 6 kills and 10 deaths in 16 spars, net damage -4.5 and -7.7 for each 100 ticks. In the suspended
   ticks the loop cannot switch its prayer.
-- Prayer drain is a 5-tick timer that starts when the first prayer goes on and is cleared when none is on
-  (`skill_prayer/scripts/prayer.rs2:30-43`). All prayers off and on again inside 5 ticks would cost no points. Not in
-  the loop: gap.
+- Each active prayer drains on every tick, also on the tick that turns it on
+  (`skill_prayer/scripts/prayer.rs2:33-36`). A flick saves no point.
 - The dragon spear special moves the target one tile and suspends it for 4 ticks (`pvp_dragon_spear.rs2`
   `.p_delay(4)`): it cannot eat, walk or teleport. The loop uses it: `defaultSpec` and `defaultStunSpec` (`scripts/pk.ts`)
   give it a special config with `stun: 4`, and the stun options hold the target while the others hit.

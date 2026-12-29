@@ -604,10 +604,12 @@ export function toolPlan(
 }
 
 // A lit light source and the unlit one that a tinderbox lights: the light_source_unlit objs and their `product` param
-// (quest_arthur.obj unlit_candle, unlit_black_candle; firemaking.obj torch_unlit). The tinderbox's opheldu with one
+// (quest_arthur.obj unlit_candle, unlit_black_candle; firemaking.obj torch_unlit; the oil lamp, the candle lanterns, the oil lantern and the bullseye lantern). The tinderbox's opheldu with one
 // swaps it for its product (skill_firemaking/scripts/firemaking.rs2:26, light_source.rs2 ignite_light_source), and the
 // tinderbox stays. No shop sells a lit one; candle shops sell the unlit candle.
-export const LIGHT_SOURCES: Readonly<Record<number, number>> = { 33: 36, 32: 38, 594: 596 };
+export const LIGHT_SOURCES: Readonly<Record<number, number>> = {
+    33: 36, 32: 38, 594: 596, 4524: 4522, 4531: 4529, 4534: 4532, 4539: 4537, 4550: 4548,
+};
 export const ZOMBIEQUEEN_LIGHTS: readonly number[] = [33, 32, 594];
 
 /**

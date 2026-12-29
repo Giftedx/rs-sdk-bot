@@ -9,6 +9,7 @@ import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel
 import { bankStock, knownBanks } from '../../../core/src/trip';
 import { TELEPORT_JEWELRY_RE, goTo, sessionWalker, walkPath, walkRoute, walkerServer, type PathDeps, type Walker } from '../../../core/src/walk';
 import type { Account, Tile } from '../../../core/src/world';
+import { inZanaris, ZANARIS_SHED } from '../../../core/src/zanaris';
 import { guardCowWalker, leaveRuneStarter, onStarterIsland } from './walk-helpers';
 import { countById } from '../../../core/src/inventory-count';
 
@@ -352,8 +353,7 @@ const inArdougne = (t: Tile) => t.level === 0 && t.x >= 2550 && t.x <= 2700 && t
 const ARDOUGNE_NORTH: Tile = { x: 2619, z: 3332, level: 0 };
 export const inKandarin = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
 
-export const ZANARIS_SHED: Tile = { x: 3201, z: 3169, level: 0 };
-export const inZanaris = (t: Tile) => t.level === 0 && t.x >= 3136 && t.x < 3264 && t.z >= 9536 && t.z < 9600;
+export { inZanaris, ZANARIS_SHED };
 
 export async function walkWithFerryFallback(
     from: Tile,

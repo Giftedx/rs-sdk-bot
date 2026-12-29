@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -34,6 +34,9 @@ test('the three Priest in Peril gated camps need the Salve crossing, including t
 test('the hunt goes to an altar between kills too, and leaves a target only when the points are nearly out', () => {
     expect([8, 7, 2, 0].map(p => slayerAltarDue(p, false))).toEqual([false, true, true, true]);
     expect([7, 4, 3, 0].map(p => slayerAltarDue(p, true))).toEqual([false, false, true, true]);
+    // On foot the account keeps points for its way past other monsters: 12, or a quarter of a low Prayer level.
+    expect([16, 15].map(p => slayerAltarDue(p, true, 99))).toEqual([false, true]);
+    expect([6, 5].map(p => slayerAltarDue(p, true, 8))).toEqual([false, true]);
     const source = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
     expect(source).not.toMatch(/stop = \(\) => .*points\(\) </);
 });
@@ -410,7 +413,7 @@ test('the antidote stock takes two bottles at most, and a banked task kit asks f
 });
 
 test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async () => {
-    let at = { worldX: 3212, worldZ: 9551, level: 0 };
+    let at = { worldX: 2444, worldZ: 4431, level: 0 };
     const walks: number[] = [];
     const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
     const ok = await rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, 'test',
@@ -435,7 +438,7 @@ test('a Prayer trip from an upper floor goes to the ground before the altar sear
 });
 
 // Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
-test('a Prayer trip from the hellhound chambers leaves by teleport', async () => {
+test('a Prayer trip from a dungeon leaves by teleport when the pack holds the runes', async () => {
     const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }];
     const trip = async (worldX: number, worldZ: number, inventory: { id: number; count: number }[]) => {
         let at = { worldX, worldZ, level: 0 };
@@ -450,8 +453,13 @@ test('a Prayer trip from the hellhound chambers leaves by teleport', async () =>
     };
     expect(await trip(2860, 9840, runes)).toEqual(['walk 3243 3207']);
     expect(await trip(2860, 9840, [])).toEqual(['leave']);
-    // The other camps of the dungeon have no spider on the way out.
-    expect(await trip(2905, 9800, runes)).toEqual(['leave']);
+    // The teleport also saves the walk out of the other dungeons. On the surface the altar search has the choice.
+    expect(await trip(2905, 9800, runes)).toEqual(['walk 3243 3207']);
+    expect(await trip(2577, 9893, runes)).toEqual(['walk 3243 3207']);
+    expect(await trip(2577, 9893, [])).toEqual(['leave']);
+    expect(await trip(2848, 3678, runes)).toEqual(['leave']);
+    // A Varrock Teleport lands too far from the church.
+    expect(await trip(2577, 9893, [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }])).toEqual(['leave']);
     // The second way in takes the supplies of the task again: a dose, when the pack holds none.
     const hunt = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8').split("throw Error('Slayer altar trip gave no Prayer points')")[1]!;
     expect(hunt.slice(0, hunt.indexOf('await enterSite();'))).toContain('if (taverleyTask) await slayerSupplies(');
@@ -1339,7 +1347,7 @@ test('hunt immediately cures unexpected poison via inventory antipoison dose', a
     } finally { guard.stop(); }
 });
 
-test('engaged hunt fires Dragon dagger special attack cleanly without touching prayer guard toggles', async () => {
+test('engaged hunt fires the Dragon dagger special, and an account without the Prayer level sends no prayer button', async () => {
     let tick = 0, xp = 0, specActive = false;
     const ops: { type: string; componentId?: number }[] = [];
     const pages = [
@@ -1347,8 +1355,9 @@ test('engaged hunt fires Dragon dagger special attack cleanly without touching p
         { options: [{ index: 0, text: 'Continue' }] },
         { text: '', options: [{ index: 6, text: "That's all thanks." }] },
     ];
-    const targetGoblin = { ...goblin, hp: 50, maxHp: 50 };
+    const targetGoblin = { ...goblin, hp: 50, maxHp: 50, targetIndex: 32768 + 3 };
     const session = {
+        client: { selfSlot: 3 },
         tick: () => tick,
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
         direct: async (a: { type: string; componentId?: number }) => {
@@ -1390,24 +1399,26 @@ test('engaged hunt fires Dragon dagger special attack cleanly without touching p
     } finally { guard.stop(); }
 });
 
-test('engaged hunt adds the strength and attack prayers with an attack after each prayer click, and turns them off at the end', async () => {
+test('an engaged melee hunt has Protect from Melee on for the attacks only, no other prayer, and an attack after each prayer click', async () => {
     let tick = 0, xp = 0, attacks = 0;
     const active = new Array<boolean>(18).fill(false);
-    active[14] = true;
-    const ops: { type: string; tick: number }[] = [];
+    const ops: { type: string; tick: number; prayer?: number }[] = [];
+    // The goblin attacks each 4 ticks from tick 8. A button of tick T works in tick T + 1.
+    const attacksAt = (at: number) => at >= 8 && (at - 8) % 4 === 0;
     const pages = [
         { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
         { options: [{ index: 0, text: 'Continue' }] },
         { text: '', options: [{ index: 6, text: "That's all thanks." }] },
     ];
-    const targetGoblin = { ...goblin, hp: 50, maxHp: 50 };
+    const targetGoblin = { ...goblin, hp: 50, maxHp: 50, targetIndex: 32768 + 3 };
     const session = {
+        client: { selfSlot: 3 },
         tick: () => tick,
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
         direct: async (a: { type: string; prayerIndex?: number }) => {
-            ops.push({ type: a.type, tick });
+            ops.push({ type: a.type, tick, prayer: a.prayerIndex });
             if (a.type === 'togglePrayer') active[a.prayerIndex!] = !active[a.prayerIndex!];
-            if (a.type === 'interactNpc' && ++attacks === 4) xp = 120;
+            if (a.type === 'interactNpc' && ++attacks === 8) xp = 120;
             return { success: true };
         },
         sdk: {
@@ -1419,7 +1430,8 @@ test('engaged hunt adds the strength and attack prayers with an attack after eac
                 skills: [{ name: 'Prayer', baseLevel: 99, experience: 0 }, { name: 'Strength', baseLevel: 99, experience: 0 }],
                 recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
                 nearbyNpcs: [targetGoblin],
-                prayers: { prayerPoints: 99, activePrayers: [...active] },
+                combatEvents: attacksAt(tick) ? [{ tick, type: 'damage_taken', damage: 0, sourceType: 'npc', sourceIndex: 17, targetType: 'player', targetIndex: -1 }] : [],
+                prayers: { prayerLevel: 99, prayerPoints: 99, activePrayers: [...active] },
             }),
             getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 99, experience: 1_000_000 },
             getEquipment: () => [{ slot: 3, id: 1333, name: 'Rune scimitar' }],
@@ -1433,17 +1445,24 @@ test('engaged hunt adds the strength and attack prayers with an attack after eac
     } as unknown as Session;
     const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
     try {
-        const res = await runSlayerTraining(session, 2, 20, () => false);
+        const res = await runSlayerTraining(session, 2, 60, () => false);
         expect(res.kills).toBe(1);
         const ticks = [...new Set(ops.filter(o => o.type === 'togglePrayer').map(o => o.tick))];
         expect(ticks.length).toBeGreaterThanOrEqual(4);
+        expect(ops.filter(o => o.type === 'togglePrayer').every(o => o.prayer === 14)).toBe(true);
         for (const at of ticks.slice(0, -1)) { // the last one is the release after the kill
             const sent = ops.filter(o => o.tick === at).map(o => o.type);
             expect(sent.length).toBeLessThanOrEqual(5);
             expect(sent.at(-1)).toBe('interactNpc');
         }
-        expect(active.flatMap((on, i) => on ? [i] : [])).toEqual([14]);
+        expect(active.some(Boolean)).toBe(false);
     } finally { guard.stop(); }
+});
+
+test('a camp that shoots or casts holds its protection', () => {
+    expect(slayerPulses(14, ALL_SLAYER_CAMPS['hellhounds']!.ids)).toBe(true);
+    expect(slayerPulses(12, ALL_SLAYER_CAMPS['infernal mages']!.ids)).toBe(false);
+    expect(slayerPulses(13, ALL_SLAYER_CAMPS['dagannoth']!.ids)).toBe(false);
 });
 
 test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 tick without delaying normal hits', async () => {
@@ -1616,7 +1635,7 @@ test('rechargeSlayerPrayer removes the 60-cost cap so Taverley/Edgeville exits w
 
     // 4) All Slayer prayer recharge sites route through rechargeSlayerPrayer (no bare 60-cost rechargeCombatAltarIfLow calls left).
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(4);
+    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(5);
     expect(slayerSrc.match(/await rechargeCombatAltarIfLow\(/g)).toBeNull();
 });
 
@@ -1778,17 +1797,17 @@ test('the runes before the dagger leave its coins, the shield coins and the pric
 
 test('the way from the Zanaris market to Chaeldar is the toll door, free from the market side', async () => {
     const { enterZanaris } = await import('../src/combat/slayer-training');
-    let x = 3238;
+    let x = 2470;
     const sent: unknown[] = [];
     const s = {
         tick: () => 0, ended: new Promise(() => {}),
         onTick: (f: () => void) => { const t = setInterval(f, 0); return () => clearInterval(t); },
-        sdk: { getState: () => ({ player: { worldX: x, worldZ: 9558, level: 0 } }), getDialog: () => null },
-        direct: async (action: unknown) => { sent.push(action); x = 3237; },
+        sdk: { getState: () => ({ player: { worldX: x, worldZ: 4438, level: 0 } }), getDialog: () => null },
+        direct: async (action: unknown) => { sent.push(action); x = 2469; },
     } as unknown as Session;
     const walk = async () => { throw Error('no walk out of Zanaris'); };
     expect(await enterZanaris(s, walk, () => false)).toBe(true);
-    expect(sent).toEqual([{ type: 'interactLoc', x: 3238, z: 9558, locId: 2411, optionIndex: 1, reason: 'SDK' }]);
+    expect(sent).toEqual([{ type: 'interactLoc', x: 2470, z: 4438, locId: 2411, optionIndex: 1, reason: 'SDK' }]);
     // The west side needs no door.
     expect(await enterZanaris(s, walk, () => false)).toBe(true);
     expect(sent).toHaveLength(1);
@@ -1900,4 +1919,10 @@ test('a bank stop takes one games necklace and no second one', () => {
     const necklaces = (pack: { id: number; count: number }[]) => slayerWithdrawals(pack, bank).filter(r => r.id >= 3853 && r.id <= 3867);
     expect(necklaces([])).toEqual([{ id: 3855, amount: 1 }]);
     expect(necklaces([{ id: 3867, count: 1 }])).toEqual([]);
+});
+
+test('each task name of the content is a camp or a skip', () => {
+    const names = [...readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/skill_slayer/configs/task_name.enum'), 'utf8').matchAll(/^val=\^slayer_\w+,(.+?)\r?$/gm)].map(m => m[1]!);
+    expect(names.length).toBeGreaterThan(60);
+    for (const name of names) expect(readSlayerTask(`Your new task is to kill 15 ${name}.`)).toEqual({ name: name.toLowerCase(), left: 15 });
 });

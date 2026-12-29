@@ -22,18 +22,19 @@ const repoRoot = resolve(import.meta.dir, '..');
 const baseline = loadRev289Baseline(repoRoot);
 
 test('loadRev289Baseline parses authoritative SDK content counts', () => {
-    expect(baseline.maxObjId).toBe(4204);
-    expect(baseline.objById.size).toBe(4205);
-    expect(baseline.maxNpcId).toBe(1679);
-    expect(baseline.npcById.size).toBe(1680);
-    expect(baseline.maxLocId).toBe(5248);
-    expect(baseline.locById.size).toBe(5249);
+    expect(baseline.maxObjId).toBe(4999);
+    expect(baseline.objById.size).toBe(4887);
+    expect(baseline.maxNpcId).toBe(2047);
+    expect(baseline.npcById.size).toBe(1993);
+    expect(baseline.maxLocId).toBe(7999);
+    expect(baseline.locById.size).toBe(6765);
     expect(baseline.skills.size).toBe(20);
     expect(baseline.prayers.size).toBe(15);
-    expect(baseline.spells.size).toBe(53);
+    expect(baseline.spells.size).toBe(81);
     expect(baseline.skills.has('slayer')).toBe(true);
     expect(baseline.prayers.has('smite')).toBe(false);
     expect(baseline.spells.has('teleblock')).toBe(false);
+    expect(baseline.spells.has('ice barrage')).toBe(true);
 });
 
 test('public hiscore display data cannot enable Slayer gameplay or a substitute icon in the practice pack', () => {
@@ -131,10 +132,10 @@ test('detectors catch post-rev-289 items, skills, prayers, spells, and OSRS ques
         'non-rev-289 skill "Farming"',
         'non-rev-289 skill "Sailing"',
     ]);
-    expect(checkSpellsList(['High Level Alchemy', 'Teleblock', 'Home Teleport', 'Ice Barrage'], baseline, 'x.ts', 'scripts').map(i => i.detail)).toEqual([
+    expect(checkSpellsList(['High Level Alchemy', 'Teleblock', 'Home Teleport', 'Vengeance', 'Ice Barrage'], baseline, 'x.ts', 'scripts').map(i => i.detail)).toEqual([
         'non-rev-289 spell "Teleblock"',
         'non-rev-289 spell "Home Teleport"',
-        'non-rev-289 spell "Ice Barrage"',
+        'non-rev-289 spell "Vengeance"',
     ]);
     expect(validateItemIds([
         { id: 385, name: 'Shark' },
@@ -147,7 +148,7 @@ test('detectors catch post-rev-289 items, skills, prayers, spells, and OSRS ques
     expect(checkQuestReqs({
         'Priest in Peril': { q: [['Rune Mysteries Quest', 0]] },
         'Horror from the Deep': { s: [['Prayer', 50, 2]] },
-        'Recipe for Disaster': { q: [['Desert Treasure', 0]] },
+        'Recipe for Disaster': { q: [['Swan Song', 0], ['Desert Treasure', 0]] },
     }, baseline, 'quest-reqs.json', 'client-assets').length).toBe(4);
 
     // Market/GE references are valid in rs-sdk and must not trigger parity issues.

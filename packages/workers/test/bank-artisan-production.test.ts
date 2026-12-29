@@ -2,8 +2,10 @@ import {test,expect} from 'bun:test';
 import {createHash} from 'node:crypto';
 import {inventoryRecipeExp,inventoryRecipes,parseProductionCli,productionInputReserves,productionEffect,runInventoryProduction,runInventoryBank,type ProductionIO} from '../src/bank-artisan';
 test('native chicken stew and weapon poison variants append without changing any of the qualified178 descriptors',()=>{
- const recipes=inventoryRecipes();expect(recipes).toHaveLength(226);expect(createHash('sha256').update(JSON.stringify(recipes.slice(0,178))).digest('hex')).toBe('725b9e6775940ce8edbd2e73b083fc6db37d6c7832be746d12895920a138a126');
- expect(recipes.slice(178).map(r=>r.name)).toEqual([
+ // Water from a cup makes each dough too (dough.rs2). Opal and pearl bolts have the levels and yields of bolts.dbrow.
+ const recipes=inventoryRecipes(),cup=recipes.filter(r=>r.name.endsWith(':cup_water')),rest=recipes.filter(r=>!cup.includes(r)),qualified=rest.slice(0,178);
+ expect(cup.map(r=>r.name)).toEqual(['bread','pastry','pizza','pitta'].map(d=>`dough:${d}:cup_water`));expect(recipes).toHaveLength(230);expect(createHash('sha256').update(JSON.stringify(qualified)).digest('hex')).toBe('6b7f0a7cf51a9ffcfdc64bc7eb6f2c93f0fcf8492a47418d4ddd6f51b81eb014');
+ expect(rest.slice(178).map(r=>r.name)).toEqual([
   'prepare:chicken-stew','prepare:uncooked-stew-chicken','poison:dragon-dagger','poison:dragon-spear','poison:rune-arrow','brew:weapon_poison',
   'strip:swamp-toad',
   'decant:prayer_restore','decant2:prayer_restore','decant31:prayer_restore',
@@ -63,7 +65,7 @@ test('native bankstanding recipes include herb identification and named mixtures
  expect(recipes.find(r=>r.name==='darts:bronze_dart')!.productUnits).toBe(10);
  const small=recipes.find(r=>r.name==='bolt-tips:pearl_bolttips')!,large=recipes.find(r=>r.name==='bolt-tips:pearl_bolttips:bigoysterpearls')!;
  expect(small.product).toBe(large.product);expect(small.inputs[0]!.id).not.toBe(large.inputs[0]!.id);
- expect([small.productUnits,large.productUnits]).toEqual([6,24]);
+ expect([small.productUnits,large.productUnits]).toEqual([2,25]);
 });
 test('dough and cake require exact returned containers',()=>{
  const r=inventoryRecipes().find(r=>r.name==='dough:bread:jug_water')!,items=Object.fromEntries(r.inputs.map(i=>[i.id,i.units]));

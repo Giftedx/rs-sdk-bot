@@ -1,6 +1,7 @@
 // Shared world location classification, hub selection, and bank meeting coordinates.
 import type { Labels } from '../../../core/src/components';
 import type { Tile } from '../../../core/src/world';
+import { inZanarisRealm } from '../../../core/src/zanaris';
 
 export type TilePos = { worldX: number; worldZ: number; level: number };
 
@@ -71,7 +72,7 @@ export function inLumberYard(p?: { worldX: number; worldZ: number; level: number
 }
 
 export function hubTargetFor(p: TilePos): { x: number; z: number; level: number } {
-    if (p.worldZ < 6400 && p.worldX < 2870) return { ...HUB_BANKS.ardougneNorth };
+    if (p.worldZ < 6400 && p.worldX < 2870 && !inZanarisRealm(p)) return { ...HUB_BANKS.ardougneNorth };
     if (p.worldX >= 2870 && p.worldX <= 3070) return { ...HUB_BANKS.faladorEast };
     return { ...HUB_BANKS.varrockWest };
 }
@@ -122,7 +123,7 @@ export function classifyLocation(
             summary: `Entrana Dungeon at ${pos.worldX},${pos.worldZ} (manual recovery avoids Wilderness magic door exit)`,
         };
     }
-    if (inBox(pos, 3136, 3263, 9536, 9599)) {
+    if (inZanarisRealm(pos)) {
         return { kind: 'zanaris', stranded: true, autoFixable: true, targetHub: HUB_BANKS.varrockWest, summary: `Zanaris at ${pos.worldX},${pos.worldZ}` };
     }
     // The fenced yard sits inside a hub area, but no walk leaves it: recovery climbs FLUFFS_FENCE.

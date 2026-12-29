@@ -74,7 +74,7 @@ test.concurrent('planTripOffThreadOutcome distinguishes unavailable, timeout, bu
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 45000), { plan: null, status: 'timeout' });
         assert.ok(performance.now() - start < 2800);
         assert.equal(await delayed, null);
-        assert.equal(coldAltar.trip.key, '3224,3202,0,3243,3206,0');
+        assert.equal(coldAltar.trip.key, '3224,3202,0,3243,3208,0');
         mode = 'warm';
         assert.equal(await coldAltar.trip.prepare(), 'ok');
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: { cost: 239, legs: [] }, status: 'ok', timing: { cached: true } });

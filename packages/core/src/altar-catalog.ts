@@ -3,6 +3,7 @@ import { offThreadRouteWanted, planTripOffThreadOutcome, rememberColdTrip } from
 import { loadTravel, travelAllowed, type TravelNeed } from './travel';
 import { planTripOutcome, type BankStock, type TripPlan } from './trip';
 import type { Account, RouteOptions, Tile, World } from './world';
+import { inZanaris, surfaceTile } from './zanaris';
 
 export interface PrayerAltar {
     id: number;
@@ -18,10 +19,10 @@ export interface PrayerAltar {
 }
 
 export const PRAYER_ALTARS: readonly PrayerAltar[] = [
-    { id: 409, name: 'Lumbridge Church Altar', x: 3243, z: 3205, level: 0, stand: { x: 3243, z: 3206, level: 0 }, safe: true },
+    { id: 409, name: 'Lumbridge Church Altar', x: 3243, z: 3207, level: 0, stand: { x: 3243, z: 3208, level: 0 }, safe: true },
     { id: 409, name: 'Varrock East Church Altar', x: 3253, z: 3486, level: 0, stand: { x: 3253, z: 3487, level: 0 }, safe: true },
     { id: 409, name: 'Varrock Palace Chapel Altar', x: 3208, z: 3494, level: 1, stand: { x: 3208, z: 3493, level: 1 }, safe: true },
-    { id: 411, name: 'Varrock South-East Chaos Altar', x: 3259, z: 3381, level: 0, stand: { x: 3259, z: 3382, level: 0 }, safe: true },
+    { id: 61, name: 'Varrock South-East Chaos Altar', x: 3259, z: 3381, level: 0, stand: { x: 3259, z: 3382, level: 0 }, safe: true },
     {
         id: 2640,
         name: 'Edgeville Monastery Prayer Guild Altar',
@@ -175,15 +176,15 @@ export function rankAltarCandidates(
         fixedTravels = [];
     }
 
+    const plane = (t: Tile) => inZanaris(t) ? 2 : t.z >= 6400 ? 1 : 0;
     const planeLb = (a: Tile, b: Tile) =>
-        (a.z >= 6400) === (b.z >= 6400) ? Math.max(0, cheb(a, b) - 1) : 0;
+        plane(a) === plane(b) ? Math.max(0, cheb(a, b) - 1) : 0;
     // The estimate of a walk between the planes counts an underground tile (z 6400 and up) at its surface z. The lower
     // bound (planeLb) counts it 0, and as the reach of a fixed travel's start it ranked the Kalphite burrow exit
     // (3483,9509 to 3226,3108) as a free way to Lumbridge: from 2527,3413 Lumbridge Church (est 103, route cost 760,
     // 19 to 45 s to search) went before East Ardougne Church (est 105, cost 164, 0.1 s), and the 5 s live pick ended on
     // it (route chains 50054769635 and 50051113099, plan-05-fight-arena).
-    const surface = (t: Tile): Tile => t.z >= 6400 ? { ...t, z: t.z - 6400 } : t;
-    const planeEst = (a: Tile, b: Tile) => cheb(surface(a), surface(b));
+    const planeEst = (a: Tile, b: Tile) => plane(a) === 2 && plane(b) === 2 ? cheb(a, b) : cheb(surfaceTile(a), surfaceTile(b));
     const dest = opts.destination;
     const entryEst = (p: Tile): number => {
         let best = planeEst(from, p);

@@ -13,6 +13,7 @@ import { combatDescend } from '../combat/melee-gather';
 import { countById } from '../../../core/src/inventory-count';
 import { readStatusRow } from '../../../core/src/practice-paths';
 import { holdSessionPrayer } from '../../../core/src/prayer-guard';
+import { surfaceTile } from '../../../core/src/zanaris';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -80,8 +81,8 @@ export function prayerTravelBank(p: { worldX: number; worldZ: number; level: num
     try {
         return prayerBank(p);
     } catch {
-        const z = p.worldZ >= 6400 ? p.worldZ - 6400 : p.worldZ;
-        const d = (b: { x: number; z: number }) => Math.max(Math.abs(p.worldX - b.x), Math.abs(z - b.z));
+        const { x, z } = surfaceTile({ x: p.worldX, z: p.worldZ, level: p.level });
+        const d = (b: { x: number; z: number }) => Math.max(Math.abs(x - b.x), Math.abs(z - b.z));
         return PRAYER_BANKS.reduce((best, b) => (d(b) < d(best) ? b : best));
     }
 }

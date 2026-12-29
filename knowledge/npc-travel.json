@@ -42,7 +42,7 @@
      "x": 3028,
      "z": 3216,
      "level": 0,
-     "src": "maps/m47_50.jm2:10010"
+     "src": "maps/m47_50.jm2:10007"
     }
    ],
    "to": {
@@ -73,7 +73,7 @@
      "z": 3144,
      "level": 1,
      "distance": 1,
-     "src": "maps/m46_49.jm2:5217",
+     "src": "maps/m46_49.jm2:5249",
      "handler": "scripts/general_use/scripts/gangplank.rs2:28"
     }
    },
@@ -109,7 +109,7 @@
      "x": 3028,
      "z": 3221,
      "level": 0,
-     "src": "maps/m47_50.jm2:10011"
+     "src": "maps/m47_50.jm2:10008"
     }
    ],
    "to": {
@@ -140,7 +140,7 @@
      "z": 3144,
      "level": 1,
      "distance": 1,
-     "src": "maps/m46_49.jm2:5217",
+     "src": "maps/m46_49.jm2:5249",
      "handler": "scripts/general_use/scripts/gangplank.rs2:28"
     }
    },
@@ -176,7 +176,7 @@
      "x": 3026,
      "z": 3217,
      "level": 0,
-     "src": "maps/m47_50.jm2:10009"
+     "src": "maps/m47_50.jm2:10006"
     }
    ],
    "to": {
@@ -207,7 +207,7 @@
      "z": 3144,
      "level": 1,
      "distance": 1,
-     "src": "maps/m46_49.jm2:5217",
+     "src": "maps/m46_49.jm2:5249",
      "handler": "scripts/general_use/scripts/gangplank.rs2:28"
     }
    },
@@ -224,12 +224,12 @@
     "debugname": "captain_barnaby",
     "name": "Captain Barnaby",
     "id": 381,
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:590"
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:602"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:596",
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:608",
     "trigger": "scripts/areas/area_ardougne_east/scripts/captain_barnaby.rs2:1"
    },
    "options": [
@@ -416,13 +416,13 @@
      "x": 2953,
      "z": 3147,
      "level": 0,
-     "src": "maps/m46_49.jm2:5457"
+     "src": "maps/m46_49.jm2:5489"
     },
     {
      "x": 2955,
      "z": 3146,
      "level": 0,
-     "src": "maps/m46_49.jm2:5458"
+     "src": "maps/m46_49.jm2:5490"
     }
    ],
    "fromFilter": {
@@ -464,7 +464,7 @@
      "z": 3217,
      "level": 1,
      "distance": 1,
-     "src": "maps/m47_50.jm2:8788",
+     "src": "maps/m47_50.jm2:8785",
      "handler": "scripts/general_use/scripts/gangplank.rs2:28"
     }
    },
@@ -500,19 +500,19 @@
      "x": 3045,
      "z": 3236,
      "level": 0,
-     "src": "maps/m47_50.jm2:10013"
+     "src": "maps/m47_50.jm2:10010"
     },
     {
      "x": 3046,
      "z": 3234,
      "level": 0,
-     "src": "maps/m47_50.jm2:10015"
+     "src": "maps/m47_50.jm2:10012"
     },
     {
      "x": 3049,
      "z": 3235,
      "level": 0,
-     "src": "maps/m47_50.jm2:10017"
+     "src": "maps/m47_50.jm2:10014"
     }
    ],
    "to": {
@@ -631,7 +631,7 @@
      "z": 3232,
      "level": 1,
      "distance": 1,
-     "src": "maps/m47_50.jm2:9173",
+     "src": "maps/m47_50.jm2:9170",
      "handler": "scripts/general_use/scripts/gangplank.rs2:28"
     }
    },
@@ -646,18 +646,18 @@
     "debugname": "captain_shanks",
     "name": "Captain Shanks",
     "id": 518,
-    "src": "scripts/_unpack/225/all.npc:5292"
+    "src": "scripts/_unpack/225/all.npc:5303"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/_unpack/225/all.npc:5298",
+    "src": "scripts/_unpack/225/all.npc:5309",
     "trigger": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:1"
    },
    "options": [
     {
      "text": "Khazard Port please.",
-     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:21"
+     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:27"
     }
    ],
    "from": [
@@ -673,10 +673,10 @@
     "z": 3150,
     "level": 0,
     "raw": "0_41_49_56_14",
-    "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:35",
+    "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:41",
     "steps": [
-     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:35",
-     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:74"
+     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:41",
+     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:80"
     ]
    },
    "fare": {
@@ -685,19 +685,19 @@
     "rule": "One shiloshipticket per trip: 25 coins from Seravel in Shilo Village, or ~random_range(26, 45) coins from Captain Shanks when no ticket is held.",
     "ruleSrc": [
      "scripts/areas/area_shilo/scripts/seravel.rs2:15",
-     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:8"
+     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:14"
     ]
    },
    "items": [
     {
      "item": "shiloshipticket",
      "use": "consumed",
-     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:33"
+     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:39"
     },
     {
      "item": "karamja_rum",
      "use": "confiscated",
-     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:68"
+     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:74"
     }
    ],
    "requires": [
@@ -728,18 +728,18 @@
     "debugname": "captain_shanks",
     "name": "Captain Shanks",
     "id": 518,
-    "src": "scripts/_unpack/225/all.npc:5292"
+    "src": "scripts/_unpack/225/all.npc:5303"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/_unpack/225/all.npc:5298",
+    "src": "scripts/_unpack/225/all.npc:5309",
     "trigger": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:1"
    },
    "options": [
     {
      "text": "Port Sarim please.",
-     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:21"
+     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:27"
     }
    ],
    "from": [
@@ -755,10 +755,10 @@
     "z": 3235,
     "level": 0,
     "raw": "0_47_50_39_35",
-    "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:41",
+    "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:47",
     "steps": [
-     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:41",
-     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:74"
+     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:47",
+     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:80"
     ]
    },
    "fare": {
@@ -767,19 +767,19 @@
     "rule": "One shiloshipticket per trip: 25 coins from Seravel in Shilo Village, or ~random_range(26, 45) coins from Captain Shanks when no ticket is held.",
     "ruleSrc": [
      "scripts/areas/area_shilo/scripts/seravel.rs2:15",
-     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:8"
+     "scripts/areas/area_karamja/scripts/captain_shanks.rs2:14"
     ]
    },
    "items": [
     {
      "item": "shiloshipticket",
      "use": "consumed",
-     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:40"
+     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:46"
     },
     {
      "item": "karamja_rum",
      "use": "confiscated",
-     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:68"
+     "src": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:74"
     }
    ],
    "requires": [
@@ -829,7 +829,7 @@
      "x": 3046,
      "z": 3207,
      "level": 1,
-     "src": "maps/m47_50.jm2:10019"
+     "src": "maps/m47_50.jm2:10016"
     }
    ],
    "to": {
@@ -866,12 +866,12 @@
     "debugname": "holgartland",
     "name": "Holgart",
     "id": 700,
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:767"
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:779"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:771",
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:783",
     "trigger": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:1"
    },
    "options": [
@@ -939,12 +939,12 @@
     "debugname": "holgartplatform",
     "name": "Holgart",
     "id": 699,
-    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:68"
+    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:69"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:72",
+    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:73",
     "trigger": "scripts/areas/area_fishing_platform/scripts/holgart_platform.rs2:1"
    },
    "options": [
@@ -1006,12 +1006,12 @@
     "debugname": "holgartsunkboat",
     "name": "Holgart",
     "id": 698,
-    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:44"
+    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:45"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:48",
+    "src": "scripts/areas/area_fishing_platform/configs/fishing_platform.npc:49",
     "trigger": "scripts/areas/area_fishing_platform/scripts/holgart_island.rs2:1"
    },
    "options": [],
@@ -1126,12 +1126,12 @@
     "debugname": "viking_sailor",
     "name": "Sailor",
     "id": 1304,
-    "src": "scripts/quests/quest_viking/configs/viking.npc:1120"
+    "src": "scripts/quests/quest_viking/configs/viking.npc:1121"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/quests/quest_viking/configs/viking.npc:1125",
+    "src": "scripts/quests/quest_viking/configs/viking.npc:1126",
     "trigger": "scripts/quests/quest_viking/scripts/viking_sailor.rs2:1"
    },
    "options": [
@@ -1192,12 +1192,12 @@
     "debugname": "dragonslayer_ned",
     "name": "Ned",
     "id": 743,
-    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:37"
+    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:36"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:43",
+    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:42",
     "trigger": "scripts/quests/quest_dragon/scripts/dragonslayer_ned.rs2:1"
    },
    "options": [
@@ -1269,12 +1269,12 @@
     "debugname": "brimhavencartdriver",
     "name": "Hajedy",
     "id": 510,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.npc:124"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.npc:125"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.npc:130",
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.npc:131",
     "trigger": "scripts/areas/area_brimhaven/scripts/hajedy.rs2:9"
    },
    "options": [
@@ -1359,7 +1359,7 @@
      "x": 2834,
      "z": 2954,
      "level": 0,
-     "src": "maps/m44_46.jm2:9681"
+     "src": "maps/m44_46.jm2:9680"
     }
    ],
    "to": {
@@ -1422,13 +1422,13 @@
      "x": 3267,
      "z": 3226,
      "level": 0,
-     "src": "maps/m51_50.jm2:5588"
+     "src": "maps/m51_50.jm2:5580"
     },
     {
      "x": 3267,
      "z": 3229,
      "level": 0,
-     "src": "maps/m51_50.jm2:5589"
+     "src": "maps/m51_50.jm2:5581"
     }
    ],
    "to": {
@@ -1487,13 +1487,13 @@
      "x": 3268,
      "z": 3226,
      "level": 0,
-     "src": "maps/m51_50.jm2:5590"
+     "src": "maps/m51_50.jm2:5582"
     },
     {
      "x": 3268,
      "z": 3229,
      "level": 0,
-     "src": "maps/m51_50.jm2:5591"
+     "src": "maps/m51_50.jm2:5583"
     }
    ],
    "to": {
@@ -1555,7 +1555,7 @@
      "x": 3303,
      "z": 3118,
      "level": 0,
-     "src": "maps/m51_48.jm2:4422"
+     "src": "maps/m51_48.jm2:4428"
     }
    ],
    "to": {
@@ -1625,7 +1625,7 @@
      "x": 2857,
      "z": 2963,
      "level": 0,
-     "src": "maps/m44_46.jm2:9688"
+     "src": "maps/m44_46.jm2:9687"
     }
    ],
    "to": {
@@ -1693,7 +1693,7 @@
      "x": 3304,
      "z": 3123,
      "level": 0,
-     "src": "maps/m51_48.jm2:4424"
+     "src": "maps/m51_48.jm2:4430"
     }
    ],
    "to": {
@@ -1740,12 +1740,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -1762,7 +1762,7 @@
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^ta_quir_priw (calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:27"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:34"
    },
    "to": {
     "x": 2971,
@@ -1774,7 +1774,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:1"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -1788,12 +1788,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -1817,12 +1817,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -1839,7 +1839,7 @@
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^ta_quir_priw (calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:27"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:34"
    },
    "to": {
     "x": 2850,
@@ -1851,7 +1851,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:3"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -1865,12 +1865,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -1894,12 +1894,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -1916,7 +1916,7 @@
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^ta_quir_priw (calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:27"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:34"
    },
    "to": {
     "x": 3320,
@@ -1928,7 +1928,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:4"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -1942,12 +1942,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -1971,12 +1971,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -1993,7 +1993,7 @@
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^ta_quir_priw (calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:27"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:34"
    },
    "to": {
     "x": 3284,
@@ -2005,7 +2005,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:5"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -2019,12 +2019,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -2048,12 +2048,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -2070,7 +2070,7 @@
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^gandius (Gandius, calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:36"
    },
    "to": {
     "x": 2465,
@@ -2082,7 +2082,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:2"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -2096,12 +2096,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -2123,12 +2123,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -2140,12 +2140,12 @@
      "x": 2847,
      "z": 3499,
      "level": 0,
-     "src": "maps/m44_54.jm2:5709"
+     "src": "maps/m44_54.jm2:5711"
     }
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^sindarpos (Sindarpos, calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:33"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:40"
    },
    "to": {
     "x": 2465,
@@ -2157,7 +2157,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:2"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -2171,12 +2171,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -2198,12 +2198,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Can you take me on the glider?",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:117"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:134"
     }
    ],
    "button": {
@@ -2215,12 +2215,12 @@
      "x": 3284,
      "z": 3212,
      "level": 0,
-     "src": "maps/m51_50.jm2:5592"
+     "src": "maps/m51_50.jm2:5584"
     }
    ],
    "fromFilter": {
     "rule": "pilot within 8 tiles of ^kar_hewo (Kar-Hewo, calc_gliderstart)",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:31"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:38"
    },
    "to": {
     "x": 2465,
@@ -2232,7 +2232,7 @@
      "scripts/areas/area_gnome/configs/glider.constant:2"
     ],
     "radius": 1,
-    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:22"
+    "radiusSrc": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:29"
    },
    "fare": {
     "coins": 0,
@@ -2246,12 +2246,12 @@
      "op": "=",
      "constant": "grandtree_complete",
      "value": 160,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
     }
    ],
    "members": {
     "checked": true,
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:116"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:133"
    },
    "deck": {
     "onDeck": false
@@ -2273,12 +2273,12 @@
     "index": 1,
     "label": "Talk-to",
     "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
-    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
+    "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:69"
    },
    "options": [
     {
      "text": "Take me to Karamja please!",
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:92"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:109"
     }
    ],
    "from": [
@@ -2291,16 +2291,16 @@
    ],
    "fromFilter": {
     "rule": "pilot in 3_38_54_31_43..3_38_54_35_47",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:86"
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:103"
    },
    "to": {
     "x": 2917,
     "z": 3058,
     "level": 0,
     "raw": "0_45_47_37_50",
-    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:98",
+    "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:115",
     "steps": [
-     "scripts/areas/area_gnome/scripts/gnome_glider.rs2:98"
+     "scripts/areas/area_gnome/scripts/gnome_glider.rs2:115"
     ]
    },
    "fare": {
@@ -2315,7 +2315,7 @@
      "op": "=",
      "constant": "grandtree_released_prison",
      "value": 80,
-     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:86"
+     "src": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:103"
     }
    ],
    "members": {
@@ -2592,16 +2592,16 @@
    ],
    "fromFilter": {
     "rule": "Lumdo outside 0_43_42 (Ape Atoll) and 0_42_143",
-    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:5"
+    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:2"
    },
    "to": {
     "x": 2802,
     "z": 2707,
     "level": 0,
     "raw": "0_43_42_50_19",
-    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:24",
+    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:21",
     "steps": [
-     "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:24"
+     "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:21"
     ]
    },
    "fare": {
@@ -2616,7 +2616,7 @@
      "op": "=",
      "constant": "lumdo_travelled",
      "value": 3,
-     "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:18"
+     "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:15"
     }
    ],
    "members": {
@@ -2657,16 +2657,16 @@
    ],
    "fromFilter": {
     "rule": "Lumdo inside 0_43_42 (Ape Atoll)",
-    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:5"
+    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:2"
    },
    "to": {
     "x": 2894,
     "z": 2726,
     "level": 0,
     "raw": "0_45_42_14_38",
-    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:11",
+    "src": "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:8",
     "steps": [
-     "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:11"
+     "scripts/quests/quest_mm/scripts/mm_lumdo.rs2:8"
     ]
    },
    "fare": {
@@ -2693,13 +2693,13 @@
     "debugname": "ardounge_wizard",
     "name": "Wizard Cromperty",
     "id": 844,
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:539"
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:545"
    },
    "op": {
     "index": 3,
     "label": "Teleport",
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:546",
-    "trigger": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:9"
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:552",
+    "trigger": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:13"
    },
    "options": [],
    "from": [
@@ -2905,7 +2905,7 @@
      "x": 3253,
      "z": 3402,
      "level": 0,
-     "src": "maps/m50_53.jm2:12919"
+     "src": "maps/m50_53.jm2:12920"
     }
    ],
    "to": null,
@@ -3683,26 +3683,26 @@
     "debugname": "ardounge_wizard",
     "name": "Wizard Cromperty",
     "id": 844,
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:539"
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:545"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:545",
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:551",
     "trigger": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:1"
    },
    "options": [
     {
      "text": "So what have you invented?",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:4"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:5"
     },
     {
      "text": "Can I be teleported please?",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:27"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:31"
     },
     {
      "text": "Yes, that sounds good. Teleport me!",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:53"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:57"
     }
    ],
    "from": [
@@ -3718,9 +3718,9 @@
     "z": 3271,
     "level": 0,
     "raw": "0_41_51_25_7",
-    "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:74",
+    "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:78",
     "steps": [
-     "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:74"
+     "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:78"
     ]
    },
    "fare": {
@@ -3735,14 +3735,14 @@
      "op": "<",
      "constant": "totem_complete",
      "value": 5,
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:57"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:61"
     },
     {
      "varp": "totemquest",
      "op": "<",
      "constant": "totem_crate_delivered",
      "value": 3,
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:75"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:79"
     }
    ],
    "members": {
@@ -3764,26 +3764,26 @@
     "debugname": "ardounge_wizard",
     "name": "Wizard Cromperty",
     "id": 844,
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:539"
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:545"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:545",
+    "src": "scripts/areas/area_ardougne_east/configs/ardougne_east.npc:551",
     "trigger": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:1"
    },
    "options": [
     {
      "text": "So what have you invented?",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:4"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:5"
     },
     {
      "text": "Can I be teleported please?",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:27"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:31"
     },
     {
      "text": "Yes, that sounds good. Teleport me!",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:53"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:57"
     }
    ],
    "from": [
@@ -3799,9 +3799,9 @@
     "z": 3321,
     "level": 0,
     "raw": "0_41_51_14_57",
-    "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:76",
+    "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:80",
     "steps": [
-     "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:76"
+     "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:80"
     ]
    },
    "fare": {
@@ -3816,14 +3816,14 @@
      "op": "<",
      "constant": "totem_complete",
      "value": 5,
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:57"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:61"
     },
     {
      "varp": "totemquest",
      "op": ">=",
      "constant": "totem_crate_delivered",
      "value": 3,
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:75"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:79"
     }
    ],
    "members": {
@@ -3918,12 +3918,12 @@
     "debugname": "elkoy",
     "name": "Elkoy",
     "id": 473,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:822"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:823"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:828",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:829",
     "trigger": "scripts/areas/area_gnome/scripts/elkoy.rs2:1"
    },
    "options": [
@@ -3937,7 +3937,7 @@
      "x": 2504,
      "z": 3191,
      "level": 0,
-     "src": "maps/m39_49.jm2:6802"
+     "src": "maps/m39_49.jm2:6805"
     }
    ],
    "to": {
@@ -3985,12 +3985,12 @@
     "debugname": "elkoy_village",
     "name": "Elkoy",
     "id": 474,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:841"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:842"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:847",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:848",
     "trigger": "scripts/areas/area_gnome/scripts/elkoy.rs2:11"
    },
    "options": [
@@ -4004,7 +4004,7 @@
      "x": 2514,
      "z": 3159,
      "level": 0,
-     "src": "maps/m39_49.jm2:6811"
+     "src": "maps/m39_49.jm2:6814"
     }
    ],
    "to": {
@@ -4287,7 +4287,7 @@
   },
   {
    "npc": "gujuo",
-   "src": "scripts/quests/quest_legends/scripts/gujuo.rs2:613",
+   "src": "scripts/quests/quest_legends/scripts/gujuo.rs2:614",
    "reason": "Gujuo has no static spawn (npcs.json spawns empty)."
   },
   {

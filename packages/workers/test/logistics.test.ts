@@ -196,10 +196,10 @@ describe('WorkerModule logistics contract and dispatch', () => {
         expect(findLogisticsRole('foodcourier')?.role).toBe('food-courier');
         expect(findLogisticsRole('make-wine-order')?.role).toBe('wine-stock');
         expect(findLogisticsRole('fleet-inspect')?.role).toBe('inspect');
-        expect(resolveLogisticsStep('pray-at-altar', ['ALTAR=3243,3205'])).toEqual({
+        expect(resolveLogisticsStep('pray-at-altar', ['ALTAR=3243,3208'])).toEqual({
             script: 'scripts/aio-logistics.ts',
             args: ['restore-prayer'],
-            env: { ALTAR: '3243,3205' },
+            env: { ALTAR: '3243,3208' },
         });
         expect(resolveLogisticsStep('recover-trapped', ['600', 'CAP=700'])).toEqual({
             script: 'scripts/aio-logistics.ts',

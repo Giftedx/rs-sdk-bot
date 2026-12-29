@@ -5,6 +5,8 @@ export const PROTECT = { magic: 12, missiles: 13, melee: 14 } as const;
 const PROTECT_ITEM = 8;
 // vendor/rs-sdk/sdk/types.ts PRAYER_LEVELS.
 const LEVEL: Record<number, number> = { 1: 4, 2: 7, 4: 13, 5: 16, 8: 25, 10: 31, 11: 34, 12: 37, 13: 40, 14: 43 };
+/** The Prayer level that a prayer needs. */
+export const prayerLevelOf = (prayer: number): number => LEVEL[prayer] ?? Infinity;
 // Strength and Attack prayers, the strongest first (5%, 10%, 15%).
 const STRENGTH = [10, 4, 1], ATTACK = [11, 5, 2];
 /** A Strength or Attack prayer: it helps only while the account attacks. */

@@ -776,11 +776,11 @@ export async function pullArdyLever(q: QuestPrepHandle): Promise<void> {
     if (z(q) <= 3800) await q.fail(`pull ardy lever failed at ${x(q)},${z(q)}`);
 }
 
-/** The Mage Arena cellar with Gundai's bank and Lundail's shop (maps/m39_73.jm2). Its only way out is the ladder to the hut behind the webs. */
+/** The Mage Arena cellar with Gundai's bank and Lundail's shop (maps/m39_73.jm2). Its only way out on foot is the lever to the hut behind the webs. */
 export function inLundailCellar(p: LevelPos): boolean {
     return !!p && p.level === 0 && p.worldX >= 2528 && p.worldX <= 2559 && p.worldZ >= 4704 && p.worldZ <= 4735;
 }
-/** The Wilderness between that ladder and the Deserted Keep lever. */
+/** The Wilderness between the lever of the hut and the Deserted Keep lever. */
 export function onLundailWay(p: LevelPos): boolean {
     return !!p && p.level === 0 && p.worldX >= 3085 && p.worldX <= 3165 && p.worldZ >= 3915 && p.worldZ <= 3965;
 }
@@ -891,7 +891,7 @@ export async function lundailWayIn(q: QuestPrepHandle, slashId: number): Promise
     if (hut.length) await q.walk('to mage bank hut lundail', hut);
     await slashLundailWeb(q, slashId, 'lundail web 2 in', 3095, 3957, 3094, 3957, () => x(q) <= 3094);
     await slashLundailWeb(q, slashId, 'lundail web 3 in', 3093, 3957, 3092, 3957, () => x(q) <= 3092);
-    await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
+    await opUntilLoc(q, 'lundail lever in', { id: 5959, x: 3090, z: 3956 }, 1, () => z(q) > 4600);
 }
 
 /** Ardougne Teleport out of Lundail's cellar, which lies outside the Wilderness zones: no web, no lever and no deep Wilderness. */
@@ -916,9 +916,9 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: 
         if (landed) return;
     }
     if (inLundailCellar(q.pos())) {
-        await fromBank(q, () => q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]));
+        await fromBank(q, () => q.walk('to lundail lever out', [{ x: 2539, z: 4713, tol: 2 }]));
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
-        await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
+        await opUntilLoc(q, 'lundail lever out', { id: 5960, x: 2539, z: 4712 }, 1, () => z(q) < 4600);
     }
     if (inLundailHut(q.pos())) {
         await slashLundailWeb(q, slashId, 'lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);

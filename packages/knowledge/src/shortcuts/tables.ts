@@ -29,6 +29,9 @@ export const LOC_SHAPES = [
 // Random events are off on this server; doors.json owns door and gate opening.
 export const SKIP_CALL_FILE = /^scripts\/(macro events|doors)\//;
 export const SKIP_CALL_NAME = /^(open_and_close_\w+|open_door\w*|close_door\w*|open_gate\w*|close_gate\w*|doubledoor\w*|open_double\w*|open_outer_gate)$/;
+// Taking off a worn item moves a player only inside Dondakan's rock (dwarfrock_rock.rs2): the item checks after a teleport
+// give no second landing.
+export const STILL_PROCS: ReadonlySet<string> = new Set(['unequip', 'unequip_effect']);
 export const SKIP_VALUE_FILE = /^scripts\/macro events\//;
 
 export const MOVE_TEXT = /\b(p_telejump|p_teleport|p_exactmove|p_walk)\s*\(|~(forcemove|forcewalk2?|agility_\w+|clipped_telewalk|climb_ladder)\s*\(/;

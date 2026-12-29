@@ -247,8 +247,8 @@
  {
   "site": "bank:zanaris-bank:0",
   "name": "Zanaris Bank",
-  "x": 3153,
-  "z": 9578,
+  "x": 2385,
+  "z": 4458,
   "level": 0,
   "requires": [
    [

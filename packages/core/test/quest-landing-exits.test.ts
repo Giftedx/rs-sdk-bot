@@ -34,8 +34,8 @@ const NO_EXIT: Record<string, string[]> = {
     quest_troll_love: ['2772,3834,0', '2790,3794,0', '2799,3794,0'],
     // Mort Myre: the druid jump has an Agility failure roll, and the grotto door is a parser gap.
     quest_druidspirit: ['3440,3337,0', '3442,9734,0', '3442,9734,1'],
-    // The Myreque hideout's far cave and the Mort'ton boat landing.
-    quest_routequest: ['3477,9845,0', '3498,3380,0'],
+    // The Myreque hideout's far cave.
+    quest_routequest: ['3477,9845,0'],
     // The dark stairs and the lift of the haunted mine, whose locs check the cart and lift state.
     quest_hauntedmine: ['2691,4437,0', '2712,4593,0', '2725,4456,0', '2730,4563,0', '2750,4437,0', '2758,4454,0', '2788,4454,0', '2811,4454,0'],
     // The Kharazi jungle and the Legends' cave: cut-through jungle, the ancient gate and the boulder, each with an item

@@ -271,8 +271,8 @@ Ranged it adds is not needed at that point.
   (`doorman.rs2`) and the market ladder leaves to Al Kharid (`ladder_fairy.rs2`).
 - **Claim.** One run brings dragon longswords from Jakut to the Al Kharid bank. **Conditions.**
   `packages/workers/src/market/shop-buy.ts` profile `jukat`: the dramen staff, a diamond and the coins from the bank, the swamp shed,
-  the market door from the west (3237,9558; the engine refuses a walk round it: a walk from the entry to Jakut
-  stopped on 3237,9560), the doormen's dialogue, the shop, the ladder, the weapon the staff took the place of wielded
+  the market door from the west (2469,4438; the engine refuses a walk round it: a walk from the entry to Jakut
+  stopped on 2469,4440), the doormen's dialogue, the shop, the ladder, the weapon the staff took the place of wielded
   again outside. The first sword costs 100,000 and one from an emptied shelf 101,000. **Evidence.** Bench
   `extra:shop-jukat` (three swords from Ardougne, a rune scimitar worn at the start and at the end).
 - **Claim.** Other players empty Jakut's shelf on the live server, and a buy request sent each tick takes a
@@ -334,7 +334,7 @@ Ranged it adds is not needed at that point.
   Taverley ladder (1759 at 2884,3397), the gate (2623 at 2924,9803, dusty key 1590), then `BLACK_ENTRY`. The lair has
   no way straight west: a walk from 2895,9793 to 2850,9809 stopped at 2881,9810. The key cannot be traded;
   `scripts/dusty-key.ts` gets it (the Jailer, Velrak's cell, the dialogue): practice from the Ardougne north bank,
-  `RESULT ok dustyKey=1`, 950 ticks, `hpMin=99`; from inside Zanaris (3220,9592), 589 ticks. The worker takes only
+  `RESULT ok dustyKey=1`, 950 ticks, `hpMin=99`; from inside Zanaris (2452,4472), 589 ticks. The worker takes only
   Taverley dungeon's map squares for the dungeon: live, a run that started in Zanaris looked for the Jailer there.
 - **Claim.** At the blue dragon safespot a kill starts with 30 arrows, and a trip starts with 100. **Conditions.** Magic
   shortbow, iron arrows, `CAMP_KILL_ARROWS` in `packages/workers/src/combat/ranged-dragons.ts`. A live kill takes 11 to 24

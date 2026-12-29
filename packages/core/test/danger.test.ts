@@ -329,19 +329,18 @@ test('withDanger and withOpened never call changeFloor on unallocated zones', ()
     expect(closed.size).toBe(0);
 });
 
-test('guardRoute never allocates unallocated map-edge zones such as m56_55 beside Fenkenstrain swamp', async () => {
+test('guardRoute never allocates unallocated map-edge zones such as m56_56 north of Fenkenstrain swamp', async () => {
     const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
     const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
     pf.initPathfinding();
-    expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+    expect(grid.isZoneAllocated(3584, 3584, 0)).toBe(false);
     // Reproduces route-worker warmWorld() (combat 3, HP 10) and avoidHarm=true across Fenkenstrain swamp.
     guardRoute(grid, { skills: {}, varps: {}, items: [] } as any, [{ x: 3222, z: 3218, level: 0 }], () => 0);
     guardRoute(grid, { skills: {}, varps: {}, items: [], avoidHarm: true } as any, [{ x: 3548, z: 3534, level: 0 }, { x: 3607, z: 3491, level: 0 }], () => 0);
-    expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+    expect(grid.isZoneAllocated(3584, 3584, 0)).toBe(false);
     const corners = pf.findLongPath(0, 3548, 3534, 3607, 3491, 500) as { x: number; z: number }[];
     expect(corners.length).toBeGreaterThan(0);
-    expect(corners.some(c => c.x >= 3584 && c.z >= 3520)).toBe(false);
-    expect(corners.some(c => c.x === 3580 && c.z === 3525)).toBe(false);
+    expect(corners.some(c => c.x >= 3584 && c.z >= 3584)).toBe(false);
 });
 
 test('guardWalk keeps non-Wilderness Edgeville walks out of Level 1 Wilderness while preserving intentional Wilderness entry/exit', async () => {
@@ -412,7 +411,7 @@ test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths matc
         { x: 3224, z: 3218, level: 0 }, // allocated walkable (opened in nested scope)
         { x: 3225, z: 3218, level: 0 }, // allocated walkable (extra keep for keepLen > 2)
         { x: 3226, z: 3218, level: 0 }, // allocated walkable (extra keep for keepLen > 2)
-        { x: 3584, z: 3520, level: 0 }, // unallocated void zone
+        { x: 3584, z: 3584, level: 0 }, // unallocated void zone
     ];
     const sortedPacked = Int32Array.from(sampleTiles.map(t => pack(t.level, t.x, t.z))).sort();
     const readMasks = (tiles: { x: number; z: number; level: number }[]) => tiles.map(t => {
@@ -432,7 +431,7 @@ test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths matc
                 closedLookup: Array.from(closedOf([sampleTiles[0]!, sampleTiles[1]!, sampleTiles[2]!, sampleTiles[5]!])),
                 masks: readMasks(sampleTiles),
             };
-            const innerSnap = withOpened(g, Int32Array.from([pack(0, 3224, 3218), pack(0, 3584, 3520)]), 'esc', () => ({
+            const innerSnap = withOpened(g, Int32Array.from([pack(0, 3224, 3218), pack(0, 3584, 3584)]), 'esc', () => ({
                 kept: [...activeDanger()!.kept].sort(),
                 floorOpen: !grid.isFlagged(3224, 3218, 0, FLOOR),
                 masks: readMasks(sampleTiles),
@@ -447,7 +446,7 @@ test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths matc
             const fallbackRes = runDangerProbe(fallbackGrid, keep, tilesArg);
             expect(directRes).toEqual(fallbackRes);
             expect(readMasks(sampleTiles)).toEqual(beforeMasks);
-            expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+            expect(grid.isZoneAllocated(3584, 3584, 0)).toBe(false);
         }
     }
     // guardRoute's cached route tiles take the compiled static path on the WASM grid; the wrapper takes the per-tile path.
@@ -497,7 +496,7 @@ test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths matc
     expect(readMasks(watchBox)).toEqual(boxBefore);
     expect(() => withDoorPolicy(grid, blocks, () => { throw Error('door-boom'); })).toThrow('door-boom');
     expect(readMasks(watchBox)).toEqual(boxBefore);
-    expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+    expect(grid.isZoneAllocated(3584, 3584, 0)).toBe(false);
 });
 
 test('escapeTiles default spatial index matches linear scan across accounts and levels', () => {

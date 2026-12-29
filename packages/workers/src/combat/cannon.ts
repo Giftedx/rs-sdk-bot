@@ -372,7 +372,8 @@ export const levelsMet = (levels: (k: string) => number, want: Record<string, nu
 };
 
 export const MSB = 861;
-export const MSB_SPECIAL_COST = 350;
+/** magic_shortbow sa_energy (skill_combat/configs/ranged/bows.obj); combat-ranged-cannon.test.ts reads it from gear.json. */
+export const MSB_SPECIAL_COST = 550;
 export const specialDue = (o: { special: boolean; weapon: number | undefined; energy: number | undefined; enabled: number | undefined; fighting: boolean }) =>
     o.special && o.weapon === MSB && o.fighting && o.enabled === 0 && (o.energy ?? 0) >= MSB_SPECIAL_COST;
 

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { loadGear } from '../../packages/knowledge/src/gear-query';
 import { GOD_LOADOUTS } from '../../packages/planner/src/pk-kits';
 import { restockPlan } from '../../packages/workers/src/pvp/wild-rules';
 import marketRows from '../measure/pk-restock-market.json';
@@ -172,6 +171,6 @@ test('the melee list has no dragon scimitar and keeps the dragon longsword and m
         bank: [{ id: 1, name: 'Dragon scimitar', count: 1 }, { id: 1333, name: 'Rune scimitar', count: 1 }], worn: [],
     });
     expect(loadout.melee?.test('Rune scimitar')).toBe(true);
-    // The item does not exist in this revision's content.
-    expect(readFileSync(join(import.meta.dir, '../../vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8')).not.toMatch(/^\d+=dragon_scimitar$/m);
+    // The pilot reads no quest, and the dragon scimitar needs one.
+    expect(loadGear().find(g => g.debugname === 'dragon_scimitar')?.requires.quest).toBe('Monkey Madness');
 });

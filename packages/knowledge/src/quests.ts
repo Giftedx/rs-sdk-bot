@@ -4,8 +4,19 @@ import { cleanLines } from './text';
 export function questFolder(key: string): string {
     if (key === 'fortress') return 'quest_blackknight';
     if (key === 'creatureoffenkenstrain') return 'quest_fenk';
+    if (key === 'ahoy') return 'quest_ghostsahoy';
     return `quest_${key}`;
 }
+
+// The project's name of a quest whose label on the quest list has another spelling. Gates, receipts and saved states use
+// this name.
+const JOURNAL_NAMES: Record<string, string> = {
+    fortress: "Black Knight's Fortress",
+    hero: "Hero's Quest",
+    routequest: 'In Search of the Myreque',
+    mortton: 'Shades of Mortton',
+};
+export const questJournalLabel = (key: string, text: string): string => JOURNAL_NAMES[key] ?? text;
 
 // Quest facts for the planner: progress varp, its complete value, quest points, and the XP rewards.
 // Sources: general/scripts/quests.rs2 [proc,count_questpoints], general/configs/quest.constant,
@@ -130,7 +141,7 @@ export function buildQuests(input: {
         const c = first.completeName;
         const stem = varp.replace(/(?:_quest|quest)$/, '');
         const setsComplete = new RegExp(
-            `%${varp}\\s*=\\s*\\^${c}\\b|~\\w+\\(\\s*\\^${c}\\s*\\)|~cog_update_main_quest_step\\(\\s*\\^${c}\\s*\\)|setbit\\(\\s*%${varp}\\s*,\\s*\\^${c}\\s*\\)`,
+            `%${varp}\\s*=\\s*\\^${c}\\s*;|~\\w+\\(\\s*\\^${c}\\s*\\)|~cog_update_main_quest_step\\(\\s*\\^${c}\\s*\\)|setbit\\(\\s*%${varp}\\s*,\\s*\\^${c}\\s*\\)`,
         );
         const queueComplete = new RegExp(`~send_quest_complete2?\\(\\s*questlist:(?:${varp}|${stem})\\b`);
         let folder = input.varpFolders.get(varp) ?? null;
@@ -143,6 +154,11 @@ export function buildQuests(input: {
             for (const [candidate, files] of input.folderScripts) {
                 if (files.some(f => queueComplete.test(f.text))) { folder = candidate; break; }
             }
+        }
+        // The Feud ends in the script of an area (ali_morrisane.rs2), so its folder comes from the name of the varp.
+        if (!folder) {
+            const named = `quest_${varp.replace(/(?:_var|_quest|quest)$/, '')}`;
+            if (input.folderScripts.has(named)) folder = named;
         }
         // Completion is set directly (`%varp = ^x_complete`), via bitfield (`setbit`), or via a setter/complete queue.
         const xp: Quest['xp'] = [];

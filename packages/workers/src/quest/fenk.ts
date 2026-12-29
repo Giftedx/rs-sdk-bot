@@ -206,26 +206,27 @@ export async function leaveExperimentCavern(s: Session): Promise<{ ok: boolean; 
 
 type Castle = {
     openDoor(label: string, x: number, z: number): Promise<void>;
-    climb(loc: { id: number; x: number; z: number }, level: number): Promise<void>;
+    /** `door` is the one on the way to the stairs. The server shuts it 500 ticks after it opened (clickPastDoor). */
+    climb(loc: { id: number; x: number; z: number }, level: number, door?: { x: number; z: number }): Promise<void>;
 };
 
 // m55_55.jm2: the ground-floor stairwells open onto the garden hall. Upstairs they face the bookcases.
 export async function castleStairs(io: Castle, up: boolean, east: boolean, library = true) {
-    const wing = east ? 'east' : 'west';
+    const wing = east ? 'east' : 'west', x = east ? 3559 : 3537;
+    const landingDoor = { x: east ? 3558 : 3539, z: 3554 }, stairsDoor = { x: east ? 3557 : 3540, z: 3555 };
     const passage = () => io.openDoor('garden passage', 3548, 3551);
     const hall = () => io.openDoor(`${wing} hall`, east ? 3552 : 3545, 3555);
-    const stairs = () => io.openDoor(`${wing} stairwell`, east ? 3557 : 3540, 3555);
-    const landing = () => io.openDoor(`${wing} landing`, east ? 3558 : 3539, 3554);
-    const x = east ? 3559 : 3537;
+    const stairs = () => io.openDoor(`${wing} stairwell`, stairsDoor.x, stairsDoor.z);
+    const landing = () => io.openDoor(`${wing} landing`, landingDoor.x, landingDoor.z);
     if (up) {
         await passage();
         await hall();
         await stairs();
-        await io.climb({ id: 5206, x, z: 3551 }, 1);
+        await io.climb({ id: 5206, x, z: 3551 }, 1, stairsDoor);
         if (library) await landing();
     } else {
         if (library) await landing();
-        await io.climb({ id: 5207, x, z: 3552 }, 0);
+        await io.climb({ id: 5207, x, z: 3552 }, 0, library ? landingDoor : undefined);
         await stairs();
         await hall();
         await passage();
@@ -241,6 +242,10 @@ export async function crossLibraries(io: Pick<Castle, 'openDoor'> & {
     await io.dash('south gallery', 3555, 3549, 2);
     await io.openDoor('east landing', 3558, 3554);
 }
+
+/** True when the bot at `botX` and the stairs at `stairsX` are on two sides of a door in a wall from north to south. */
+export const doorBetween = (botX: number, doorX: number, stairsX: number): boolean =>
+    botX !== doorX && Math.sign(botX - doorX) === Math.sign(doorX - stairsX);
 
 /**
  * Clicks a target behind a door that the server shuts again. The door shut between the bot and Dr Fenkenstrain on the

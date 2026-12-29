@@ -28,7 +28,7 @@ test('known pack runes remain usable when worn equipment is unobserved',()=>{
 });
 
 test('a required combat staff must be observed even when its spell runes are known',()=>{
- const ui=spells(),b={equipment:[{slot:3,id:1409,name:'Staff of iban',count:1}],inventory:[{id:560,name:'Death rune',count:30},{...fire,count:100}],skills:[{name:'Magic',level:50}]};
+ const ui=spells(),b={equipment:[{slot:3,id:1409,name:"Iban's staff",count:1}],inventory:[{id:560,name:'Death rune',count:30},{...fire,count:100}],skills:[{name:'Magic',level:50}]};
  expect(ui.bestSpell({...b,...unknown})).toBeNull();
  for(const flags of knownFlags)expect(ui.bestSpell({...b,...flags})).toMatchObject({name:'Iban Blast',casts:20});
 });

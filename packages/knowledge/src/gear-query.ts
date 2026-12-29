@@ -4,7 +4,7 @@ import { BONUSES } from './gear';
 import { loadGearCatalog } from './runtime-catalog';
 
 export const loadGear = (): Gear[] => loadGearCatalog() as Gear[];
-export const MAXED: Record<Skill, number> = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, slayer: 99 };
+export const MAXED: Record<Skill, number> = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, slayer: 99, agility: 99 };
 
 // combat.dbrow lists spear (controlled, defensive), polearm (no accurate) and whip (no aggressive) styles.
 export function weaponSupportsTrainSkill(item: Gear, trainSkill?: string, allowSharedXp = false): boolean {

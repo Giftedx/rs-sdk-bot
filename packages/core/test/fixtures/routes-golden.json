@@ -110,7 +110,7 @@
           "tolerance": 1
         }
       ],
-      "cost": 91
+      "cost": 94
     }
   },
   {
@@ -712,7 +712,7 @@
             "width": 2,
             "height": 2,
             "blockAccessFlags": 0,
-            "src": "maps/m50_50.jm2:6229",
+            "src": "maps/m50_50.jm2:6328",
             "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
           }
         },
@@ -726,7 +726,7 @@
           "tolerance": 1
         }
       ],
-      "cost": 34
+      "cost": 35
     }
   },
   {
@@ -785,7 +785,7 @@
             "width": 2,
             "height": 2,
             "blockAccessFlags": 0,
-            "src": "maps/m50_50.jm2:6229",
+            "src": "maps/m50_50.jm2:6328",
             "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
           }
         },
@@ -820,7 +820,7 @@
             "width": 2,
             "height": 2,
             "blockAccessFlags": 0,
-            "src": "maps/m50_50.jm2:8461",
+            "src": "maps/m50_50.jm2:9304",
             "configSrc": "scripts/ladders+stairs/configs/stairs.loc:91"
           }
         },
@@ -834,7 +834,7 @@
           "tolerance": 1
         }
       ],
-      "cost": 37
+      "cost": 38
     }
   },
   {
@@ -1051,6 +1051,7 @@
             "run": {
               "how": "npc",
               "npc": "Seaman Lorris",
+              "npcId": 377,
               "op": 1,
               "options": [
                 "Yes please."
@@ -1069,15 +1070,6 @@
             "z": 3146,
             "level": 0
           }
-        },
-        {
-          "kind": "walk",
-          "to": {
-            "x": 2955,
-            "z": 3146,
-            "level": 0
-          },
-          "tolerance": 0
         },
         {
           "kind": "walk",
@@ -1110,6 +1102,7 @@
             "run": {
               "how": "npc",
               "npc": "Customs officer",
+              "npcId": 380,
               "op": 1,
               "options": [
                 "Can I journey on this ship?",
@@ -1141,7 +1134,7 @@
           "tolerance": 1
         }
       ],
-      "cost": 864
+      "cost": 863
     }
   }
 ]

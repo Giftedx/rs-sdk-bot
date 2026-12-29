@@ -7,15 +7,15 @@ import {contentRoot} from '../src/paths';
 const loc=(id:number,x:number,z:number,level=0)=>({id,x,z,level,shape:10,angle:0,src:'fixture.jm2:1'});
 const file='scripts/ladders+stairs/scripts/ladders.rs2';
 
-test('pinned Zanaris ladder takes its named absolute branch before the cellar fallback',()=>{
- const text=readFileSync(join(contentRoot(),file),'utf8');
- const {handlers}=parseTransportHandlers(text,file);
- const {edges}=buildTransports(handlers.filter(h=>h.locName==='ladder_from_cellar'),[loc(1,3222,9588),loc(1,3018,9739)],new Map([[1,'ladder_from_cellar']]));
+test('the Zanaris ladder has its own absolute landing, and a cellar ladder keeps the floor offset',()=>{
+ const exit='scripts/areas/area_lostcity/scripts/zanaris_exit.rs2';
+ const handlers=[exit,file].flatMap(f=>parseTransportHandlers(readFileSync(join(contentRoot(),f),'utf8'),f).handlers);
+ const {edges}=buildTransports(handlers.filter(h=>['zanarisladderout2','ladder_from_cellar'].includes(h.locName)),[loc(1,2452,4471),loc(2,3018,9739)],new Map([[1,'zanarisladderout2'],[2,'ladder_from_cellar']]));
  expect(edges.map(e=>[e.from,e.to,e.exact])).toEqual([
-  [{x:3222,z:9588,level:0},{x:3201,z:3169,level:0},true],
+  [{x:2452,z:4471,level:0},{x:3201,z:3169,level:0},true],
   [{x:3018,z:9739,level:0},{x:3018,z:3339,level:0},false],
  ]);
- expect(edges[0]!.toSrc).toBe(file+':91');
+ expect(edges[0]!.toSrc).toBe(exit+':4');
 });
 
 test('coordinate aliases select the movement destination, never the condition coordinate',()=>{

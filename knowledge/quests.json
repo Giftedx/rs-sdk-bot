@@ -5,7 +5,7 @@
   "complete": 6,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:98",
+  "src": "scripts/general/scripts/quests.rs2:108",
   "takes": [],
   "giveSlots": 0
  },
@@ -18,10 +18,10 @@
    {
     "skill": "mining",
     "xp": 1300,
-    "src": "scripts/quests/quest_doric/scripts/quest_doric.rs2:99"
+    "src": "scripts/quests/quest_doric/scripts/quest_doric.rs2:100"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:101",
+  "src": "scripts/general/scripts/quests.rs2:111",
   "takes": [
    434,
    436,
@@ -38,10 +38,10 @@
    {
     "skill": "cooking",
     "xp": 300,
-    "src": "scripts/quests/quest_cook/scripts/quest_cook.rs2:90"
+    "src": "scripts/quests/quest_cook/scripts/quest_cook.rs2:91"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:104",
+  "src": "scripts/general/scripts/quests.rs2:114",
   "takes": [
    1927,
    1933,
@@ -55,7 +55,7 @@
   "complete": 100,
   "questPoints": 5,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:107",
+  "src": "scripts/general/scripts/quests.rs2:117",
   "takes": [],
   "giveSlots": 0
  },
@@ -68,10 +68,10 @@
    {
     "skill": "magic",
     "xp": 325,
-    "src": "scripts/quests/quest_hetty/scripts/quest_hetty.rs2:11"
+    "src": "scripts/quests/quest_hetty/scripts/quest_hetty.rs2:12"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:110",
+  "src": "scripts/general/scripts/quests.rs2:120",
   "takes": [],
   "giveSlots": 0
  },
@@ -84,20 +84,20 @@
    {
     "skill": "fletching",
     "xp": 262,
-    "src": "scripts/quests/quest_chompybird/scripts/quest_chompybird.rs2:46"
+    "src": "scripts/quests/quest_chompybird/scripts/quest_chompybird.rs2:47"
    },
    {
     "skill": "cooking",
     "xp": 1470,
-    "src": "scripts/quests/quest_chompybird/scripts/quest_chompybird.rs2:47"
+    "src": "scripts/quests/quest_chompybird/scripts/quest_chompybird.rs2:48"
    },
    {
     "skill": "ranged",
     "xp": 735,
-    "src": "scripts/quests/quest_chompybird/scripts/quest_chompybird.rs2:48"
+    "src": "scripts/quests/quest_chompybird/scripts/quest_chompybird.rs2:49"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:113",
+  "src": "scripts/general/scripts/quests.rs2:123",
   "takes": [
    1573,
    1942,
@@ -125,10 +125,10 @@
    {
     "skill": "prayer",
     "xp": 1125,
-    "src": "scripts/quests/quest_priest/scripts/quest_priest.rs2:98"
+    "src": "scripts/quests/quest_priest/scripts/quest_priest.rs2:99"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:116",
+  "src": "scripts/general/scripts/quests.rs2:126",
   "takes": [
    553
   ],
@@ -143,10 +143,10 @@
    {
     "skill": "smithing",
     "xp": 12725,
-    "src": "scripts/quests/quest_squire/scripts/quest_squire.rs2:223"
+    "src": "scripts/quests/quest_squire/scripts/quest_squire.rs2:224"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:119",
+  "src": "scripts/general/scripts/quests.rs2:129",
   "takes": [
    666,
    667,
@@ -165,10 +165,10 @@
    {
     "skill": "magic",
     "xp": 875,
-    "src": "scripts/quests/quest_imp/scripts/quest_imp.rs2:4"
+    "src": "scripts/quests/quest_imp/scripts/quest_imp.rs2:5"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:122",
+  "src": "scripts/general/scripts/quests.rs2:132",
   "takes": [],
   "giveSlots": 1
  },
@@ -181,10 +181,10 @@
    {
     "skill": "herblore",
     "xp": 250,
-    "src": "scripts/quests/quest_druid/scripts/quest_druid.rs2:3"
+    "src": "scripts/quests/quest_druid/scripts/quest_druid.rs2:4"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:125",
+  "src": "scripts/general/scripts/quests.rs2:135",
   "takes": [
    2132,
    2134,
@@ -202,10 +202,10 @@
    {
     "skill": "crafting",
     "xp": 200,
-    "src": "scripts/quests/quest_gobdip/scripts/quest_gobdip.rs2:62"
+    "src": "scripts/quests/quest_gobdip/scripts/quest_gobdip.rs2:63"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:128",
+  "src": "scripts/general/scripts/quests.rs2:138",
   "takes": [
    286,
    287,
@@ -222,10 +222,10 @@
    {
     "skill": "crafting",
     "xp": 150,
-    "src": "scripts/quests/quest_sheep/scripts/quest_sheep.rs2:5"
+    "src": "scripts/quests/quest_sheep/scripts/quest_sheep.rs2:6"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:131",
+  "src": "scripts/general/scripts/quests.rs2:141",
   "takes": [
    1759
   ],
@@ -243,7 +243,7 @@
     "src": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:316"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:134",
+  "src": "scripts/general/scripts/quests.rs2:144",
   "takes": [
    327,
    1552,
@@ -259,7 +259,7 @@
   "complete": 30,
   "questPoints": 3,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:137",
+  "src": "scripts/general/scripts/quests.rs2:147",
   "takes": [
    1929
   ],
@@ -271,7 +271,7 @@
   "complete": 110,
   "questPoints": 3,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:140",
+  "src": "scripts/general/scripts/quests.rs2:150",
   "takes": [
    954,
    1765,
@@ -285,7 +285,7 @@
   "complete": 4,
   "questPoints": 3,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:143",
+  "src": "scripts/general/scripts/quests.rs2:153",
   "takes": [
    1965
   ],
@@ -297,7 +297,7 @@
   "complete": 3,
   "questPoints": 4,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:146",
+  "src": "scripts/general/scripts/quests.rs2:156",
   "takes": [
    272,
    273,
@@ -311,7 +311,7 @@
   "complete": 4,
   "questPoints": 2,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:149",
+  "src": "scripts/general/scripts/quests.rs2:159",
   "takes": [
    431,
    432,
@@ -328,10 +328,10 @@
    {
     "skill": "woodcutting",
     "xp": 2000,
-    "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:104"
+    "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:105"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:152",
+  "src": "scripts/general/scripts/quests.rs2:162",
   "takes": [],
   "giveSlots": 1
  },
@@ -347,7 +347,7 @@
     "src": "scripts/quests/quest_vampire/scripts/quest_vampire.rs2:46"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:155",
+  "src": "scripts/general/scripts/quests.rs2:165",
   "takes": [
    1549
   ],
@@ -362,10 +362,10 @@
    {
     "skill": "thieving",
     "xp": 1775,
-    "src": "scripts/quests/quest_totem/scripts/quest_totem.rs2:163"
+    "src": "scripts/quests/quest_totem/scripts/quest_totem.rs2:164"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:158",
+  "src": "scripts/general/scripts/quests.rs2:168",
   "takes": [
    1858
   ],
@@ -380,10 +380,10 @@
    {
     "skill": "fishing",
     "xp": 2437,
-    "src": "scripts/quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2:112"
+    "src": "scripts/quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2:113"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:161",
+  "src": "scripts/general/scripts/quests.rs2:171",
   "takes": [
    1550
   ],
@@ -398,10 +398,10 @@
    {
     "skill": "strength",
     "xp": 6625,
-    "src": "scripts/quests/quest_scorpcatcher/scripts/quest_scorpcatcher.rs2:60"
+    "src": "scripts/quests/quest_scorpcatcher/scripts/quest_scorpcatcher.rs2:61"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:164",
+  "src": "scripts/general/scripts/quests.rs2:174",
   "takes": [
    463
   ],
@@ -413,7 +413,7 @@
   "complete": 6,
   "questPoints": 3,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:167",
+  "src": "scripts/general/scripts/quests.rs2:177",
   "takes": [
    771
   ],
@@ -428,7 +428,7 @@
   "complete": 4,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:170",
+  "src": "scripts/general/scripts/quests.rs2:180",
   "takes": [
    769
   ],
@@ -443,10 +443,10 @@
    {
     "skill": "mining",
     "xp": 2425,
-    "src": "scripts/quests/quest_elena/scripts/quest_elena.rs2:12"
+    "src": "scripts/quests/quest_elena/scripts/quest_elena.rs2:13"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:173",
+  "src": "scripts/general/scripts/quests.rs2:183",
   "takes": [
    954,
    1503,
@@ -477,7 +477,7 @@
     "src": "scripts/quests/quest_dragon/scripts/quest_dragon.rs2:38"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:176",
+  "src": "scripts/general/scripts/quests.rs2:186",
   "takes": [
    301,
    950,
@@ -497,7 +497,7 @@
   "complete": 12,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:179",
+  "src": "scripts/general/scripts/quests.rs2:189",
   "takes": [
    596,
    1467,
@@ -512,7 +512,7 @@
   "complete": 7,
   "questPoints": 6,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:182",
+  "src": "scripts/general/scripts/quests.rs2:192",
   "takes": [
    32,
    2309
@@ -528,10 +528,10 @@
    {
     "skill": "attack",
     "xp": 11450,
-    "src": "scripts/quests/quest_tree/scripts/quest_tree.rs2:98"
+    "src": "scripts/quests/quest_tree/scripts/quest_tree.rs2:99"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:185",
+  "src": "scripts/general/scripts/quests.rs2:195",
   "takes": [],
   "giveSlots": 3
  },
@@ -544,15 +544,15 @@
    {
     "skill": "attack",
     "xp": 13750,
-    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:493"
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:500"
    },
    {
     "skill": "strength",
     "xp": 13750,
-    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:494"
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:501"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:188",
+  "src": "scripts/general/scripts/quests.rs2:198",
   "takes": [
    293,
    295,
@@ -569,15 +569,15 @@
    {
     "skill": "prayer",
     "xp": 11000,
-    "src": "scripts/quests/quest_grail/scripts/quest_grail.rs2:116"
+    "src": "scripts/quests/quest_grail/scripts/quest_grail.rs2:117"
    },
    {
     "skill": "defence",
     "xp": 15300,
-    "src": "scripts/quests/quest_grail/scripts/quest_grail.rs2:117"
+    "src": "scripts/quests/quest_grail/scripts/quest_grail.rs2:118"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:191",
+  "src": "scripts/general/scripts/quests.rs2:201",
   "takes": [
    16,
    19
@@ -593,10 +593,10 @@
    {
     "skill": "hitpoints",
     "xp": 6325,
-    "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:201"
+    "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:205"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:194",
+  "src": "scripts/general/scripts/quests.rs2:204",
   "takes": [
    1985,
    2407,
@@ -614,10 +614,10 @@
    {
     "skill": "crafting",
     "xp": 1406,
-    "src": "scripts/quests/quest_murder/scripts/quest_murder.rs2:428"
+    "src": "scripts/quests/quest_murder/scripts/quest_murder.rs2:429"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:197",
+  "src": "scripts/general/scripts/quests.rs2:207",
   "takes": [
    1796,
    1797,
@@ -660,10 +660,10 @@
    {
     "skill": "thieving",
     "xp": 1500,
-    "src": "scripts/quests/quest_hazeelcult/scripts/quest_hazeelcult.rs2:172"
+    "src": "scripts/quests/quest_hazeelcult/scripts/quest_hazeelcult.rs2:173"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:200",
+  "src": "scripts/general/scripts/quests.rs2:210",
   "takes": [
    273,
    2403,
@@ -680,65 +680,65 @@
    {
     "skill": "attack",
     "xp": 3075,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:29"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:30"
    },
    {
     "skill": "defence",
     "xp": 3075,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:30"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:31"
    },
    {
     "skill": "strength",
     "xp": 3075,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:31"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:32"
    },
    {
     "skill": "hitpoints",
     "xp": 3075,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:32"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:33"
    },
    {
     "skill": "ranged",
     "xp": 2075,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:33"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:34"
    },
    {
     "skill": "fishing",
     "xp": 2725,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:34"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:35"
    },
    {
     "skill": "cooking",
     "xp": 2825,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:35"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:36"
    },
    {
     "skill": "woodcutting",
     "xp": 1575,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:36"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:37"
    },
    {
     "skill": "firemaking",
     "xp": 1575,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:37"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:38"
    },
    {
     "skill": "smithing",
     "xp": 2275,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:38"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:39"
    },
    {
     "skill": "mining",
     "xp": 2575,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:39"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:40"
    },
    {
     "skill": "herblore",
     "xp": 1325,
-    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:40"
+    "src": "scripts/quests/quest_hero/scripts/quest_hero.rs2:41"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:203",
+  "src": "scripts/general/scripts/quests.rs2:213",
   "takes": [
    1584
   ],
@@ -753,30 +753,30 @@
    {
     "skill": "strength",
     "xp": 875,
-    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:225"
+    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:228"
    },
    {
     "skill": "defence",
     "xp": 875,
-    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:228"
+    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:231"
    },
    {
     "skill": "hitpoints",
     "xp": 875,
-    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:241"
+    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:244"
    },
    {
     "skill": "attack",
     "xp": 875,
-    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:244"
+    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:247"
    },
    {
     "skill": "crafting",
     "xp": 2250,
-    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:261"
+    "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:264"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:206",
+  "src": "scripts/general/scripts/quests.rs2:216",
   "takes": [
    601,
    602,
@@ -797,15 +797,15 @@
    {
     "skill": "attack",
     "xp": 12175,
-    "src": "scripts/quests/quest_arena/scripts/quest_arena.rs2:270"
+    "src": "scripts/quests/quest_arena/scripts/quest_arena.rs2:271"
    },
    {
     "skill": "thieving",
     "xp": 2175,
-    "src": "scripts/quests/quest_arena/scripts/quest_arena.rs2:271"
+    "src": "scripts/quests/quest_arena/scripts/quest_arena.rs2:272"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:209",
+  "src": "scripts/general/scripts/quests.rs2:219",
   "takes": [
    77
   ],
@@ -820,10 +820,10 @@
    {
     "skill": "herblore",
     "xp": 775,
-    "src": "scripts/quests/quest_junglepotion/scripts/quest_junglepotion.rs2:74"
+    "src": "scripts/quests/quest_junglepotion/scripts/quest_junglepotion.rs2:75"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:212",
+  "src": "scripts/general/scripts/quests.rs2:222",
   "takes": [],
   "giveSlots": 0
  },
@@ -844,7 +844,7 @@
     "src": "scripts/quests/quest_ikov/scripts/quest_ikov.rs2:72"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:215",
+  "src": "scripts/general/scripts/quests.rs2:225",
   "takes": [
    83,
    84,
@@ -861,10 +861,10 @@
    {
     "skill": "thieving",
     "xp": 1250,
-    "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:159"
+    "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:178"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:218",
+  "src": "scripts/general/scripts/quests.rs2:228",
   "takes": [
    415,
    416,
@@ -883,7 +883,7 @@
   "complete": 3,
   "questPoints": 4,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:221",
+  "src": "scripts/general/scripts/quests.rs2:231",
   "takes": [],
   "giveSlots": 3
  },
@@ -896,10 +896,10 @@
    {
     "skill": "crafting",
     "xp": 750,
-    "src": "scripts/quests/quest_mcannon/scripts/quest_mcannon.rs2:25"
+    "src": "scripts/quests/quest_mcannon/scripts/quest_mcannon.rs2:26"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:224",
+  "src": "scripts/general/scripts/quests.rs2:234",
   "takes": [
    0,
    2,
@@ -919,7 +919,7 @@
   "complete": 8,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:227",
+  "src": "scripts/general/scripts/quests.rs2:237",
   "takes": [
    20,
    21,
@@ -939,20 +939,20 @@
    {
     "skill": "agility",
     "xp": 7900,
-    "src": "scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:199"
+    "src": "scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:200"
    },
    {
     "skill": "attack",
     "xp": 18400,
-    "src": "scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:200"
+    "src": "scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:201"
    },
    {
     "skill": "magic",
     "xp": 2150,
-    "src": "scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:201"
+    "src": "scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:202"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:230",
+  "src": "scripts/general/scripts/quests.rs2:240",
   "takes": [
    789,
    790,
@@ -972,15 +972,15 @@
    {
     "skill": "agility",
     "xp": 3000,
-    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:801"
+    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:802"
    },
    {
     "skill": "attack",
     "xp": 3000,
-    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:802"
+    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:803"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:233",
+  "src": "scripts/general/scripts/quests.rs2:243",
   "takes": [
    954,
    1485,
@@ -1010,10 +1010,10 @@
    {
     "skill": "crafting",
     "xp": 3875,
-    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1642"
+    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1643"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:236",
+  "src": "scripts/general/scripts/quests.rs2:246",
   "takes": [
    526,
    604,
@@ -1040,7 +1040,7 @@
   "complete": 11,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:239",
+  "src": "scripts/general/scripts/quests.rs2:249",
   "takes": [
    315,
    329,
@@ -1066,15 +1066,15 @@
    {
     "skill": "mining",
     "xp": 15300,
-    "src": "scripts/quests/quest_itexam/scripts/quest_itexam.rs2:41"
+    "src": "scripts/quests/quest_itexam/scripts/quest_itexam.rs2:42"
    },
    {
     "skill": "herblore",
     "xp": 2000,
-    "src": "scripts/quests/quest_itexam/scripts/quest_itexam.rs2:42"
+    "src": "scripts/quests/quest_itexam/scripts/quest_itexam.rs2:43"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:242",
+  "src": "scripts/general/scripts/quests.rs2:252",
   "takes": [
    229,
    671,
@@ -1111,7 +1111,7 @@
   "complete": 30,
   "questPoints": 2,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:245",
+  "src": "scripts/general/scripts/quests.rs2:255",
   "takes": [
    314,
    1823,
@@ -1144,10 +1144,10 @@
    {
     "skill": "magic",
     "xp": 15300,
-    "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:533"
+    "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:540"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:248",
+  "src": "scripts/general/scripts/quests.rs2:258",
   "takes": [
    91,
    227,
@@ -1182,7 +1182,7 @@
   "complete": 100,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:251",
+  "src": "scripts/general/scripts/quests.rs2:261",
   "takes": [
    2351,
    3894,
@@ -1199,7 +1199,7 @@
   "complete": 75,
   "questPoints": 4,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:254",
+  "src": "scripts/general/scripts/quests.rs2:264",
   "takes": [
    229,
    557,
@@ -1249,15 +1249,15 @@
    {
     "skill": "crafting",
     "xp": 5000,
-    "src": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:274"
+    "src": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:275"
    },
    {
     "skill": "smithing",
     "xp": 5000,
-    "src": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:275"
+    "src": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:276"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:257",
+  "src": "scripts/general/scripts/quests.rs2:267",
   "takes": [
    453,
    1734,
@@ -1281,7 +1281,7 @@
     "src": "scripts/quests/quest_priestperil/scripts/priestperil.rs2:9"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:260",
+  "src": "scripts/general/scripts/quests.rs2:270",
   "takes": [
    2945,
    2953,
@@ -1298,20 +1298,20 @@
    {
     "skill": "crafting",
     "xp": 3000,
-    "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:423"
+    "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:424"
    },
    {
     "skill": "hitpoints",
     "xp": 2000,
-    "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:424"
+    "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:425"
    },
    {
     "skill": "defence",
     "xp": 2000,
-    "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:425"
+    "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:426"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:263",
+  "src": "scripts/general/scripts/quests.rs2:273",
   "takes": [
    2957,
    2958,
@@ -1334,10 +1334,10 @@
    {
     "skill": "attack",
     "xp": 3000,
-    "src": "scripts/quests/quest_death/scripts/quest_death.rs2:221"
+    "src": "scripts/quests/quest_death/scripts/quest_death.rs2:226"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:266",
+  "src": "scripts/general/scripts/quests.rs2:276",
   "takes": [
    333,
    954,
@@ -1363,7 +1363,7 @@
   "complete": 50,
   "questPoints": 1,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:269",
+  "src": "scripts/general/scripts/quests.rs2:279",
   "takes": [
    3135,
    3136,
@@ -1380,15 +1380,15 @@
    {
     "skill": "strength",
     "xp": 4000,
-    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:305"
+    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:306"
    },
    {
     "skill": "agility",
     "xp": 8000,
-    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:306"
+    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:307"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:272",
+  "src": "scripts/general/scripts/quests.rs2:282",
   "takes": [
    30,
    1887,
@@ -1405,7 +1405,7 @@
   "complete": 6,
   "questPoints": 2,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:275",
+  "src": "scripts/general/scripts/quests.rs2:285",
   "takes": [
    401,
    431,
@@ -1446,15 +1446,15 @@
    {
     "skill": "crafting",
     "xp": 2000,
-    "src": "scripts/quests/quest_mortton/scripts/quest_mortton.rs2:65"
+    "src": "scripts/quests/quest_mortton/scripts/quest_mortton.rs2:66"
    },
    {
     "skill": "herblore",
     "xp": 2000,
-    "src": "scripts/quests/quest_mortton/scripts/quest_mortton.rs2:66"
+    "src": "scripts/quests/quest_mortton/scripts/quest_mortton.rs2:67"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:278",
+  "src": "scripts/general/scripts/quests.rs2:288",
   "takes": [
    3211,
    3395,
@@ -1471,10 +1471,10 @@
    {
     "skill": "agility",
     "xp": 13750,
-    "src": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:852"
+    "src": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:853"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:281",
+  "src": "scripts/general/scripts/quests.rs2:291",
   "takes": [
    453,
    1759,
@@ -1505,55 +1505,55 @@
    {
     "skill": "attack",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:135"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:136"
    },
    {
     "skill": "defence",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:136"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:137"
    },
    {
     "skill": "strength",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:137"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:138"
    },
    {
     "skill": "hitpoints",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:138"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:139"
    },
    {
     "skill": "woodcutting",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:139"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:140"
    },
    {
     "skill": "fletching",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:140"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:141"
    },
    {
     "skill": "fishing",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:141"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:142"
    },
    {
     "skill": "crafting",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:142"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:143"
    },
    {
     "skill": "agility",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:143"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:144"
    },
    {
     "skill": "thieving",
     "xp": 2812.4,
-    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:144"
+    "src": "scripts/quests/quest_viking/scripts/quest_viking.rs2:145"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:284",
+  "src": "scripts/general/scripts/quests.rs2:294",
   "takes": [
    1942,
    1957,
@@ -1624,20 +1624,20 @@
    {
     "skill": "magic",
     "xp": 4662,
-    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:495"
+    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:496"
    },
    {
     "skill": "strength",
     "xp": 4662,
-    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:496"
+    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:497"
    },
    {
     "skill": "ranged",
     "xp": 4662,
-    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:497"
+    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:498"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:287",
+  "src": "scripts/general/scripts/quests.rs2:297",
   "takes": [
    960,
    1539,
@@ -1677,7 +1677,7 @@
     "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:37"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:290",
+  "src": "scripts/general/scripts/quests.rs2:300",
   "takes": [
    1733,
    1734,
@@ -1700,6 +1700,114 @@
   "giveSlots": 13
  },
  {
+  "varp": "ahoy_questvar",
+  "folder": "quest_ghostsahoy",
+  "complete": 8,
+  "questPoints": 2,
+  "xp": [
+   {
+    "skill": "prayer",
+    "xp": 2400,
+    "src": "scripts/quests/quest_ghostsahoy/scripts/ahoy_velorina.rs2:119"
+   }
+  ],
+  "src": "scripts/general/scripts/quests.rs2:303",
+  "takes": [
+   950,
+   1734,
+   4246,
+   4273,
+   4274,
+   4275,
+   4276,
+   4278,
+   4284
+  ],
+  "giveSlots": 9
+ },
+ {
+  "varp": "mdaughter_quest_var",
+  "folder": "quest_mdaughter",
+  "complete": 70,
+  "questPoints": 2,
+  "xp": [
+   {
+    "skill": "prayer",
+    "xp": 2000,
+    "src": "scripts/quests/quest_mdaughter/scripts/mdaughter_asleif.rs2:219"
+   },
+   {
+    "skill": "attack",
+    "xp": 1000,
+    "src": "scripts/quests/quest_mdaughter/scripts/mdaughter_asleif.rs2:220"
+   }
+  ],
+  "src": "scripts/general/scripts/quests.rs2:306",
+  "takes": [
+   4484,
+   4486,
+   4487,
+   4488,
+   4489,
+   4492
+  ],
+  "giveSlots": 6
+ },
+ {
+  "varp": "dwarfrock_quest",
+  "folder": "quest_dwarfrock",
+  "complete": 110,
+  "questPoints": 2,
+  "xp": [
+   {
+    "skill": "defence",
+    "xp": 5000,
+    "src": "scripts/quests/quest_dwarfrock/scripts/dwarfrock_dondakan.rs2:474"
+   },
+   {
+    "skill": "mining",
+    "xp": 5000,
+    "src": "scripts/quests/quest_dwarfrock/scripts/dwarfrock_dondakan.rs2:475"
+   },
+   {
+    "skill": "smithing",
+    "xp": 5000,
+    "src": "scripts/quests/quest_dwarfrock/scripts/dwarfrock_dondakan.rs2:476"
+   }
+  ],
+  "src": "scripts/general/scripts/quests.rs2:309",
+  "takes": [
+   444,
+   1913,
+   2357,
+   4568,
+   4569,
+   4570,
+   4571,
+   4573,
+   4574,
+   4575,
+   4576,
+   4577,
+   4579
+  ],
+  "giveSlots": 11
+ },
+ {
+  "varp": "roving_elves_quest",
+  "folder": "quest_roving",
+  "complete": 6,
+  "questPoints": 1,
+  "xp": [],
+  "src": "scripts/general/scripts/quests.rs2:312",
+  "takes": [
+   4205,
+   4206,
+   4207
+  ],
+  "giveSlots": 2
+ },
+ {
   "varp": "eadgar_quest",
   "folder": "quest_eadgar",
   "complete": 110,
@@ -1708,10 +1816,10 @@
    {
     "skill": "herblore",
     "xp": 11000,
-    "src": "scripts/quests/quest_eadgar/scripts/quest_eadgar.rs2:595"
+    "src": "scripts/quests/quest_eadgar/scripts/quest_eadgar.rs2:597"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:293",
+  "src": "scripts/general/scripts/quests.rs2:315",
   "takes": [
    1947,
    2116,
@@ -1731,7 +1839,7 @@
   "complete": 9,
   "questPoints": 3,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:296",
+  "src": "scripts/general/scripts/quests.rs2:318",
   "takes": [
    1759,
    1963,
@@ -1755,30 +1863,30 @@
    {
     "skill": "attack",
     "xp": 600,
-    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:26"
+    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:33"
    },
    {
     "skill": "defence",
     "xp": 600,
-    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:27"
+    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:34"
    },
    {
     "skill": "strength",
     "xp": 600,
-    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:28"
+    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:35"
    },
    {
     "skill": "hitpoints",
     "xp": 600,
-    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:29"
+    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:36"
    },
    {
     "skill": "crafting",
     "xp": 600,
-    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:30"
+    "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:37"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:299",
+  "src": "scripts/general/scripts/quests.rs2:321",
   "takes": [
    960,
    1207,
@@ -1799,15 +1907,110 @@
    {
     "skill": "strength",
     "xp": 22000,
-    "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_crystals.rs2:54"
+    "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_crystals.rs2:55"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:302",
+  "src": "scripts/general/scripts/quests.rs2:324",
   "takes": [
    590,
    1759,
    4078,
    4082
+  ],
+  "giveSlots": 28
+ },
+ {
+  "varp": "deserttreasure",
+  "folder": "quest_deserttreasure",
+  "complete": 15,
+  "questPoints": 3,
+  "xp": [
+   {
+    "skill": "magic",
+    "xp": 20006.9,
+    "src": "scripts/quests/quest_deserttreasure/scripts/dt_azzanadra.rs2:47"
+   }
+  ],
+  "src": "scripts/general/scripts/quests.rs2:327",
+  "takes": [
+   1523,
+   4654,
+   4655,
+   4656,
+   4674
+  ],
+  "giveSlots": 27
+ },
+ {
+  "varp": "golem_a",
+  "folder": "quest_golem",
+  "complete": 10,
+  "questPoints": 1,
+  "xp": [
+   {
+    "skill": "crafting",
+    "xp": 1000,
+    "src": "scripts/quests/quest_golem/scripts/golem_golem.rs2:179"
+   },
+   {
+    "skill": "thieving",
+    "xp": 1000,
+    "src": "scripts/quests/quest_golem/scripts/golem_golem.rs2:180"
+   }
+  ],
+  "src": "scripts/general/scripts/quests.rs2:330",
+  "takes": [
+   229,
+   1761,
+   4618,
+   4624
+  ],
+  "giveSlots": 12
+ },
+ {
+  "varp": "feud_var",
+  "folder": "quest_feud",
+  "complete": 28,
+  "questPoints": 1,
+  "xp": [],
+  "src": "scripts/general/scripts/quests.rs2:333",
+  "takes": [
+   1925,
+   4590,
+   4591,
+   4593,
+   4601,
+   4604,
+   4606,
+   4607
+  ],
+  "giveSlots": 10
+ },
+ {
+  "varp": "onesmallfavour",
+  "folder": "quest_favour",
+  "complete": 285,
+  "questPoints": 2,
+  "xp": [],
+  "src": "scripts/general/scripts/quests.rs2:336",
+  "takes": [
+   424,
+   425,
+   1931,
+   2353,
+   4415,
+   4416,
+   4425,
+   4426,
+   4427,
+   4435,
+   4436,
+   4440,
+   4442,
+   4443,
+   4444,
+   4445,
+   4447
   ],
   "giveSlots": 28
  }

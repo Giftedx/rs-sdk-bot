@@ -11,6 +11,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
+import { COWS } from '../../../core/src/gather';
 import { FAR_WALK_TILES, goTo, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
 import type { Leg } from '../../../core/src/world';
 import { questSpec, savedQuest } from './order';
@@ -762,7 +763,7 @@ export async function gatherQuestItems(
                     await walk(3165, 3307, 0);
                     const bin = s.sdk.findNearbyLoc(/^flour bin$/i);
                     if (!bin) throw Error('flour bin missing');
-                    // take_flour_bin (windmills.rs2:58-75) has no anim/delay/dialog; direct sendInteractLoc avoids interactLoc's idle timeout.
+                    // take_flour_bin (windmills.rs2) has no anim/delay/dialog; direct sendInteractLoc avoids interactLoc's idle timeout.
                     if (typeof s.sdk.sendInteractLoc === 'function') {
                         const sent = await s.sdk.sendInteractLoc(bin.x, bin.z, bin.id, 1);
                         if (!sent.success) throw Error('flour bin take refused');
@@ -776,10 +777,10 @@ export async function gatherQuestItems(
         const milk = async (x = 3154, z = 3325) => {
             if (!cnt(1927)) {
                 await walk(x, z);
-                await observe(() => s.sdk.getState()?.nearbyNpcs.some((n) => n.id === 81) ?? false, 'cow', 20);
+                await observe(() => s.sdk.getState()?.nearbyNpcs.some((n) => COWS.includes(n.id)) ?? false, 'cow', 20);
                 const me = s.sdk.getState()?.player;
                 const off = (n: { x: number; z: number }) => (me ? Math.max(Math.abs(n.x - me.worldX), Math.abs(n.z - me.worldZ)) : 0);
-                const cows = (s.sdk.getState()?.nearbyNpcs ?? []).filter((n) => n.id === 81);
+                const cows = (s.sdk.getState()?.nearbyNpcs ?? []).filter((n) => COWS.includes(n.id));
                 const reachableCows = cows.filter((n) => n.reachable !== false);
                 const cow = (reachableCows.length ? reachableCows : cows).sort((a, b) => off(a) - off(b))[0];
                 const bucket = inv().find((i) => i.id === 1925);
@@ -887,6 +888,8 @@ export async function probeQuestFlourBin(s: Session, observe: Observe) {
     try {
         const bin = s.sdk.findNearbyLoc(/^flour bin$/i);
         if (!bin) throw Error('flour bin missing');
+        // The bin shows each player the state of their own flour: an empty one has no option (windmills.rs2:25-26).
+        if (bin.optionsWithIndex && !bin.optionsWithIndex.some(o => /empty/i.test(o.text))) return;
         const sent = await s.sdk.sendInteractLoc(bin.x, bin.z, bin.id, 1);
         if (!sent.success) throw Error('flour bin probe refused');
         capture();

@@ -35,6 +35,7 @@ import { shopUnitPrice } from '../market/shop-price';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import type { Session } from './types';
 import { countById } from '../../../core/src/inventory-count';
+import { inZanarisRealm } from '../../../core/src/zanaris';
 
 export { SMELT_BAR_TYPES, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe };
 
@@ -3647,7 +3648,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
             if (!teleported) {
                 const pNow = s.sdk.getState()?.player;
-                if (pNow && pNow.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
+                if (pNow && pNow.worldX < 2900 && !inZanarisRealm(pNow)) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
             }
             const { runShopBuy } = await import('../market/shop-buy');
             const shopRes = await split.time('walk', () => runShopBuy(s as any, {
@@ -3668,7 +3669,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             if (preStagedEnchant && held(RUBY_RING) > 0 && held(COSMIC_RUNE) > 0 && !over()) {
                 if (!near(AL_KHARID_BANK, 5)) {
                     const pNow = s.sdk.getState()?.player;
-                    if (pNow && pNow.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
+                    if (pNow && pNow.worldX < 2900 && !inZanarisRealm(pNow)) await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
                     await walkTo(AL_KHARID_BANK, 'Al Kharid bank');
                 }
                 const inPackCount = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), held(RUBY_RING), held(COSMIC_RUNE));

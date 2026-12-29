@@ -1460,15 +1460,15 @@ test('monkey greegree suppresses Ape Atoll monkey hunter threat in prayer-guard'
     expect(on(w)).toEqual([]);
 });
 
-test('Draynor jail guard (917) is aggressive_melee and activates Protect from Melee above combat 52 with zero drain', () => {
+test('Draynor jail guard (447) is aggressive_melee and activates Protect from Melee above combat 52 with zero drain', () => {
     const hunters = npcHunters();
-    const jailGuard = hunters.get(917);
+    const jailGuard = hunters.get(447);
     expect(jailGuard).toBeDefined();
     expect(jailGuard?.tooStrong).toBe(false);
     const { w, s, advance } = world({ level: 43, points: 43 });
     w.combat = 85;
     const guard = startPrayerGuard(s, { hunters, every: 3 });
-    w.npcs = [idle(917, 5)];
+    w.npcs = [idle(447, 5)];
     advance(30);
     expect(w.drains).toBe(0);
     expect(w.active[PROTECT.melee]).toBe(true);

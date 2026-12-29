@@ -1,6 +1,6 @@
 import { createFleeJob } from './combat';
 import {
-    AXE_HANDLE, AXE_HEADS, BIG_FISH, CUBE, ENT, FISH_TOOLS, FRIENDLY, GAS_CHEST, GAS_ROCK, HOSTILE, JUNK, LAMP,
+    AXE_HANDLE, AXE_HEADS, BIG_FISH, CUBE, isEnt, FISH_TOOLS, FRIENDLY, GAS_CHEST, GAS_ROCK, HOSTILE, JUNK, LAMP,
     MAZE_REGION, MIME_REGION, PICK_HANDLE, PICK_HEADS, TRIFFID_FRUIT, TRIFFID_SEED, WHIRLPOOL,
     cheb, clientHasNpcMatch, clientSceneHasLocInRange, continueDialog, eqOf, freeSlots, inRange, inRegion, invOf,
     isRandomEventNpcId, meOf, optIndex, otherNear, outOfReach, targetsMe, tileOf,
@@ -250,7 +250,7 @@ export function createEventScanner(ctx: WatcherContext) {
                 }
                 continue;
             }
-            if (inRange(n.id, ENT)) {
+            if (isEnt(n.id)) {
                 ctx.avoidNpcs.add(n.index);
                 const size = n.size ?? 2, tx = n.tileX ?? n.x, tz = n.tileZ ?? n.z;
                 const touching = p.x >= tx - 1 && p.x <= tx + size && p.z >= tz - 1 && p.z <= tz + size;

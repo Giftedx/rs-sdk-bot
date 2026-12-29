@@ -24,7 +24,7 @@ export interface PrayerGuardOptions {
     // `ignore`: account names in lower case that are never a threat. `style`: the attack style of one player, null
     // when it is not known; the guard then uses melee for a player on the next tile and magic for a farther one.
     players?: { ignore?: ReadonlySet<string>; style?: (player: any) => AttackStyle | null };
-    // false: never turn a protection prayer on; only keep the script's prayers free.
+    // false: never turn a protection prayer on; only flick the script's prayers.
     // A function: the protection prayer for one attacking NPC (null when only a hit was seen). Default: melee.
     protect?: false | ((npc: any | null, st?: any) => number | null);
     // Maximum hits from the same content as the HP floor, loaded before connecting.
@@ -33,7 +33,7 @@ export interface PrayerGuardOptions {
     // `melee` says if the worn weapon is a melee weapon; without it each weapon counts as melee.
     offence?: boolean;
     melee?: (state: any) => boolean;
-    // Ticks between two flicks. 3 leaves one tick of delay before the 5-tick timer can fire.
+    // Ticks between two flicks.
     every?: number;
     // Ticks without a threat before the guard turns its own protection prayer off.
     calmTicks?: number;

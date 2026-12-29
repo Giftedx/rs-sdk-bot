@@ -2112,7 +2112,7 @@ async function walkKeepToMageArenaHut(s: Session, stop: StopFn): Promise<void> {
     await walkWaypoints(s, [{ x: 3096, z: 3957, tol: 1 }], 120, stop, 'keep web to mage arena webs');
     await slashWebAt(s, 3095, 3957, stop);
     await slashWebAt(s, 3093, 3957, stop);
-    await walkWaypoints(s, [{ x: 3091, z: 3957, tol: 1 }], 30, stop, 'webs to mage arena ladder');
+    await walkWaypoints(s, [{ x: 3091, z: 3957, tol: 1 }], 30, stop, 'webs to mage arena lever');
 }
 
 async function runWildyMagicDefenceLoop(

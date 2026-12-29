@@ -98,6 +98,91 @@
   ]
  },
  {
+  "inv": "feud_morrisanes",
+  "file": "scripts/areas/area_alkharid/configs/ali_morrisane.inv",
+  "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:1",
+  "stock": [
+   {
+    "item": "pot_empty",
+    "count": 3,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:9"
+   },
+   {
+    "item": "jug_empty",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:10"
+   },
+   {
+    "item": "water_skin3",
+    "count": 10,
+    "restockTicks": 300,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:11"
+   },
+   {
+    "item": "desert_shirt",
+    "count": 3,
+    "restockTicks": 12,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:12"
+   },
+   {
+    "item": "desert_boots",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:13"
+   },
+   {
+    "item": "bucket_empty",
+    "count": 19,
+    "restockTicks": 400,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:14"
+   },
+   {
+    "item": "feud_karidian_fakebeard",
+    "count": 11,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:15"
+   },
+   {
+    "item": "feud_karidian_turban",
+    "count": 12,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:16"
+   },
+   {
+    "item": "papyrus",
+    "count": 50,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:17"
+   },
+   {
+    "item": "knife",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:18"
+   },
+   {
+    "item": "tinderbox",
+    "count": 11,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:19"
+   },
+   {
+    "item": "bronze_pickaxe",
+    "count": 11,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:20"
+   },
+   {
+    "item": "raw_chicken",
+    "count": 15,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_alkharid/configs/ali_morrisane.inv:21"
+   }
+  ]
+ },
+ {
   "inv": "scimitarshop",
   "file": "scripts/areas/area_alkharid/configs/alkharid.inv",
   "src": "scripts/areas/area_alkharid/configs/alkharid.inv:1",
@@ -2081,25 +2166,31 @@
     "item": "horsey_brown",
     "count": 5,
     "restockTicks": 20,
-    "src": "scripts/areas/area_draynor/configs/draynor.inv:8"
+    "src": "scripts/areas/area_draynor/configs/draynor.inv:9"
    },
    {
     "item": "horsey_white",
     "count": 5,
     "restockTicks": 20,
-    "src": "scripts/areas/area_draynor/configs/draynor.inv:9"
+    "src": "scripts/areas/area_draynor/configs/draynor.inv:10"
    },
    {
     "item": "horsey_black",
     "count": 5,
     "restockTicks": 20,
-    "src": "scripts/areas/area_draynor/configs/draynor.inv:10"
+    "src": "scripts/areas/area_draynor/configs/draynor.inv:11"
    },
    {
     "item": "horsey_grey",
     "count": 5,
     "restockTicks": 20,
-    "src": "scripts/areas/area_draynor/configs/draynor.inv:11"
+    "src": "scripts/areas/area_draynor/configs/draynor.inv:12"
+   },
+   {
+    "item": "spinning_plate",
+    "count": 250,
+    "restockTicks": 20,
+    "src": "scripts/areas/area_draynor/configs/draynor.inv:13"
    }
   ]
  },
@@ -4269,6 +4360,195 @@
   ]
  },
  {
+  "inv": "feud_alispub",
+  "file": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv",
+  "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:1",
+  "stock": [
+   {
+    "item": "beer",
+    "count": 83,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:8"
+   },
+   {
+    "item": "whisky",
+    "count": 10,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:9"
+   },
+   {
+    "item": "jug_wine",
+    "count": 13,
+    "restockTicks": 150,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:10"
+   },
+   {
+    "item": "vodka",
+    "count": 5,
+    "restockTicks": 5,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:11"
+   },
+   {
+    "item": "brandy",
+    "count": 4,
+    "restockTicks": 1500,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:12"
+   },
+   {
+    "item": "grog",
+    "count": 12,
+    "restockTicks": 2500,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:13"
+   }
+  ]
+ },
+ {
+  "inv": "pollnivneach_generalstore",
+  "file": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv",
+  "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:15",
+  "stock": [
+   {
+    "item": "pot_empty",
+    "count": 3,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:24"
+   },
+   {
+    "item": "jug_empty",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:25"
+   },
+   {
+    "item": "water_skin3",
+    "count": 20,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:26"
+   },
+   {
+    "item": "desert_shirt",
+    "count": 3,
+    "restockTicks": 12,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:27"
+   },
+   {
+    "item": "desert_boots",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:28"
+   },
+   {
+    "item": "bucket_empty",
+    "count": 12,
+    "restockTicks": 400,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:29"
+   },
+   {
+    "item": "feud_karidian_fakebeard",
+    "count": 11,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:30"
+   },
+   {
+    "item": "feud_karidian_turban",
+    "count": 12,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:31"
+   },
+   {
+    "item": "cheese",
+    "count": 5,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:32"
+   },
+   {
+    "item": "lime",
+    "count": 5,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:33"
+   },
+   {
+    "item": "orange",
+    "count": 5,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:34"
+   },
+   {
+    "item": "tomato",
+    "count": 5,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:35"
+   },
+   {
+    "item": "jug_water",
+    "count": 5,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:36"
+   },
+   {
+    "item": "bowl_water",
+    "count": 7,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:37"
+   },
+   {
+    "item": "bucket_water",
+    "count": 8,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_pollnivneach/configs/pollnivneach.inv:38"
+   }
+  ]
+ },
+ {
+  "inv": "ahoy_generalshop",
+  "file": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv",
+  "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:3",
+  "stock": [
+   {
+    "item": "pot_empty",
+    "count": 100,
+    "restockTicks": 25,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:9"
+   },
+   {
+    "item": "bucket_empty",
+    "count": 100,
+    "restockTicks": 25,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:10"
+   },
+   {
+    "item": "shears",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:11"
+   },
+   {
+    "item": "jug_empty",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:12"
+   },
+   {
+    "item": "tinderbox",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:13"
+   },
+   {
+    "item": "chisel",
+    "count": 2,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:14"
+   },
+   {
+    "item": "hammer",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_port_phasmatys/configs/port_phasmatys.inv:15"
+   }
+  ]
+ },
+ {
   "inv": "foodshop",
   "file": "scripts/areas/area_port_sarim/configs/port_sarim.inv",
   "src": "scripts/areas/area_port_sarim/configs/port_sarim.inv:1",
@@ -4880,6 +5160,67 @@
     "count": 3,
     "restockTicks": 100,
     "src": "scripts/areas/area_rimmington/configs/rimmington.inv:48"
+   }
+  ]
+ },
+ {
+  "inv": "salesman_ranging",
+  "file": "scripts/areas/area_rimmington/configs/rimmington.inv",
+  "src": "scripts/areas/area_rimmington/configs/rimmington.inv:50",
+  "stock": [
+   {
+    "item": "steel_arrow",
+    "count": 1500,
+    "restockTicks": 10,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:59"
+   },
+   {
+    "item": "mithril_arrow",
+    "count": 1000,
+    "restockTicks": 15,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:60"
+   },
+   {
+    "item": "adamant_arrow",
+    "count": 800,
+    "restockTicks": 20,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:61"
+   },
+   {
+    "item": "oak_shortbow",
+    "count": 4,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:62"
+   },
+   {
+    "item": "oak_longbow",
+    "count": 4,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:63"
+   },
+   {
+    "item": "willow_shortbow",
+    "count": 3,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:64"
+   },
+   {
+    "item": "willow_longbow",
+    "count": 3,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:65"
+   },
+   {
+    "item": "maple_shortbow",
+    "count": 2,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:66"
+   },
+   {
+    "item": "maple_longbow",
+    "count": 2,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_rimmington/configs/rimmington.inv:67"
    }
   ]
  },
@@ -5559,333 +5900,369 @@
     "src": "scripts/areas/area_varrock/configs/varrock.inv:93"
    },
    {
+    "item": "mithril_arrow",
+    "count": 800,
+    "restockTicks": 15,
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:97"
+   },
+   {
+    "item": "adamant_arrow",
+    "count": 600,
+    "restockTicks": 20,
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:98"
+   },
+   {
     "item": "bolt",
     "count": 1500,
     "restockTicks": 10,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:94"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:99"
    },
    {
     "item": "shortbow",
     "count": 4,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:95"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:100"
    },
    {
     "item": "longbow",
     "count": 4,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:96"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:101"
    },
    {
     "item": "oak_shortbow",
-    "count": 2,
+    "count": 3,
     "restockTicks": 200,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:97"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:102"
    },
    {
     "item": "oak_longbow",
+    "count": 3,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:103"
+   },
+   {
+    "item": "willow_shortbow",
     "count": 2,
     "restockTicks": 200,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:98"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:104"
+   },
+   {
+    "item": "willow_longbow",
+    "count": 2,
+    "restockTicks": 200,
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:105"
+   },
+   {
+    "item": "maple_shortbow",
+    "count": 1,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:106"
+   },
+   {
+    "item": "maple_longbow",
+    "count": 1,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:107"
    },
    {
     "item": "crossbow",
     "count": 2,
     "restockTicks": 400,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:99"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:108"
    }
   ]
  },
  {
   "inv": "fancyclothesstore",
   "file": "scripts/areas/area_varrock/configs/varrock.inv",
-  "src": "scripts/areas/area_varrock/configs/varrock.inv:101",
+  "src": "scripts/areas/area_varrock/configs/varrock.inv:110",
   "stock": [
    {
     "item": "chefs_hat",
     "count": 0,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:109"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:118"
    },
    {
     "item": "bluewizhat",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:110"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:119"
    },
    {
     "item": "yellow_cape",
     "count": 1,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:111"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:120"
    },
    {
     "item": "grey_wolf_fur",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:112"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:121"
    },
    {
     "item": "fur",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:113"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:122"
    },
    {
     "item": "needle",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:114"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:123"
    },
    {
     "item": "thread",
     "count": 100,
     "restockTicks": 5,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:115"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:124"
    },
    {
     "item": "leather_gloves",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:116"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:125"
    },
    {
     "item": "leather_boots",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:117"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:126"
    },
    {
     "item": "priest_robe",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:118"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:127"
    },
    {
     "item": "priest_gown",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:119"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:128"
    },
    {
     "item": "brown_apron",
     "count": 1,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:120"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:129"
    },
    {
     "item": "pink_skirt",
     "count": 5,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:121"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:130"
    },
    {
     "item": "black_skirt",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:122"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:131"
    },
    {
     "item": "blue_skirt",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:123"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:132"
    },
    {
     "item": "red_cape",
     "count": 4,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:124"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:133"
    },
    {
     "item": "eye_patch",
     "count": 3,
     "restockTicks": 2000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:125"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:134"
    }
   ]
  },
  {
   "inv": "staffshop",
   "file": "scripts/areas/area_varrock/configs/varrock.inv",
-  "src": "scripts/areas/area_varrock/configs/varrock.inv:127",
+  "src": "scripts/areas/area_varrock/configs/varrock.inv:136",
   "stock": [
    {
     "item": "plainstaff",
     "count": 5,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:134"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:143"
    },
    {
     "item": "magic_staff",
     "count": 5,
     "restockTicks": 200,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:135"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:144"
    },
    {
     "item": "staff_of_air",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:136"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:145"
    },
    {
     "item": "staff_of_water",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:137"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:146"
    },
    {
     "item": "staff_of_earth",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:138"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:147"
    },
    {
     "item": "staff_of_fire",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:139"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:148"
    }
   ]
  },
  {
   "inv": "memberstaffshop",
   "file": "scripts/areas/area_varrock/configs/varrock.inv",
-  "src": "scripts/areas/area_varrock/configs/varrock.inv:141",
+  "src": "scripts/areas/area_varrock/configs/varrock.inv:150",
   "stock": [
    {
     "item": "battlestaff",
     "count": 5,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:150"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:159"
    },
    {
     "item": "plainstaff",
     "count": 5,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:151"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:160"
    },
    {
     "item": "magic_staff",
     "count": 5,
     "restockTicks": 200,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:152"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:161"
    },
    {
     "item": "staff_of_air",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:153"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:162"
    },
    {
     "item": "staff_of_water",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:154"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:163"
    },
    {
     "item": "staff_of_earth",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:155"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:164"
    },
    {
     "item": "staff_of_fire",
     "count": 2,
     "restockTicks": 1000,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:156"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:165"
    }
   ]
  },
  {
   "inv": "clotheshop",
   "file": "scripts/areas/area_varrock/configs/varrock.inv",
-  "src": "scripts/areas/area_varrock/configs/varrock.inv:158",
+  "src": "scripts/areas/area_varrock/configs/varrock.inv:167",
   "stock": [
    {
     "item": "white_apron",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:166"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:175"
    },
    {
     "item": "leather_armour",
     "count": 12,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:167"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:176"
    },
    {
     "item": "leather_gloves",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:168"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:177"
    },
    {
     "item": "leather_boots",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:169"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:178"
    },
    {
     "item": "brown_apron",
     "count": 1,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:170"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:179"
    },
    {
     "item": "pink_skirt",
     "count": 5,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:171"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:180"
    },
    {
     "item": "black_skirt",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:172"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:181"
    },
    {
     "item": "blue_skirt",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:173"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:182"
    },
    {
     "item": "red_cape",
     "count": 4,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:174"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:183"
    },
    {
     "item": "silk",
     "count": 5,
     "restockTicks": 500,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:175"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:184"
    },
    {
     "item": "priest_robe",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:176"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:185"
    },
    {
     "item": "priest_gown",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:177"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:186"
    }
   ]
  },
  {
   "inv": "teashop",
   "file": "scripts/areas/area_varrock/configs/varrock.inv",
-  "src": "scripts/areas/area_varrock/configs/varrock.inv:179",
+  "src": "scripts/areas/area_varrock/configs/varrock.inv:188",
   "stock": [
    {
     "item": "cup_of_tea",
     "count": 20,
     "restockTicks": 50,
-    "src": "scripts/areas/area_varrock/configs/varrock.inv:186"
+    "src": "scripts/areas/area_varrock/configs/varrock.inv:195"
    }
   ]
  },
@@ -6601,6 +6978,376 @@
   ]
  },
  {
+  "inv": "wildernesscapeshop1",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:4",
+  "stock": [
+   {
+    "item": "wilderness_cape_1",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:10"
+   },
+   {
+    "item": "wilderness_cape_11",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:11"
+   },
+   {
+    "item": "wilderness_cape_21",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:12"
+   },
+   {
+    "item": "wilderness_cape_31",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:13"
+   },
+   {
+    "item": "wilderness_cape_41",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:14"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop2",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:16",
+  "stock": [
+   {
+    "item": "wilderness_cape_2",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:22"
+   },
+   {
+    "item": "wilderness_cape_12",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:23"
+   },
+   {
+    "item": "wilderness_cape_22",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:24"
+   },
+   {
+    "item": "wilderness_cape_32",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:25"
+   },
+   {
+    "item": "wilderness_cape_42",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:26"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop3",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:28",
+  "stock": [
+   {
+    "item": "wilderness_cape_3",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:34"
+   },
+   {
+    "item": "wilderness_cape_13",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:35"
+   },
+   {
+    "item": "wilderness_cape_23",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:36"
+   },
+   {
+    "item": "wilderness_cape_33",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:37"
+   },
+   {
+    "item": "wilderness_cape_43",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:38"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop4",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:40",
+  "stock": [
+   {
+    "item": "wilderness_cape_4",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:46"
+   },
+   {
+    "item": "wilderness_cape_14",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:47"
+   },
+   {
+    "item": "wilderness_cape_24",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:48"
+   },
+   {
+    "item": "wilderness_cape_34",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:49"
+   },
+   {
+    "item": "wilderness_cape_44",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:50"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop5",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:52",
+  "stock": [
+   {
+    "item": "wilderness_cape_5",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:58"
+   },
+   {
+    "item": "wilderness_cape_15",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:59"
+   },
+   {
+    "item": "wilderness_cape_25",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:60"
+   },
+   {
+    "item": "wilderness_cape_35",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:61"
+   },
+   {
+    "item": "wilderness_cape_45",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:62"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop6",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:64",
+  "stock": [
+   {
+    "item": "wilderness_cape_6",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:70"
+   },
+   {
+    "item": "wilderness_cape_16",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:71"
+   },
+   {
+    "item": "wilderness_cape_26",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:72"
+   },
+   {
+    "item": "wilderness_cape_36",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:73"
+   },
+   {
+    "item": "wilderness_cape_46",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:74"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop7",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:76",
+  "stock": [
+   {
+    "item": "wilderness_cape_7",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:82"
+   },
+   {
+    "item": "wilderness_cape_17",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:83"
+   },
+   {
+    "item": "wilderness_cape_27",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:84"
+   },
+   {
+    "item": "wilderness_cape_37",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:85"
+   },
+   {
+    "item": "wilderness_cape_47",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:86"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop8",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:88",
+  "stock": [
+   {
+    "item": "wilderness_cape_8",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:94"
+   },
+   {
+    "item": "wilderness_cape_18",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:95"
+   },
+   {
+    "item": "wilderness_cape_28",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:96"
+   },
+   {
+    "item": "wilderness_cape_38",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:97"
+   },
+   {
+    "item": "wilderness_cape_48",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:98"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop9",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:100",
+  "stock": [
+   {
+    "item": "wilderness_cape_9",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:106"
+   },
+   {
+    "item": "wilderness_cape_19",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:107"
+   },
+   {
+    "item": "wilderness_cape_29",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:108"
+   },
+   {
+    "item": "wilderness_cape_39",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:109"
+   },
+   {
+    "item": "wilderness_cape_49",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:110"
+   }
+  ]
+ },
+ {
+  "inv": "wildernesscapeshop10",
+  "file": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv",
+  "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:112",
+  "stock": [
+   {
+    "item": "wilderness_cape_10",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:118"
+   },
+   {
+    "item": "wilderness_cape_20",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:119"
+   },
+   {
+    "item": "wilderness_cape_30",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:120"
+   },
+   {
+    "item": "wilderness_cape_40",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:121"
+   },
+   {
+    "item": "wilderness_cape_50",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_wilderness/configs/team_cape_sellers.inv:122"
+   }
+  ]
+ },
+ {
   "inv": "generalshopogre",
   "file": "scripts/areas/area_yanille/configs/gutanoth.inv",
   "src": "scripts/areas/area_yanille/configs/gutanoth.inv:1",
@@ -6907,6 +7654,153 @@
   ]
  },
  {
+  "inv": "ahoy_akharanu_shop",
+  "file": "scripts/minigames/game_barrows/configs/barrows_gear.inv",
+  "src": "scripts/minigames/game_barrows/configs/barrows_gear.inv:2",
+  "stock": [
+   {
+    "item": "barrows_karil_ammo",
+    "count": 500,
+    "restockTicks": 50,
+    "src": "scripts/minigames/game_barrows/configs/barrows_gear.inv:8"
+   }
+  ]
+ },
+ {
+  "inv": "castlewars_trade_tickets",
+  "file": "scripts/minigames/game_castlewars/configs/castlewars.inv",
+  "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:2",
+  "stock": [
+   {
+    "item": "castlewars_med_helm",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:7"
+   },
+   {
+    "item": "castlewars_armour_body",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:8"
+   },
+   {
+    "item": "castlewars_sword",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:9"
+   },
+   {
+    "item": "castlewars_shield",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:10"
+   },
+   {
+    "item": "castlewars_armour_legs",
+    "count": 100,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:11"
+   },
+   {
+    "item": "castlewars_med_helm_2",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:12"
+   },
+   {
+    "item": "castlewars_armour_body_2",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:13"
+   },
+   {
+    "item": "castlewars_sword_2",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:14"
+   },
+   {
+    "item": "castlewars_shield_2",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:15"
+   },
+   {
+    "item": "castlewars_armour_legs_2",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:16"
+   },
+   {
+    "item": "castlewars_med_helm_3",
+    "count": 25,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:17"
+   },
+   {
+    "item": "castlewars_armour_body_3",
+    "count": 25,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:18"
+   },
+   {
+    "item": "castlewars_sword_3",
+    "count": 25,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:19"
+   },
+   {
+    "item": "castlewars_shield_3",
+    "count": 25,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:20"
+   },
+   {
+    "item": "castlewars_armour_legs_3",
+    "count": 25,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:21"
+   },
+   {
+    "item": "castlewars_hood_saradomin_prize",
+    "count": 200,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:22"
+   },
+   {
+    "item": "castlewars_cloak_saradomin_prize",
+    "count": 200,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:23"
+   },
+   {
+    "item": "castlewars_hood_zamorak_prize",
+    "count": 200,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:24"
+   },
+   {
+    "item": "castlewars_cloak_zamorak_prize",
+    "count": 200,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:25"
+   }
+  ]
+ },
+ {
+  "inv": "castlewars_trade_coins",
+  "file": "scripts/minigames/game_castlewars/configs/castlewars.inv",
+  "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:27",
+  "stock": [
+   {
+    "item": "castlewars_manual",
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/minigames/game_castlewars/configs/castlewars.inv:32"
+   }
+  ]
+ },
+ {
   "inv": "duel_rottenfruitshop",
   "file": "scripts/minigames/game_duelarena/configs/duelarena.inv",
   "src": "scripts/minigames/game_duelarena/configs/duelarena.inv:1",
@@ -7175,6 +8069,298 @@
   ]
  },
  {
+  "inv": "rangingguild_trade_tickets",
+  "file": "scripts/minigames/game_ranging/configs/ranging.inv",
+  "src": "scripts/minigames/game_ranging/configs/ranging.inv:71",
+  "stock": [
+   {
+    "item": "barbed_bolttips",
+    "count": 30,
+    "restockTicks": null,
+    "src": "scripts/minigames/game_ranging/configs/ranging.inv:75"
+   },
+   {
+    "item": "studded_body",
+    "count": 1,
+    "restockTicks": null,
+    "src": "scripts/minigames/game_ranging/configs/ranging.inv:76"
+   },
+   {
+    "item": "rune_arrow",
+    "count": 50,
+    "restockTicks": null,
+    "src": "scripts/minigames/game_ranging/configs/ranging.inv:77"
+   },
+   {
+    "item": "coif",
+    "count": 1,
+    "restockTicks": null,
+    "src": "scripts/minigames/game_ranging/configs/ranging.inv:78"
+   },
+   {
+    "item": "dragonhide_body",
+    "count": 1,
+    "restockTicks": null,
+    "src": "scripts/minigames/game_ranging/configs/ranging.inv:79"
+   },
+   {
+    "item": "adamant_javelin",
+    "count": 20,
+    "restockTicks": null,
+    "src": "scripts/minigames/game_ranging/configs/ranging.inv:80"
+   }
+  ]
+ },
+ {
+  "inv": "dt_bandit_shop",
+  "file": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv",
+  "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:6",
+  "stock": [
+   {
+    "item": "water_skin4",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:12"
+   },
+   {
+    "item": "water_skin0",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:13"
+   },
+   {
+    "item": "jug_water",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:14"
+   },
+   {
+    "item": "bowl_water",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:15"
+   },
+   {
+    "item": "bucket_water",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:16"
+   },
+   {
+    "item": "jug_empty",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:17"
+   },
+   {
+    "item": "bowl_empty",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:18"
+   },
+   {
+    "item": "bucket_empty",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:19"
+   },
+   {
+    "item": "desert_boots",
+    "count": 5,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:20"
+   },
+   {
+    "item": "desert_shirt",
+    "count": 5,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:21"
+   },
+   {
+    "item": "desert_robe",
+    "count": 5,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:22"
+   },
+   {
+    "item": "knife",
+    "count": 5,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:23"
+   }
+  ]
+ },
+ {
+  "inv": "rasoolshop1",
+  "file": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv",
+  "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:25",
+  "stock": [
+   {
+    "item": "spinach_roll",
+    "count": 5,
+    "restockTicks": 20,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:32"
+   },
+   {
+    "item": "cocktail_guide",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:33"
+   },
+   {
+    "item": "gnome_hat_blue",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:34"
+   },
+   {
+    "item": "dragon_dagger",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:35"
+   },
+   {
+    "item": "newcomer_map",
+    "count": 20,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:36"
+   },
+   {
+    "item": "bucket_bailing",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:37"
+   },
+   {
+    "item": "swamppaste",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:38"
+   },
+   {
+    "item": "poison",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:39"
+   },
+   {
+    "item": "papyrus",
+    "count": 5,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:40"
+   },
+   {
+    "item": "machette",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:41"
+   },
+   {
+    "item": "holy_symbol_mould",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:42"
+   },
+   {
+    "item": "sickle_mould",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:43"
+   },
+   {
+    "item": "water_skin4",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:44"
+   },
+   {
+    "item": "desert_boots",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:45"
+   },
+   {
+    "item": "shantay_pass",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:46"
+   },
+   {
+    "item": "horsey_black",
+    "count": 10,
+    "restockTicks": 20,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:47"
+   },
+   {
+    "item": "empty_dye_bottle",
+    "count": 10,
+    "restockTicks": 20,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:48"
+   },
+   {
+    "item": "wolfenboots_grey",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:49"
+   },
+   {
+    "item": "greenmans_ale",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:50"
+   },
+   {
+    "item": "viking_cloak_pink",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:51"
+   },
+   {
+    "item": "keg_of_beer",
+    "count": 20,
+    "restockTicks": 20,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:52"
+   },
+   {
+    "item": "flamtaer_hammer",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:53"
+   },
+   {
+    "item": "oliveoil3",
+    "count": 2,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:54"
+   },
+   {
+    "item": "limestonebrick",
+    "count": 2,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:55"
+   },
+   {
+    "item": "mcannonbook",
+    "count": 1,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:56"
+   }
+  ]
+ },
+ {
+  "inv": "fd_bandit_bar",
+  "file": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv",
+  "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:59",
+  "stock": [
+   {
+    "item": "bandit_brew",
+    "count": 10,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_deserttreasure/configs/quest_deserttreasure.inv:65"
+   }
+  ]
+ },
+ {
   "inv": "mm_magic_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
   "src": "scripts/quests/quest_mm/configs/quest_mm.inv:7",
@@ -7261,101 +8447,138 @@
   ]
  },
  {
+  "inv": "mm_scimitar_shop2",
+  "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:36",
+  "stock": [
+   {
+    "item": "bronze_scimitar",
+    "count": 10,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:42"
+   },
+   {
+    "item": "iron_scimitar",
+    "count": 10,
+    "restockTicks": 200,
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:43"
+   },
+   {
+    "item": "steel_scimitar",
+    "count": 8,
+    "restockTicks": 600,
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:44"
+   },
+   {
+    "item": "mithril_scimitar",
+    "count": 6,
+    "restockTicks": 400,
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:45"
+   },
+   {
+    "item": "dragon_scimitar",
+    "count": 4,
+    "restockTicks": 500,
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:46"
+   }
+  ]
+ },
+ {
   "inv": "mm_food_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:35",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:48",
   "stock": [
    {
     "item": "mm_monkey_nuts",
     "count": 200,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:41"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:54"
    },
    {
     "item": "banana",
     "count": 1000,
     "restockTicks": 1000,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:42"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:55"
    },
    {
     "item": "mm_banana_stew",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:43"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:56"
    },
    {
     "item": "mm_monkey_bar",
     "count": 20,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:44"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:57"
    }
   ]
  },
  {
   "inv": "mm_crafting_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:46",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:59",
   "stock": [
    {
     "item": "chisel",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:52"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:65"
    },
    {
     "item": "ring_mould",
     "count": 4,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:53"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:66"
    },
    {
     "item": "necklace_mould",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:54"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:67"
    },
    {
     "item": "mm_monkey_amulet_mould",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:55"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:68"
    },
    {
     "item": "needle",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:56"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:69"
    },
    {
     "item": "thread",
     "count": 100,
     "restockTicks": 5,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:57"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:70"
    },
    {
     "item": "ball_of_wool",
     "count": 100,
     "restockTicks": 5,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:58"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:71"
    }
   ]
  },
  {
   "inv": "mm_general_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:60",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:73",
   "stock": [
    {
     "item": "pot_empty",
     "count": 3,
     "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:66"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:79"
    },
    {
     "item": "jug_empty",
     "count": 2,
     "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:67"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:80"
    }
   ]
  },
@@ -7617,67 +8840,73 @@
  {
   "inv": "slayershop",
   "file": "scripts/skill_slayer/configs/slayershop.inv",
-  "src": "scripts/skill_slayer/configs/slayershop.inv:2",
+  "src": "scripts/skill_slayer/configs/slayershop.inv:4",
   "stock": [
    {
     "item": "slayer_gem",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:8"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:10"
    },
    {
     "item": "slayer_mirror_shield",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:9"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:11"
    },
    {
     "item": "slayer_leafbladed_spear",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:10"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:12"
    },
    {
     "item": "slayer_broad_arrows",
     "count": 50000,
     "restockTicks": 5,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:11"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:13"
    },
    {
     "item": "slayer_bag_of_salt",
     "count": 5000,
     "restockTicks": 5,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:12"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:14"
    },
    {
     "item": "slayer_rock_hammer",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:13"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:15"
    },
    {
     "item": "slayer_facemask",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:14"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:16"
    },
    {
     "item": "slayer_earmuffs",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:15"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:17"
    },
    {
     "item": "slayer_nosepeg",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:16"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:18"
    },
    {
     "item": "slayer_staff",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/skill_slayer/configs/slayershop.inv:17"
+    "src": "scripts/skill_slayer/configs/slayershop.inv:19"
+   },
+   {
+    "item": "wallbeast_spike_helmet",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:20"
    }
   ]
  }

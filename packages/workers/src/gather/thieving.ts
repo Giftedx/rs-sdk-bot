@@ -126,8 +126,8 @@ export function pickpocketProfiles(): PocketProfile[] {
     return [...text.matchAll(/^\[pickpocket_([^\]]+)\]\r?\n([^\[]*)/gm)].map(m => {
         const body = m[2]!;
         const field = (key: string) => body.match(new RegExp('^data=' + key + ',(.+)$', 'm'))?.[1]?.trim();
-        const npcs = [...body.matchAll(/^data=npc,(\w+)/gm)].map(n => {
-            if (!triggers.includes('[opnpc3,' + n[1] + ']')) throw Error('native pickpocket trigger missing ' + n[1]);
+        // The Pollnivneach rows have their triggers by category in blackjack.rs2, with a lure and a knock-out first: no target here.
+        const npcs = [...body.matchAll(/^data=npc,(\w+)/gm)].filter(n => triggers.includes('[opnpc3,' + n[1] + ']')).map(n => {
             const id = ids.get(n[1]!);
             if (id === undefined) throw Error('native NPC ID missing');
             return id;
@@ -149,7 +149,7 @@ export function pickpocketProfiles(): PocketProfile[] {
             source: path,
             line: text.slice(0, m.index).split('\n').length,
         };
-    });
+    }).filter(p => p.npcs.length > 0);
 }
 
 export interface PocketSnapshot {

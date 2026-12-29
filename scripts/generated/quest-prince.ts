@@ -107,7 +107,7 @@ try {
     };
     // The jail's front door (loc_1536 at 3128,3246, north wall): opened by tile before a talk inside.
     const jailDoor = () => q.openDoor('jail door', 3128, 3246);
-    // Jail guard (917) is huntmode=aggressive_melee (draynor.npc:182), so it attacks every player regardless of combat
+    // The jail guards 447 to 449 are huntmode=aggressive_melee (draynor.npc), so they attack every player regardless of combat
     // level and every melee hit closes an open dialog (npc_combat_melee.rs2:36 if_close). Shut the jail door and clear
     // inside guards at any combat level, using Protect from Melee whenever Prayer >= 43.
     const PROTECT_MELEE = 14;
@@ -178,7 +178,7 @@ try {
         console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()} needInside=${allInside(need)}`);
     };
     // Protect from Melee drains a point each 5 ticks; a hunted account fills its Prayer at the Lumbridge church altar
-    // (3243,3206) after the Lumbridge teleport before each jail visit (27 points ran dry at hosted run 47444408352, seed 7).
+    // (3243,3208) after the Lumbridge teleport before each jail visit (27 points ran dry at hosted run 47444408352, seed 7).
     const fillPrayer = async (): Promise<void> => {
         const pts = () => q.st()?.prayers?.prayerPoints ?? 0, max = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
         if (!hunted() || max < 43 || (q.prayerGuardOn() ? pts() >= 5 : pts() >= max)) return;

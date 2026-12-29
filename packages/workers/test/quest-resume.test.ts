@@ -254,11 +254,11 @@ describe('quest sweep entry', () => {
 });
 
 describe('ball journal stage', () => {
-    test('the journal of each %ballquest case names its stage; 3 and 5 share one text', () => {
+    test('the journal of each %ballquest case names its stage; 1 and 2, and 3 and 5, share one text', () => {
         const k = constants(`${QUESTS}/quest_ball/configs/quest_ball.constant`, 'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant');
         const cases = journalCases(`${QUESTS}/quest_ball/scripts/ball_journal.rs2`);
         expect(cases.map((c) => c.labels)).toEqual([
-            ['ball_not_started'], ['ball_started'], ['ball_found_magnet'], ['ball_unlocked_mousedoor', 'ball_read_diary_after_door'],
+            ['ball_not_started'], ['ball_started', 'ball_found_magnet'], ['ball_unlocked_mousedoor', 'ball_read_diary_after_door'],
             ['ball_defeated_experiment'], ['ball_complete'],
         ]);
         expect(k.ball_read_diary_after_door).toBe(5);
@@ -269,7 +269,7 @@ describe('ball journal stage', () => {
     test('the cheese is spent from 3; the magnet and the shed key are withdrawn where the bank blocks them', () => {
         const ball = QUEST_RESUME.ball!;
         expect([1, 2, 3, 6].map((s) => ball.spent!(s))).toEqual([[], [], [1985], [1985]]);
-        expect([1, 2, 3, 5, 6].map((s) => ball.held!(s))).toEqual([[], [2410], [2411], [2411], []]);
+        expect([1, 2, 3, 5, 6].map((s) => ball.held!(s))).toEqual([[2410], [2410], [2411], [2411], []]);
         expect(resumeStart(ball, "Witch's House", 2)).toEqual({ kind: 'resume', from: 2, spent: [], held: [2410], extra: [] });
     });
 });

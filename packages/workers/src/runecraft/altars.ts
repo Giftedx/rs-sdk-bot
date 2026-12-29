@@ -1,5 +1,6 @@
 // Pinned runecraft altars, carrier staging tables, Shilo Nature data, and spatial predicates.
 import type { Tile } from '../../../core/src/world';
+import { inZanarisRealm, ZANARIS_BANK } from '../../../core/src/zanaris';
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 
 export const ESSENCE = 1436;
@@ -9,11 +10,11 @@ export const DRAMEN_STAFF = 772;
 
 export const BANK: Tile = { x: 3013, z: 3355, level: 0 };
 export const RUINS: Tile = { x: 2986, z: 3294, level: 0 };
-export const ZANARIS_BANK: Tile = { x: 3152, z: 9578, level: 0 };
+export { ZANARIS_BANK };
 export const DRAYNOR_BANK: Tile = { x: 3092, z: 3243, level: 0 };
 
 export const inZanarisCosmic = (p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean =>
-    !!p && p.level === 0 && p.worldX >= 3130 && p.worldX <= 3270 && p.worldZ >= 9472 && p.worldZ <= 9600;
+    !!p && p.level === 0 && inZanarisRealm(p);
 
 export interface RuneAltar {
     name: string;
@@ -48,9 +49,9 @@ export const COSMIC_ALTAR: RuneAltar = {
     multiplier: 59,
     rune: 564,
     talisman: 1454,
-    ruins: tile(3176, 9497),
+    ruins: tile(2408, 4377),
     inside: tile(2142, 4831),
-    outside: tile(3173, 9501),
+    outside: tile(2405, 4381),
     portal: 2471,
 };
 

@@ -1504,10 +1504,12 @@ for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
             }
         }
 
-        const interfaceOptions: Array<{ index: number; text: string; componentId: number }> = [];
+        const interfaceOptions: Array<{ index: number; text: string; componentId: number; modelId?: number }> = [];
         if (this.isViewportInterfaceOpen()) {
             for (const opt of this.getInterfaceOptions()) {
-                interfaceOptions.push({ index: opt.index, text: opt.text, componentId: opt.componentId });
+                interfaceOptions.push(opt.modelId !== undefined
+                    ? { index: opt.index, text: opt.text, componentId: opt.componentId, modelId: opt.modelId }
+                    : { index: opt.index, text: opt.text, componentId: opt.componentId });
             }
         }
 
@@ -1521,6 +1523,7 @@ for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
                 allComponents: allDialogComponents
             },
             interface: {
+                ...baseState.interface,
                 isOpen: this.isViewportInterfaceOpen(),
                 interfaceId: this.getViewportInterface(),
                 options: interfaceOptions,
@@ -1569,6 +1572,7 @@ for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
                 Object.defineProperty(out, 'dialog', { value, enumerable: true, writable: true, configurable: true });
             }
         });
+        const baseInterfaceDesc = Object.getOwnPropertyDescriptor(baseState, 'interface');
         let ifaceMaterialized: BotWorldState['interface'] | null = null;
         Object.defineProperty(out, 'interface', {
             enumerable: true,
@@ -1576,13 +1580,16 @@ for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
             get() {
                 if (ifaceMaterialized !== null) return ifaceMaterialized;
                 client.interfaces.activate();
-                const interfaceOptions: Array<{ index: number; text: string; componentId: number }> = [];
+                const interfaceOptions: Array<{ index: number; text: string; componentId: number; modelId?: number }> = [];
                 if (modalOpen) {
                     for (const opt of client.getInterfaceOptions()) {
-                        interfaceOptions.push({ index: opt.index, text: opt.text, componentId: opt.componentId });
+                        interfaceOptions.push(opt.modelId !== undefined
+                            ? { index: opt.index, text: opt.text, componentId: opt.componentId, modelId: opt.modelId }
+                            : { index: opt.index, text: opt.text, componentId: opt.componentId });
                     }
                 }
                 ifaceMaterialized = {
+                    ...(baseInterfaceDesc?.get ? baseInterfaceDesc.get.call(out) : baseInterfaceDesc?.value),
                     isOpen: modalOpen,
                     interfaceId: modalInterface,
                     options: interfaceOptions,

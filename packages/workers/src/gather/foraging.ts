@@ -7,7 +7,7 @@ import { openBankFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved, depositPack, UNBANKABLE } from '../../../core/src/deposit';
 import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
-import { FIRE_TICKS, gatherItems, KILL_SOURCES, LOC_SOURCES, LOGS, NEAR_BLOCKED, PICK_SOURCES, raceObjTake, TINDERBOX } from '../../../core/src/gather';
+import { FIRE_TICKS, gatherItems, KILL_SOURCES, LOC_SOURCES, LOGS, NEAR_BLOCKED, PICK_SOURCES, raceObjTake, SHORN_SHEEP, TINDERBOX, WOOLLY_SHEEP } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
@@ -409,7 +409,7 @@ export function pickWoollySheep<T extends SheepCandidate>(
     opts: { insideOnly?: boolean } = {},
 ): T | undefined {
     const woolly = (npcs ?? []).filter(
-        n => n.id === 43 && (!opts.insideOnly || n.x === undefined || n.z === undefined || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })),
+        n => WOOLLY_SHEEP.includes(n.id) && (!opts.insideOnly || n.x === undefined || n.z === undefined || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })),
     );
     if (woolly.length === 0) return undefined;
     const reachable = woolly.filter(n => n.reachable !== false);
@@ -620,7 +620,7 @@ export async function runWool(
         while (gathered < target && inv().length < 28 && !over()) {
             const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
             const stayInside = target - gathered > 1
-                && npcs.some(n => n.id === 42 && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+                && npcs.some(n => SHORN_SHEEP.includes(n.id) && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
             const sheep = pickWoollySheep(npcs, escapedAt, s.tick(), { insideOnly: stayInside });
             const shears = inv().find(i => /^shears$/i.test(i.name));
             if (!shears) throw new Error('missing shears');
@@ -634,13 +634,13 @@ export async function runWool(
                 const woolly = () => {
                     const curNpcs = s.sdk.getState()?.nearbyNpcs ?? [];
                     const keepInside = target - gathered > 1
-                        && curNpcs.some(n => n.id === 42 && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
-                    return curNpcs.some(n => n.id === 43 && (!keepInside || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })));
+                        && curNpcs.some(n => SHORN_SHEEP.includes(n.id) && shornAt.has(n.index) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+                    return curNpcs.some(n => WOOLLY_SHEEP.includes(n.id) && (!keepInside || inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 })));
                 };
                 const deadline = s.tick() + 120;
                 let clickedAt = -Infinity;
                 while (!woolly() && !over() && s.tick() < deadline) {
-                    const shorn = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => n.id === 42 && shornAt.has(n.index));
+                    const shorn = (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => SHORN_SHEEP.includes(n.id) && shornAt.has(n.index));
                     const inside = shorn.filter(n => inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
                     const next = (inside.length > 0 ? inside : shorn)
                         .sort((a, b) => shornAt.get(a.index)! - shornAt.get(b.index)!)[0];
@@ -669,7 +669,7 @@ export async function runWool(
                         (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away|already been shorn/i.test(m.text),
                     )) return true;
                     const cur = Array.isArray(st.nearbyNpcs)
-                        ? st.nearbyNpcs.find((n: { id: number; index: number; distance: number }) => n.index === sheep.index && n.id === 43)
+                        ? st.nearbyNpcs.find((n: { id: number; index: number; distance: number }) => n.index === sheep.index && WOOLLY_SHEEP.includes(n.id))
                         : undefined;
                     if (Array.isArray(st.nearbyNpcs) && !cur) return true;
                     const nowTick = s.tick();

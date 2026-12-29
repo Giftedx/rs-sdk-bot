@@ -17,7 +17,11 @@ export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; 
 export const count = (rows: readonly Item[], id: number) => countById(rows, id);
 
 // The bucket is a pack item like any other: bank or shop.
-export const MILK = 1927, BUCKET = 1925, COW = 81;
+export const MILK = 1927, BUCKET = 1925;
+/** Each NPC id of an animal that has more than one model on the map (cow_milking.rs2, shear_sheep.rs2). */
+export const COWS: readonly number[] = [81, 397, 1767], WOOLLY_SHEEP: readonly number[] = [43, 1763, 1765], SHORN_SHEEP: readonly number[] = [42, 1762, 1764];
+/** The Lumbridge goblins of combat level 2 (goblin_unarmed_melee_1 to 8) share the drop table of the goblin 100. */
+export const GOBLINS: readonly number[] = [100, 1769, 1770, 1771, 1772, 1773, 1774, 1775, 1776];
 // Garlic: the cupboard upstairs in Morgan's house, Draynor (general_use/scripts/cupboards.rs2:34, loc 2612 shut,
 // 2613 open: Open, then Search). The only shops are the Greengrocers on Miscellania (2516,3864) and Etceteria
 // (2602,3876), both across the sea from Rellekka (knowledge/npcs.json misc_veg_monger, etc_veg_monger).
@@ -247,7 +251,7 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 // `magic`, `magicDefence`: the first NPC's magic level (default 1) and magicdefence param (default 0) in all.npc, for the
 // strike's hit chance (castsPerKill).
 export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number; magic?: number; magicDefence?: number; series?: { killTicks: number; killTicksBy?: Readonly<Record<number, number>>; respawnTicks: number } }> = {
-    2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
+    2132: { npcs: [...COWS], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
     // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.
@@ -256,11 +260,11 @@ export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat
     // sweeps do not count on the shelves (STRICT_SWEEP_EMPTY_IDS), and The Tourist Trap needs 40. Gerrant's shelf fills by
     // one feather each tick up to 1,000 (port_sarim.inv fishingshop), so a drained one is a wait and not a missing supply.
     314: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 / 2, each: 10, magicDefence: -42 },
-    2134: { npcs: [86, 87, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
+    2134: { npcs: [86, 87, 446, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
     2136: { npcs: [105, 106], name: 'bear', combat: 21, hp: 27, chance: 1 },
     // The Goblin Village goblins (298, 299: goblin_greenarmour, goblin_redarmour) roll goblin_village_drop_table, where
     // goblin mail is 96 to 105 of 128 (goblin.rs2:61-62, 119-120).
-    288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 }, magicDefence: -15 },
+    288: { npcs: [...GOBLINS, 101, 444, 445, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 }, magicDefence: -15 },
     // Imp Catcher's beads (imp.rs2:10-19): one roll of 128 a kill, five faces each for black, red, white and yellow.
     1470: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
     1472: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
@@ -364,7 +368,7 @@ export const seriesSpawns = (id: number, count: number, at: Tile, dest?: Tile, c
     seriesCosts(id, count, at, dest, crowd).map(x => x.t);
 
 let cowTiles: Tile[] | undefined;
-export const cows = () => cowTiles ??= npcSpawns([COW]);
+export const cows = () => cowTiles ??= npcSpawns([...COWS]);
 
 // Gathering never picks a Wilderness tile: players can attack the gatherer there. The nearest plank spawns to Varrock
 // West, for example, lie at 3148,3671 (Wilderness 19).

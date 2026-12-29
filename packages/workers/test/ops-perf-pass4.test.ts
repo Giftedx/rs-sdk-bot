@@ -507,7 +507,7 @@ describe('quest parity and cache isolation', () => {
 
 describe('pvp parity and cache isolation', () => {
     test('wild-rules, pk-army, pk-gang, hunt-kits, pk-spar, and pvpModule preflight preserve behavior', () => {
-        expect(planWildernessEscape({ x: 3095, z: 3957 }, { glory: true, teleport: true }).kind).toBe('ladder');
+        expect(planWildernessEscape({ x: 3095, z: 3957 }, { glory: true, teleport: true }).loc?.id).toBe(5959);
         expect(planWildernessEscape({ x: 3153, z: 3923 }, { glory: true, teleport: true }).kind).toBe('lever');
         expect(planWildernessEscape({ x: 3095, z: 3600 }, { glory: true, teleport: false }).kind).toBe('glory');
 

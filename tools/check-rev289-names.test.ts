@@ -59,6 +59,11 @@ describe('rev289 name sweep', () => {
         expect(faults.map(f => f.text).sort()).toEqual(['Dragon medium helm', 'Heroes Guild helm']);
     });
 
+    test('the destination of a journey is a place, and the names beside it stay checked', () => {
+        const faults = scanText(`const T = [{ destination: 'Port Nowhere', npc: 'Cow', item: 'Bronze axe', tool: 'Iron axe', gift: 'Dragon medium helm' }];`);
+        expect(faults.map(f => f.text)).toEqual(['Dragon medium helm']);
+    });
+
     test('an id beside a name must name that item', () => {
         const axe = [...sets.idNames.obj].find(([, names]) => names.includes('bronze axe'))![0];
         const shark = [...sets.idNames.obj].find(([, names]) => names.includes('shark'))![0];
@@ -197,7 +202,7 @@ await other(s, { label: 'alch stage', a: 'Bronze axe', b: 'Shark', c: 'Rune scim
             writeFileSync(cachePath, '{broken');
             const corrupt = scanNames({ sets, files: [file], allow: [], cachePath });
             expect(corrupt.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Twisted bow']);
-            expect(JSON.parse(readFileSync(cachePath, 'utf8')).version).toBe(1);
+            expect(JSON.parse(readFileSync(cachePath, 'utf8')).version).toBe(2);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
