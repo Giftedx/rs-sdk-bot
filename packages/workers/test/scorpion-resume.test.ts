@@ -333,7 +333,7 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(legSrc).toContain("useL(ITEM.bar, LOC.anvil), 8)");
     expect(legSrc).toContain('tick() - vSeenAt >= 2');
     expect(legSrc).toContain('summonMark: m5');
-    expect(legSrc).toContain('if (!nezLocked && (toggled || tick() - last >= every))');
+    expect(legSrc).toContain('if (!nezLocked && tick() - last >= every)');
     expect(legSrc).toContain("walkTo: { x: 2728, z: 3350 }");
     expect(legSrc).toContain("if (z() < 3350) await opUntil('guild gate'");
     expect(legSrc).toContain("return n ? talkTo(n) : undefined; }, 6, 6));");
