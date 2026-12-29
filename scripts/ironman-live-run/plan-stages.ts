@@ -175,6 +175,9 @@ export const PRAYER_DRAGON_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 
 /** The same camp to Ranged 99 alone. It buries what falls and keeps Toban's bone. */
 export const CAMP_99_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow';
 const CAMP_ARROW_STEP = 'scripts/route/arrows-own.ts camp CAP=1500';
+/** The dragon bones of the camp that the Ectofuntus takes: at most 8 worships close Prayer 99 after three Legends picks (57,600 XP). */
+export const ECTO_BONES_KEPT = 8;
+export const ECTO_STEP: RowStep = { text: 'scripts/route/ectofuntus.ts 99 PENDING_XP=quests', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536 };
 // Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
 // tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
@@ -1805,6 +1808,19 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'camp-99': {
         // The arrows of the kills to Ranged 99, without those of the bones.
         'ranged-dragons': spec => stepTexts(spec, { [CAMP_ARROW_STEP]: `${CAMP_ARROW_STEP} CAMP_BONES=0`, [PRAYER_DRAGON_STEP]: CAMP_99_STEP }),
+    },
+    // The camp ends at Ranged 99 and keeps bones for the Ectofuntus, one more for Toban. The Morytania chain
+    // worships them before Shades of Mort'ton: both take their kit from the Canifis bank.
+    'ecto-bones': {
+        'ranged-dragons': spec => ({ ...spec, steps: spec.steps.map(s =>
+            s.text.startsWith('scripts/route/ranged-dragons.ts') ? { ...s, text: `${CAMP_99_STEP} KEEP_BONES=${ECTO_BONES_KEPT + 1}` }
+                : s.text === CAMP_ARROW_STEP ? { ...s, text: `${CAMP_ARROW_STEP} CAMP_BONES=0` } : s) }),
+        regicide: spec => stepSetting(spec, 'regicide-prep.ts', `KEEP_BONES=${ECTO_BONES_KEPT}`),
+        'qp-morytania-chain': spec => {
+            const priest = spec.steps.findIndex(s => s.text.includes(' sweep priestperil'));
+            if (priest < 0) throw new Error('order cut: the Morytania chain has no Priest in Peril');
+            return { ...spec, steps: spec.steps.toSpliced(priest + 1, 0, ECTO_STEP) };
+        },
     },
     // The bone yard gives the Prayer XP. After a stop in its root hunt, the prep would count the Ranged XP of that hunt and
     // take up to 35 big bones from the giants of Edgeville.

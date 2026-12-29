@@ -1,4 +1,5 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { PRESETS } from '../../packages/practice/src/presets';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
@@ -2586,6 +2587,18 @@ export function buildQuestSweepCases(): BenchCase[] {
       output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') && / trips=1 /.test(s)
         && /QUEST_SWEEP_WITHDRAW \{"id":995,"count":12000,/.test(s) } as BenchCase,
+    // The same chain with eight dragon bones for the Ectofuntus and the pots and buckets of hosted run 52378149396: without the
+    // Ectofuntus, with it before Shades of Mort'ton, and with it after. The LEDGER lines of the steps give the ticks.
+    ...(['none', 'before', 'after'] as const).map((arm): BenchCase => {
+      const ecto = `scripts/route/ectofuntus.ts 99 PENDING_XP=${xpForLevel(99) - xpForLevel(90) - 51_608}`, mortton = 'scripts/aio-quester.ts sweep mortton MORYTANIA_EXIT=1';
+      const steps = [...(arm === 'before' ? [ecto] : []), mortton, ...(arm === 'after' ? [ecto] : []), 'scripts/route/morytania-prep.ts exit'];
+      return { key: `extra:mortton-ectofuntus-${arm}`, script: 'scripts/chain.ts', preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: steps,
+        presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3440, z: 9896, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0 }, coins: 0,
+          skills: { ...PRESETS.quest_mortton!.skills, Prayer: 90, Agility: 99 }, inventory: [],
+          bank: [[2347, 1], [590, 1], [1511, 2], [592, 3], [995, 28_771], [329, 88], [563, 40], [556, 34], [554, 80], [1387, 1], [536, 8], [1931, 4], [1925, 6]].map(([id, count]) => ({ id: id!, count: count! })) },
+        pass: (s: string) => new RegExp(`^RESULT ok chain rounds=1 ok=${steps.length} failed=0$`, 'm').test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true')
+          && (arm === 'none' || /RESULT ok ectofuntus .*"stop":"target"/.test(s)) };
+    }),
     // The repair again after a stop in Varrock with an empty purse and one dose of serum (live HaggisNew plan-58).
     { key: 'extra:sweep-mortton-coins-again', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', 'MORYTANIA_EXIT=1', ...STRICT_SWEEP_CASE_ENV],

@@ -1,6 +1,6 @@
 // Worship bones at the Ectofuntus (packages/workers/src/gather/ectofuntus.ts): four times the Prayer XP of the burial.
-// The way starts in Morytania. Fidelio's shop in Canifis is on it, then the Canifis bank gives the bones, the pots and the
-// buckets. The slime pool lies three floors below the temple, and the bone grinder stands one floor above it. The script
+// The way starts in Morytania. The Canifis bank gives the bones, the pots and the buckets, and Fidelio's shop in Canifis the
+// buckets that the bank does not hold: before the bank with coins in the pack, else after it. The slime pool lies three floors below the temple, and the bone grinder stands one floor above it. The script
 // ends beside the Ectofuntus with the runes of a Varrock Teleport in the pack (morytania-prep.ts exit casts it).
 // Usage: bun scripts/route/ectofuntus.ts <account> [prayer level] [CAP=<ticks>] [PENDING_XP=quests|<xp>]
 // PENDING_XP: the Prayer XP still to come, which needs no bone. `quests` reads it from the quest journal.
@@ -8,7 +8,7 @@ import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { pendingQuestPrayerXp } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { atEctofuntus, bonesToTake, BUCKET, ECTO_BONES, ECTO_LOADS, ectoMove, ectoPlace, POT, SLIME } from '../../packages/workers/src/gather/ectofuntus';
+import { atEctofuntus, bonesToTake, BUCKET, ECTO_BONES, ECTO_LOADS, ectoMove, ectoPlace, POT, SLIME, worshipsNeeded } from '../../packages/workers/src/gather/ectofuntus';
 import { bankCounts, buyFromNpcShop, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { CANIFIS_BANK, crossMortMyreGateNorth, inMorytania, reachCanifisBank, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { openQuest } from '../generated/quest-lib';
@@ -29,7 +29,15 @@ const DOWN_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 3: { x
 const UP_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 0: { x: 3683, z: 9888 }, 1: { x: 3675, z: 9888 }, 2: { x: 3688, z: 9888 } };
 const LADDER_STAND = { x: 3669, z: 9888 };
 
-/** Fidelio, then the bank. The shelf costs a few coins, so the visit takes all of it and does not look at the bank first. */
+async function buyAtFidelio(q: QuestPrepHandle): Promise<void> {
+    await q.travel('to Fidelio', FIDELIO);
+    await buyFromNpcShop(q, /^fidelio$/i, [
+        { id: BUCKET, pattern: /^bucket$/i, wantTotal: q.cnt(BUCKET) + FIDELIO_BUCKETS },
+        { id: POT, pattern: /^pot$/i, wantTotal: q.cnt(POT) + FIDELIO_POTS },
+    ]);
+}
+
+/** The shelf of Fidelio costs a few coins, so a visit takes all of it. */
 async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolean> {
     const s = q.s, here = q.pos()!;
     if (!inMorytania(here)) await reachStart(s, await getWorld(), CANIFIS_BANK);
@@ -37,11 +45,7 @@ async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolea
     if (q.cnt(COINS) >= SHOP_COINS && free >= FIDELIO_POTS + FIDELIO_BUCKETS && q.pos()!.worldX < CANIFIS_BANK.x) {
         const gate = await crossMortMyreGateNorth(s);
         if (!gate.ok) await q.fail(`Mort Myre gate: ${gate.detail}`);
-        await q.travel('to Fidelio', FIDELIO);
-        await buyFromNpcShop(q, /^fidelio$/i, [
-            { id: BUCKET, pattern: /^bucket$/i, wantTotal: q.cnt(BUCKET) + FIDELIO_BUCKETS },
-            { id: POT, pattern: /^pot$/i, wantTotal: q.cnt(POT) + FIDELIO_POTS },
-        ]);
+        await buyAtFidelio(q);
     }
     const at = await reachCanifisBank(s);
     if (!at.ok) await q.fail(`Canifis bank: ${at.detail}`);
@@ -52,8 +56,12 @@ async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolea
     const kit = [...bones, { id: POT, amount: Math.min(ECTO_LOADS - 1, loads, count(POT)) }, { id: BUCKET, amount: Math.min(ECTO_LOADS, loads, count(BUCKET)) }];
     const runes = VARROCK_RUNES.every(r => count(r.id) >= r.amount) ? VARROCK_RUNES : [];
     console.log(`ECTO_KIT ${JSON.stringify({ shortXp, kit, teleport: runes.length > 0 })}`);
-    if (kit.slice(-2).some(k => !k.amount) || !loads) return false;
-    await withdrawIdsChecked(q, [...kit, ...runes]);
+    // One bucket short is a second way down to the pool and up again, about 125 ticks. The shop is 40 tiles behind the bank.
+    const worships = worshipsNeeded(shortXp, id => bones.find(b => b.id === id)?.amount ?? 0);
+    const shop = count(BUCKET) < worships && count(COINS) >= SHOP_COINS;
+    if (!loads || (!shop && kit.slice(-2).some(k => !k.amount))) return false;
+    await withdrawIdsChecked(q, [...kit.filter(k => k.amount > 0), ...runes, ...(shop ? [{ id: COINS, amount: SHOP_COINS }] : [])]);
+    if (shop) await fromBank(q, () => buyAtFidelio(q));
     await fromBank(q, () => q.travel('to the Ectofuntus', TEMPLE));
     return true;
 }
