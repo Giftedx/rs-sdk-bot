@@ -3,7 +3,9 @@
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { componentId } from '../../../core/src/logout';
+import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { dismissDialogs } from './burst';
 import { jewelleryMenu, jewelleryRecipes, PVP_JEWELLERY_PIPELINES } from './crafting';
 
@@ -21,6 +23,18 @@ const GOLD_ROCK_IDS: readonly number[] = [2098, 2099];
 const WOOLLY_SHEEP_NPC_ID = 43;
 export const GOLD_ORE = 444, GOLD_BAR = 2357, AMULET_MOULD = 1595, SHEARS = 1735, WOOL = 1737, BALL_OF_WOOL = 1759;
 export const CHISEL = 1755, COSMIC_RUNE = 564, NECKLACE_MOULD = 1597;
+export const RUBY = 1603;
+/** Aemad sells balls of wool (adventurershop.inv), 60 tiles from the gem merchant (npc 570). */
+export const AEMAD_SHOP = { x: 2613, z: 3293, level: 0 }, AEMAD_NPC = /^(aemad|kortan)$/i;
+export const ARDOUGNE_GEM_MERCHANT = { x: 2669, z: 3303, level: 0 }, ARDOUGNE_GEM_MERCHANT_NPC = /^gem merchant$/i;
+/** The merchant keeps 1 cut ruby (ardougne_east.inv ardougnegemstall). */
+export const ARDOUGNE_RUBY_RESTOCK_TICKS = 60_000;
+/** True when the last open of the merchant's shop showed no ruby within one restock: the walk would find it empty. */
+export const ardougneRubyGone = (last: ShopSeen | undefined, now: number) =>
+    Boolean(last && (last.items.find(i => i.id === RUBY)?.count ?? 0) < 1 && now - last.at < offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS));
+/** The last open of the merchant's shop on the world of the account (core/src/shop-seen.ts records each open by its title). */
+export const lastArdougneRubyOpen = (account: string, base?: string): ShopSeen | undefined =>
+    readShopSeenFor(account, 'ardougne-gem-stall', base).at(-1);
 export const FAMILY_CREST_EARTH_RESERVE = 15;
 const LEGENDS_COSMIC_RESERVE = 3;
 const RC_DUELING_COSMIC_RESERVE = 1;

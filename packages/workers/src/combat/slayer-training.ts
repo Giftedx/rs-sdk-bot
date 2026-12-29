@@ -31,7 +31,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
-import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
+import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
@@ -512,6 +512,15 @@ export function chooseSlayerAmulet(o: { remainingXp: number; count: (id: number)
         return saved >= 2 * cost ? [{ kind, saved, cost, goldBar: plan.goldBarsToWithdraw > 0, wool: !plan.needShearWool, mould: !plan.needAmuletMould }] : [];
     });
     return plans.sort((a, b) => (b.saved - b.cost) - (a.saved - a.cost))[0] ?? null;
+}
+
+/** The stop at the gem merchant and at Aemad, with the teleport to Ardougne (extra:slayer-amulet-parts). */
+const AMULET_PARTS_TICKS = 130;
+/** True when only the wool is missing and the amulet still pays twice for its trip with the stop that buys the wool. */
+export function wantsAmuletParts(o: Parameters<typeof chooseSlayerAmulet>[0]): boolean {
+    if (o.stock.ballsOfWool > 0 || o.stock.shears > 0) return false;
+    const plan = chooseSlayerAmulet({ ...o, stock: { ...o.stock, ballsOfWool: 1 } });
+    return plan !== null && plan.saved >= 2 * (plan.cost + AMULET_PARTS_TICKS);
 }
 
 export function slayerSpecBar(weaponId: number | undefined): string | undefined {
@@ -2169,6 +2178,32 @@ async function maybeUpgradeWeapon(s: Session, upgrade: SlayerWeaponUpgrade, walk
 
 const PICKAXE_IDS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 
+/** The coins that a ruby leaves for the runes and fares of the grind. */
+const RUBY_COINS_LEFT = 1_000;
+
+/** Buys the ball of wool, and on the way the ruby of the better amulet when the merchant has it. */
+async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby: boolean): Promise<void> {
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    const buy = async (npc: RegExp, at: { x: number; z: number; level: number }, id: number, coinsLeft: number) => {
+        await walk(at, 2);
+        if (stop() || !(await openShopAgain(s, npc, stop)).success) return;
+        try {
+            const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
+            if (stop() || !item || item.count < 1 || item.buyPrice <= 0 || item.buyPrice > held(995) - coinsLeft) return;
+            await s.bot.buyFromShop(item, 1);
+            await waitUntil(s, () => held(id) > 0, { timeoutTicks: 8 });
+        } finally { await s.bot.closeShop(); }
+    };
+    const from = s.tick();
+    let why: string | undefined;
+    try {
+        await leaveCamp(s, walk, stop);
+        if (ruby) await buy(ARDOUGNE_GEM_MERCHANT_NPC, ARDOUGNE_GEM_MERCHANT, RUBY, RUBY_COINS_LEFT);
+        await buy(AEMAD_NPC, AEMAD_SHOP, BALL_OF_WOOL, 0);
+    } catch (e) { why = e instanceof Error ? e.message : String(e); }
+    console.log('SLAYER_AMULET_PARTS ' + JSON.stringify({ looked: ruby, ruby: held(RUBY), wool: held(BALL_OF_WOOL), ticks: s.tick() - from, ...(why ? { why } : {}) }));
+}
+
 /** Makes and wears a better neck item when the rest of the grind pays for the trip. A failed trip costs its ticks and no more. */
 async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
     const pack = () => s.sdk.getInventory();
@@ -2177,13 +2212,19 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     const flags = questFlags(s.client) ?? [];
     const done = (name: string) => flags.some(f => f.name === name && f.state === 'complete');
     const pickaxe = PICKAXE_IDS.find(id => count(id) > 0);
-    const plan = chooseSlayerAmulet({ remainingXp, count, stock: {
+    const stock = () => ({
         craftingLevel: level('Crafting'), magicLevel: level('Magic'), runecraftLevel: level('Runecraft'), cosmics: count(COSMIC_RUNE),
         goldBars: count(GOLD_BAR), amuletMoulds: count(AMULET_MOULD), ballsOfWool: count(BALL_OF_WOOL), shears: count(SHEARS),
         // A mined ore has to become a bar: gold takes Smithing 40.
         hasPickaxe: pickaxe !== undefined && level('Smithing') >= 40,
         legendsDone: done('Legends Quest'), watchtowerDone: done('Watch Tower'), familyCrestDone: done('Family Crest'),
-    } });
+    });
+    if (!stop() && pack().length <= 26 && wantsAmuletParts({ remainingXp, count, stock: stock() })) {
+        const account = s.name;
+        await buyAmuletParts(s, walk, stop, count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
+            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now()));
+    }
+    const plan = chooseSlayerAmulet({ remainingXp, count, stock: stock() });
     if (!plan || stop()) return false;
     const spec = amuletSpec(plan.kind), from = s.tick();
     // The law, air and earth runes of the walks come from the same stacks, so the pack takes 5 element runes over the spell.

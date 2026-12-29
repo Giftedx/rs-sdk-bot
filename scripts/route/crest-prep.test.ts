@@ -4,11 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    ARDOUGNE_RUBY_RESTOCK_TICKS,
-    ardougneRubyGone,
     acquireShiloRuby,
     ardougneRubySeen,
-    lastArdougneRubyOpen,
     CREST_PREP_ITEMS,
     CREST_PREP_KEEP_LAWS,
     CREST_RUBIES,
@@ -36,6 +33,7 @@ import {
     shiloGemUp,
     type CrestPrepHandle,
 } from './crest-prep';
+import { ARDOUGNE_RUBY_RESTOCK_TICKS, ardougneRubyGone, lastArdougneRubyOpen } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 // The merchant skip reads the live shop record: the tests read an empty temp root, not this checkout's .practice.
 ardougneRubySeen.base = mkdtempSync(join(tmpdir(), 'crest-root-'));

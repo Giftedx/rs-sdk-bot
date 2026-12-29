@@ -5,7 +5,6 @@ import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
-import { readShopSeenFor, type ShopSeen } from '../../packages/core/src/shop-seen';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -24,7 +23,8 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { CREST_JEWELLERY, crestJewelleryMade, crestJournalStage } from '../../packages/workers/src/quest/resume';
 import { siteToken } from '../../packages/core/src/site-census';
-import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
+import { ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, lastArdougneRubyOpen } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
@@ -795,24 +795,8 @@ const inShilo = (q: QuestPrepHandle) => {
 // disqualifies only unstocked goods). Live IronKilt plan-50 found all 7 Shilo rocks mined (loc 452, rocks2) at 5
 // logins in a row, though a mined rock comes back within 200 ticks: another player mines them. When they are all
 // mined, the merchant's ruby comes first: the planner route is Vigroy's cart, the Brimhaven ship and a walk.
-const GEM_MERCHANT = { x: 2669, z: 3303 };
-const GEM_MERCHANT_NPC = /^gem merchant$/i;
-// The shop-seen file of the merchant's shop (core/src/shop-seen.ts records each open by its title).
-const GEM_MERCHANT_SEEN = 'ardougne-gem-stall';
-export const ARDOUGNE_RUBY_RESTOCK_TICKS = 60_000;
 // Family Crest needs a perfect ruby ring and a perfect ruby necklace (quest_crest crest_man.rs2): 2 rubies.
 export const CREST_RUBIES = 2;
-/** True when the last open of the merchant's shop showed no ruby within one restock: the walk would find it empty. */
-export const ardougneRubyGone = (last: ShopSeen | undefined, now: number) =>
-    Boolean(last && (last.items.find(i => i.id === CREST_PREP_ITEMS.ruby)?.count ?? 0) < 1
-        && now - last.at < offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS));
-/**
- * The account's last open of the merchant's shop. readShopSeenFor picks the world by the account, as the quest sweep
- * does: live IronKilt plan-50 walked to the stall twice in one login with no skip, though the open 41 minutes before
- * showed no ruby: the read by the session's lifecycle server found no record.
- */
-export const lastArdougneRubyOpen = (account: string, base?: string): ShopSeen | undefined =>
-    readShopSeenFor(account, GEM_MERCHANT_SEEN, base).at(-1);
 /** The repository root the merchant record is read under: mutable so a test reads a temp folder. */
 export const ardougneRubySeen: { base?: string } = {};
 
@@ -823,8 +807,8 @@ async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolea
         console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ skipped: 'seen empty', at: last!.at })}`);
         return false;
     }
-    await q.travel('to ardougne gem merchant', { x: GEM_MERCHANT.x, z: GEM_MERCHANT.z, tol: 2 });
-    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }], { junk: JUNK_NET_DROPS });
+    await q.travel('to ardougne gem merchant', { x: ARDOUGNE_GEM_MERCHANT.x, z: ARDOUGNE_GEM_MERCHANT.z, tol: 2 });
+    await buyFromNpcShop(q, ARDOUGNE_GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }], { junk: JUNK_NET_DROPS });
     const got = q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby) >= want;
     console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ got, held: q.cnt(CREST_PREP_ITEMS.ruby), want })}`);
     return got;

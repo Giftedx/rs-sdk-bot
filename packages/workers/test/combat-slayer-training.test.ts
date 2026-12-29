@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -1831,6 +1831,24 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
     expect(choose(998_000, { 1731: 1, 1619: 1 }, { legendsDone: true, amuletMoulds: 1 })?.kind).toBe('amulet_of_strength');
     expect(choose(998_000, { 1725: 1, 1619: 2 })).toBeNull();
     expect(choose(400_000, { 1731: 1, 1619: 2 })).toBeNull();
+});
+
+test('wantsAmuletParts sends the grind to Aemad when only the wool of the amulet is missing', () => {
+    // Live Haggisnt at Slayer 71: an amulet of accuracy, 2 uncut diamonds, a chisel, and no wool, shears, mould or gold bar.
+    const have: Record<number, number> = { 1478: 1, 1617: 2, 1755: 1, 557: 53, 554: 47 };
+    const stock = { craftingLevel: 99, magicLevel: 99, runecraftLevel: 99, cosmics: 11, goldBars: 0, amuletMoulds: 0, ballsOfWool: 0,
+        shears: 0, hasPickaxe: true, legendsDone: true, watchtowerDone: true, familyCrestDone: true };
+    const wants = (remainingXp: number, more: Record<number, number> = {}, s: Partial<typeof stock> = {}) =>
+        wantsAmuletParts({ remainingXp, count: id => ({ ...have, ...more })[id] ?? 0, stock: { ...stock, ...s } });
+    expect(chooseSlayerAmulet({ remainingXp: 850_000, count: id => have[id] ?? 0, stock })).toBeNull();
+    expect(wants(850_000)).toBe(true);
+    expect(wants(200_000)).toBe(false);
+    // The trip shears a sheep, or the bank has the wool: no stop.
+    expect(wants(850_000, {}, { shears: 1 })).toBe(false);
+    expect(wants(850_000, {}, { ballsOfWool: 1 })).toBe(false);
+    // No gem, or the best amulet: wool alone gives nothing.
+    expect(wants(850_000, { 1617: 0 })).toBe(false);
+    expect(wants(850_000, { 1725: 1 })).toBe(false);
 });
 
 test('the games necklace takes its parts from the bank, and the rest from the gem shop and the vault', () => {
