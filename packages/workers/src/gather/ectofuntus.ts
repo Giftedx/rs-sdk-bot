@@ -40,8 +40,8 @@ export function worshipsNeeded(shortXp: number, count: Count): number {
     return bones.length;
 }
 
-/** The loads of one trip: a bone, a pot and a bucket for each worship, and four slots for the coins and the teleport out. */
-export const ECTO_LOADS = 8;
+/** The bones, buckets and pots of a full pack, with four slots for the coins and the teleport out. A pot is free again after each worship. */
+export const ECTO_LOADS = 9, ECTO_POTS = 6;
 /** The bones to take from the bank for `shortXp`, best first: those that worship it, and one more, whose burial can spare a worship. */
 export function bonesToTake(shortXp: number, count: Count): { id: number; amount: number }[] {
     const meals = ECTO_BONES.flatMap(b => Array.from({ length: count(b.meal) }, () => b.xp));

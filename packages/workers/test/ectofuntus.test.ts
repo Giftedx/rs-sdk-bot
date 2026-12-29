@@ -32,7 +32,8 @@ describe('the Ectofuntus', () => {
     test('the bank gives the best bones, and no more than the XP and the pack take', () => {
         expect(bonesToTake(51_608, pack({ [DRAGON]: 12 }))).toEqual([{ id: DRAGON, amount: 8 }]);
         expect(bonesToTake(30_000, pack({ [DRAGON]: 12 }))).toEqual([{ id: DRAGON, amount: 6 }]);
-        expect(bonesToTake(51_608, pack({ [DRAGON]: 5, 532: 30 }))).toEqual([{ id: DRAGON, amount: 5 }, { id: 532, amount: 3 }]);
+        expect(bonesToTake(51_608, pack({ [DRAGON]: 5, 532: 30 }))).toEqual([{ id: DRAGON, amount: 5 }, { id: 532, amount: 4 }]);
+        expect(bonesToTake(58_808, pack({ [DRAGON]: 12 }))).toEqual([{ id: DRAGON, amount: 9 }]);
         expect(bonesToTake(0, pack({ [DRAGON]: 12 }))).toEqual([]);
     });
 

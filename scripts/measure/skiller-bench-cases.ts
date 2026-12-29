@@ -2006,11 +2006,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3253, z: 3420, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 97, Magic: 99, Agility: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         bank: [{ id: 329, count: 60 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 554, count: 40 }] } },
-    // Eight dragon bones at the Ectofuntus after Shades of Mort'ton, with the Prayer XP, the pots and the buckets that hosted run
+    // Nine dragon bones at the Ectofuntus after Shades of Mort'ton, with the Prayer XP, the pots and the buckets that hosted run
     // 52378149396 has there (seeds 7, 8 and 9), and the teleport out. Then a stop in the cellar, and an account with few pots.
     ...([
       ['', 3488, 3295, 51_608, 4, 6, [[995, 400], [563, 1], [556, 3], [554, 1]]], ['-seed-8', 3488, 3295, 46_208, 4, 5, [[995, 400], [563, 1], [556, 3], [554, 1]]],
       ['-seed-9', 3488, 3295, 57_008, 3, 6, [[995, 400], [563, 1], [556, 3], [554, 1]]], ['-no-coins', 3488, 3295, 51_608, 4, 6, []],
+      // A camp of one kill less than seed 9: the ninth bone.
+      ['-nine', 3440, 9896, 58_808, 4, 6, []],
       ['-in-cellar', 3683, 9888, 20_000, 0, 0, [[536, 3], [1931, 2], [1925, 1], [4286, 2], [563, 1], [556, 3], [554, 1]]],
     ] as const).map(([name, x, z, short, pots, buckets, inventory]): BenchCase => ({
       key: `extra:ectofuntus-bones${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
@@ -2020,7 +2022,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 90, Magic: 99, Agility: 99 }, varps: { 302: 61, 307: 5, 339: 85 },
         equipment: [{ id: 1333, count: 1, slot: 3 }],
         inventory: inventory.flatMap(([id, count]) => ([536, 1931, 1925, 4286].includes(id) ? Array.from({ length: count }, () => ({ id, count: 1 })) : [{ id, count }])),
-        bank: [{ id: 995, count: 20_000 }, { id: 536, count: 8 }, { id: 563, count: 10 }, { id: 556, count: 40 }, { id: 554, count: 40 }, ...(pots ? [{ id: 1931, count: pots }, { id: 1925, count: buckets }] : [])] },
+        bank: [{ id: 995, count: 20_000 }, { id: 536, count: 9 }, { id: 563, count: 10 }, { id: 556, count: 40 }, { id: 554, count: 40 }, ...(pots ? [{ id: 1931, count: pots }, { id: 1925, count: buckets }] : [])] },
     })),
     // Herblore on the Rogue's Purse wall of the Pothole cave: 69,087 XP (1,106 herbs) from the cave entrance, with the way
     // to the wall and out of the cave in the ticks. The second case has a combat level that the jogres of the cave hunt.

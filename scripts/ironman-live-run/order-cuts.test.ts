@@ -129,10 +129,10 @@ describe('the cuts of an account order', () => {
 
     test('ecto-bones keeps dragon bones of the camp and worships them between Priest in Peril and Shades of Mort\'ton', () => {
         for (const cuts of [['ecto-bones'], ['camp-99', 'bone-yard', 'ecto-bones']]) {
-            expect(texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'))).toEqual([`${CAMP_99_STEP} KEEP_BONES=9`]);
+            expect(texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'))).toEqual([`${CAMP_99_STEP} KEEP_BONES=10`]);
             expect(texts('ranged-dragons', cuts).filter(t => t.includes('arrows-own.ts camp')).every(t => t.match(/CAMP_BONES=0/g)?.length === 1)).toBe(true);
-            // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the nine before.
-            expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('8');
+            // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the ten before.
+            expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('9');
             const chain = texts('qp-morytania-chain', cuts), ecto = chain.indexOf(ECTO_STEP.text);
             expect([chain[ecto - 1], chain[ecto + 1]].map(t => /sweep (\w+)/.exec(t!)?.[1])).toEqual(['priestperil', 'mortton']);
             expect(chain.at(-1)).toBe('scripts/route/morytania-prep.ts exit');
@@ -140,7 +140,7 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-morytania-chain', [])).not.toContain(ECTO_STEP.text);
         // Without a dragon bone the trip has nothing to worship, and pray-finish stays the way to Prayer 99.
         expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 })).run).toBe(false);
-        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[536, 8]])).run).toBe(true);
+        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[536, 9]])).run).toBe(true);
         expect(texts('pray-finish', ['ecto-bones'])).toEqual(texts('pray-finish', []));
     });
 
