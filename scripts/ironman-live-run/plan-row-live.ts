@@ -63,7 +63,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -496,6 +496,25 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     if (laws === null) return { ...step, skipReason: 'Runecraft 99, or the loop has its staff of water and air runes' };
     if (laws !== 0) return step;
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
+}
+
+/** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
+export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
+const LAW_TALISMAN = 1458, PURE_ESSENCE = 1436;
+/**
+ * The law batch of the Slayer row with its count: the laws of the XP left and of the quests after the row. With essence in the
+ * bank a stopped batch goes on, so each law short counts then.
+ */
+export function slayerLawStep(step: RowStep, view: AccountView | null): RowStep {
+    if (step.text !== SLAYER_LAW_STEP) return step;
+    const skip = (skipReason: string): RowStep => ({ ...step, skipReason });
+    if (!view?.bankObserved || !view.ownedCounts) return skip('no bank read for the laws');
+    if ((view.skills.Runecraft ?? 0) < xpForLevel(54)) return skip('the Law altar needs Runecraft 54');
+    const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
+    if (!have(LAW_TALISMAN)) return skip('no law talisman');
+    const stock = Math.ceil(Math.max(0, XP_99 - (view.skills.Slayer ?? 0)) / SLAYER_BATCH_LAW_XP) + AFTER_SLAYER_LAWS, short = stock - have(LAW_RUNE);
+    if (short < (have(PURE_ESSENCE) ? 1 : SLAYER_LAW_BATCH_MIN)) return skip(`${have(LAW_RUNE)} laws owned of ${stock}`);
+    return { ...step, text: step.text.replace('LAW_STOCK=0', `LAW_STOCK=${stock}`) };
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
@@ -2379,7 +2398,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const decideStep = (i: number) => {
         const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.trains || rowSteps[i]!.skipAtLevel || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || rowSteps[i]!.skipIfOwnedIds?.length || rowSteps[i]!.needsOwnedId !== undefined || rowSteps[i]!.skipIfOwnedCovers || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' || row === 'fletch-banked-willows' || row === 'rc-fire-yanille' ? observedView() : view();
         const step = row === 'rc-fire-yanille' ? runecraftGuildStep(rowSteps[i]!, stepView)
-            : superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
+            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(rowSteps[i]!, stepView), stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
         if (skipQuests.length && activeSession && !activeEnded) {
