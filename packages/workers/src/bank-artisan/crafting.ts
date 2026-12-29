@@ -55,6 +55,7 @@ import {
     type ProductionSnapshot,
     type Tile,
 } from './crafting-production';
+import { glassMenu } from './glass-menu';
 import { actionSessionOwner, BANKS, finishActionSession, nearestBank, productionStopRequested, watchProductionLife } from './runtime';
 import type { ArtisanExternalDeps, Session } from './types';
 import { countById, countWhere } from '../../../core/src/inventory-count';
@@ -2889,10 +2890,11 @@ const ENTRANA_PORT_DOCK = { x: 3046, z: 3236 };
 const ENTRANA_RETURN_DOCK = { x: 2830, z: 3335 };
 const CATHERBY_ARHEIN = { x: 2804, z: 3430 };
 const PORT_SARIM_BUCKETS = [{ x: 3026, z: 3289 }, { x: 3020, z: 3291 }] as const;
-const ENTRANA_GLASS_PRODUCT_IDS = new Set([1919, 229, 567]);
+const UNPOWERED_ORB = 567, LANTERN_LENS = 4542;
+const ENTRANA_GLASS_PRODUCT_IDS = new Set([1919, 229, UNPOWERED_ORB, LANTERN_LENS]);
 const LAW_RUNE = 563;
 const AIR_RUNE = 556;
-const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 567, 995, LAW_RUNE, AIR_RUNE]);
+const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, UNPOWERED_ORB, LANTERN_LENS, 995, LAW_RUNE, AIR_RUNE]);
 // Two of the ten tour spawns (2803,3382 and 2804,3385) lie on water tiles whose side neighbours are water too
 // (m43_52.jm2 flag f1), so no pickup reaches them. Telekinetic Grab (Magic 33, one law and one air rune) takes them.
 const TELEGRAB_MAGIC = 33;
@@ -3098,10 +3100,23 @@ export function entranaBatchTarget(o: {
     return Math.max(0, Math.min(o.bucketCount, entranaTotalNeededUnits(o)));
 }
 
-export function entranaGlassProduct(level: number) {
-    if (level >= 46) return { id: 567, letter: 'c' as const, menu: 'skill_multi3:make1_c', blowXp: 1312.5, totalXp: 1812.5, level: 46 };
-    if (level >= 33) return { id: 229, letter: 'b' as const, menu: 'skill_multi3:make1_b', blowXp: 875, totalXp: 1375, level: 33 };
-    return { id: 1919, letter: 'a' as const, menu: 'skill_multi3:make1_a', blowXp: 437.5, totalXp: 937.5, level: 1 };
+/** The glass product with the most XP at `level`. `orb` asks for the unpowered orb, which gives 62.5 XP less than the lens. */
+export function entranaGlassProduct(level: number, orb = false) {
+    if (level >= 49 && !orb) return { id: LANTERN_LENS, menu: glassMenu('bullseye_lantern_lens'), blowXp: 1375, totalXp: 1875, level: 49 };
+    if (level >= 46) return { id: UNPOWERED_ORB, menu: glassMenu('stafforb'), blowXp: 1312.5, totalXp: 1812.5, level: 46 };
+    if (level >= 33) return { id: 229, menu: glassMenu('vial_empty'), blowXp: 875, totalXp: 1375, level: 33 };
+    return { id: 1919, menu: glassMenu('beer_glass'), blowXp: 437.5, totalXp: 937.5, level: 1 };
+}
+
+/** The XP that the last glass lacks when it has to be an orb. */
+export const entranaOrbXp = (level: number, needsOrb: boolean): number =>
+    needsOrb ? entranaGlassProduct(level).blowXp - entranaGlassProduct(level, true).blowXp : 0;
+
+/** The next product and its count. An orb that has to stay is the last glass of the run: each glass before it gives more XP. */
+export function entranaBlowPlan(o: { level: number; held: number; remaining: number; needsOrb: boolean }) {
+    const remaining = Math.max(1, o.remaining), want = Math.min(o.held, remaining);
+    if (!o.needsOrb || entranaOrbXp(o.level, true) === 0 || remaining > o.held) return { product: entranaGlassProduct(o.level), want };
+    return remaining === 1 ? { product: entranaGlassProduct(o.level, true), want: 1 } : { product: entranaGlassProduct(o.level), want: want - 1 };
 }
 
 /** Glass products in inventory eligible to drop, keeping one Unpowered orb (567) when `keepOneOrb` is set. */
@@ -3112,7 +3127,7 @@ export function entranaProductsToDrop<T extends { id: number; slot: number }>(
     let keptOrb = false;
     return items.filter(i => {
         if (!ENTRANA_GLASS_PRODUCT_IDS.has(i.id)) return false;
-        if (keepOneOrb && i.id === 567 && !keptOrb) {
+        if (keepOneOrb && i.id === UNPOWERED_ORB && !keptOrb) {
             keptOrb = true;
             return false;
         }
@@ -3320,9 +3335,14 @@ export async function runEntranaGlass(
     };
     /** Where a visit to the shore starts. The west end is 4 tiles farther from the furnace and from both ranges. */
     const shoreEnd = () => ENTRANA_SEAWEED_TOUR[o.relogRespawn && nearEast() ? 0 : 7]!;
+    const needsOrb = () => o.keepOrb === true && held(UNPOWERED_ORB) < 1;
+    const remainingXp = (target: number) => {
+        const left = xpForLevel(target) - craftingXp();
+        return left <= 0 ? 0 : left + entranaOrbXp(craftingLvl(), needsOrb());
+    };
     const remainingTargetCount = () => {
         if (o.targetLevel !== undefined) {
-            const remXp = xpForLevel(o.targetLevel) - craftingXp();
+            const remXp = remainingXp(o.targetLevel);
             if (remXp <= 0) return 0;
             const prod = entranaGlassProduct(craftingLvl());
             const est = Math.ceil(remXp / prod.totalXp);
@@ -3332,14 +3352,13 @@ export async function runEntranaGlass(
     };
     const remainingBlowCount = () => {
         if (o.targetLevel !== undefined) {
-            const remXp = xpForLevel(o.targetLevel) - craftingXp();
-            const est = entranaRemainingBlowCount(remXp, craftingLvl());
+            const est = entranaRemainingBlowCount(remainingXp(o.targetLevel), craftingLvl());
             return o.maximum !== undefined ? Math.min(Math.max(0, o.maximum - made), est) : est;
         }
         return o.maximum !== undefined ? Math.max(0, o.maximum - made) : 0;
     };
     const totalNeededUnits = () => entranaTotalNeededUnits({
-        remXp: o.targetLevel !== undefined ? Math.max(0, xpForLevel(o.targetLevel) - craftingXp()) : undefined,
+        remXp: o.targetLevel !== undefined ? remainingXp(o.targetLevel) : undefined,
         level: craftingLvl(),
         maxRemaining: o.maximum !== undefined ? Math.max(0, o.maximum - made) : undefined,
         keepMoltenGlass,
@@ -3448,10 +3467,8 @@ export async function runEntranaGlass(
                 const pipe = inv().find(i => i.id === 1785);
                 const glass = inv().find(i => i.id === 1775);
                 if (!pipe || !glass) return;
-                const prod = entranaGlassProduct(craftingLvl());
-                const rem = remainingBlowCount();
-                const want = Math.min(held(1775), Math.max(1, rem));
-                const opt = menuBatchOption(prod.menu, want, held(1775), true);
+                const plan = entranaBlowPlan({ level: craftingLvl(), held: held(1775), remaining: remainingBlowCount(), needsOrb: needsOrb() });
+                const opt = menuBatchOption(plan.product.menu, plan.want, held(1775), true);
                 lastActionTick = now;
                 armedAtTick = now;
                 restartedPage = banner === 'restart' ? s.sdk.getDialog()?.pageId : undefined;
@@ -3520,10 +3537,8 @@ export async function runEntranaGlass(
             const pipe = inv().find(i => i.id === 1785);
             const glass = inv().find(i => i.id === 1775);
             if (!pipe || !glass) throw Error('entrana glass pipe/molten missing during blow');
-            const prod = entranaGlassProduct(craftingLvl());
-            const rem = remainingBlowCount();
-            const want = Math.min(held(1775), Math.max(1, rem));
-            const opt = menuBatchOption(prod.menu, want, held(1775), true);
+            const plan = entranaBlowPlan({ level: craftingLvl(), held: held(1775), remaining: remainingBlowCount(), needsOrb: needsOrb() });
+            const opt = menuBatchOption(plan.product.menu, plan.want, held(1775), true);
             const xpBefore = craftingXp();
             const glassBefore = held(1775);
             let startedFast = false;
