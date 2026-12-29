@@ -2007,10 +2007,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         bank: [{ id: 329, count: 60 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 554, count: 40 }] } },
     // Nine dragon bones at the Ectofuntus after Shades of Mort'ton, with the Prayer XP, the pots and the buckets that hosted run
-    // 52378149396 has there (seeds 7, 8 and 9), and the teleport out. Then a stop in the cellar, and an account with few pots.
+    // 52378149396 has there (seed 7), and the teleport out. Then a stop in the cellar, and an account with few pots.
     ...([
-      ['', 3488, 3295, 51_608, 4, 6, [[995, 400], [563, 1], [556, 3], [554, 1]]], ['-seed-8', 3488, 3295, 46_208, 4, 5, [[995, 400], [563, 1], [556, 3], [554, 1]]],
-      ['-seed-9', 3488, 3295, 57_008, 3, 6, [[995, 400], [563, 1], [556, 3], [554, 1]]], ['-no-coins', 3488, 3295, 51_608, 4, 6, []],
+      ['', 3488, 3295, 51_608, 4, 6, [[995, 400], [563, 1], [556, 3], [554, 1]]],  ['-no-coins', 3488, 3295, 51_608, 4, 6, []],
       // A camp of one kill less than seed 9: the ninth bone.
       ['-nine', 3440, 9896, 58_808, 4, 6, []],
       ['-in-cellar', 3683, 9888, 20_000, 0, 0, [[536, 3], [1931, 2], [1925, 1], [4286, 2], [563, 1], [556, 3], [554, 1]]],

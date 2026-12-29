@@ -1,5 +1,5 @@
 // Session-bound PathDeps adapter and door-policy masking for in-process bot walks.
-import { blockedDoorsNear, installDoorPolicy, type Account, type Door, type DoorBlock } from '../world';
+import { blockedDoorsNear, installDoorPolicy, npcBlockTiles, type Account, type Door, type DoorBlock } from '../world';
 import { inWilderness as isInWilderness, walkDangerAccount } from '../danger';
 import { accountForSdk, withDoorPolicy } from '../door-policy';
 import { offThreadRouteWanted, queryRouteOffThread } from '../route-query';
@@ -9,7 +9,6 @@ import { topUpFareFloat } from './fare-float';
 import { walkEat } from './harm';
 import type { PathDeps, PathTile } from './path';
 import { countById } from '../inventory-count';
-import { npcBlockTiles } from '../world/npc-blocks';
 
 // The door blocks of a plan. A paid crossing (travel.ts fareCrossings) stays open when the account holds its fare:
 // walkPath pays it (PathDeps.fare). Kept shut, it sends every ground walk between Lumbridge and Al Kharid round the

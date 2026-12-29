@@ -3,6 +3,9 @@
 // buckets that the bank does not hold: before the bank with coins in the pack, else after it. The slime pool lies three floors below the temple, and the bone grinder stands one floor above it. The script
 // ends beside the Ectofuntus with the runes of a Varrock Teleport in the pack (morytania-prep.ts exit casts it).
 // Usage: bun scripts/route/ectofuntus.ts <account> [prayer level] [CAP=<ticks>] [PENDING_XP=quests|<xp>]
+// Bench cases: extra:ectofuntus-bones (after Mort'ton), extra:ectofuntus-bones-no-coins, extra:ectofuntus-bones-nine (a second cellar
+// trip or the shop), extra:ectofuntus-bones-in-cellar (a resume). extra:mortton-ectofuntus-before is the place in the plan,
+// 417 to 517 ticks more than extra:mortton-ectofuntus-none, and extra:mortton-ectofuntus-after 565 to 586 more.
 // PENDING_XP: the Prayer XP still to come, which needs no bone. `quests` reads it from the quest journal.
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
