@@ -103,3 +103,27 @@ export async function liveDruidSiteCensus<S extends ContestSite>(
         return { order: [...sites] };
     }
 }
+
+/** The other players at the druid sites, for a run that picks a site while it plays: the last census and what it saw itself. */
+export interface DruidCrowdWatch<S extends ContestSite> {
+    /** Starts a census and returns at once. */
+    refresh(): void;
+    pending(): boolean;
+    /** The account stands at `site` and counts the others there. A census that is under way does not replace the count. */
+    seen(site: S, others: number): void;
+    others(): Partial<Record<S, number>>;
+}
+export function druidCrowdWatch<S extends ContestSite>(census: () => Promise<{ others?: SiteCensus['others'] }>): DruidCrowdWatch<S> {
+    let others: Partial<Record<S, number>> = {}, seen: Partial<Record<S, number>> = {}, running = 0;
+    return {
+        refresh() {
+            if (running) return;
+            running++;
+            seen = {};
+            void census().then(r => { if (r.others) others = { ...r.others as Partial<Record<S, number>>, ...seen }; }, () => {}).finally(() => { running--; });
+        },
+        pending: () => running > 0,
+        seen(site, n) { seen[site] = n; others = { ...others, [site]: n }; },
+        others: () => others,
+    };
+}

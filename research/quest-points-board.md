@@ -2206,4 +2206,6 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Claim:** from the door of a crowded Ardougne druid tower, with one guam short, the quest and both lamps take 3,849, 3,514 and 3,432 ticks (MEASURED practice, seeds 7, 8, 9). From the fairy ring of Zanaris, with the tower free, they take 3,432, 3,480 and 3,488. Conditions: level 99 in all skills but Slayer, the bank known from an earlier login. Evidence: bench cases `extra:favour-resume-tower` and `extra:favour-full`, hosted run 52607991667. The tower case gets the guam from the chaos druids of the Taverley dungeon: about 80 ticks in, 80 ticks out and the fight.
 
-**Gap:** a crowd at the Taverley druids is a unit test only. The price of a herb from the Yanille citizens is an estimate from their drop table.
+**Claim:** the tea herbs come from the place with the lowest price (`pickHerbPlace`): the herb drops at the rate of `censusTicksPerHerb` with the players there, and the trip there and on to Sanfew. The citizens of Yanille are the worst source: 46 kills in 1,200 ticks gave no guam, so a herb costs about 125 ticks (MEASURED live, one run). Edgeville is no choice, because the walker has no route to its druids. Evidence: `extra:favour-resume-80`, which starts among the citizens with one guam short.
+
+**Gap:** no practice case has other players at the druids, so a crowd is a unit test only.

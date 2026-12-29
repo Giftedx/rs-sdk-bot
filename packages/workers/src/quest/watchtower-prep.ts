@@ -11,7 +11,12 @@ import { envReserveCounts } from '../../../core/src/walk-leg';
 import { COMBAT_WINDOW_TICKS, classifyDruidRefusal, messageCursor } from '../bank-artisan/druid-loop-steps';
 import { censusTicksPerHerb, DRUID_SITE_BOUNDS, DRUID_SPAWNS } from '../bank-artisan/druid-site-contest';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
-import { enterArdyDruidTower, exitArdyDruidTower, TAVERLEY_DRUID_SPOT } from './legends-prep';
+import type { DruidCrowdWatch } from '../bank-artisan/druid-site-census';
+import { legendsDruidSiteOrder, type LegendsDruidSite } from './legends-helpers';
+import {
+    druidSiteTrip, enterArdyDruidTower, exitArdyDruidTower, exitYanilleTownDungeon, inYanilleDruidRoom, TAVERLEY_DRUID_SPOT, YANILLE_BANK, YANILLE_DRUID_SPOT,
+    YANILLE_DRUID_STAIRS,
+} from './legends-prep';
 import { itwatchtowerHeld, itwatchtowerSpent } from './resume';
 import { resolveOpenQuest } from './runtime';
 import {
@@ -522,11 +527,12 @@ const YANILLE_GUAM_WAYPOINTS = [
     { x: 2567, z: 3083 },
 ] as const;
 
-async function acquireHerbsAtYanilleCitizens(q: QuestPrepHandle, herbs: readonly TowerHerb[]): Promise<void> {
-    if (!herbsShort(q, herbs).length) return cleanTripHerbs(q, herbs);
-    let wpIdx = 0;
+/** Fights the men and women of Yanille until each herb is in the pack or `ticks` are over. */
+async function fightCitizensForHerbs(q: QuestPrepHandle, herbs: readonly TowerHerb[], ticks: number): Promise<HerbTripEnd> {
+    // A second turn goes on at the spot where the first one stopped.
+    let wpIdx = Math.max(0, YANILLE_GUAM_WAYPOINTS.findIndex((wp) => q.cheb(wp.x, wp.z) <= 14));
     await q.travel('to yanille citizens guam', { ...YANILLE_GUAM_WAYPOINTS[wpIdx]!, tol: 3 });
-    const deadline = q.s.tick() + 1200;
+    const deadline = q.s.tick() + ticks;
     const failedLootUntil = new Map<string, number>();
     const blockedUntil = new Map<number, number>();
     let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
@@ -599,6 +605,11 @@ async function acquireHerbsAtYanilleCitizens(q: QuestPrepHandle, herbs: readonly
         }
         await q.waitTicks(1);
     }
+    return herbsShort(q, herbs).length ? 'late' : 'done';
+}
+
+async function acquireHerbsAtYanilleCitizens(q: QuestPrepHandle, herbs: readonly TowerHerb[]): Promise<void> {
+    if (herbsShort(q, herbs).length) await fightCitizensForHerbs(q, herbs, 1200);
     await cleanTripHerbs(q, herbs);
     if (herbsUnclean(q, herbs).length) await q.fail('watchtower-prep failed to acquire clean guam at Yanille citizens');
 }
@@ -614,7 +625,9 @@ interface DruidPlace { name: string; box: { minX: number; maxX: number; minZ: nu
 const inPlace = (place: DruidPlace, x: number | undefined, z: number | undefined) =>
     x !== undefined && z !== undefined && x >= place.box.minX && x <= place.box.maxX && z >= place.box.minZ && z <= place.box.maxZ;
 const ARDY_TOWER: DruidPlace = { name: 'ardougne', box: { minX: ARDY_DRUID_TOWER_BOX.x0, maxX: ARDY_DRUID_TOWER_BOX.x1, minZ: ARDY_DRUID_TOWER_BOX.z0, maxZ: ARDY_DRUID_TOWER_BOX.z1 } };
-const TAVERLEY_DRUIDS: DruidPlace = { name: 'taverley', box: DRUID_SITE_BOUNDS.taverley };
+const DRUID_PLACES: Readonly<Record<LegendsDruidSite, DruidPlace>> = {
+    yanille: { name: 'yanille', box: DRUID_SITE_BOUNDS.yanille }, taverley: { name: 'taverley', box: DRUID_SITE_BOUNDS.taverley }, ardougne: ARDY_TOWER,
+};
 
 const herbHeld = (q: QuestPrepHandle, h: TowerHerb) => q.cnt(h.clean) + q.cnt(h.grimy);
 const herbsShort = (q: QuestPrepHandle, herbs: readonly TowerHerb[]) => herbs.filter((h) => herbHeld(q, h) < h.count);
@@ -717,7 +730,7 @@ async function fightDruidsForHerbs(q: QuestPrepHandle, herbs: readonly TowerHerb
 }
 
 /** The herbs from the 4 druids of the Ardougne tower. A crowded tower is a result, not a failure: the account stands outside again. */
-export async function acquireHerbsAtArdyDruidTower(q: QuestPrepHandle, herbs: readonly TowerHerb[]): Promise<HerbTripEnd> {
+export async function acquireHerbsAtArdyDruidTower(q: QuestPrepHandle, herbs: readonly TowerHerb[], ticks = 1000): Promise<HerbTripEnd> {
     if (!herbsUnclean(q, herbs).length) return 'done';
     const inTower = () => inPlace(ARDY_TOWER, q.pos()?.worldX, q.pos()?.worldZ);
     let end: HerbTripEnd = 'done';
@@ -733,7 +746,7 @@ export async function acquireHerbsAtArdyDruidTower(q: QuestPrepHandle, herbs: re
             }
             await enterArdyDruidTower(q, 'herbs');
         }
-        end = await fightDruidsForHerbs(q, herbs, ARDY_TOWER, 1000);
+        end = await fightDruidsForHerbs(q, herbs, ARDY_TOWER, ticks);
     }
     await cleanTripHerbs(q, herbs);
     if (inTower()) await exitArdyDruidTower(q);
@@ -746,41 +759,95 @@ export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: rea
     if (herbsUnclean(q, herbs).length) await q.fail('watchtower-prep failed to acquire clean guam at Ardougne Chaos Druid Tower');
 }
 
-// A man drops a herb on 23 of 128 kills (man.rs2:43): 5.6 kills a herb at about 8 ticks each. An estimate, not a measurement.
-const CITIZEN_TICKS_PER_HERB = 45;
+// A man drops a herb on 23 of 128 kills (man.rs2:43). A live run took 26 ticks a kill here: 46 kills in 1,200 ticks.
+const CITIZEN_TICKS_PER_HERB = 125;
+export type HerbPlace = LegendsDruidSite | 'citizens';
 
 /**
- * With other players at the Taverley druids: 'wait' there, or go to the citizens of Yanille. `tripTicks` is what the way
- * by Yanille to the next stop costs more than the way from here, undefined with no route.
+ * The place with the lowest price: `herbs` drops at the rate of the place with its crowd, and the trip there and on to the
+ * next stop. `trips` has no entry for a place that the account cannot use or reach.
  */
-export function crowdedDruidsStep(o: { others: number; herbs: number; tripTicks?: number }): 'wait' | 'yanille' {
-    if (o.tripTicks === undefined) return 'wait';
-    return censusTicksPerHerb('taverley', o.others) * o.herbs <= o.tripTicks + CITIZEN_TICKS_PER_HERB * o.herbs ? 'wait' : 'yanille';
+export function pickHerbPlace(o: { herbs: number; others: Partial<Record<LegendsDruidSite, number>>; trips: Partial<Record<HerbPlace, number>> }): { place: HerbPlace; price: number } | undefined {
+    return (Object.entries(o.trips) as [HerbPlace, number][])
+        .map(([place, trip]) => ({ place, price: Math.round(trip + o.herbs * (place === 'citizens' ? CITIZEN_TICKS_PER_HERB : censusTicksPerHerb(place, o.others[place]))) }))
+        .sort((a, b) => a.price - b.price)[0];
 }
 
-// The herb trip ends as a failure only after this many ticks at the druids, about 12 times the price of a guam there.
-const TAVERLEY_HERB_TICKS = 3000;
+// One guam costs about 230 ticks at the empty druids of Taverley and 500 at the citizens. The trip fails after this many.
+const HERB_TRIP_TICKS = 3000;
+const LOCKPICK = 1523;
+// The stairs, three tries at the lock (83 of 256 at Thieving 99) and the way to the druids. The bank stop for the lockpick.
+const YANILLE_ROOM_TICKS = 25, LOCKPICK_BANK_TICKS = 25;
 
-/** The herbs from the 6 druids of the Taverley dungeon. `next` is where the account goes after them. */
-export async function acquireHerbsAtTaverleyDruids(q: QuestPrepHandle, herbs: readonly TowerHerb[], next: { x: number; z: number; level: number }): Promise<void> {
-    const deadline = q.s.tick() + TAVERLEY_HERB_TICKS;
+/** What the way to each usable place and from there to `next` costs. */
+async function herbTrips(q: QuestPrepHandle, next: { x: number; z: number; level: number }, lockpickBanked: boolean): Promise<Partial<Record<HerbPlace, number>>> {
+    const at = q.pos()!, here = { x: at.worldX, z: at.worldZ, level: at.level }, acct = accountForSdk(q.s.sdk);
+    const cost = async (from: typeof here, to: typeof here) => (await planTripOffThread(from, to, acct))?.cost;
+    const ground = (t: { x: number; z: number }) => ({ x: t.x, z: t.z, level: 0 });
+    const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+    const sites = legendsDruidSiteOrder({ agility: level('Agility'), thieving: level('Thieving'), lockpick: q.has(LOCKPICK) || lockpickBanked });
+    const door = { x: ARDY_DRUID_TOWER_DOOR.x + 1, z: ARDY_DRUID_TOWER_DOOR.z, level: 0 }, citizens = ground(YANILLE_GUAM_WAYPOINTS[0]);
+    const trip: Record<HerbPlace, () => Promise<number | undefined>[]> = {
+        yanille: () => inYanilleDruidRoom(at) ? [cost(ground(YANILLE_DRUID_STAIRS), next)]
+            : [cost(here, ground(YANILLE_DRUID_STAIRS)), cost(ground(YANILLE_DRUID_STAIRS), next), Promise.resolve(YANILLE_ROOM_TICKS + (q.has(LOCKPICK) ? 0 : LOCKPICK_BANK_TICKS))],
+        taverley: () => inPlace(DRUID_PLACES.taverley, here.x, here.z) ? [cost(here, next)] : [cost(here, ground(TAVERLEY_DRUID_SPOT)), cost(ground(TAVERLEY_DRUID_SPOT), next)],
+        ardougne: () => [cost(here, door), cost(door, next)],
+        citizens: () => YANILLE_GUAM_WAYPOINTS.some((wp) => q.cheb(wp.x, wp.z) <= 14) ? [cost(here, next)] : [cost(here, citizens), cost(citizens, next)],
+    };
+    const priced = await Promise.all(([...sites, 'citizens'] as HerbPlace[]).map(async (place) => {
+        const legs = await Promise.all(trip[place]());
+        return [place, legs.some((c) => c === undefined) ? undefined : legs.reduce<number>((n, c) => n + c!, 0)] as const;
+    }));
+    return Object.fromEntries(priced.filter(([, c]) => c !== undefined));
+}
+
+/**
+ * The herbs from the cheapest place: the chaos druids of Yanille, Taverley or Ardougne by the other players there, and the
+ * citizens of Yanille last. A crowded place and a turn at the citizens lead to a new choice, up to one shared limit.
+ * `next` is where the account goes after them.
+ */
+export async function acquireHerbsAtBestPlace(
+    q: QuestPrepHandle, herbs: readonly TowerHerb[], next: { x: number; z: number; level: number },
+    o: { crowd: DruidCrowdWatch<LegendsDruidSite>; lockpickBanked: boolean },
+): Promise<void> {
+    const deadline = q.s.tick() + HERB_TRIP_TICKS;
+    let lockpickBanked = o.lockpickBanked;
     while (herbsShort(q, herbs).length) {
-        await q.travel('to taverley druids', { ...TAVERLEY_DRUID_SPOT, tol: 4 });
-        const end = await fightDruidsForHerbs(q, herbs, TAVERLEY_DRUIDS, deadline - q.s.tick());
-        if (end === 'late') await q.fail(`herbs short after ${TAVERLEY_HERB_TICKS} ticks at the Taverley druids`);
-        if (end !== 'contested') break;
-        const at = q.pos()!, here = { x: at.worldX, z: at.worldZ, level: at.level }, yanille = { ...YANILLE_GUAM_WAYPOINTS[0], level: 0 };
-        const acct = accountForSdk(q.s.sdk);
-        const [out, on, direct] = await Promise.all([planTripOffThread(here, yanille, acct), planTripOffThread(yanille, next, acct), planTripOffThread(here, next, acct)]);
+        const left = deadline - q.s.tick();
+        if (left <= 0) await q.fail(`herbs short after ${HERB_TRIP_TICKS} ticks`);
+        // The census starts before the login or on the way here, so it is here by now.
+        for (let i = 0; i < 3 && o.crowd.pending(); i++) await q.waitTicks(1);
         let wanted = 0;
         for (const h of herbsShort(q, herbs)) wanted += (h.count - herbHeld(q, h)) * 128 / (h.share ?? 32);
-        const o = { others: othersInPlace(q, TAVERLEY_DRUIDS), herbs: wanted, ...(out && on && direct ? { tripTicks: out.cost + on.cost - direct.cost } : {}) };
-        const step = crowdedDruidsStep(o);
-        console.log(`HERB_DRUIDS_CROWDED ${JSON.stringify({ ...o, step })}`);
-        if (step === 'yanille') await acquireHerbsAtYanilleCitizens(q, herbs);
+        const t0 = Date.now(), trips = await herbTrips(q, next, lockpickBanked), others = o.crowd.others();
+        const pick = pickHerbPlace({ herbs: wanted, others, trips });
+        const place = pick?.place ?? 'taverley';
+        console.log(`HERB_PLACE ${JSON.stringify({ place, price: pick?.price, herbs: wanted, others, trips, left, planMs: Date.now() - t0 })}`);
+        o.crowd.refresh();
+        const from = q.s.tick();
+        let end: HerbTripEnd;
+        if (place === 'citizens') end = await fightCitizensForHerbs(q, herbs, Math.min(left, CITIZEN_TICKS_PER_HERB));
+        else if (place === 'ardougne') end = await acquireHerbsAtArdyDruidTower(q, herbs, left);
+        else {
+            if (place === 'yanille' && !inYanilleDruidRoom(q.pos())) {
+                if (!q.has(LOCKPICK)) {
+                    await openBankChecked(q, 'lockpick for the Yanille druids', YANILLE_BANK);
+                    await withdrawIdsChecked(q, [{ id: LOCKPICK, amount: 1 }]);
+                    await closeBankChecked(q);
+                    if (!q.has(LOCKPICK)) { lockpickBanked = false; continue; }
+                }
+                await druidSiteTrip(q, 'yanille', 'herbs').enter();
+            } else if (place === 'taverley') await q.travel('to taverley druids', { ...TAVERLEY_DRUID_SPOT, tol: 4 });
+            const there = q.s.tick();
+            end = await fightDruidsForHerbs(q, herbs, DRUID_PLACES[place], left - (there - from));
+        }
+        if (end === 'contested') o.crowd.seen(place as LegendsDruidSite, othersInPlace(q, DRUID_PLACES[place as LegendsDruidSite]));
+        console.log(`HERB_PLACE_END ${JSON.stringify({ place, end, ticks: q.s.tick() - from })}`);
     }
     await cleanTripHerbs(q, herbs);
     if (herbsUnclean(q, herbs).length) await q.fail('the herbs are not clean');
+    // A teleport leaves the room behind the lock. Without one the door and the stairs do.
+    if (inYanilleDruidRoom(q.pos()) && !(await planTripOffThread({ ...YANILLE_DRUID_SPOT, level: 0 }, next, accountForSdk(q.s.sdk)))) await exitYanilleTownDungeon(q);
 }
 
 async function acquireGuamFromDruids(
