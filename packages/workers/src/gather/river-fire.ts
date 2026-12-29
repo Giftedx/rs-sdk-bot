@@ -96,8 +96,11 @@ export async function lightRiverFire(s: Session, o: {
         const sent = s.tick();
         await s.direct({ type: 'useItemOnItem', sourceSlot: tinder.slot, targetSlot: log.slot, reason: 'SDK' });
         const refused = () => (s.sdk.getState()?.gameMessages ?? []).some(m => m.tick >= sent && /can't light a fire here/i.test(m.text));
-        await waitUntil(s, () => o.over() || refused() || !!o.fireAt(tile.x, tile.z), { timeoutTicks: o.lightTicks ?? 14 });
+        // A light that starts drops the log in its first tick. The server ignores a click in the delay of another action.
+        const ignored = () => s.tick() - sent >= 3 && inv().some(i => i.slot === log.slot && i.id === o.log);
+        await waitUntil(s, () => o.over() || refused() || ignored() || !!o.fireAt(tile.x, tile.z), { timeoutTicks: o.lightTicks ?? 14 });
         if (o.fireAt(tile.x, tile.z)) return tile;
+        if (!refused() && ignored()) continue;
         o.refused.add(`${tile.x},${tile.z}`);
     }
     return undefined;

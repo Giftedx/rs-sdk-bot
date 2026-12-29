@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
 import { planFireTile } from '../src/gather/river-fire';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
@@ -110,6 +110,15 @@ describe('the kit', () => {
         expect(lumbridgeKitLack(pack({ 309: 1, 314: 500, 946: 1, 1511: 1 }), FISHING_LEFT)).toEqual({ rod: false, feathers: 98, knife: false, log: false });
         // Cooking can need more fish than Fishing.
         expect(lumbridgeKitLack(pack({ 309: 1, 314: 5, 946: 1, 1511: 1 }), 0, 40)).toEqual({ rod: false, feathers: 45, knife: false, log: false });
+    });
+
+    test('a steel axe is bought when enough loads are left to pay for the way to Bob', () => {
+        expect(steelAxePays(COOKING_LEFT, 1351, 3_800)).toBe(true);
+        expect(steelAxePays(COOKING_LEFT, undefined, 3_800)).toBe(true);
+        expect(steelAxePays(COOKING_LEFT, 1351, 249)).toBe(false);
+        // Steel, black and better axes stay, and the last loads do not pay.
+        for (const axe of [1353, 1361, 1355, 1357, 1359]) expect(steelAxePays(COOKING_LEFT, axe, 3_800)).toBe(false);
+        expect(steelAxePays(300_000, 1351, 3_800)).toBe(false);
     });
 
     test('the price of the feathers rises by one coin each 50, up to 12', () => {
@@ -466,7 +475,7 @@ describe('the fires beside the river', () => {
 
     /** The river with one tree. A fire burns `life` ticks, a chop takes 4, a cook 2, and a light misses `misses` rolls first. */
     const river = ({ raw = 20, food = 0, log = false, life = 110, misses = 1, burning = 0, felled = false } = {}) => {
-        let tick = 0, stumpUntil = felled ? 40 : 0, busy: { at: number; run: () => void } | undefined;
+        let tick = 0, stumpUntil = felled ? 40 : 0, busy: { at: number; run: () => void; delay?: boolean } | undefined;
         const listeners = new Set<() => void>(), player = { worldX: 3240, worldZ: 3243, level: 0, runEnergy: 100 };
         const fires: { x: number; z: number; until: number }[] = burning ? [{ x: 3242, z: 3244, until: burning }] : [];
         const pack: number[] = [946, 995, 590, 1351, ...(log ? [1511] : []), ...Array(food).fill(329), ...Array(raw).fill(335)];
@@ -474,7 +483,7 @@ describe('the fires beside the river', () => {
         const seen = { lit: 0, chopped: 0, refused: 0 };
         let xp = xpForLevel(99) - raw * 1750;
         const add = (id: number) => { const at = slots.indexOf(undefined); if (at < 0) return false; slots[at] = id; return true; };
-        const act = (ticks: number, run: () => void) => { busy = { at: tick + ticks, run }; };
+        const act = (ticks: number, run: () => void, delay = false) => { busy = { at: tick + ticks, run, delay }; };
         const timer = setInterval(() => {
             tick++;
             if (busy && busy.at <= tick) { const { run } = busy; busy = undefined; run(); }
@@ -497,12 +506,13 @@ describe('the fires beside the river', () => {
             direct: async (a: any) => {
                 if (a.type === 'walkTo') act(1, () => { player.worldX = a.x; player.worldZ = a.z; });
                 if (a.type === 'dropItem') slots[a.slot] = undefined;
+                // The server ignores a click in the p_delay of a cook.
+                if (busy?.delay) return;
                 if (a.type === 'useItemOnItem' && slots[a.sourceSlot] === 590) { slots[a.targetSlot] = undefined; light(a.targetSlot, misses); }
-                if (a.type === 'useItemOnLoc') act(2, () => {
+                if (a.type === 'useItemOnLoc') {
                     if (!fires.some(f => f.x === a.x && f.z === a.z && f.until > tick) || slots[a.itemSlot] !== 335) return;
-                    slots[a.itemSlot] = 333;
-                    xp += 1750;
-                });
+                    act(2, () => { slots[a.itemSlot] = 333; xp += 1750; }, true);
+                }
             },
             sdk: {
                 getState: () => ({ tick, player, skills: ['Fishing', 'Cooking', 'Hitpoints'].map(skill), equipment: [], inventory: inv(), nearbyNpcs: [], nearbyLocs: locs(), gameMessages: [], dialog: { isOpen: false }, bank: { isOpen: false, items: [] }, shop: { isOpen: false, shopItems: [] } }),
@@ -538,6 +548,12 @@ describe('the fires beside the river', () => {
     test('a run that starts again beside a burning fire cooks on it, and lights the next one when it dies', async () => {
         const out = await river({ raw: 20, burning: 30 }).play();
         expect(out).toMatchObject({ ok: true, lit: 1, chopped: 1 });
+        // The fire dies in a cook at each of these ticks, and no light waits for a click that the server ignored.
+        for (const burning of [31, 32, 33]) {
+            const { ok, lit, ticks } = await river({ raw: 20, burning, log: true }).play();
+            expect({ ok, lit }, String(burning)).toEqual({ ok: true, lit: 1 });
+            expect(ticks, String(burning)).toBeLessThan(80);
+        }
         expect((await river({ raw: 5, burning: 90 }).play())).toMatchObject({ ok: true, lit: 0, chopped: 0 });
     });
 

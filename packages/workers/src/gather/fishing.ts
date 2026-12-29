@@ -5193,6 +5193,17 @@ export const LUMBRIDGE_RIVER = { x: 3240, z: 3243, level: 0 } as const;
 export const RIVER_AXES = [1359, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 /** Bob sells a bronze axe for 16 coins and the general store a tinderbox for 1, both beside the castle. */
 const RIVER_TOOL_COINS = 30;
+const STEEL_AXE = 1353;
+/** Bob's price of a steel axe with a margin, and the ticks of the way past his shop (68 steps and the buy). */
+const STEEL_AXE_COINS = 250, STEEL_AXE_TICKS = 42;
+/**
+ * Whether a steel axe from Bob pays for its trip. A normal log takes 2.4 rolls of 4 ticks with a bronze axe at Woodcutting 29
+ * and 1.25 with a steel one (trees.dbrow normal_tree_table), and each load of the river takes one log.
+ */
+export function steelAxePays(cookingLeft: number, axe: number | undefined, coins: number): boolean {
+    if (coins < STEEL_AXE_COINS || (axe !== undefined && (RIVER_AXES as readonly number[]).indexOf(axe) <= (RIVER_AXES as readonly number[]).indexOf(STEEL_AXE))) return false;
+    return (cookingLeft / RIVER_MEAN_COOK_XP / RIVER_FULL_LOAD) * 4.6 > STEEL_AXE_TICKS;
+}
 /** The steps to a fire that already burns, and around the account to a tile for its own fire. */
 const RIVER_FIRE_STEPS = 6;
 /** At Firemaking 31 one light of 100 misses three rolls. The log lies on the ground then, so a try waits for five rolls. */
@@ -5425,6 +5436,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     };
     const wornAxe = () => (s.sdk.getState()?.equipment ?? []).find(i => (RIVER_AXES as readonly number[]).includes(i.id));
     const owned = (id: number) => held(id) + (wornAxe()?.id === id ? 1 : 0);
+    const bestAxe = () => RIVER_AXES.find(id => owned(id) > 0);
     const lackAll = () => lumbridgeKitLack(owned, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
     /** What the run goes for. A kit-only run takes the axe and the tinderbox from a bank that it visits, and makes no trip for them. */
     const lackNow = () => {
@@ -5542,6 +5554,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
 
     /** Buys a tool that no bank holds from its shop beside the castle. */
     const toolFromShop = async (what: 'axe' | 'tinderbox') => {
+        const steel = what === 'axe' && steelAxePays(cookingLeft(), bestAxe(), held(COINS));
         const { burstShopBuy } = await import('./foraging');
         const { openShopNpc } = await import('../bank-artisan/amulet-trip');
         const [at, npc, item] = what === 'axe'
@@ -5549,8 +5562,12 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             : [{ x: 3211, z: 3247, level: 0 }, /^shop (keeper|assistant)$/i, /^tinderbox$/i] as const;
         await walkTo(at, `the shop with the ${what}`);
         await openShopNpc(s, npc, what);
-        await burstShopBuy(s, item, 1, over);
+        if (steel) await burstShopBuy(s, /^steel axe$/i, 1, over);
+        if (lackNow()?.[what]) await burstShopBuy(s, item, 1, over);
         await s.direct({ type: 'closeModal', reason: 'SDK' });
+        // One axe is enough, and the slot holds a fish.
+        const worse = inv().filter(i => (RIVER_AXES as readonly number[]).includes(i.id) && i.id !== bestAxe());
+        if (worse.length) await Promise.all(worse.map(i => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })));
         if (!over() && lackNow()?.[what]) short(`${held(COINS)} coins bought no ${what} at its shop`);
     };
 
@@ -5683,6 +5700,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             // A drop clears the pending action, so the drops of the last cook go out before the next one.
             await Promise.all([...drops().slice(0, USER_EVENT_CAP - 1).map(drop), s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: fire.x, z: fire.z, locId: fire.id, reason: 'SDK' })]);
             await waitPastLevelBox(s, () => over() || held(raw.id) < had || !fireAt(fire.x, fire.z), RIVER_FIRE_STEPS + 6);
+            // A fire that dies in the cook still gives this fish, and the server takes no click before that.
+            if (held(raw.id) >= had && !fireAt(fire.x, fire.z)) await waitUntil(s, () => over() || held(raw.id) < had, { timeoutTicks: 2 });
             if (held(raw.id) < had) {
                 miss = 0;
                 if (cookingLeft() < xp) got.cooked++;
@@ -5715,7 +5734,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     /** An axe in an empty hand frees a slot for a fish. */
     const wieldAxe = async () => {
         if (wieldTried || (s.sdk.getState()?.equipment ?? []).some(i => i.slot === 3)) return;
-        const axe = inv().find(i => (RIVER_AXES as readonly number[]).includes(i.id));
+        const axe = inv().find(i => i.id === bestAxe());
         const wield = axe?.optionsWithIndex?.find(o => /^wield$/i.test(o.text));
         if (!axe || !wield) return;
         wieldTried = true;
@@ -5772,6 +5791,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     let failure = '';
     try {
         if (!done()) await split.time('kit', () => ensureKit(kitFor ?? LUMBRIDGE_RIVER));
+        if (!kitFor && !over() && steelAxePays(cookingLeft(), bestAxe(), held(COINS)) && free() > 0) await split.time('kit', () => toolFromShop('axe'));
         let faults = 0, idle = 0, seen = fishingLeft();
         while (!kitFor && !over() && !done()) {
             const tick0 = s.tick();
