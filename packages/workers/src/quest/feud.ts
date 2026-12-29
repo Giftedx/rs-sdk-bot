@@ -1,0 +1,102 @@
+// The Feud (vendor/rs-sdk quest_feud): what the state of the quest says about the next step and the goods it still uses.
+// The server transmits %main_feud_var (varp 435) and %feud_var_multi (436), so a new login resumes from them.
+
+export const FEUD_VARP = 435;
+export const FEUD_MULTI_VARP = 436;
+export const FEUD_COMPLETE = 28;
+export const FEUD_THIEVING = 30;
+export const CAMEL_PRICE = 500;
+export const BEERS = 3;
+
+export const FEUD_ITEM = {
+    coins: 995, beer: 1917, bucket: 1925, pass: 1854, keys: 4589, jewels: 4590, headpiece: 4591, beard: 4593, oakBlackjack: 4599, willowBlackjack: 4600,
+    dung: 4601, receipt: 4603, poison: 4604, flute: 4605, basket: 4606, snake: 4607, sauce: 4610, disguise: 4611,
+} as const;
+const I = FEUD_ITEM;
+
+/** feud.varbit, both words. `asked` and `paid` are the gangs that talked and that have a camel: bit 1 the bandits, bit 2 the Menaphites. */
+export interface FeudState {
+    stage: number; asked: number; paid: number; drinks: number; doorOpen: boolean; leaderMet: boolean; banditMet: boolean; hagList: number;
+    look: number; traitorKnown: boolean; jewelsGiven: boolean; villager: number;
+}
+export function feudState(main: number, multi: number): FeudState {
+    const bits = (word: number, from: number, size: number) => (word >>> from) & ((1 << size) - 1);
+    return {
+        stage: bits(main, 0, 6), jewelsGiven: bits(main, 10, 1) === 1, traitorKnown: bits(main, 15, 1) === 1, villager: bits(main, 16, 2),
+        asked: bits(multi, 0, 2), paid: bits(multi, 2, 2), drinks: bits(multi, 7, 2), doorOpen: bits(multi, 12, 1) === 1,
+        leaderMet: bits(multi, 14, 1) === 1, banditMet: bits(multi, 15, 1) === 1, hagList: bits(multi, 23, 2), look: bits(multi, 25, 2),
+    };
+}
+/** The two words of a state, for a bench case that starts in the middle: the bits that show the leaders and the options of the villagers follow the stage. */
+export function feudWords(s: Partial<FeudState> & { stage: number }): [number, number] {
+    const shown = (s.stage === 23 || s.stage === 24 ? 1 << 6 : 0) | (s.stage === 25 && s.villager ? 1 << 9 : 0) | (s.stage === 26 && (s.villager ?? 0) < 2 ? 1 << 18 : 0);
+    const main = s.stage | shown | (s.stage >= 9 ? 2 << 11 : s.stage >= 7 ? 1 << 11 : 0) | (s.jewelsGiven ? 1 << 10 : 0) | (s.traitorKnown ? 1 << 15 : 0) | ((s.villager ?? 0) << 16);
+    const multi = (s.asked ?? 0) | ((s.paid ?? 0) << 2) | ((s.drinks ?? 0) << 7) | (s.doorOpen ? 1 << 12 : 0) | (s.leaderMet ? 1 << 14 : 0) | (s.banditMet ? 1 << 15 : 0)
+        | ((s.hagList ?? 0) << 23) | ((s.look ?? 0) << 25);
+    return [main, multi];
+}
+export const BANDITS = 1, MENAPHITES = 2;
+
+export type Counts = (id: number) => number;
+export type FeudStep = 'start' | 'drinks' | 'ask menaphite' | 'ask bandit' | 'camels' | 'receipt bandit' | 'receipt menaphite' | 'lost receipt' | 'join'
+    | 'first pocket' | 'urchin' | 'second pocket' | 'knock out' | 'keys' | 'stake out' | 'safe' | 'jewels' | 'thug' | 'traitor'
+    | 'hag snake' | 'hag dung' | 'hag again' | 'poison' | 'report' | 'leader' | 'villager' | 'champion' | 'villager thanks' | 'mayor' | 'finish' | 'done';
+
+export function feudStep(s: FeudState, held: Counts): FeudStep {
+    switch (s.stage) {
+        case 0: return 'start';
+        case 1: return 'drinks';
+        case 2: return s.asked & MENAPHITES ? 'ask bandit' : 'ask menaphite';
+        case 3: return 'camels';
+        case 4: return !held(I.receipt) ? 'lost receipt' : s.paid & BANDITS ? 'receipt menaphite' : 'receipt bandit';
+        case 5: return 'join';
+        case 6: return 'first pocket';
+        case 7: return 'urchin';
+        case 8: return 'second pocket';
+        case 9: case 10: case 11: return 'knock out';
+        case 12: return 'keys';
+        case 13: return held(I.keys) ? 'stake out' : 'keys';
+        case 14: return s.doorOpen || held(I.keys) ? 'safe' : 'keys';
+        case 15: return held(I.jewels) || s.jewelsGiven ? 'jewels' : 'safe';
+        case 16: return s.traitorKnown ? 'traitor' : 'thug';
+        case 17: return 'hag snake';
+        case 18: return 'hag dung';
+        case 22: return held(I.poison) ? 'poison' : 'hag again';
+        case 23: return 'report';
+        case 24: return 'leader';
+        case 25: return s.villager === 0 ? 'villager' : 'champion';
+        case 26: return s.villager < 2 ? 'villager thanks' : 'mayor';
+        case 27: return 'finish';
+        default: return s.stage >= FEUD_COMPLETE ? 'done' : 'report';
+    }
+}
+
+/** What the town gives before the hag asks for it, so one trip to her house ends her part. */
+export const wantsSnake = (s: FeudState, held: Counts): boolean => s.stage < 18 && !held(I.snake);
+export const wantsDung = (s: FeudState, held: Counts): boolean => s.stage < 22 && !held(I.dung);
+
+/** The goods and coins that the shops of the way still have to give, and one pass for an account north of the desert. */
+export interface FeudNeeds { coins: number; disguise: boolean; bucket: boolean; pass: boolean }
+export function feudNeeds(s: FeudState, held: Counts, wearsDisguise: boolean, inDesert: boolean): FeudNeeds {
+    const disguise = s.stage < 14 && !wearsDisguise && !held(I.disguise) && !(held(I.beard) && held(I.headpiece));
+    const bucket = wantsDung(s, held) && !held(I.bucket);
+    // The camels, the drinks, a bottle of small coins for the shops, the urchin and the junk of Ali Morrisane.
+    const coins = (s.stage < 4 ? CAMEL_PRICE : 0) + (s.stage < 2 ? 30 : 0) + (s.stage < 14 ? 70 : 20);
+    return { coins: s.stage >= 27 ? 0 : coins, disguise, bucket, pass: s.stage < 27 && !inDesert && !held(I.pass) };
+}
+
+/** ~feud_villager_look: 1, 2 or 3 for a villager npc id, as %feud_closest_villager has it. */
+export const villagerLook = (id: number): number => (id >= 1887 && id <= 1898 ? Math.floor((id - 1887) / 4) + 1 : 0);
+
+export interface Seen { index: number; x: number; z: number; name: string }
+/** npc_findallany(npc_coord, 5) of blackjack.rs2: npcs that do not count as a witness. */
+const NO_WITNESS = /camel|snake$|leader$/i;
+/**
+ * The villagers that no other npc stands within five tiles of, the nearest first. The server also asks for a line of
+ * sight, which a wall breaks, so `crowd` counts the npcs that may see the blow and the caller takes the least.
+ */
+export function quietVillagers<T extends Seen>(villagers: readonly T[], all: readonly Seen[], me: { x: number; z: number }): { npc: T; crowd: number }[] {
+    const far = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+    return villagers.map(npc => ({ npc, crowd: all.filter(o => o.index !== npc.index && !NO_WITNESS.test(o.name) && far(o, npc) <= 5).length }))
+        .sort((a, b) => a.crowd - b.crowd || far(a.npc, me) - far(b.npc, me));
+}
