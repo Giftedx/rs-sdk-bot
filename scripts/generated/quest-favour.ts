@@ -9,10 +9,12 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    favourKit, kitShort, kitWithdraw, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    favourKit, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
-import { acquireGuamAtArdyDruidTower } from '../../packages/workers/src/quest/watchtower-prep';
+import { acquireHerbsAtArdyDruidTower, acquireHerbsAtTaverleyDruids } from '../../packages/workers/src/quest/watchtower-prep';
+import { accountServer } from '../../packages/core/src/quest-complete';
+import { bankStock, itemName } from '../../packages/core/src/trip';
 import { exitShiloVillage } from '../../packages/workers/src/quest/legends-prep';
 import { runMiningSession } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
@@ -88,7 +90,10 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     const worn = () => q.s.sdk.getEquipment().filter((i: any) => i.count > 0);
     const worked = (from: number) => () => fav() > from;
-    let bank: Record<number, number> | undefined;
+    // The bank of the last login (the status file), so a restart walks to no bank that has nothing for it.
+    const seenBank = bankStock(q.s.name, { server: accountServer(q.s.name) });
+    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...RUNES, ...PICKS]
+        .map(id => [id, id === ITEM.coins ? seenBank.coins : seenBank.items?.[itemName(id) ?? ''] ?? 0]));
 
     // An open chat page or window ends with the next click in the world, but a spell or an item click needs it shut.
     const shut = async () => {
@@ -156,7 +161,6 @@ try {
     const steelWork = () => short('steel').length > 0;
     const bankStop = async (label: string, keys: readonly string[], at?: { x: number; z: number; level: number }) => {
         await shut();
-        const wanted = kit().filter(n => keys.includes(n.key));
         bank = await openBankChecked(p, label, at);
         const keep = new Set<number>([...RUNES, ...QUEST_IDS, ...PICKS, ...worn().map((i: any) => i.id), ITEM.coins, ...kit().filter(n => fav() > 0 || n.key !== 'cages').flatMap(n => n.ids),
             ...(steelWork() ? [ITEM.coal, ITEM.ironOre, ITEM.knife, ITEM.logs] : [])]);
@@ -164,8 +168,16 @@ try {
         if (weapon !== undefined && !PICKS.has(weapon)) mainHand = weapon;
         if (mainHand !== undefined) keep.add(mainHand);
         await depositAllExcept(p, keep);
-        const stock = (id: number) => bank![id] ?? 0;
-        const take = wanted.flatMap(n => kitWithdraw(n, held, stock));
+        const take = bankTakes(keys);
+        await withdrawIdsChecked(p, take);
+        for (const t of take) bank[t.id] = (bank[t.id] ?? 0) - t.amount;
+        console.log(`FAVOUR_BANK ${JSON.stringify({ label, stage: fav(), took: take, short: short().map(n => n.key) })}`);
+        await closeBankChecked(p);
+    };
+    /** What the pack takes from the bank as last seen. */
+    const bankTakes = (keys: readonly string[]): { id: number; amount: number }[] => {
+        const stock = (id: number) => bank?.[id] ?? 0;
+        const take = kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock));
         for (const id of RUNES) if (held(id) < 60 && stock(id) > 0) take.push({ id, amount: Math.min(stock(id), 100) });
         if (held(ITEM.coins) < 1500 && stock(ITEM.coins) > 0) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 5000) });
         if ((fav() < FAVOUR.slagilithDead || steelWork()) && pickaxe() === undefined) {
@@ -178,10 +190,7 @@ try {
             if (coal > held(ITEM.coal)) take.push({ id: ITEM.coal, amount: coal - held(ITEM.coal) });
             if (stock(ITEM.knife) && stock(ITEM.logs)) for (const id of [ITEM.knife, ITEM.logs]) if (!held(id)) take.push({ id, amount: 1 });
         }
-        await withdrawIdsChecked(p, take);
-        for (const t of take) bank[t.id] = stock(t.id) - t.amount;
-        console.log(`FAVOUR_BANK ${JSON.stringify({ label, stage: fav(), took: take, short: short().map(n => n.key) })}`);
-        await closeBankChecked(p);
+        return take;
     };
     let mainHand: number | undefined = worn().find((i: any) => i.slot === 3 && !PICKS.has(i.id))?.id;
     const banked = (key: string): number => {
@@ -191,7 +200,7 @@ try {
     // The stop that a missing item makes when no planned stop took it: the nearest bank, once for each state of the quest.
     let bankedAt = -1;
     const fromBank = async (...keys: string[]) => {
-        if (!short(...keys).length || bankedAt === fav() || (bank && keys.every(k => banked(k) === 0))) return;
+        if (!short(...keys).length || bankedAt === fav() || (bank && short(...keys).every(n => banked(n.key) === 0))) return;
         bankedAt = fav();
         await bankStop(`favour ${keys.join(' ')}`, keys);
     };
@@ -245,16 +254,21 @@ try {
             else await q.waitTicks(1);
         }
     };
-    const guam = async () => {
-        for (let i = 0; i < 3 && short('guam', 'marentill', 'harralander').length; i++) {
-            const want = (key: string) => kit().find(n => n.key === key)?.count ?? 0;
-            await acquireGuamAtArdyDruidTower(p, [
-                { clean: ITEM.guam, grimy: ITEM.grimyGuam, count: want('guam') },
-                { clean: ITEM.marentill, grimy: ITEM.grimyMarentill, count: want('marentill') },
-                { clean: ITEM.harralander, grimy: ITEM.grimyHarralander, count: want('harralander') },
-            ]);
-        }
-        if (short('guam', 'marentill', 'harralander').length) await q.fail('herbs for the tea short');
+    // The parts of the herb drops (shared_droptables.rs2 randomherb, of 128) price a herb at the druids.
+    const teaHerbs = () => {
+        const want = (key: string) => kit().find(n => n.key === key)?.count ?? 0;
+        return [
+            { clean: ITEM.guam, grimy: ITEM.grimyGuam, count: want('guam'), share: 32 },
+            { clean: ITEM.marentill, grimy: ITEM.grimyMarentill, count: want('marentill'), share: 24 },
+            { clean: ITEM.harralander, grimy: ITEM.grimyHarralander, count: want('harralander'), share: 14 },
+        ];
+    };
+    // The tower of Ardougne lies beside the way to the supplies. When other players hold it, the tea gets the missing
+    // herbs from the druids of the Taverley dungeon, below Sanfew. HERBS=taverley leaves the tower out.
+    const towerHerbs = async () => {
+        if (process.argv.includes('HERBS=taverley') || !short('guam', 'marentill', 'harralander').length) return;
+        const end = await acquireHerbsAtArdyDruidTower(p, teaHerbs());
+        if (end !== 'done') console.log(`FAVOUR_HERBS_LATER ${JSON.stringify({ end, short: short('guam', 'marentill', 'harralander').map(n => n.key) })}`);
     };
     const cleanHerbs = async () => {
         for (const id of [ITEM.grimyGuam, ITEM.grimyMarentill, ITEM.grimyHarralander]) {
@@ -272,11 +286,16 @@ try {
         if (!short('steel', 'guam', 'marentill', 'harralander', 'bowl').length) return;
         // The pen beside the bank holds three cages. The way to the Slagilith passes both again and brings the rest of the
         // kit: twelve ores, two tools for the mine and the tea herbs fill the pack of this trip.
-        if (fav() === 0 && q.cheb(PIGEON_PEN.x, PIGEON_PEN.z) > 60) await go('pigeon pen', { ...PIGEON_PEN, tol: 1 });
-        if (fav() === 0) await pigeons(2, 40);
-        await bankStop('favour kit', ['steel', 'guam', 'marentill', 'harralander', 'bowl', 'chisel'], fav() === 0 ? ARDY_NORTH_BANK : undefined);
+        const keys = ['steel', 'guam', 'marentill', 'harralander', 'bowl', 'chisel'];
+        let wanted = Math.max(0, 3 * steelShort() - held(ITEM.ironOre) - held(ITEM.coal));
+        for (const n of short('guam', 'marentill', 'harralander', 'bowl')) wanted += kitShort(n, held);
+        if (supplyStopDue({ bankKnown: !!bank, takes: bankTakes(keys).length, free: 28 - q.inv().length, wanted })) {
+            if (fav() === 0 && q.cheb(PIGEON_PEN.x, PIGEON_PEN.z) > 60) await go('pigeon pen', { ...PIGEON_PEN, tol: 1 });
+            if (fav() === 0) await pigeons(2, 40);
+            await bankStop('favour kit', keys, fav() === 0 ? ARDY_NORTH_BANK : undefined);
+        }
         await cleanHerbs();
-        await guam();
+        await towerHerbs();
         await bowl();
         await oreForSteel();
     };
@@ -310,7 +329,11 @@ try {
     };
     const tea = async () => {
         await cleanHerbs();
-        if (short('guam', 'marentill', 'harralander').length) { await fromBank('guam', 'marentill', 'harralander'); await cleanHerbs(); await guam(); }
+        if (short('guam', 'marentill', 'harralander').length) {
+            await fromBank('guam', 'marentill', 'harralander');
+            await cleanHerbs();
+            await acquireHerbsAtTaverleyDruids(p, teaHerbs(), { x: SANFEW.x, z: SANFEW.z, level: SANFEW.level! });
+        }
         const cup = () => TEA_CUPS.find(id => held(id) > 0);
         if (cup() === undefined) {
             if (!held(ITEM.bowlHot)) await hotWater();

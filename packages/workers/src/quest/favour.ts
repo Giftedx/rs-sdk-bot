@@ -101,6 +101,13 @@ export function favourKit(stage: number, multi: number, held: Counts): KitNeed[]
     return needs;
 }
 
+/**
+ * Whether the first supply stop goes to the bank. With `bank` known from an earlier login, a pack that holds all that the
+ * bank could give (`takes` is empty) and has room for the rest goes straight on.
+ */
+export const supplyStopDue = (o: { bankKnown: boolean; takes: number; free: number; wanted: number }): boolean =>
+    !o.bankKnown || o.takes > 0 || o.free < o.wanted;
+
 export const kitShort = (need: KitNeed, held: Counts): number => Math.max(0, need.count - need.ids.reduce((n, id) => n + held(id), 0));
 
 /** What to withdraw for `need` with `held` in the pack: whole items of its forms, the first form first. */
