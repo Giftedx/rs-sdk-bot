@@ -2736,6 +2736,15 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-tower', scrip
       .concat([[556, 421], [563, 89], [554, 41], [557, 51], [555, 49], [995, 4485]].map(([id, count]) => ({ id: id!, count: count! }))),
     bank: [{ id: 424, count: 2 }, { id: 425, count: 1 }, { id: 2349, count: 6 }, { id: 2351, count: 2 }, { id: 1931, count: 4 }, { id: 946, count: 1 }, { id: 201, count: 4 },
       { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
+// A start among the citizens of Yanille at the tea step, one guam short: the lockpick is in the bank beside the druid room.
+FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-80', script: 'scripts/generated/quest-favour.ts', scriptArgs: [], bankSeen: true,
+  pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":80,/m.test(s) && /^HERB_PLACE .*"place":"yanille"/m.test(s) && /^FAVOUR_LAMPS .*"xp":200000,"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, position: { x: 2566, z: 3083, level: 0 },
+    varps: { ...FAVOUR_CASES[0]!.presetConfig!.varps, 416: 80 },
+    inventory: [249, 251, 255, 1755, 1265, 4456, 946, 1511, 4416, 2353].map(id => ({ id, count: 1 }))
+      .concat([[556, 409], [563, 81], [554, 40], [557, 48], [555, 45], [995, 4235]].map(([id, count]) => ({ id: id!, count: count! }))),
+    bank: [{ id: 1523, count: 1 }, { id: 424, count: 2 }, { id: 425, count: 1 }, { id: 2349, count: 6 }, { id: 2351, count: 2 }, { id: 1931, count: 4 }, { id: 946, count: 1 },
+      { id: 201, count: 4 }, { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
 // The Slayer row of the plan from the same state: the quest and its lamps, then the tasks up to 99.
 FAVOUR_CASES.push({
   key: 'extra:slayer-row-favour', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',

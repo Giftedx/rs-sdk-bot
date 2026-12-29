@@ -12,7 +12,9 @@ import {
     favourKit, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
-import { acquireHerbsAtArdyDruidTower, acquireHerbsAtTaverleyDruids } from '../../packages/workers/src/quest/watchtower-prep';
+import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
+import { LEGENDS_DRUID_SITES, type LegendsDruidSite } from '../../packages/workers/src/quest/legends-helpers';
+import { acquireHerbsAtArdyDruidTower, acquireHerbsAtBestPlace } from '../../packages/workers/src/quest/watchtower-prep';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { exitShiloVillage } from '../../packages/workers/src/quest/legends-prep';
@@ -72,6 +74,7 @@ const CROMPERTY_TOOLS: Spot = { x: 2683, z: 3318 };             // a chisel, and
 
 const RUNES = [554, 555, 556, 557, 563];
 const PFM = 14;
+const LOCKPICK = 1523;
 const QUEST_IDS = new Set<number>([...Object.values(ITEM).filter(id => id >= 4415), ...TEA_CUPS]);
 const PICKS = new Set<number>(MINING_PICKAXES_DESC);
 
@@ -81,6 +84,10 @@ const lampStat = lampSkill[0]!.toUpperCase() + lampSkill.slice(1);
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-favour';
+// The players at the druids, for the tea herbs. The world feed needs no login, so the first look starts before it.
+const account = (globalThis as { QUEST_SESSION?: { name: string } }).QUEST_SESSION?.name ?? process.argv[2]!;
+const druidCrowd = druidCrowdWatch<LegendsDruidSite>(() => liveDruidSiteCensus(account, LEGENDS_DRUID_SITES, accountServer(account)));
+druidCrowd.refresh();
 const q = await openQuest({ cap: 9000, eatAt: 45, burst: true });
 const p = prepHandle(q);
 try {
@@ -94,7 +101,7 @@ try {
     const worked = (from: number) => () => fav() > from;
     // The bank of the last login (the status file), so a restart walks to no bank that has nothing for it.
     const seenBank = bankStock(q.s.name, { server: accountServer(q.s.name) });
-    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...RUNES, ...PICKS]
+    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...RUNES, ...PICKS, LOCKPICK]
         .map(id => [id, id === ITEM.coins ? seenBank.coins : seenBank.items?.[itemName(id) ?? ''] ?? 0]));
 
     // An open chat page or window ends with the next click in the world, but a spell or an item click needs it shut.
@@ -265,8 +272,8 @@ try {
             { clean: ITEM.harralander, grimy: ITEM.grimyHarralander, count: want('harralander'), share: 14 },
         ];
     };
-    // The tower of Ardougne lies beside the way to the supplies. When other players hold it, the tea gets the missing
-    // herbs from the druids of the Taverley dungeon, below Sanfew. HERBS=taverley leaves the tower out.
+    // The tower of Ardougne lies beside the way to the supplies. When other players hold it, the tea step gets the
+    // missing herbs from the place that costs least then. HERBS=taverley leaves the tower out.
     const towerHerbs = async () => {
         if (process.argv.includes('HERBS=taverley') || !short('guam', 'marentill', 'harralander').length) return;
         const end = await acquireHerbsAtArdyDruidTower(p, teaHerbs());
@@ -334,7 +341,7 @@ try {
         if (short('guam', 'marentill', 'harralander').length) {
             await fromBank('guam', 'marentill', 'harralander');
             await cleanHerbs();
-            await acquireHerbsAtTaverleyDruids(p, teaHerbs(), { x: SANFEW.x, z: SANFEW.z, level: SANFEW.level! });
+            await acquireHerbsAtBestPlace(p, teaHerbs(), { x: SANFEW.x, z: SANFEW.z, level: SANFEW.level! }, { crowd: druidCrowd, lockpickBanked: (bank?.[LOCKPICK] ?? 0) > 0 });
         }
         const cup = () => TEA_CUPS.find(id => held(id) > 0);
         if (cup() === undefined) {
@@ -555,7 +562,7 @@ try {
         }],
         [F.tassie, 'tassie', () => talk('Tassie start', NPC.tassie, TASSIE, [/^Ok, I'll deal with Hammerspike/i], worked(F.tassie))],
         [F.hammerspike, 'hammerspike', () => talk('Hammerspike start', NPC.hammerspike, HAMMERSPIKE, [/always been a gangster/i, /^Ok, another favour/i], worked(F.hammerspike))],
-        [F.sanfew, 'sanfew', () => talk('Sanfew start', NPC.sanfew, SANFEW, [/taking any new initiates/i, until(/^Do you accept dwarves/i, /^A dwarf I know/i), /^A dwarf I know/i, /^Yep, it's a deal/i], worked(F.sanfew))],
+        [F.sanfew, 'sanfew', () => { if (short('guam', 'marentill', 'harralander').length) druidCrowd.refresh(); return talk('Sanfew start', NPC.sanfew, SANFEW, [/taking any new initiates/i, until(/^Do you accept dwarves/i, /^A dwarf I know/i), /^A dwarf I know/i, /^Yep, it's a deal/i], worked(F.sanfew)); }],
         [F.tea, 'tea', tea],
         [F.pilot, 'pilot', async () => {
             if (at() === F.teaMade && !held(ITEM.tea)) await q.fail('the herb tea is gone');

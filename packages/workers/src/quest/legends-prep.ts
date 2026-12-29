@@ -1888,11 +1888,11 @@ async function farmCampDrops(
 }
 
 const ARDY_SOUTH_BANK = { x: 2616, z: 3333 };
-const YANILLE_BANK = { x: 2612, z: 3093 };
+export const YANILLE_BANK = { x: 2612, z: 3093 };
 // The Yanille druid room behind the Pick Lock door at 2601,9482 (combat/melee-gather.ts createYanilleTravel).
-const YANILLE_DRUID_SPOT = { x: 2613, z: 9485 };
+export const YANILLE_DRUID_SPOT = { x: 2613, z: 9485 };
 // The stairs down to the Yanille town dungeon (createYanilleTravel DOWN).
-const YANILLE_DRUID_STAIRS = { x: 2603, z: 3078 };
+export const YANILLE_DRUID_STAIRS = { x: 2603, z: 3078 };
 
 /**
  * The ground legs of the druid worker's Yanille room trip (herblore-druids.ts runDruidRoomTrip moveGround): the
@@ -1960,7 +1960,7 @@ export async function enterArdyDruidTower(q: QuestPrepHandle, label: string): Pr
     if (x(q) > 2564) await q.fail(`failed entering Ardy chaos druid tower for ${label}`);
 }
 
-function druidSiteTrip(q: QuestPrepHandle, site: LegendsDruidSite, label: string): DruidSiteTrip {
+export function druidSiteTrip(q: QuestPrepHandle, site: LegendsDruidSite, label: string): DruidSiteTrip {
     // The combat travels walk their surface and dungeon legs with this, and open the stairs, ladders and doors.
     const ground = (leg: string) => async (gx: number, gz: number, tol = 2) => {
         await q.travel(`${leg} ${site} druids`, { x: gx, z: gz, tol });

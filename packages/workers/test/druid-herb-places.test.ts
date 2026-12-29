@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { acquireHerbsAtArdyDruidTower, crowdedDruidsStep } from '../src/quest/watchtower-prep';
+import { druidCrowdWatch } from '../src/bank-artisan/druid-site-census';
+import { acquireHerbsAtArdyDruidTower, pickHerbPlace } from '../src/quest/watchtower-prep';
 
 type Msg = { text: string; observationId: number; tick: number };
 const GUAM = { clean: 249, grimy: 199, count: 2 };
@@ -60,10 +61,46 @@ test('a pack with each herb makes no trip', async () => {
     expect(h.tick()).toBe(0);
 });
 
-test('at crowded Taverley druids the account waits, or goes to Yanille when that costs less', () => {
-    expect(crowdedDruidsStep({ others: 3, herbs: 4, tripTicks: 400 })).toBe('wait');
-    expect(crowdedDruidsStep({ others: 12, herbs: 4, tripTicks: 400 })).toBe('yanille');
-    expect(crowdedDruidsStep({ others: 12, herbs: 4 })).toBe('wait');
+// The planner's trips from the citizens of Yanille to each place and on to Sanfew, and one guam: 4 herb drops.
+const FROM_YANILLE = { yanille: 229, taverley: 355, ardougne: 288, citizens: 127 };
+const FROM_TAVERLEY = { yanille: 306, taverley: 124, ardougne: 288, citizens: 300 };
+const place = (o: Parameters<typeof pickHerbPlace>[0]) => pickHerbPlace(o)?.place;
+
+test('the herbs come from the place with the lowest price, the crowd and the trips counted', () => {
+    expect(place({ herbs: 4, others: { yanille: 3, taverley: 7, ardougne: 3 }, trips: FROM_TAVERLEY })).toBe('yanille');
+    expect(place({ herbs: 4, others: { yanille: 3, taverley: 6, ardougne: 3 }, trips: FROM_YANILLE })).toBe('yanille');
+    expect(place({ herbs: 4, others: { yanille: 3, taverley: 1, ardougne: 3 }, trips: FROM_TAVERLEY })).toBe('taverley');
+});
+
+test('without a lockpick the Yanille room is no choice', () => {
+    const { yanille: _, ...trips } = FROM_YANILLE;
+    expect(place({ herbs: 4, others: { yanille: 0, taverley: 0, ardougne: 9 }, trips })).toBe('taverley');
+});
+
+test('without a census the empty rates and the trips decide', () => {
+    expect(place({ herbs: 4, others: {}, trips: FROM_TAVERLEY })).toBe('taverley');
+    expect(place({ herbs: 4, others: {}, trips: FROM_YANILLE })).toBe('yanille');
+});
+
+test('the citizens are the choice only when each druid site costs more', () => {
+    expect(place({ herbs: 4, others: { yanille: 5, taverley: 9, ardougne: 6 }, trips: FROM_YANILLE })).toBe('yanille');
+    expect(place({ herbs: 4, others: { yanille: 14, taverley: 14, ardougne: 9 }, trips: FROM_YANILLE })).toBe('citizens');
+});
+
+test('a census under way does not replace the players that the account counted itself', async () => {
+    let answer = (_: { others: Record<string, number> }) => {};
+    const crowd = druidCrowdWatch<'yanille' | 'taverley'>(() => new Promise(r => { answer = r; }));
+    crowd.refresh();
+    expect(crowd.pending()).toBe(true);
+    crowd.seen('taverley', 7);
+    answer({ others: { yanille: 3, taverley: 2 } });
+    await Bun.sleep(0);
+    expect(crowd.pending()).toBe(false);
+    expect(crowd.others()).toEqual({ yanille: 3, taverley: 7 });
+    crowd.refresh();
+    answer({ others: { yanille: 4, taverley: 1 } });
+    await Bun.sleep(0);
+    expect(crowd.others()).toEqual({ yanille: 4, taverley: 1 });
 });
 
 test('three others inside give no experience for 40 ticks: the account leaves the tower', async () => {
