@@ -1682,6 +1682,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_LAW_PLAN .*"buy":95\b/m.test(s) && new RegExp(`^MM_TRAVEL_RUNES .* bought=${mode === 'empty' ? 0 : 95} `, 'm').test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
+    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws of route run 52378149396, 'none' has
+    // the bank of live Haggisnt, who came there with 1.
+    ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
+      key: `extra:merlin-grail-${mode}`, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,
+      scriptArgs: ['merlins-crystal', 'holy-grail'].map(row => (PLAN_ROWS[row] as { steps: { text: string }[] }).steps.at(-1)!.text),
+      presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2669, z: 3302, level: 0 }, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_merlin!.varps, 176: 0 }, coins: 0, inventory: [], equipment: [],
+        bank: [[1329, 1], [590, 1], [995, 2000], [563, laws], [556, 160], [555, 24], [554, 40], [557, 8], [329, 60], [1925, 9]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && (/QUEST_TELEPORT \{"label":"varrock teleport"/.test(s) === (mode === 'laws')) }) as BenchCase),
     // Same as extra:mm-row-shilo-food plus 8 Earth runes in the bank: returns via Lumbridge Teleport and Kar-Hewo glider.
     { key: 'extra:mm-row-glider', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness'],
