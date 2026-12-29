@@ -2201,3 +2201,9 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 - Each try for a raw karambwan uses its bait, also a failed one. At Fishing 99 a try has 62%, so 2 baits give 86%.
 
 **Gap:** the arena takes about 630 of these ticks and waits for its ticket pillar.
+
+### One Small Favour
+
+**Claim:** from the door of a crowded Ardougne druid tower, with one guam short, the quest and both lamps take 3,849, 3,514 and 3,432 ticks (MEASURED practice, seeds 7, 8, 9). From the fairy ring of Zanaris, with the tower free, they take 3,432, 3,480 and 3,488. Conditions: level 99 in all skills but Slayer, the bank known from an earlier login. Evidence: bench cases `extra:favour-resume-tower` and `extra:favour-full`, hosted run 52607991667. The tower case gets the guam from the chaos druids of the Taverley dungeon: about 80 ticks in, 80 ticks out and the fight.
+
+**Gap:** a crowd at the Taverley druids is a unit test only. The price of a herb from the Yanille citizens is an estimate from their drop table.
