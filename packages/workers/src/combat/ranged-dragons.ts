@@ -32,7 +32,7 @@ import { holdSessionEater } from '../../../core/src/sustain';
 import { withdrawItemsBatchFast } from '../bank-artisan/burst';
 import { HERB_CLEAN_SPECS, spareHerbLoot } from '../bank-artisan/herblore-recipes';
 import { BLUE_DRAGON_RANGED_XP, COINS_AFTER_ARROWS } from '../market/iron-arrow-supply';
-import { KNIGHT_PATROL_WAYPOINTS, KNIGHT_SPOT, pickpocketProfiles, runPickpockets, waitPickpocketCombatClear } from '../gather/thieving';
+import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 
 export const MAGIC_SHORTBOW_ID = 861;
 export const UNSTRUNG_MAGIC_SHORTBOW_ID = 72;
@@ -2292,40 +2292,8 @@ export async function runRangedDragons(
                 const acct = accountOf(s);
                 if (restockPlan.thieveCoinsNeeded > 0 && !stop()) {
                     const knightWalk = await goTo(s, world, { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, level: 0 }, acct, { legTimeoutTicks: 300 }).catch(() => ({ ok: false }));
-                    const knight = pickpocketProfiles().find(p => p.name === 'knight_of_ardougne');
                     const coinGoal = restockPlan.coinsToWithdraw + restockPlan.thieveCoinsNeeded;
-                    if (knightWalk.ok && knight) {
-                        const tKnight0 = s.tick();
-                        for (let round = 0; round < 40 && s.tick() - tKnight0 < 600 && !stop() && heldCount(s, COINS_ID) < coinGoal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 30; round++) {
-                            const nearby = (s.sdk.getState()?.nearbyNpcs ?? [])
-                                .filter(n => knight.npcs.includes(n.id) && n.reachable !== false && !n.inCombat)
-                                .sort((a, b) => a.distance - b.distance);
-                            const target = nearby[0];
-                            if (!target || target.distance > 3) {
-                                const wp = target
-                                    ? { x: target.tileX ?? target.x, z: target.tileZ ?? target.z, level: 0 }
-                                    : { ...KNIGHT_PATROL_WAYPOINTS[round % KNIGHT_PATROL_WAYPOINTS.length]!, level: 0 };
-                                await goTo(s, world, wp, acct, { legTimeoutTicks: 40 }).catch(() => undefined);
-                            }
-                            // A failed pick leaves the account in combat, and a pick then throws at once: without this wait
-                            // the 40 rounds end in one tick (live HaggisBTW: 596 ticks for 0 arrows).
-                            await waitPickpocketCombatClear(s, stop);
-                            const needPicks = Math.min(200, Math.max(1, Math.ceil((coinGoal - heldCount(s, COINS_ID)) / 50)));
-                            await runPickpockets(s as any, knight, {
-                                successes: needPicks,
-                                attempts: Math.max(needPicks * 3, 25),
-                                cap: 350,
-                                maxNoProgress: 12,
-                                hpFloor: 25,
-                                eatAt: 25,
-                                food: 0,
-                                foodReserve: 0,
-                                xpRate: XP_RATE,
-                                members: true,
-                                stop,
-                            }).catch(() => undefined);
-                        }
-                    }
+                    if (knightWalk.ok) await pickKnightCoins(s, coinGoal, (to, ticks) => goTo(s, world, { ...to, level: 0 }, acct, { legTimeoutTicks: ticks }), stop);
                 }
                 const bowWalk = await goTo(s, world, RANGING_GUILD_BOW_SALESMAN, acct, { legTimeoutTicks: restockPlan.thieveCoinsNeeded > 0 ? 260 : restockPlan.useCamelotTele ? 100 : 260 }).catch(() => ({ ok: false }));
                 if (bowWalk.ok && !stop()) {
