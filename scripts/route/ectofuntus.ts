@@ -130,6 +130,8 @@ export async function runEctofuntus(account: string, level = 99, cap = 2_500, pe
     const at: Record<string, number> = {};
     const q = prepHandle(await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 200, eatAt: 40 }));
     try {
+        // The server colours the journal after the login. Read before that, each quest counts as open and no bone is short.
+        if (pending === 'quests') await q.waitUntil(() => (questFlags(s.client) ?? []).some(f => f.state === 'complete'), 10);
         const held = (id: number) => q.cnt(id);
         const ready = atEctofuntus(q.pos()!) && ECTO_BONES.some(b => held(b.meal) + held(b.bone) > 0) && held(SLIME) + held(BUCKET) > 0;
         if (short() <= 0) done.stop = 'target';
