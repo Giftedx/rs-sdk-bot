@@ -276,10 +276,11 @@ export const crawlerBottles = (deficit: number, coins: number): number =>
 export const houndDosesPaid = (left: number, coins: number, owned: Stock): boolean =>
     cover(owned) + Math.max(0, Math.floor((coins - SLAYER_FARE_COINS) / ANTIDOTE_MAX_PRICE)) * bottle >= (1 + Math.ceil(left / 14)) * DOSE;
 /** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
- *  crawlers too and does not replace them, so the task goes on: food carries the 8 HP that the poison takes each 30 ticks. */
+ *  crawlers too and does not replace them, so the knights fill the purse first. When they cannot, the task goes on: food
+ *  carries the 8 HP that the poison takes each 30 ticks. Case extra:slayer-crawlers-no-coins. */
 export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
 /** The coins of an own kill to pick up (about 2 ticks): a purse below SLAYER_COIN_STOCK runs out of antipoison and of Chaeldar's
- *  tasks before level 99. A larger pile first. */
+ *  tasks before level 99. A larger pile first. Case extra:slayer-row-few-laws. */
 export const SLAYER_COIN_STOCK = 3_000, SLAYER_LEAST_DROP = 40;
 export const slayerCoinDrop = <T extends { id: number; count?: number; distance: number }>(ground: readonly T[], coins: number): T | undefined =>
     coins >= SLAYER_COIN_STOCK ? undefined
