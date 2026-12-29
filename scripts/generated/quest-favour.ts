@@ -43,6 +43,8 @@ const PHANTUWTI: Spot = { x: 2705, z: 3474 };
 const CROMPERTY: Spot = { x: 2683, z: 3326 };
 const TINDEL: Spot = { x: 2678, z: 3153 };
 const RANTZ: Spot = { x: 2630, z: 2981 };
+// After Big Chompy Bird Hunting he first offers an account with no ogre bow a new one (rantz.rs2:7).
+const NO_BOW = /^No thanks\.\.\.$/;
 const GNORMADIUM: Spot = { x: 2544, z: 2972 };
 const SCROLL_TILE: Spot = { x: 2616, z: 9835 };                 // favour_scroll_coord
 const CAVES = [
@@ -573,19 +575,19 @@ try {
             if (short('hammer').length) { await shut(); await pickupGroundItem(p, 'hammer', ITEM.hammer, CROMPERTY_TOOLS, 1, 8); }
         }],
         [F.tindel, 'tindel', () => talk('Tindel start', NPC.tindel, TINDEL, [/^Ask about iron oxide/i, /^Ok, I'll do it/i], worked(F.tindel))],
-        [F.rantz, 'rantz', () => talk('Rantz start', NPC.rantz, RANTZ, [/about a mattress/i, /^Ok, I'll see what I can do/i], worked(F.rantz))],
+        [F.rantz, 'rantz', () => talk('Rantz start', NPC.rantz, RANTZ, [NO_BOW, /about a mattress/i, /^Ok, I'll see what I can do/i], worked(F.rantz))],
         [F.gnormadium, 'gnormadium', () => talk('Gnormadium start', NPC.gnormadium, GNORMADIUM, [/^Rantz said I should come/i, /^Yes, I'll take a look/i], worked(F.gnormadium))],
         [F.lights, 'lights', lights],
         [F.lightsFixed, 'switch', () => talk('Gnormadium switch', NPC.gnormadium, GNORMADIUM, [/fixed all the lights/i], worked(F.lightsFixed))],
         [F.backRantz, 'back rantz', async () => {
             await q.waitUntil(() => !q.st()?.player?.delayed, 12);
             if (!held(ITEM.stodgy)) await again('Tindel', ITEM.stodgy, NPC.tindel, TINDEL, [/^Ask about mattress/i, /^Ok, here's 100 coins/i]);
-            await talk('Rantz feathers', NPC.rantz, RANTZ, [/helped that Gnome/i], worked(F.backRantz));
+            await talk('Rantz feathers', NPC.rantz, RANTZ, [NO_BOW, /helped that Gnome/i], worked(F.backRantz));
         }],
         [F.backTindel, 'back tindel', async () => {
             if (!held(ITEM.comfy)) {
                 await again('Tindel', ITEM.stodgy, NPC.tindel, TINDEL, [/^Ask about mattress/i, /^Ok, here's 100 coins/i]);
-                await again('Rantz', ITEM.comfy, NPC.rantz, RANTZ, [/lost that filled mattress/i, /^Ok, I'll give you 200/i]);
+                await again('Rantz', ITEM.comfy, NPC.rantz, RANTZ, [NO_BOW, /lost that filled mattress/i, /^Ok, I'll give you 200/i]);
             }
             await talk('Tindel mattress', NPC.tindel, TINDEL, [/^I have the mattress/i], worked(F.backTindel));
         }],
