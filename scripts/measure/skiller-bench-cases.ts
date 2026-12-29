@@ -2089,6 +2089,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 60 }] },
     },
+    // A hellhound task with no dose and too few coins for one: the spiders of the corridor poison on each way in, so Turael replaces it.
+    // The bank holds no coins, and 175 is what the antipoison of a row left on a practice run.
+    {
+      key: 'extra:slayer-hellhounds-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['63', 'CAP=6000'], timeoutMs: 120_000,
+      pass: s => ok(s) && /MILESTONE slayer skip=hellhounds left=57/.test(s) && /MILESTONE slayer task=(?!hellhounds)/.test(s) && !/antipoison|stock, cash/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2896, z: 3440, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 62 },
+        varps: { 43: 1, 394: 57, 395: 31 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 175 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 329, count: 30 }] },
+    },
     // Poisoned from the start, one dose, four trout and slow kills: the dose is gone before the last kill, so the account
     // travels to Jiminua poisoned. Without a dose at the shop it does not live to come back. A lucky seed needs no trip.
     {
