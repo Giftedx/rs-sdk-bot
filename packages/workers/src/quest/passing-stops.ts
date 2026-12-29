@@ -498,7 +498,7 @@ export async function towerLogsStop(q: StopHandle): Promise<void> {
 /** False once Montai has his logs. An unread quest list counts as open. */
 export const montaiWantsLogs = (q: StopHandle): boolean => flagsOf(q)?.find(f => f.name === MONTAI_LOGS.quest)?.state !== 'complete';
 
-const CHEESE_STAND: Tile = { x: 3085, z: 3261, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3084, z: 3261, level: 0 }];
+const CHEESE_STAND: Tile = { x: 3084, z: 3260, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3083, z: 3260, level: 0 }];
 /**
  * From Ned to Betty: the cheese on Aggie's table for the mouse of Witch's House, 38 tiles more than the plain way
  * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The sweep of Witch's House walks 62 ticks for it
