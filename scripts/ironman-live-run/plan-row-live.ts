@@ -593,7 +593,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfCoins !== undefined && view.coins >= step.skipIfCoins) return { run: false, why: `${view.coins} coins >= ${step.skipIfCoins}` };
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+    if (step.needsOwnedId !== undefined && view.ownedCounts && !(step.orOwnedId && view.ownedCounts.get(step.orOwnedId))) {
         const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };

@@ -214,6 +214,8 @@ export type RangedDragonsOptions = {
     dragonBonesMin?: number;
     /** CROWD=<n>: the other players at the camp of a practice run. They are gone when a run starts on the safespot. */
     practiceCrowd?: number;
+    /** Dragon bones that the camp does not bury, for a later row that worships them (the Ectofuntus). They add no trip. */
+    keepBones?: number;
     stop?: () => boolean;
 };
 
@@ -936,6 +938,8 @@ export function parseRangedDragonsOptions(
     // DRAGON_BONES_MIN=N: keep doing trips past the Ranged target until the account owns N dragon bones.
     const dragonBonesMin = Number(env.DRAGON_BONES_MIN ?? 0);
     const practiceCrowd = Number(env.CROWD ?? 0);
+    // KEEP_BONES=N: bury the bones above N, and take no trip for them.
+    const keepBones = Number(env.KEEP_BONES ?? 0);
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 500
@@ -950,6 +954,7 @@ export function parseRangedDragonsOptions(
         || (prayerPendingXp !== 'quests' && (!Number.isSafeInteger(prayerPendingXp) || prayerPendingXp < 0))
         || !Number.isSafeInteger(dragonBonesMin) || dragonBonesMin < 0
         || !Number.isSafeInteger(practiceCrowd) || practiceCrowd < 0
+        || !Number.isSafeInteger(keepBones) || keepBones < 0
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
     }
@@ -972,6 +977,7 @@ export function parseRangedDragonsOptions(
         ...(prayerBones ? { prayerBones: { pendingXp: prayerPendingXp } } : {}),
         ...(dragonBonesMin > 0 ? { dragonBonesMin } : {}),
         ...(practiceCrowd > 0 ? { practiceCrowd } : {}),
+        ...(keepBones > 0 ? { keepBones } : {}),
     };
 }
 
@@ -1434,6 +1440,8 @@ export async function campBlueDragonKills(
         /** Food pieces in the bank after this trip took its own: with none, a trip back for food gains nothing. */
         bankFood?: number;
         keepBankedBones?: number;
+        /** Of the kept bones, those that also stay when the pack has no room for the next kill. */
+        leastBones?: number;
         prelootTbwtSpear?: boolean;
         prelootWatchtowerGuam?: boolean;
         prelootEadgarRanarr?: boolean;
@@ -1556,11 +1564,11 @@ export async function campBlueDragonKills(
     const keepBankedBones = o.keepBankedBones ?? 1;
     const bankedBones = o.bankedBones ?? 0;
     const hardStop = o.hardStop ?? o.stop;
-    const excessBones = () => buryEnabled
+    const excessBones = (keep = keepBankedBones) => buryEnabled
         ? excessDragonBonesCount(
             heldCount(s, DRAGON_BONES_ID),
             bankedBones,
-            keepBankedBones,
+            keep,
             s.sdk.getSkill('Prayer')?.baseLevel ?? 1,
         )
         : 0;
@@ -1606,7 +1614,7 @@ export async function campBlueDragonKills(
                 : [];
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             const maxInvBeforeKill = hidingDone ? 27 : 26;
-            while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones() > 0) {
+            while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones(o.leastBones) > 0) {
                 if (await buryOneDragonBone(o.stop)) bonesBuried++;
                 else break;
             }
@@ -2471,7 +2479,8 @@ export async function runRangedDragons(
         const sharkLimit = blueTripFoodLimit(opts, effectiveReturn === 'teleport', buryEnabled);
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
         const sharkCount = sumCounts(foodItems);
-        const keepBankedBones = Math.max(reservedBones(), opts.dragonBonesMin ?? 0);
+        const leastBones = Math.max(reservedBones(), opts.dragonBonesMin ?? 0);
+        const keepBankedBones = Math.max(leastBones, opts.keepBones ?? 0);
         const tripKillsCap = buryEnabled
             ? Math.max(opts.killsPerTrip, 100)
             : !opts.explicitKillsPerTrip && !opts.keepAllHides
@@ -2535,6 +2544,7 @@ export async function runRangedDragons(
                     bankedBones: stock[DRAGON_BONES_ID] ?? 0,
                     bankFood: sumCounts(selectBlueDragonFood(stock, Infinity)) - sharkCount,
                     keepBankedBones,
+                    leastBones,
                     prelootTbwtSpear,
                     prelootWatchtowerGuam,
                     prelootEadgarRanarr,

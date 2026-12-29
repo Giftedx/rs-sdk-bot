@@ -2675,7 +2675,7 @@ async function passPaterdomusCellarEast(
     return bar;
 }
 
-async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
+export async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const pos = () => s.sdk.getState()?.player;
     const p = pos();
     if (!p || !inMorytaniaSurface(p) || p.worldZ >= 3458) return { ok: true };
