@@ -1712,6 +1712,10 @@ const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: Ironm
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
 /** The coins of plan-stages.ts EARLY_LUNDAIL_BUY from a full shelf, less the runes of the tutorial. */
 const EARLY_LUNDAIL_COINS = 14_054;
+/** The coins of the 56 laws that plan-stages.ts TUTAB_CUT_LUNDAIL_LAWS takes off that buy, from a full shelf. */
+const TUTAB_LAWS_LUNDAIL_COINS = 6_619;
+/** The coins of the 95 laws that Monkey Madness then buys at Tutab, with 14 left at its start (mm-helpers.ts tutabLawPlan). */
+export const TUTAB_LAWS_MM_COINS = 5_624;
 /** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late: pooled 9-seed delta +41 t on fish-3t-shilo across runs 52277427238/52277432963, 52281247341/52281252473, and 52284935581/52284940779). */
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
@@ -1721,6 +1725,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'bone-yard': {},
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
+    // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
+    'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
+        'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },
     // The first rows take the kit of the later ones on their way.
     'first-quests-carry': {},
     // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on

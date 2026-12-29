@@ -24,9 +24,22 @@ export interface LiveShelf { readonly every: number; readonly seen: readonly num
 /** For each shop (.inv name) and item id. */
 export type Shelves = Readonly<Record<string, Readonly<Record<string, LiveShelf>>>>;
 
+/** Shelves that a bench case holds at a count: `<inv>:<item id>=<count>`, with commas between them. No other shelf changes. */
+const FIXED_SHELF = /^(\w+):(\d+)=(\d+)$/;
+export function fixedShelves(value: string): Shelves | null {
+    if (value === '1') return null;
+    const shelves: Record<string, Record<string, LiveShelf>> = {};
+    for (const part of value.split(',')) {
+        const m = FIXED_SHELF.exec(part);
+        if (!m) throw Error(`${SHELVES_ENV} takes 1, or <inv>:<item id>=<count> with commas between them`);
+        (shelves[m[1]!] ??= {})[m[2]!] = { every: 0, seen: [Number(m[3])] };
+    }
+    return shelves;
+}
+
 export function shelvesOn(value: string | undefined): boolean {
-    if (value && value !== '1') throw Error(`${SHELVES_ENV} takes only 1`);
-    return value === '1';
+    if (value) fixedShelves(value);
+    return !!value;
 }
 
 /** A repeatable source of numbers from 0 to 1 (mulberry32). The engine's own Math.random must not move with the buyers. */
@@ -99,7 +112,7 @@ async function install(engineRoot: string) {
     const InvType = (await load('src/cache/config/InvType.ts')).default as { get(id: number): { debugname: string | null; stockcount: ArrayLike<number> | null } };
     const cleanup = World.processCleanup;
     if (!cleanup) throw Error('the engine has no processCleanup to wrap');
-    const shelves = JSON.parse(readFileSync(SHELVES_FILE, 'utf8')) as Shelves;
+    const shelves = fixedShelves(process.env[ENGINE_SHELVES_ENV]!) ?? JSON.parse(readFileSync(SHELVES_FILE, 'utf8')) as Shelves;
     // Each seed and each bench case meets other shelves, and a repeat of the case meets the same ones.
     const random = shelfRandom(`${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
     const buy = shelfBuyers(shelves, type => InvType.get(type)?.debugname, (type, slot) => InvType.get(type).stockcount?.[slot] ?? 0, random);

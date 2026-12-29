@@ -77,6 +77,8 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
+    tutabLawPlan,
+    tutabLawOrder,
     atollRestock,
     battleGuideApproach,
     waiterTrading,
@@ -438,6 +440,24 @@ describe('Monkey Madness pure helpers', () => {
         expect(tutabTravelBudget(2000, 19000)).toBe(2000);
         expect(tutabTravelBudget(2000, 18999)).toBe(0);
         expect(tutabTravelBudget(2000, 0)).toBe(0);
+    });
+
+    test('MM_LAWS buys the laws that the later rows are short of, and no more than the coins above the meals allow', () => {
+        // Live Haggisnt came to the quest with 8 laws, because the shelf of Lundail held 19, and bought none here.
+        expect(tutabLawPlan({ want: 60, owned: 8, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 55, coins: 2_816 });
+        // Half the coins buy more than half the laws: the price rises with each unit.
+        const short = tutabLawPlan({ want: 60, owned: 8, casts: 3, coins: 3_408, meals: 2_000 });
+        expect(short.laws).toBeGreaterThan(28);
+        expect(short.coins).toBeLessThanOrEqual(1_408);
+        expect(tutabLawPlan({ want: 60, owned: 82, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+        expect(tutabLawPlan({ want: 60, owned: 0, casts: 3, coins: 1_900, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+        expect(tutabLawPlan({ want: 0, owned: 0, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+    });
+    test('the law order needs one slot above the reserve, and none with a law in the pack', () => {
+        expect(tutabLawOrder(7, 0, 55)).toEqual([{ id: 563, count: 55 }]);
+        expect(tutabLawOrder(6, 0, 55)).toEqual([]);
+        expect(tutabLawOrder(2, 4, 55)).toEqual([{ id: 563, count: 55 }]);
+        expect(tutabLawOrder(20, 4, 0)).toEqual([]);
     });
 
     test('use surplus bananas on the zoo walk only for HP and missing Tutab slots', () => {
