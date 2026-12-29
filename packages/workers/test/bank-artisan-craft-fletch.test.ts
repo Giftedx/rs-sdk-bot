@@ -98,6 +98,17 @@ test('the orb that has to stay is the last glass, and the lenses before it leave
     expect(plan(7, 1, true)).toEqual([567, 1]);
     expect(plan(18, 12, false)).toEqual([4542, 12]);
     expect(plan(18, 12, true, 46)).toEqual([567, 12]);
+    // A lens gives more XP than an orb. With 1 lens to the target the run would stop without its orb, so the orb comes first.
+    const lens = entranaGlassProduct(89).blowXp;
+    const near = (remaining: number, held: number, left: number): [number, number] => {
+        const p = entranaBlowPlan({ level: 89, held, remaining, needsOrb: true, left });
+        return [p.product.id, p.want];
+    };
+    expect(near(2, 7, lens)).toEqual([567, 1]);
+    expect(near(2, 1, lens)).toEqual([567, 1]);
+    expect(near(5, 7, 4 * lens)).toEqual([4542, 3]);
+    expect(near(5, 7, 4 * lens + 1)).toEqual([4542, 4]);
+    expect(near(5, 3, 4 * lens)).toEqual([4542, 3]);
     expect(entranaOrbXp(89, true)).toBe(62.5);
     expect(entranaOrbXp(89, false)).toBe(0);
     expect(entranaOrbXp(46, true)).toBe(0);
