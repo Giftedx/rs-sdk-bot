@@ -13,7 +13,8 @@ export type BenchCase = {
   jobFiles?: Record<string, unknown>;
   // The account's status row holds the preset bank before the run, as a live account's row does after a bank visit
   // (status.ts loads it as the bank view, Session.bankView). Without it a fresh account has no bank view.
-  bankSeen?: boolean;
+  // 'account' also gives the row the skills, the pack and the gear, as the plan row runner reads them after a restart.
+  bankSeen?: boolean | 'account';
   companions?: { suffix: string; preset: string; presetConfig?: SaveConfig }[];
   output?: RegExp;
   known?: string;
