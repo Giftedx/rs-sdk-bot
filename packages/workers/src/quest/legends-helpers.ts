@@ -83,16 +83,24 @@ export const LEGENDS_ITEMS = {
 
 export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
 export type LegendsSummon = 'fire' | 'water' | 'final';
+// The three heroes of the final fight took 32 to 45 points (hosted probe legends-quest, 3 seeds, prayer on at each hit).
+export const LEGENDS_HEROES_PRAYER = 45;
 
 // PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.
 // Echned removes 18 points. The potion effect in consume_effects.dbrow restores 7 + 25% of base.
 export function legendsSummonPrayer(fight: LegendsSummon, base: number, points: number, count: (id: number) => number) {
     const drain = fight === 'water' ? 18 : Math.floor(base * (fight === 'fire' ? 90 : 75) / 100);
-    // Leave a margin for the summoning dialogue. The final challenge can include three heroes before the drain.
-    const target = Math.min(base, drain + (fight === 'final' ? 15 : 4));
     const doses = LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
-    const needed = Math.max(0, Math.ceil((target - points) / (7 + Math.floor(base / 4))));
-    return { drain, target, doses, needed, covered: doses >= needed };
+    const sips = (want: number) => Math.max(0, Math.ceil((want - points) / (7 + Math.floor(base / 4))));
+    // The drain of `fire` and `final` takes more points than a dose gives, so the cheapest dose is the one after the
+    // drain. Before it, only the three heroes of the final fight need points.
+    if (fight !== 'water') {
+        const target = fight === 'final' ? Math.min(base, LEGENDS_HEROES_PRAYER) : 0, needed = sips(target);
+        if (doses > needed) return { drain, target, doses, needed, covered: true, after: true };
+    }
+    // Leave a margin for the summoning dialogue. The final challenge can include three heroes before the drain.
+    const target = Math.min(base, drain + (fight === 'final' ? 15 : 4)), needed = sips(target);
+    return { drain, target, doses, needed, covered: doses >= needed, after: false };
 }
 
 // Echned drains 18 Prayer flat (echned_zekin.rs2:69), and Phase C+D (jungle, trials, 3 Ancient Heroes,

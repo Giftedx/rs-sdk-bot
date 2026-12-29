@@ -823,6 +823,20 @@ test('an action of the script between two attacks runs with the prayer on, and n
     expect(w.duel.open).toBe(0);
 });
 
+test('an action with a chaser out of reach starts with the prayer on, and only for a hit that matters', () => {
+    for (const { hp, on: prayers } of [{ hp: 23, on: [PROTECT.melee] }, { hp: 99, on: [] }]) for (const held of [false, true]) {
+        const { w, s, client, advance } = world({ level: 45, points: 28, prayers: held ? [PROTECT.melee] : [] });
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 8 }]]) as any });
+        w.hp = hp;
+        w.npcs = [{ ...cow(32768 + 7), tileX: 3204, tileZ: 3200, distance: 4 }];
+        advance(3);
+        client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1747, optionIndex: 1, reason: 'SDK' });
+        advance(2);
+        if (!held || prayers.length) expect(on(w)).toEqual(prayers);
+        expect(w.interaction).toBe('interactLoc:1747');
+    }
+});
+
 test('protection stays on when one hit can kill', () => {
     const { w, s, advance } = world({ level: 45 });
     startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 12 }]]) as any });

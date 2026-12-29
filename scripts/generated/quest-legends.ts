@@ -285,7 +285,7 @@ try {
                 }
                 const d: any = q.s.sdk.getDialog();
                 const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
-                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+                if (!playerDelayed && prayer() < 6 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
                 if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
                 if (!playerDelayed && o.boost && tick() - sip >= 3) {

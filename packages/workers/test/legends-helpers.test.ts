@@ -369,10 +369,14 @@ describe('Nezikchened summons', () => {
     };
     test('scripted losses use base Prayer even when partly depleted, and partial bottles count by dose', () => {
         const count = (id: number) => Number(id === 141 || id === 143);
-        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 3, covered: true });
+        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('water', 83, 18, count).drain).toBe(18);
-        expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 1 });
-        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143)).covered).toBe(false);
+        // One dose stays for the points after the drain; the heroes before the final drain need 45 points.
+        expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 0, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, count)).toMatchObject({ needed: 1, covered: true, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, id => Number(id === 143)).covered).toBe(false);
+        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
+        expect(legendsSummonPrayer('fire', 83, 42, () => 0)).toMatchObject({ covered: false, after: false });
         expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });
     });
     test('needsLegendsCavesAltarRecharge catches MoreHaggis s7/s8 36-pt dry caves entry and counts partial doses', () => {
@@ -402,46 +406,43 @@ describe('Nezikchened summons', () => {
     });
     test('each summon verifies the minimum sips, leaves positive Prayer after the drain and skips redundant drinks', async () => {
         for (const [fight, points, doses, used, drain] of [
-            ['fire', 42, 3, 2, 74], ['water', 18, 2, 1, 18], ['final', 61, 1, 1, 62], ['final', 83, 1, 0, 62],
+            ['fire', 42, 3, 0, 74], ['fire', 79, 0, 0, 74], ['water', 18, 2, 1, 18], ['final', 20, 2, 1, 62], ['final', 61, 1, 0, 62],
         ] as const) {
             const a = actor(points, doses);
             await prepareLegendsSummon(a.q, fight);
             expect(a.sent).toEqual(Array(used).fill(6));
-            expect(a.points() - drain).toBeGreaterThan(0);
+            // The points after the drain, with the dose that is left for them.
+            expect(Math.max(0, a.points() - drain) + a.remaining() * 27).toBeGreaterThan(0);
             expect(a.remaining()).toBe(doses - used);
         }
     });
-    test('seed 8 spaces both doses and the wall click by the potion input delay, counting receipt time once', async () => {
+    test('two sips and the summon are spaced by the potion input delay, counting receipt time once', async () => {
         for (const receipt of [1, 2, 3, 4]) {
-            const a = actor(49, 3, 'both', receipt);
+            const a = actor(0, 3, 'both', receipt);
             const spacing = Math.max(3, receipt);
-            await enterLegendsOctagram(a.q, async () => {
-                expect(a.inputs).toEqual([0, spacing]);
-                expect(a.q.s.tick()).toBe(2 * spacing);
-                expect(a.remaining()).toBe(1);
-                expect(a.points()).toBe(83);
-            });
+            await prepareLegendsSummon(a.q, 'final');
+            expect(a.inputs).toEqual([0, spacing]);
+            expect(a.q.s.tick()).toBe(2 * spacing);
+            expect(a.remaining()).toBe(1);
         }
     });
-    test('fire wall gets the dose before teleport and the book on the first unblocked input cycle', async () => {
+    test('the fire wall takes no dose before its drain, and the book waits for the first unblocked input cycle', async () => {
         const a = actor(54, 1);
         await enterLegendsOctagram(a.q, async () => {
-            expect(a.points()).toBe(81);
-            expect(a.remaining()).toBe(0);
-            expect(a.q.s.tick()).toBe(3);
+            expect(a.remaining()).toBe(1);
+            expect(a.q.s.tick()).toBe(0);
         });
-        expect(a.q.s.tick() + 1).toBe(6);
-        expect(a.sent).toEqual([6]);
-        const rejected = actor(54, 1, 'inventory');
+        expect(a.q.s.tick() + 1).toBe(3);
+        expect(a.sent).toEqual([]);
         let crossed = false;
-        await expect(enterLegendsOctagram(rejected.q, async () => { crossed = true; })).rejects.toThrow('unconfirmed prayer dose');
+        await expect(enterLegendsOctagram(actor(54, 0).q, async () => { crossed = true; })).rejects.toThrow('insufficient Prayer');
         expect(crossed).toBe(false);
     });
     test('a missing or unverified dose cannot start a summon or trigger a duplicate input', async () => {
         await expect(prepareLegendsSummon(actor(62, 0).q, 'final')).rejects.toThrow('insufficient Prayer');
         for (const effect of ['points', 'inventory'] as const) {
-            const a = actor(42, 2, effect);
-            await expect(prepareLegendsSummon(a.q, 'fire')).rejects.toThrow('unconfirmed prayer dose');
+            const a = actor(18, 2, effect);
+            await expect(prepareLegendsSummon(a.q, 'final')).rejects.toThrow('unconfirmed prayer dose');
             expect(a.sent).toEqual([6]);
         }
     });
