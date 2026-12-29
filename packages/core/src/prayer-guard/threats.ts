@@ -85,7 +85,7 @@ const nearestGap = (n: any, st: any, step?: Step): number => {
     const p = st?.player, gap = meleeGap(n, st);
     // An NPC with no known tile counts as near.
     const now = Number.isFinite(gap) ? gap : 0;
-    if (!step || !p || (!step.x && !step.z)) return now;
+    if (!Number.isFinite(gap) || !step || !p || (!step.x && !step.z)) return now;
     return Math.min(now, meleeGap(n, { player: { ...p, worldX: p.worldX + step.x, worldZ: p.worldZ + step.z } }));
 };
 
