@@ -1671,15 +1671,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[563, 82], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // The same start with 14 laws, as the cut tutab-laws brings it, and its MM_LAWS (plan-stages.ts): 'laws' buys with the
-    // coins that the smaller Lundail trip leaves, and 'plain' buys nothing.
-    ...(['plain', 'laws'] as const).map((mode) => ({
-      key: `extra:mm-tutab-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_mm', timeoutMs: 1_200_000,
+    // coins that the smaller Lundail trip leaves, and 'plain' buys nothing. In 'empty' other players hold Tutab's law shelf
+    // at 0: the quest goes on with the laws that it brought.
+    ...(['plain', 'laws', 'empty'] as const).map((mode) => ({
+      key: `extra:mm-tutab-${mode}`, ...(mode === 'empty' ? { engineEnv: { SIM_LIVE_SHELVES: 'mm_magic_shop:563=0' } } : {}), script: 'scripts/aio-quester.ts', preset: 'quest_mm', timeoutMs: 1_200_000,
       scriptArgs: ['mm', ...STRICT_SWEEP_CASE_ENV, 'MM_TRAVEL_RUNES=1', ...(mode === 'plain' ? [] : [`MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`])],
       presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
         varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 }, coins: 0,
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
         bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_TRAVEL_RUNES .* bought=95 /m.test(s)),
+      pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_LAW_PLAN .*"buy":95\b/m.test(s) && new RegExp(`^MM_TRAVEL_RUNES .* bought=${mode === 'empty' ? 0 : 95} `, 'm').test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
     // Same as extra:mm-row-shilo-food plus 8 Earth runes in the bank: returns via Lumbridge Teleport and Kar-Hewo glider.
     { key: 'extra:mm-row-glider', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,

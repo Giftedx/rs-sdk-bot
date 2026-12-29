@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { buyDown, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
+import { buyDown, fixedShelves, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
 import { engineCommand } from '../src/stack';
 
 const NATURE = 561, FIRE = 554, FULL = 1000;
@@ -95,5 +95,24 @@ test('each shelf of the tracked file stands in the shop, with rising counts not 
         expect(full).toBeGreaterThanOrEqual(live.seen.at(-1)!);
         expect(live.seen).toEqual(live.seen.toSorted((a, b) => a - b));
         expect(live.every).toBeGreaterThanOrEqual(0);
+    }
+});
+
+test('a case can hold one shelf at a count, and an empty shelf stays empty', () => {
+    const shelves = fixedShelves('mm_magic_shop:563=0,mm_magic_shop:556=30')!;
+    expect(Object.keys(shelves.mm_magic_shop!)).toEqual(['556', '563']);
+    expect(fixedShelves('1')).toBeNull();
+    expect(shelvesOn('mm_magic_shop:563=0')).toBe(true);
+    for (const bad of ['mm_magic_shop', 'mm_magic_shop:563', 'mm_magic_shop:563=0,']) expect(() => shelvesOn(bad)).toThrow('SIM_LIVE_SHELVES');
+    const start = engineCommand({ lockstep: { seed: 7 }, engineEnv: { SIM_LIVE_SHELVES: 'mm_magic_shop:563=0' } }, 8888, 'linux', undefined, false);
+    expect(start.cmd.join(' ')).toMatch(/--preload \S*live-shelves\.ts/);
+    expect(start.env.SIM_ENGINE_LIVE_SHELVES).toBe('mm_magic_shop:563=0');
+    const items: ({ id: number; count: number } | null)[] = [{ id: 563, count: 1000 }, { id: 556, count: 1000 }, { id: 554, count: 1000 }];
+    const inv: ShelfInventory = { type: 1, items, set: (slot, item) => { items[slot] = item; } };
+    const buy = shelfBuyers(shelves, () => 'mm_magic_shop', () => 1000, () => 0.5);
+    for (let tick = 0; tick < 300; tick++) {
+        buy(new Set([inv]), tick);
+        expect(items.map(i => i!.count)).toEqual([0, 30, 1000]);
+        items[0]!.count++;
     }
 });
