@@ -30,9 +30,15 @@ export const markGuardAttackSent = (sdk: object, tick: number): void => { guardA
 export const guardAttackSentAt = (sdk: object | null | undefined): number | undefined =>
     sdk && typeof sdk === 'object' ? guardAttackTicks.get(unwrapGuarded(sdk)) : undefined;
 // While the guard pulses Protect from Melee (pulse.ts), the prayer is off between two attacks, and the attacks still do 0 damage.
+// The guard clears the mark at the start of each tick and sets it only when it can put the prayer on.
 const pulsing = new WeakSet<object>();
 export const markPulseCover = (sdk: object, on: boolean): void => { const key = unwrapGuarded(sdk); if (on) pulsing.add(key); else pulsing.delete(key); };
 /** The guard has Protect from Melee on at each attack of the NPCs that hit the player, also when the state shows it off. */
-export const pulseCoversMelee = (sdk: object | null | undefined): boolean => Boolean(sdk && typeof sdk === 'object' && pulsing.has(unwrapGuarded(sdk)));
+export function pulseCoversMelee(sdk: object | null | undefined): boolean {
+    if (!sdk || typeof sdk !== 'object' || !pulsing.has(unwrapGuarded(sdk))) return false;
+    // A reader can run before the guard in a tick, so the mark can be one tick old. The state of this tick decides.
+    const st = (sdk as { getState?: () => any }).getState?.();
+    return (st?.prayers?.prayerPoints ?? 0) > 0 && st?.player?.delayed !== true;
+}
 export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: 'steady'): { release(): void } =>
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex, mode) ?? { release() {} };
