@@ -28,7 +28,7 @@ import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, BONE_YARD_STEP, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, HERB_PURSE_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
@@ -1023,6 +1023,18 @@ describe('the row runner rules', () => {
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
     });
 
+    test('Heroes\' Quest starts with a second Guild visit when the laws ran out, and never inside the quest', () => {
+        const [laws] = (PLAN_ROWS['heroes-quest'] as { steps: RowStep[] }).steps;
+        expect(laws).toBe(HERO_LAW_STEP);
+        const at = (n: number, started: string[] = []) => view({ skills: { Magic: xpForLevel(68) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]), startedQuests: new Set(started) });
+        expect(stepDecision(laws!, at(0)).run).toBe(true);
+        expect(stepDecision(laws!, at(HERO_TELEPORT_LAWS)).run).toBe(false);
+        expect(stepDecision(laws!, at(0, ["hero's quest"])).run).toBe(false);
+        expect(stepDecision(laws!, { ...at(0), completeQuests: new Set(["hero's quest"]) }).run).toBe(false);
+        // The knight farm of the row pays the laws at the price of the shelf.
+        const cost = (n: number) => purchaseCost('heroes-quest', 99_999, { ...at(n), bankObserved: true, guildLaws: 20 });
+        expect(cost(0) - cost(12)).toBeGreaterThan(12 * 200);
+    });
     test('the glass row casts Telekinetic Grab with the laws the Lundail trip holds for it', () => {
         const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
         expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);

@@ -63,7 +63,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -570,6 +570,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
+    if (step.skipIfStarted && view.startedQuests?.has(step.skipIfStarted.toLowerCase())) return { run: false, why: `${step.skipIfStarted} already started` };
     const ownedMin = step.skipIfOwnedMin ?? 1;
     if (step.skipIfOwnedCovers && view.bankObserved && view.ownedCounts) {
         const { id, spare } = step.skipIfOwnedCovers, partner = view.ownedCounts.get(id) ?? 0;
@@ -815,7 +816,12 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'heroes-quest' && view?.startedQuests?.has("hero's quest") && heroResumeKitHeld(id => view.ownedCounts?.get(id) ?? 0)) {
         return heroResumeFares(id => view.ownedCounts?.get(id) ?? 0);
     }
-    if (row === 'heroes-quest' && view?.bankObserved) return heroRowCoins(id => view.ownedCounts?.get(id) ?? 0);
+    if (row === 'heroes-quest' && view?.bankObserved) {
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        if (!stepDecision(HERO_LAW_STEP, view).run) return heroRowCoins(have);
+        const order = guildRunesOrder(parseStep(HERO_LAW_STEP.text).env);
+        return heroRowCoins(id => id === LAW_RUNE ? order.laws : have(id)) + guildRunesCost(guildRunesShort(have, order), view.guildLaws);
+    }
     if (row === 'legends-quest' && view?.bankObserved) {
         const owned: Record<number, number> = {};
         for (const [id, count] of view.ownedCounts ?? []) owned[id] = count;
@@ -2014,7 +2020,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const statusPath = statusFileFor(ctx.account, opts.statusRoot);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
-    const guildLaws = row === 'craft-flax' || row === 'qp-mid-skilling' ? guildLawShelf(ctx.account) : undefined;
+    const guildLaws = ['craft-flax', 'qp-mid-skilling', 'heroes-quest'].includes(row) ? guildLawShelf(ctx.account) : undefined;
     const guildShelf = row === 'rc-fire-yanille' || row === 'slayer-99' ? guildElementShelfOf(ctx.account) : undefined;
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
     const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || guildShelf || rubySoldOut) ? { ...v, guildLaws, guildShelf, rubySoldOut } : v);
