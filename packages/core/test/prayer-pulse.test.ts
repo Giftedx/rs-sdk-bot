@@ -84,9 +84,9 @@ describe('the protection pulse', () => {
     });
 });
 
-/** The account swings each 4 ticks, on `delay` later when it has to walk. Order of the engine: inputs, swing, prayer timer. */
+/** The account swings each 4 ticks, 2 later when it has to walk. Order of the engine: inputs, NPCs (the splat of the last tick's swing), swing, prayer timer. */
 function swings(o: { ticks: number; spare?: (points: number) => boolean; poisonAt?: number; walkAt?: number; stopAt?: number }) {
-    let now = 0, on = false, counter = 0, spent = 0, next = 3, boosted = 0, hits = 0, swung = false, sent = 0;
+    let now = 0, on = false, counter = 0, spent = 0, next = 3, boosted = 0, hits = 0, swung = false, queued = false, sent = 0;
     const inbox: number[] = [];
     const pulse = createProtectPulse({
         tick: () => now, rate: () => 4, hold: () => ({ release() {} }),
@@ -96,9 +96,10 @@ function swings(o: { ticks: number; spare?: (points: number) => boolean; poisonA
     });
     for (now = 1; now <= o.ticks; now++) {
         while (inbox.length && inbox[0]! <= now) { inbox.shift(); on = !on; }
-        swung = false;
+        swung = queued;
+        queued = false;
         if (now === o.walkAt) next += 2;
-        if (now >= next && now < (o.stopAt ?? Infinity)) { hits++; if (on) boosted++; swung = true; next = now + 4; }
+        if (now >= next && now < (o.stopAt ?? Infinity)) { hits++; if (on) boosted++; queued = true; next = now + 4; }
         if (now === o.poisonAt) swung = true;
         if (on) { counter += 12; if (counter >= 60) { spent++; counter -= 60; } }
         pulse.tick();

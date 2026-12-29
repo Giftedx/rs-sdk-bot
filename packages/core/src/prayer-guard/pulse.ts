@@ -9,8 +9,10 @@
 // The engine reads the client's inputs, then moves the NPCs, then runs the player's timers. A button that goes out in the
 // view of tick T works in tick T + 1.
 //
-// The boost is a Strength prayer for the account's own swings: the server reads it on the tick of the swing, so one tick
-// in four is enough (12 of the 60 drain a point, 5 swings). Its caller gives it the points that the protection leaves over.
+// The boost is a Strength prayer for the account's own swings: the server rolls the damage on the tick of the swing, so one
+// tick in four is enough (12 of the 60 drain a point, 5 swings). The splat comes with the NPC's turn of the next tick
+// (player_melee.rs2 npc_queue, World.ts processNpcs before processPlayers), so a swing is one tick older than its splat.
+// The caller gives the boost the points that the protection leaves over.
 import { PROTECT } from './choice';
 
 /** An NPC that does not attack for this many ticks after its next attack is due has given up or cannot reach the player. */
@@ -60,8 +62,9 @@ export function swingPulse() {
             // A splat sooner than the weapon allows is the poison of the weapon.
             if (v.swung && (last === undefined || now - last >= v.speed)) last = now;
             if (!v.engaged || last === undefined) return false;
-            const due = last + v.speed;
-            return now + 1 >= due && now + 1 - due <= BOOST_OVERDUE_TICKS;
+            const due = last + v.speed - 1;
+            // The splat of a swing on the due tick is in the view of the tick after it. Without it the swing is still to come.
+            return now + 1 === due || now > due && now + 1 - due <= BOOST_OVERDUE_TICKS;
         },
     };
 }

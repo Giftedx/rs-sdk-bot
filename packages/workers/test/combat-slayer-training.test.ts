@@ -1920,11 +1920,13 @@ test('each task name of the content is a camp or a skip', () => {
 });
 
 test('the Strength boost gets only the points that the protection of the task leaves over', () => {
-    // 60 kills of 35 ticks: 105 points for the pulse, a fifth on top and 12 for the way out.
-    expect(slayerProtectNeed(35, 60, true)).toBe(138);
-    expect(slayerProtectNeed(35, 20, true)).toBe(54);
-    expect(slayerProtectNeed(35, 20, false)).toBe(180);
+    // 20 kills of 35 ticks at twice the model: 70 points for the pulse, a fifth on top and 12 for the way out.
+    expect(slayerProtectNeed(35, 20, true)).toBe(96);
+    expect(slayerProtectNeed(35, 20, false)).toBe(348);
     expect(slayerProtectNeed(35, 0, true)).toBe(12);
+    // Hosted lesser demons: 917 ticks of prayer for 60 kills are 3.1 points a kill.
+    expect(slayerProtectNeed(35, 20, true, { onTicks: 917, kills: 60 })).toBe(86);
+    expect(slayerProtectNeed(35, 20, true, { onTicks: 40, kills: 2 })).toBe(96);
 });
 
 test('the way to Chaeldar takes the altar when 20 points or more are missing', () => {

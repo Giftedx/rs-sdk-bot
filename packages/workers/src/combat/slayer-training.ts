@@ -2451,9 +2451,13 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
 export const slayerPulses = (protection: number, ids: readonly number[]): boolean =>
     protection === PROTECT.melee && ids.every(id => (npcAttackStyles().get(id) ?? ['melee']).every(style => style === 'melee'));
 
-/** The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out. */
-export const slayerProtectNeed = (killTicks: number, left: number, pulsed: boolean): number =>
-    12 + Math.ceil(1.2 * Math.max(0, left) * killTicks * (pulsed ? 0.05 : 0.2));
+/**
+ * The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out.
+ * After three kills the ticks that the prayer was on give the points of a kill (0.2 a tick). Before that the model of
+ * the kill counts twice: a monster with a high defence takes almost two times its ticks.
+ */
+export const slayerProtectNeed = (killTicks: number, left: number, pulsed: boolean, seen?: { onTicks: number; kills: number }): number =>
+    12 + Math.ceil(1.2 * Math.max(0, left) * (seen && seen.kills >= 3 ? 0.2 * seen.onTicks / seen.kills : 2 * killTicks * (pulsed ? 0.05 : 0.2)));
 
 /** What the pulse reads from the state of one tick, or null for an account that cannot use the prayer. */
 export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean) {
@@ -2607,7 +2611,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 prayer: ULTIMATE_STRENGTH,
                 speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
                 spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
-                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed),
+                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited }),
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
                     const swung = (st?.combatEvents ?? []).some(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
