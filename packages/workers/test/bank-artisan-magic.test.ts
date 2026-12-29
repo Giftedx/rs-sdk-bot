@@ -2057,7 +2057,8 @@ describe('magic:earth-production', () => {
     test('unknown inputs never dispatch crafting or authorize an unsupported hunt', () => {
         for (const n of [-1, NaN, Infinity, 1.2]) expect(() => productionBatch(9, 875, n, 100)).toThrow();
         expect(talismanTarget(1440)).toEqual({ id: 1440, npcIds: [1, 2, 3, 4, 5, 6], spot: { x: 3221, z: 3219 } });
-        expect(talismanTarget(1438).npcIds).toEqual([100]);
+        // Each of these goblins drops from goblin_drop_table (goblin.rs2:2-13), which holds the air talisman.
+        expect(talismanTarget(1438).npcIds).toEqual([100, 1769, 1770, 1771, 1772, 1773, 1774, 1775, 1776]);
         expect(() => talismanTarget(557)).toThrow();
     });
 

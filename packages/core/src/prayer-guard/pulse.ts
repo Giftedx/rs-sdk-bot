@@ -75,43 +75,47 @@ export function protectPulse(o: PulseOptions) {
     const next = new Map<number, number>(), since = new Map<number, number>(), last = new Map<number, number>();
     const rates = new Map<number, number>();
     const stats: PulseStats = { attacks: 0, missed: 0, damage: 0, toggles: 0, onTicks: 0, ticks: 0, lead: 0 };
-    let seen = -Infinity, misses = 0;
+    let seen = -Infinity, misses = 0, asked = false;
     const rateOf = (id: number) => rates.get(id) ?? Math.max(1, o.rate(id));
+    const decide = (now: number, v: PulseView): boolean => {
+        stats.ticks++;
+        if (v.protectOn) stats.onTicks++;
+        for (const index of [...since.keys()]) {
+            if (v.attackers.some(a => a.index === index)) continue;
+            since.delete(index); next.delete(index); last.delete(index);
+        }
+        for (const a of v.attackers) if (!since.has(a.index)) since.set(a.index, now);
+        for (const h of v.hits) {
+            if (h.tick <= seen) continue;
+            seen = h.tick;
+            stats.attacks++;
+            stats.damage += h.damage;
+            const only = v.attackers.length === 1 ? v.attackers[0]! : undefined;
+            if (!only) continue;
+            const before = last.get(only.index);
+            // The script of an NPC can attack sooner than its param.
+            if (before !== undefined && h.tick - before >= 2 && h.tick - before < rateOf(only.id)) rates.set(only.id, h.tick - before);
+            if (h.tick === now && !v.protectOn && next.has(only.index)) {
+                stats.missed++;
+                // Late only when the last tick asked for the prayer. An attack at another tick than expected has a new
+                // phase, and an earlier button does not help it.
+                if (asked && ++misses >= 2 && stats.lead < PULSE_MAX_LEAD) { stats.lead++; misses = 0; }
+            }
+            last.set(only.index, h.tick);
+            next.set(only.index, h.tick + rateOf(only.id));
+        }
+        if (v.points <= 0) return false;
+        if (o.steady) return true;
+        // Two attackers have two phases, and a hit does not name its NPC.
+        if (v.attackers.length !== 1) return v.attackers.length > 1;
+        const a = v.attackers[0]!, due = next.get(a.index);
+        if (due === undefined) return now - since.get(a.index)! <= PULSE_OVERDUE_TICKS;
+        return now + 1 >= due - stats.lead && now - due <= PULSE_OVERDUE_TICKS;
+    };
     return {
         stats: (): PulseStats => ({ ...stats }),
-        want(now: number, v: PulseView): boolean {
-            stats.ticks++;
-            if (v.protectOn) stats.onTicks++;
-            for (const index of [...since.keys()]) {
-                if (v.attackers.some(a => a.index === index)) continue;
-                since.delete(index); next.delete(index); last.delete(index);
-            }
-            for (const a of v.attackers) if (!since.has(a.index)) since.set(a.index, now);
-            for (const h of v.hits) {
-                if (h.tick <= seen) continue;
-                seen = h.tick;
-                stats.attacks++;
-                stats.damage += h.damage;
-                const only = v.attackers.length === 1 ? v.attackers[0]! : undefined;
-                if (!only) continue;
-                const before = last.get(only.index);
-                // The script of an NPC can attack sooner than its param.
-                if (before !== undefined && h.tick - before >= 2 && h.tick - before < rateOf(only.id)) rates.set(only.id, h.tick - before);
-                if (h.tick === now && !v.protectOn && next.has(only.index)) {
-                    stats.missed++;
-                    if (++misses >= 2 && stats.lead < PULSE_MAX_LEAD) { stats.lead++; misses = 0; }
-                }
-                last.set(only.index, h.tick);
-                next.set(only.index, h.tick + rateOf(only.id));
-            }
-            if (v.points <= 0) return false;
-            if (o.steady) return true;
-            // Two attackers have two phases, and a hit does not name its NPC.
-            if (v.attackers.length !== 1) return v.attackers.length > 1;
-            const a = v.attackers[0]!, due = next.get(a.index);
-            if (due === undefined) return now - since.get(a.index)! <= PULSE_OVERDUE_TICKS;
-            return now + 1 >= due - stats.lead && now - due <= PULSE_OVERDUE_TICKS;
-        },
+        // `decide` reads what the last tick asked for before this tick replaces it.
+        want: (now: number, v: PulseView): boolean => (asked = decide(now, v)),
         toggled(): void { stats.toggles++; },
     };
 }

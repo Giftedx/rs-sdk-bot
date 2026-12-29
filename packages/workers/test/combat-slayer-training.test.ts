@@ -34,6 +34,9 @@ test('the three Priest in Peril gated camps need the Salve crossing, including t
 test('the hunt goes to an altar between kills too, and leaves a target only when the points are nearly out', () => {
     expect([8, 7, 2, 0].map(p => slayerAltarDue(p, false))).toEqual([false, true, true, true]);
     expect([7, 4, 3, 0].map(p => slayerAltarDue(p, true))).toEqual([false, false, true, true]);
+    // On foot the account keeps points for its way past other monsters: 12, or a quarter of a low Prayer level.
+    expect([16, 15].map(p => slayerAltarDue(p, true, 99))).toEqual([false, true]);
+    expect([6, 5].map(p => slayerAltarDue(p, true, 8))).toEqual([false, true]);
     const source = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
     expect(source).not.toMatch(/stop = \(\) => .*points\(\) </);
 });
@@ -435,7 +438,7 @@ test('a Prayer trip from an upper floor goes to the ground before the altar sear
 });
 
 // Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
-test('a Prayer trip from the hellhound chambers leaves by teleport', async () => {
+test('a Prayer trip from a dungeon leaves by teleport when the pack holds the runes', async () => {
     const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }];
     const trip = async (worldX: number, worldZ: number, inventory: { id: number; count: number }[]) => {
         let at = { worldX, worldZ, level: 0 };
@@ -450,8 +453,13 @@ test('a Prayer trip from the hellhound chambers leaves by teleport', async () =>
     };
     expect(await trip(2860, 9840, runes)).toEqual(['walk 3243 3207']);
     expect(await trip(2860, 9840, [])).toEqual(['leave']);
-    // The other camps of the dungeon have no spider on the way out.
-    expect(await trip(2905, 9800, runes)).toEqual(['leave']);
+    // The teleport also saves the walk out of the other dungeons. On the surface the altar search has the choice.
+    expect(await trip(2905, 9800, runes)).toEqual(['walk 3243 3207']);
+    expect(await trip(2577, 9893, runes)).toEqual(['walk 3243 3207']);
+    expect(await trip(2577, 9893, [])).toEqual(['leave']);
+    expect(await trip(2848, 3678, runes)).toEqual(['leave']);
+    // A Varrock Teleport lands too far from the church.
+    expect(await trip(2577, 9893, [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }])).toEqual(['leave']);
     // The second way in takes the supplies of the task again: a dose, when the pack holds none.
     const hunt = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8').split("throw Error('Slayer altar trip gave no Prayer points')")[1]!;
     expect(hunt.slice(0, hunt.indexOf('await enterSite();'))).toContain('if (taverleyTask) await slayerSupplies(');

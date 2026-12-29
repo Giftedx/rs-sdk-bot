@@ -60,6 +60,17 @@ export interface MageArenaOptions {
     burst?: boolean;
 }
 
+interface ArenaMage { index: number; targetIndex: number; distance: number }
+/**
+ * The mage to cast at. The arena is single combat, so only a cast at the mage that attacks the player counts. Two mages can
+ * have the player as their target, and only one of them attacks: the server refuses a cast at the other. `refused` is the
+ * mage of the last refused cast, so the next cast goes to another one.
+ */
+export function arenaTarget<T extends ArenaMage>(mages: readonly T[], previous: number, refused: number): T | undefined {
+    const onPlayer = mages.filter(m => m.targetIndex >= 32768 && m.distance <= 10);
+    return onPlayer.find(m => m.index !== refused) ?? mages.find(m => m.index === previous && m.index !== refused) ?? onPlayer[0] ?? mages[0];
+}
+
 export async function runQuestMageArena(opts: MageArenaOptions = {}): Promise<void> {
 const rawGod = (opts.god ?? process.env.MA_GOD ?? 'zamorak').toLowerCase();
 const GOD: GodName = rawGod === 'saradomin' || rawGod === 'guthix' || rawGod === 'zamorak' ? rawGod : 'zamorak';
@@ -135,7 +146,7 @@ try {
         if (MODE !== 'pray') return;
         if (points() <= 10) {
             const pot = ITEM.prayerPot.find(id => q.has(id));
-            if (pot) { const p0 = points(); potions++; await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 2); }
+            if (pot) { const p0 = points(); potions++; await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0 || !inArena(), 3, 2); } // Kolodion's death moves the player out in the same tick.
         }
         if (!prayOn() && points() > 0) await setPray(true);
     };
@@ -336,7 +347,7 @@ try {
     // cast before, else the nearest. The leash does not work here: a mage of another god follows the player into the
     // gap, and its reach ends past the end of the ring. An account with no prayer takes the hits and eats; with
     // FOOD_FLOOR pieces or fewer left it goes out, and a later run goes on from the count that the god cast varp holds.
-    let mage = -1;
+    let mage = -1, refused = -1, refusals = q.msgCount(/already under attack/i);
     const edibleIds = questFoodDefinitions();
     const foodLow = (): boolean => MODE !== 'pray' && countWhere(q.inv(), i => edibleIds.has(i.id)) <= FOOD_FLOOR;
     if (opts.defensive) {
@@ -353,7 +364,10 @@ try {
         charged = q.msgCount(/feel charged with magic power/i) > charge0;
     }
     await fight('casts', () => {
-        const all = npcs(NPC.mages), n = all.find((m: any) => m.targetIndex >= 32768 && m.distance <= 10) ?? all.find((m: any) => m.index === mage) ?? all[0];
+        const now = q.msgCount(/already under attack/i);
+        if (now > refusals) refused = mage;
+        refusals = now;
+        const n = arenaTarget(npcs(NPC.mages), mage, refused);
         mage = n?.index ?? -1;
         return n;
     }, GOD_SPELL, () => unlocked() || foodLow(), 1200);
