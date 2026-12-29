@@ -105,7 +105,11 @@ describe('the optimized-order stage plan', () => {
     test('the fresh order closes melee and Mining before the willows and finishes Crafting before Heroes', () => {
         const order = loadIronmanNextOrder()!;
         const at = (row: string) => order.indexOf(row);
-        expect(at('mine-zoo-iron')).toBeLessThan(at('monkey-madness'));
+        // Holy Grail brings the vial of the Digsite Quest from Entrana. Its Mining XP opens the zoo iron, and that row the
+        // Mining Guild for the coal of the Dragon Slayer nails.
+        expect(at('holy-grail')).toBeLessThan(at('dig-site'));
+        expect(at('dig-site')).toBeLessThan(at('mine-zoo-iron'));
+        expect(at('mine-zoo-iron')).toBeLessThan(at('dragon-slayer'));
         expect(at('monkey-madness')).toBeLessThan(at('dragon-slayer'));
         expect(at('holy-grail')).toBeLessThan(at('dragon-slayer'));
         expect(at('dragon-slayer')).toBeLessThan(at('wc-3t-draynor'));
@@ -287,7 +291,7 @@ describe('the optimized-order stage plan', () => {
                 candidate.splice(before ? candidate.indexOf(before) : candidate.length, 0, row);
             };
             move('tourist-trap', 'shilo-village');
-            move('grand-tree', 'dig-site');
+            move('grand-tree', 'monkey-madness');
             move('ranged-30-unlock');
             move('herb-druids', 'qp-free-late');
             move('qp-early-late', 'fishing-contest');

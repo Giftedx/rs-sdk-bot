@@ -48,7 +48,7 @@ import { BARCRAWL_FULL_COST } from './barcrawl';
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
 
-const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781;
+const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781, VIAL = 229, VIAL_OF_WATER = 227;
 type Use = { quest: string; count: number };
 /** Units that each later quest takes (sweep-needs.ts needs() of its preset). */
 const DRAGON_PLANKS: Use = { quest: 'Dragon Slayer', count: 3 };
@@ -161,12 +161,13 @@ async function logged(stop: string, q: StopHandle, item: number, run: () => Prom
  * Takes up to `count` of the item from these spawn tiles: it walks to the first tile and takes the ones in view. gatherItems
  * does not serve this: it leaves out the spawns of Entrana and Crandor (gather/sources.ts openTiles), and with a dry spawn
  * it goes on to the item's next place. The first `needed` units wait for a respawn (`wait` ticks), the others do not.
+ * For items on a table, `table` is the floor tile beside them.
  */
-async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
-    const at = tiles[0]!;
+async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number; table?: Tile }): Promise<string | null> {
+    const at = o.table ?? tiles[0]!;
     const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 200 });
     if (!walked.ok) return `no walk to ${at.x},${at.z}`;
-    return takeInView(q, item, tiles, o);
+    return takeInView(q, item, tiles, { ...o, table: !!o.table });
 }
 
 /** The pickups of takeSpawns, one a tick, for a caller that has the tiles in view: the take itself walks there. An item on a
@@ -191,14 +192,33 @@ async function takeInView(q: StopHandle, item: number, tiles: readonly Tile[], o
 }
 
 const ENTRANA_WEED: readonly Tile[] = ([[2807, 3384], [2805, 3384], [2807, 3386], [2809, 3385], [2804, 3385], [2810, 3387], [2809, 3388], [2803, 3382], [2805, 3381], [2804, 3380]] as const).map(([x, z]) => ({ x, z, level: 0 }));
+/** The two spawns of an empty vial on the tables of the Entrana herb shop (m43_52.jm2), 8 tiles from the sandpit. Other players keep the
+ *  vial shelves of the mainland low: Jatix had one on 19 of 69 live opens, and a Digsite Quest
+ *  without it goes to other shops and to Yanille. */
+export const ENTRANA_VIALS: readonly Tile[] = [{ x: 2809, z: 3342, level: 0 }, { x: 2808, z: 3343, level: 0 }];
+/** The floor tile beside both. */
+export const ENTRANA_VIAL_STAND: Tile = { x: 2808, z: 3342, level: 0 };
+const VIAL_USES: readonly Use[] = [{ quest: 'Digsite Quest', count: 1 }, { quest: "Hero's Quest", count: 1 }];
+/** The vials to take there: one for the Digsite Quest and one for Heroes' Quest, less those that the account owns, full or empty. */
+export const entranaVialsShort = (flags: Flags, owned: number): number => passingShort(flags, owned, VIAL_USES);
+async function entranaVialStop(q: Handle): Promise<void> {
+    const count = Math.min(entranaVialsShort(flagsOf(q), owned(q, VIAL) + owned(q, VIAL_OF_WATER)), freeSlots(q));
+    if (count > 0) await logged('entrana-vial', q, VIAL, () => takeSpawns(q, VIAL, ENTRANA_VIALS, { count, needed: 1, wait: 3, table: ENTRANA_VIAL_STAND }));
+}
+
 /**
  * On Entrana, one molten glass for the Observatory Quest: seaweed (unless the pack holds it), soda ash at the range, sand
- * at the pit and the glass at the furnace (glass.rs2 smelt_glass, Crafting 1), which ends beside the monks. `until` is
- * the last tick for the next leg: the weapons left on the Port Sarim dock go after 300 ticks (drop.rs2).
+ * at the pit and the glass at the furnace (glass.rs2 smelt_glass, Crafting 1), which ends beside the monks. The
+ * vials lie beside the sandpit, so they come between the sand and the furnace. `until` is the last tick for the next leg:
+ * the weapons left on the Port Sarim dock go after 300 ticks (drop.rs2).
  */
 export async function entranaGlassStop(q: Handle, until: number): Promise<void> {
-    if (!passingStopsOn() || !passingShort(flagsOf(q), owned(q, GLASS), [OBSERVATORY_GLASS])) return;
-    if (!q.cnt(BUCKET) && !q.cnt(SAND)) return console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'entrana-glass', item: GLASS, why: 'no bucket' })}`);
+    if (!passingStopsOn()) return;
+    if (!passingShort(flagsOf(q), owned(q, GLASS), [OBSERVATORY_GLASS])) return entranaVialStop(q);
+    if (!q.cnt(BUCKET) && !q.cnt(SAND)) {
+        console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'entrana-glass', item: GLASS, why: 'no bucket' })}`);
+        return entranaVialStop(q);
+    }
     const { ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC } = await import('../bank-artisan/crafting');
     await logged('entrana-glass', q, GLASS, async () => {
         const world = await getWorld();
@@ -218,9 +238,10 @@ export async function entranaGlassStop(q: Handle, until: number): Promise<void> 
             const why = await takeSpawns(q, SEAWEED, ENTRANA_WEED, { count: 1, needed: 1, wait: 60 });
             if (why) return why;
         }
-        return await make(SEAWEED, ASH, ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC)
-            ?? await make(BUCKET, SAND, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC)
-            ?? await make(SAND, GLASS, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC);
+        const short = await make(SEAWEED, ASH, ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC)
+            ?? await make(BUCKET, SAND, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC);
+        if (!late()) await entranaVialStop(q);
+        return short ?? await make(SAND, GLASS, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC);
     });
 }
 

@@ -2,7 +2,8 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { ENTRANA_SANDPIT_STAND } from '../src/bank-artisan/crafting';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -37,6 +38,23 @@ describe('passing stops', () => {
         // Planks owned already, or Dragon Slayer done: the Observatory's planks alone come from Crandor or its own sweep.
         expect(outpostPlankPlan(NEW, 3)).toBeNull();
         expect(outpostPlankPlan(flags('complete', 'not started'), 0)).toBeNull();
+    });
+
+    test('the Entrana stop takes the empty vials of the Digsite Quest and Heroes\' Quest from the two spawns of the map', () => {
+        const of = (dig: string, hero: string) => [{ name: 'Digsite Quest', state: dig }, { name: "Hero's Quest", state: hero }];
+        expect(entranaVialsShort(of('not started', 'not started'), 0)).toBe(2);
+        expect(entranaVialsShort(of('not started', 'not started'), 1)).toBe(1);
+        expect(entranaVialsShort(of('complete', 'not started'), 0)).toBe(1);
+        expect(entranaVialsShort(of('complete', 'complete'), 0)).toBe(0);
+        expect(entranaVialsShort(null, 0)).toBe(0);
+        const map = readFileSync('vendor/rs-sdk/server/content/maps/m43_52.jm2', 'utf8');
+        for (const t of ENTRANA_VIALS) {
+            expect(map).toMatch(new RegExp(`^0 ${t.x - 43 * 64} ${t.z - 52 * 64}: 229 `, 'm'));
+            // Both lie on a table: the take reaches them only from the tile beside it.
+            expect(Math.abs(t.x - ENTRANA_VIAL_STAND.x) + Math.abs(t.z - ENTRANA_VIAL_STAND.z)).toBe(1);
+            // The sandpit of the glass stands beside them.
+            expect(Math.max(Math.abs(t.x - ENTRANA_SANDPIT_STAND.x), Math.abs(t.z - ENTRANA_SANDPIT_STAND.z))).toBeLessThanOrEqual(8);
+        }
     });
 
     test('the Holy Grail sweep withdraws one bucket for the Entrana glass, and only then', () => {
