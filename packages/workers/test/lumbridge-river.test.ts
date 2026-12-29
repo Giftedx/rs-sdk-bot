@@ -1,9 +1,10 @@
-// Fly fishing at the Lumbridge river with the cooks on the permanent fire (FISH_BANK=lumbridge). Practice proves the
+// Fly fishing at the Lumbridge river with the cooks on fires of its own (FISH_BANK=lumbridge). Practice proves the
 // loop (extra:fish-cook-lumbridge-fire); these tests hold its choices, and the shop states that practice does not have.
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, checkRiverFire, lumbridgeKitLack, lumbridgeLoad, LUMBRIDGE_FIRE, LUMBRIDGE_FIRE_COOKS, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
+import { planFireTile } from '../src/gather/river-fire';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { safeStop } from '../../../scripts/route/retry-safe-stop';
@@ -18,22 +19,21 @@ describe('the choice of a river spot', () => {
     const state = (worldX: number, worldZ: number, spots: ReturnType<typeof spot>[]): any => ({ player: { worldX, worldZ, level: 0 }, nearbyNpcs: spots, inventory: [], skills: [] });
     const steps = (from: { x: number; z: number }) => (s: { x: number; z: number }) => Math.max(Math.abs(s.x + 1 - from.x), Math.abs(s.z - from.z));
 
-    test('counts the way to the fire while fish go there: from the middle of the river the south school wins', () => {
+    test('takes the nearest spot of both schools, because a fire burns beside each one', () => {
         const north = spot(1, 3238, 3251), south = spot(2, 3239, 3242);
-        const at = state(3240, 3247, [north, south]);
-        expect(pickLumbridgeFishSpot(at, steps({ x: 3240, z: 3247 }), true)?.index).toBe(2);
-        expect(pickLumbridgeFishSpot(at, steps({ x: 3240, z: 3247 }), false)?.index).toBe(1);
+        expect(pickLumbridgeFishSpot(state(3240, 3247, [north, south]), steps({ x: 3240, z: 3247 }))?.index).toBe(1);
+        expect(pickLumbridgeFishSpot(state(3240, 3245, [north, south]), steps({ x: 3240, z: 3245 }))?.index).toBe(2);
     });
 
     test('stays at the spot beside the account when a move costs more steps than it saves', () => {
         const north = spot(1, 3238, 3252), south = spot(2, 3239, 3241);
-        expect(pickLumbridgeFishSpot(state(3239, 3252, [north, south]), steps({ x: 3239, z: 3252 }), true)?.index).toBe(1);
+        expect(pickLumbridgeFishSpot(state(3239, 3252, [north, south]), steps({ x: 3239, z: 3252 }))?.index).toBe(1);
     });
 
     test('takes a spot of no other water, and none without a way', () => {
         const other = spot(3, 3104, 3424), south = spot(2, 3239, 3242);
-        expect(pickLumbridgeFishSpot(state(3240, 3247, [other]), () => 5, true)).toBeUndefined();
-        expect(pickLumbridgeFishSpot(state(3240, 3247, [south]), () => null, true)).toBeUndefined();
+        expect(pickLumbridgeFishSpot(state(3240, 3247, [other]), () => 5)).toBeUndefined();
+        expect(pickLumbridgeFishSpot(state(3240, 3247, [south]), () => null)).toBeUndefined();
     });
 });
 
@@ -149,11 +149,22 @@ describe('the kit', () => {
         expect(sardinesNeeded(xpForLevel(15), true)).toEqual({ least: 0, want: 0 });
         expect(sardinesNeeded(0, false)).toEqual({ least: 0, want: 0 });
         expect(sardineCoins(11)).toBe(165);
-        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1 }), FISHING_LEFT, 0, 0, true)).toEqual({
+        const kit = { 309: 1, 314: 598, 946: 1, 1511: 1, 590: 1, 1351: 1 };
+        expect(lumbridgeKitLack(pack(kit), FISHING_LEFT, 0, 0, true)).toEqual({
             rod: false, feathers: 0, knife: false, log: false, sardines: 11,
         });
-        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1, 327: 2 }), FISHING_LEFT, 0, 0, true)).toBeUndefined();
-        expect(lumbridgeKitLack(pack({ 309: 1, 314: 598, 946: 1, 1511: 1 }), FISHING_LEFT, 0, xpForLevel(15), true)).toBeUndefined();
+        expect(lumbridgeKitLack(pack({ ...kit, 327: 2 }), FISHING_LEFT, 0, 0, true)).toBeUndefined();
+        expect(lumbridgeKitLack(pack(kit), FISHING_LEFT, 0, xpForLevel(15), true)).toBeUndefined();
+    });
+
+    test('the cooks take an axe and a tinderbox, and the axe gives the log of the knife reset', () => {
+        const at30 = xpForLevel(30), kit = { 309: 1, 314: 598, 946: 1 };
+        expect(lumbridgeKitLack(pack(kit), FISHING_LEFT, 0, at30, true)).toEqual({ rod: false, feathers: 0, knife: false, log: false, axe: true, tinderbox: true });
+        expect(lumbridgeKitLack(pack({ ...kit, 590: 1, 1357: 1 }), FISHING_LEFT, 0, at30, true)).toBeUndefined();
+        // At Cooking 99 no fire is lit, and the knife reset still takes its log.
+        expect(lumbridgeKitLack(pack(kit), FISHING_LEFT, 0, xpForLevel(99), true)).toEqual({ rod: false, feathers: 0, knife: false, log: true });
+        // The last raw fish of the pack need a fire and nothing for the rod.
+        expect(lumbridgeKitLack(pack({ 1351: 1 }), 0, 0, at30, true)).toEqual({ rod: false, feathers: 0, knife: false, log: false, tinderbox: true });
     });
 
     test('lumbridgeFinishDrops drops cooked food before the rod when the pack is full', () => {
@@ -180,12 +191,13 @@ describe('Gerrant', () => {
      * the buys of another player, the buys of the account, the count that the client sees, and then one feather comes
      * back. `answer` is the ticks from a buy to its effect, and `fish` the raw trout in the pack.
      */
-    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200 } = {}) => {
+    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200, tools = false } = {}) => {
         let tick = 0, shopOpen = false, trade = false, bankOpen = false;
         const listeners = new Set<() => void>(), walks: string[] = [], buys: { at: number; id: number; n: number }[] = [];
         const player = { worldX: 3029, worldZ: 3217, level: 0 };
         const inv = [{ slot: 0, id: 995, name: 'Coins', count: coins }, { slot: 1, id: 946, name: 'Knife', count: 1 }, { slot: 2, id: 1511, name: 'Logs', count: 1 },
-            ...Array.from({ length: fish }, (_, i) => ({ slot: 3 + i, id: 335, name: 'Raw trout', count: 1 }))];
+            ...(tools ? [{ slot: 3, id: 590, name: 'Tinderbox', count: 1 }, { slot: 4, id: 1351, name: 'Bronze axe', count: 1 }] : []),
+            ...Array.from({ length: fish }, (_, i) => ({ slot: (tools ? 5 : 3) + i, id: 335, name: 'Raw trout', count: 1 }))];
         const stock: Record<number, number> = { 309: rods, 314: feathers, 327: sardines };
         // The client reads the price of a full shelf at each count (StateCollector.ts), and the server takes the real one.
         const seen = [
@@ -321,13 +333,13 @@ describe('Gerrant', () => {
     });
 
     test('the fish row waits for that shelf as a contested one: the same line again does not end its logins', async () => {
-        const logins = await atShop({ feathers: 0, rival: true }).play('row');
+        const logins = await atShop({ feathers: 0, rival: true, tools: true }).play('row');
         expect(logins).toHaveLength(OFFLINE_CONTESTED_MAX_RERUNS + 1);
         expect(logins.every(l => l.line.startsWith('RESULT fail lumbridge_fly ') && isContestedWait(l.line))).toBe(true);
     });
 
     test('coins buy no more only when they do not pay for the rest on a full shelf', async () => {
-        const poor = await atShop({ coins: 600 }).login('row');
+        const poor = await atShop({ coins: 600, tools: true }).login('row');
         expect(poor.line).toMatch(/failure=next acquisition: \d coins buy no more at Gerrant, still short \{"rod":false,"feathers":\d+\}/);
         expect(parseWaitOffline(poor.line)).toBeNull();
         // The row of a kit-only run needs no feather, so the run goes on without them.
@@ -354,7 +366,7 @@ describe('Gerrant', () => {
     });
 
     test('a full pack goes to the bank first, and is named when the bank takes nothing', async () => {
-        const w = atShop({ fish: 25 });
+        const w = atShop({ fish: 23, tools: true });
         const { line } = await w.login('row');
         expect(w.walks).toEqual([`${BANK.x},${BANK.z}`, '3014,3224']);
         expect(line).toContain('failure=next acquisition: the pack has no slot for the goods of Gerrant, still short {"rod":true,"feathers":598}');
@@ -365,7 +377,7 @@ describe('Gerrant', () => {
         const late = atShop({ answer: 6 });
         expect((await late.login()).line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(late.held(314)).toBeGreaterThanOrEqual(WANT);
-        const none = await atShop({ answer: 1_000 }).login('row');
+        const none = await atShop({ answer: 1_000, tools: true }).login('row');
         expect(none.line).toContain('failure=next acquisition: a buy at Gerrant showed no result in 4 ticks, 3 times, still short {"rod":true,"feathers":598}');
         expect(none.ticks).toBeLessThan(40);
     });
@@ -430,14 +442,107 @@ test('only FISH_BANK=lumbridge starts the river loop', () => {
     expect(src).toContain(`if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);`);
 });
 
-test('the river loop refuses the cooks while the house beside the river has no cooking fire', () => {
-    const content = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');
-    const map = readFileSync(join(content, 'maps/m50_50.jm2'), 'utf8').split('==== LOC ====')[1]!.split('====')[0]!;
-    const locs = [...map.matchAll(/^0 (\d+) (\d+): (\d+)/gm)].filter(m => 3200 + Number(m[1]) === LUMBRIDGE_FIRE.x && 3200 + Number(m[2]) === LUMBRIDGE_FIRE.z).map(m => Number(m[3]));
-    expect(locs.includes(LUMBRIDGE_FIRE.id)).toBe(LUMBRIDGE_FIRE_COOKS);
-    const cook = { args: [], env: { FISH_COOK_99: '1' } };
-    expect(() => checkRiverFire(cook, false)).toThrow('no cooking fire is beside the river');
-    checkRiverFire(cook, true);
-    checkRiverFire({ args: [], env: { FISH_COOK_99: '1', FISH_KIT_ONLY: '3109/3167' } }, false);
-    checkRiverFire({ args: [], env: {} }, false);
+describe('the fires beside the river', () => {
+    const WATER = 3239, open = (x: number, _z: number) => x > WATER;
+    const TREE = { id: 1286, name: 'Dead tree', x: 3243, z: 3242 }, STUMP = 1341, FIRE = 2732;
+
+    test('the trees of the map stand within 4 steps of each stand of the river', () => {
+        const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m50_50.jm2'), 'utf8').split('==== LOC ====')[1]!.split('====')[0]!;
+        const trees = [...map.matchAll(/^0 (\d+) (\d+): (1286|1282)\b/gm)].map(m => ({ x: 3200 + Number(m[1]), z: 3200 + Number(m[2]) }));
+        expect(trees).toContainEqual({ x: TREE.x, z: TREE.z });
+        for (const [x, z] of [[3240, 3241], [3240, 3242], [3240, 3243], [3240, 3244], [3239, 3251], [3239, 3252]] as const) {
+            expect(Math.min(...trees.map(t => Math.max(Math.abs(t.x - x), Math.abs(t.z - z)))), `${x},${z}`).toBeLessThanOrEqual(4);
+        }
+    });
+
+    test('a fire on the stand itself costs no step, and a tile that refuses is passed over', () => {
+        const me = { x: 3240, z: 3243 }, spot = { x: 3239, z: 3243 };
+        expect(planFireTile({ me, spot, blocked: (x, z) => !open(x, z), after: l => l.x - me.x })).toEqual({ ...me, land: { x: 3241, z: 3243 } });
+        const next = planFireTile({ me, spot, blocked: (x, z) => !open(x, z) || (x === me.x && z === me.z) })!;
+        expect(Math.max(Math.abs(next.x - me.x), Math.abs(next.z - me.z))).toBe(1);
+        // The way past the tree of the next log decides between two tiles.
+        expect(planFireTile({ me, spot, radius: 6, blocked: (x, z) => !open(x, z) || (x === me.x && z === me.z), after: l => Math.abs(l.x - 3246) * 9 })!.land.x).toBeGreaterThanOrEqual(3245);
+    });
+
+    /** The river with one tree. A fire burns `life` ticks, a chop takes 4, a cook 2, and a light misses `misses` rolls first. */
+    const river = ({ raw = 20, food = 0, log = false, life = 110, misses = 1, burning = 0, felled = false } = {}) => {
+        let tick = 0, stumpUntil = felled ? 40 : 0, busy: { at: number; run: () => void } | undefined;
+        const listeners = new Set<() => void>(), player = { worldX: 3240, worldZ: 3243, level: 0, runEnergy: 100 };
+        const fires: { x: number; z: number; until: number }[] = burning ? [{ x: 3242, z: 3244, until: burning }] : [];
+        const pack: number[] = [946, 995, 590, 1351, ...(log ? [1511] : []), ...Array(food).fill(329), ...Array(raw).fill(335)];
+        const slots: (number | undefined)[] = Array.from({ length: 28 }, (_, i) => pack[i]);
+        const seen = { lit: 0, chopped: 0, refused: 0 };
+        let xp = xpForLevel(99) - raw * 1750;
+        const add = (id: number) => { const at = slots.indexOf(undefined); if (at < 0) return false; slots[at] = id; return true; };
+        const act = (ticks: number, run: () => void) => { busy = { at: tick + ticks, run }; };
+        const timer = setInterval(() => {
+            tick++;
+            if (busy && busy.at <= tick) { const { run } = busy; busy = undefined; run(); }
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        const tree = () => (tick < stumpUntil ? { ...TREE, id: STUMP, name: 'Tree stump', optionsWithIndex: [] } : { ...TREE, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] });
+        const locs = () => [tree(), ...fires.filter(f => f.until > tick).map(f => ({ id: FIRE, name: 'Fire', x: f.x, z: f.z, optionsWithIndex: [] }))]
+            .map(l => ({ ...l, level: 0, reachable: true, distance: Math.max(Math.abs(l.x - player.worldX), Math.abs(l.z - player.worldZ)) }));
+        const inv = () => slots.flatMap((id, slot) => (id === undefined ? [] : [{ slot, id, name: String(id), count: 1, optionsWithIndex: [] }]));
+        const light = (slot: number, left: number) => act(4, () => {
+            if (left > 0) return light(slot, left - 1);
+            fires.push({ x: player.worldX, z: player.worldZ, until: tick + life });
+            seen.lit++;
+            player.worldX += open(player.worldX - 1, player.worldZ) ? -1 : 1;
+        });
+        const skill = (name: string) => ({ name, level: 99, baseLevel: name === 'Cooking' ? 98 : 99, experience: 0 });
+        const s: any = {
+            name: 'RiverFireFixture', tick: () => tick, ended: new Promise(() => {}), bankView: () => [],
+            onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+            direct: async (a: any) => {
+                if (a.type === 'walkTo') act(1, () => { player.worldX = a.x; player.worldZ = a.z; });
+                if (a.type === 'dropItem') slots[a.slot] = undefined;
+                if (a.type === 'useItemOnItem' && slots[a.sourceSlot] === 590) { slots[a.targetSlot] = undefined; light(a.targetSlot, misses); }
+                if (a.type === 'useItemOnLoc') act(2, () => {
+                    if (!fires.some(f => f.x === a.x && f.z === a.z && f.until > tick) || slots[a.itemSlot] !== 335) return;
+                    slots[a.itemSlot] = 333;
+                    xp += 1750;
+                });
+            },
+            sdk: {
+                getState: () => ({ tick, player, skills: ['Fishing', 'Cooking', 'Hitpoints'].map(skill), equipment: [], inventory: inv(), nearbyNpcs: [], nearbyLocs: locs(), gameMessages: [], dialog: { isOpen: false }, bank: { isOpen: false, items: [] }, shop: { isOpen: false, shopItems: [] } }),
+                getInventory: inv, getSkill: skill, getSkillXp: (name: string) => (name === 'Cooking' ? xp : xpForLevel(99)),
+                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+                sendInteractLoc: async (x: number, z: number) => act(4, () => {
+                    if (tick < stumpUntil || x !== TREE.x || z !== TREE.z) return;
+                    if (!add(1511)) { seen.refused++; return; }
+                    player.worldX = TREE.x - 1; player.worldZ = TREE.z;
+                    seen.chopped++;
+                    stumpUntil = tick + 120;
+                }),
+            },
+        };
+        const play = async () => {
+            const out = await runLumbridgeFlyCooking(s, {
+                skill: 'fishing', method: 'staged', handling: 'drop', args: ['fly', '4000', '900'], env: { FISH_BANK: 'lumbridge', FISH_COOK_99: '1' },
+                deps: { walkTargetPersist: async () => ({ ok: true }), nearestBanks: () => [] },
+            } as any, () => false);
+            clearInterval(timer);
+            return { ...out, ...seen, ticks: tick };
+        };
+        return { play };
+    };
+
+    test('a run that starts again beside a dead fire with a full pack and no log chops one, lights it and cooks', async () => {
+        const out = await river({ raw: 20, food: 4 }).play();
+        expect(out.resultLine).toContain('ok=true level=99 cooking=');
+        expect(out).toMatchObject({ ok: true, lit: 1, chopped: 1, refused: 0 });
+        expect(out.resultLine).toContain('cooked=20 burnt=0 loads=1 fires=1');
+    });
+
+    test('a run that starts again beside a burning fire cooks on it, and lights the next one when it dies', async () => {
+        const out = await river({ raw: 20, burning: 30 }).play();
+        expect(out).toMatchObject({ ok: true, lit: 1, chopped: 1 });
+        expect((await river({ raw: 5, burning: 90 }).play())).toMatchObject({ ok: true, lit: 0, chopped: 0 });
+    });
+
+    test('the log of the pack lights the fire, also after misses, and a felled tree is waited for', async () => {
+        expect(await river({ log: true, misses: 4 }).play()).toMatchObject({ ok: true, lit: 1, chopped: 0 });
+        expect(await river({ felled: true }).play()).toMatchObject({ ok: true, lit: 1, chopped: 1 });
+    });
 });

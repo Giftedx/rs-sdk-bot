@@ -34,7 +34,7 @@ import { clearWaits, nextWait, offlineRespawnAsk, waitOfflineText } from '../../
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { type PathDeps, type PathPoint, type PathTile, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
-import { type BotWorldState, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
+import { type BotWorldState, type NearbyLoc, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import {
     KNIFE,
     type KnifeAction,
@@ -45,6 +45,8 @@ import {
     knifeCut,
     protectedLogSlot,
 } from './knife-reset';
+import { chopRiverLog, lightRiverFire, litFires, normalTrees, planFireTile, RIVER_TINDERBOX } from './river-fire';
+import { treeEdgeDistance } from './woodcutting';
 import { BURN_LOGS, canBurn } from './wc-burn';
 import { defaultApproach, defaultNearestBanks, defaultWalkTargetPersist } from './runtime';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
@@ -4374,7 +4376,6 @@ export function shiloCookingShort(cookingXp: number, trout: number, salmon: numb
 /** Logs of one load. The food of the last fire of a load goes to the bank and the food of the others is dropped, so the
  * load sets the food that the later quests find there (finished runs ate 200 to 265 of about 510 banked fish). */
 export const RIVER_FIRE_LOAD = 2;
-export const RIVER_TINDERBOX = 590;
 /** The cart from Shilo (at most 200) and the boat from Brimhaven (30), with a margin for a second fare. */
 const SHILO_EXIT_COINS = 300;
 /** Rod, feathers, knife, reset log and tinderbox. */
@@ -4414,31 +4415,21 @@ const SHILO_STAND_TILES: ReadonlySet<string> = new Set([
     '2822,2968', '2834,2975', '2835,2975', '2836,2970', '2841,2970', '2850,2977', '2857,2972', '2860,2977', '2862,2971', '2869,2978',
 ]);
 
-/**
- * The tile to light on. The fire pushes the player to the first free tile west, east, south or north of it
- * (firemaking.rs2 push_player), so the best tile is one whose push lands the player beside the spot. A stand tile is
- * never lit. Each step to the tile and each step from the landing to the spot costs one.
- */
+/** The tile to light on at Shilo (planFireTile). A stand tile is never lit. */
 export function planRiverFire(
     me: { x: number; z: number },
     spot: { x: number; z: number } | undefined,
     blocked: (x: number, z: number) => boolean,
     radius = 2,
-): { x: number; z: number; land: { x: number; z: number } } | undefined {
-    const beside = (t: { x: number; z: number }) => !!spot && Math.abs(t.x - spot.x) + Math.abs(t.z - spot.z) === 1;
-    let best: { x: number; z: number; land: { x: number; z: number }; cost: number } | undefined;
-    for (let dx = -radius; dx <= radius; dx++) {
-        for (let dz = -radius; dz <= radius; dz++) {
-            const t = { x: me.x + dx, z: me.z + dz };
-            if (beside(t) || SHILO_STAND_TILES.has(`${t.x},${t.z}`) || blocked(t.x, t.z)) continue;
-            const land = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, z]) => ({ x: t.x + x!, z: t.z + z! })).find(l => !blocked(l.x, l.z));
-            if (!land) continue;
-            const back = spot && !beside(land) ? Math.max(Math.abs(land.x - spot.x), Math.abs(land.z - spot.z)) : 0;
-            const cost = Math.max(Math.abs(dx), Math.abs(dz)) + back;
-            if (!best || cost < best.cost) best = { ...t, land, cost };
-        }
-    }
-    return best && { x: best.x, z: best.z, land: best.land };
+) {
+    return planFireTile({ me, spot, blocked, keepFree: SHILO_STAND_TILES, radius });
+}
+
+/** The log and the tinderbox of a pack that a stopped run left at the river, before any bank is open. */
+export function riverFirePack(pack: readonly { id: number; count: number }[], firemaking: number, cooking: number): number | undefined {
+    // Salmon needs Cooking 25.
+    if (cooking < 25 || countById(pack, RIVER_TINDERBOX) < 1) return undefined;
+    return riverFireLog(pack, firemaking);
 }
 
 /** Close an open bank via fast direct closeModal with BotActions.closeInterface/closeBank fallback. */
@@ -4699,6 +4690,11 @@ export async function runShiloFlyFishing(
     const cookingXp = () => s.sdk.getSkillXp('Cooking') ?? 0;
     const cooksLeft = () => riverCooksLeft(cookingXp());
     const riverFood = () => inv().filter(i => (RIVER_COOKED as readonly number[]).includes(i.id) || i.id === RIVER_BURNT);
+    const useRiver = (log: number) => {
+        river = { log, cooked: 0, burnt: 0, fires: 0, food: 0 };
+        keepFishingSet.add(log);
+        keepFishingSet.add(RIVER_TINDERBOX);
+    };
     const stockRiverFires = async () => {
         if (!riverWanted || cooksLeft() < 1) return;
         if (!river) {
@@ -4706,10 +4702,9 @@ export async function runShiloFlyFishing(
             // Salmon needs Cooking 25.
             const canCook = (s.sdk.getSkill('Cooking')?.baseLevel ?? 0) >= 25;
             if (log === undefined || !canCook || held(RIVER_TINDERBOX) + bankCount(RIVER_TINDERBOX) < 1) return;
-            river = { log, cooked: 0, burnt: 0, fires: 0, food: 0 };
-            keepFishingSet.add(log);
-            keepFishingSet.add(RIVER_TINDERBOX);
+            useRiver(log);
         }
+        if (!river) return;
         const logs = riverFireLogs(cooksLeft(), held(river.log) + bankCount(river.log)) - held(river.log);
         await withdrawBatch([
             { id: RIVER_TINDERBOX, amount: held(RIVER_TINDERBOX) > 0 ? 0 : 1 },
@@ -4965,35 +4960,13 @@ export async function runShiloFlyFishing(
         const t0 = s.tick();
         const fireAt = await isFireAt();
         const locAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === x && l.z === z);
-        const make1 = componentId('skill_multi3:make1_a');
-        let lit: { x: number; z: number } | undefined;
-        for (let tries = 0; tries < 5 && !lit && !over(); tries++) {
-            const st = s.sdk.getState();
-            const p = st?.player;
-            if (!st || !p) return false;
-            const spot = pickShiloFishSpot(st, method, 40);
-            const tile = planRiverFire({ x: p.worldX, z: p.worldZ }, spot, (x, z) => noFireTiles.has(`${x},${z}`) || tileKnownBlocked(p.level, x, z) || locAt(x, z));
-            if (!tile) return false;
-            // The cut sets %action_delay to 2 ticks ahead, so the light rolls on that tick and not 3 ticks after its click.
-            const cut = (knifeCut(inv(), make1) ?? []).map(a => s.direct({ ...a, reason: 'SDK' }));
-            if (p.worldX !== tile.x || p.worldZ !== tile.z) {
-                await Promise.all([...cut, s.direct({ type: 'walkTo', x: tile.x, z: tile.z, running: true, reason: 'SDK' })]);
-                const there = () => pos()?.worldX === tile.x && pos()?.worldZ === tile.z;
-                if (!(await waitUntil(s, () => over() || there(), { timeoutTicks: 5 })) || !there()) {
-                    noFireTiles.add(`${tile.x},${tile.z}`);
-                    continue;
-                }
-            } else await Promise.all(cut);
-            const tinder = inv().find(i => i.id === RIVER_TINDERBOX);
-            const log = inv().find(i => i.id === fire.log);
-            if (!tinder || !log) return false;
-            const sent = s.tick();
-            await s.direct({ type: 'useItemOnItem', sourceSlot: tinder.slot, targetSlot: log.slot, reason: 'SDK' });
-            const refused = () => (s.sdk.getState()?.gameMessages ?? []).some(m => m.tick >= sent && /can't light a fire here/i.test(m.text));
-            await waitUntil(s, () => over() || refused() || !!fireAt(tile.x, tile.z), { timeoutTicks: 14 });
-            if (fireAt(tile.x, tile.z)) lit = tile;
-            else noFireTiles.add(`${tile.x},${tile.z}`);
-        }
+        const lit = await lightRiverFire(s, {
+            log: fire.log, over, fireAt, refused: noFireTiles,
+            tile: (me, level) => {
+                const st = s.sdk.getState();
+                return planRiverFire(me, st ? pickShiloFishSpot(st, method, 40) : undefined, (x, z) => noFireTiles.has(`${x},${z}`) || tileKnownBlocked(level, x, z) || locAt(x, z));
+            },
+        });
         if (!lit) return false;
         fire.fires++;
         // The food of the last fire goes to the bank with the trip that follows; the food of the others is dropped.
@@ -5022,6 +4995,10 @@ export async function runShiloFlyFishing(
     };
 
     try {
+        // A run that goes on after a stop at the river holds its log and tinderbox, and has not seen a bank.
+        const left = riverWanted && cooksLeft() > 0
+            ? riverFirePack(inv(), s.sdk.getSkill('Firemaking')?.baseLevel ?? 0, s.sdk.getSkill('Cooking')?.baseLevel ?? 0) : undefined;
+        if (left !== undefined) useRiver(left);
         await ensureShiloKit();
         if (!reached() && preserveKnifeReset && !hasKnifeAndLogs(inv())) {
             throw Error(`shilo ${method}: knife and normal log required for 3-tick reset`);
@@ -5212,24 +5189,14 @@ export async function runShiloFlyFishing(
 
 /** The south stand of the Lumbridge river, where the walk of a run ends. */
 export const LUMBRIDGE_RIVER = { x: 3240, z: 3243, level: 0 } as const;
-/** The fire tile in the small house beside the river. The cooks need a loc of the category cooking_fire there. */
-export const LUMBRIDGE_FIRE = { x: 3245, z: 3246, id: 2732 } as const;
-/** The house holds misc_spitroast 5608, which cooks nothing (maps/m50_50.jm2, cooking.rs2:2), and the nearest cooking fire is
- *  53 steps or more from each stand of the river. The bench cases extra:fish-cook-lumbridge-* need this to be true. */
-export const LUMBRIDGE_FIRE_COOKS: boolean = false;
-/** Refuses the cooks of the river row before it buys or walks anything. A run that only gets the kit needs no fire. */
-export function checkRiverFire(cfg: Pick<NormalizedGatherConfig, 'args' | 'env'>, cooks = LUMBRIDGE_FIRE_COOKS): void {
-    if (cooks || resolveSetting(cfg, 'FISH_COOK_99') !== '1' || resolveSetting(cfg, 'FISH_KIT_ONLY')) return;
-    throw Error('FISH_COOK_99=1 with FISH_BANK=lumbridge: no cooking fire is beside the river. Use FISH_BANK=shilo FISH_COOK_FIRE=1.');
-}
-/** The one door of the fire house. It shuts itself 500 ticks after each open (doors.rs2 open_door). */
-export const LUMBRIDGE_FIRE_DOOR = { x: 3246, z: 3244 } as const;
-const inFireHouse = (p: { worldX: number; worldZ: number }) => p.worldX >= 3243 && p.worldX <= 3248 && p.worldZ >= 3244 && p.worldZ <= 3248;
-/** Steps from the one stand of each river spot (fishing_movement_lumbridge_river_enum) to the south side of the fire. */
-const LUMBRIDGE_FIRE_STEPS: Readonly<Record<string, number>> = {
-    '3239,3241': 10, '3239,3242': 10, '3239,3243': 10, '3239,3244': 11,
-    '3238,3251': 18, '3238,3252': 18, '3238,3254': 20, '3238,3255': 21,
-};
+/** The tools of the river fires: a tinderbox, and the best axe owned (woodcut.rs2 woodcutting_axe_checker). */
+export const RIVER_AXES = [1359, 1357, 1355, 1361, 1353, 1349, 1351] as const;
+/** Bob sells a bronze axe for 16 coins and the general store a tinderbox for 1, both beside the castle. */
+const RIVER_TOOL_COINS = 30;
+/** The steps to a fire that already burns, and around the account to a tile for its own fire. */
+const RIVER_FIRE_STEPS = 6;
+/** At Firemaking 31 one light of 100 misses three rolls. The log lies on the ground then, so a try waits for five rolls. */
+const RIVER_LIGHT_TICKS = 24;
 const RAW_TROUT = 335, RAW_SALMON = 331;
 const RAW_SARDINE = 327, COOKED_SARDINE = 325, BURNT_SARDINE = 369;
 const SARDINE_COOK_XP = 1000, SARDINE_TARGET_LEVEL = 15, SARDINE_BASE_PRICE = 10;
@@ -5241,24 +5208,20 @@ const RIVER_SALMON_SHARE = 0.43, RIVER_CATCH_XP = 1465, RIVER_MEAN_COOK_XP = 196
 const RIVER_LAST_SPARE = 30;
 /** Cooking XP that the last load can miss by a bad share of salmon and still finish the skill. */
 const RIVER_LAST_MARGIN = 1500;
-/**
- * The raw fish that are worth a trip to the fire when both schools went north while the account stands south. The trip
- * costs 11 ticks more than the way north, and a load costs 0.4 ticks a fish in the south and 1 in the north.
- */
-const RIVER_COOK_FIRST = 17;
 /** The raw fish of a full pack beside the kit, and the fewest that pay for the walk of a food load to the bank. */
-const RIVER_FULL_LOAD = 23, RIVER_FOOD_LOAD = 18, RIVER_FOOD_TROUT = 10;
+const RIVER_FULL_LOAD = 22, RIVER_FOOD_LOAD = 18, RIVER_FOOD_TROUT = 10;
 
-/**
- * The river spot with the fewest steps to its stand, and while the pack still goes to the fire also from there to the
- * fire. A south spot is 10 steps from the fire and a north spot 18 to 21.
- */
-export function pickLumbridgeFishSpot(s: BotWorldState, steps: (spot: NearbyNpc) => number | null, toFire: boolean): NearbyNpc | undefined {
+/** The eight spots of the river (fishing_movement_lumbridge_river_enum). */
+const LUMBRIDGE_SPOTS: ReadonlySet<string> = new Set(['3239,3241', '3239,3242', '3239,3243', '3239,3244', '3238,3251', '3238,3252', '3238,3254', '3238,3255']);
+
+/** The river spot with the fewest steps to its stand. A normal tree for the next fire stands within 4 steps of each one. */
+export function pickLumbridgeFishSpot(s: BotWorldState, steps: (spot: NearbyNpc) => number | null): NearbyNpc | undefined {
     const me = s.player;
     let best: { spot: NearbyNpc; cost: number } | undefined;
     for (const spot of shiloSpotCandidates(s, 'fly', 40)) {
+        if (!LUMBRIDGE_SPOTS.has(`${spot.x},${spot.z}`)) continue;
         const beside = !!me && Math.abs(spot.x - me.worldX) + Math.abs(spot.z - me.worldZ) === 1;
-        const cost = (beside ? 0 : steps(spot) ?? Infinity) + (toFire ? LUMBRIDGE_FIRE_STEPS[`${spot.x},${spot.z}`] ?? Infinity : 0);
+        const cost = beside ? 0 : steps(spot) ?? Infinity;
         if (cost < (best?.cost ?? Infinity)) best = { spot, cost };
     }
     return best?.spot;
@@ -5329,19 +5292,24 @@ export function lumbridgeKitLack(
     cooksShort = 0,
     cookingXp = xpForLevel(SARDINE_TARGET_LEVEL),
     cook99 = false,
-): { rod: boolean; feathers: number; knife: boolean; log: boolean; sardines?: number } | undefined {
+): { rod: boolean; feathers: number; knife: boolean; log: boolean; sardines?: number; axe?: true; tinderbox?: true } | undefined {
     const s = sardinesNeeded(cookingXp, cook99);
     const sardines = s.least > 0 && held(RAW_SARDINE) < s.least ? s.want - held(RAW_SARDINE) : 0;
-    if (fishingLeft <= 0 && cooksShort <= 0 && sardines <= 0) return undefined;
-    const { least, want } = riverFeathers(fishingLeft, cooksShort);
+    const fires = cook99 && cookingXp < xpForLevel(99), axe = RIVER_AXES.some(id => held(id) > 0);
+    // Raw fish in the pack still take a fire when no catch is left.
+    const tools = { ...(fires && !axe ? { axe: true as const } : {}), ...(fires && held(RIVER_TINDERBOX) < 1 ? { tinderbox: true as const } : {}) };
+    if (fishingLeft <= 0 && cooksShort <= 0 && sardines <= 0 && !fires) return undefined;
+    const { least, want } = riverFeathers(fishingLeft, cooksShort), catches = fishingLeft > 0 || cooksShort > 0;
     const lack = {
-        rod: held(FISH_PROFILES.fly.tool) < 1,
-        feathers: held(FISH_PROFILES.fly.bait) >= least ? 0 : want - held(FISH_PROFILES.fly.bait),
-        knife: held(KNIFE) < 1,
-        log: held(NORMAL_LOGS) < 1,
+        rod: catches && held(FISH_PROFILES.fly.tool) < 1,
+        feathers: !catches || held(FISH_PROFILES.fly.bait) >= least ? 0 : want - held(FISH_PROFILES.fly.bait),
+        knife: catches && held(KNIFE) < 1,
+        // The account chops its logs beside the river.
+        log: !axe && !fires && held(NORMAL_LOGS) < 1,
         ...(sardines > 0 ? { sardines } : {}),
+        ...tools,
     };
-    return lack.rod || lack.feathers > 0 || lack.knife || lack.log || sardines > 0 ? lack : undefined;
+    return lack.rod || lack.feathers > 0 || lack.knife || lack.log || sardines > 0 || tools.axe || tools.tinderbox ? lack : undefined;
 }
 
 /** Gerrant's full shelf of feathers. One feather comes back each tick, and a rod each 100 (port_sarim.inv fishingshop). */
@@ -5402,12 +5370,13 @@ export async function waitPastLevelBox(s: Session, landed: () => boolean, timeou
 }
 
 /**
- * Fly fishing at the Lumbridge river with the cooks on the permanent fire beside it (FISH_BANK=lumbridge). It needs no
- * quest, no bank trip, no fire log and no tinderbox. A pack of 23 raw fish goes 10 steps to the fire and takes 3 ticks a
- * fish, and the cooked fish are dropped; the last load stays in the pack as food. FISH_FOOD_LOADS=<n> banks n cooked
- * loads before it at the nearest bank, for later rows that eat more than one load. The kit is a fly rod, feathers, a
- * knife, a normal log and coins. FISH_KIT_ONLY gets the kit and stops, for a row that passes Port Sarim before. That row
- * does not need the kit, so such a run ends ok with the part that it could get, and names the rest (`unmet=`).
+ * Fly fishing at the Lumbridge river with the cooks on fires of its own beside the spots (FISH_BANK=lumbridge). It needs no
+ * quest and no bank trip. The log of the knife reset lights the fire of a full pack, 22 fish cook in 3 ticks each, and a
+ * normal tree beside the fire gives the next log. The cooked fish are dropped; the last load stays in the pack as food.
+ * FISH_FOOD_LOADS=<n> banks n cooked loads before it at the nearest bank, for later rows that eat more than one load. The
+ * kit is a fly rod, feathers, a knife, an axe, a tinderbox and coins. FISH_KIT_ONLY gets the kit and stops, for a row that
+ * passes Port Sarim before. That row does not need the kit, so such a run ends ok with the part that it could get, and
+ * names the rest (`unmet=`); the fish row gets the axe and the tinderbox when the bank of that run had none.
  * Bench: extra:fish-cook-lumbridge-fire against extra:fish-cook-shilo-fire.
  */
 export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
@@ -5442,7 +5411,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const rawXp = () => held(RAW_TROUT) * RIVER_COOK_XP[RAW_TROUT]! + held(RAW_SALMON) * RIVER_COOK_XP[RAW_SALMON]!;
     const cooksShort = () => (untilLevel < 99 ? 0 : Math.max(0, Math.ceil((cookingLeft() - rawXp()) / RIVER_COOK_XP[RAW_TROUT]!)));
     const split = tickSplit<'kit' | 'walk' | 'fish' | 'cook' | 'bank'>(['kit', 'walk', 'fish', 'cook', 'bank'], () => s.tick());
-    const got = { cooked: 0, burnt: 0, loads: 0, banked: 0 };
+    const got = { cooked: 0, burnt: 0, loads: 0, banked: 0, fires: 0 };
 
     const go = (to: { x: number; z: number; level: number }) => {
         const walk = () => defaultWalkTargetPersist(s, to, undefined, cfg.deps);
@@ -5454,9 +5423,18 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const res = await go(to);
         if (!res.ok) throw Error(`lumbridge fly walk to ${label} failed: ${res.detail ?? res.reason ?? 'unreachable'}`);
     };
-    const lackNow = () => lumbridgeKitLack(held, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
+    const wornAxe = () => (s.sdk.getState()?.equipment ?? []).find(i => (RIVER_AXES as readonly number[]).includes(i.id));
+    const owned = (id: number) => held(id) + (wornAxe()?.id === id ? 1 : 0);
+    const lackAll = () => lumbridgeKitLack(owned, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
+    /** What the run goes for. A kit-only run takes the axe and the tinderbox from a bank that it visits, and makes no trip for them. */
+    const lackNow = () => {
+        const lack = lackAll();
+        if (!kitFor || !lack) return lack;
+        const { axe: _axe, tinderbox: _tinderbox, ...rest } = lack;
+        return rest.rod || rest.feathers > 0 || rest.knife || rest.log || (rest.sardines ?? 0) > 0 ? { ...rest, axe: undefined, tinderbox: undefined } : undefined;
+    };
 
-    const KIT = new Set<number>([ROD, FEATHERS, KNIFE, NORMAL_LOGS, COINS, RAW_TROUT, RAW_SALMON, RAW_SARDINE, ...also]);
+    const KIT = new Set<number>([ROD, RIVER_TINDERBOX, ...RIVER_AXES, FEATHERS, KNIFE, NORMAL_LOGS, COINS, RAW_TROUT, RAW_SALMON, RAW_SARDINE, ...also]);
     /** Takes the kit and the coins of the shop from the nearest bank, and leaves everything else there. */
     const kitFromBank = async (coins: number) => {
         const p = pos()!;
@@ -5465,12 +5443,13 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         await walkTo(bank, 'the bank');
         await ensureSessionBankOpen(s, over, 15, 'lumbridge fly kit');
         await depositPack(s, item => KIT.has(item.id));
-        const lack = lackNow();
+        const lack = lackAll();
         const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+        const axe = lack?.axe && RIVER_AXES.find(id => countById(rows, id) > 0);
         const take = (id: number, n: number) => ({ id, amount: Math.min(n, countById(rows, id)), asNote: false });
         const wants = [
             take(ROD, lack?.rod ? 1 : 0), take(FEATHERS, lack?.feathers ?? 0), take(KNIFE, lack?.knife ? 1 : 0), take(NORMAL_LOGS, lack?.log ? 1 : 0),
-            take(RAW_SARDINE, lack?.sardines ?? 0),
+            take(RAW_SARDINE, lack?.sardines ?? 0), take(RIVER_TINDERBOX, lack?.tinderbox ? 1 : 0), ...(axe ? [take(axe, 1)] : []),
             // The whole coin stack is one click, and an exact count takes the count dialog.
             take(COINS, held(COINS) < coins ? countById(rows, COINS) : 0), ...also.map(id => take(id, held(id) < 1 ? 1 : 0)),
         ].filter(r => r.amount > 0);
@@ -5561,6 +5540,20 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         if (why) short(why);
     };
 
+    /** Buys a tool that no bank holds from its shop beside the castle. */
+    const toolFromShop = async (what: 'axe' | 'tinderbox') => {
+        const { burstShopBuy } = await import('./foraging');
+        const { openShopNpc } = await import('../bank-artisan/amulet-trip');
+        const [at, npc, item] = what === 'axe'
+            ? [{ x: 3230, z: 3203, level: 0 }, /^bob$/i, /^bronze axe$/i] as const
+            : [{ x: 3211, z: 3247, level: 0 }, /^shop (keeper|assistant)$/i, /^tinderbox$/i] as const;
+        await walkTo(at, `the shop with the ${what}`);
+        await openShopNpc(s, npc, what);
+        await burstShopBuy(s, item, 1, over);
+        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (!over() && lackNow()?.[what]) short(`${held(COINS)} coins bought no ${what} at its shop`);
+    };
+
     const ensureKit = async (to: { x: number; z: number; level: number }) => {
         for (let tries = 0; tries < 3 && !over() && !unmet; tries++) {
             const lack = lackNow(), view = s.bankView?.();
@@ -5575,10 +5568,12 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                 continue;
             }
             const shop = !!lack && (lack.rod || lack.feathers > 0 || (lack.sardines ?? 0) > 0);
-            const coins = shop ? gerrantCoins(lack.feathers, lack.rod) + sardineCoins(lack.sardines ?? 0) + boatCoins(p.worldX) : 0;
+            const tools = !!lack && (!!lack.axe || !!lack.tinderbox);
+            const coins = (shop ? gerrantCoins(lack.feathers, lack.rod) + sardineCoins(lack.sardines ?? 0) + boatCoins(p.worldX) : 0) + (tools ? RIVER_TOOL_COINS : 0);
             const slots = shop ? (lack.rod ? 1 : 0) + (lack.feathers > 0 && held(FEATHERS) < 1 ? 1 : 0) + (lack.sardines ?? 0) : 0;
             // A bank that no session saw can hold the coins too.
-            if (alsoBanked || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || ((lack.sardines ?? 0) > 0 && banked(RAW_SARDINE)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
+            const toolBanked = !!lack && ((!!lack.axe && RIVER_AXES.some(banked)) || (!!lack.tinderbox && banked(RIVER_TINDERBOX)));
+            if (alsoBanked || (tries === 0 && tools && (toolBanked || !view || (held(COINS) < coins && banked(COINS)))) || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || ((lack.sardines ?? 0) > 0 && banked(RAW_SARDINE)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
                 await kitFromBank(coins);
                 continue;
             }
@@ -5588,48 +5583,24 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                 if (!over() && ((lackNow()?.knife && banked(KNIFE)) || (spare > RIVER_SPARE_ITEMS && !kitFor))) await kitFromBank(0);
             }
             await kitFromGround(to);
+            if (lackNow()?.tinderbox && !over()) await toolFromShop('tinderbox');
+            if (lackNow()?.axe && !over()) await toolFromShop('axe');
         }
         const lack = lackNow();
         if (lack && !over() && !unmet) short(`the lumbridge fly kit still lacks ${JSON.stringify(lack)}`);
     };
 
-    const shutFireDoor = () => {
-        const door = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.x === LUMBRIDGE_FIRE_DOOR.x && l.z === LUMBRIDGE_FIRE_DOOR.z && l.optionsWithIndex.some(o => /^open$/i.test(o.text)));
-        return door && { ...door, op: door.optionsWithIndex.find(o => /^open$/i.test(o.text))!.opIndex };
-    };
-    /** Opens the shut door of the fire house, from either side. */
-    const openFireDoor = async (): Promise<boolean> => {
-        for (let tries = 0; tries < 4 && !over(); tries++) {
-            const door = shutFireDoor();
-            if (!door) return true;
-            await s.sdk.sendInteractLoc(door.x, door.z, door.id, door.op);
-            await waitPastLevelBox(s, () => over() || !shutFireDoor(), 24);
-        }
-        return !shutFireDoor();
-    };
-
     const base = createFishingDriver(s, over);
     const stepsTo = (spot: NearbyNpc) => pickFishingApproachTile(s, spot)?.steps ?? null;
-    let cookFirst = false, lastLoad = false;
+    let lastLoad = false;
     const driver: FishDriver = {
         ...base,
-        pickSpot: st => {
-            const spot = pickLumbridgeFishSpot(st, stepsTo, cookingLeft() > 0);
-            const me = st.player;
-            // Both schools went north while the account stands at the south end, beside the fire: cook the part load first,
-            // because the way back to the spots starts at the fire in any case.
-            cookFirst = !!spot && !!me && !lastLoad && cookingLeft() > 0 && spot.z > 3248 && me.worldZ < 3248 && rawHeld() >= RIVER_COOK_FIRST;
-            return cookFirst ? undefined : spot;
-        },
+        pickSpot: st => pickLumbridgeFishSpot(st, stepsTo),
         search: async () => {
-            if (cookFirst) return false;
             await waitTicks(s, 2);
             return true;
         },
         stand: async spot => {
-            const p = pos();
-            if (!p) return false;
-            if (inFireHouse(p) && !(await openFireDoor())) return false;
             const at = pickFishingApproachTile(s, spot);
             if (!at) return false;
             await s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' });
@@ -5651,43 +5622,105 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const sardineTrash = () => inv().filter(i => i.id === COOKED_SARDINE || i.id === BURNT_SARDINE || (level('Cooking') >= SARDINE_TARGET_LEVEL && i.id === RAW_SARDINE));
     const cooked = () => RIVER_COOKED.reduce((n, id) => n + held(id), 0);
     const drop = (i: { slot: number }) => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
-    /** Cooks raw sardines on the Lumbridge fire until Cooking 15 (trout level), then drops the leftovers. */
-    const cookSardines = async () => {
-        const p0 = pos();
-        if (!p0 || Math.max(Math.abs(p0.worldX - LUMBRIDGE_FIRE.x), Math.abs(p0.worldZ - LUMBRIDGE_FIRE.z)) > 16) {
-            await walkTo(LUMBRIDGE_RIVER, 'the Lumbridge fire');
+    const locs = () => s.sdk.getState()?.nearbyLocs ?? [];
+    const fireAt = (x: number, z: number) => litFires(locs()).find(l => l.x === x && l.z === z);
+    const riverSpot = () => pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo);
+    const treeClient = s.client as Parameters<typeof treeEdgeDistance>[3];
+    /** The steps from `from` to the nearest of `trees` and on to the spot, and that tree. */
+    const wayPastTree = (from: { x: number; z: number }, trees: readonly NearbyLoc[], spot: NearbyNpc | undefined) => {
+        let best: { tree: NearbyLoc; steps: number } | undefined;
+        for (const tree of trees) {
+            const steps = treeEdgeDistance(from.x, from.z, tree, treeClient) + (spot ? Math.max(Math.abs(tree.x - spot.x), Math.abs(tree.z - spot.z)) : 0);
+            if (steps < (best?.steps ?? Infinity)) best = { tree, steps };
         }
-        for (let miss = 0; miss < 5 && !over() && level('Cooking') < SARDINE_TARGET_LEVEL && held(RAW_SARDINE) > 0;) {
+        return best;
+    };
+    /** A normal log from the tree on the way to the spots. A full pack gives up one fish for it. */
+    const chopLog = async (first: () => Promise<unknown>[] = () => []) => {
+        if (free() < 1 && !first().length) {
+            const spare = food().find(i => i.id === RIVER_BURNT) ?? food()[0] ?? inv().find(i => i.id === RAW_TROUT) ?? inv().find(i => i.id === RAW_SALMON);
+            if (!spare) throw Error('lumbridge fly: no free slot for a log');
+            await drop(spare);
+            await waitUntil(s, () => over() || free() > 0, { timeoutTicks: 4 });
+        }
+        return chopRiverLog(s, {
+            log: NORMAL_LOGS, over, first,
+            pick: trees => { const p = pos(); return p ? wayPastTree({ x: p.worldX, z: p.worldZ }, trees, riverSpot())?.tree : undefined; },
+        });
+    };
+    const refusedTiles = new Set<string>();
+    /** The fire for the next cook: one that burns close by, or a new one from the log of the pack or of the next tree. */
+    const riverFire = async (): Promise<NearbyLoc | undefined> => {
+        const steps = (l: NearbyLoc) => {
             const p = pos();
-            if (!p || (!inFireHouse(p) && !(await openFireDoor()))) { miss++; continue; }
-            const outside = !inFireHouse(p);
-            const raw = inv().find(i => i.id === RAW_SARDINE);
-            if (!raw) break;
-            const had = held(RAW_SARDINE), xp = cookingLeft();
-            await Promise.all([
-                ...sardineTrash().slice(0, USER_EVENT_CAP - 1).map(drop),
-                s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: LUMBRIDGE_FIRE.x, z: LUMBRIDGE_FIRE.z, locId: LUMBRIDGE_FIRE.id, reason: 'SDK' }),
-            ]);
-            await waitPastLevelBox(s, () => {
-                const me = pos();
-                return over() || held(RAW_SARDINE) < had || (outside && !!me && !inFireHouse(me) && !!shutFireDoor());
-            }, outside ? 32 : 6);
-            if (held(RAW_SARDINE) < had) {
+            return p && Math.abs(l.x - p.worldX) + Math.abs(l.z - p.worldZ) === 1 ? 0 : pickFishingApproachTile(s, l)?.steps ?? Infinity;
+        };
+        const near = () => litFires(locs()).map(l => ({ l, steps: steps(l) }))
+            .filter(f => f.steps <= RIVER_FIRE_STEPS).sort((a, b) => a.steps - b.steps)[0]?.l;
+        const burning = near();
+        if (burning) return burning;
+        if (held(NORMAL_LOGS) < 1 && !(await chopLog())) return undefined;
+        const spot = riverSpot(), trees = normalTrees(locs());
+        const lit = await lightRiverFire(s, {
+            log: NORMAL_LOGS, over, fireAt, refused: refusedTiles, lightTicks: RIVER_LIGHT_TICKS,
+            tile: (me, level) => planFireTile({
+                me, spot, radius: RIVER_FIRE_STEPS,
+                blocked: (x, z) => refusedTiles.has(`${x},${z}`) || tileKnownBlocked(level, x, z) || locs().some(l => l.x === x && l.z === z),
+                ...(trees.length ? { after: land => wayPastTree(land, trees, spot)!.steps } : {}),
+            }),
+        });
+        if (!lit) return near();
+        got.fires++;
+        return fireAt(lit.x, lit.z);
+    };
+    /** Cooks raw fish until `more` is false or no fire burns. `pick` names the next one and `drops` the slots to empty. */
+    const cookOnFire = async (more: () => boolean, pick: () => { id: number; slot: number } | undefined, drops: () => { slot: number }[]) => {
+        for (let miss = 0; miss < 5 && !over() && more();) {
+            const fire = await riverFire(), raw = pick();
+            if (!raw || over()) break;
+            if (!fire) { miss++; continue; }
+            const had = held(raw.id), xp = cookingLeft();
+            // A drop clears the pending action, so the drops of the last cook go out before the next one.
+            await Promise.all([...drops().slice(0, USER_EVENT_CAP - 1).map(drop), s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: fire.x, z: fire.z, locId: fire.id, reason: 'SDK' })]);
+            await waitPastLevelBox(s, () => over() || held(raw.id) < had || !fireAt(fire.x, fire.z), RIVER_FIRE_STEPS + 6);
+            if (held(raw.id) < had) {
                 miss = 0;
                 if (cookingLeft() < xp) got.cooked++;
                 else got.burnt++;
-            } else miss++;
+            } else if (fireAt(fire.x, fire.z)) miss++;
         }
-        while (!over() && sardineTrash().length > 0) {
-            const batch = sardineTrash().slice(0, USER_EVENT_CAP);
-            const lastBatch = sardineTrash().length <= USER_EVENT_CAP;
-            const spot = lastBatch ? pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo, cookingLeft() > 0) : undefined;
-            const at = spot && pickFishingApproachTile(s, spot);
-            const back = at && !shutFireDoor() ? [s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' })] : [];
-            const had = sardineTrash().length;
-            await Promise.all([...batch.map(drop), ...back]);
-            await waitUntil(s, () => over() || sardineTrash().length < had, { timeoutTicks: 4 });
+    };
+    /** The drops of the cooked fish, the log of the next knife resets, and the start of the way back to the spots. */
+    const backToSpots = async (drops: () => { slot: number }[]) => {
+        const batch = () => drops().slice(0, USER_EVENT_CAP - 2).map(drop);
+        if (held(NORMAL_LOGS) < 1) await chopLog(batch);
+        for (let tries = 0; tries < 8 && !over(); tries++) {
+            const left = drops().length, last = left <= USER_EVENT_CAP - 2;
+            const spot = last ? riverSpot() : undefined, at = spot && pickFishingApproachTile(s, spot);
+            const back = at && at.steps > 0 ? [s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' })] : [];
+            await Promise.all([...batch(), ...back]);
+            if (!left) return;
+            // A drop that lands in the fishing loop reads as a changed pack there.
+            await waitUntil(s, () => over() || drops().length < left, { timeoutTicks: 4 });
+            if (last && !drops().length) return;
         }
+    };
+    /** Cooks raw sardines until Cooking 15 (trout level), then drops the leftovers. */
+    const cookSardines = async () => {
+        if (!riverSpot()) await walkTo(LUMBRIDGE_RIVER, 'the river');
+        await cookOnFire(() => level('Cooking') < SARDINE_TARGET_LEVEL && held(RAW_SARDINE) > 0, () => inv().find(i => i.id === RAW_SARDINE), sardineTrash);
+        if (level('Cooking') >= SARDINE_TARGET_LEVEL) await backToSpots(sardineTrash);
+    };
+    let wieldTried = false;
+    /** An axe in an empty hand frees a slot for a fish. */
+    const wieldAxe = async () => {
+        if (wieldTried || (s.sdk.getState()?.equipment ?? []).some(i => i.slot === 3)) return;
+        const axe = inv().find(i => (RIVER_AXES as readonly number[]).includes(i.id));
+        const wield = axe?.optionsWithIndex?.find(o => /^wield$/i.test(o.text));
+        if (!axe || !wield) return;
+        wieldTried = true;
+        await s.direct({ type: 'useInventoryItem', slot: axe.slot, optionIndex: wield.opIndex, reason: 'SDK' });
+        await waitUntil(s, () => over() || !!wornAxe(), { timeoutTicks: 2 });
     };
     /** Leaves the cooked fish at the nearest bank and keeps the kit. The loop walks back to the river. */
     const bankFood = async () => {
@@ -5700,42 +5733,20 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         foodLoads--;
         got.banked += n - cooked();
     };
-    /** Cooks the raw fish of the pack on the fire, salmon first, and starts the walk back. */
+    /** Cooks the raw fish of the pack on a fire, salmon first, takes the next log and starts the walk back. */
     const cookLoad = async () => {
         const t0 = s.tick(), before = { ...got };
         // The load that finishes Cooking stays in the pack as food for the next rows, and a food load goes to the bank.
         const toBank = riverFoodLoad({ toBank: foodLoads, raw: rawHeld(), trout: held(RAW_TROUT), rawXp: rawXp(), cookingLeft: cookingLeft() });
         const keep = toBank || rawXp() >= cookingLeft();
-        const spent = () => food().filter(i => !keep || i.id === RIVER_BURNT).slice(0, USER_EVENT_CAP - 1);
-        for (let miss = 0; miss < 5 && !over() && rawHeld() > 0 && cookingLeft() > 0;) {
-            const p = pos();
-            if (!p || (!inFireHouse(p) && !(await openFireDoor()))) { miss++; continue; }
-            const outside = !inFireHouse(p);
+        const spent = () => food().filter(i => !keep || i.id === RIVER_BURNT);
+        await cookOnFire(() => rawHeld() > 0 && cookingLeft() > 0,
             // Salmon takes Cooking 25.
-            const raw = inv().find(i => i.id === RAW_SALMON && level('Cooking') >= 25) ?? inv().find(i => i.id === RAW_TROUT);
-            if (!raw) break;
-            const had = rawHeld(), xp = cookingLeft();
-            // A drop clears the pending action, so the drops of the last cook go out before the next one.
-            await Promise.all([...spent().map(drop), s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: LUMBRIDGE_FIRE.x, z: LUMBRIDGE_FIRE.z, locId: LUMBRIDGE_FIRE.id, reason: 'SDK' })]);
-            await waitPastLevelBox(s, () => {
-                const me = pos();
-                return over() || rawHeld() < had || (outside && !!me && !inFireHouse(me) && !!shutFireDoor());
-            }, outside ? 32 : 6);
-            if (rawHeld() < had) {
-                miss = 0;
-                if (cookingLeft() < xp) got.cooked++;
-                else got.burnt++;
-            } else miss++;
-        }
+            () => inv().find(i => i.id === RAW_SALMON && level('Cooking') >= 25) ?? inv().find(i => i.id === RAW_TROUT), spent);
         got.loads++;
-        console.log(`RIVER_COOK ${JSON.stringify({ ticks: s.tick() - t0, cooked: got.cooked - before.cooked, burnt: got.burnt - before.burnt, keep, cookingLeft: cookingLeft(), fishingLeft: fishingLeft() })}`);
-        if (over() || done() || toBank) return;
-        const drops = spent();
-        const spot = pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo, cookingLeft() > 0), at = spot && pickFishingApproachTile(s, spot);
-        const back = at && !shutFireDoor() ? [s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' })] : [];
-        await Promise.all([...drops.map(drop), ...back]);
-        // A drop that lands in the fishing loop reads as a changed pack there.
-        if (drops.length) await waitUntil(s, () => over() || spent().length === 0, { timeoutTicks: 4 });
+        const t1 = s.tick();
+        if (!over() && !done() && !toBank) await backToSpots(spent);
+        console.log(`RIVER_COOK ${JSON.stringify({ ticks: s.tick() - t0, logTicks: s.tick() - t1, cooked: got.cooked - before.cooked, burnt: got.burnt - before.burnt, fires: got.fires - before.fires, keep, cookingLeft: cookingLeft(), fishingLeft: fishingLeft() })}`);
     };
 
     const cheapestRaw = (st: BotWorldState) => (st.inventory.length < 28 ? [] : [
@@ -5784,7 +5795,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                 continue;
             }
             if (lackNow()) await split.time('kit', () => ensureKit(LUMBRIDGE_RIVER));
-            const spotSeen = () => !!pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo, cookingLeft() > 0);
+            const spotSeen = () => !!riverSpot();
             if (!spotSeen()) await split.time('walk', async () => {
                 // The walk ends where the first spot comes into view, so a north school needs no way back.
                 const walk = () => defaultApproach(s, LUMBRIDGE_RIVER, () => over() || spotSeen(), cfg.deps);
@@ -5802,6 +5813,9 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const load = lumbridgeLoad({ trout: held(RAW_TROUT), salmon: held(RAW_SALMON), free: free(), fishingLeft: fishingLeft(), cookingLeft: cookingLeft() });
             lastLoad = load.last;
             if (load.catches > 0 && !(stopped && rawHeld() > 0)) {
+                // The knife reset takes a log. A run starts without one, and a stop beside a fire leaves none.
+                await wieldAxe();
+                if (held(NORMAL_LOGS) < 1 && !(await split.time('cook', () => chopLog())) && !over()) throw Error('lumbridge fly: no tree beside the river gave a log');
                 try {
                     await split.time('fish', () => fishLoad(load.catches));
                 } catch (e) {
@@ -5810,7 +5824,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                     const mends = /pack capacity|bait exhausted|no compatible native spot|dispatch limit|health or plane changed|protected assets changed|target unobserved/;
                     if (fishingLeft() < seen) faults = 0;
                     if (over() || !mends.test(String(e)) || ++faults > 6) throw e;
-                    if (!cookFirst) console.log(`RIVER_FISH_AGAIN ${JSON.stringify({ why: String(e), faults, raw: rawHeld() })}`);
+                    console.log(`RIVER_FISH_AGAIN ${JSON.stringify({ why: String(e), faults, raw: rawHeld() })}`);
                 }
                 seen = fishingLeft();
             }
@@ -5835,7 +5849,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     // `stopped ... died=false` is the line of a safe stop (scripts/route/retry-safe-stop.ts): the same step goes on after it.
     // A cast or a walk that the stop cuts off throws, so the stop decides and not the failure.
     const line = `${!ok && !died && (stop() || used() >= cap) ? 'stopped ' : ''}lumbridge_${kitFor ? 'kit' : 'fly'} ok=${ok} level=${level('Fishing')} cooking=${level('Cooking')} cooked=${got.cooked} burnt=${got.burnt}`
-        + ` loads=${got.loads} food=${cooked()} raw=${rawHeld()} feathers=${held(FEATHERS)} coins=${held(COINS)}`
+        + ` loads=${got.loads} fires=${got.fires} food=${cooked()} raw=${rawHeld()} feathers=${held(FEATHERS)} coins=${held(COINS)}`
         + ` ticks=${used()} kitTicks=${kit} walkTicks=${walk} fishTicks=${fish} cookTicks=${cook} bankTicks=${bank} banked=${got.banked} otherTicks=${Math.max(0, used() - kit - walk - fish - cook - bank)}`
         + `${unmet ? ` unmet=${unmet}` : ''}${failure ? ` failure=${failure}` : ''}${ok ? '' : ` died=${died}`}`;
     return {
@@ -6255,8 +6269,7 @@ export async function runFishingSession(s: Session, cfg: NormalizedGatherConfig,
             if ((rawMethod === 'karambwanji' || rawMethod === 'karambwan') && (resolveSetting(cfg, 'BANKED') === '1' || cfg.handling === 'bank')) {
                 return runBankedKarambwanFishing(s, rawMethod, cfg, stop);
             }
-            if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') checkRiverFire(cfg);
-    if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);
+            if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);
             if (
                 (rawMethod === 'fly' || rawMethod === 'riverBait') &&
                 (resolveSetting(cfg, 'BANKED') === '1' || resolveSetting(cfg, 'FISH_BANK') === 'shilo' || cfg.handling === 'bank')
