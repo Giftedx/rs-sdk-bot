@@ -1067,6 +1067,11 @@ async function walkLocal(s: Session, dest: Point, radius: number, stop: () => bo
 export const lighthouseGuardDue = (p: Parameters<typeof inLighthouseCavern>[0], dest: Point): boolean =>
     inLighthouseCavern(p) && !inLighthouseCavern({ worldX: dest.x, worldZ: dest.z, level: dest.level });
 
+const inTrollGround = (p: Pos) => inBox(p, 2820, 3600, 2925, 3725);
+/** A travel out of the troll camp. The Thrower Trolls beside the way only shoot, and the planner refuses the walk to an account
+ *  with 64 Hitpoints and no food unless Protect from Missiles is on. Case extra:slayer-trolls-hungry-exit. */
+export const trollGuardDue = (p: Pos, dest: Point): boolean => inTrollGround(p) && !inTrollGround({ worldX: dest.x, worldZ: dest.z, level: dest.level });
+
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
     if (stop()) throw Error('Slayer travel stopped');
     const pastWest = () => dest === TROLL_ARENA_WEST && trollApproach(s.sdk.getState()?.player) !== 'west';
@@ -1074,13 +1079,17 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
     const ac = new AbortController();
     // The end of a hunt drops its prayer, and the small dagannoths shoot: a teleport out took 15 unprotected hits, from 38 to
     // 19 HP, and the run stopped (extra:slayer-row-spare-alch seed 7). The prayer holds until the account is out.
-    let guard = lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles) : null;
+    const trolls = trollGuardDue(s.sdk.getState()?.player, dest);
+    let guard = trolls ? protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady')
+        : lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles) : null;
     const off = s.onTick(() => {
         if (stop() || pastWest()) ac.abort();
-        if (guard && !inLighthouseCavern(s.sdk.getState()?.player)) { guard.release(); guard = null; }
+        if (guard && !(trolls ? inTrollGround : inLighthouseCavern)(s.sdk.getState()?.player)) { guard.release(); guard = null; }
     });
     try {
         const world = await getWorld();
+        // The planner prices the walk by the prayers that are on.
+        if (trolls) await waitUntil(s, st => st.prayers?.activePrayers?.[PROTECT.missiles] === true, { timeoutTicks: 4 });
         const p = s.sdk.getState()?.player;
         if (!p) throw Error('Slayer travel needs player location');
         // Fast local pathing inside enclosed dungeons avoids multi-hop planner detours.
