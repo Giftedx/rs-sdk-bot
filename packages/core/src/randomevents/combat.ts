@@ -283,7 +283,7 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
         const protectedMelee = protectedFromMelee(st) || pulseCoversMelee(ctx.session.sdk);
         let strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
-        // The prayer guard flicks Protect from Melee, so most states show it off. Against melee-only attackers it counts
+        // The prayer guard has Protect from Melee on only at the hits, so most states show it off. Against melee-only attackers it counts
         // while no hit has got through since the attack began and one more hit cannot kill; a hit ends the credit. An
         // attacker that is not in reach yet cannot kill, and the guard has the prayer on when it is.
         if (strongest > 0 && hp >= since && guardProtectsMelee(st)

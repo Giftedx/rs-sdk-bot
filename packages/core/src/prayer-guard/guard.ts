@@ -106,7 +106,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Holds of a loop that sends its own prayers (hold.ts): while one is on, the guard sends no input.
     let holders = 0;
     let flicksPaused = false;
-    // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
+    // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
     const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
@@ -238,6 +238,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             intents.set(PROTECT.melee, { on: true, at: now });
             owned.set(PROTECT.melee, now);
             betweenHits = false;
+            // The next button waits for the action, as after a flick.
+            flickAt = now;
             return;
         }
         if (!active.length) return;
@@ -592,7 +594,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // If a useItemOnLoc/interactLoc target loc was visible when sent and has transformed/disappeared (e.g. Waterfall rock 1996 ->
         // roped rock 1997, or Legends' Quest Yommi totem 2954 -> damaged_earth), or the useItemOnLoc item was consumed/transformed
         // (e.g. goldbowlbless_pure -> goldbowlbless_empty on Yommi sapling 2946), the interaction already ran on the server.
-        // Clearing pending keeps 0-drain prayer flicking without resending refused OpLocU/OpLoc into p_delay/~forcemove.
+        // Clearing pending lets the guard send its prayers without resending refused OpLocU/OpLoc into p_delay/~forcemove.
         if (pending.kind === 'other' && (pending.type === 'useItemOnLoc' || pending.type === 'interactLoc') && pending.action) {
             const pa = pending.action;
             const { useSlot, useItemId } = pending;

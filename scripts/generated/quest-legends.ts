@@ -269,7 +269,6 @@ try {
             const refusedUntil = new Map<number, number>();
             const npcFirstSeen = new Map<string, number>();
             for (let t = 0; t < ticks && !done(); t++) {
-                const eats0 = q.stats.eats;
                 await q.guard(label);
                 if (texts.length > refuseMark) {
                     const fresh = texts.slice(refuseMark);
@@ -285,15 +284,14 @@ try {
                     }
                 }
                 const d: any = q.s.sdk.getDialog();
-                let acted = q.stats.eats !== eats0;
                 const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
-                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
+                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
                 if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
                 if (!playerDelayed && o.boost && tick() - sip >= 3) {
                     const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
-                    if (b) { sip = tick(); acted = true; await held1(b); }
+                    if (b) { sip = tick(); await held1(b); }
                 }
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }

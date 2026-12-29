@@ -866,7 +866,7 @@ const DEMON_STRENGTH_PRAYERS: readonly [number, number][] = [[10, 31], [4, 13], 
 const DEMON_ATTACK_PRAYERS: readonly [number, number][] = [[11, 34], [5, 16], [2, 7]];
 const DEMON_PFMAGIC = 12;
 
-/** Highest Strength + Attack prayer indices unlocked at `prayerLevel` (for 0-drain melee kiting). */
+/** Highest Strength + Attack prayer indices unlocked at `prayerLevel`. */
 export function demonOffencePrayers(prayerLevel: number): number[] {
     const out: number[] = [];
     const str = DEMON_STRENGTH_PRAYERS.find(([, lv]) => prayerLevel >= lv)?.[0];
