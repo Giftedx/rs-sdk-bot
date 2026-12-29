@@ -2783,8 +2783,8 @@ FAVOUR_CASES.push({
 });
 
 // The Runecraft row and the Slayer row after it, from the bank of a whole run (hosted run 52378149396, seed 8) at the start of
-// each. IRONMAN_PUBLIC_PLAN=trial plays them in the order and with the cuts of the next account: there the lamps of One Small
-// Favour can be in either row.
+// each. IRONMAN_PUBLIC_PLAN with an order and its cuts plays them as the next account does: there the lamps of One Small Favour
+// can be in either row.
 const LATE_BANK: readonly (number | readonly [number, number])[] = [
   1171, 1205, 292, 297, 294, 1601, 76, 589, 298, 1468, 1469, 413, 552, 1277, 309, 2409, 2411, 788, 786, 784, 785, 787, 4021, 4031, 4020, 592, 676, 677, 687, 669, 670, 4035,
   759, 769, 440, 607, 605, 608, 611, 616, 1843, 1848, 1839, 1542, 2231, 1844, 1845, 1846, 602, 15, 16, 17, 1939, 1733, 2890, 35, 2888, 2886, 2887, 1785, 1775, 1357, 1586, 1588,
@@ -2795,11 +2795,19 @@ const LATE_BANK: readonly (number | readonly [number, number])[] = [
   [1777, 2], [1925, 5], [56, 7], [313, 24], [847, 10], [2351, 2], [560, 16], [40, 25], [52, 10], [78, 6], [205, 3], [217, 3], [884, 650], [2313, 2], [1621, 5], [2323, 3],
   [960, 8], [199, 2], [1623, 2], [1627, 3], [1480, 3], [557, 2],
 ];
+/** The quest values of the same bank. The arena door of Troll Stronghold talks to an account that never opened it (318). */
+const LATE_VARPS: Readonly<Record<number, number>> = {
+  5: 10, 14: 7, 17: 14, 26: 80, 27: 1, 29: 2, 30: 80, 31: 100, 32: 3, 34: 1, 60: 3, 62: 6, 63: 6, 65: 10, 66: 524286, 68: 16, 71: 4, 72: 2, 80: 4, 81: 1, 101: 111, 107: 5,
+  111: 9, 112: 7, 113: 1, 116: 15, 117: 500, 122: 7, 130: 4, 131: 9, 133: 158, 134: 73941, 139: 75, 144: 100, 145: 4, 147: 6, 148: 11, 149: 256, 150: 160, 151: 2, 152: 1,
+  159: 12, 160: 2, 161: 10, 165: 30, 175: 12, 176: 10, 184: 3, 186: 1, 187: 1, 188: 15, 192: 2, 197: 30, 198: 2208, 212: 14, 213: 916470, 214: 2, 226: 7, 264: 5, 281: 1000,
+  288: 107, 291: 131, 299: 1073918, 302: 61, 303: 4, 307: 10, 314: 80, 315: 8, 317: 50, 318: 63, 328: 15, 329: 6, 335: 110, 336: 2055, 337: 10, 338: 5, 339: 85, 340: 568328453,
+  365: 10, 371: 85911, 372: 6712247, 373: 745, 374: 20488, 385: 45,
+};
 const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
   key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
   scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], timeoutMs: 1_200_000, output,
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && done.test(s),
-  presetConfig: { varps: FAVOUR_CASES.at(-1)!.presetConfig!.varps, ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
+  presetConfig: { varps: { ...questPointVarps(147), ...LATE_VARPS, 416: 0, 417: 0 }, ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
     bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
 });
 const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
