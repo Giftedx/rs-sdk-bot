@@ -1165,7 +1165,8 @@ try {
             }
             const statuePfm = q.prayerGuardOn() && !inCell() ? q.protectPrayer(PFM) : null;
             try {
-                await walkStop('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
+                // From Garkor the way south of him is as long, and an elder guard can stand in its gate (2802,2758).
+                await walkStop('to the gorilla statue', [...(asMonkey ? [{ x: 2804, z: 2770, tol: 2 }] : []), { x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
                 for (let i = 0; i < 3 && pts() < base && !inCell() && q.near(STATUE.x, STATUE.z, 3); i++) {
                     await q.guard('gorilla statue');
                     const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
