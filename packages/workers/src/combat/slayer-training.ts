@@ -37,7 +37,7 @@ import { PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
-import { reconcileCombatLoadout } from './gear';
+import { prayerRobes, reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
@@ -3037,6 +3037,10 @@ export function slayerMinCoinReserve(ownedIds: ReadonlySet<number>): number {
     return hasTier1 ? 100 : 500;
 }
 
+/** The protection stops the melee hits, so the body and legs give Prayer bonus and not armour. */
+const slayerRobes = (s: Session) => prayerRobes([...s.sdk.getEquipment(), ...s.sdk.getInventory(), ...(s.bankObservation?.()?.items ?? s.bankView?.() ?? [])],
+    { prayer: s.sdk.getSkill('Prayer')?.baseLevel ?? 1, defence: s.sdk.getSkill('Defence')?.baseLevel ?? 1 }, questFlags(s.client));
+
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
     const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
@@ -3062,7 +3066,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
-            leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true, allowSharedXp: true } });
+            leaveBankOpen: true, strict: true, label: 'Slayer', stop, pin: slayerRobes(s), loadout: { requireWeapon: true, allowSharedXp: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
         observedBank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? observedBank;
         const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts, s.sdk.getEquipment());
