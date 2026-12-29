@@ -54,6 +54,7 @@ import {
     displacedWornForEarlyWeapon,
     bareAfterGathers,
     COINS,
+    ARMED_QUESTS,
     fireMeleeWeapon,
     fireQuestMelee,
     fireQuestPack,
@@ -1830,7 +1831,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
-            return questWornKit(quest, melee, melee ? fireMeleeWeapon(owned, baseLevel) : undefined);
+            const armed = ARMED_QUESTS.has(quest);
+            return questWornKit(quest, melee, melee || armed ? fireMeleeWeapon(owned, baseLevel, { oneHanded: armed }) : undefined);
         };
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
         const build = buildPack(quest, baseLevel).filter((i) => !spent.includes(i.id));
