@@ -287,7 +287,8 @@ try {
         // The pen beside the bank holds three cages. The way to the Slagilith passes both again and brings the rest of the
         // kit: twelve ores, two tools for the mine and the tea herbs fill the pack of this trip.
         const keys = ['steel', 'guam', 'marentill', 'harralander', 'bowl', 'chisel'];
-        const wanted = Math.max(0, 3 * steelShort() - held(ITEM.ironOre) - held(ITEM.coal)) + short('guam', 'marentill', 'harralander', 'bowl').length;
+        let wanted = Math.max(0, 3 * steelShort() - held(ITEM.ironOre) - held(ITEM.coal));
+        for (const n of short('guam', 'marentill', 'harralander', 'bowl')) wanted += kitShort(n, held);
         if (supplyStopDue({ bankKnown: !!bank, takes: bankTakes(keys).length, free: 28 - q.inv().length, wanted })) {
             if (fav() === 0 && q.cheb(PIGEON_PEN.x, PIGEON_PEN.z) > 60) await go('pigeon pen', { ...PIGEON_PEN, tol: 1 });
             if (fav() === 0) await pigeons(2, 40);
