@@ -2104,7 +2104,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // No laws: each altar trip leaves on foot and needs a dose for the way out and in. Four doses pay the first way only.
     {
       key: 'extra:slayer-hellhounds-purse', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['65', 'CAP=9000'], timeoutMs: 180_000, bankSeen: true,
+      scriptArgs: ['72', 'CAP=12000'], timeoutMs: 180_000, bankSeen: true,
       pass: s => ok(s) && /SLAYER_PURSE \{/.test(s) && /MILESTONE slayer task=hellhounds credited=40/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2896, z: 3440, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
