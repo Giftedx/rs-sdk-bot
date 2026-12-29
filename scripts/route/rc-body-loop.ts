@@ -67,7 +67,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<'ready
 /** Mines and crafts the essence that the laws of the loop need, or below Runecraft 54 the essence to the next altar. The
  *  banked essence of a stopped batch counts. With no Falador Teleport for the way to the altar it mines at Varrock, which is
  *  nearer to each altar than Yanille. */
-async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, runes: 'law' | 'air' = 'law'): Promise<number> {
+async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, runes: 'law' | 'air' = 'law', goalXp?: number): Promise<number> {
     const start = s.tick(), left = () => Math.max(1, cap - (s.tick() - start));
     const banked = async (work: (q: ReturnType<typeof prepHandle>, owned: Record<number, number>) => Promise<void>) => {
         const q0 = await openQuest({ session: s, ownsSession: false, name: account, cap: left(), eatAt: 0, food: [] });
@@ -85,7 +85,7 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     const hasFalador = (owned: Record<number, number>) => FALADOR_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     await banked(async (q, owned) => {
         if (altar === 'law' && !owned[LAW_TALISMAN]) await q.fail('the bank has no law talisman for the law batch');
-        essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, undefined, keepLaws) : lowBatchEssence(xp0);
+        essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, goalXp, keepLaws) : lowBatchEssence(xp0);
         held = owned[ESSENCE] ?? 0;
         falador = hasFalador(owned);
     });
@@ -152,7 +152,8 @@ export async function runLawStock(account: string, stock: number, cap = 6_000): 
     let essence = 0, failure: string | undefined;
     try {
         if ((s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) < 54) throw Error('the Law altar needs Runecraft 54');
-        essence = await bankBatch(s, account, cap, stock);
+        // The XP of the batch is no aim here, so the goal is the XP that the account has.
+        essence = await bankBatch(s, account, cap, stock, 'law', s.sdk.getSkillXp('Runecraft') ?? 0);
     } catch (e) {
         failure = String(e).slice(0, 300);
     }

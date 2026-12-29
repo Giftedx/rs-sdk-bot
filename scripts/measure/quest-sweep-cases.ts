@@ -2802,14 +2802,16 @@ FAVOUR_CASES.push({
     inventory: FEW_LAWS.inventory!.map(i => i.id === 563 ? { ...i, count: 40 } : i), bank: LAW_BATCH_BANK },
 }, ...([
   // A batch that stopped in the essence mine, and one that stopped before the Law altar with half of its laws made.
-  ['extra:law-stock-resume-mine', 2913, 4839, [[1265, 1], [1436, 10]], [[1436, 28], [563, 38], [556, 325], [555, 26]], 75],
-  ['extra:law-stock-resume-entrana', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50],
-] as const).map(([key, x, z, pack, bank, essence]): BenchCase => ({
+  ['extra:law-stock-resume-mine', 2913, 4839, [[1265, 1], [1436, 10]], [[1436, 28], [563, 38], [556, 325], [555, 26]], 75, 99],
+  ['extra:law-stock-resume-entrana', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50, 99],
+  // At Runecraft 54 the stock takes the same essence: it holds none for the training to 99.
+  ['extra:law-stock-level-54', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50, 54],
+] as const).map(([key, x, z, pack, bank, essence, runecraft]): BenchCase => ({
   key, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['LAW_STOCK=104', 'CAP=6000'], timeoutMs: 300_000,
   pass: (s: string) => new RegExp(`^RESULT ok law-stock .*"essence":${essence},`, 'm').test(s),
   output: /law-stock .*"ticks":(\d+)/,
   // 64: the place of the wizard in Yanille, where the portal of the mine leads (essence_mine.rs2).
-  presetConfig: { ...FEW_LAWS, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
+  presetConfig: { ...FEW_LAWS, skills: { ...FEW_LAWS.skills, Runecraft: runecraft }, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
     bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
 })));
 
