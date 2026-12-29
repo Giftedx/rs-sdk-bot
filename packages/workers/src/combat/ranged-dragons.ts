@@ -212,6 +212,8 @@ export type RangedDragonsOptions = {
     prayerBones?: { pendingXp: number | 'quests' };
     /** Keep doing trips until the account owns at least this many dragon bones (a quest item such as Watch Tower's). */
     dragonBonesMin?: number;
+    /** CROWD=<n>: the other players at the camp of a practice run. They are gone when a run starts on the safespot. */
+    practiceCrowd?: number;
     stop?: () => boolean;
 };
 
@@ -930,6 +932,7 @@ export function parseRangedDragonsOptions(
     const prayerPendingXp = env.PRAYER_PENDING_XP === 'quests' ? 'quests' as const : Number(env.PRAYER_PENDING_XP ?? 0);
     // DRAGON_BONES_MIN=N: keep doing trips past the Ranged target until the account owns N dragon bones.
     const dragonBonesMin = Number(env.DRAGON_BONES_MIN ?? 0);
+    const practiceCrowd = Number(env.CROWD ?? 0);
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 500
@@ -943,6 +946,7 @@ export function parseRangedDragonsOptions(
         || (rawArrow && !(BLACK_ARROWS as readonly string[]).includes(rawArrow))
         || (prayerPendingXp !== 'quests' && (!Number.isSafeInteger(prayerPendingXp) || prayerPendingXp < 0))
         || !Number.isSafeInteger(dragonBonesMin) || dragonBonesMin < 0
+        || !Number.isSafeInteger(practiceCrowd) || practiceCrowd < 0
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
     }
@@ -964,6 +968,7 @@ export function parseRangedDragonsOptions(
         ...(!buryExcessBones ? { buryExcessBones: false } : {}),
         ...(prayerBones ? { prayerBones: { pendingXp: prayerPendingXp } } : {}),
         ...(dragonBonesMin > 0 ? { dragonBonesMin } : {}),
+        ...(practiceCrowd > 0 ? { practiceCrowd } : {}),
     };
 }
 
@@ -1383,8 +1388,9 @@ const CAMP_CROWD_LOOK_TICKS = 3;
 /** The rests of one row. After them the camp plays beside the crowd. */
 export const CAMP_RESTS = 8;
 /** The other players at the camp when they leave no room for this account, else none. */
-export function campCrowd(st: Parameters<typeof playersInView>[0], self: string): string[] {
-    const box: SiteBox = RESOURCE_SITES['blue-dragons'], others = playersIn(playersInView(st), box, new Set([self.toLowerCase()]));
+export function campCrowd(st: Parameters<typeof playersInView>[0], self: string, practice = 0): string[] {
+    const box: SiteBox = RESOURCE_SITES['blue-dragons'];
+    const others = practice ? Array.from({ length: practice }, (_, i) => `practice ${i + 1}`) : playersIn(playersInView(st), box, new Set([self.toLowerCase()]));
     return others.length > (box.room ?? 0) ? others : [];
 }
 /** The RESULT text of a rest: the runner logs out, waits for the census of the camp, and starts the step again. */
@@ -2522,8 +2528,10 @@ export async function runRangedDragons(
         // needs a kit that a rerun resumes with (campResumeArrow) and a goal that more than the current dragon must pay.
         // It starts when the waits of this session have cost as much as the relog (relog-cost.ts): the crowd can leave first.
         const crowdRest = (waited: number): boolean => {
-            if (!mayRest || !relogBeatsWait(waited) || targetXp - currentXp() < 2 * BLUE_DRAGON_RANGED_XP || !isLiveWorld(accountServer(s.name))) return false;
-            const st = s.sdk.getState(), others = campCrowd(st, st?.player?.name ?? s.name);
+            if (!mayRest || !relogBeatsWait(waited) || targetXp - currentXp() < 2 * BLUE_DRAGON_RANGED_XP) return false;
+            const live = isLiveWorld(accountServer(s.name)), practice = live || resume ? 0 : opts.practiceCrowd ?? 0;
+            if (!live && !practice) return false;
+            const st = s.sdk.getState(), others = campCrowd(st, st?.player?.name ?? s.name, practice);
             if (!others.length || !campResumeArrow(opts, st?.player, s.sdk.getInventory(), s.sdk.getEquipment(), s.sdk.getSkill('Hitpoints')?.level ?? 0)) return false;
             mayRest = nextWait(`${acct}:blue-dragons`, CAMP_RESTS) > 0;
             if (mayRest) crowd = others;

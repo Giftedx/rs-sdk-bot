@@ -2431,15 +2431,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // The start of live Haggisnt's row after Lowe's low shelf: Ranged 92, Prayer 80, 155 iron arrows, 70 longbows, 403 coins
     // and no ranging armour. The camp needs about 500 arrows, so the armour visit at Dargaud decides the number of trips.
-    {
-      key: 'extra:ranged-dragons-poor', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
-      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=92->99 /.test(s),
-      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 92, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
-        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 155 }, { id: 1590, count: 1 }, { id: 847, count: 70 }, { id: 995, count: 403 },
-          { id: 329, count: 24 }, { id: 379, count: 20 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
-    },
+    // -crowd: three other players hold the camp. The account logs out on the safespot, and the next entry goes on there.
+    ...(['', '-crowd'] as const).map((name): BenchCase => {
+      const args = ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'], script = 'scripts/route/ranged-dragons.ts';
+      const done = (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=9\d->99 /.test(s);
+      return {
+        key: 'extra:ranged-dragons-poor' + name, preset: 'fresh_lumbridge', timeoutMs: 900_000,
+        ...(name ? {
+          script: 'scripts/measure/cut-step.ts', scriptArgs: ['20000', `${script} ${args.join(' ')} CROWD=3`], output: /RESULT ok cut-step .*"ticks":(\d+)/,
+          pass: (s: string) => done(s) && /^CUT1\| RESULT fail ranged-dragons .*contested .*site=blue-dragons/m.test(s) && /^RESULT ok cut-step /m.test(s),
+        } : { script, scriptArgs: args, output: /RESULT ok ranged-dragons .*ticks=(\d+)/, pass: done }),
+        presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 92, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
+          bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 155 }, { id: 1590, count: 1 }, { id: 847, count: 70 }, { id: 995, count: 403 },
+            { id: 329, count: 24 }, { id: 379, count: 20 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
+      };
+    }),
     // The refill with no coins and no longbows: the Ardougne knights pay for it, past the failed picks (live HaggisBTW stole
     // nothing after its first failed pick and came back with 0 arrows).
     {
