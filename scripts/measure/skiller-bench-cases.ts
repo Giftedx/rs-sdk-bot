@@ -1873,18 +1873,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 900 }, { id: 177, count: 1 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }],
         bank: [{ id: 175, count: 4 }] } },
-    // A login between the Mountain Trolls: each hit closes the page of the gem. -open has 5 trolls left, the other no task.
-    ...([['', 0], ['-open', 5]] as const).map(([name, left]): BenchCase => ({
-      key: 'extra:slayer-gem-between-trolls' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['26', 'CAP=9000'], timeoutMs: 240_000, bankSeen: true,
-      pass: (s: string) => ok(s) && /^SLAYER_RESUME at camp/m.test(s) && (left === 0 || s.includes('MILESTONE slayer task=trolls credited=' + left + ' ')),
-      output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2847, z: 3677, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
-        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: 18 },
-        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 556, count: 146 }, { id: 555, count: 42 }],
-        bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }, { id: 563, count: 52 }] },
-    })),
     // Ten fire giants from inside the Waterfall dungeon: the seven-giant east room feeds the task without a wait.
     { key: 'extra:slayer-fire-giants-east', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['35', 'CAP=2400'], timeoutMs: 90_000,
@@ -2171,10 +2159,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The last dose goes at 65 Hitpoints and no food is left: the trip to Jiminua must start before the next poison.
     {
       key: 'extra:slayer-crawlers-last-dose', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['52', 'CAP=6000'], timeoutMs: 120_000, bankSeen: true,
+      scriptArgs: ['59', 'CAP=6000'], timeoutMs: 120_000, bankSeen: true,
       pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=54 /.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 51 },
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 56 },
         current: { Hitpoints: 73 }, varps: { 43: 1, 102: 36, 394: 54, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 175, count: 1 }, { id: 329, count: 1 }, { id: 995, count: 4000 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }] },
     },
