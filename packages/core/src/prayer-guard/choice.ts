@@ -89,8 +89,10 @@ export const STATE_LAG = 2;
 
 const EMPTY_PRAYERS: number[] = [];
 
-// The active prayers: the state, with each prayer input of the last STATE_LAG ticks applied.
-export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now: number): number[] {
+// The active prayers: the state, with each prayer input of the last STATE_LAG ticks applied. `onLag` is that time for an
+// input that turned a prayer on: the server drops a button in a delay (a door, a wall), and one more button would then
+// turn the prayer the wrong way.
+export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now: number, onLag = STATE_LAG): number[] {
     const active: readonly boolean[] = st?.prayers?.activePrayers ?? EMPTY_PRAYERS;
     if (intents.size === 0) {
         let out: number[] | null = null;
@@ -102,7 +104,7 @@ export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now
     for (let i = 0; i < len; i++) {
         const intent = intents.get(i);
         if (intent) {
-            if (now - intent.at > STATE_LAG) {
+            if (now - intent.at > (intent.on ? onLag : STATE_LAG)) {
                 intents.delete(i);
                 if (active[i]) raw.push(i);
             } else if (intent.on) {
@@ -114,7 +116,7 @@ export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now
     }
     let appended = false;
     for (const [i, v] of intents) {
-        if (now - v.at > STATE_LAG) { intents.delete(i); continue; }
+        if (now - v.at > (v.on ? onLag : STATE_LAG)) { intents.delete(i); continue; }
         if (i >= len && v.on) { raw.push(i); appended = true; }
     }
     if (appended) raw.sort((a, b) => a - b);

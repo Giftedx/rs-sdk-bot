@@ -1789,6 +1789,28 @@ test('adjacent Pickpocket clears pending immediately so Guard dog attack flicks 
     guard.stop();
 });
 
+test('buttons that the server drops in the delay of a wall leave no wrong side: the next door click has the prayer on', () => {
+    for (const lost of [1, 2, 3, 4, 5]) {
+        const { w, s, client, advance } = world({ level: 45, points: 28 });
+        const origExec = client.executeBotAction;
+        let drop = lost;
+        client.executeBotAction = (a: any) => {
+            if (a?.type === 'togglePrayer' && drop > 0) { drop--; return { success: true }; }
+            return origExec.call(client, a);
+        };
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 8 }]]) as any });
+        w.hp = 23;
+        w.npcs = [cow(32768 + 7)];
+        for (let i = 0; i < 20 && drop > 0; i++) advance();
+        advance();
+        w.npcs = [{ ...cow(32768 + 7), tileX: 3203, tileZ: 3200, distance: 3 }];
+        advance(1);
+        client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1530, optionIndex: 1, reason: 'SDK' });
+        advance(2);
+        expect([lost, on(w)]).toEqual([lost, [PROTECT.melee]]);
+    }
+});
+
 test('dropped off-toggle during beforeInput or calm transition stays owned and turns off after state lag', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45 });
     const origExec = client.executeBotAction;
