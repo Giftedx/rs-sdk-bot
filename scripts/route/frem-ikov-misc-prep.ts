@@ -8,7 +8,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
-import { isGameText } from '../../packages/core/src/game-messages';
+import { messageCursor, refusalStepSince } from '../../packages/core/src/attack-refusal';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -18,7 +18,6 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
-import { classifyDruidRefusal, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -864,20 +863,6 @@ const RANGED_XP_PER_DAMAGE = 4 * 25;
 export function firedArrowsKill(o: { hitpoints: number | undefined; rangedXpGained: number }): boolean {
     return o.hitpoints !== undefined && o.hitpoints > 0 && o.rangedXpGained >= o.hitpoints * RANGED_XP_PER_DAMAGE;
 }
-/**
- * The step after an attack that the game refused, or null when no refusal came after `cursor`. In a single-combat area an NPC that
- * hit the player blocks an attack on another one for 8 ticks, also after its death. The fight then never starts.
- */
-export function huntRefusalStep(o: {
-    messages: readonly { type?: number; text?: string; sender?: string; observationId?: number; tick?: number }[];
-    cursor: number; attackerIndex?: number; stateTick: number; lastDamageTick: number;
-}): DruidRefusalStep | null {
-    for (const m of o.messages) {
-        const refusal = (m.observationId ?? m.tick ?? -1) > o.cursor && isGameText(m as any) ? classifyDruidRefusal(m.text) : null;
-        if (refusal) return druidRefusalStep(refusal, o);
-    }
-    return null;
-}
 /** A hunt takes all its arrows: 20 roots cost about 800, and each return to the bank for more costs about 200 ticks. */
 export const HUNT_ARROW_CARRY = 2_000;
 /** Longest walk to a drop. The way between the two rooms of the ice dungeon is about 26 tiles round the wall. */
@@ -1212,7 +1197,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     lastNpcX = npc.x;
                     lastNpcZ = npc.z;
                 }
-                const refused = huntRefusalStep({
+                const refused = refusalStepSince({
                     messages: cst?.gameMessages ?? [], cursor: refusalCursor, stateTick: cst?.tick ?? 0,
                     // The target that the fired arrows killed still faces the player until it falls: it is no new fight.
                     attackerIndex: cst?.nearbyNpcs?.find(n => n.index !== monster.index && n.hp !== 0 && (failedNpcUntil.get(n.index) ?? 0) <= s.tick() && isNpcTargetingMe(cst, n, selfSlot))?.index,
