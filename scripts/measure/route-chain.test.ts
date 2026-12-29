@@ -184,6 +184,9 @@ describe('route chain', () => {
       // Before its first bank visit an account knows no bank.
       writeFileSync(save, createSaveData({ inventory: [{ id: 995, count: 25 }] }));
       expect(seenStart(save, 7, out)).toBe(save);
+      // The start save of a new account is empty.
+      writeFileSync(save, '');
+      expect(seenStart(save, 7, out)).toBe(save);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   test('independent audit only uses matching saves from the same successful seed', () => {

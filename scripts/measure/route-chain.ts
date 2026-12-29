@@ -385,9 +385,9 @@ export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
 }
 
 /** The start save of a probe with the goods beside it that its account owns. The stage before the row has seen the bank,
- *  and a row with no bank view plans other coin and shop steps. */
+ *  and a row with no bank view plans other coin and shop steps. The save of a new account is empty. */
 export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'probes', `seed-${seed}`)): string {
-  const raw = readFileSync(save), goods = goodsOfSave(raw), shops = save + '.shops.json';
+  const raw = readFileSync(save), goods = raw.length ? goodsOfSave(raw) : null, shops = save + '.shops.json';
   if (!goods) return save;
   const copy = join(out, 'seen-' + basename(save));
   mkdirSync(out, { recursive: true });
