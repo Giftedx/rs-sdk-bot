@@ -2105,9 +2105,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     {
       key: 'extra:slayer-crawlers-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['65', 'CAP=9000'], timeoutMs: 120_000, bankSeen: true,
-      pass: s => ok(s) && /SLAYER_CRAWLERS_ON_FOOD/.test(s) && /MILESTONE slayer task=cave crawlers credited=50/.test(s),
+      pass: s => ok(s) && /SLAYER_PURSE \{/.test(s) && /MILESTONE slayer task=cave crawlers credited=50/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 62 },
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
         varps: { 43: 1, 394: 50, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 100 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
         bank: [{ id: 329, count: 30 }] },

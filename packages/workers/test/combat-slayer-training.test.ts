@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -498,31 +498,14 @@ test('a low purse takes the coins of a kill, the larger pile first', () => {
     expect(slayerCoinDrop([pile(450)], 3_000)).toBeUndefined();
 });
 
+test('an empty purse is filled at the knights when the account can pick them', () => {
+    expect([purseTripDue(62, 99), purseTripDue(700, 99), purseTripDue(62, 70)]).toEqual([true, false, false]);
+});
+
 test('cave crawlers go on without antipoison only when no dose is owned and no bottle can be paid', () => {
     expect(crawlersOnFood(100, [])).toBe(true);
     expect(crawlersOnFood(492, [])).toBe(false);
     expect(crawlersOnFood(100, [{ id: 179, count: 1 }])).toBe(false);
-});
-
-test('a Prayer trip that comes back to its camp prays beside the way and casts one law', async () => {
-    const runes = [{ id: 563, count: 1 }, { id: 556, count: 5 }, { id: 557, count: 1 }, { id: 555, count: 1 }, { id: 554, count: 1 }];
-    const trip = async (worldX: number, worldZ: number, level: number, back: boolean, inventory = runes, prays = true, points = 0) => {
-        let at = { worldX, worldZ, level };
-        const calls: string[] = [];
-        const s = { sdk: { getState: () => ({ player: at, prayers: { prayerPoints: points } }), getInventory: () => inventory, getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
-        await rechargeSlayerPrayer(s, async p => { calls.push(p.x + ',' + p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test', {
-            leave: async () => { calls.push('leave'); }, recharge: async () => { calls.push('pray'); return prays; }, back,
-        });
-        return calls.join(' ');
-    };
-    expect(await trip(2577, 9893, 0, true)).toBe('2694,3461 pray');
-    expect(await trip(2860, 9840, 0, true)).toBe('2925,3482 pray');
-    // The next task has another camp, and the church of Lumbridge lies on the way to Chaeldar.
-    expect(await trip(2577, 9893, 0, false)).toBe('3243,3207 pray');
-    // The walk past the altar has prayed already.
-    expect(await trip(2577, 9893, 0, true, runes, false, 99)).toBe('2694,3461');
-    // An altar that gives no point leaves the old way.
-    expect(await trip(2577, 9893, 0, true, runes, false)).toBe('2694,3461 pray 3243,3207 pray');
 });
 
 // Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.

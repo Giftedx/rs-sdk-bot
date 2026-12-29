@@ -34,6 +34,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
 import { PROFILES } from '../market/preflight';
+import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
@@ -283,6 +284,10 @@ export const SLAYER_COIN_STOCK = 3_000, SLAYER_LEAST_DROP = 40;
 export const slayerCoinDrop = <T extends { id: number; count?: number; distance: number }>(ground: readonly T[], coins: number): T | undefined =>
     coins >= SLAYER_COIN_STOCK ? undefined
         : ground.filter(g => g.id === 995 && (g.count ?? 0) >= SLAYER_LEAST_DROP && g.distance <= 5).sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
+/** With less, and with the skill for it, the coins come from the knights of Ardougne: a trip takes about 160 ticks and 1,000 coins
+ *  about 50. One skip at Turael loses about 380. */
+export const purseTripDue = (coins: number, thieving: number): boolean => coins < SLAYER_FARE_COINS && thieving >= 90;
+export const SLAYER_PURSE_GOAL = 4_000;
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
@@ -1690,19 +1695,6 @@ export const slayerAltarDue = (points: number, fighting: boolean, footOf = 0, re
 export const canCastLumbridge = (inv: Stock, magic: number): boolean =>
     magic >= 31 && countById(inv, 563) >= 1 && countById(inv, 556) >= 3 && countById(inv, 557) >= 1;
 
-/** The altars beside the way from a teleport back to a camp: one law pays the altar and the way back. By Lumbridge a trip casts
- *  two. The way is as long: the path lengths of Waterfall and Taverley differ by at most 12 ticks. The planner has no way
- *  through the door of the temple of Paterdomus, so the Slayer Tower keeps the church. */
-const SEERS_ALTAR = { x: 2694, z: 3461, level: 0 }, TAVERLEY_ALTAR = { x: 2925, z: 3482, level: 0 }, PORT_SARIM_ALTAR = { x: 2992, z: 3177, level: 0 };
-/** The altar of a Prayer trip that comes back to the camp at `p`, null when the pack has no teleport to its way. */
-export function campAltar(p: Pos, inv: Stock, magic: number): Point | null {
-    const casts = (level: number, airs: number, rune = 0) => magic >= level && countById(inv, 563) >= 1 && countById(inv, 556) >= airs && (!rune || countById(inv, rune) >= 1);
-    if (inWaterfallDungeon(p) || inFremCave(p) || inLegendsBasement(p)) return casts(45, 5) ? SEERS_ALTAR : null;
-    if (inTaverleyDungeon(p)) return casts(37, 3, 555) ? TAVERLEY_ALTAR : null;
-    if (inAsgarnianIce(p)) return casts(37, 3, 555) ? PORT_SARIM_ALTAR : null;
-    return null;
-}
-
 export async function rechargeSlayerPrayer(
     s: Session,
     walk: Walk,
@@ -1712,8 +1704,6 @@ export async function rechargeSlayerPrayer(
         leave?: typeof leaveCamp;
         exitMorytania?: typeof leaveMorytania;
         recharge?: typeof rechargeCombatAltarIfLow;
-        /** The trip comes back to this camp. */
-        back?: boolean;
     } = {},
 ): Promise<boolean> {
     // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in
@@ -1722,14 +1712,6 @@ export async function rechargeSlayerPrayer(
     const teleport = inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
         : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
-    const nearCamp = deps.back ? campAltar(from, s.sdk.getInventory(), magic) : null;
-    if (nearCamp) {
-        await walk(nearCamp, 2);
-        // The walk prays itself when it passes an altar.
-        const full = () => (s.sdk.getState()?.prayers?.prayerPoints ?? 0) >= (s.sdk.getSkill('Prayer')?.baseLevel ?? 99) - 2;
-        if (full() || !stop() && await (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label })) return true;
-        if (stop()) return false;
-    }
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
@@ -1915,6 +1897,22 @@ const KALPHITE_SPARE_SLOTS = 4;
 
 /** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 30 Hitpoints.
  *  Case extra:slayer-crawlers-poisoned-trip. */
+async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boolean): Promise<boolean> {
+    const owned = () => countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995), before = owned(), from = s.tick();
+    if (!purseTripDue(short ? 0 : before, s.sdk.getSkill('Thieving')?.baseLevel ?? 1)) return false;
+    if (!countById(s.sdk.getInventory(), 995) && s.sdk.getInventory().length >= 28) return false;
+    try {
+        await leaveCamp(s, walk, stop, false, true);
+        await walk({ x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, level: 0 }, 3);
+        await pickKnightCoins(s, countById(s.sdk.getInventory(), 995) + Math.max(0, SLAYER_PURSE_GOAL - before), to => walk({ ...to, level: 0 }, 2), stop);
+    } catch (e) {
+        if (stop()) throw e;
+        console.log('SLAYER_PURSE_FAILED ' + String(e));
+    }
+    console.log('SLAYER_PURSE ' + JSON.stringify({ before, after: owned(), ticks: s.tick() - from }));
+    return owned() > before;
+}
+
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
@@ -2004,6 +2002,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         }
     }
     const crawlerStock = () => [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) await fillPurse(s, walk, stop, true);
     if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) {
         const lost = 99 - (s.sdk.getState()?.player?.hp ?? 99), food = dagannothFood(s.sdk.getInventory(), s.bankView?.() ?? [], left, lost);
         console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995), lost, food }));
@@ -2874,13 +2873,14 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
                 endPulse();
                 if (deferProtect) { prayer?.release(); prayer = null; }
-                await rechargeSlayerPrayer(s, walk, stop, 'Slayer', { back: true });
+                await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
-                // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, Turael replaces the task.
+                // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do, or
+                // Turael replaces the task.
                 const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-                if (task.name === 'hellhounds' && !houndDosesPaid(task.left - credited, countById(stock, 995), stock)) {
+                if (task.name === 'hellhounds' && !houndDosesPaid(task.left - credited, countById(stock, 995), stock) && !await fillPurse(s, walk, stop, true)) {
                     console.log('SLAYER_HOUNDS_UNPAID ' + JSON.stringify({ kills: credited, left: task.left - credited, coins: countById(stock, 995) }));
                     crowd.leave = true;
                     return credited;
@@ -3404,6 +3404,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             lawVisits++;
             await provision(s, walk, stop, true, maxCasts, poison);
         }
+        if (!atCamp) await fillPurse(s, walk, stop, false);
         const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
         const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,

@@ -1,5 +1,6 @@
 // Consolidated thieving module: native pickpockets, bank-staged pickpocket trips, stalls + sight check,
 // Ardougne nature chest, Chaos Druid Tower blood chest, and Knights of Ardougne goldfarms.
+import { XP_RATE } from '../../../core/src/content-facts';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
@@ -1743,6 +1744,28 @@ export const KNIGHT_PATROL_WAYPOINTS: readonly Tile[] = [
     { x: 2652, z: 3292 },
     { x: 2647, z: 3306 },
 ];
+/** Coins from the knights at the market of Ardougne until the pack holds `goal`. The account stands near KNIGHT_SPOT. */
+export async function pickKnightCoins(s: Session, goal: number, walk: (to: Tile, ticks: number) => Promise<unknown>, stop: () => boolean): Promise<void> {
+    const knight = pickpocketProfiles().find(p => p.name === 'knight_of_ardougne')!, from = s.tick();
+    const held = () => s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+    for (let round = 0; round < 40 && s.tick() - from < 600 && !stop() && held() < goal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 30; round++) {
+        const target = (s.sdk.getState()?.nearbyNpcs ?? [])
+            .filter(n => knight.npcs.includes(n.id) && n.reachable !== false && !n.inCombat)
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (!target || target.distance > 3) {
+            const to = target ? { x: target.tileX ?? target.x, z: target.tileZ ?? target.z } : KNIGHT_PATROL_WAYPOINTS[round % KNIGHT_PATROL_WAYPOINTS.length]!;
+            await walk(to, 40).catch(() => undefined);
+        }
+        // A failed pick leaves the account in combat, and a pick then throws at once: without this wait the 40 rounds end in one
+        // tick.
+        await waitPickpocketCombatClear(s, stop);
+        const picks = Math.min(200, Math.max(1, Math.ceil((goal - held()) / 50)));
+        await runPickpockets(s, knight, {
+            successes: picks, attempts: Math.max(picks * 3, 25), cap: 350, maxNoProgress: 12, hpFloor: 25, eatAt: 25, food: 0, foodReserve: 0,
+            xpRate: XP_RATE, members: true, stop,
+        }).catch(() => undefined);
+    }
+}
 export const KNIGHT_PATROL_IDLE_TICKS = 6;
 export const BANK_SPOT: Tile = { x: 2654, z: 3283 };
 export const KNIGHT = /^knight of ardougne$/i;
