@@ -312,6 +312,22 @@ test('a game socket that failed before the session opened is a transient launch 
         .toMatchObject({ retry: true });
 });
 
+test('a login that the release check refused is no stage fault: the swarm starts the run again', () => {
+    // Live Haggisnt plan-44: the internet went away, the rerun after the drop could not read its peers, and the swarm held
+    // the run for a hand. A marker such as LOOP_LAG says nothing about a login that was refused.
+    const refused = [
+        'LOOP_LAG {"lagMs":1496}',
+        'PLAN_ROW_UNCLEAN_END {"stage":"plan-44-magic-alch-lundail","login":true}',
+        '[run-module] Stage failed: no worker progress: release peer state unknown; verify offline before rollout',
+        'STAGE_LEDGER {"stage":"plan-44-magic-alch-lundail"}',
+    ].join('\n');
+    expect(isTransientStageFailure(1, refused)).toBe(true);
+    expect(isTransientStageFailure(0, refused)).toBe(false);
+    expect(isTransientStageFailure(1, `LIVE_ANOMALY_ABORT: ZERO_PROGRESS_LOOP\n${refused}`)).toBe(false);
+    // A peer line that a step printed on the way is not the end of the stage.
+    expect(isTransientStageFailure(1, 'LOOP_LAG {}\nWARN no worker progress: release peer state unknown\n[run-module] Stage failed: no path to the bank')).toBe(false);
+});
+
 test('currentRowOf reads the running row of the newest state file of the account', async () => {
     const { currentRowOf } = await import('./stage-receipt');
     const dir = mkdtempSync(join(tmpdir(), 'state-row-'));

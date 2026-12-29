@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, waitSiteClear, watchSite } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -65,6 +65,25 @@ test('a camper that stays ends the gate at maxMs, so the rerun logs in as before
     const c = clock();
     const r = await waitSiteClear({ site: 'shilo-gems', exclude: new Set(), read: async () => [camper], intervalMs: 30_000, maxMs: 100_000, ...c });
     expect(r).toEqual({ end: 'timeout', samples: 4, waitedMs: 90_000, others: ['Qu3st'] });
+});
+
+test('killers at a Wilderness site hold the login for hours, and one failed census does not open the gate', async () => {
+    const killer = row('Goondelf', 3034, 3923);
+    const c = clock();
+    const camped = await waitSiteClear({ site: 'wild-course', exclude: new Set(), read: async () => [killer], ...c });
+    expect(camped.end).toBe('timeout');
+    expect(camped.waitedMs).toBe(KILLER_GATE_MAX_MS);
+
+    // An error between empty looks starts their count again.
+    const frames: (RosterRow[] | null)[] = [[killer], [], null, [], [], [], []];
+    let i = 0;
+    const read = async () => { const f = frames[i++]!; if (!f) throw Error('feed down'); return f; };
+    const left = await waitSiteClear({ site: 'wild-course', exclude: new Set(), read, ...clock() });
+    expect(left.end).toBe('clear');
+    expect(i).toBe(frames.length);
+
+    const down = await waitSiteClear({ site: 'wild-course', exclude: new Set(), read: async () => { throw Error('feed down'); }, ...clock() });
+    expect(down).toMatchObject({ end: 'feed-error', samples: 0, waitedMs: (KILLER_FEED_ERRORS - 1) * 30_000 });
 });
 
 test('a feed failure ends the gate at once', async () => {

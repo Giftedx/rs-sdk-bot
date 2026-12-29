@@ -131,6 +131,10 @@ describe('the repair step', () => {
     // server kept the player in the world. The next login takes the player over, so the retry waits for no backoff.
     test('a dropped session retries at once; a stop file and a cause that is not retryable still hold', () => {
         expect(liveRepairStep({ ...base, logout: 'dropped' })).toEqual({ act: 'retry', attempt: 1 });
+        // With no internet each repair run ends in seconds. The runs after the first wait, or one outage uses them all.
+        expect(liveRepairStep({ ...base, logout: 'dropped', attempts: 1, now: base.endedAt + 59_999 })).toEqual({ act: 'wait', ms: 1 });
+        expect(liveRepairStep({ ...base, logout: 'dropped', attempts: 1, now: base.endedAt + 60_000 })).toEqual({ act: 'retry', attempt: 2 });
+        expect(liveRepairStep({ ...base, logout: 'dropped', attempts: 3, now: base.endedAt + 239_999 })).toEqual({ act: 'wait', ms: 1 });
         expect(liveRepairStep({ ...base, logout: 'dropped', stopFile: true }).act).toBe('hold');
         expect(liveRepairStep({ ...base, logout: 'dropped', repair: { kind: 'died', retry: false, why: 'x' } }).act).toBe('hold');
         expect(liveRepairLogout({ state: 'held', reason: 'ended disconnected' })).toBe('dropped');
