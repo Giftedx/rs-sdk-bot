@@ -2771,7 +2771,7 @@ FAVOUR_CASES.push({
 });
 /** The bank of a live run in its Slayer row: Runecraft is 99, and of the pickaxes only the bronze one is left. */
 const LAW_BATCH_BANK = [[1458, 1], [1438, 1], [1446, 1], [1383, 1], [1265, 1], [559, 367], [564, 9], [329, 6], [313, 24], [2327, 3], [2323, 3], [1755, 1], [294, 1], [1329, 1]].map(([id, count]) => ({ id: id!, count: count! }));
-const FEW_LAWS = FAVOUR_CASES.at(-1)!.presetConfig!;
+const FEW_LAWS = FAVOUR_CASES.find(c => c.key === 'extra:slayer-row-few-laws')!.presetConfig!;
 FAVOUR_CASES.push({
   // The whole row from the middle of a blue dragon task with 40 laws: the batch, the gear back from the bank, the open task, then 99.
   key: 'extra:slayer-row-law-batch', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
