@@ -44,40 +44,46 @@ export function protectPulse(o: PulseOptions) {
     const stats: PulseStats = { attacks: 0, missed: 0, damage: 0, toggles: 0, onTicks: 0, ticks: 0, lead: 0 };
     let seen = -Infinity, misses = 0, asked = false;
     const rateOf = (id: number) => rates.get(id) ?? Math.max(1, o.rate(id));
+    // A hit does not name its NPC. With more than one attacker it belongs to the one that is due, then to one without a
+    // phase, then to the one that is overdue the longest. A wrong choice swaps two phases, and the prayer is on for both.
+    const owner = (tick: number, attackers: readonly PulseAttacker[]): PulseAttacker | undefined =>
+        attackers.find(a => next.get(a.index) === tick) ?? attackers.find(a => !next.has(a.index))
+            ?? [...attackers].sort((a, b) => next.get(a.index)! - next.get(b.index)!)[0];
+    const needs = (now: number, a: PulseAttacker): boolean => {
+        const due = next.get(a.index);
+        if (due === undefined) return now - since.get(a.index)! <= PULSE_OVERDUE_TICKS;
+        return now + 1 >= due - stats.lead && now - due <= PULSE_OVERDUE_TICKS;
+    };
     const decide = (now: number, v: PulseView): boolean => {
         stats.ticks++;
         if (v.protectOn) stats.onTicks++;
-        for (const index of [...since.keys()]) {
-            if (v.attackers.some(a => a.index === index)) continue;
-            since.delete(index); next.delete(index); last.delete(index);
-        }
+        const gone = [...since.keys()].filter(index => !v.attackers.some(a => a.index === index));
+        // The phases of several attackers can be swapped, so the ones that stay start again without a phase.
+        if (gone.length && since.size > 1) { since.clear(); next.clear(); last.clear(); }
+        for (const index of gone) { since.delete(index); next.delete(index); last.delete(index); }
         for (const a of v.attackers) if (!since.has(a.index)) since.set(a.index, now);
+        const single = v.attackers.length === 1;
         for (const h of v.hits) {
             if (h.tick <= seen) continue;
-            seen = h.tick;
             stats.attacks++;
             stats.damage += h.damage;
-            const only = v.attackers.length === 1 ? v.attackers[0]! : undefined;
-            if (!only) continue;
-            const before = last.get(only.index);
+            const by = owner(h.tick, v.attackers);
+            if (!by) continue;
+            const before = last.get(by.index);
             // The script of an NPC can attack sooner than its param.
-            if (before !== undefined && h.tick - before >= 2 && h.tick - before < rateOf(only.id)) rates.set(only.id, h.tick - before);
-            if (h.tick === now && !v.protectOn && next.has(only.index)) {
+            if (single && before !== undefined && h.tick - before >= 2 && h.tick - before < rateOf(by.id)) rates.set(by.id, h.tick - before);
+            if (h.tick === now && !v.protectOn && next.has(by.index)) {
                 stats.missed++;
                 // Late only when the last tick asked for the prayer. An attack at another tick than expected has a new
                 // phase, and an earlier button does not help it.
                 if (asked && ++misses >= 2 && stats.lead < PULSE_MAX_LEAD) { stats.lead++; misses = 0; }
             }
-            last.set(only.index, h.tick);
-            next.set(only.index, h.tick + rateOf(only.id));
+            last.set(by.index, h.tick);
+            next.set(by.index, h.tick + rateOf(by.id));
         }
+        seen = Math.max(seen, ...v.hits.map(h => h.tick));
         if (v.points <= 0) return false;
-        if (o.steady) return true;
-        // Two attackers have two phases, and a hit does not name its NPC.
-        if (v.attackers.length !== 1) return v.attackers.length > 1;
-        const a = v.attackers[0]!, due = next.get(a.index);
-        if (due === undefined) return now - since.get(a.index)! <= PULSE_OVERDUE_TICKS;
-        return now + 1 >= due - stats.lead && now - due <= PULSE_OVERDUE_TICKS;
+        return o.steady || v.attackers.some(a => needs(now, a));
     };
     return {
         stats: (): PulseStats => ({ ...stats }),
