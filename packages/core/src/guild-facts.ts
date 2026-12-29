@@ -76,6 +76,9 @@ export function guildActorFacts(client: any, state?: any): GuildActorFacts {
     // varServ is only written by incoming VARP packets; client.var includes local writes.
     const qp = client.varServ?.[101];
     if (Number.isInteger(qp) && qp > 0) facts.varps.qp = qp;
+    // One Small Favour is one of the few quests whose varp the server sends (onesmallfavour.varp transmit=yes).
+    const favour = client.varServ?.[416];
+    if (Number.isInteger(favour) && favour > 0) facts.varps.onesmallfavour = favour;
     for (const q of questFlags(client) ?? []) {
         // Green is completion, not an exact private stage. The native map is the final glider admission.
         if (q.id === 7361 && q.state === 'complete' && client.membersAccount === 1 && state?.inGame !== false) facts.unlocks.push('grandtree-glider');

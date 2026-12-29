@@ -2679,8 +2679,46 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, equipment: [], bank: [{ id: 1333, count: 1 }],
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
+    ...FAVOUR_CASES,
   ];
 }
+
+// One Small Favour with the bank, the pack and the worn kit of live Haggisnt at its Slayer row: every skill but Slayer 99, one
+// grimy guam, one pigeon cage, no steel bar. The resume cases start at %onesmallfavour (416) and its bits (417) with the quest
+// items of that state in the pack: 60 with one guam in the bank, 120 with two lights fixed, a third one searched and no
+// chisel, 150 with the scroll and the pickaxe in the bank, 180 with the broken vane parts and the bars in the bank, 215 with one
+// of the gang dead, 245 with one cage, 285 with one lamp used and the other lost.
+const FAVOUR_EXCEPT = ['onesmallfavour', 'demonstart', 'princequest', 'sheep', 'vampire', 'hetty', 'fenk_quest', 'cogquest', 'chompybird', 'mcannon', 'fishingcompo',
+  'fluffs', 'hazeelcultquest', 'scorpcatcher', 'totemquest', 'druidspirit', 'tbwt_main', 'misc_quest', 'viking', 'horrorquest', 'hauntedmine'];
+const FAVOUR_LIVE = {
+  skills: Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Prayer', 'Magic', 'Ranged', 'Cooking', 'Woodcutting', 'Fletching',
+    'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'].map(s => [s, 99])),
+  equipment: [{ id: 1169, count: 1, slot: 0 }, { id: 1725, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1133, count: 1, slot: 4 },
+    { id: 1540, count: 1, slot: 5 }, { id: 1097, count: 1, slot: 7 }, { id: 776, count: 1, slot: 9 }, { id: 3105, count: 1, slot: 10 }],
+  runes: [{ id: 556, count: 421 }, { id: 563, count: 91 }, { id: 554, count: 41 }, { id: 557, count: 51 }, { id: 555, count: 51 }, { id: 995, count: 4485 }],
+  bank: [{ id: 1931, count: 4 }, { id: 2349, count: 6 }, { id: 1925, count: 6 }, { id: 440, count: 1 }, { id: 946, count: 2 }, { id: 1511, count: 1 },
+    { id: 2351, count: 2 }, { id: 560, count: 18 }, { id: 199, count: 1 }, { id: 201, count: 5 }, { id: 205, count: 3 }, { id: 425, count: 1 },
+    { id: 590, count: 1 }, { id: 1755, count: 1 }, { id: 1523, count: 1 }, { id: 1265, count: 1 }, { id: 233, count: 1 }, { id: 1607, count: 1 },
+    { id: 1625, count: 1 }, { id: 1329, count: 1 }, { id: 333, count: 4 }, { id: 329, count: 6 }, { id: 1387, count: 1 }, { id: 1383, count: 1 }],
+};
+const FAVOUR_CASES: BenchCase[] = ([
+  ['extra:favour-full', 0, 0, 2383, 4458, 0, [772, 177, 1590, 4155, 329, 329, 329, 329, 329, 329], []],
+  ['extra:favour-resume-60', 60, 0, 3229, 3437, 0, [2353, 2349, 2351, 1931, 329], [1265]],
+  ['extra:favour-resume-120', 120, (1 << 1) | (1 << 2) | (1 << 12) | (1 << 11) | (1 << 10), 2544, 2971, 0, [1629, 4425, 2353, 2349, 2351], [1755]],
+  ['extra:favour-resume-150', 150, 510 | (1 << 25), 2662, 3305, 0, [4428, 425, 425, 425, 425, 425, 1931, 2353, 2349, 2351, 2347], []],
+  ['extra:favour-resume-180', 180, 510 | (1 << 25), 2702, 3475, 3, [4429, 4431, 4433, 425, 425, 425, 425, 425, 1931, 2347], []],
+  ['extra:favour-resume-215', 215, 510 | (1 << 25) | (7 << 20), 2965, 9813, 0, [4416, 1931, 425, 425, 425, 425, 425], []],
+  ['extra:favour-resume-245', 245, 510 | (1 << 25) | (7 << 20), 3229, 3437, 0, [], []],
+  ['extra:favour-lamp-lost', 285, 510 | (1 << 25) | (7 << 20) | (1 << 29), 3185, 3436, 0, [], []],
+] as const).map(([key, stage, multi, x, z, level, pack, without]) => ({
+  key, script: 'scripts/generated/quest-favour.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 1_200_000,
+  pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s)
+    && new RegExp(`^FAVOUR_LAMPS .*"xp":${key.endsWith('lamp-lost') ? 100_000 : 200_000},"left":0`, 'm').test(s),
+  presetConfig: { position: { x, z, level }, skills: { ...FAVOUR_LIVE.skills, Slayer: 82 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
+    varps: { ...completeQuestVarps(FAVOUR_EXCEPT), 165: 30, 212: 14, 416: stage, 417: multi },
+    inventory: [...FAVOUR_LIVE.runes, ...pack.map(id => ({ id, count: 1 }))],
+    bank: FAVOUR_LIVE.bank.filter(i => !(without as readonly number[]).includes(i.id)) },
+} as BenchCase));
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,
