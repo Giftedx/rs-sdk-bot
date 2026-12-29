@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -41,6 +41,37 @@ describe('One Small Favour state', () => {
         expect(supplyStopDue({ bankKnown: true, takes: 1, free: 14, wanted: 10 })).toBe(true);
         expect(supplyStopDue({ bankKnown: true, takes: 0, free: 9, wanted: 10 })).toBe(true);
         expect(supplyStopDue({ bankKnown: false, takes: 0, free: 14, wanted: 10 })).toBe(true);
+    });
+
+    // Live run, plan-64-slayer-99: the account woke the Slagilith with 0 prayer points and no meal, and left at 21 of 99 hitpoints.
+    test('the fight with the Slagilith starts with prayer and meals', () => {
+        expect(fightNeeds({ points: 0, level: 99, hp: 99, maxHp: 99, heal: 0 })).toEqual({ pray: true, heal: 40 });
+        expect(fightNeeds({ points: 0, level: 99, hp: 22, maxHp: 99, heal: 0 })).toEqual({ pray: true, heal: 88 });
+        expect(fightNeeds({ points: 60, level: 99, hp: 99, maxHp: 99, heal: 45 })).toEqual({ pray: false, heal: 0 });
+        expect(fightNeeds({ points: 43, level: 43, hp: 60, maxHp: 60, heal: 40 }).pray).toBe(false);
+    });
+
+    test('the meals come from the bank, the largest first, in the free slots', () => {
+        const foods = [{ id: 333, heal: 7 }, { id: 329, heal: 9 }];
+        const bank = (id: number) => id === 329 ? 12 : id === 333 ? 4 : 0;
+        expect(mealTakes(88, 9, foods, bank)).toEqual([{ id: 329, amount: 9 }]);
+        expect(mealTakes(120, 20, foods, bank)).toEqual([{ id: 329, amount: 12 }, { id: 333, amount: 2 }]);
+        expect(mealTakes(40, 0, foods, bank)).toEqual([]);
+        expect(mealTakes(0, 9, foods, bank)).toEqual([]);
+    });
+
+    test('a fight with no prayer and no meal ends one hit before the retreat', () => {
+        expect(fightLost({ points: 0, hp: 41, maxHp: 99, heal: 0 })).toBe(true);
+        expect(fightLost({ points: 0, hp: 42, maxHp: 99, heal: 0 })).toBe(false);
+        expect(fightLost({ points: 0, hp: 30, maxHp: 99, heal: 9 })).toBe(false);
+        expect(fightLost({ points: 5, hp: 30, maxHp: 99, heal: 0 })).toBe(false);
+    });
+
+    // The Smash click fell in the delay of the scroll and the server dropped it: 105 ticks with Spike left 2 of 60 hitpoints.
+    test('the fight loop sets the style again', () => {
+        const text = readFileSync(new URL('../../../scripts/generated/quest-favour.ts', import.meta.url), 'utf8');
+        const loop = text.slice(text.indexOf('k < 480'), text.indexOf('k < 480') + 900);
+        expect(loop).toContain('await smashStyle();');
     });
 
     // favour_lights.rs2 and quest_favour.constant: fixed bits 1 to 8, searched bits 12 down to 9 and 16 down to 13.
