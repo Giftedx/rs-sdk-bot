@@ -518,3 +518,19 @@ test('goTo reuses matching precomputedPlan without replanning and ignores mismat
     expect(rOffPlan.ok).toBe(true);
     expect(offPlanCalls).toBe(1);
 });
+
+test('a leg with no path from the tile of the player is planned again from there, once', async () => {
+    const { goTo } = await import('../src/walk');
+    for (const heals of [true, false]) {
+        const g = fakeGame({ x: 3200, z: 3200, level: 0 }) as any, walkTo = g.bot.walkTo.bind(g.bot);
+        let routeCalls = 0;
+        g.bot.walkTo = async (x: number, z: number, ...rest: any[]) => heals && routeCalls > 0 ? walkTo(x, z, ...rest)
+            : { success: false, message: `No path to (${x}, ${z}) from (3200, 3200): no waypoints` };
+        const to = { x: 3208, z: 3200, level: 0 }, plan = { cost: 8, legs: [{ kind: 'walk' as const, to }] };
+        const world: any = { route: () => { routeCalls++; return { ok: true, ...plan }; } };
+        const r = await goTo(g, world, to, { skills: {}, varps: {}, items: [] },
+            { noHarmCheck: true, legTimeoutTicks: 20, precomputedPlan: { from: { x: 3200, z: 3200, level: 0 }, to, plan } });
+        g.stop();
+        expect([r.ok, routeCalls]).toEqual([heals, 1]);
+    }
+});
