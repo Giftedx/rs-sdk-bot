@@ -65,3 +65,12 @@ test('at crowded Taverley druids the account waits, or goes to Yanille when that
     expect(crowdedDruidsStep({ others: 12, herbs: 4, tripTicks: 400 })).toBe('yanille');
     expect(crowdedDruidsStep({ others: 12, herbs: 4 })).toBe('wait');
 });
+
+test('three others inside give no experience for 40 ticks: the account leaves the tower', async () => {
+    const h = handle({ picksToOpen: 1, others: 3, guam: 1 });
+    expect(await acquireHerbsAtArdyDruidTower(h.q, [GUAM])).toBe('contested');
+    expect(h.picks()).toBe(1);
+    expect(h.tick()).toBeGreaterThanOrEqual(40);
+    expect(h.tick()).toBeLessThan(50);
+    expect(h.x()).toBe(2565);
+});
