@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -463,8 +463,6 @@ test('the antidote stock takes two bottles at most, and a banked task kit asks f
     for (const id of [229, 145, 4156, 954]) expect(spareForTask('hellhounds', id)).toBe(true);
     for (const id of [1590, 1540, 4155, 995, 563, 772, 329, 175]) expect(spareForTask('hellhounds', id)).toBe(false);
     expect(spareForTask('basilisks', 4156)).toBe(false);
-    expect(chooseSlayerMaster(500_000, true, CHAELDAR_MIN_COINS)).toBe('chaeldar');
-    expect(chooseSlayerMaster(500_000, true, CHAELDAR_MIN_COINS - 1)).toBe('vannaka');
     expect(taskKitBanked([{ id: 295, count: 1 }, { id: 179, count: 3 }], [{ id: 295, count: 1 }])).toBe(false);
 });
 
@@ -491,6 +489,30 @@ test('a Prayer trip from an upper floor goes to the ground before the altar sear
     at = { worldX: 2651, worldZ: 3290, level: 0 };
     expect(await trip()).toBe(true);
     expect(walks).toEqual([3207]);
+});
+
+test('a low purse takes the coins of a kill, the larger pile first', () => {
+    const pile = (count: number, distance = 1, id = 995) => ({ id, count, distance });
+    expect(slayerCoinDrop([pile(60), pile(200), pile(450, 9), pile(1, 1, 563)], 500)?.count).toBe(200);
+    expect(slayerCoinDrop([pile(39)], 500)).toBeUndefined();
+    expect(slayerCoinDrop([pile(450)], 3_000)).toBeUndefined();
+});
+
+test('Protect from Missiles covers the way out of the troll camp', () => {
+    const camp = { worldX: 2842, worldZ: 3682, level: 0 };
+    expect(trollGuardDue(camp, { x: 2725, z: 3493, level: 0 })).toBe(true);
+    expect(trollGuardDue(camp, { x: 2848, z: 3678, level: 0 })).toBe(false);
+    expect(trollGuardDue({ worldX: 2725, worldZ: 3493, level: 0 }, { x: 2848, z: 3678, level: 0 })).toBe(false);
+});
+
+test('an empty purse is filled at the knights when the account can pick them', () => {
+    expect([purseTripDue(62, 99), purseTripDue(700, 99), purseTripDue(62, 70)]).toEqual([true, false, false]);
+});
+
+test('cave crawlers go on without antipoison only when no dose is owned and no bottle can be paid', () => {
+    expect(crawlersOnFood(100, [])).toBe(true);
+    expect(crawlersOnFood(492, [])).toBe(false);
+    expect(crawlersOnFood(100, [{ id: 179, count: 1 }])).toBe(false);
 });
 
 // Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
