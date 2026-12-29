@@ -69,7 +69,8 @@ try {
         if (n.papyrus && held(I.coins) > 30) await papyrus();
         const room = 2 + (needs().papyrus ? 1 : 0) + jugs + n.passes;
         if (tools || needs().papyrus || held(I.coins) < 200 || k.free() < room + 4) {
-            await k.bankStop('golem kit', [...QUEST_IDS, ...TELEPORT_RUNES, ...Object.values(I), ...q.food, 1848, 1823, 1825, 1827, 1829, ...MINING_PICKAXES_DESC], stock => {
+            // No food: nothing attacks on this way, and six jugs with four clay need the slots.
+            await k.bankStop('golem kit', [...QUEST_IDS, ...TELEPORT_RUNES, ...Object.values(I), 1848, 1823, 1825, 1827, 1829, ...MINING_PICKAXES_DESC], stock => {
                 const pick = n.clay && pickaxe() === undefined ? MINING_PICKAXES_DESC.find(id => stock(id) > 0) : undefined;
                 return [
                     [I.coins, 1000], [I.papyrus, needs().papyrus ? 1 : 0], [I.pestle, n.pestle ? 1 : 0], [I.vial, n.vial ? 1 : 0], [1823, 2],
