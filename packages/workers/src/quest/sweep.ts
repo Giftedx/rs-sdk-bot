@@ -1700,7 +1700,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const st = () => s.sdk.getState();
         if (!(await waitUntil(s, () => !!st()?.player, { timeoutTicks: 20 }))) return fail('entry state unavailable');
         if (quest === 'arena' && arenaFloor(st()?.player) && process.env.PRAYER_GUARD !== '0') {
-            arenaCover = protectSessionPrayer(s.sdk, PROTECT.melee);
+            arenaCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
             if (!await waitUntil(s, () => st()?.prayers?.activePrayers?.[PROTECT.melee] === true, { timeoutTicks: 4 })) {
                 return fail('arena resume needs active melee protection');
             }

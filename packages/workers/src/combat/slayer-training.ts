@@ -995,7 +995,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
     const ac = new AbortController();
     // The end of a hunt drops its prayer, and the small dagannoths shoot: a teleport out took 15 unprotected hits, from 38 to
     // 19 HP, and the run stopped (extra:slayer-row-spare-alch seed 7). The prayer holds until the account is out.
-    let guard = lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles) : null;
+    let guard = lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady') : null;
     const off = s.onTick(() => {
         if (stop() || pastWest()) ac.abort();
         if (guard && !inLighthouseCavern(s.sdk.getState()?.player)) { guard.release(); guard = null; }
@@ -1360,7 +1360,7 @@ async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
     if (inLighthouseCavern(p())) {
         // The small dagannoths shoot, so every way out keeps the missile prayer up to the ladder.
-        const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+        const guard = protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady');
         try {
             await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
             await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
@@ -2630,7 +2630,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // A melee camp gets the protection on the attack ticks only (prayer-guard/pulse.ts), and the guard protects the ways by
     // the monsters in view. The other camps hold the protection: Magic for the infernal mages, Missiles for the dagannoths.
     const pulsed = slayerPulses(protection, site.ids);
-    const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection));
+    const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection, 'steady'));
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
@@ -3238,7 +3238,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         // Each hit closes the gem's dialog, so a login inside the lighthouse cavern leaves before it reads the task.
         if (tasks === 0 && inLighthouseCavern(s.sdk.getState()?.player)) {
-            const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+            const guard = protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady');
             try {
                 await leaveCamp(s, walk, stop, false, true);
                 await walk(SEERS_BANK, 4);
