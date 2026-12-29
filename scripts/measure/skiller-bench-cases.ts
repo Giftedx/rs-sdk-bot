@@ -2161,12 +2161,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(arm === 'laws' ? [{ id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }, { id: 554, count: 40 }] : [])],
         bank: [{ id: 329, count: 60 }] },
     })),
-    // The games necklace of the start of the row, with the gold bar of the vault under Varrock West Bank. The run ends at its
-    // cap, right after the necklace.
+    // The games necklace of the start of the row, with the gold bar of the vault under Varrock West Bank. The rub pays
+    // from 164,000 XP on, so the run goes on to level 73.
     {
       key: 'extra:slayer-necklace-vault', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['99', 'CAP=400'], timeoutMs: 90_000, bankSeen: true,
-      pass: s => /^SLAYER_NECKLACE .*"bar":"vault".*"made":true/m.test(s),
+      scriptArgs: ['73', 'CAP=30000'], timeoutMs: 300_000, bankSeen: true,
+      pass: s => ok(s) && /^SLAYER_NECKLACE .*"bar":"vault".*"made":true/m.test(s),
       output: /SLAYER_NECKLACE .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3185, z: 3436, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Crafting: 99, Agility: 99, Thieving: 99, Slayer: 60 },
