@@ -15,11 +15,10 @@ const COINS = 995, LAW = 563, AIR = 556, AMULET = 4021, GREEGREE = 4031, TRIP_ME
 /** The Camelot Teleport that ends the trip. */
 const HOME_RUNES: Readonly<Record<number, number>> = { [LAW]: 1, [AIR]: 5 };
 
-/** The runes to buy, laws first: the order's shortfall and the teleport home. Empty when no law is short. */
+/** The runes to buy, laws first: the bank holds the order's counts after the teleport home. Empty when no law is short. */
 export function tutabOrder(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; count: number }[] {
-    const lines = guildRunesShort(own, o).filter(l => l.id in TUTAB_RUNES);
-    if (!lines.some(l => l.id === LAW)) return [];
-    return lines.map(l => ({ id: l.id, count: l.short + (HOME_RUNES[l.id] ?? 0) }));
+    if (own(LAW) >= o.laws) return [];
+    return guildRunesShort(id => own(id) - (HOME_RUNES[id] ?? 0), o).filter(l => l.id in TUTAB_RUNES).map(l => ({ id: l.id, count: l.short }));
 }
 
 if (import.meta.main) {

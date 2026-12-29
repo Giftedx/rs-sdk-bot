@@ -571,7 +571,7 @@ export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: s
     return out;
 }
 const runeArg = (runes: Readonly<Record<number, number>>) => Object.entries(runes).map(([id, n]) => `${id}:${n}`).join(',');
-const TELEPORT_WATERS = 100, MM_GREEGREE = 4031;
+const TELEPORT_WATERS = 100, LAST_QUEST_LAWS = 26;
 /** The laws the alch row's Lundail step holds after its buy: the teleport float and every hold that starts there. */
 export const ALCH_TRIP_LAWS = LUNDAIL_FLOAT.law + countWhere(RUNE_HOLDS, h => h.name === 'lawrune' && h.from[0] === 'magic-alch-lundail');
 /** The alch row's other Lundail runes: the Family Crest and Biohazard preset runes and the Legends cosmics (with the
@@ -593,10 +593,13 @@ export const ALCH_GUILD_STEP: RowStep = {
     needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
 };
 /** The alch row's visit to Tutab on Ape Atoll, between Lundail and the Guild: other buyers empty those two shelves (live
- *  Haggisnt found 1 and then 0 laws at the Guild, and 19 at Lundail). It needs the greegree that Monkey Madness leaves. */
+ *  Haggisnt found 1 and then 0 laws at the Guild, and 19 at Lundail). It needs the greegree that Monkey Madness leaves:
+ *  tutab-runes.ts ends at once before that quest is complete.
+ *  The one trip also buys the laws of the Slayer row and of the last quests: 189 laws cost about 15,000 coins here, and
+ *  the Guild asks 240 for each. */
 export const TUTAB_LAW_STEP: RowStep = {
-    text: `scripts/route/tutab-runes.ts ${runeOrder(ALCH_TRIP_LAWS, { 554: ALCH_TRIP_RUNES[554]!, 555: TELEPORT_WATERS, 556: LUNDAIL_SHELF[556]!.base, 557: ALCH_TRIP_RUNES[557]! })}`,
-    extra: true, needsOwnedId: MM_GREEGREE, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
+    text: `scripts/route/tutab-runes.ts ${runeOrder(ALCH_TRIP_LAWS + SLAYER_ROW_LAWS + LAST_QUEST_LAWS, { 554: ALCH_TRIP_RUNES[554]!, 555: TELEPORT_WATERS, 556: LUNDAIL_SHELF[556]!.base, 557: ALCH_TRIP_RUNES[557]! })}`,
+    extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
 };
 /** The waters and airs of the teleports from the alch row to Legends' Quest, for an order that plays Horror from the Deep
  *  later. With the presets' 16 and 100 the run has none left in the troll chain, and Family Crest visits Lundail again. */
@@ -1568,7 +1571,7 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
  * 51800035016 and 51801285954 ended with 9 to 13 laws to spare after a visit for 45. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
  * dragon dagger of the Slayer row.
  */
-export const LATE_QUEST_LAWS = 26;
+export const LATE_QUEST_LAWS = LAST_QUEST_LAWS;
 /** Demon Slayer and Prince Ali Rescue take about 110 coins and Tribal Totem 690 before a quest pays again. Slayer can leave 1,456. */
 export const LATE_QUEST_COINS = 900;
 const LATE_QUEST_RUNES_STEP: RowStep = {

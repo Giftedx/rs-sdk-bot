@@ -9,6 +9,8 @@ describe('Tutab rune trip', () => {
     test('buys the laws first, the runes that the shop sells and the teleport home', () => {
         expect(tutabOrder(own({ 563: 20, 555: 100 }), order)).toEqual([{ id: 563, count: 88 }, { id: 554, count: 70 }]);
         expect(tutabOrder(own({ 563: 107 }), order)).toEqual([]);
+        // The teleport home spends 5 of the 200 air runes that the bank already holds.
+        expect(tutabOrder(own({ 556: 200 }), { laws: 10, held: { 556: 200 } })).toEqual([{ id: 563, count: 11 }, { id: 556, count: 5 }]);
     });
 
     test('the coins and the shelf cap the buy', () => {

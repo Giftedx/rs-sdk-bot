@@ -3153,11 +3153,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // TUTAB_LAW_STEP (plan-stages.ts) from the Ardougne north bank, where the Lundail trip ends: Monkey Madness and its
     // training complete (%mm_main 10), the coins that the cellar's alchs leave, and no law rune.
     { key: 'extra:tutab-runes', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['scripts/route/tutab-runes.ts LAWS=107 RUNES_HELD=554:70,555:100,556:200,557:15'], timeoutMs: 600_000,
-      pass: s => ok(s) && /TUTAB_LAWS .*"laws":107/m.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
+      scriptArgs: ['scripts/route/tutab-runes.ts LAWS=189 RUNES_HELD=554:70,555:100,556:200,557:15'], timeoutMs: 600_000,
+      pass: s => ok(s) && /TUTAB_LAWS .*"laws":189/m.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 90 },
-        bank: [{ id: 995, count: 12_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } },
+        bank: [{ id: 995, count: 30_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } },
     // GLASS_RUNES_STEP (plan-stages.ts) from the Seers bank after the bowstrings: 34 laws and the coins of its farm.
     { key: 'extra:guild-runes-glass', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/guild-runes.ts LAWS=62 RUNES_HELD=556:68'], timeoutMs: 600_000,

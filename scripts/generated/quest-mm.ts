@@ -2646,6 +2646,14 @@ try {
         if (z() < 3385) await q.fail('stronghold gate');
     };
 
+    // The landing or Crash Island to the Gnome Stronghold.
+    const lumdoHome = async (): Promise<void> => {
+        if (place() === 'landing' || place() === 'crash') await withCrashIslandCover(async () => {
+            if (place() === 'landing') await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
+            await returnWithWaydar();
+        });
+    };
+
     // Tutab's shop after the quest (mm_shopkeepers.rs2 [opnpc3,mm_tutab]: any quest stage, a worn greegree). Daero takes a
     // trained player straight to the hangar (mm_daero.rs2:9-19), and Camelot Teleport leaves the atoll.
     if (opts.shop) {
@@ -2689,10 +2697,7 @@ try {
             if (inCell() && !greegree()) await knockout('shop way out', 115);
             if (!greegree() && place() !== 'landing') await wearGreegree('shop way out greegree');
             await toLanding('shop');
-            await withCrashIslandCover(async () => {
-                if (place() === 'landing') await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
-                await returnWithWaydar();
-            });
+            await lumdoHome();
         }
         await q.end(offAtoll(), `TUTAB ${JSON.stringify(bought)}`);
         return null;
@@ -2762,10 +2767,7 @@ try {
             await toLanding('zoo');
         }
         want = PFM;
-        if (place() === 'landing' || place() === 'crash') await withCrashIslandCover(async () => {
-            if (place() === 'landing') await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
-            await returnWithWaydar();
-        });
+        await lumdoHome();
         want = 'auto';
         if (place() === 'mainland' && !atZoo() && away({ x: 2600, z: 3277 }) > 150) {
             await toVillageTree();
