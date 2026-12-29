@@ -2264,11 +2264,11 @@ describe('dragon off-safespot loot melee protection', () => {
     test('the armour visit buys the arrows of the whole camp first (live Haggisnt: 155 iron arrows, two refills, three trips)', () => {
         // 34 dragons of Ranged XP left, 150 longbows and 409 coins: the live run took 155 arrows from Lowe and 120 upgraded ones here.
         const stock = { [COINS_ID]: 409, [WILLOW_LONGBOW_ID]: 150, 563: 100, 556: 300, 555: 100 };
-        const visit = (o: { stock: Record<number, number>; targetXpShort?: number }) => {
+        const visit = (o: { stock: Record<number, number>; targetXpShort?: number }, preferredArrow: 'iron_arrow' | 'steel_arrow' = 'iron_arrow') => {
             const base = { targetXpShort: 356_400, magicLevel: 99, home: 'falador' as const, ...o };
             const armour = planRangingGuildArmourTrip({ ...base, rangedLevel: 92, defenceLevel: 99 })!;
             const plan = planDargaudArrowUpgrade({ ...base, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
-                armourBowsToSell: armour.bowsToSell, preferredArrow: 'iron_arrow' })!;
+                armourBowsToSell: armour.bowsToSell, preferredArrow })!;
             return { armour, plan, qty: (id: number) => plan.buys.find(b => b.id === id)?.qty ?? 0 };
         };
         const { armour, plan, qty } = visit({ stock });
@@ -2288,6 +2288,14 @@ describe('dragon off-safespot loot melee protection', () => {
         const owned = visit({ stock: { ...stock, 884: 900 } });
         expect(owned.plan.buys.map(b => b.id)).toEqual([888, 886]);
         expect(owned.plan.arrowCoins).toBe(0);
+
+        // ARROW=steel_arrow shoots no iron: the visit buys none, and the owned iron does not count.
+        for (const own of [{}, { 884: 900 }] as Record<number, number>[]) {
+            const steel = visit({ stock: { ...stock, ...own } }, 'steel_arrow');
+            expect(steel.qty(884)).toBe(0);
+            const bought = Object.fromEntries(steel.plan.buys.map(b => [b.id, b.qty]));
+            expect(selectBlueArrowChain({ ...own, ...bought }, 'steel_arrow', 100)).not.toEqual([]);
+        }
 
         // The trip to Lowe stays for an account whose visit cannot cover the camp, and for one that needs no armour.
         const poor = { rangedLevel: 92, defenceLevel: 99, magicLevel: 99, targetXpShort: 356_400, home: 'falador' as const };

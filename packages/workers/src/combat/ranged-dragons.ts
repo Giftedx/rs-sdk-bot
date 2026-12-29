@@ -591,9 +591,12 @@ export interface DargaudArrowBuy {
     estCost: number;
 }
 
-/** Every arrow the camp shoots, by id. */
+/** Every arrow the camp shoots, weakest first. */
 const CAMP_ARROW_STOCK_IDS = [884, 886, 888, 890, 892] as const;
-const campArrowStock = (stock: StockMap): number => CAMP_ARROW_STOCK_IDS.reduce((n, id) => n + (stock[id] ?? 0), 0);
+/** The owned arrows that a camp with ARROW=`preferred` shoots: that tier and the stronger ones (selectBlueArrowChain). */
+const campArrowStock = (stock: StockMap, preferred?: BlueArrowName): number => CAMP_ARROW_STOCK_IDS
+    .slice(Math.max(0, CAMP_ARROW_STOCK_IDS.findIndex(id => BLUE_ARROW_SPECS.some(a => a.id === id && a.name === preferred))))
+    .reduce((n, id) => n + (stock[id] ?? 0), 0);
 /** Arrows for each 10,500 Ranged XP (one dragon) that the visit buys: nine live runs spent 11 to 21. */
 const CAMP_FILL_ARROWS_PER_KILL = 20;
 /** The share that lets the visit replace the trip to Lowe: live Haggisnt spent 502 arrows on 34 dragons of XP. */
@@ -605,7 +608,7 @@ export const campArrowsFor = (targetXpShort: number, perKill = CAMP_FILL_ARROWS_
 /**
  * Plans the arrows of the Dargaud's Bow & Arrows visit that `planRangingGuildArmourTrip` makes, with no extra travel.
  * First the arrows that the camp is short of (campArrowsFor): iron from the coins above COINS_AFTER_ARROWS and the surplus
- * Willow longbows, then steel when his iron shelf ends. A camp that runs out pays 106 to 547 ticks for the refill and about
+ * Willow longbows, then steel when his iron shelf ends. A camp with ARROW=steel_arrow buys no iron. A camp that runs out pays 106 to 547 ticks for the refill and about
  * 260 for a second way in and out (live Haggisnt: two refills and two more trips). The bows left over buy a Mithril + Steel
  * upgrade.
  */
@@ -636,10 +639,10 @@ export function planDargaudArrowUpgrade(o: {
     const qtyByTier = DARGAUD_ARROW_TIERS.map(() => 0);
     const costByTier = DARGAUD_ARROW_TIERS.map(() => 0);
 
-    let short = Math.max(0, campArrowsFor(o.targetXpShort) - campArrowStock(o.stock));
+    let short = Math.max(0, campArrowsFor(o.targetXpShort) - campArrowStock(o.stock, o.preferredArrow));
     let iron = 0, ironCost = 0, spent = 0;
     const steel = DARGAUD_ARROW_TIERS.findIndex(t => t.id === DARGAUD_STEEL_ARROW.id);
-    while (short > 0 && iron + CHUNK <= DARGAUD_IRON_ARROW.baseStock) {
+    while (o.preferredArrow !== 'steel_arrow' && short > 0 && iron + CHUNK <= DARGAUD_IRON_ARROW.baseStock) {
         const c = dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock - iron, CHUNK);
         if (spent + c > bowBudget + spareCoins) break;
         iron += CHUNK;
@@ -725,7 +728,7 @@ export function campArrowsAtArmourVisit(o: Parameters<typeof planRangingGuildArm
         ...o, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw, armourBowsToSell: armour.bowsToSell,
     });
     const arrows = plan ? plan.buys.reduce((n, b) => n + b.qty, 0) : 0;
-    return arrows + campArrowStock(o.stock) >= campArrowsFor(o.targetXpShort, CAMP_COVER_ARROWS_PER_KILL) ? arrows : 0;
+    return arrows + campArrowStock(o.stock, o.preferredArrow) >= campArrowsFor(o.targetXpShort, CAMP_COVER_ARROWS_PER_KILL) ? arrows : 0;
 }
 
 /** campArrowsAtArmourVisit for an account that stands at its open bank, for the camp to Ranged 99 from Falador. */
