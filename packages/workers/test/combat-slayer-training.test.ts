@@ -491,6 +491,29 @@ test('a Prayer trip from an upper floor goes to the ground before the altar sear
     expect(walks).toEqual([3207]);
 });
 
+test('a Prayer trip that comes back to its camp prays beside the way and casts one law', async () => {
+    const runes = [{ id: 563, count: 1 }, { id: 556, count: 5 }, { id: 557, count: 1 }, { id: 555, count: 1 }, { id: 554, count: 1 }];
+    const trip = async (worldX: number, worldZ: number, level: number, back: boolean, inventory = runes, prays = true) => {
+        let at = { worldX, worldZ, level };
+        const calls: string[] = [];
+        const s = { sdk: { getState: () => ({ player: at }), getInventory: () => inventory, getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+        await rechargeSlayerPrayer(s, async p => { calls.push(p.x + ',' + p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test', {
+            leave: async () => { calls.push('leave'); }, recharge: async () => { calls.push('pray'); return prays; }, back,
+            exitMorytania: async () => { calls.push('exit'); at = { worldX: 3405, worldZ: 3506, level: 0 }; return { ok: true }; },
+        });
+        return calls.join(' ');
+    };
+    expect(await trip(2577, 9893, 0, true)).toBe('2694,3461 pray');
+    expect(await trip(2860, 9840, 0, true)).toBe('2925,3482 pray');
+    expect(await trip(3415, 3560, 1, true)).toBe('3415,3488 pray');
+    // The next task has another camp, and the church of Lumbridge lies on the way to Chaeldar.
+    expect(await trip(2577, 9893, 0, false)).toBe('3243,3207 pray');
+    // An altar that gives no point leaves the old way.
+    expect(await trip(2577, 9893, 0, true, runes, false)).toBe('2694,3461 pray pray');
+    // On foot the way out of Morytania ends beside the altar of Paterdomus. The worker went to Varrock for 583 ticks.
+    expect(await trip(3428, 3530, 0, true, [])).toBe('leave exit 3415,3488 pray');
+});
+
 // Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
 test('a Prayer trip from a dungeon leaves by teleport when the pack holds the runes', async () => {
     const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }];

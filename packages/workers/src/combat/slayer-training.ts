@@ -1681,6 +1681,20 @@ export const slayerAltarDue = (points: number, fighting: boolean, footOf = 0, re
 export const canCastLumbridge = (inv: Stock, magic: number): boolean =>
     magic >= 31 && countById(inv, 563) >= 1 && countById(inv, 556) >= 3 && countById(inv, 557) >= 1;
 
+/** The altars beside the way from a teleport back to a camp: one law pays the altar and the way back. By Lumbridge a trip casts
+ *  two. The way is as long (path lengths: Waterfall and Taverley within 12 ticks, the Slayer Tower 13 shorter). */
+const SEERS_ALTAR = { x: 2694, z: 3461, level: 0 }, TAVERLEY_ALTAR = { x: 2925, z: 3482, level: 0 }, PATERDOMUS_ALTAR = { x: 3415, z: 3488, level: 0 },
+    PORT_SARIM_ALTAR = { x: 2992, z: 3177, level: 0 };
+/** The altar of a Prayer trip that comes back to the camp at `p`, null when the pack has no teleport to its way. */
+export function campAltar(p: Pos, inv: Stock, magic: number): Point | null {
+    const casts = (level: number, airs: number, rune = 0) => magic >= level && countById(inv, 563) >= 1 && countById(inv, 556) >= airs && (!rune || countById(inv, rune) >= 1);
+    if (inWaterfallDungeon(p) || inFremCave(p) || inLegendsBasement(p)) return casts(45, 5) ? SEERS_ALTAR : null;
+    if (inTaverleyDungeon(p)) return casts(37, 3, 555) ? TAVERLEY_ALTAR : null;
+    if (inAsgarnianIce(p)) return casts(37, 3, 555) ? PORT_SARIM_ALTAR : null;
+    if (p && (inMorytania(p) || inSlayerTowerUpper(p))) return casts(25, 3, 554) ? PATERDOMUS_ALTAR : null;
+    return null;
+}
+
 export async function rechargeSlayerPrayer(
     s: Session,
     walk: Walk,
@@ -1690,6 +1704,8 @@ export async function rechargeSlayerPrayer(
         leave?: typeof leaveCamp;
         exitMorytania?: typeof leaveMorytania;
         recharge?: typeof rechargeCombatAltarIfLow;
+        /** The trip comes back to this camp. */
+        back?: boolean;
     } = {},
 ): Promise<boolean> {
     // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in
@@ -1698,6 +1714,12 @@ export async function rechargeSlayerPrayer(
     const teleport = inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
         : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
+    const nearCamp = deps.back ? campAltar(from, s.sdk.getInventory(), magic) : null;
+    if (nearCamp) {
+        await walk(nearCamp, 2);
+        if (!stop() && await (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label })) return true;
+        if (stop()) return false;
+    }
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
@@ -1707,6 +1729,8 @@ export async function rechargeSlayerPrayer(
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
         if (!exit.ok) return false;
+        // The exit stands 25 tiles from the altar of the temple.
+        if (!stop()) await walk(PATERDOMUS_ALTAR, 2);
     }
     return (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label });
 }
@@ -2824,7 +2848,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
                 endPulse();
                 if (deferProtect) { prayer?.release(); prayer = null; }
-                await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
+                await rechargeSlayerPrayer(s, walk, stop, 'Slayer', { back: true });
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
