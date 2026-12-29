@@ -2803,11 +2803,17 @@ const LATE_VARPS: Readonly<Record<number, number>> = {
   288: 107, 291: 131, 299: 1073918, 302: 61, 303: 4, 307: 10, 314: 80, 315: 8, 317: 50, 318: 63, 328: 15, 329: 6, 335: 110, 336: 2055, 337: 10, 338: 5, 339: 85, 340: 568328453,
   365: 10, 371: 85911, 372: 6712247, 373: 745, 374: 20488, 385: 45,
 };
+/** A quest that is complete keeps its later value: Plague City goes to 30 with the scroll of the Ardougne teleport (165). */
+const lateVarps = (): Record<number, number> => {
+  const out: Record<number, number> = { ...LATE_VARPS };
+  for (const [id, done] of Object.entries(questPointVarps(147))) out[Number(id)] = Math.max(done, out[Number(id)] ?? 0);
+  return { ...out, 416: 0, 417: 0 };
+};
 const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
   key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
   scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], timeoutMs: 1_200_000, output,
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && done.test(s),
-  presetConfig: { varps: { ...LATE_VARPS, ...questPointVarps(147), 318: 63, 416: 0, 417: 0 }, ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
+  presetConfig: { varps: lateVarps(), ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
     bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
 });
 const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
@@ -2817,7 +2823,7 @@ FAVOUR_CASES.push(
   /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
   lateRow('extra:slayer-row', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }],
     inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
-  [...LATE_GEAR.map(([id]) => [id, 1] as const), [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
+  [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
 );
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
