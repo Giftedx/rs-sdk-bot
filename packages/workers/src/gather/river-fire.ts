@@ -98,7 +98,16 @@ export async function lightRiverFire(s: Session, o: {
         const refused = () => (s.sdk.getState()?.gameMessages ?? []).some(m => m.tick >= sent && /can't light a fire here/i.test(m.text));
         // A light that starts drops the log in its first tick. The server ignores a click in the delay of another action.
         const ignored = () => s.tick() - sent >= 3 && inv().some(i => i.slot === log.slot && i.id === o.log);
-        await waitUntil(s, () => o.over() || refused() || ignored() || !!o.fireAt(tile.x, tile.z), { timeoutTicks: o.lightTicks ?? 14 });
+        const ended = () => o.over() || refused() || ignored() || !!o.fireAt(tile.x, tile.z);
+        // The box of a Woodcutting level comes one tick after the log, and the server holds the light until it is closed.
+        const until = sent + (o.lightTicks ?? 14);
+        while (!ended() && s.tick() < until) {
+            const box = () => s.tick() > sent && !!s.sdk.getState()?.dialog?.isOpen;
+            await waitUntil(s, () => ended() || box(), { timeoutTicks: until - s.tick() });
+            if (ended() || !box()) break;
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
         if (o.fireAt(tile.x, tile.z)) return tile;
         if (!refused() && ignored()) continue;
         o.refused.add(`${tile.x},${tile.z}`);

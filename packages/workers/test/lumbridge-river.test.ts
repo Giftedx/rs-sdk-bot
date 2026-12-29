@@ -473,9 +473,10 @@ describe('the fires beside the river', () => {
         expect(planFireTile({ me, spot, radius: 6, blocked: (x, z) => !open(x, z) || (x === me.x && z === me.z), after: l => Math.abs(l.x - 3246) * 9 })!.land.x).toBeGreaterThanOrEqual(3245);
     });
 
-    /** The river with one tree. A fire burns `life` ticks, a chop takes 4, a cook 2, and a light misses `misses` rolls first. */
-    const river = ({ raw = 20, food = 0, log = false, life = 110, misses = 1, burning = 0, felled = false } = {}) => {
-        let tick = 0, stumpUntil = felled ? 40 : 0, busy: { at: number; run: () => void; delay?: boolean } | undefined;
+    /** The river with one tree. A fire burns `life` ticks, a chop takes 4, a cook 2, and a light misses `misses` rolls first.
+     *  With `levels` each log gives a Woodcutting level, and its box comes one tick later and holds each action. */
+    const river = ({ raw = 20, food = 0, log = false, life = 110, misses = 1, burning = 0, felled = false, levels = false } = {}) => {
+        let tick = 0, box = false, boxAt = -1, stumpUntil = felled ? 40 : 0, busy: { at: number; run: () => void; delay?: boolean } | undefined;
         const listeners = new Set<() => void>(), player = { worldX: 3240, worldZ: 3243, level: 0, runEnergy: 100 };
         const fires: { x: number; z: number; until: number }[] = burning ? [{ x: 3242, z: 3244, until: burning }] : [];
         const pack: number[] = [946, 995, 590, 1351, ...(log ? [1511] : []), ...Array(food).fill(329), ...Array(raw).fill(335)];
@@ -486,6 +487,8 @@ describe('the fires beside the river', () => {
         const act = (ticks: number, run: () => void, delay = false) => { busy = { at: tick + ticks, run, delay }; };
         const timer = setInterval(() => {
             tick++;
+            if (tick === boxAt) box = true;
+            if (box && busy) busy.at++;
             if (busy && busy.at <= tick) { const { run } = busy; busy = undefined; run(); }
             for (const cb of [...listeners]) cb();
         }, 1);
@@ -504,6 +507,7 @@ describe('the fires beside the river', () => {
             name: 'RiverFireFixture', tick: () => tick, ended: new Promise(() => {}), bankView: () => [],
             onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
             direct: async (a: any) => {
+                if (a.type === 'closeModal') box = false;
                 if (a.type === 'walkTo') act(1, () => { player.worldX = a.x; player.worldZ = a.z; });
                 if (a.type === 'dropItem') slots[a.slot] = undefined;
                 // The server ignores a click in the p_delay of a cook.
@@ -515,7 +519,7 @@ describe('the fires beside the river', () => {
                 }
             },
             sdk: {
-                getState: () => ({ tick, player, skills: ['Fishing', 'Cooking', 'Hitpoints'].map(skill), equipment: [], inventory: inv(), nearbyNpcs: [], nearbyLocs: locs(), gameMessages: [], dialog: { isOpen: false }, bank: { isOpen: false, items: [] }, shop: { isOpen: false, shopItems: [] } }),
+                getState: () => ({ tick, player, skills: ['Fishing', 'Cooking', 'Hitpoints'].map(skill), equipment: [], inventory: inv(), nearbyNpcs: [], nearbyLocs: locs(), gameMessages: [], dialog: { isOpen: box }, bank: { isOpen: false, items: [] }, shop: { isOpen: false, shopItems: [] } }),
                 getInventory: inv, getSkill: skill, getSkillXp: (name: string) => (name === 'Cooking' ? xp : xpForLevel(99)),
                 findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
                 sendInteractLoc: async (x: number, z: number) => act(4, () => {
@@ -523,6 +527,7 @@ describe('the fires beside the river', () => {
                     if (!add(1511)) { seen.refused++; return; }
                     player.worldX = TREE.x - 1; player.worldZ = TREE.z;
                     seen.chopped++;
+                    if (levels) boxAt = tick + 1;
                     stumpUntil = tick + 120;
                 }),
             },
@@ -552,9 +557,15 @@ describe('the fires beside the river', () => {
         for (const burning of [31, 32, 33]) {
             const { ok, lit, ticks } = await river({ raw: 20, burning, log: true }).play();
             expect({ ok, lit }, String(burning)).toEqual({ ok: true, lit: 1 });
-            expect(ticks, String(burning)).toBeLessThan(80);
+            expect(ticks, String(burning)).toBeLessThan(60);
         }
         expect((await river({ raw: 5, burning: 90 }).play())).toMatchObject({ ok: true, lit: 0, chopped: 0 });
+    });
+
+    test('the box of a Woodcutting level does not hold the light of the log that gave it', async () => {
+        const plain = await river({ raw: 20 }).play(), boxed = await river({ raw: 20, levels: true }).play();
+        expect(boxed).toMatchObject({ ok: true, lit: 1, chopped: 1 });
+        expect(boxed.ticks - plain.ticks).toBeLessThanOrEqual(6);
     });
 
     test('the log of the pack lights the fire, also after misses, and a felled tree is waited for', async () => {
