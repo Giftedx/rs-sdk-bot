@@ -16,6 +16,7 @@ import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
 import { QUEST_RESUME } from './resume';
 import { fireMeleeWeapon } from './sweep-plan';
+import { altarExit } from '../runecraft/altars';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 
 export interface QuestPrepHandle {
@@ -88,9 +89,11 @@ export const UNDERGROUND_Z = 6400;
  * the same floor alone sent live IronKilt from the Yanille Magic Guild upper floor to the Gnome Stronghold bank (level
  * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor. An underground tile (z 6400 and up) counts
  * at its surface z: by raw z, live IronKilt in the Troll Stronghold (2827,10065,1) chose the Mage Arena cellar bank
- * (z 4714) over Seers Village and walked to it with no route.
+ * (z 4714) over Seers Village and walked to it with no route. A tile in a rune altar counts at the exit of the altar: the
+ * altars lie off the map, and by raw tiles live Haggisnt left the Air altar for Seers Village (255 ticks), not Falador.
  */
-export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], p: { worldX: number; worldZ: number; level: number }): B | undefined {
+export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], at: { worldX: number; worldZ: number; level: number }): B | undefined {
+    const exit = altarExit(at), p = exit ? { worldX: exit.x, worldZ: exit.z, level: exit.level } : at;
     const surfaceZ = (z: number) => z >= UNDERGROUND_Z ? z - UNDERGROUND_Z : z;
     const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(surfaceZ(b.z) - surfaceZ(p.worldZ))) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
     return [...banks].sort((a, b) => cost(a) - cost(b))[0];
