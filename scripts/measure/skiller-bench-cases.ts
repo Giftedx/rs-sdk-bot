@@ -2429,14 +2429,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 888, count: 1 }, { id: 886, count: 1 }, { id: 884, count: 250 }, { id: 1590, count: 1 },
           { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 6000 }] },
     },
-    // The start of live Haggisnt's row after Lowe's low shelf: Ranged 92, 155 iron arrows, 70 longbows, 403 coins and no
-    // ranging armour. The camp needs about 500 arrows, so the armour visit at Dargaud decides the number of trips.
+    // The start of live Haggisnt's row after Lowe's low shelf: Ranged 92, Prayer 80, 155 iron arrows, 70 longbows, 403 coins
+    // and no ranging armour. The camp needs about 500 arrows, so the armour visit at Dargaud decides the number of trips.
     {
       key: 'extra:ranged-dragons-poor', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
       pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=92->99 /.test(s),
       timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 92, Hitpoints: 99, Defence: 99, Prayer: 99, Magic: 99, Thieving: 99 },
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 92, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 155 }, { id: 1590, count: 1 }, { id: 847, count: 70 }, { id: 995, count: 403 },
           { id: 329, count: 24 }, { id: 379, count: 20 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
     },
