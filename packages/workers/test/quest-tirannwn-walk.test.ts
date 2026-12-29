@@ -84,4 +84,10 @@ describe('Tirannwn walker', () => {
         await tirannwnWalker(q).walkLeg('leg', 'J:2267,3204:2267,3205>2267,3201');
         expect(log).toEqual(['op 3925 2267,3204', 'op 3927 2354,9657', 'op 3925 2267,3204']);
     });
+
+    test('a log that the client does not list is clicked with the id of the server map', async () => {
+        const { q, log } = world(2290, 3239, 0);
+        await tirannwnWalker(q).walkLeg('leg', 'L:2290,3238:2290,3239>2267,3201').catch(() => {});
+        expect(log[0]).toBe('op 3933 2290,3238');
+    });
 });

@@ -77,6 +77,21 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             await q.teleport(label, 'magic:ardougne_teleport', ARDY_LANDING.x, ARDY_LANDING.z, { noWalkFallback: true });
             if (!q.near(ARDY_LANDING.x, ARDY_LANDING.z, 8)) await q.fail(`${label}: no Ardougne teleport from ${x()},${z()}`);
         };
+        let dropped: { id: number; n: number }[] = [], droppedAt = 0;
+        /** Up the ladder, and the runes that lie beside the tombstone. */
+        const leaveTomb = async () => {
+            await q.walk('to the tomb ladder', [{ x: 2555, z: 9844, tol: 1 }]);
+            await q.climb('tomb ladder', () => q.locAt(2556, 9844), /climb-up/i, () => z() < 4000);
+            for (const { id, n } of dropped) {
+                for (let k = 0; k < 6 && held(id) < n && q.T() - droppedAt < 300; k++) {
+                    const pile = (q.st()?.groundItems ?? []).find((g: any) => g.id === id && canSessionLootGroundItem(q.s, g));
+                    if (pile) await q.s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: id, reason: 'SDK' });
+                    await q.waitUntil(() => held(id) >= n, 3);
+                }
+            }
+            if (dropped.length) console.log(`ROVING_RUNES ${JSON.stringify({ ground: q.T() - droppedAt, back: dropped.map(d => [d.id, held(d.id), d.n]) })}`);
+            dropped = [];
+        };
         const doorTo = (label: string, l: { id: number; x: number; z: number }, arrived: () => boolean, ticks = 15) =>
             q.step(label, () => q.opLoc(l), arrived, ticks, 4);
 
@@ -98,7 +113,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         };
         const bankStop = async () => {
             await shut();
-            if (place() !== 'outside') await toArdougne('to the bank');
+            if (place() === 'tomb') await leaveTomb();
+            else if (place() !== 'outside') await toArdougne('to the bank');
             if (tombAhead() && 28 - q.inv().length >= worn().filter(i => !tombWorn(i)).length) await takeOff();
             const bank = await openBankChecked(p, 'roving kit', ARDY_NORTH_BANK);
             await depositAllExcept(p, kitIds());
@@ -220,18 +236,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                     if (open) await q.opLoc(open, q.opIndex(open, /search/i));
                 }, () => held(ITEM.amulet) > 0, 8, 6);
             }
-            await q.climb('tomb ladder', () => q.locAt(2556, 9844), /climb-up/i, () => z() < 4000);
-            for (const { id, n } of dropped) {
-                for (let k = 0; k < 6 && held(id) < n && q.T() - droppedAt < 300; k++) {
-                    const pile = (q.st()?.groundItems ?? []).find((g: any) => g.id === id && canSessionLootGroundItem(q.s, g));
-                    if (pile) await q.s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: id, reason: 'SDK' });
-                    await q.waitUntil(() => held(id) >= n, 3);
-                }
-            }
-            console.log(`ROVING_RUNES ${JSON.stringify({ ground: q.T() - droppedAt, back: dropped.map(d => [d.id, held(d.id), d.n]) })}`);
-            dropped = [];
+            await leaveTomb();
         };
-        let dropped: { id: number; n: number }[] = [], droppedAt = 0;
         // The guardian gives the seed only to an account with no seed in the pack, and the drop lies under the giant.
         const guardian = async () => {
             const t0 = q.T(), hp0 = q.hp();

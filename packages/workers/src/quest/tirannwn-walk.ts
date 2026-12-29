@@ -30,8 +30,10 @@ const WOODSPRINGS = [
     [2235, 3181, 2234, 3181, 2238, 3181, 2236, 3181, 2237, 3181], [2257, 3227, 2256, 3227, 2259, 3227, 2257, 3227, 2258, 3227],
     [2275, 3163, 2274, 3163, 2277, 3163, 2275, 3163, 2276, 3163], [2295, 3214, 2295, 3213, 2295, 3217, 2295, 3214, 2295, 3215],
 ] as const;
-/** The loc at each end of a log and the tiles where the walk starts and ends. */
-const LOGS = [[2197, 3237, 2196, 3237, 2201, 3237, 2202, 3237], [2259, 3250, 2258, 3250, 2263, 3250, 2264, 3250], [2290, 3233, 2290, 3232, 2290, 3238, 2290, 3239]] as const;
+/** The loc at each end of a log, the tiles where the walk starts and ends, and the id of the loc. A log lies on a bridge level, so
+ *  the client can leave it out of its list, and the server takes the click only with the right id. */
+const LOGS = [[2197, 3237, 2196, 3237, 2201, 3237, 2202, 3237, 3931], [2259, 3250, 2258, 3250, 2263, 3250, 2264, 3250, 3932], [2290, 3233, 2290, 3232, 2290, 3238, 2290, 3239, 3933]] as const;
+const logId = (x: number, z: number): number | undefined => LOGS.find(l => (l[0] === x && l[1] === z) || (l[4] === x && l[5] === z))?.[8];
 
 function crossings(): Crossing[] {
     const out: Crossing[] = [];
@@ -227,7 +229,7 @@ export function tirannwnWalker(q: TirannwnQuest, o: { clear?: () => Promise<void
             await q.step(`${label} ${tok}`, async () => {
                 await clear();
                 if (at(dx, dz)) return;
-                const l = q.findLoc(o => o.x === lx && o.z === lz && LOC_IDS[k].includes(o.id)) ?? { id: LOC_IDS[k][0]!, x: lx, z: lz };
+                const l = q.findLoc(o => o.x === lx && o.z === lz && LOC_IDS[k].includes(o.id)) ?? { id: (k === 'L' ? logId(lx, lz) : undefined) ?? LOC_IDS[k][0]!, x: lx, z: lz };
                 sent = q.T();
                 return q.opLoc(l, 1);
             // The woodspring trap rolls stat_random(agility, 30, 155) on 256 (quest_regicide.rs2:32): 46 in 100 at
