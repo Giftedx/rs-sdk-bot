@@ -1216,10 +1216,12 @@ try {
     };
     // The guard prays from an NPC's first attack on, and most of the tunnel's hits are first attacks: a walk of 200 ticks
     // passes a new zombie each few ticks. So in the tunnel, and only there, Protect from Melee is on while one is near.
-    let meleeCover: { release(): void } | undefined;
+    // The walk out of the battle zone on foot uses it too: no later leg needs the points, and an account with no food that
+    // falls to its Hitpoints floor there stops short of Lumdo (hosted run 52629843684, seed 8).
+    let meleeCover: { release(): void } | undefined, coverExit = false;
     const coverTick = (): void => {
         const p = q.pos();
-        const near = want !== null && !greegree() && !!p && pts() > 0 && place() === 'dungeon' && atollPrayer(p, q.st()?.nearbyNpcs ?? []) === PFM;
+        const near = want !== null && !greegree() && !!p && pts() > 0 && (coverExit || place() === 'dungeon') && atollPrayer(p, q.st()?.nearbyNpcs ?? []) === PFM;
         if (near) meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
         else { meleeCover?.release(); meleeCover = undefined; }
     };
@@ -3184,7 +3186,8 @@ try {
             dropPfm?.release();
         }
         q.planLowHp(true);
-        const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
+        coverExit = true;
+        const offExitWant = addTick(q.prayerGuardOn() ? coverTick : wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
         want = 'auto';
         try {
             const exitGreegree = async (ticks: number): Promise<void> => {
@@ -3201,7 +3204,8 @@ try {
             }
             await toLanding('exit', () => exitGreegree(16));
         } finally {
-            want = null; offExitWant(); offExitFlick();
+            want = null; coverExit = false; offExitWant(); offExitFlick();
+            meleeCover?.release(); meleeCover = undefined;
             if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         }
         if (greegree()) await unwearGreegree();
