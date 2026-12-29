@@ -73,6 +73,10 @@ const PICKS = new Set<number>(MINING_PICKAXES_DESC);
 
 const lampSkill = (process.argv.find(a => a.startsWith('LAMP_SKILL='))?.slice(11) ?? process.env.LAMP_SKILL ?? 'slayer').toLowerCase();
 const lampStat = lampSkill[0]!.toUpperCase() + lampSkill.slice(1);
+// quest-lib finds the recorded talk plans by this name. Inside the row runner the process has another script name.
+const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
+const prevQuestId = handoff.QUEST_SCRIPT_ID;
+handoff.QUEST_SCRIPT_ID = 'quest-favour';
 const q = await openQuest({ cap: 9000, eatAt: 45, burst: true });
 const p = prepHandle(q);
 try {
@@ -685,5 +689,6 @@ try {
     console.log(`FAVOUR_LAMPS ${JSON.stringify({ skill: lampStat, xp: gained, left })}`);
     await q.end(left === 0, `One Small Favour ${at()} lamps left ${left} ${lampStat.toLowerCase()}=${gained}`);
 } finally {
+    if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();
 }
