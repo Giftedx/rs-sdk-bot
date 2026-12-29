@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, kitShort, kitWithdraw, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -33,6 +33,14 @@ describe('One Small Favour state', () => {
         expect(kitWithdraw(need, pack(I.grimyGuam), () => 5)).toEqual([{ id: I.guam, amount: 1 }]);
         expect(kitWithdraw(need, pack(), id => id === I.grimyGuam ? 1 : 0)).toEqual([{ id: I.grimyGuam, amount: 1 }]);
         expect(kitWithdraw(need, pack(I.guam, I.guam), () => 5)).toEqual([]);
+    });
+
+    // Live run, plan-64-slayer-99: the restart stood at the druid tower with all that the bank had for it in the pack.
+    test('a restart goes to the bank only for an item or for room', () => {
+        expect(supplyStopDue({ bankKnown: true, takes: 0, free: 14, wanted: 10 })).toBe(false);
+        expect(supplyStopDue({ bankKnown: true, takes: 1, free: 14, wanted: 10 })).toBe(true);
+        expect(supplyStopDue({ bankKnown: true, takes: 0, free: 9, wanted: 10 })).toBe(true);
+        expect(supplyStopDue({ bankKnown: false, takes: 0, free: 14, wanted: 10 })).toBe(true);
     });
 
     // favour_lights.rs2 and quest_favour.constant: fixed bits 1 to 8, searched bits 12 down to 9 and 16 down to 13.

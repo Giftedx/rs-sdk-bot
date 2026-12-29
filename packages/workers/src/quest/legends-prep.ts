@@ -1908,7 +1908,7 @@ export const legendsDruidWalk = {
     },
 };
 // The Taverley dungeon druids, west of the dusty-key gate (combat/melee-gather.ts CONFIGS taverley_druid).
-const TAVERLEY_DRUID_SPOT = { x: 2933, z: 9849 };
+export const TAVERLEY_DRUID_SPOT = { x: 2933, z: 9849 };
 
 const druidCampIn = (site: LegendsDruidSite, label: string, home: { x: number; z: number }): DropCamp => {
     const b = DRUID_SITE_BOUNDS[site];

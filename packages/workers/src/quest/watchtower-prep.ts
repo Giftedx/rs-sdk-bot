@@ -2,12 +2,16 @@
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
+import { accountForSdk } from '../../../core/src/door-policy';
+import { planTripOffThread } from '../../../core/src/route-plan';
 import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { questFlags } from '../../../core/src/quest-status';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { COMBAT_WINDOW_TICKS, classifyDruidRefusal, messageCursor } from '../bank-artisan/druid-loop-steps';
+import { censusTicksPerHerb, DRUID_SITE_BOUNDS, DRUID_SPAWNS } from '../bank-artisan/druid-site-contest';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
+import { enterArdyDruidTower, exitArdyDruidTower, TAVERLEY_DRUID_SPOT } from './legends-prep';
 import { itwatchtowerHeld, itwatchtowerSpent } from './resume';
 import { resolveOpenQuest } from './runtime';
 import {
@@ -518,8 +522,8 @@ const YANILLE_GUAM_WAYPOINTS = [
     { x: 2567, z: 3083 },
 ] as const;
 
-async function acquireGuamAtYanilleCitizens(q: QuestPrepHandle): Promise<void> {
-    if (q.has(WATCHTOWER_PREP_ITEMS.guam) || q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)) return;
+async function acquireHerbsAtYanilleCitizens(q: QuestPrepHandle, herbs: readonly TowerHerb[]): Promise<void> {
+    if (!herbsShort(q, herbs).length) return cleanTripHerbs(q, herbs);
     let wpIdx = 0;
     await q.travel('to yanille citizens guam', { ...YANILLE_GUAM_WAYPOINTS[wpIdx]!, tol: 3 });
     const deadline = q.s.tick() + 1200;
@@ -529,7 +533,7 @@ async function acquireGuamAtYanilleCitizens(q: QuestPrepHandle): Promise<void> {
     let lastAttackTick = -10;
     let lastTargetIdx = -1;
     let noTargetTicks = 0;
-    while (!q.has(WATCHTOWER_PREP_ITEMS.guam) && !q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && q.s.tick() < deadline) {
+    while (herbsShort(q, herbs).length && q.s.tick() < deadline) {
         await q.guard('yanille citizen guam');
         const curTick = q.s.tick();
         const msgs = (q.st()?.gameMessages ?? []) as Array<{ text?: string; observationId?: number; tick?: number }>;
@@ -546,7 +550,7 @@ async function acquireGuamAtYanilleCitizens(q: QuestPrepHandle): Promise<void> {
         msgCursor = messageCursor(msgs);
         const wp = YANILLE_GUAM_WAYPOINTS[wpIdx]!;
         const ground = (q.st()?.groundItems ?? []).find((g: any) =>
-            (g.id === WATCHTOWER_PREP_ITEMS.grimyGuam || g.id === WATCHTOWER_PREP_ITEMS.guam)
+            herbsShort(q, herbs).some((h) => g.id === h.grimy || g.id === h.clean)
             && Math.max(Math.abs(g.x - wp.x), Math.abs(g.z - wp.z)) <= 14
             && canSessionLootGroundItem(q.s, g)
             && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
@@ -595,70 +599,62 @@ async function acquireGuamAtYanilleCitizens(q: QuestPrepHandle): Promise<void> {
         }
         await q.waitTicks(1);
     }
-    if (q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && !q.has(WATCHTOWER_PREP_ITEMS.guam)) {
-        await q.waitUntil(() => !q.st()?.player?.delayed, 3);
-        const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
-        if (gSlot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
-            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+    await cleanTripHerbs(q, herbs);
+    if (herbsUnclean(q, herbs).length) await q.fail('watchtower-prep failed to acquire clean guam at Yanille citizens');
+}
+
+/** A herb that a trip to chaos druids brings home: `count` in the pack, grimy ones cleaned. `share` is its part of the herb drops (128ths). */
+export interface TowerHerb { clean: number; grimy: number; count: number; share?: number }
+const ONE_GUAM: readonly TowerHerb[] = [{ clean: WATCHTOWER_PREP_ITEMS.guam, grimy: WATCHTOWER_PREP_ITEMS.grimyGuam, count: 1, share: 32 }];
+
+/** done: each herb is in the pack. contested: other players hold the druids. late: the tick limit is over. */
+export type HerbTripEnd = 'done' | 'contested' | 'late';
+
+interface DruidPlace { name: string; box: { minX: number; maxX: number; minZ: number; maxZ: number } }
+const inPlace = (place: DruidPlace, x: number | undefined, z: number | undefined) =>
+    x !== undefined && z !== undefined && x >= place.box.minX && x <= place.box.maxX && z >= place.box.minZ && z <= place.box.maxZ;
+const ARDY_TOWER: DruidPlace = { name: 'ardougne', box: { minX: ARDY_DRUID_TOWER_BOX.x0, maxX: ARDY_DRUID_TOWER_BOX.x1, minZ: ARDY_DRUID_TOWER_BOX.z0, maxZ: ARDY_DRUID_TOWER_BOX.z1 } };
+const TAVERLEY_DRUIDS: DruidPlace = { name: 'taverley', box: DRUID_SITE_BOUNDS.taverley };
+
+const herbHeld = (q: QuestPrepHandle, h: TowerHerb) => q.cnt(h.clean) + q.cnt(h.grimy);
+const herbsShort = (q: QuestPrepHandle, herbs: readonly TowerHerb[]) => herbs.filter((h) => herbHeld(q, h) < h.count);
+const herbsUnclean = (q: QuestPrepHandle, herbs: readonly TowerHerb[]) => herbs.filter((h) => q.cnt(h.clean) < h.count);
+
+function othersInPlace(q: QuestPrepHandle, place: DruidPlace): number {
+    const self = (q.s.client as any)?.selfSlot;
+    return ((q.st()?.nearbyPlayers ?? []) as any[]).filter((pl: any) => (pl.level ?? 0) === 0
+        && (typeof self !== 'number' || pl.index !== self)
+        && inPlace(place, pl.worldX ?? pl.x, pl.worldZ ?? pl.z)).length;
+}
+
+async function cleanTripHerbs(q: QuestPrepHandle, herbs: readonly TowerHerb[]): Promise<void> {
+    for (const herb of herbs) {
+        for (let k = 0; k < 4 && q.cnt(herb.clean) < herb.count && q.has(herb.grimy); k++) {
+            await q.waitUntil(() => !q.st()?.player?.delayed, 3);
+            const clean = q.cnt(herb.clean);
+            const slot = q.slot(herb.grimy);
+            if (slot === undefined) break;
+            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'clean herb' });
+            await q.waitUntil(() => q.cnt(herb.clean) > clean, 6);
         }
-    }
-    if (!q.has(WATCHTOWER_PREP_ITEMS.guam)) {
-        await q.fail('watchtower-prep failed to acquire clean guam at Yanille citizens');
     }
 }
 
-/** A herb that a trip to the Chaos Druid Tower brings home: `count` in the pack, grimy ones cleaned. */
-export interface TowerHerb { clean: number; grimy: number; count: number }
-const ONE_GUAM: readonly TowerHerb[] = [{ clean: WATCHTOWER_PREP_ITEMS.guam, grimy: WATCHTOWER_PREP_ITEMS.grimyGuam, count: 1 }];
-
-export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: readonly TowerHerb[] = ONE_GUAM): Promise<void> {
-    const held = (h: TowerHerb) => q.cnt(h.clean) + q.cnt(h.grimy);
-    const short = () => herbs.filter((h) => held(h) < h.count);
-    const unclean = () => herbs.filter((h) => q.cnt(h.clean) < h.count);
-    if (!unclean().length) return;
-    const inTower = () => {
-        const p = q.pos();
-        return !!p
-            && p.worldX >= ARDY_DRUID_TOWER_BOX.x0 && p.worldX <= ARDY_DRUID_TOWER_BOX.x1
-            && p.worldZ >= ARDY_DRUID_TOWER_BOX.z0 && p.worldZ <= ARDY_DRUID_TOWER_BOX.z1;
-    };
-    const findTowerDoor = () =>
-        q.findLoc((l: any) => l.id === ARDY_DRUID_TOWER_DOOR.id && l.x === ARDY_DRUID_TOWER_DOOR.x && l.z === ARDY_DRUID_TOWER_DOOR.z)
-        ?? q.findLoc((l: any) => l.x === ARDY_DRUID_TOWER_DOOR.x && l.z === ARDY_DRUID_TOWER_DOOR.z && /door/i.test(l.name ?? ''));
-    if (short().length && !inTower()) {
-        await q.travel('to ardy druid tower', { x: ARDY_DRUID_TOWER_DOOR.x + 1, z: ARDY_DRUID_TOWER_DOOR.z, tol: 1 });
-        for (let i = 0; i < 60 && !inTower(); i++) {
-            await q.guard('ardy druid door in');
-            if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
-            const door = findTowerDoor();
-            if (!door) {
-                await q.walk('to ardy druid door', [{ x: ARDY_DRUID_TOWER_DOOR.x + 1, z: ARDY_DRUID_TOWER_DOOR.z, tol: 1 }]);
-                continue;
-            }
-            const t0 = q.s.tick();
-            await q.opLoc(door, q.opIndex(door, /pick/i));
-            await q.waitUntil(
-                () => inTower() || (q.st()?.gameMessages ?? []).some((m: any) =>
-                    m.tick >= t0 && /fail to pick|manage to pick|activated a trap|already unlocked/i.test(m.text ?? '')),
-                5,
-            );
-        }
-        if (!inTower()) await q.fail('watchtower-prep failed to picklock Ardougne Chaos Druid Tower door');
-    }
+/** Fights the chaos druids of `place` until each herb is in the pack, `ticks` are over or other players hold the druids. */
+async function fightDruidsForHerbs(q: QuestPrepHandle, herbs: readonly TowerHerb[], place: DruidPlace, ticks: number): Promise<HerbTripEnd> {
     await q.waitUntil(() => !q.st()?.player?.delayed, 3);
     const combatXp = () => ['Attack', 'Strength', 'Defence', 'Hitpoints'].reduce((sum, skill) => sum + (q.xp(skill) ?? 0), 0);
-    const deadline = q.s.tick() + 1000;
+    const deadline = q.s.tick() + ticks;
     const failedLootUntil = new Map<string, number>();
     const blockedUntil = new Map<number, number>();
     let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
     let lastXp = combatXp();
     let lastXpTick = q.s.tick();
-    let bailedForCrowd = false;
     let lastAttackTick = -10;
     let lastTargetIdx = -1;
-    while (short().length && q.s.tick() < deadline) {
-        await q.guard('ardy druid guam');
+    while (herbsShort(q, herbs).length) {
+        if (q.s.tick() >= deadline) return 'late';
+        await q.guard(`${place.name} druid herbs`);
         const curTick = q.s.tick();
         const xpNow = combatXp();
         if (xpNow > lastXp) {
@@ -678,25 +674,15 @@ export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: rea
         }
         msgCursor = messageCursor(msgs);
         const ground = (q.st()?.groundItems ?? []).find((g: any) =>
-            short().some((h) => g.id === h.grimy || g.id === h.clean)
-            && g.x >= ARDY_DRUID_TOWER_BOX.x0 && g.x <= ARDY_DRUID_TOWER_BOX.x1
-            && g.z >= ARDY_DRUID_TOWER_BOX.z0 && g.z <= ARDY_DRUID_TOWER_BOX.z1
+            herbsShort(q, herbs).some((h) => g.id === h.grimy || g.id === h.clean)
+            && inPlace(place, g.x, g.z)
             && canSessionLootGroundItem(q.s, g)
             && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
         );
-        const self = (q.s.client as any)?.selfSlot;
-        const othersInTower = ((q.st()?.nearbyPlayers ?? []) as any[]).filter((pl: any) => {
-            const px = pl.worldX ?? pl.x ?? -1;
-            const pz = pl.worldZ ?? pl.z ?? -1;
-            return (pl.level ?? 0) === 0
-                && (typeof self !== 'number' || pl.index !== self)
-                && px >= ARDY_DRUID_TOWER_BOX.x0 && px <= ARDY_DRUID_TOWER_BOX.x1
-                && pz >= ARDY_DRUID_TOWER_BOX.z0 && pz <= ARDY_DRUID_TOWER_BOX.z1;
-        }).length;
-        if (!ground && shouldBailArdyDruidTower({ othersInTower, ticksWithoutXp: curTick - lastXpTick })) {
-            console.log(`WATCHTOWER_ARDY_TOWER_CONTESTED ${JSON.stringify({ othersInTower, ticksWithoutXp: curTick - lastXpTick })}`);
-            bailedForCrowd = true;
-            break;
+        const others = othersInPlace(q, place);
+        if (!ground && shouldBailArdyDruidTower({ othersInTower: others, ticksWithoutXp: curTick - lastXpTick })) {
+            console.log(`WATCHTOWER_ARDY_TOWER_CONTESTED ${JSON.stringify({ place: place.name, othersInTower: others, ticksWithoutXp: curTick - lastXpTick })}`);
+            return 'contested';
         }
         if (ground) {
             if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
@@ -708,12 +694,8 @@ export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: rea
             continue;
         }
         const druids = ((q.st()?.nearbyNpcs ?? []) as any[]).filter((n: any) =>
-            n.id === 181
-            && n.hp !== 0
-            && n.reachable !== false
-            && (n.x ?? 0) >= ARDY_DRUID_TOWER_BOX.x0 && (n.x ?? 0) <= ARDY_DRUID_TOWER_BOX.x1
-            && (n.z ?? 0) >= ARDY_DRUID_TOWER_BOX.z0 && (n.z ?? 0) <= ARDY_DRUID_TOWER_BOX.z1,
-        );
+            n.id === 181 && n.hp !== 0 && n.reachable !== false && inPlace(place, n.x, n.z));
+        const self = (q.s.client as any)?.selfSlot;
         const selfTarget = typeof self === 'number' && self >= 0 ? 32768 + self : undefined;
         const c = (q.pos() as any)?.combat;
         const currentAlive = Boolean(
@@ -731,34 +713,74 @@ export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: rea
         }
         await q.waitTicks(1);
     }
-    for (const herb of herbs) {
-        for (let k = 0; k < 4 && q.cnt(herb.clean) < herb.count && q.has(herb.grimy); k++) {
-            await q.waitUntil(() => !q.st()?.player?.delayed, 3);
-            const clean = q.cnt(herb.clean);
-            const slot = q.slot(herb.grimy);
-            if (slot === undefined) break;
-            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'clean herb' });
-            await q.waitUntil(() => q.cnt(herb.clean) > clean, 6);
+    return 'done';
+}
+
+/** The herbs from the 4 druids of the Ardougne tower. A crowded tower is a result, not a failure: the account stands outside again. */
+export async function acquireHerbsAtArdyDruidTower(q: QuestPrepHandle, herbs: readonly TowerHerb[]): Promise<HerbTripEnd> {
+    if (!herbsUnclean(q, herbs).length) return 'done';
+    const inTower = () => inPlace(ARDY_TOWER, q.pos()?.worldX, q.pos()?.worldZ);
+    let end: HerbTripEnd = 'done';
+    if (herbsShort(q, herbs).length) {
+        if (!inTower()) {
+            await q.travel('to ardy druid tower', { x: ARDY_DRUID_TOWER_DOOR.x + 1, z: ARDY_DRUID_TOWER_DOOR.z, tol: 1 });
+            const others = othersInPlace(q, ARDY_TOWER);
+            // With a player for each druid no druid is free, and the door shows them all.
+            if (others >= DRUID_SPAWNS.ardougne) {
+                console.log(`WATCHTOWER_ARDY_TOWER_CONTESTED ${JSON.stringify({ place: ARDY_TOWER.name, othersInTower: others, atDoor: true })}`);
+                await cleanTripHerbs(q, herbs);
+                return 'contested';
+            }
+            await enterArdyDruidTower(q, 'herbs');
         }
+        end = await fightDruidsForHerbs(q, herbs, ARDY_TOWER, 1000);
     }
-    if (unclean().length && !bailedForCrowd) {
-        await q.fail('watchtower-prep failed to acquire clean guam at Ardougne Chaos Druid Tower');
+    await cleanTripHerbs(q, herbs);
+    if (inTower()) await exitArdyDruidTower(q);
+    return end;
+}
+
+export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: readonly TowerHerb[] = ONE_GUAM): Promise<void> {
+    const end = await acquireHerbsAtArdyDruidTower(q, herbs);
+    if (end === 'contested' && herbsUnclean(q, herbs).length) await acquireHerbsAtYanilleCitizens(q, herbs);
+    if (herbsUnclean(q, herbs).length) await q.fail('watchtower-prep failed to acquire clean guam at Ardougne Chaos Druid Tower');
+}
+
+// A man drops a herb on 23 of 128 kills (man.rs2:43): 5.6 kills a herb at about 8 ticks each. An estimate, not a measurement.
+const CITIZEN_TICKS_PER_HERB = 45;
+
+/**
+ * With other players at the Taverley druids: 'wait' there, or go to the citizens of Yanille. `tripTicks` is what the way
+ * by Yanille to the next stop costs more than the way from here, undefined with no route.
+ */
+export function crowdedDruidsStep(o: { others: number; herbs: number; tripTicks?: number }): 'wait' | 'yanille' {
+    if (o.tripTicks === undefined) return 'wait';
+    return censusTicksPerHerb('taverley', o.others) * o.herbs <= o.tripTicks + CITIZEN_TICKS_PER_HERB * o.herbs ? 'wait' : 'yanille';
+}
+
+// The herb trip ends as a failure only after this many ticks at the druids, about 12 times the price of a guam there.
+const TAVERLEY_HERB_TICKS = 3000;
+
+/** The herbs from the 6 druids of the Taverley dungeon. `next` is where the account goes after them. */
+export async function acquireHerbsAtTaverleyDruids(q: QuestPrepHandle, herbs: readonly TowerHerb[], next: { x: number; z: number; level: number }): Promise<void> {
+    const deadline = q.s.tick() + TAVERLEY_HERB_TICKS;
+    while (herbsShort(q, herbs).length) {
+        await q.travel('to taverley druids', { ...TAVERLEY_DRUID_SPOT, tol: 4 });
+        const end = await fightDruidsForHerbs(q, herbs, TAVERLEY_DRUIDS, deadline - q.s.tick());
+        if (end === 'late') await q.fail(`herbs short after ${TAVERLEY_HERB_TICKS} ticks at the Taverley druids`);
+        if (end !== 'contested') break;
+        const at = q.pos()!, here = { x: at.worldX, z: at.worldZ, level: at.level }, yanille = { ...YANILLE_GUAM_WAYPOINTS[0], level: 0 };
+        const acct = accountForSdk(q.s.sdk);
+        const [out, on, direct] = await Promise.all([planTripOffThread(here, yanille, acct), planTripOffThread(yanille, next, acct), planTripOffThread(here, next, acct)]);
+        let wanted = 0;
+        for (const h of herbsShort(q, herbs)) wanted += (h.count - herbHeld(q, h)) * 128 / (h.share ?? 32);
+        const o = { others: othersInPlace(q, TAVERLEY_DRUIDS), herbs: wanted, ...(out && on && direct ? { tripTicks: out.cost + on.cost - direct.cost } : {}) };
+        const step = crowdedDruidsStep(o);
+        console.log(`HERB_DRUIDS_CROWDED ${JSON.stringify({ ...o, step })}`);
+        if (step === 'yanille') await acquireHerbsAtYanilleCitizens(q, herbs);
     }
-    for (let i = 0; i < 12 && inTower(); i++) {
-        await q.guard('ardy druid door out');
-        if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
-        const door = findTowerDoor();
-        if (door) {
-            await q.opLoc(door, q.opIndex(door, /^open$/i));
-            await q.waitUntil(() => !inTower(), 6);
-        } else {
-            await q.waitTicks(1);
-        }
-    }
-    if (inTower()) await q.fail('watchtower-prep failed to exit Ardougne Chaos Druid Tower');
-    if (!q.has(WATCHTOWER_PREP_ITEMS.guam) && bailedForCrowd) {
-        await acquireGuamAtYanilleCitizens(q);
-    }
+    await cleanTripHerbs(q, herbs);
+    if (herbsUnclean(q, herbs).length) await q.fail('the herbs are not clean');
 }
 
 async function acquireGuamFromDruids(

@@ -2727,6 +2727,15 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[7]!, key: 'extra:favour-lamps-runecraft', sc
   presetConfig: { ...FAVOUR_CASES[7]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Runecraft: 30 },
     varps: { ...FAVOUR_CASES[7]!.presetConfig!.varps, 417: 510 | (1 << 25) | (7 << 20) }, inventory: [...FAVOUR_LIVE.runes, { id: 4447, count: 1 }] },
 });
+// A start at the door of the Ardougne druid tower: the pack holds all that the bank had for the first supplies, one guam is
+// missing and other players hold the tower. The way goes on to the mine, and the guam comes from the Taverley druids.
+FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-tower', script: 'scripts/generated/quest-favour.ts', scriptArgs: ['HERBS=taverley'], bankSeen: true,
+  pass: (s: string) => FAVOUR_CASES[0]!.pass!(s) && !/"label":"favour kit"/.test(s),
+  presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, position: { x: 2565, z: 3356, level: 0 },
+    inventory: [249, 251, 255, 1755, 1265, 440, 946, 1511].map(id => ({ id, count: 1 }))
+      .concat([[556, 421], [563, 89], [554, 41], [557, 51], [555, 49], [995, 4485]].map(([id, count]) => ({ id: id!, count: count! }))),
+    bank: [{ id: 424, count: 2 }, { id: 425, count: 1 }, { id: 2349, count: 6 }, { id: 2351, count: 2 }, { id: 1931, count: 4 }, { id: 946, count: 1 }, { id: 201, count: 4 },
+      { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
 // The Slayer row of the plan from the same state: the quest and its lamps, then the tasks up to 99.
 FAVOUR_CASES.push({
   key: 'extra:slayer-row-favour', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
