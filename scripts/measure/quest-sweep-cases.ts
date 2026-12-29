@@ -2807,7 +2807,7 @@ const lateRow = (key: string, row: string, runecraft: number, state: Partial<Non
   key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
   scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], timeoutMs: 1_200_000, output,
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && done.test(s),
-  presetConfig: { varps: { ...questPointVarps(147), ...LATE_VARPS, 416: 0, 417: 0 }, ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
+  presetConfig: { varps: { ...LATE_VARPS, ...questPointVarps(147), 318: 63, 416: 0, 417: 0 }, ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
     bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
 });
 const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
