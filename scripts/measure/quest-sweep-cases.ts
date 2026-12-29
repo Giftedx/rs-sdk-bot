@@ -2775,7 +2775,7 @@ const FEW_LAWS = FAVOUR_CASES.at(-1)!.presetConfig!;
 FAVOUR_CASES.push({
   // The whole row from the middle of a blue dragon task with 40 laws: the batch, the gear back from the bank, the open task, then 99.
   key: 'extra:slayer-row-law-batch', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
-  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000, bankSeen: true,
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000, bankSeen: 'account',
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok law-stock .*"essence":[1-9]/.test(s) && /RESULT ok Slayer .*"level":99/.test(s)
     && /SLAYER_TASK_START \{"task":"blue dragons","left":40/.test(s) && /weapon=1231/.test(s) && !/weapon=(?!1231)\d/.test(s),
   output: /Slayer .*"ticks":(\d+)/,
@@ -2790,7 +2790,8 @@ FAVOUR_CASES.push({
   key, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['LAW_STOCK=104', 'CAP=6000'], timeoutMs: 300_000,
   pass: (s: string) => new RegExp(`^RESULT ok law-stock .*"essence":${essence},`, 'm').test(s),
   output: /law-stock .*"ticks":(\d+)/,
-  presetConfig: { ...FEW_LAWS, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
+  // 64: the place of the wizard in Yanille, where the portal of the mine leads (essence_mine.rs2).
+  presetConfig: { ...FEW_LAWS, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
     bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
 })));
 
