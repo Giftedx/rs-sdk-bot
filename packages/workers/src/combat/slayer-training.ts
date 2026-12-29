@@ -1410,18 +1410,15 @@ export const HOUND_PRAYER = { way: 22, corridor: 12, fight: 20, exit: 24 } as co
 /** Prayer points that a hellhound trip starts with, at the ladder or behind the Dusty gate. With no teleport it also needs the way out. */
 export const houndTripPrayer = (behindGate: boolean, teleportOut: boolean): number =>
     (behindGate ? HOUND_PRAYER.corridor : HOUND_PRAYER.way + HOUND_PRAYER.fight) + (teleportOut ? 0 : HOUND_PRAYER.exit);
-/** The points that the hunt keeps for the way out of the hellhound chambers on foot. */
-const houndExitPrayer = (s: Session): number => inHellhoundChambers(s.sdk.getState()?.player)
-    && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) ? HOUND_PRAYER.exit : 0;
 
 /** Refills before the black demons when the points do not cover the way. True when it left for an altar. */
-async function refillForHounds(s: Session, dest: Point, walk: Walk, stop: () => boolean): Promise<boolean> {
+export async function refillForHounds(s: Session, dest: Point, walk: Walk, stop: () => boolean, refill = rechargeSlayerPrayer): Promise<boolean> {
     const p = s.sdk.getState()?.player, points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
     if (dest.z < 9780 || dest.x >= 2880 || (behindTaverleyDustyGate(p) && (p?.worldX ?? 0) < 2880)) return false;
     const need = Math.min(houndTripPrayer(behindTaverleyDustyGate(p), canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)),
         (s.sdk.getSkill('Prayer')?.baseLevel ?? 43) - 2);
     if (points() >= need) return false;
-    await rechargeSlayerPrayer(s, walk, stop, 'Slayer hellhound way');
+    await refill(s, walk, stop, 'Slayer hellhound way');
     if (!stop() && points() < need) throw Error('Slayer hellhound Prayer reserve unavailable');
     return true;
 }
@@ -1605,8 +1602,19 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     }
 }
 
-/** The hunt walks to an altar: with a target only when the points are nearly out, else early. */
-export const slayerAltarDue = (points: number, fighting: boolean, wayOut = 0): boolean => points < (fighting ? 4 : 8) + wayOut;
+/** The points that protect a walk of about 60 ticks past other monsters: a prayer that stays on takes one each 5 ticks. */
+const FOOT_RESERVE = 12;
+/**
+ * The hunt goes to an altar: with a target only when the points are nearly out, else early. `footOf` is the Prayer level of
+ * an account that leaves on foot. It keeps points for the way: the Thrower Trolls took 43 HP from an account that left with
+ * 3 points (extra:slayer-trolls-on-foot). `reserve` is larger for a way that costs more.
+ */
+export const slayerAltarDue = (points: number, fighting: boolean, footOf = 0, reserve = FOOT_RESERVE): boolean =>
+    points < (fighting ? 4 : 8) + Math.min(reserve, Math.floor(footOf / 4));
+
+/** A Lumbridge Teleport from this pack. It leaves a dungeon or an upper floor at once, beside the altar of the church. */
+export const canCastLumbridge = (inv: Stock, magic: number): boolean =>
+    magic >= 31 && countById(inv, 563) >= 1 && countById(inv, 556) >= 3 && countById(inv, 557) >= 1;
 
 export async function rechargeSlayerPrayer(
     s: Session,
@@ -1619,9 +1627,12 @@ export async function rechargeSlayerPrayer(
         recharge?: typeof rechargeCombatAltarIfLow;
     } = {},
 ): Promise<boolean> {
-    // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in alone.
-    const teleport = inHellhoundChambers(s.sdk.getState()?.player)
-        && canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
+    // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in
+    // alone. Each other dungeon and upper floor has a walk to its exit that the Lumbridge Teleport saves.
+    const from = s.sdk.getState()?.player, magic = s.sdk.getSkill('Magic')?.level ?? 1;
+    const teleport = inHellhoundChambers(from)
+        ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
+        : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
@@ -2585,9 +2596,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
-    // Strength and Attack prayers save 1.6 to 2.8 % of the ticks of a kill and drain two points where the protection drains
-    // one, and an altar trip takes about 200 ticks. So the hunt has none. The pulse holds the guard: each trip and walk
-    // releases it first.
+    // No Strength or Attack prayer: with both, a fight takes about 13 % fewer ticks, but they take a point each 2.5 ticks and
+    // an altar trip gives 95 points for about 200 ticks. The pulse holds the guard: each trip and walk releases it first.
     let pulse: ReturnType<typeof createProtectPulse> | undefined;
     const endPulse = () => pulse?.release(prayer !== null);
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
@@ -2689,7 +2699,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 continue;
             }
             // Not only after a kill: the points also fall on the walks and waits between two kills.
-            if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, houndExitPrayer(s))) {
+            const footOf = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) ? 0 : state.prayers?.prayerLevel ?? 0;
+            if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
                 endPulse();
                 if (deferProtect) { prayer?.release(); prayer = null; }
                 await rechargeSlayerPrayer(s, walk, stop, 'Slayer');

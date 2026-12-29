@@ -44,6 +44,16 @@ describe('the protection pulse', () => {
         expect(r.taken).toBeLessThanOrEqual(15);
     });
 
+    test('attacks that come before they are due do not make the prayer go on earlier', () => {
+        const p = protectPulse({ rate: () => 6 });
+        // Each attack comes a tick before its button is due: a new phase, not a late button.
+        for (let now = 10; now <= 22; now++) {
+            const hits = [10, 15, 19, 22].includes(now) ? [{ tick: now, damage: 5 }] : [];
+            p.want(now, { attackers: [{ index: 1, id: 110 }], hits, protectOn: false, points: 50, dialogOpen: false });
+        }
+        expect(p.stats()).toMatchObject({ attacks: 4, missed: 3, lead: 0 });
+    });
+
     test('goes off when the NPC stops attacking', () => {
         const r = fight({ ticks: 60, rate: 4, reachUntil: 20 });
         expect(r.view().protectOn).toBe(false);
@@ -58,6 +68,25 @@ describe('the protection pulse', () => {
         expect(p.want(11 + PULSE_OVERDUE_TICKS + 1, v(1))).toBe(false);
         expect(p.want(30, v(2))).toBe(true);
         expect(p.want(31, { ...v(2), points: 0 })).toBe(false);
+    });
+
+    test('two attackers cost two pulses, and the one that stays after a kill is still blocked', () => {
+        // Hosted run 52597608350, extra:slayer-haggis-plan-dagger: the prayer stayed off for the second fire giant after each kill.
+        const giants = [{ index: 1, next: 3, from: 0 }, { index: 2, next: 5, from: 0 }];
+        let on = false, onTicks = 0, taken = 0, attacks = 0, spawned = 2;
+        const p = protectPulse({ rate: () => 4 });
+        for (let now = 1; now <= 400; now++) {
+            const hits: { tick: number; damage: number }[] = [];
+            // Each 40 ticks the older giant dies, and another one comes 8 ticks later.
+            if (now % 40 === 0) giants.shift();
+            if (now % 40 === 8 && now > 40) giants.push({ index: ++spawned, next: now + 2, from: now });
+            for (const g of giants) if (now === g.next) { attacks++; g.next += 4; const damage = on ? 0 : 5; taken += damage; hits.push({ tick: now, damage }); }
+            if (on) onTicks++;
+            on = p.want(now, { attackers: giants.map(g => ({ index: g.index, id: 110 })), hits, protectOn: on, points: 50, dialogOpen: false });
+        }
+        expect(p.stats().attacks).toBe(attacks);
+        expect(taken).toBe(0);
+        expect(onTicks).toBeLessThan(400 * 0.7);
     });
 
     test('release turns the prayer off once and gives the guard back', () => {

@@ -5,7 +5,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
+import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, doorBetween, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
@@ -30,7 +30,12 @@ const operate = (label: string, l: Loc, done: () => boolean, op = 1, ticks = 18)
 const closePage = async () => {
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
 };
-const climb = (l: Loc, level: number) => operate('change floor', l, () => q.lvl() === level);
+const climb = (l: Loc, level: number, door?: { x: number; z: number }) => clickPastDoor({
+    done: () => q.lvl() === level,
+    cutOff: () => !!door && !!shutDoor(door.x, door.z) && doorBetween(x(), door.x, l.x),
+    open: () => q.openDoor('stairs door', door!.x, door!.z),
+    click: ok => operate('change floor', l, ok),
+}, door ? 6 : 1);
 const stairIO = { openDoor: q.openDoor, climb };
 const westUp = () => castleStairs(stairIO, true, false);
 const down = (east = false) => castleStairs(stairIO, false, east);

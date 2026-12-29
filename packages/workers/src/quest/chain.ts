@@ -25,7 +25,7 @@ export const QUEST_NAMES: Record<string, string> = {
     misc: "Throne of Miscellania", mm: "Monkey Madness", mortton: "Shades of Mortton",
     priestperil: "Priest in Peril", regicide: "Regicide", routequest: "In Search of the Myreque",
     tbwt: "Tai Bwo Wannai Trio", totem: "Tribal Totem", troll: "Troll Stronghold", trolllove: "Troll Romance",
-    upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
+    favour: 'One Small Favour', upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
     waterfall: "Waterfall Quest",
     fenk: "Creature of Fenkenstrain",
 };
