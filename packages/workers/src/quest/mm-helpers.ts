@@ -2,6 +2,7 @@
 // Dugopul corridor staging, temple guard 2x2 BFS escape, and jail patrol lockpick timing.
 import { journalText } from '../../../core/src/quest-journal';
 import { relogTicksPerBoard } from '../../../core/src/relog-cost';
+import { LUMBRIDGE_CHURCH, VARROCK_CHURCH } from './helpers';
 
 export interface Point2D {
     x: number;
@@ -999,7 +1000,7 @@ export type MMReturnTo = 'gate' | 'tunnel' | 'demon';
 export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean): { x: number; z: number } | null {
     const need = to === 'gate' ? MM_GATE_POINTS : to === 'tunnel' ? MM_TUNNEL_POINTS : MM_SIGIL_POINTS;
     if (points >= need || (!lumbridge && to !== 'gate')) return null;
-    return lumbridge ? { x: 3243, z: 3207 } : { x: 3253, z: 3486 };
+    return lumbridge ? LUMBRIDGE_CHURCH : VARROCK_CHURCH;
 }
 /**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he

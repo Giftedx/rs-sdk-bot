@@ -101,7 +101,7 @@ import {
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
-import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
+import { prayAtChurch } from '../../packages/workers/src/quest/helpers';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -744,21 +744,8 @@ try {
     };
     /** Prays in the church near the teleport when the points are too few for what comes next (mmReturnAltar). */
     const churchStop = async (to: MMReturnTo, lumbridge: boolean): Promise<void> => {
-        const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
-        const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-        const church = mmReturnAltar(points(), to, lumbridge);
-        const altar = PRAYER_ALTARS.find(a => a.x === church?.x && a.z === church.z);
-        if (!altar || ITEM.prayerPot.some(id => q.has(id))) return;
-        const p0 = points(), t0 = q.T();
-        await walk('to church', [{ x: altar.stand.x, z: altar.stand.z, tol: 1 }]);
-        for (let i = 0; i < 3 && points() < base; i++) {
-            await q.guard('church altar');
-            const l = q.findLoc(k => k.id === altar.id && q.near(k.x, k.z, 5));
-            if (!l) break;
-            await q.opLoc(l, q.opIndex(l, /pray/i));
-            await q.waitUntil(() => points() >= base, 8);
-        }
-        console.log(`NOTE church prayer ${p0} -> ${points()} ticks=${q.T() - t0}`);
+        const church = mmReturnAltar(q.st()?.prayers?.prayerPoints ?? 0, to, lumbridge);
+        if (church && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, church, Infinity, walk);
     };
     const lumbridgeToGrandTree = async (label: string, holdPfm = true, to?: MMReturnTo): Promise<void> => {
         if (holdPfm) want = PFM;
