@@ -166,8 +166,10 @@ export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 // Keep two market hits plus poison covered. Allow another hit where HP
 // permits. At 37 HP, a fixed 44 spends a whole meal on each poison tick.
 export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean, maxHp = 99): number {
-    if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
-        pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
+    if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816) return 0;
+    // The tunnel to Zooknock: a zombie, spider or skeleton hits up to 7, and the flee guard runs at 30% of the Hitpoints.
+    if (pos.worldZ >= 9088 && pos.worldZ <= 9151) return Math.min(32, maxHp - 7);
+    if (pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
     const twoHits = 2 * 14 + 2;
     // On the jungle path the scorpion hits 15 and the flee floor rises to 30.
     return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
@@ -875,8 +877,8 @@ export function demonOffencePrayers(prayerLevel: number): number[] {
     return out;
 }
 
-/** The Hitpoints under which the kite keeps Protect from Magic on: a wave hits up to 31. */
-export const KITE_STEADY_HP = 45;
+/** At these Hitpoints the kite keeps Protect from Magic on while it has points to spare: a wave hits up to 31. */
+export const KITE_STEADY_HP = 31;
 /** The points that the kite keeps for the protection: it needs 1 for each 5 waves. */
 export const KITE_STRENGTH_POINTS = 16;
 
@@ -887,7 +889,7 @@ export const KITE_STRENGTH_POINTS = 16;
  */
 export function kitePrayers(i: { sinceAttack: number | undefined; attackTick: boolean; points: number; hp: number }): { protect: boolean; strength: boolean } {
     return {
-        protect: i.points > 0 && (i.sinceAttack === undefined || i.sinceAttack >= 3 || i.hp < KITE_STEADY_HP),
+        protect: i.points > 0 && (i.sinceAttack === undefined || i.sinceAttack >= 3 || (i.hp <= KITE_STEADY_HP && i.points > KITE_STRENGTH_POINTS)),
         strength: i.attackTick && i.points > KITE_STRENGTH_POINTS,
     };
 }

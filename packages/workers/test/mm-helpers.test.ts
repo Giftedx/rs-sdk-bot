@@ -1,3 +1,4 @@
+import { fleeHpLine } from '../../core/src/randomevents/combat';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
@@ -248,7 +249,15 @@ describe('Monkey Madness pure helpers', () => {
         // A 15 from the jungle scorpion outside the garden trips the 30 HP flee guard.
         expect(atollEatAt({ worldX: 2779, worldZ: 2765 }, false, 76) + 1 - 15 - 2).toBeGreaterThan(30);
         expect(atollEatAt(pos, true, 37)).toBe(0);
-        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(0);
+        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(30);
+    });
+
+    test('a meal comes before the flight in the tunnel', () => {
+        // The flee guard runs at 30% of the Hitpoints, with 15 meals still in the pack (2761,9143 and 2696,9128).
+        for (const at of [{ worldX: 2761, worldZ: 9143 }, { worldX: 2696, worldZ: 9128 }, { worldX: 2690, worldZ: 9100 }]) {
+            expect(atollEatAt(at, false, 75) - 7).toBeGreaterThan(fleeHpLine(75, 0.3, null, 0));
+            expect(atollEatAt(at, true, 75)).toBe(0);
+        }
     });
 
     test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
@@ -259,7 +268,6 @@ describe('Monkey Madness pure helpers', () => {
             expect(line + 1 - 14 - 2).toBeGreaterThan(2 * 14);
             expect(atollEatAt(pos, true)).toBe(0);
         }
-        expect(atollEatAt({ worldX: 2765, worldZ: 9104 }, false)).toBe(0);
         expect(atollEatAt({ worldX: 2445, worldZ: 3501 }, false)).toBe(0);
         expect(atollEatAt(null, false)).toBe(0);
     });
@@ -779,7 +787,10 @@ test('the kite has Protect from Magic on for the tick of each wave only', () => 
     expect([0, 1, 2, 3].map(k => at(k).protect)).toEqual([false, false, false, true]);
     // The prayer stays on until the first cast shows, and for an account that a wave could kill.
     expect(at(undefined).protect).toBe(true);
-    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP - 1 }).protect)).toEqual([true, true, true, true]);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP }).protect)).toEqual([true, true, true, true]);
+    // An account of 38 Hitpoints does not pay for that at full health, and the last points go to the waves.
+    expect(at(1, { hp: 37 }).protect).toBe(false);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP, points: KITE_STRENGTH_POINTS }).protect)).toEqual([false, false, false, true]);
     // Strength is on for the swing, while the points last.
     expect([0, 1, 2, 3].map(k => at(k).strength)).toEqual([true, false, false, false]);
     expect(at(0, { points: KITE_STRENGTH_POINTS }).strength).toBe(false);
