@@ -1,3 +1,5 @@
+import { parseSiteToken } from '../../core/src/site-census';
+import { shouldWaitOffline } from '../../core/src/wait-offline';
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
 import { startEatGuard } from '../../core/src/eat-guard';
@@ -7,7 +9,7 @@ import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/l
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
 import { runVisibleGroundLoot } from '../src/combat/survivability';
-import { blueTripResumes, combatAssetIssues, kitAfterHeal, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
+import { blueTripResumes, combatAssetIssues, combatTrip, kitAfterHeal, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
     bonesCanWait,
@@ -72,6 +74,12 @@ import {
     dargaudOakSellProceeds,
     dargaudWillowSellProceeds,
     planDargaudArrowUpgrade,
+    CAMP_REST_TICKS,
+    campArrowsAtArmourVisit,
+    campArrowsFor,
+    campCrowd,
+    campRestPays,
+    campRestText,
     FUNDED_REFILL_SHARE,
     planEmergencyDargaudArrowRestock,
     restockCoinGoal,
@@ -2253,6 +2261,65 @@ describe('dragon off-safespot loot melee protection', () => {
         })).toBeNull();
     });
 
+    test('the armour visit buys the arrows of the whole camp first (live Haggisnt: 155 iron arrows, two refills, three trips)', () => {
+        // 34 dragons of Ranged XP left, 150 longbows and 409 coins: the live run took 155 arrows from Lowe and 120 upgraded ones here.
+        const stock = { [COINS_ID]: 409, [WILLOW_LONGBOW_ID]: 150, 563: 100, 556: 300, 555: 100 };
+        const visit = (o: { stock: Record<number, number>; targetXpShort?: number }, preferredArrow: 'iron_arrow' | 'steel_arrow' = 'iron_arrow') => {
+            const base = { targetXpShort: 356_400, magicLevel: 99, home: 'falador' as const, ...o };
+            const armour = planRangingGuildArmourTrip({ ...base, rangedLevel: 92, defenceLevel: 99 })!;
+            const plan = planDargaudArrowUpgrade({ ...base, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+                armourBowsToSell: armour.bowsToSell, preferredArrow })!;
+            return { armour, plan, qty: (id: number) => plan.buys.find(b => b.id === id)?.qty ?? 0 };
+        };
+        const { armour, plan, qty } = visit({ stock });
+        expect(campArrowsFor(356_400)).toBe(34 * 20 + 30);
+        expect(plan.buys[0]!.id).toBe(884);
+        expect(qty(884) + qty(886)).toBeGreaterThan(502); // The arrows that the live camp spent.
+        expect(qty(888)).toBe(0); // The camp is still short of its reserve: no coin goes to an upgrade.
+        expect(dargaudWillowSellProceeds(plan.totalBowsToSell) + armour.coinsToWithdraw + plan.arrowCoins).toBeGreaterThanOrEqual(armour.totalCost + plan.plannedArrowCost);
+        expect(campArrowsAtArmourVisit({ stock, rangedLevel: 92, defenceLevel: 99, magicLevel: 99, targetXpShort: 356_400, home: 'falador' })).toBeGreaterThan(500);
+
+        // Coins pay before the bows, and COINS_AFTER_ARROWS stay in the bank.
+        const rich = visit({ stock: { ...stock, [COINS_ID]: 20_000 } });
+        expect(rich.qty(884)).toBe(500);
+        expect(rich.qty(884) + rich.qty(886)).toBeGreaterThanOrEqual(campArrowsFor(356_400));
+        expect(rich.plan.arrowCoins).toBeLessThanOrEqual(20_000 - rich.armour.coinsToWithdraw - 400);
+        // Enough iron arrows in the bank: only the upgrade from the bows.
+        const owned = visit({ stock: { ...stock, 884: 900 } });
+        expect(owned.plan.buys.map(b => b.id)).toEqual([888, 886]);
+        expect(owned.plan.arrowCoins).toBe(0);
+
+        // ARROW=steel_arrow shoots no iron: the visit buys none, and the owned iron does not count.
+        for (const own of [{}, { 884: 900 }] as Record<number, number>[]) {
+            const steel = visit({ stock: { ...stock, ...own } }, 'steel_arrow');
+            expect(steel.qty(884)).toBe(0);
+            const bought = Object.fromEntries(steel.plan.buys.map(b => [b.id, b.qty]));
+            expect(selectBlueArrowChain({ ...own, ...bought }, 'steel_arrow', 100)).not.toEqual([]);
+        }
+
+        // The trip to Lowe stays for an account whose visit cannot cover the camp, and for one that needs no armour.
+        const poor = { rangedLevel: 92, defenceLevel: 99, magicLevel: 99, targetXpShort: 356_400, home: 'falador' as const };
+        expect(campArrowsAtArmourVisit({ ...poor, stock: { ...stock, [WILLOW_LONGBOW_ID]: 40 } })).toBe(0);
+        expect(campArrowsAtArmourVisit({ ...poor, stock: { ...stock, 1133: 1, 1097: 1, 1169: 1, 1063: 1 } })).toBe(0);
+    });
+
+    test('a camp held by three other players asks for a logged-out rest that the runner reads', () => {
+        const player = (name: string, x: number, z: number) => ({ name, x, z, combatLevel: 90 });
+        const st = (...nearbyPlayers: ReturnType<typeof player>[]) => ({ player: { level: 0 }, nearbyPlayers });
+        const a = player('Hunter One', 2895, 9792), b = player('Hunter Two', 2904, 9807), far = player('Walker', 2925, 9803);
+        const c = player('Hunter Three', 2911, 9810);
+        expect(campCrowd(st(a, b), 'Haggisnt')).toEqual([]);
+        expect(campCrowd(st(a, b, far, player('haggisnt', 2904, 9808)), 'Haggisnt')).toEqual([]);
+        expect(campCrowd(st(a, b, c), 'Haggisnt')).toEqual(['Hunter One', 'Hunter Three', 'Hunter Two']);
+        const line = `RESULT fail ranged-dragons ranged=95->95 fail=${campRestText(['Hunter One', 'Hunter Two', 'Hunter Three'])}`;
+        expect(shouldWaitOffline(line, 7, line)).toBe(CAMP_REST_TICKS);
+        expect(parseSiteToken(line)).toBe('blue-dragons');
+        // The crowd still stands there after a rest: no second rest. A free camp, or a run that did not rest, may rest.
+        expect(campRestPays(true, campCrowd(st(a, b, c), 'Haggisnt'))).toBe(false);
+        expect(campRestPays(true, campCrowd(st(a, b), 'Haggisnt'))).toBe(true);
+        expect(campRestPays(false, campCrowd(st(a, b, c), 'Haggisnt'))).toBe(true);
+    });
+
     test('selectBlueArrowChain orders upgraded tiers ahead of iron fallback and validates kit', () => {
         const chain = selectBlueArrowChain({ 882: 500, 884: 1578, 886: 160, 888: 60 }, 'iron_arrow', 100);
         expect(chain).toEqual([
@@ -2648,6 +2715,46 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(res.failure).toBe('');
             expect(player.worldX).toBe(BLUE_DRAGON_MULTI_SAFE.x);
             expect(player.worldZ).toBe(BLUE_DRAGON_MULTI_SAFE.z);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('a crowded wait of a relog ends the trip on the safespot, with no way home and the kit as it is', async () => {
+        let tick = 0;
+        const sent: string[] = [], asked: number[] = [];
+        const listeners = new Set<() => void>();
+        const inv = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0 }];
+        const eq = [{ id: MAGIC_SHORTBOW_ID, slot: 3, count: 1 }, { id: 884, slot: 13, count: 200 }];
+        const state = () => ({
+            tick, player: { worldX: BLUE_DRAGON_MULTI_SAFE.x, worldZ: BLUE_DRAGON_MULTI_SAFE.z, level: 0, isDead: false, lifeId: 1, animId: -1 },
+            skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 95, baseLevel: 95 }],
+            combatStyle: { currentStyle: 1 }, autoRetaliateEnabled: false, inventory: inv, equipment: eq,
+            nearbyNpcs: [], nearbyPlayers: [], groundItems: [], gameMessages: [], bank: { isOpen: false, items: [] },
+        });
+        const send = (what: string) => async () => { sent.push(what); return { success: true }; };
+        const s: any = {
+            client: { selfSlot: 7 }, tick: () => tick, ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => { sent.push(a.type); return { success: true }; },
+            bot: { equipItem: send('equip') },
+            sdk: {
+                getState: state, getInventory: () => inv, getEquipment: () => eq, getGroundItems: () => [],
+                getSkill: (n: string) => state().skills.find(sk => sk.name === n), getSkillXp: () => 790200,
+                sendWalk: send('walk'), sendSetCombatStyle: send('style'), sendCloseModal: send('close'),
+            },
+        };
+        const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+        try {
+            let camp: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
+            const trip = await combatTrip(s, 'blue', async stop => camp = await campBlueDragonKills(s, {
+                kills: 5, perKillCap: 400, stop, hidesNeeded: 0, safe: BLUE_DRAGON_MULTI_SAFE,
+                crowdRest: waited => { asked.push(waited); return waited >= 10; },
+            }), { cap: 400, stop: () => tick > 300, safe: BLUE_DRAGON_MULTI_SAFE, resumeAtSafe: true, stay: () => !!camp?.rests });
+            expect(camp).toMatchObject({ ok: true, rests: true, kills: 0 });
+            expect(asked.at(-1)).toBeLessThan(20);
+            expect(trip).toMatchObject({ failure: '', banked: false, escaped: false });
+            expect(sent).toEqual([]);
         } finally {
             clearInterval(timer);
         }
