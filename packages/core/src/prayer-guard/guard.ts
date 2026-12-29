@@ -37,8 +37,8 @@ import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, npcsInView, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
 import { markGuardAttackSent, markPulseCover, registerSessionPrayer, unregisterSessionPrayer } from './hold';
-import { LOST_COVER_TICKS, protectPulse, swingPulse, HARD_HIT } from './pulse';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters, findAttackerNpc } from './threats';
+import { HARD_HIT, LOST_COVER_TICKS, protectPulse, swingPulse } from './pulse';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findAttackerNpc, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
 // An NPC that has the player as its target and is this near can come into reach while an action runs.
@@ -150,11 +150,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Protect from Melee for the attack ticks, and the Strength and Attack prayers for the swings (pulse.ts).
     const hitTicks: { tick: number; damage: number }[] = [];
     let careful = false, betweenHits = false;
-    // The tick in which the state showed that a button of Protect from Melee was lost.
-    let lostAt = -Infinity, onSentAt = -Infinity, onShown = true;
     // The prayer against an NPC that chases the player and is not in reach yet. An action holds the player beside it, and a
     // prayer button ends the action, so the action starts with this prayer on.
     let chased: number | null = null;
+    // The tick in which the state showed that a button of Protect from Melee was lost.
+    let lostAt = -Infinity, onSentAt = -Infinity, onShown = true;
     const pulse = protectPulse({ rate: id => o.npcThreats?.get(id)?.attackRate ?? 4, careful: () => careful });
     const swings = swingPulse();
 
