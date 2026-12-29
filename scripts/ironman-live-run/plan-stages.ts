@@ -1918,6 +1918,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
         }),
     },
+    // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
+    'the-feud': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('feud', 'The Feud')] }) },
     'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
 };
 

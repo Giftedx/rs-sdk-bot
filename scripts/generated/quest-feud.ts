@@ -51,7 +51,8 @@ try {
     const shopOpen = () => !!q.st()?.shop?.isOpen;
     const gloved = () => k.worn().some(i => i.slot === HANDS && /glove|gauntlet/i.test((i as { name?: string }).name ?? ''));
     const npcs = (re: RegExp): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name ?? '')).sort((a: any, b: any) => a.distance - b.distance);
-    const villagers = (look = 0) => npcs(NPC.villager).filter(n => !look || villagerLook(n.id) === look);
+    // Some villagers stand behind a closed door, and a click on such a one sends nothing.
+    const villagers = (look = 0) => npcs(NPC.villager).filter(n => n.reachable !== false).filter(n => !look || villagerLook(n.id) === look);
 
     // On the way south: the disguise and a bucket from Ali Morrisane, coins and gloves from the chest of Shantay, one pass.
     const supplies = async () => {

@@ -610,6 +610,15 @@ describe('the cuts of an account order', () => {
         expect(row(['the-golem']).xp).toMatchObject({ crafting: 25_000, thieving: 25_000 });
     });
 
+    test('the-feud plays The Feud before The Golem, which starts where it ends', () => {
+        const cuts = loadIronmanNextCuts(), spec = planRowSpec('fishing-contest', planOrder(), cuts)!;
+        if (!('steps' in spec)) throw Error('fishing-contest plays steps');
+        expect(spec.steps.slice(-2)).toEqual([{ text: 'scripts/aio-quester.ts feud', quest: 'The Feud' }, { text: 'scripts/aio-quester.ts golem', quest: 'The Golem' }]);
+        const row = (own: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), own).find(a => a.id === 'fishing-contest')!;
+        expect(row(['the-feud']).qp! - row([]).qp!).toBe(1);
+        expect(row(['the-feud']).xp).toMatchObject({ thieving: 375_000 });
+    });
+
     test('the next account plays every planner row once', () => {
         const order = loadIronmanAccountOrder('HardRockCafe')!;
         expect([...order].sort()).toEqual([...loadIronmanAccountOrder('HaggisNew')!].sort());

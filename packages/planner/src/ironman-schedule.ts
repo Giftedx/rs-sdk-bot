@@ -1680,6 +1680,8 @@ const FORGING_LAWS_TICKS = 279;
 const STEEL_KIT_TICKS = 350;
 /** The Golem from the shore of Karamja to its last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898). */
 const GOLEM_TICKS = 904;
+/** The Feud from the same shore to Ali Morrisane: @@F@@. */
+const FEUD_TICKS = 1_200;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1825,6 +1827,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // The Feud gives 375,000 Thieving XP, 573 ticks of thieve-knights, and takes twice that. Before Thieving 99 the rest would cost each open board, so it waits for the last quest row.
+    'the-feud': { rows: { 'fishing-contest': addQuest(1, FEUD_TICKS, { thieving: 375_000 }) } },
     // The Golem ends the last quest row: its XP comes after Crafting and Thieving 99, and one point moves the Quest Points board alone.
     'the-golem': { rows: { 'fishing-contest': addQuest(1, GOLEM_TICKS, { crafting: 25_000, thieving: 25_000 }) } },
 };
