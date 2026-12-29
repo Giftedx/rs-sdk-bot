@@ -1765,12 +1765,18 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             },
         },
     },
-    // One Small Favour in the Runecraft row, with both lamps on Runecraft: 250,000 XP a lamp. The price of slayer-99 has no lamp.
+    // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {
             'rc-fire-yanille': row => ({
-                ...moreXp('runecraft', 500_000)(row),
-                setupTicks: { floor: 3_430, realistic: 3_490, evidence: 'MEASURED', source: 'extra:favour-full 3,432, 3,480 and 3,488 ticks at seeds 7, 8 and 9 (hosted run 52613579925)' },
+                ...row,
+                train: {
+                    ...row.train!,
+                    xpPerTick: {
+                        floor: 40.98, realistic: 40.63, evidence: 'MEASURED',
+                        source: 'extra:rc-row with the quest and both lamps inside (hosted run 52634466204, seeds 7, 8 and 9): 24,404, 24,575 and 24,366 ticks from Runecraft 1 to 99',
+                    },
+                },
             }),
         },
     },

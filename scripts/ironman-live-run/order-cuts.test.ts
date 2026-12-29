@@ -298,8 +298,9 @@ describe('the cuts of an account order', () => {
             if (before === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = before;
         }
         const row = (own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === 'rc-fire-yanille')!;
-        expect(row(cuts).xp).toMatchObject({ runecraft: 500_000 });
-        expect(row(cuts).setupTicks!.realistic).toBeGreaterThan(3_000);
+        // The lamps give the last 500,000 XP, so the planner row is shorter with the quest inside, not longer.
+        const ticks = (own: string[]) => XP_99 / row(own).train!.xpPerTick.realistic + (row(own).setupTicks?.realistic ?? 0);
+        expect(ticks([]) - ticks(cuts)).toBeGreaterThan(16_000);
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
