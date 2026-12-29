@@ -48,7 +48,7 @@ const TORCHES: readonly (Fixed & { bit: number; stand: Spot })[] = [
 ];
 const BURNT_CHEST: Fixed = { id: 6420, x: 3248, z: 9364 };
 const FIRE_GATE: Fixed = { id: 6451, x: 3305, z: 9375 };
-const inFareedRoom = (x: number, z: number) => x >= 3306 && x <= 3325 && z >= 9361 && z <= 9393;
+const inFareedRoom = (x: number, z: number) => x >= 3305 && x <= 3325 && z >= 9361 && z <= 9393;
 const LAHEEB_CHEST: Fixed = { id: 6448, x: 3169, z: 2967 };
 const SHADOW_LADDER: Fixed = { id: 6560, x: 2547, z: 3421 };
 const ICE_GATE: Fixed = { id: 5043, x: 2838, z: 3739 };
@@ -206,7 +206,7 @@ try {
     // A won diamond can bring the Stranger (dt_stranger.rs2): poisoned dagger, 80 hitpoints, melee only.
     const talk = async (label: string, re: RegExp, spot: Spot, pats: RegExp[], ok: () => boolean, max = 80) => {
         const n = q.npc(re);
-        if (!n || q.lvl() !== (spot.level ?? 0) || n.distance > 7 || n.reachable === false) await go(label, { ...spot, tol: 3 });
+        if (!n || !at(spot, 9) || n.distance > 7 || n.reachable === false) await go(label, { ...spot, tol: 3 });
         for (let k = 0; k < 5 && !ok(); k++) {
             await clearAttackers();
             await q.talk(label, re, pats, () => ok() || !!attacker(), { x: spot.x, z: spot.z }, max, true);
@@ -377,7 +377,16 @@ try {
     };
 
     // ---- The Diamond of Shadow.
-    const rasool = () => talk('Rasool', NPC.rasool, RASOOL, [/^Ask about the Diamonds of Azzanadra/i, /^Yes$/i], () => state().shadow >= SHADOW.agreed);
+    // His first question has a "Yes" of its own, for his shop.
+    const rasool = async () => {
+        if (state().shadow < SHADOW.heard) {
+            await go('Rasool', { ...RASOOL, tol: 3 });
+            await q.talk('Rasool diamonds', NPC.rasool, [/^Ask about the Diamonds of Azzanadra/i], () => state().shadow >= SHADOW.heard, { x: RASOOL.x, z: RASOOL.z }, 60, true);
+            if (q.dialogOpen()) await q.converse([/^Yes$/i], () => state().shadow >= SHADOW.agreed, 80);
+        }
+        await pages(() => true, 20);
+        if (state().shadow < SHADOW.agreed) await talk('Rasool deal', NPC.rasool, RASOOL, [/^Yes$/i], () => state().shadow >= SHADOW.agreed);
+    };
     // Three locks in a row at one in two (stat_random 52,128), and each failure breaks a lockpick. The bandits round the
     // chest carry them: 18 of 128 pockets (pickpocket.dbrow pickpocket_desert_bandit).
     const chest = async () => {
