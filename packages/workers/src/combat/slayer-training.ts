@@ -2880,9 +2880,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
                 // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do (case extra:slayer-hellhounds-purse), or
                 // Turael replaces the task.
-                const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-                if (task.name === 'hellhounds' && !houndDosesPaid(task.left - credited, countById(stock, 995), stock) && !await fillPurse(s, walk, stop, true)) {
-                    console.log('SLAYER_HOUNDS_UNPAID ' + JSON.stringify({ kills: credited, left: task.left - credited, coins: countById(stock, 995) }));
+                const paid = () => {
+                    const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+                    return houndDosesPaid(task.left - credited, countById(stock, 995), stock);
+                };
+                // The knight trip can end early with too few coins.
+                if (task.name === 'hellhounds' && !paid() && !(await fillPurse(s, walk, stop, true) && paid())) {
+                    console.log('SLAYER_HOUNDS_UNPAID ' + JSON.stringify({ kills: credited, left: task.left - credited }));
                     crowd.leave = true;
                     return credited;
                 }
