@@ -21,6 +21,8 @@ export interface PulseAttacker { index: number; id: number }
 export interface PulseView {
     /** The live NPCs that have the player as their target. */
     attackers: readonly PulseAttacker[];
+    /** The NPC in reach that the player attacks. It can hit back in the tick in which it takes the player as its target. */
+    victim?: PulseAttacker;
     /** An attack on the player landed in this tick, with its damage (0 for a block). Poison is no attack. */
     hits: readonly { tick: number; damage: number }[];
     protectOn: boolean;
@@ -57,17 +59,19 @@ export function protectPulse(o: PulseOptions) {
     const decide = (now: number, v: PulseView): boolean => {
         stats.ticks++;
         if (v.protectOn) stats.onTicks++;
-        const gone = [...since.keys()].filter(index => !v.attackers.some(a => a.index === index));
+        const { victim } = v;
+        const attackers = victim && !v.attackers.some(a => a.index === victim.index) ? [...v.attackers, victim] : v.attackers;
+        const gone = [...since.keys()].filter(index => !attackers.some(a => a.index === index));
         // The phases of several attackers can be swapped, so the ones that stay start again without a phase.
         if (gone.length && since.size > 1) { since.clear(); next.clear(); last.clear(); }
         for (const index of gone) { since.delete(index); next.delete(index); last.delete(index); }
-        for (const a of v.attackers) if (!since.has(a.index)) since.set(a.index, now);
-        const single = v.attackers.length === 1;
+        for (const a of attackers) if (!since.has(a.index)) since.set(a.index, now);
+        const single = attackers.length === 1;
         for (const h of v.hits) {
             if (h.tick <= seen) continue;
             stats.attacks++;
             stats.damage += h.damage;
-            const by = owner(h.tick, v.attackers);
+            const by = owner(h.tick, attackers);
             if (!by) continue;
             const before = last.get(by.index);
             // The script of an NPC can attack sooner than its param.
@@ -83,7 +87,7 @@ export function protectPulse(o: PulseOptions) {
         }
         seen = Math.max(seen, ...v.hits.map(h => h.tick));
         if (v.points <= 0) return false;
-        return o.steady || v.attackers.some(a => needs(now, a));
+        return o.steady || attackers.some(a => needs(now, a));
     };
     return {
         stats: (): PulseStats => ({ ...stats }),
