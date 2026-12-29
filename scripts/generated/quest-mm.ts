@@ -93,6 +93,7 @@ import {
     MM_MEAL_COINS as MEAL_COINS,
     MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
+    tutabAffordable,
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
@@ -153,6 +154,8 @@ export interface QuestMMOptions {
     keepAlive?: boolean;
     daeroOption?: 1 | 2;
     onBattleOrders?: (s: Session) => Promise<void>;
+    /** Goes to Tutab's rune shop on the atoll after the quest and its training, buys these runes and casts Camelot Teleport. */
+    shop?: readonly { id: number; count: number }[];
 }
 
 /** Where a new session goes on after a relog inside the quest, with the state that the first login read. */
@@ -289,10 +292,11 @@ try {
             if (!journal) await q.fail(`journal unread: ${unread}`);
             start = mmResumeFrom(journal!, id => q.cnt(id) + wornCnt(id), place());
             console.log(`MM_RESUME ${JSON.stringify({ from: start, place: place(), at: q.pos() && `${q.pos()!.worldX},${q.pos()!.worldZ},${q.pos()!.level}`, ...journal })}`);
-            if (start >= 170) { await q.end(true, 'complete with the training'); return null; }
+            if (opts.shop && start < 170) await q.fail('Tutab trip before the end of Monkey Madness and its training');
+            if (start >= 170 && !opts.shop) { await q.end(true, 'complete with the training'); return null; }
         }
     }
-    const FROM = start;
+    const FROM = opts.shop ? 999 : start;
     const STOP = Number(process.env.MM_STOP ?? 999);
     const ms = async (k: number | string): Promise<void> => { q.milestone(k); if (typeof k === 'number' && k >= STOP) await q.end(true, `stopped at ${k}`); };
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
@@ -2625,6 +2629,80 @@ try {
     // The minder's cage zones (mm_monkey_minder.rs2:7). He drops the bot on any walkable tile within 5 of him, and 2606,3275 is outside them.
     const inCage = (): boolean => { const p = q.pos(); return !!p && inMonkeyCage({ x: p.worldX, z: p.worldZ }); };
 
+    const ARDOUGNE_TO_GATE = [{ x: 2571, z: 3322, tol: 2 }, { x: 2559, z: 3337, tol: 2 }, { x: 2512, z: 3340, tol: 2 }, { x: 2482, z: 3358, tol: 2 }, { x: 2463, z: 3369, tol: 2 }, { x: 2461, z: 3381, tol: 1 }];
+    const GATE_TO_TREE = [{ x: 2460, z: 3410, tol: 2 }, { x: 2460, z: 3443, tol: 2 }, { x: 2458, z: 3463, tol: 2 }, { x: 2465, z: 3489, tol: 2 }];
+    // The stronghold's south gate (gnome_areagate 190 at 2459,3383, gnome_gate.rs2) is not a door in the SDK
+    // collision, so the walk goes to it, through it by op, then north to the Grand Tree.
+    const throughStrongholdGate = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {
+        await walk(label, pts);
+        zooBites = 0;
+        // Femi asks for help with her boxes at the gate the first time (femi.rs2:75-90): "Sorry, I'm a bit busy."
+        for (let i = 0; i < 8 && z() < 3385; i++) {
+            await q.guard('stronghold gate');
+            if (q.dialogOpen()) { await converse1([/bit busy/i], () => !q.dialogOpen(), 20); continue; }
+            await q.opLoc(q.findLoc(l => /gate/i.test(l.name) && near3(l, { x: 2460, z: 3383 }, 2)) ?? { id: 190, x: 2459, z: 3383 }, 1);
+            await q.waitUntil(() => z() >= 3385 || q.dialogOpen(), 8);
+        }
+        if (z() < 3385) await q.fail('stronghold gate');
+    };
+
+    // The landing or Crash Island to the Gnome Stronghold.
+    const lumdoHome = async (): Promise<void> => {
+        if (place() === 'landing' || place() === 'crash') await withCrashIslandCover(async () => {
+            if (place() === 'landing') await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
+            await returnWithWaydar();
+        });
+    };
+
+    // Tutab's shop after the quest (mm_shopkeepers.rs2 [opnpc3,mm_tutab]: any quest stage, a worn greegree). Daero takes a
+    // trained player straight to the hangar (mm_daero.rs2:9-19), and Camelot Teleport leaves the atoll.
+    if (opts.shop) {
+        if (offAtoll()) {
+            if (place() === 'mainland') {
+                if (away({ x: 2571, z: 3322 }) <= 90) await throughStrongholdGate('ardougne to gate', ARDOUGNE_TO_GATE);
+                else await toStronghold('shop');
+            }
+            if (place() === 'stronghold' && level() === 0 && z() < 3440) await walk('gate to tree', GATE_TO_TREE);
+            await hangarToAtoll();
+        }
+        q.milestone('shop landing');
+        if (inCell() && !greegree()) await knockout('shop jail', 115);
+        if (!greegree()) await wearGreegree('shop greegree');
+        if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
+        if (place() !== 'village') await throughGate('shop gate');
+        await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
+        const before = q.cnt(995), bought: { id: number; count: number; got: number }[] = [];
+        for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(/^tutab$/i);
+        if (!q.st()?.shop?.isOpen) await q.fail('Tutab: no shop');
+        try {
+            for (const { id, count } of opts.shop) {
+                const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
+                const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
+                console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
+                if (amount > 0) {
+                    await q.s.bot.buyFromShop(shelf!, amount);
+                    await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+                }
+                bought.push({ id, count, got: q.cnt(id) - had });
+            }
+        } finally { await q.s.bot.closeShop(); }
+        console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
+        q.milestone('shop bought');
+        if (q.cnt(563) > 0 && q.cnt(556) >= 5) {
+            await unwearGreegree();   // the greegree hides the spellbook
+            await q.teleport('camelot tele', 'magic:camelot_teleport', 2757, 3478, { noWalkFallback: true });
+        }
+        if (!offAtoll()) {
+            // No teleport: the way back is the bridge, Lumdo and Waydar.
+            if (inCell() && !greegree()) await knockout('shop way out', 115);
+            if (!greegree() && place() !== 'landing') await wearGreegree('shop way out greegree');
+            await toLanding('shop');
+            await lumdoHome();
+        }
+        await q.end(offAtoll(), `TUTAB ${JSON.stringify(bought)}`);
+        return null;
+    }
+
     // 115. As a monkey: return via Varrock Teleport + Daero/Waydar/Lumdo before wearing greegree when >=2 laws remain
     // (else dungeon exit), then west gate, Garkor, Elder guard, Kruk over the watchtower bridge, and Awowogei.
     if (FROM < 115) {
@@ -2689,10 +2767,7 @@ try {
             await toLanding('zoo');
         }
         want = PFM;
-        if (place() === 'landing' || place() === 'crash') await withCrashIslandCover(async () => {
-            if (place() === 'landing') await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
-            await returnWithWaydar();
-        });
+        await lumdoHome();
         want = 'auto';
         if (place() === 'mainland' && !atZoo() && away({ x: 2600, z: 3277 }) > 150) {
             await toVillageTree();
@@ -2749,22 +2824,11 @@ try {
       if (FROM < 118) {
         if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),
             (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) - q.hp());
-        // The stronghold's south gate (gnome_areagate 190 at 2459,3383, gnome_gate.rs2) is not a door in the SDK
-        // collision, so the walk goes to it, through it by op, then north to the Grand Tree.
        if (offAtoll()) {
         if (place() === 'mainland') {
-        await walk('zoo to gate', [{ x: 2604, z: 3294, tol: 2 }, { x: 2593, z: 3306, tol: 2 }, { x: 2571, z: 3322, tol: 2 }, { x: 2559, z: 3337, tol: 2 }, { x: 2512, z: 3340, tol: 2 }, { x: 2482, z: 3358, tol: 2 }, { x: 2463, z: 3369, tol: 2 }, { x: 2461, z: 3381, tol: 1 }]);
-        zooBites = 0;
-        // Femi asks for help with her boxes at the gate the first time (femi.rs2:75-90): "Sorry, I'm a bit busy."
-        for (let i = 0; i < 8 && z() < 3385; i++) {
-            await q.guard('stronghold gate');
-            if (q.dialogOpen()) { await converse1([/bit busy/i], () => !q.dialogOpen(), 20); continue; }
-            await q.opLoc(q.findLoc(l => /gate/i.test(l.name) && near3(l, { x: 2460, z: 3383 }, 2)) ?? { id: 190, x: 2459, z: 3383 }, 1);
-            await q.waitUntil(() => z() >= 3385 || q.dialogOpen(), 8);
+        await throughStrongholdGate('zoo to gate', [{ x: 2604, z: 3294, tol: 2 }, { x: 2593, z: 3306, tol: 2 }, ...ARDOUGNE_TO_GATE]);
         }
-        if (z() < 3385) await q.fail('stronghold gate');
-        }
-        if (place() === 'stronghold') await walk('gate to tree', [{ x: 2460, z: 3410, tol: 2 }, { x: 2460, z: 3443, tol: 2 }, { x: 2458, z: 3463, tol: 2 }, { x: 2465, z: 3489, tol: 2 }]);
+        if (place() === 'stronghold') await walk('gate to tree', GATE_TO_TREE);
         await hangarToAtoll();
        }
       }

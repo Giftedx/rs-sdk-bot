@@ -3150,6 +3150,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 70, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 465 }, { id: 1329, count: 1 }, { id: 1115, count: 10 }, { id: 847, count: 354 }, { id: 556, count: 68 }, { id: 333, count: 20 }] } },
+    // TUTAB_LAW_STEP (plan-stages.ts) from the two places where the Lundail trip ends, the Varrock east bank and the lever in
+    // Ardougne: Monkey Madness and its training complete (%mm_main 10), the coins of the cellar's alchs, and no law rune.
+    ...([['', { x: 3252, z: 3420, level: 0 }], ['-ardougne', { x: 2618, z: 3332, level: 0 }]] as const).map(([suffix, position]) => (
+        { key: `extra:tutab-runes${suffix}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+          scriptArgs: ['scripts/route/tutab-runes.ts LAWS=189 RUNES_HELD=554:70,555:100,556:200,557:15'], timeoutMs: 600_000,
+          pass: (s: string) => ok(s) && /TUTAB_LAWS .*"laws":189/m.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
+          presetConfig: { position, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
+            skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 90 },
+            bank: [{ id: 995, count: 30_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
     // GLASS_RUNES_STEP (plan-stages.ts) from the Seers bank after the bowstrings: 34 laws and the coins of its farm.
     { key: 'extra:guild-runes-glass', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/guild-runes.ts LAWS=62 RUNES_HELD=556:68'], timeoutMs: 600_000,
