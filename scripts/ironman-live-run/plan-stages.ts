@@ -350,6 +350,8 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
 /** The same visit when both lamps of One Small Favour go on Runecraft (cut favour-runecraft): half the trips, and the earth
  *  runes of the two Lumbridge and three Watchtower Teleports of the quest. The laws of the quest come from the loop's batch. */
 export const LAMP_ROW_AIRS = 380, LAMP_ROW_EARTHS = 12, LAMP_ROW_COINS = 300;
+/** Two guam, one marentill and one harralander for the tea of One Small Favour. */
+export const TEA_HERB_RESERVE = '249:2,251:1,255:1';
 /** The laws that its batch leaves: 29 for the teleports of the quest, 137 for the Slayer row (one for 7,300 XP) and 26 for the last
  *  quests. With 20 fewer the Slayer row makes a batch of its own. A batch trip of 25 essence gives 24 more for about 110 ticks. */
 export const LAMP_KEEP_LAWS = 192;
@@ -1902,13 +1904,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // One Small Favour ends the Runecraft row: the loop stops at the XP that both lamps leave, with the laws of its own batch
     // for the quest, so an empty rune shop cannot stop it. The last step finishes the level when the quest could not run.
     'favour-runecraft': {
+        // The herbs of the guam tea come from druids that the row kills in any case.
+        'herb-34-unlock': spec => stepReplace(spec, ' 34 CAP=30000', ` 34 CAP=30000 HERB_RESERVE=${TEA_HERB_RESERVE}`),
         'rc-fire-yanille': spec => {
             const [guild, loop] = spec.steps as [RowStep, RowStep];
             return {
                 ...spec,
                 steps: [{ ...guild, text: LAMP_GUILD_STEP }, { ...loop, text: `${loop.text.replace(`KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, `KEEP_LAWS=${LAMP_KEEP_LAWS}`)} LAMP_XP=${LAMPS_XP}` },
                     { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2 }, loop],
-                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone and extra:favour-lamps-runecraft both lamps on Runecraft',
+                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
             };
         },
         'slayer-99': spec => ({

@@ -2612,6 +2612,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
         bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
     },
+    {
+      key: 'extra:herb-34-unlock-reserve', script: 'scripts/route/herb-34-unlock.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['34', 'CAP=15000', 'HERB_RESERVE=249:2,251:1,255:1'],
+      pass: (s: string) => ok(s) && /HERB_RESERVE_SHORT \{"249":0,"251":0,"255":0\}/.test(s) && /herblore-34 herblore=22->3[4-9] /.test(s),
+      timeoutMs: 900_000, output: /herblore-34 herblore=22->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
+        bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
+    },
     // Strict Herblore 99 druid loop (Yanille druids + strict secondaries + Wizards' Guild vials + 5/t identify & brew).
     {
       key: 'extra:herb-druids', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
