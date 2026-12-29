@@ -2680,6 +2680,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
     ...FAVOUR_CASES,
+    ...TREASURE_CASES,
   ];
 }
 
@@ -2824,3 +2825,31 @@ export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
 };
 
 export const rivalTicks = (key: string): number | undefined => RIVAL_QUEST_TICKS[key.replace(/^quester:quest:/, '')];
+
+// Desert Treasure with the skills and the worn kit of live Haggisnt, and the goods that it needs in the bank. Each diamond is
+// a case of its own from the start of the hunt; the resume cases start in the middle of the ingredients and at the open pyramid.
+const TREASURE_GIVEN = (12 << 6) | (6 << 18) | (6 << 24) | (1 << 30) | (1 << 31);
+const TREASURE_HUNT = 11 | (1 << 20);
+const TREASURE_BANK = [[995, 5000], [1513, 12], [2353, 6], [1775, 6], [526, 1], [592, 1], [973, 1], [565, 1], [560, 120], [556, 600], [554, 400], [555, 400], [557, 100], [563, 40],
+  [1506, 1], [590, 1], [1383, 1], [1387, 1], [385, 60], [2434, 6], [1823, 4], [1854, 6], [1523, 1], [2448, 1], [3107, 1], [2323, 1], [2355, 1], [1550, 1], [2007, 1], [233, 1]] as const;
+const TREASURE_RUNES = [[995, 1500], [556, 200], [563, 20], [554, 100], [555, 100], [557, 40]] as const;
+const treasureItems = (rows: readonly (readonly [number, number])[]) => rows.map(([id, count]) => ({ id, count }));
+const treasureCase = (key: string, varps: readonly [number, number, number], at: readonly [number, number, number], args: string[], pass: RegExp, o: Partial<BenchCase['presetConfig']> = {}): BenchCase => ({
+  key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: args, timeoutMs: 1_200_000, bankSeen: true,
+  pass: s => ok(s) && pass.test(s),
+  presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
+    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 440: varps[0], 441: varps[1], 442: varps[2] },
+    inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
+});
+const treasureEnd = (stage: number | string) => new RegExp(`^TREASURE_END \\{"stage":${stage},`, 'm');
+const TREASURE_CASES: BenchCase[] = [
+  treasureCase('extra:treasure-smoke', [TREASURE_HUNT, TREASURE_GIVEN, 3], [3308, 3120, 0], ['ONLY=smoke'], /^MILESTONE .*smoke diamond/m),
+  treasureCase('extra:treasure-ice', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9)], [3097, 3496, 0], ['ONLY=ice'], /^MILESTONE .*ice diamond/m),
+  treasureCase('extra:treasure-blood', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19)], [3512, 3480, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
+    { bank: treasureItems([...TREASURE_BANK, [4671, 1]]) }),
+  treasureCase('extra:treasure-shadow', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19)], [2662, 3305, 0], ['ONLY=shadow'], /^MILESTONE .*shadow diamond/m),
+  treasureCase('extra:treasure-pyramid', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15)),
+  treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
+    inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
+  treasureCase('extra:treasure-full', [0, 0, 0], [3308, 3120, 0], [], treasureEnd(15)),
+];

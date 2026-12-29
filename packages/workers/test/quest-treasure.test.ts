@@ -1,0 +1,76 @@
+import { describe, expect, test } from 'bun:test';
+import { TREASURE, TREASURE_ITEM as I, blastCasts, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, type TreasureState } from '../src/quest/treasure';
+
+const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
+const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
+
+describe('Desert Treasure state', () => {
+    test('the three transmitted words give the stage, the columns and the four hunts', () => {
+        expect(readTreasure(0, 0, 0)).toMatchObject({ stage: 0, blood: 0, ice: 0, shadow: 0, trolls: 0, fareedDead: false });
+        const s = readTreasure(11 | (1 << 15) | (1 << 18), (1 << 1) | (1 << 4) | (1 << 5) | (12 << 6) | (4 << 18) | (6 << 24) | (1 << 30) | (1 << 31),
+            1 | (2 << 3) | (1 << 9) | (1 << 10) | (5 << 11) | (1 << 17) | (3 << 19) | (4 << 24) | (1 << 29) | (1 << 31));
+        expect(s.stage).toBe(11);
+        expect(s.placed).toEqual({ smoke: true, shadow: false, ice: false, blood: true });
+        expect(s.torches).toEqual([true, false, false, true]);
+        expect(s).toMatchObject({ chestKey: true, gateOpen: true, fareedDead: true, blood: 2, ice: 3, shadow: 4, trolls: 5, dadFree: true, mumFree: false, crossChestOpen: true, kamilDead: true });
+        expect(ingredientsLeft(s)).toEqual([{ id: I.steel, cert: I.steelNote, count: 2 }, { id: I.bloodRune, cert: I.bloodRune, count: 1 }]);
+    });
+
+    test('Eblis wants 28 items at the start', () => {
+        const left = ingredientsLeft(readTreasure(9, 0, 0));
+        expect(left.map(n => n.count).reduce((a, b) => a + b)).toBe(28);
+        expect(left.find(n => n.id === I.magicLogs)?.count).toBe(12);
+    });
+
+    test('the hunts follow one way round, and a won diamond is placed only with the last trips to the desert', () => {
+        expect(nextLeg(readTreasure(3, 0, 0), pack())).toBe('start');
+        expect(nextLeg(readTreasure(9, 0, 0), pack())).toBe('start');
+        expect(nextLeg(hunt(), pack())).toBe('smoke');
+        expect(nextLeg(hunt({ fareedDead: true }), pack(I.smokeDiamond))).toBe('place');
+        const smoked = { fareedDead: true, placed: { smoke: true, shadow: false, ice: false, blood: false } };
+        expect(nextLeg(hunt(smoked), pack())).toBe('rasool');
+        expect(nextLeg(hunt({ ...smoked, shadow: 2 }), pack())).toBe('ice');
+        expect(nextLeg(hunt({ ...smoked, shadow: 2, ice: 5 }), pack(I.iceDiamond))).toBe('blood');
+        expect(nextLeg(hunt({ ...smoked, shadow: 2, ice: 5, blood: 4 }), pack(I.iceDiamond, I.bloodDiamond))).toBe('chest');
+        expect(nextLeg(hunt({ ...smoked, shadow: 2, ice: 5, blood: 4 }), pack(I.iceDiamond, I.bloodDiamond, I.cross))).toBe('place');
+        const three = { fareedDead: true, ice: 5, blood: 4, placed: { smoke: true, shadow: false, ice: true, blood: true } };
+        expect(nextLeg(hunt({ ...three, shadow: 2 }), pack(I.cross))).toBe('ring');
+        expect(nextLeg(hunt({ ...three, shadow: 3 }), pack(I.ring))).toBe('damis');
+        expect(nextLeg(hunt({ ...three, shadow: 3 }), pack())).toBe('ring');
+        expect(nextLeg(hunt({ ...three, shadow: 5 }), pack(I.shadowDiamond))).toBe('place');
+        expect(nextLeg(readTreasure(TREASURE.pyramidOpen, 0, 0), pack())).toBe('pyramid');
+        expect(nextLeg(readTreasure(TREASURE.complete, 0, 0), pack())).toBe('done');
+    });
+
+    test('a diamond that is neither placed nor owned is fetched again where the server gives it back', () => {
+        const all = { fareedDead: true, ice: 5, blood: 4, shadow: 5 };
+        expect(nextLeg(hunt(all), pack(I.iceDiamond, I.bloodDiamond, I.shadowDiamond))).toBe('smoke');
+        expect(nextLeg(hunt(all), pack(I.smokeDiamond, I.bloodDiamond, I.shadowDiamond))).toBe('ice');
+        expect(nextLeg(hunt(all), pack(I.smokeDiamond, I.iceDiamond, I.shadowDiamond))).toBe('blood');
+        expect(nextLeg(hunt(all), pack(I.smokeDiamond, I.iceDiamond, I.bloodDiamond))).toBe('damis');
+        expect(nextLeg({ ...hunt(all), stage: TREASURE.allDiamonds }, pack(I.smokeDiamond, I.iceDiamond, I.bloodDiamond, I.shadowDiamond))).toBe('place');
+        expect(diamondsHeld(pack(I.smokeDiamond, I.iceDiamond))).toEqual(['smoke', 'ice']);
+    });
+
+    test('the pot for Dessous needs the blessing, the blood, the garlic and the spice, from any mix of them', () => {
+        expect(potStep(pack(I.silverBar))).toBe('make');
+        expect(potStep(pack())).toBe('bar');
+        expect(potStep(pack(4658))).toBe('bless');
+        expect(potStep(pack(4660))).toBe('bless');
+        expect(potStep(pack(4659))).toBe('blood');
+        expect(potStep(pack(4661))).toBe('garlic');
+        expect(potStep(pack(4663))).toBe('spice');
+        expect(potStep(pack(4667))).toBe('garlic');
+        expect(potStep(pack(4665))).toBe('pour');
+        expect(potStep(pack(4658, 4665))).toBe('pour');
+    });
+
+    test('the casts and the runes for the four guardians', () => {
+        expect(blastCasts(130, 14)).toBeGreaterThanOrEqual(20);
+        expect(blastCasts(290, 16)).toBeGreaterThan(blastCasts(130, 16));
+        const fresh = runesFor(hunt()), late = runesFor(hunt({ fareedDead: true, kamilDead: true, shadow: 3 }));
+        expect(fresh.death).toBeGreaterThan(late.death);
+        expect(fresh.air).toBe(4 * fresh.death);
+        expect(runesFor(hunt({ fareedDead: true, kamilDead: true, shadow: 5 }))).toEqual({ death: 0, air: 0 });
+    });
+});
