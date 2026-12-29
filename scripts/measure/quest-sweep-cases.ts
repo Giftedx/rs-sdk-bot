@@ -8,7 +8,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
-import { completeQuestVarps } from './skiller-bench-cases';
+import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
 import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
@@ -2742,9 +2742,11 @@ FAVOUR_CASES.push({
   scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
   pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^FAVOUR_LAMPS .*"xp":200000,"left":0/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
   output: /Slayer .*"ticks":(\d+)/,
-  // The shared order asks for 147 quest points after this row. The quest gives 2, so the state holds 145 (varp 101).
+  // The shared order asks for 147 quest points after this row, so the state has the quests of extra:slayer-row-sale-bare with
+  // this one open. IRONMAN_PLAN_ACCOUNT plays the row in the order of an account.
   presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, bank: [...FAVOUR_LIVE.bank, { id: 187, count: 1 }],
-    varps: { ...FAVOUR_CASES[0]!.presetConfig!.varps, 101: 145 } },
+    varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110,
+      351: 10 + (15 << 12) + (511 << 16), 416: 0, 417: 0 } },
 });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
