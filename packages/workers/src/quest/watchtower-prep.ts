@@ -608,8 +608,15 @@ async function acquireGuamAtYanilleCitizens(q: QuestPrepHandle): Promise<void> {
     }
 }
 
-async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
-    if (q.has(WATCHTOWER_PREP_ITEMS.guam)) return;
+/** A herb that a trip to the Chaos Druid Tower brings home: `count` in the pack, grimy ones cleaned. */
+export interface TowerHerb { clean: number; grimy: number; count: number }
+const ONE_GUAM: readonly TowerHerb[] = [{ clean: WATCHTOWER_PREP_ITEMS.guam, grimy: WATCHTOWER_PREP_ITEMS.grimyGuam, count: 1 }];
+
+export async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle, herbs: readonly TowerHerb[] = ONE_GUAM): Promise<void> {
+    const held = (h: TowerHerb) => q.cnt(h.clean) + q.cnt(h.grimy);
+    const short = () => herbs.filter((h) => held(h) < h.count);
+    const unclean = () => herbs.filter((h) => q.cnt(h.clean) < h.count);
+    if (!unclean().length) return;
     const inTower = () => {
         const p = q.pos();
         return !!p
@@ -619,7 +626,7 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
     const findTowerDoor = () =>
         q.findLoc((l: any) => l.id === ARDY_DRUID_TOWER_DOOR.id && l.x === ARDY_DRUID_TOWER_DOOR.x && l.z === ARDY_DRUID_TOWER_DOOR.z)
         ?? q.findLoc((l: any) => l.x === ARDY_DRUID_TOWER_DOOR.x && l.z === ARDY_DRUID_TOWER_DOOR.z && /door/i.test(l.name ?? ''));
-    if (!inTower()) {
+    if (short().length && !inTower()) {
         await q.travel('to ardy druid tower', { x: ARDY_DRUID_TOWER_DOOR.x + 1, z: ARDY_DRUID_TOWER_DOOR.z, tol: 1 });
         for (let i = 0; i < 60 && !inTower(); i++) {
             await q.guard('ardy druid door in');
@@ -650,7 +657,7 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
     let bailedForCrowd = false;
     let lastAttackTick = -10;
     let lastTargetIdx = -1;
-    while (!q.has(WATCHTOWER_PREP_ITEMS.guam) && !q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && q.s.tick() < deadline) {
+    while (short().length && q.s.tick() < deadline) {
         await q.guard('ardy druid guam');
         const curTick = q.s.tick();
         const xpNow = combatXp();
@@ -671,7 +678,7 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
         }
         msgCursor = messageCursor(msgs);
         const ground = (q.st()?.groundItems ?? []).find((g: any) =>
-            (g.id === WATCHTOWER_PREP_ITEMS.grimyGuam || g.id === WATCHTOWER_PREP_ITEMS.guam)
+            short().some((h) => g.id === h.grimy || g.id === h.clean)
             && g.x >= ARDY_DRUID_TOWER_BOX.x0 && g.x <= ARDY_DRUID_TOWER_BOX.x1
             && g.z >= ARDY_DRUID_TOWER_BOX.z0 && g.z <= ARDY_DRUID_TOWER_BOX.z1
             && canSessionLootGroundItem(q.s, g)
@@ -724,15 +731,17 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
         }
         await q.waitTicks(1);
     }
-    if (q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && !q.has(WATCHTOWER_PREP_ITEMS.guam)) {
-        await q.waitUntil(() => !q.st()?.player?.delayed, 3);
-        const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
-        if (gSlot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
-            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+    for (const herb of herbs) {
+        for (let k = 0; k < 4 && q.cnt(herb.clean) < herb.count && q.has(herb.grimy); k++) {
+            await q.waitUntil(() => !q.st()?.player?.delayed, 3);
+            const clean = q.cnt(herb.clean);
+            const slot = q.slot(herb.grimy);
+            if (slot === undefined) break;
+            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'clean herb' });
+            await q.waitUntil(() => q.cnt(herb.clean) > clean, 6);
         }
     }
-    if (!q.has(WATCHTOWER_PREP_ITEMS.guam) && !bailedForCrowd) {
+    if (unclean().length && !bailedForCrowd) {
         await q.fail('watchtower-prep failed to acquire clean guam at Ardougne Chaos Druid Tower');
     }
     for (let i = 0; i < 12 && inTower(); i++) {

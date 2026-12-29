@@ -28,8 +28,10 @@ export function stageUsesQuest(stage: StageDef): boolean {
     if (stage.script !== PLAN_ROW_SCRIPT) return false;
     const info = planRowInfo(stage.id);
     if (!info || !('steps' in info.spec)) return false;
-    return info.spec.steps.some(s =>
-        s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
+    // A skill row with an optional quest (needsQuests) stays a skill row: borrowSession gives each step its eat guard back,
+    // and the quest worker takes its own hold.
+    return info.spec.steps.some(s => !s.needsQuests && (
+        s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text)));
 }
 
 /**

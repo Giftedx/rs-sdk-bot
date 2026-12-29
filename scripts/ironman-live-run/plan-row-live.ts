@@ -515,6 +515,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (!view) return { run: step.needsCoins === undefined, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
+    const open = step.needsQuests?.filter(q => !view.completeQuests.has(q.toLowerCase())) ?? [];
+    if (open.length) return { run: false, why: `needs ${open.join(', ')}` };
     const took = questTook(step, view);
     if (took) return { run: false, why: took };
     if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view.completeQuests.has(q.toLowerCase()))) {
