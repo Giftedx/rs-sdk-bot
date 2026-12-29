@@ -56,7 +56,9 @@ test('the Slayer row makes the laws that its tasks and the last quests lack in o
         const s = slayerLawStep(step, v), d = stepDecision(s, v);
         return d.run ? s.text : d.why;
     };
-    expect(at([[1458, 1], [563, 40]])).toBe('scripts/route/rc-body-loop.ts LAW_STOCK=104 CAP=6000');
+    expect(at([[1458, 1], [563, 40]])).toBe('scripts/route/rc-body-loop.ts -- LAW_STOCK=104 CAP=6000');
+    // The runner makes environment values of the settings before `--`, which the script does not read.
+    expect(parseStep(at([[1458, 1], [563, 40]])).args).toEqual(['LAW_STOCK=104', 'CAP=6000']);
     // One batch only: a short of less than a trip waits, but the essence of a stopped batch is crafted.
     expect(at([[1458, 1], [563, 90]])).toBe('90 laws owned of 104');
     expect(at([[1458, 1], [563, 90], [1436, 25]])).toContain('LAW_STOCK=104');
