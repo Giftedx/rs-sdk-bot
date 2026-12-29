@@ -312,6 +312,13 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     // Debug (TS_FROM=back): outside the back exit, Godric and Eadgar freed (%troll_quest 40, %troll_varbit bits 0-3).
     quest_troll_back: troll({ x: 2827, z: 3646 }, { 317: 40, 318: 15 }),
 
+    // Beside Yanni Salika in Shilo Village. Rune Mysteries (63 = 6), Druidic Ritual (80 = 4) and Shilo Village (116 = 15) done.
+    // Pack: 4 bars of steel, 1 of bronze and 1 of iron, 2 pots, a chisel, a hammer, a pickaxe, a bowl, 3 herbs and the fares.
+    quest_favour: {
+        position: { x: 2835, z: 2985, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: { ...DONE, 63: 6, 116: 15 },
+        inventory: items([[995, 5000], [563, 90], [556, 400], [554, 40], [557, 50], [555, 50], 2353, 2353, 2353, 2353, 2349, 2351, 1931, 1931, 1755, 2347, 1265, 1923, 199, 201, 205]),
+    },
+
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
     // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).
