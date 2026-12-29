@@ -3424,7 +3424,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         tasks++;
         kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + credited + ' xp=' + (skill()!.experience - before));
-        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start }));
+        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start, laws: countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) }));
         taskFrom = now();
     }
     atGoal = true;
