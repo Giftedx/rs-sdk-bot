@@ -86,10 +86,11 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
         held = owned[ESSENCE] ?? 0;
         falador = hasFalador(owned);
     });
-    const site = falador ? 'distentor' : 'aubury', target = essence + (runes === 'law' ? laterBatchEssence(xp0, keepLaws) : 0);
-    console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held, site, target })}`);
-    for (let attempt = 0; attempt < 4 && held < essence; attempt++) {
-        const r = await runEssenceGatherer(s, { cap: left(), bankAt: 28, bankTarget: target, allowShopUpgrade: false, site });
+    // A stay at the essence bank ends with the later batches in the bank too. Enough essence for this batch makes no stay.
+    const site = falador ? 'distentor' : 'aubury', goal = essence + (runes === 'law' && held < essence ? laterBatchEssence(xp0, keepLaws) : 0);
+    console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held, site, goal })}`);
+    for (let attempt = 0; attempt < 4 && held < goal; attempt++) {
+        const r = await runEssenceGatherer(s, { cap: left(), bankAt: 28, bankTarget: goal, allowShopUpgrade: false, site });
         held += r.totalBanked;
         if (!r.ok) console.log(`RUNE_LOOP_BATCH_MINE ${JSON.stringify({ held, failure: r.failure })}`);
     }
