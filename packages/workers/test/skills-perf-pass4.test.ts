@@ -17,8 +17,7 @@ import {
     gearIdByName,
     selectCombatLoadout,
     selectGiantArmour,
-    usableArrows,
-} from '../src/combat/gear';
+    usableArrows, prayerRobes } from '../src/combat/gear';
 import { loadGear } from '../../knowledge/src/gear-query';
 import { chickenCombatUnlockPlan, chickenDesiredSkill } from '../src/combat/chickens';
 import { levelsMet, parseLevels, parsePhases, pickTarget } from '../src/combat/cannon';
@@ -474,4 +473,11 @@ describe('skills perf pass 4 parity and lazy-loading', () => {
             '/logistics/walk-helpers.ts',
         ]);
     });
+});
+
+test('prayerRobes takes the owned body and legs with the most Prayer bonus and leaves the other slots', () => {
+    const levels = { prayer: 99, defence: 99 };
+    expect(prayerRobes([{ id: 1133, count: 1 }, { id: 426, count: 1 }, { id: 428, count: 1 }], levels)).toEqual({ body: 426, legs: 428 });
+    expect(prayerRobes([{ id: 426, count: 1 }, { id: 544, count: 1 }, { id: 1033, count: 0 }], levels)).toEqual({ body: 544 });
+    expect(prayerRobes([{ id: 1133, count: 1 }, { id: 1097, count: 1 }], levels)).toEqual({});
 });

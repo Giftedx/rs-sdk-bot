@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank } from '../src/combat/slayer-training';
+import { slayerBank, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -1635,7 +1635,7 @@ test('rechargeSlayerPrayer removes the 60-cost cap so Taverley/Edgeville exits w
 
     // 4) All Slayer prayer recharge sites route through rechargeSlayerPrayer (no bare 60-cost rechargeCombatAltarIfLow calls left).
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(5);
+    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(6);
     expect(slayerSrc.match(/await rechargeCombatAltarIfLow\(/g)).toBeNull();
 });
 
@@ -1925,4 +1925,30 @@ test('each task name of the content is a camp or a skip', () => {
     const names = [...readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/skill_slayer/configs/task_name.enum'), 'utf8').matchAll(/^val=\^slayer_\w+,(.+?)\r?$/gm)].map(m => m[1]!);
     expect(names.length).toBeGreaterThan(60);
     for (const name of names) expect(readSlayerTask(`Your new task is to kill 15 ${name}.`)).toEqual({ name: name.toLowerCase(), left: 15 });
+});
+
+test('the Strength boost gets only the points that the protection of the task leaves over', () => {
+    // 20 kills of 35 ticks at twice the model: 70 points for the pulse, a fifth on top and 12 for the way out.
+    expect(slayerProtectNeed(35, 20, true)).toBe(96);
+    expect(slayerProtectNeed(35, 20, false)).toBe(348);
+    expect(slayerProtectNeed(35, 0, true)).toBe(12);
+    // Hosted lesser demons: 917 ticks of prayer for 60 kills are 3.1 points a kill.
+    expect(slayerProtectNeed(35, 20, true, { onTicks: 917, kills: 60 })).toBe(86);
+    expect(slayerProtectNeed(35, 20, true, { onTicks: 40, kills: 2 })).toBe(96);
+});
+
+test('the way to Chaeldar takes the altar when 20 points or more are missing', () => {
+    expect(slayerTopUpDue(79, 99)).toBe(true);
+    expect(slayerTopUpDue(80, 99)).toBe(false);
+});
+
+test('the first hit of a new victim is blocked only below 70 % of the Hitpoints', () => {
+    expect([59, 60, 85].map(hp => slayerVictimGuard({ hp, maxHp: 85 }))).toEqual([true, false, false]);
+    expect(slayerVictimGuard(null)).toBe(false);
+});
+
+test('the protection stays on when the food is out and the Hitpoints are below 60 %', () => {
+    expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [])).toBe(true);
+    expect(slayerHpCareful({ hp: 51, maxHp: 85 }, [])).toBe(false);
+    expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [{ id: 329, count: 1 }])).toBe(false);
 });

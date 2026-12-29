@@ -1036,6 +1036,18 @@ export function gearLevelWatch(s: Pick<Session, 'sdk'>, kind: CombatFocus, skill
     };
 }
 
+/**
+ * The owned body and legs with the most Prayer bonus. Each point of it slows the drain of the prayers: a point is gone after
+ * 60 + 2 x bonus of drain (equip.rs2 prayer_drain_resistance). Slots without such a piece stay out.
+ */
+export function prayerRobes(stock: readonly GearCount[], levels?: GearSkillLevels, quests?: QuestInput): { body?: number; legs?: number } {
+    const best = (slot: string) => stock.filter(i => i.count > 0).map(i => gearById(i.id))
+        .filter((g): g is Gear => !!g && g.slot === slot && g.bonuses.prayer > 0 && canWearGear(g, levels, quests))
+        .sort((a, b) => b.bonuses.prayer - a.bonuses.prayer || a.id - b.id)[0]?.id;
+    const body = best('torso'), legs = best('legs');
+    return { ...(body === undefined ? {} : { body }), ...(legs === undefined ? {} : { legs }) };
+}
+
 export type GearTarget = { slot: RangedLoadoutSlotName; wearpos: number; id: number; stack: boolean };
 
 export interface ReconcileCombatOptions {
@@ -1046,7 +1058,7 @@ export interface ReconcileCombatOptions {
     ammo?: number;
     ammoMin?: number;
     thrown?: boolean;
-    pin?: { weapon?: number; ammo?: number };
+    pin?: { weapon?: number; ammo?: number; body?: number; legs?: number };
     only?: readonly RangedLoadoutSlotName[];
     runeIds?: readonly number[];
     levels?: GearSkillLevels;
@@ -1130,6 +1142,13 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
             else if (!o.only || o.only.includes('ammo')) {
                 rawTargets.push({ slot: 'ammo', wearpos: WEARPOS_BY_SLOT.ammo, id: pin.ammo, stack: true });
             }
+        }
+        for (const slot of ['body', 'legs'] as const) {
+            const id = pin[slot];
+            if (id === undefined || o.only && !o.only.includes(slot)) continue;
+            const existing = rawTargets.find(t => t.slot === slot);
+            if (existing) existing.id = id;
+            else rawTargets.push({ slot, wearpos: WEARPOS_BY_SLOT[slot], id, stack: false });
         }
         return { loadout, targets: rawTargets };
     };
