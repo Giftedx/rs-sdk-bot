@@ -43,6 +43,10 @@ const TINDEL: Spot = { x: 2678, z: 3153 };
 const RANTZ: Spot = { x: 2630, z: 2981 };
 const GNORMADIUM: Spot = { x: 2544, z: 2972 };
 const SCROLL_TILE: Spot = { x: 2616, z: 9835 };                 // favour_scroll_coord
+const CAVES = [
+    { to: HAMMERSPIKE, mouth: { x: 3019, z: 3449 }, hole: { x: 3019, z: 3450 }, name: /trapdoor/i },    // Ice Mountain
+    { to: SCROLL_TILE, mouth: { x: 2624, z: 3392 }, hole: { x: 2622, z: 3392 }, name: /cave/i },        // beside the Fishing Guild
+];
 const SCULPTURE = { id: 5808, x: 2621, z: 9835 };
 const VANE = { id: 5811, x: 2702, z: 3476 };                    // level 3
 const SEERS_ANVIL = { id: 2783, x: 2712, z: 3495 };
@@ -52,7 +56,6 @@ const VARROCK_FOUNTAIN = { id: 879, x: 3238, z: 3434 };
 const VARROCK_RANGE = { id: 2728, x: 3237, z: 3403 };
 const TAVERLEY_CUP: Spot = { x: 2903, z: 3441 };
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 };
-const SHILO_BANK = { x: 2852, z: 2954, level: 0 };
 const HAM_TRAPDOOR = { id: 5492, x: 3166, z: 3252 };
 const HAM_TRAPDOOR_SIDE: Spot = { x: 3166, z: 3251, tol: 1 };
 const PIGEON_PEN: Spot = { x: 2618, z: 3324 };                  // three cages, 2618,3323-3325
@@ -92,6 +95,14 @@ try {
     const go = async (label: string, to: Spot) => {
         await shut();
         if (q.lvl() === (to.level ?? 0) && q.near(to.x, to.z, to.tol ?? 2)) return;
+        // The far walk makes for an entrance by distance alone, and two of these caves lie far from the one that it takes.
+        const cave = z() < 6400 && to.z > 9000 ? CAVES.find(c => Math.abs(c.to.x - to.x) <= 12 && Math.abs(c.to.z - to.z) <= 12) : undefined;
+        for (let k = 0; cave && k < 5 && z() < 6400; k++) {
+            await q.travel(`${label} entrance`, { ...cave.mouth, tol: 1 });
+            const hole = q.locAt(cave.hole.x, cave.hole.z, cave.name) ?? q.findLoc((l: any) => l.x === cave.hole.x && l.z === cave.hole.z && cave.name.test(l.name ?? ''));
+            if (hole) await q.opLoc(hole, 1);
+            await q.waitUntil(() => z() > 9000, 5);
+        }
         await q.travel(label, { x: to.x, z: to.z, level: to.level ?? 0, tol: to.tol ?? 2 });
     };
     // A menu keeps the questions that were asked, and the talk takes the first option that a pattern fits. So a question that
@@ -143,7 +154,7 @@ try {
         await shut();
         const wanted = kit().filter(n => keys.includes(n.key));
         bank = await openBankChecked(p, label, at);
-        const keep = new Set<number>([...RUNES, ...QUEST_IDS, ...PICKS, ...worn().map((i: any) => i.id), ITEM.coins, ...kit().flatMap(n => n.ids),
+        const keep = new Set<number>([...RUNES, ...QUEST_IDS, ...PICKS, ...worn().map((i: any) => i.id), ITEM.coins, ...kit().filter(n => fav() > 0 || n.key !== 'cages').flatMap(n => n.ids),
             ...(steelWork() ? [ITEM.coal, ITEM.ironOre, ITEM.knife, ITEM.logs] : [])]);
         const weapon = worn().find((i: any) => i.slot === 3)?.id;
         if (weapon !== undefined && !PICKS.has(weapon)) mainHand = weapon;
@@ -254,13 +265,13 @@ try {
     };
     // Everything that Horvik (steel) and the tea ask for, in the order of the way from the Ardougne landing to the ship.
     const supplies = async () => {
-        const wanted = ['steel', 'guam', 'marentill', 'harralander', 'bowl', ...(fav() === 0 ? [] : ['bronze', 'iron', 'pot', 'chisel', 'hammer', 'cages'])];
         if (!short('steel', 'guam', 'marentill', 'harralander', 'bowl').length) return;
-        await bankStop('favour kit', wanted, fav() === 0 ? ARDY_NORTH_BANK : undefined);
+        // The pen beside the bank holds three cages. The way to the Slagilith passes both again and brings the rest of the
+        // kit: twelve ores, two tools for the mine and the tea herbs fill the pack of this trip.
+        if (fav() === 0 && q.cheb(PIGEON_PEN.x, PIGEON_PEN.z) > 60) await go('pigeon pen', { ...PIGEON_PEN, tol: 1 });
+        if (fav() === 0) await pigeons(2, 40);
+        await bankStop('favour kit', ['steel', 'guam', 'marentill', 'harralander', 'bowl', 'chisel'], fav() === 0 ? ARDY_NORTH_BANK : undefined);
         await cleanHerbs();
-        // The pen holds three cages. The way to the statue passes it again, so take now what that visit cannot give.
-        const cages = short('cages').length ? 5 - banked('cages') - 3 : 0;
-        if (cages > 0) await pigeons(cages, 60);
         await guam();
         await bowl();
         await oreForSteel();
@@ -337,35 +348,47 @@ try {
         await shut();
     };
 
+    const inScrollBox = () => q.lvl() === 0 && x() >= 2612 && x() <= 2621 && z() >= 9828 && z() <= 9842;   // 0_40_153_52_36 to 61_50
     const scrollRead = async (label: string, ok: () => boolean, ticks: number) => {
-        // The spell needs the room free of monsters: 8 tiles around the reader (favour_enemies_around).
-        const enemy = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.distance <= 9 && n.hp !== 0 && !/slagilith/i.test(n.name ?? '') && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text)))
-            .sort((a: any, b: any) => a.distance - b.distance)[0];
-        for (let k = 0; k < 8; k++) {
-            await go('scroll place', { ...SCROLL_TILE, tol: 1 });
-            let foe = enemy();
-            if (!foe) break;
-            for (let from = q.s.tick(), blow = 0; foe && q.s.tick() - from < 40; foe = enemy()) {
-                await q.guard('scroll room');
-                if (!q.engaged(foe) && q.s.tick() - blow > 3) { blow = q.s.tick(); await q.attack(foe); }
-                await q.waitTicks(1);
+        // The spell wants the reader in the box and no monster within 8 tiles (favour_petra.rs2). The bats live in the west, so
+        // the east wall is free of them most of the time, and the spell itself walks the reader to its place.
+        const enemies = () => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => n.distance <= 20 && n.hp !== 0 && !/slagilith/i.test(n.name ?? '') && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text)));
+        const free = (px: number, pz: number, reach: number) => enemies().every(n => Math.max(Math.abs(n.x - px), Math.abs(n.z - pz)) > reach);
+        if (!inScrollBox()) await go('scroll place', { ...SCROLL_TILE, x: 2619, tol: 1 });
+        for (let k = 0, sent = 0; k < 200 && !ok(); k++) {
+            await q.guard(label);
+            if (inScrollBox() && free(x(), z(), 8) && !q.st()?.player?.delayed) {
+                if (++sent > 6) break;
+                await shut();
+                await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.scroll)!, optionIndex: 1, reason: 'SDK' });
+                await q.waitUntil(() => ok() || !!q.st()?.player?.delayed, 3);
+                if (q.st()?.player?.delayed) await q.waitUntil(ok, ticks);
+                continue;
             }
+            const near = attacker() ?? enemies().sort((m, n) => m.distance - n.distance)[0];
+            if (near && x() >= 2620 && near.distance <= 8 && near.reachable !== false) { if (!q.engaged(near)) await q.attack(near); }
+            else if (x() !== 2620 || z() !== 9835) await q.s.sdk.sendWalk(2620, 9835);
+            await q.waitTicks(1);
         }
-        await q.step(label, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.scroll)!, optionIndex: 1, reason: 'SDK' }), ok, ticks);
+        if (!ok()) await q.fail(`${label}: the scroll does not work`);
     };
+    const smash = () => ((q.st()?.combatStyle?.styles ?? []) as { index: number; name: string }[]).find(i => /^smash$/i.test(i.name));
     const smashStyle = async () => {
-        const styles = (q.st()?.combatStyle?.styles ?? []) as { index: number; name: string }[];
-        const smash = styles.find(s => /^smash$/i.test(s.name));
-        if (smash && q.st()?.combatStyle?.currentStyle !== smash.index) await q.s.sdk.sendSetCombatStyle(smash.index);
+        const style = smash();
+        if (style && q.st()?.combatStyle?.currentStyle !== style.index) await q.s.sdk.sendSetCombatStyle(style.index);
     };
     const slagilith = async () => {
         const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => /^slagilith$/i.test(n.name ?? ''));
         const cover = q.protectPrayer(PFM);
         try {
             if (pickaxe() === undefined) await fromPickaxe();
-            await go('scroll place', { ...SCROLL_TILE, tol: 1 });
+            if (!inScrollBox()) await go('scroll place', { ...SCROLL_TILE, x: 2619, tol: 1 });
+            if (!attacker()) await wear(pickaxe());
             if (fav() < FAVOUR.slagilith || !foe()) await scrollRead('wake the Slagilith', () => fav() >= FAVOUR.slagilith && !!foe(), 14);
-            await wear(pickaxe());
+            // A click on the pack does nothing while the spell holds the player.
+            await q.waitUntil(() => !q.st()?.player?.delayed, 24);
+            for (let k = 0; k < 4 && pickaxe() !== undefined && !worn().some((i: any) => PICKS.has(i.id)); k++) await wear(pickaxe());
+            await q.waitUntil(() => !!smash(), 3);
             await smashStyle();
             let blow = -9;
             for (let k = 0; k < 480 && fav() === FAVOUR.slagilith; k++) {
@@ -480,8 +503,6 @@ try {
     const run: [number, string, () => Promise<void>][] = [
         [F.notStarted, 'start', async () => {
             await supplies();
-            const stop = short().length || q.inv().some((i: any) => i.id === ITEM.knife || i.id === ITEM.logs);
-            if (stop) { await bankStop('Shilo kit', ['bronze', 'iron', 'pot', 'chisel', 'hammer', 'cages', 'steel'], SHILO_BANK); }
             if (steelWork()) await smeltSteel(SHILO_FURNACE);
             await talk('Yanni start', NPC.yanni, YANNI, [/anything else interesting/i, /^Ok, see you in a tick/i], worked(0));
         }],
@@ -515,12 +536,14 @@ try {
         [F.phantuwti, 'phantuwti', () => talk('Phantuwti start', NPC.phantuwti, PHANTUWTI, [/weather forecast/i, /^What can I do to help/i, /^Yes, Ok, I'll do it/i], worked(F.phantuwti))],
         [F.sculpture, 'sculpture', async () => {
             await go('sculpture', { x: 2620, z: 9835, tol: 1 });
-            await q.step('search the sculpture', () => q.opLoc(loc(SCULPTURE, /./), 5), worked(F.sculpture), 16);
+            // The first steps near her start a short film, and the server drops each click until it ends.
+            await q.waitUntil(() => !q.st()?.player?.delayed, 16);
+            await q.step('search the sculpture', () => q.opLoc(loc(SCULPTURE, /./), 5), worked(F.sculpture), 4, 6);
         }],
         [F.cromperty, 'cromperty', async () => {
             await talk('Cromperty start', NPC.cromperty, CROMPERTY, [/girl stuck in some rock/i, /^Oh! Ok, one more/i], worked(F.cromperty));
-            if (short('chisel').length && !banked('chisel')) { await shut(); await pickupGroundItem(p, 'chisel', ITEM.chisel, CROMPERTY_TOOLS, 1, 8); }
-            if (short('hammer').length && !banked('hammer')) { await shut(); await pickupGroundItem(p, 'hammer', ITEM.hammer, CROMPERTY_TOOLS, 1, 8); }
+            if (short('chisel').length) { await shut(); await pickupGroundItem(p, 'chisel', ITEM.chisel, CROMPERTY_TOOLS, 1, 8); }
+            if (short('hammer').length) { await shut(); await pickupGroundItem(p, 'hammer', ITEM.hammer, CROMPERTY_TOOLS, 1, 8); }
         }],
         [F.tindel, 'tindel', () => talk('Tindel start', NPC.tindel, TINDEL, [/^Ask about iron oxide/i, /^Ok, I'll do it/i], worked(F.tindel))],
         [F.rantz, 'rantz', () => talk('Rantz start', NPC.rantz, RANTZ, [/about a mattress/i, /^Ok, I'll see what I can do/i], worked(F.rantz))],
@@ -545,9 +568,9 @@ try {
         }],
         [F.slagilith, 'slagilith', async () => {
             await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i]);
-            if (at() === F.scroll && short('cages').length) {
-                const owned = banked('cages');
-                await pigeons(Math.min(5 - owned, held(ITEM.pigeonCage) + held(ITEM.pigeons) + 3), 1);
+            if (at() === F.scroll && short('cages', 'bronze', 'iron', 'pot').length) {
+                await pigeons(Math.min(5, held(ITEM.pigeonCage) + held(ITEM.pigeons) + 3), 1);
+                await bankStop('favour second kit', ['cages', 'bronze', 'iron', 'pot', 'steel', 'hammer'], ARDY_NORTH_BANK);
             }
             await slagilith();
         }],
