@@ -2769,6 +2769,30 @@ FAVOUR_CASES.push({
       ...[[556, 337], [563, 45], [554, 33], [557, 39], [555, 29], [995, 2194]].map(([id, count]) => ({ id: id!, count: count! }))],
     bank: [{ id: 294, count: 1 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },
 });
+/** The bank of a live run in its Slayer row: Runecraft is 99, and of the pickaxes only the bronze one is left. */
+const LAW_BATCH_BANK = [[1458, 1], [1438, 1], [1446, 1], [1383, 1], [1265, 1], [559, 367], [564, 9], [329, 6], [313, 24], [2327, 3], [2323, 3], [1755, 1], [294, 1], [1329, 1]].map(([id, count]) => ({ id: id!, count: count! }));
+const FEW_LAWS = FAVOUR_CASES.at(-1)!.presetConfig!;
+FAVOUR_CASES.push({
+  // The whole row from the middle of a blue dragon task with 40 laws: the batch, the gear back from the bank, the open task, then 99.
+  key: 'extra:slayer-row-law-batch', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000, bankSeen: true,
+  pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok law-stock .*"essence":[1-9]/.test(s) && /RESULT ok Slayer .*"level":99/.test(s)
+    && /SLAYER_TASK_START \{"task":"blue dragons","left":40/.test(s) && /weapon=1231/.test(s) && !/weapon=(?!1231)\d/.test(s),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { ...FEW_LAWS, position: { x: 2897, z: 9766, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Slayer: 87 },
+    varps: { ...FEW_LAWS.varps, 394: 40, 395: 25, 417: 510 | (1 << 25) | (7 << 20) | (2 << 29) },
+    inventory: FEW_LAWS.inventory!.map(i => i.id === 563 ? { ...i, count: 40 } : i), bank: LAW_BATCH_BANK },
+}, ...([
+  // A batch that stopped in the essence mine, and one that stopped before the Law altar with half of its laws made.
+  ['extra:law-stock-resume-mine', 2913, 4839, [[1265, 1], [1436, 10]], [[1436, 28], [563, 38], [556, 325], [555, 26]], 75],
+  ['extra:law-stock-resume-entrana', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50],
+] as const).map(([key, x, z, pack, bank, essence]): BenchCase => ({
+  key, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['LAW_STOCK=104', 'CAP=6000'], timeoutMs: 300_000,
+  pass: (s: string) => new RegExp(`^RESULT ok law-stock .*"essence":${essence},`, 'm').test(s),
+  output: /law-stock .*"ticks":(\d+)/,
+  presetConfig: { ...FEW_LAWS, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
+    bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
+})));
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

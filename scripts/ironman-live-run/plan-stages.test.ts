@@ -10,7 +10,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
-import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
+import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile, STAGE_GUARDS, SLAYER_LAW_STEP } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
@@ -28,7 +28,7 @@ import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, BONE_YARD_STEP, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, HERB_PURSE_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, FAVOUR_STEP_TEXT, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, FAVOUR_STEP_TEXT, SLAYER_LAW_STEP, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
@@ -45,6 +45,27 @@ const splashPlanFor66 = () => {
     return { body: p.runes[BODY]!, water: p.runes[WATER]! };
 };
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
+
+test('the Slayer row makes the laws that its tasks and the last quests lack in one batch', async () => {
+    const { slayerLawStep } = await import('./plan-row-live');
+    const spec = planRowSpec('slayer-99') as { steps: RowStep[] };
+    const step = spec.steps.find(s => s.text === SLAYER_LAW_STEP)!;
+    expect(spec.steps.indexOf(step)).toBe(spec.steps.length - 2);
+    const at = (owned: [number, number][], o: Partial<AccountView> = {}) => {
+        const v = view({ skills: { Slayer: 434_374, Runecraft: 1_000_250 }, bankObserved: true, ownedCounts: new Map(owned), ...o });
+        const s = slayerLawStep(step, v), d = stepDecision(s, v);
+        return d.run ? s.text : d.why;
+    };
+    expect(at([[1458, 1], [563, 40]])).toBe('scripts/route/rc-body-loop.ts LAW_STOCK=104 CAP=6000');
+    // One batch only: a short of less than a trip waits, but the essence of a stopped batch is crafted.
+    expect(at([[1458, 1], [563, 90]])).toBe('90 laws owned of 104');
+    expect(at([[1458, 1], [563, 90], [1436, 25]])).toContain('LAW_STOCK=104');
+    expect(at([[1458, 1], [563, 104], [1436, 10]])).toBe('104 laws owned of 104');
+    expect(at([[563, 40]])).toBe('no law talisman');
+    expect(at([[1458, 1]], { bankObserved: false })).toContain('no bank read');
+    expect(at([[1458, 1]], { skills: { Slayer: 434_374, Runecraft: 40_000 } })).toContain('Runecraft 54');
+    expect(at([[1458, 1]], { skills: { Slayer: 998_458, Runecraft: 1_000_250 } })).toContain('level 99');
+});
 
 describe('the optimized-order stage plan', () => {
     test('Jungle Potion opens Shilo before the long quest sweeps and supplies both early 99s', () => {
@@ -695,7 +716,7 @@ describe('the optimized-order stage plan', () => {
     test('the Slayer row plays One Small Favour from level 30 before the tasks, and only with its three quests', () => {
         const row = planRowInfo(planStageForRow('slayer-99')!.id)!.spec;
         const steps = 'steps' in row ? row.steps : [];
-        expect(steps.map(s => s.text).slice(-3)).toEqual(['scripts/route/slayer-training.ts 30', FAVOUR_STEP_TEXT, 'scripts/route/slayer-training.ts 99']);
+        expect(steps.map(s => s.text).slice(-4)).toEqual(['scripts/route/slayer-training.ts 30', FAVOUR_STEP_TEXT, SLAYER_LAW_STEP, 'scripts/route/slayer-training.ts 99']);
         const favour = steps.find(s => s.text === FAVOUR_STEP_TEXT)!, quests = favour.needsQuests!;
         const view = (done: readonly string[], xp: number) => ({ skills: { Slayer: xp }, completeQuests: new Set(done.map(q => q.toLowerCase())), startedQuests: new Set<string>(), coins: 0 }) as never;
         expect(stepDecision(favour, view(quests, 195_120)).run).toBe(true);
