@@ -1,3 +1,4 @@
+import { PRAYER_ALTARS } from '../../core/src/altar-catalog';
 import { fleeHpLine } from '../../core/src/randomevents/combat';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -67,6 +68,8 @@ import {
     mmPlace,
     mmStatueFirst,
     MM_CHILD_LENDS,
+    MM_GATE_POINTS,
+    mmReturnAltar,
     MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
@@ -1006,6 +1009,20 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmStatueFirst(MM_TUNNEL_POINTS, { x: 2798, z: 2740, level: 0 })).toBe('no');
         // Past the bridge, in the tunnel and on another upper floor no walk to the statue starts.
         for (const at of [{ x: 2803, z: 2724, level: 0 }, { x: 2787, z: 9103, level: 0 }, { x: 2764, z: 2769, level: 1 }]) expect(mmStatueFirst(0, at)).toBe('no');
+    });
+
+    test('a return trip prays in the church before a leg that needs more points than are left', () => {
+        const lumbridge = { x: 3243, z: 3207 }, varrock = { x: 3253, z: 3486 };
+        expect(mmReturnAltar(0, 'gate', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(0, 'gate', false)).toEqual(varrock);
+        expect(mmReturnAltar(MM_GATE_POINTS, 'gate', true)).toBeNull();
+        expect(mmReturnAltar(26, 'tunnel', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(4, 'demon', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(26, 'demon', true)).toBeNull();
+        // The church of Varrock is out of the way, and the Gorilla Statue serves the tunnel and the demon.
+        expect(mmReturnAltar(4, 'tunnel', false)).toBeNull();
+        expect(mmReturnAltar(4, 'demon', false)).toBeNull();
+        for (const at of [lumbridge, varrock]) expect(PRAYER_ALTARS.some(a => a.x === at.x && a.z === at.z && a.level === 0 && a.safe)).toBe(true);
     });
 
     test('a start with the greegree worn finds the melee weapon in the pack', () => {

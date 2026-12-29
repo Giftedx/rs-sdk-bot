@@ -73,6 +73,8 @@ import {
     mmPlace,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    mmReturnAltar,
+    type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
     mmResumeFrom,
@@ -99,6 +101,7 @@ import {
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
+import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -739,10 +742,29 @@ try {
         want = null;
         await setPfm(false);
     };
-    const lumbridgeToGrandTree = async (label: string, holdPfm = true): Promise<void> => {
+    /** Prays in the church near the teleport when the points are too few for what comes next (mmReturnAltar). */
+    const churchStop = async (to: MMReturnTo, lumbridge: boolean): Promise<void> => {
+        const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
+        const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+        const church = mmReturnAltar(points(), to, lumbridge);
+        const altar = PRAYER_ALTARS.find(a => a.x === church?.x && a.z === church.z);
+        if (!altar || ITEM.prayerPot.some(id => q.has(id))) return;
+        const p0 = points(), t0 = q.T();
+        await walk('to church', [{ x: altar.stand.x, z: altar.stand.z, tol: 1 }]);
+        for (let i = 0; i < 3 && points() < base; i++) {
+            await q.guard('church altar');
+            const l = q.findLoc(k => k.id === altar.id && q.near(k.x, k.z, 5));
+            if (!l) break;
+            await q.opLoc(l, q.opIndex(l, /pray/i));
+            await q.waitUntil(() => points() >= base, 8);
+        }
+        console.log(`NOTE church prayer ${p0} -> ${points()} ticks=${q.T() - t0}`);
+    };
+    const lumbridgeToGrandTree = async (label: string, holdPfm = true, to?: MMReturnTo): Promise<void> => {
         if (holdPfm) want = PFM;
         await q.teleport(`${label} tele`, 'magic:lumbridge_teleport', 3221, 3218);
         if (holdPfm) { want = null; await setPfm(false); }
+        if (to) await churchStop(to, true);
         const wx = () => q.pos()?.worldX ?? 0;
         if (wx() < AL_KHARID_GATE.x) {
             const tollPlan: readonly PlanToken[] = freeAlKharidToll() ? ['R', 'R'] : ['R', 'R', 2473, 'R'];
@@ -1705,11 +1727,12 @@ try {
         await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
         await q.waitTicks(1);   // mm_lumdo.rs2:26: p_delay(0) after p_teleport
     };
-    const returnToAtollViaVarrock = async (label: string): Promise<void> => {
+    const returnToAtollViaVarrock = async (label: string, to: MMReturnTo): Promise<void> => {
         if (canGliderReturn()) {
-            await lumbridgeToGrandTree(label);
+            await lumbridgeToGrandTree(label, true, to);
         } else {
             await varrockTele(label);
+            await churchStop(to, false);
             await toVillageTree();
             await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
         }
@@ -2089,7 +2112,7 @@ try {
       } else {
        if (place() !== 'fire') {
         if (z() > 6400 && canReturnViaVarrock(q, freeAlKharidToll())) {
-            await returnToAtollViaVarrock('zooknock1');
+            await returnToAtollViaVarrock('zooknock1', 'gate');
         } else if (z() > 6400) {
             want = PFM;
             await dungeonWalk('to dungeon exit', 'outward');
@@ -2099,7 +2122,6 @@ try {
         // A resume can stand in the village; every other way here ends at the landing.
         if (!journal || place() !== 'village') await knockout('jail2', 100);
         want = 'auto';
-        await prayAtStatue();
         const templeInPfm = q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
         try {
             await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
@@ -2264,7 +2286,7 @@ try {
         // Boxed with no way out: the Varrock Teleport and back, on the last law too when the clock has run out.
         if (boxed() && lawLeft() !== 'none') {
             console.log(`NOTE temple boxed at ${q.pos()?.worldX},${q.pos()?.worldZ}: Varrock Teleport and back`);
-            await returnToAtollViaVarrock('box');
+            await returnToAtollViaVarrock('box', 'gate');
             await knockout('jail3', 107);
             want = 'auto';
         }
@@ -2512,7 +2534,7 @@ try {
     }
     if (FROM < 110) {
         if (canReturnViaVarrock(q, freeAlKharidToll()) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
-            await returnToAtollViaVarrock('zooknock2 restock');
+            await returnToAtollViaVarrock('zooknock2 restock', 'tunnel');
         }
         await toDungeon('zooknock2');
         await topUp(26);   // an eat inside the cutscene closes its page
@@ -2707,7 +2729,7 @@ try {
     if (FROM < 115) {
         if (inCell() && !greegree()) await knockout('jail monkey', 110);
         if (z() > 6400 && !greegree() && canReturnViaVarrock(q, freeAlKharidToll())) {
-            await returnToAtollViaVarrock('zooknock2');
+            await returnToAtollViaVarrock('zooknock2', 'demon');
             want = 'auto';
             await wearGreegree('greegree');
             q.milestone('monkey');

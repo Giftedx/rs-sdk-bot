@@ -987,6 +987,20 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
 export const MM_TUNNEL_POINTS = 32;
 /** The points for the Jungle Demon: about 60 waves, the opening talk and the way out. */
 export const MM_SIGIL_POINTS = 22;
+/** The points for the way from the landing through the archers at the ravine: a walk with 47 reached the cell with 38. */
+export const MM_GATE_POINTS = 12;
+/** What comes after a return trip: the archers at the ravine, the tunnel to Zooknock, or the walk as a monkey to the demon. */
+export type MMReturnTo = 'gate' | 'tunnel' | 'demon';
+/**
+ * The church for a return trip that is too short of prayer points, or null. Lumbridge Church stands beside the way from
+ * the teleport to the toll gate, and is nearer than the Gorilla Statue. The church of Varrock is about 28 ticks out of
+ * the way, so only the ravine sends the bot there: with 0 points the archers dealt 51 to 64 there in 10 ticks.
+ */
+export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean): { x: number; z: number } | null {
+    const need = to === 'gate' ? MM_GATE_POINTS : to === 'tunnel' ? MM_TUNNEL_POINTS : MM_SIGIL_POINTS;
+    if (points >= need || (!lumbridge && to !== 'gate')) return null;
+    return lumbridge ? { x: 3243, z: 3207 } : { x: 3253, z: 3486 };
+}
 /**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
  * cries for 100 ticks, or until a relog, and then lends his new toy.
