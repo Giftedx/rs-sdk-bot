@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { acquireExperiment, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type FrontDoorsIO } from '../src/quest/fenk';
+import { acquireExperiment, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, doorBetween, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type FrontDoorsIO } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -113,6 +113,20 @@ test('both castle stairs cross each closed door in order and come back through t
             '1:3539,3554', '1:3537,3552#5207', '0:3540,3555', '0:3545,3555', '0:3548,3551',
         ]);
     }
+});
+
+test('each climb names the door that can shut on the way, and the bot opens it only from the other side', async () => {
+    // Hosted run 52595307781 seed 7: the landing door shut 500 ticks after it opened, one step before the bot.
+    for (const [east, landing, stairs] of [[false, 3539, 3540], [true, 3558, 3557]] as const) {
+        const doors: unknown[] = [];
+        const io = { async openDoor() {}, async climb(_l: unknown, _to: number, door?: { x: number; z: number }) { doors.push(door); } };
+        await castleStairs(io, true, east);
+        await castleStairs(io, false, east);
+        await castleStairs(io, false, east, false);
+        expect(doors).toEqual([{ x: stairs, z: 3555 }, { x: landing, z: 3554 }, undefined]);
+    }
+    expect([3541, 3540, 3539, 3538].map(x => doorBetween(x, 3539, 3537))).toEqual([true, true, false, false]);
+    expect([3556, 3557, 3558, 3559].map(x => doorBetween(x, 3558, 3559))).toEqual([true, true, false, false]);
 });
 
 const title = 'Creature of Fenkenstrain';

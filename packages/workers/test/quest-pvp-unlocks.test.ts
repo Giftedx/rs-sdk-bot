@@ -1,3 +1,4 @@
+import { arenaTarget } from '../../../scripts/generated/quest-magearena';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -168,4 +169,19 @@ describe('PvP BiS unlock quest supply staging & reliability', () => {
         expect(zanarisSrc).not.toContain('if (windBolt && on && (q.s.sdk.getSkill');
         expect(zanarisSrc).toContain("if (on && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < required) return;");
     });
+});
+
+test('Mage Arena casts at the other mage after a refused cast', () => {
+    // Hosted run 52595307781 seed 7: two mages had the player as target, and each cast at the wrong one was refused.
+    const mage = (index: number, onPlayer: boolean, distance: number) => ({ index, targetIndex: onPlayer ? 32768 + 5 : -1, distance });
+    const two = [mage(1, true, 4), mage(2, true, 5), mage(3, false, 2)];
+    expect(arenaTarget(two, -1, -1)?.index).toBe(1);
+    expect(arenaTarget(two, 1, 1)?.index).toBe(2);
+    expect(arenaTarget(two, 2, 2)?.index).toBe(1);
+    // One mage on the player: a refused cast does not lose it.
+    expect(arenaTarget([mage(1, true, 4)], 1, 1)?.index).toBe(1);
+    // No mage on the player: the one of the cast before, else the nearest.
+    expect(arenaTarget([mage(3, false, 2), mage(4, false, 6)], 4, -1)?.index).toBe(4);
+    expect(arenaTarget([mage(3, false, 2), mage(4, false, 6)], -1, -1)?.index).toBe(3);
+    expect(arenaTarget([], 1, 1)).toBeUndefined();
 });

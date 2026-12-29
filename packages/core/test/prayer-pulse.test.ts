@@ -44,6 +44,16 @@ describe('the protection pulse', () => {
         expect(r.taken).toBeLessThanOrEqual(15);
     });
 
+    test('attacks that come before they are due do not make the prayer go on earlier', () => {
+        const p = protectPulse({ rate: () => 6 });
+        // Each attack comes a tick before its button is due: a new phase, not a late button.
+        for (let now = 10; now <= 22; now++) {
+            const hits = [10, 15, 19, 22].includes(now) ? [{ tick: now, damage: 5 }] : [];
+            p.want(now, { attackers: [{ index: 1, id: 110 }], hits, protectOn: false, points: 50, dialogOpen: false });
+        }
+        expect(p.stats()).toMatchObject({ attacks: 4, missed: 3, lead: 0 });
+    });
+
     test('goes off when the NPC stops attacking', () => {
         const r = fight({ ticks: 60, rate: 4, reachUntil: 20 });
         expect(r.view().protectOn).toBe(false);
