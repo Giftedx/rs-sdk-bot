@@ -47,10 +47,9 @@ export interface MeleeProtectPrayerInput {
 }
 
 /**
- * Tick-exact zero-drain 3-prayer melee flicking within the 5-input/tick cap:
+ * Three melee prayers with a flick inside the cap of 5 inputs a tick. The flick saves no point (prayer.rs2 prayer_drain):
  * - Always leaves Protect from Melee (14) active at tick end (<= 4 toggles, leaving +1 for interactNpc).
- * - On flick ticks with offence active, disables offence before PFM off->on so active prayers hit 0
- *   and prayer.rs2 clears the 5-tick prayer_drain timer; non-flick ticks re-enable missing offence.
+ * - On flick ticks with offence active, disables offence before PFM off->on; non-flick ticks re-enable missing offence.
  * - Drops offence below 5 prayer points while keeping Protect from Melee active and flickable.
  */
 export function meleeProtectPrayerOps(i: MeleeProtectPrayerInput): { toggles: number[]; flicked: boolean } {
@@ -72,8 +71,8 @@ export function meleeProtectPrayerOps(i: MeleeProtectPrayerInput): { toggles: nu
 }
 
 /**
- * Decide whether to clear the 5-tick prayer_drain timer on this tick, preferring off-swing ticks so
- * Strength+Attack prayers stay active on every 4-tick melee swing while never letting 5 ticks elapse.
+ * Decide whether to flick on this tick, preferring off-swing ticks so Strength+Attack prayers stay active on every
+ * 4-tick melee swing, at most 4 ticks after the last flick.
  */
 export function meleeFlickDue(sinceFlick: number, lastHitTick: number | undefined, now: number, swingTicks = 4): boolean {
     const onSwingTick = lastHitTick !== undefined && (now - lastHitTick) % swingTicks === 0;

@@ -1732,9 +1732,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:1387,name:'Staff of fire',slot:3,skills:{Magic:1},quest:null,also:[1381,1383,1385]},
       {id:1391,name:'Battlestaff',slot:3,skills:{Magic:30,Attack:30},quest:null,also:[1393,1395,1397,1399]},
       {id:1401,name:'Mystic fire staff',slot:3,skills:{Magic:40,Attack:40},quest:null,also:[1403,1405,1407]},
-      {id:1409,name:'Staff of iban',slot:3,skills:{Magic:50,Attack:50},quest:'Underground Pass'},
+      {id:1409,name:"Iban's staff",slot:3,skills:{Magic:50,Attack:50},quest:'Underground Pass'},
       {id:4170,name:"Slayer's staff",slot:3,skills:{Magic:50,Slayer:55},quest:null},
-      {id:2417,name:'Staff of zamorak',slot:3,skills:{Magic:60},quest:null,also:[2415,2416],note:'Mage Arena'}
+      {id:2417,name:'Zamorak staff',slot:3,skills:{Magic:60},quest:null,also:[2415,2416],note:'Mage Arena'}
     ]},
     {id:'helm',label:'Headgear',items:[
       {id:1155,name:'Bronze full helm',slot:0,skills:{Defence:1},quest:null},

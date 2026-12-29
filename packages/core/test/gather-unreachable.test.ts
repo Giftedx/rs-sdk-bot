@@ -855,13 +855,13 @@ function blockedTomato(blocked: number, taken = false) {
 test('a blocked planned spawn is walked to again, and no far spawn is tried', async () => {
     const again = blockedTomato(2);
     expect(await again.run(true)).toBeNull();
-    expect(again.walks).toEqual(['3087,3261', '3087,3261', '3087,3261']);
+    expect(again.walks).toEqual(['3085,3261', '3085,3261', '3085,3261']);
     expect(again.inv).toHaveLength(1);
 
     // The other tomatoes are over 100 tiles off (live NotHaggis: Feldip Hills, 664 ticks), so the gather ends at the planned one.
     const shut = blockedTomato(Infinity);
     expect(await shut.run(true)).toStartWith(NEAR_BLOCKED);
-    expect(shut.walks).toEqual(['3087,3261', '3087,3261', '3087,3261']);
+    expect(shut.walks).toEqual(['3085,3261', '3085,3261', '3085,3261']);
 });
 
 test('without a planned spawn, or once a rival takes the item there, the other spawns stay open', async () => {

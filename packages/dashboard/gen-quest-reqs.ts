@@ -142,7 +142,7 @@ export function wikiItems(page: string, items: Map<string, { name: string; debug
     for (const raw of sec.split(/\r?\n/).filter(l => /^\s*-\s/.test(l))) {
         const line = raw.replace(/\*\*/g, '').replace(/^\s*-\s*/, '');
         if (/obtained|during the quest|given|recommended|optional|food|equipment|armou?r|\bgp\b|coins/i.test(line)) continue;
-        const m = line.match(/^(?:(\d[\d,]*)\s*x?\s+)?([^(]+)/i);
+        const m = line.match(/^(?:(\d[\d,]*)\s*x?\s+)?([^(:]+)/i);
         if (!m) continue;
         const count = m[1] ? Number(m[1].replace(/,/g, '')) : 1, name = m[2]!.split(/\s+or\s+|,|\//i)[0]!.trim().toLowerCase();
         const hit = items.get(name) ?? items.get(name.replace(/ies$/, 'y')) ?? items.get(name.replace(/es$/, '')) ?? items.get(name.replace(/s$/, ''));
@@ -179,10 +179,10 @@ export const CONTENT_REQS: Record<string, { q?: [folder: string, cite: Cite][]; 
     quest_troll: { q: [['quest_death', ['quests/quest_death/scripts/death_ig_commander.rs2', 7, 'case ^death_complete :']]] },
     quest_eadgar: {
         // Sanfew gives more work (sanfew_postquest) from the last stage of Druidic Ritual.
-        q: [['quest_druid', ['areas/area_taverly/scripts/sanfew.rs2', 27,'} else if(%druidquest >= ^druid_given_ingredients) {']],
-            ['quest_death', ['areas/area_taverly/scripts/sanfew.rs2', 102, '%death_equiproom = ^death_complete']],
-            ['quest_troll', ['areas/area_taverly/scripts/sanfew.rs2', 102, '%troll_quest = ^troll_complete']]],
-        s: [['Herblore', 31, ['areas/area_taverly/scripts/sanfew.rs2', 103, 'if(stat_base(herblore) >= 31) {']]],
+        q: [['quest_druid', ['areas/area_taverly/scripts/sanfew.rs2', 34,'} else if(%druidquest >= ^druid_given_ingredients) {']],
+            ['quest_death', ['areas/area_taverly/scripts/sanfew.rs2', 113, '%death_equiproom = ^death_complete']],
+            ['quest_troll', ['areas/area_taverly/scripts/sanfew.rs2', 113, '%troll_quest = ^troll_complete']]],
+        s: [['Herblore', 31, ['areas/area_taverly/scripts/sanfew.rs2', 114, 'if(stat_base(herblore) >= 31) {']]],
     },
     quest_tbwt: { q: [['quest_junglepotion', ['areas/area_karamja/scripts/tbwt_timfraku.rs2', 51, 'if (%junglepotion >= ^junglepotion_complete) {']]] },
     quest_mm: {
@@ -206,7 +206,7 @@ export const CONTENT_REQS: Record<string, { q?: [folder: string, cite: Cite][]; 
     quest_hero: {
         s: [
             ['Fishing', 53, ['skill_fishing/scripts/fishing_spots/lavafish.rs2', 84, 'if (stat(fishing) < 53) {']],
-            ['Cooking', 53, ['skill_cooking/configs/cooking_source/cooking_generic.dbrow', 110, 'data=levelrequired,53']],
+            ['Cooking', 53, ['skill_cooking/configs/cooking_source/cooking_generic.dbrow', 111, 'data=levelrequired,53']],
             // The rockslide on the way to the Ice Queen, who drops the ice gloves.
             ['Mining', 50, ['areas/area_white_wolf_mountain/scripts/white_wolf_mountain.rs2', 20, 'if(stat(mining) < 50) {']],
             // Blamish oil ([blamish_oil]) for the oily fishing rod.
@@ -268,8 +268,9 @@ if (import.meta.main) {
         const r = joinReqs(levels, serverQp, quests, w, serverQuestPoints(reqScripts, constants));
         const left = wikiOnly(levels, serverQp, quests, w);
         if (left.length) dropped.push(`${name}: ${left.join(', ')}`);
-        // Items: src 1 when the quest's scripts name the item (its debugname as a word), 0 when only the wiki lists it.
-        const text = scripts.join('\n'), its = page ? wikiItems(page, items) : [];
+        // Items: src 1 when the quest's scripts name the item (its debugname as a word, or the proc that tests
+        // for a worn amulet of ghostspeak), 0 when only the wiki lists it.
+        const text = scripts.join('\n').replaceAll('~wearing_ghostspeak_amulet', 'amulet_of_ghostspeak'), its = page ? wikiItems(page, items) : [];
         if (its.length) r.i = its.map(([n, c, d]) => [n, c, new RegExp(`\\b${d}\\b`).test(text) ? 1 : 0]);
         if (r.s.length || r.q.length || r.qp || r.i) out[name] = r;
         const diff = [...(w?.s ?? [])].filter(([k, v]) => levels.has(k) && levels.get(k) !== v).map(([k, v]) => `${k} wiki ${v} server ${levels.get(k)}`);

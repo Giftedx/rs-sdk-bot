@@ -21,7 +21,7 @@ import { countWhere } from '../../packages/core/src/inventory-count';
 const ITEM = { candle: 33, knife: 946, root: 225, bow: 861, bows: [861, 859, 857, 855] as readonly number[], pendantL: 86, pendantA: 87, boots: 88, bootsWorn: 89, lever: 83, arrow: 78 };
 const LUCIEN1 = { x: 2573, z: 3321 };
 const CELLAR = { id: 1754, x: 2677, z: 3405 };           // ladder_cellar, Hemenster -> 2677,9805
-const DARK_DOWN = { id: 98, x: 2651, z: 9808 };           // with a lit light -> 2641,9764
+const DARK_DOWN = { id: 98, x: 2650, z: 9804 };           // with a lit light -> 2641,9764
 const DARK_UP = { id: 96, x: 2638, z: 9763 };             // -> 2654,9809
 const BOOTS = { x: 2654, z: 9767 };
 const WEB = { id: 733, x: 2654, z: 9766 };

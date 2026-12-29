@@ -25,7 +25,7 @@ test('native special metadata uses actual server costs and two-handed slots',()=
  expect(nativeSwapWeapon(4153)).toMatchObject({energy:500,bar:'combat_blunt:specbar',twoHanded:true,suspensionTicks:0});
  expect(nativeSwapWeapon(4151)).toMatchObject({energy:500,bar:'combat_whip:specbar',twoHanded:false});
  expect(nativeSwapWeapon(1377)).toMatchObject({energy:1000,self:true,twoHanded:false});
- expect(nativeSwapWeapon(861)).toMatchObject({energy:350,self:false,twoHanded:true});
+ expect(nativeSwapWeapon(861)).toMatchObject({energy:550,self:false,twoHanded:true});
  expect(nativeSwapWeapon(3204)).toMatchObject({energy:300,twoHanded:true});
  expect(()=>nativeSwapWeapon(1289)).toThrow('no supported special');
 });
@@ -66,10 +66,10 @@ test('input ownership changing while own cancellation settles prevents later res
  const a=actor(3204,{foreignAfterCancel:true});expect(await runSpecialSwap(a.s,{weapon:3204,minimumEnergy:300,cap:30,target:{id:81,index:4}})).toMatchObject({ok:false,restored:false});expect(a.read()).toMatchObject({attacks:1,cancels:1,clicks:1});expect(a.read().gear.some(i=>i.id===3204)).toBe(true);
 });
 test('bow restores original gear with the exact authorized two-arrow debit, including empty quiver',async()=>{
- for(const count of[2,20]){const a=actor(861,{ammo:count});expect(await runSpecialSwap(a.s,{weapon:861,minimumEnergy:350,cap:30,target:{id:81,index:4},costs:{882:2}})).toMatchObject({ok:true,restored:true,preserved:true,itemCosts:{882:2}});expect(a.read().gear.find(i=>i.id===882)?.count??0).toBe(count-2);}
+ for(const count of[2,20]){const a=actor(861,{ammo:count});expect(await runSpecialSwap(a.s,{weapon:861,minimumEnergy:550,cap:30,target:{id:81,index:4},costs:{882:2}})).toMatchObject({ok:true,restored:true,preserved:true,itemCosts:{882:2}});expect(a.read().gear.find(i=>i.id===882)?.count??0).toBe(count-2);}
 });
 test('bow ammunition must be declared before the owned swap or activation',async()=>{
- const a=actor(861,{ammo:2});await expect(runSpecialSwap(a.s,{weapon:861,minimumEnergy:350,cap:30,target:{id:81,index:4}})).rejects.toThrow('ammunition');expect(a.read().clicks).toBe(0);
+ const a=actor(861,{ammo:2});await expect(runSpecialSwap(a.s,{weapon:861,minimumEnergy:550,cap:30,target:{id:81,index:4}})).rejects.toThrow('ammunition');expect(a.read().clicks).toBe(0);
 });
 test('rune thrownaxe refuses undeclared nearby chain targets before any input',async()=>{
  const a=actor(805,{chainHits:2});expect(await runSpecialSwap(a.s,{weapon:805,minimumEnergy:1000,cap:30,target:{id:81,index:4},costs:{805:1}})).toMatchObject({ok:false,attempted:false,restored:true});expect(a.read().clicks).toBe(0);

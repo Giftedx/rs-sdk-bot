@@ -61,8 +61,9 @@ interface St { m: string | null; mp: boolean; d: boolean; h: string | null; c: b
 type K = (p: St) => void;
 const stKey = (p: St, trackN = true) => `${p.mp ? 1 : 0}${p.d ? 1 : 0}${p.c ? 1 : 0}${trackN ? p.n : 0}${p.m ?? ''}|${p.h ?? ''}|${trackN ? (p.dest ?? '') : ''}`;
 // Procs whose moves are not the loc's own: the ring of life teleport (ring_of_life.rs2), which ~damage_self runs only for a
-// worn ring of life at low hitpoints.
-const RARE_PROCS = new Set(['ring_of_life_check']);
+// worn ring of life at low hitpoints. ~crystal_use of the same proc acts only on a worn crystal bow or shield
+// (crystal_equipment.rs2).
+const RARE_PROCS = new Set(['ring_of_life_check', 'crystal_use']);
 class Stop extends Error {}
 
 const callsOf = (e: Expr, out: Extract<Expr, { k: 'call' }>[] = []): Extract<Expr, { k: 'call' }>[] => {

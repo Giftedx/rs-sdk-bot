@@ -21,7 +21,7 @@ const DIMINTHEIS = { x: 3279, z: 3404 };
 const CALEB = { x: 2819, z: 3451 };
 const GEM_TRADER = { x: 3288, z: 3212 };
 const AVAN = { x: 3295, z: 3285 };
-const BOOT = { x: 2965, z: 9811 };
+const BOOT = { x: 2985, z: 9812 };                        // maps/m46_153.jm2 npc 665
 const BOOT_LADDER = { x: 3019, z: 3450 };                 // ladder down to 3019,9850 (maps/m47_153.jm2:5151)
 const JOHNATHON = { x: 3279, z: 3503 };                   // level 1, Jolly Boar Inn
 const TRAPDOOR = { x: 3097, z: 3468 };                    // Edgeville dungeon, to 3096,9867
@@ -203,8 +203,7 @@ try {
         }
         if ((q.pos()?.worldZ ?? 0) < 9000) await q.fail('trapdoor');
         q.milestone('dungeon');
-        // His lair gate (chronodoorl 2432 at 3089,9945): the planner treats it as open, and one op from the north tile
-        // lands on the gate tile, inside (rs-stun-toolkit `q-family-crest.ts`, MIT, research/stun-toolkit-LICENSE.txt).
+        // Chronozon's lair has no gate at 3089,9945 (maps/m48_155.jm2).
         // Double gate (1557/1558 at 3105-3106,9944) blocks z=9944 <-> z=9945: standing on z=9944 is still south of it.
         // Open either shut half, wait until open (0 wasted ticks), then step north to z>=9945 (re-opening if it re-shuts).
         await q.walk('to wild gate', [{ x: 3105, z: 9943, tol: 1 }]);
@@ -220,9 +219,8 @@ try {
         // Short client-routed legs north and west round the rock: the long walk paced at z 9946-9950 under attack.
         await q.dash('north of gate', 3104, 9952, 2, 12);
         await q.dash('west passage', 3092, 9950, 2, 20);
-        await q.dash('to chronozon gate', 3089, 9946, 0, 12);
-        await q.step('chronozon gate', () => { const g = q.findLoc((l: any) => l.x === 3089 && l.z === 9945) ?? { id: 2432, x: 3089, z: 9945 }; return q.opLoc(g, q.opIndex(g, /open/i)); },
-            () => (q.pos()?.worldZ ?? 0) <= 9945, 6, 5);
+        await q.dash('to the lair of chronozon', 3089, 9946, 0, 12);
+        await q.dash('into the lair', 3089, 9943, 1, 6);
         const approach = () => q.walk('to chronozon', [{ x: CHRONOZON.x, z: CHRONOZON.z - 4, tol: 3 }]);
         await approach();
         const chz = () => q.npc(/^chronozon$/i);

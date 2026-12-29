@@ -4,7 +4,7 @@ import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/Cl
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositPack } from '../../../core/src/deposit';
-import { BRONZE_PICKAXE } from '../../../core/src/gather';
+import { BRONZE_PICKAXE, WOOLLY_SHEEP } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { GIANT_ARROWS, GIANT_BOWS } from '../../../core/src/ranged-tiers';
@@ -283,7 +283,7 @@ const WEST_FIRST_KEEP = new Set([...BANK_FIRST_KEEP, 1925, 1931]);
 const PEN_STILE = { id: 993, x: 3197, z: 3276 };
 const PEN_STILE_NORTH = { x: 3197, z: 3277, tol: 1 };
 const PEN_WOOL = 8;
-// Jail guard #917 (3109,3237) has wander=5, hunt=5 -> max west hunt tile is 3099. Walking straight north along x=3098
+// Jail guard #447 (3109,3237) has wander=5, hunt=5 -> max west hunt tile is 3099. Walking straight north along x=3098
 // (z=3225..3247) stays outside Jail guard aggro and east of the Draynor bank wall (zero Dark wizard #174 exposure).
 const DRAYNOR_EAST_SOUTH = { x: 3098, z: 3225, tol: 0 };
 const DRAYNOR_EAST_NORTH = { x: 3098, z: 3247 };
@@ -304,7 +304,7 @@ export function pickCookPenSheep<T extends CookPenSheep>(
     tick: number,
     remaining: number,
 ): T | undefined {
-    const woolly = (npcs ?? []).filter((n) => n.id === 43 && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
+    const woolly = (npcs ?? []).filter((n) => WOOLLY_SHEEP.includes(n.id) && inSheepPen({ worldX: n.x, worldZ: n.z, level: 0 }));
     if (woolly.length === 0) return undefined;
     const reachable = woolly.filter((n) => n.reachable !== false);
     const pool = reachable.length > 0 ? reachable : woolly;
@@ -640,7 +640,7 @@ export async function runQuestCookJob(
                 let lastX = initPlayer?.worldX, lastZ = initPlayer?.worldZ, lastTick = s.tick(), still = 0;
                 const done = () => {
                     if (wool() > before || escaped()) return true;
-                    const cur = (s.sdk.getState()?.nearbyNpcs ?? []).find((n) => n.index === sheep.index && n.id === 43);
+                    const cur = (s.sdk.getState()?.nearbyNpcs ?? []).find((n) => n.index === sheep.index && WOOLLY_SHEEP.includes(n.id));
                     if (!cur) return true;
                     if (s.tick() !== lastTick) {
                         lastTick = s.tick();

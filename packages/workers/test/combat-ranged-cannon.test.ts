@@ -46,11 +46,13 @@ import {
     selectRangedTarget,
     setupCannon,
     specialDue,
+    MSB_SPECIAL_COST,
     withdrawFireOwned,
     type TargetNpc,
 } from '../src/combat';
 import { pickupCannon, resolveCannonBoostMargin, shouldCoDispatchReload } from '../src/combat/cannon';
 import { rangedKit } from '../src/combat/ranged';
+import { loadGear } from '../../knowledge/src/gear-query';
 import { FIGHTER_PROFILES, resolveFighterStep } from '../../../scripts/aio-fighter';
 import * as owner from '../../../packages/core/src/bot';
 import { type Session } from '../../../packages/core/src/inprocess';
@@ -287,9 +289,10 @@ test('phases and stop levels parse, and a phase ends when all its levels are met
 });
 
 test('special only with the magic shortbow, the bar off, 350 energy and a fight on', () => {
-  const base = {special: true, weapon: MSB, energy: 350, enabled: 0, fighting: true};
+  const base = {special: true, weapon: MSB, energy: MSB_SPECIAL_COST, enabled: 0, fighting: true};
+  expect(MSB_SPECIAL_COST).toBe(loadGear().find(g => g.id === MSB)!.special!.energy);
   expect(specialDue(base)).toBe(true);
-  expect(specialDue({...base, energy: 349})).toBe(false);
+  expect(specialDue({...base, energy: MSB_SPECIAL_COST - 1})).toBe(false);
   expect(specialDue({...base, enabled: 1})).toBe(false);
   expect(specialDue({...base, weapon: 1333})).toBe(false);
   expect(specialDue({...base, fighting: false})).toBe(false);

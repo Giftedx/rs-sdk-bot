@@ -2001,13 +2001,13 @@ test('Equipment Stats: worn bonuses, the server max hit, and teleport casts from
  // Fire Blast needs 59; Iban Blast needs Iban's staff; Fire Bolt: 6 chaos, 30/3 air, fire from the staff = 6.
  expect(t2.bestSpell(mage)).toEqual({name:'Fire Bolt',max:12,casts:6,charge:false,xp:0});
  expect(t2.equipStats(mage)).toContain('Magic Fire Bolt 12 ×6');
- // Against the shipped spellbook: the pure-iban loadout (Magic 50, Staff of iban, death and fire runes, no air) casts Iban Blast.
+ // Against the shipped spellbook: the pure-iban loadout (Magic 50, Iban's staff, death and fire runes, no air) casts Iban Blast.
  const book=JSON.parse(readFileSync(new URL('./client-assets/spellbook.json',import.meta.url),'utf8'));
  t2.set({},book);
- expect(t2.bestSpell({skills:[{name:'Magic',level:50}],equipment:[{slot:3,name:'Staff of iban'}],inventory:[{name:'Death rune',count:30},{name:'Fire rune',count:100}]})).toEqual({name:'Iban Blast',max:25,casts:20,charge:false,xp:750});
+ expect(t2.bestSpell({skills:[{name:'Magic',level:50}],equipment:[{slot:3,name:"Iban's staff"}],inventory:[{name:'Death rune',count:30},{name:'Fire rune',count:100}]})).toEqual({name:'Iban Blast',max:25,casts:20,charge:false,xp:750});
  // God Spell with Magic >= 80 and Charge runes reports charged max hit 30.
- t2.set({'Staff of zamorak':[0,0,0,10,0,0,0,0,10,0,0,0,0]},book);
- const god={skills:[{name:'Magic',level:80}],equipment:[{slot:3,name:'Staff of zamorak'}],inventory:[{name:'Blood rune',count:10},{name:'Fire rune',count:20},{name:'Air rune',count:10}]};
+ t2.set({'Zamorak staff':[0,0,0,10,0,0,0,0,10,0,0,0,0]},book);
+ const god={skills:[{name:'Magic',level:80}],equipment:[{slot:3,name:'Zamorak staff'}],inventory:[{name:'Blood rune',count:10},{name:'Fire rune',count:20},{name:'Air rune',count:10}]};
  expect(t2.bestSpell(god)).toMatchObject({name:'Flames of Zamorak',max:20,casts:5,charge:true});
  expect(t2.equipStats(god)).toContain('Magic Flames of Zamorak 20 (30 charged) ×5');
  // Without the staff, no spell: Fire Blast needs 59 and the elemental spells need air runes.
@@ -2038,7 +2038,7 @@ test('equipment identity reaches max hits and training estimates without choosin
   b.equipment=[{id:1217,name:'Black dagger',slot:3},{id,name:'Dragonhide body',slot:4}];
   const bonuses=t.wornBonuses(b);expect(bonuses[4]).toBe(range);expect(bonuses[5]).toBe(defence);
  }
- b.equipment=[{name:'Black dagger',slot:3}];expect(t.wornBonuses(b)).toBeNull();expect(t.equipStats(b)).toBe('');expect(t.hourRates('Moss giant')).toBeNull();
+ b.equipment=[{name:'Dragonhide body',slot:4}];expect(t.wornBonuses(b)).toBeNull();expect(t.equipStats(b)).toBe('');expect(t.hourRates('Moss giant')).toBeNull();
  b.equipment=[{id:999999,name:'Rune scimitar',slot:3}];expect(t.wornBonuses(b)).toBeNull();
  b.equipment=[{name:'Rune scimitar',slot:3}];expect(t.wornBonuses(b)[10]).toBe(44);expect(t.hourRates('Moss giant').speed).toBe(4);
  expect(t.equipmentValue({100:4,101:7},{id:100,name:'Same blade'})).toBe(4);
@@ -2398,7 +2398,7 @@ test('Gear Advisor handles rev 289 ID tiers, quests, tools, operator privacy and
  expect(lvl1Adv.rows.find((r:any)=>r.id==='magic-weapon')).toMatchObject({status:'ready',target:{id:1387,name:'Staff of fire'}});
  expect(lvl1Adv.rows.find((r:any)=>r.id==='ammo')).toMatchObject({status:'ready',target:{id:884,name:'Iron arrow'}});
  expect(lvl1Adv.rows.find((r:any)=>r.id==='pickaxe')).toMatchObject({status:'ready',target:{id:1275,name:'Rune pickaxe'},reason:'Mining 41'});
- const mid={...lvl1,skills:[{name:'Attack',level:60},{name:'Strength',level:25},{name:'Defence',level:40},{name:'Ranged',level:35},{name:'Magic',level:55},{name:'Slayer',level:1}],equipment:[{slot:0,id:1163,name:'Rune full helm'},{slot:3,id:1434,name:'Dragon mace'},{slot:3,id:1409,name:'Staff of iban'},{slot:13,id:890,name:'Adamant arrow'}],quests:[{name:'Lost City',state:'complete'},{name:"Hero's Quest",state:'complete'},{name:'Regicide',state:'complete'},{name:'The Fremennik Trials',state:'complete'}]};
+ const mid={...lvl1,skills:[{name:'Attack',level:60},{name:'Strength',level:25},{name:'Defence',level:40},{name:'Ranged',level:35},{name:'Magic',level:55},{name:'Slayer',level:1}],equipment:[{slot:0,id:1163,name:'Rune full helm'},{slot:3,id:1434,name:'Dragon mace'},{slot:3,id:1409,name:"Iban's staff"},{slot:13,id:890,name:'Adamant arrow'}],quests:[{name:'Lost City',state:'complete'},{name:"Hero's Quest",state:'complete'},{name:'Regicide',state:'complete'},{name:'The Fremennik Trials',state:'complete'}]};
  const midAdv=harness.gearAdvisorFor(mid);
  expect(midAdv.rows.find((r:any)=>r.id==='helm')).toMatchObject({status:'locked',target:{id:3751,name:'Berserker helm'},reason:'Needs Defence 45'});
  expect(midAdv.rows.find((r:any)=>r.id==='magic-weapon')).toMatchObject({status:'locked',target:{id:4170,name:"Slayer's staff"},reason:'Needs Slayer 55'});

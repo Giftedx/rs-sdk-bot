@@ -216,7 +216,7 @@ test('options keep defaults, accept argv target and cap, and refuse unbounded in
  const o=rangedTrainOptions({},['bun','s','Bot']);
  expect(o).toMatchObject({target:10,cap:3000,minArrows:30,buyArrowId:882,maxSpend:500,foodId:329,killsPerTrip:5,maxTrips:10});
  expect(rangedTrainOptions({TARGET_LEVEL:'20'},['bun','s','Bot','12','4000'])).toMatchObject({target:12,cap:4000});
- for(const env of [{CAP:'100'},{BUY_ARROW_ID:'888'},{FOOD_ID:'315'},{MAX_TRIPS:'0'},{AMMO:'x'},{MAX_SPEND:'-1'}])expect(()=>rangedTrainOptions(env,['bun','s','Bot'])).toThrow('bounded options');
+ for(const env of [{CAP:'100'},{BUY_ARROW_ID:'892'},{FOOD_ID:'315'},{MAX_TRIPS:'0'},{AMMO:'x'},{MAX_SPEND:'-1'}])expect(()=>rangedTrainOptions(env,['bun','s','Bot'])).toThrow('bounded options');
 });
 test('recovery runs only off a supported entry or with the bow or quiver worn',()=>{
  expect(needsRangedRecovery({worldX:3253,worldZ:3421,level:0},[])).toBe(false);

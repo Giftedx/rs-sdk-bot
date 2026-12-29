@@ -12,7 +12,7 @@
 // After the demon the player comes back to the cellar. The pool (2541,4719) leads to the chamber; a prayer at the
 // statue of Zamorak (2516,4721) puts the cape on the tile in front (scripts/chamber.rs2:5-22); the guardian
 // (2508,4696) gives the staff to a player who holds the cape (scripts/chamber_guardian.rs2:4-17). The pool of the
-// chamber (2508,4686) leads back. The ladder (2542,4713) goes up to the hut at 3091,3957 (Wilderness level 55); two
+// chamber (2508,4686) leads back. The lever (2539,4712) leads to the hut at 3090,3956 (Wilderness level 55); two
 // webs (3093,3957 and 3095,3957) need a knife; the portal (3105,3953) lets a player with %magearena 6 or more in.
 // 99 casts of Flames of Zamorak at an NPC, with the player in the arena, set %zamomage to 99
 // (skill_combat/scripts/player/spells/scripts/flames_of_zamorak.rs2:9-38). The battle mages (Hitpoints 120) are the
@@ -42,7 +42,7 @@ import { countWhere } from '../../packages/core/src/inventory-count';
 
 const POOL_CELLAR = { id: 2878, x: 2541, z: 4719 }, POOL_CHAMBER = { id: 2879, x: 2508, z: 4686 };
 const GUARDIAN = { x: 2508, z: 4696 };
-const LADDER_UP = { id: 2872, x: 2542, z: 4713 }, LADDER_DOWN = { id: 2871, x: 3091, z: 3957 };
+const LEVER_OUT = { id: 5960, x: 2539, z: 4712 }, LEVER_IN = { id: 5959, x: 3090, z: 3956 };
 const WEBS = [{ x: 3093, z: 3957 }, { x: 3095, z: 3957 }];
 const PORTAL = { id: 2880, x: 3105, z: 3953 };
 export interface MageArenaOptions {
@@ -107,10 +107,10 @@ const q = await openQuest({
             await waitUntil(s, () => !inArenaNow(), { timeoutTicks: 8 });
             if (!inArenaNow()) return { handled: true, how: 'exited mage arena portal' };
         }
-        if (!inArenaNow() && dist(LADDER_DOWN) <= 6) {
-            await s.direct({ type: 'interactLoc', x: LADDER_DOWN.x, z: LADDER_DOWN.z, locId: LADDER_DOWN.id, optionIndex: 1, reason: 'SDK' });
+        if (!inArenaNow() && dist(LEVER_IN) <= 6) {
+            await s.direct({ type: 'interactLoc', x: LEVER_IN.x, z: LEVER_IN.z, locId: LEVER_IN.id, optionIndex: 1, reason: 'SDK' });
             await waitUntil(s, inCellarNow, { timeoutTicks: 8 });
-            if (inCellarNow()) return { handled: true, how: 'climbed down mage bank ladder' };
+            if (inCellarNow()) return { handled: true, how: 'pulled the mage bank lever' };
         }
         return { handled: false, how: '' };
     },
@@ -242,10 +242,10 @@ try {
     // ended, 5 to 10 tiles nearer to the gap, so the last forms often have no such tile.
     const kolodionHome = (n: any) => ({ start: { x: n.x, z: n.z }, safe: { x: n.x - LEASH, z: ROW } });
 
-    // 0. An account that starts at the hut above the cellar (Wilderness level 55) goes down its ladder first: the walker
-    // has no record of the ladder (locs 2871/2872 are not in knowledge/transports.json), so a walk ends at the hut.
-    if (!inCellar() && q.near(LADDER_DOWN.x, LADDER_DOWN.z, 8)) {
-        await q.climb('ladder down', () => q.locAt(LADDER_DOWN.x, LADDER_DOWN.z), /climb-down/i, inCellar);
+    // 0. An account that starts at the hut above the cellar (Wilderness level 55) pulls its lever first, so a walk
+    // ends at the hut.
+    if (!inCellar() && q.near(LEVER_IN.x, LEVER_IN.z, 8)) {
+        await q.climb('lever in', () => q.locAt(LEVER_IN.x, LEVER_IN.z), /pull/i, inCellar);
         q.milestone('cellar');
     }
 
@@ -304,7 +304,7 @@ try {
         return;
     }
 
-    // 3. Up the ladder and through the webs, 99 casts of Flames of Zamorak in the arena, and back.
+    // 3. Out by the lever and through the webs, 99 casts of Flames of Zamorak in the arena, and back.
     const web = (w: { x: number; z: number }): any => q.findLoc(l => l.x === w.x && l.z === w.z && (l.optionsWithIndex ?? []).some((o: any) => /slash/i.test(o.text)));
     const cutWebs = async (order: typeof WEBS): Promise<void> => {
         for (const w of order) {
@@ -320,8 +320,8 @@ try {
             if (web(w)) await q.fail(`web ${w.x},${w.z}`);
         }
     };
-    await q.walk('to ladder', [{ x: LADDER_UP.x - 1, z: LADDER_UP.z, tol: 1 }]);
-    await q.climb('ladder up', () => q.locAt(LADDER_UP.x, LADDER_UP.z), /climb-up/i, () => !inCellar());
+    await q.walk('to lever', [{ x: LEVER_OUT.x, z: LEVER_OUT.z + 1, tol: 1 }]);
+    await q.climb('lever out', () => q.locAt(LEVER_OUT.x, LEVER_OUT.z), /pull/i, () => !inCellar());
     await cutWebs(WEBS);
     const unlocked = (): boolean => q.msgCount(/can now cast (Saradomin Strike|Claws of Guthix|Flames of Zamorak) outside/i) > 0
         || q.sawText(/may now use this spell outside/i)
@@ -370,7 +370,7 @@ try {
     if (!opts.stopOutside) {
         await q.dash('to webs', WEBS[1]!.x + 1, WEBS[1]!.z, 0, 40);
         await cutWebs([...WEBS].reverse());
-        await q.climb('ladder down', () => q.locAt(LADDER_DOWN.x, LADDER_DOWN.z), /climb-down/i, inCellar);
+        await q.climb('lever in', () => q.locAt(LEVER_IN.x, LEVER_IN.z), /pull/i, inCellar);
     }
     q.milestone('complete');
     const ok = held(ITEM.cape) && held(ITEM.staff) && unlocked();

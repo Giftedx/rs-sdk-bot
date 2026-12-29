@@ -697,8 +697,9 @@ export const HERO_LAW_STEP: RowStep = {
 export const MITHRIL_SCIMITAR = 1329;
 /** Melee weapons that fireMeleeWeapon ranks at or above the mithril scimitar (held equal by a test). */
 export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
-    MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1249, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
-    3100, 3101, 3176, 3202, 3204, 3757, 4151, 4153, 4158,
+    MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1247, 1249, 1261, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
+    3100, 3101, 3175, 3176, 3202, 3204, 3757, 4151, 4153, 4158, 4587, 4718, 4726, 4747, 4755, 4886, 4887, 4888, 4889, 4910, 4911, 4912, 4913,
+    4958, 4959, 4960, 4961, 4982, 4983, 4984, 4985,
 ];
 // The 12 steel nails of Dragon Slayer's ship and the mithril axe, on one Dwarven Mine pass. No nail trip when the bank or the
 // pack holds both.

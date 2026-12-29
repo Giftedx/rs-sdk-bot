@@ -234,7 +234,7 @@ describe('sources', () => {
         expect(shopSource('Antipoison(3)', '3doseantipoison', shops)).toBe('shop-buyer profile jiminua (junglestore, shelf 10)');
     });
     test('a shop item with a new PK supply profile matches cleanly while unprofiled or Wilderness shops stay excluded', () => {
-        expect(shopSource('Dragon dagger', 'dragon_dagger', shops)).toBe('shop-buyer profile jukat_dagger (dragonswordshop, shelf 2)');
+        expect(shopSource('Dragon dagger', 'dragon_dagger', shops)).toBe('shop-buyer profile jukat_dagger (dragonswordshop, shelf 2); rasoolshop1 stocks 1: no shop-buyer profile line');
         expect(shopSource('Dragon battleaxe', 'dragon_battleaxe', shops)).toBe('shop-buyer profile helemos (dragonaxeshop, shelf 2)');
         expect(shopSource('Cape of legends', 'cape_of_legends', shops)).toBe('shop-buyer profile siegfried (legendsguildshop, shelf 3)');
         expect(shopSource('Silverlight', 'silverlight', shops)).toBe('legendsguildshop stocks 4: no shop-buyer profile line');

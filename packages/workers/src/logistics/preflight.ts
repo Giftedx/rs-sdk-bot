@@ -178,12 +178,12 @@ const SHORT_ALTAR_LABELS: Readonly<Record<string, string>> = {
     '2617,3309,0': 'East Ardougne church',
     '2694,3462,0': 'Seers Village church',
     '2853,3348,0': 'Entrana church',
-    '3243,3205,0': 'Lumbridge church',
+    '3243,3207,0': 'Lumbridge church',
     '2991,3177,0': 'Port Sarim church',
 };
 
 export const PRAYER_ALTARS: readonly Altar[] = [
-    { id: 61, x: 3239, z: 3608, level: 0, label: 'Wilderness chaos temple', safe: false },
+    { id: 411, x: 3239, z: 3608, level: 0, label: 'Wilderness chaos temple', safe: false },
     ...CORE_PRAYER_ALTARS.map((a): Altar => ({
         id: a.id,
         x: a.x,

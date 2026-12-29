@@ -599,6 +599,30 @@
    "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:48"
   },
   {
+   "quest": "The Feud",
+   "item": "blackjack_oak",
+   "id": 4599,
+   "src": "scripts/quests/quest_feud/scripts/ali_the_operator.rs2:82"
+  },
+  {
+   "quest": "The Feud",
+   "item": "snake_flute",
+   "id": 4605,
+   "src": "scripts/quests/quest_feud/scripts/feud_snakes.rs2:36"
+  },
+  {
+   "quest": "The Feud",
+   "item": "snake_flute",
+   "id": 4605,
+   "src": "scripts/quests/quest_feud/scripts/feud_snakes.rs2:41"
+  },
+  {
+   "quest": "The Feud",
+   "item": "feud_desert_disguise",
+   "id": 4611,
+   "src": "scripts/quests/quest_feud/scripts/feud_villa.rs2:14"
+  },
+  {
    "quest": "Haunted Mine",
    "item": "crystalshard_necklace",
    "id": 4081,
@@ -1017,6 +1041,12 @@
    "item": "viking_sword",
    "id": 3757,
    "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:338"
+  },
+  {
+   "quest": "Waterfall Quest",
+   "item": "glarials_amulet_waterfall_quest",
+   "id": 295,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:157"
   },
   {
    "quest": "Lost City",

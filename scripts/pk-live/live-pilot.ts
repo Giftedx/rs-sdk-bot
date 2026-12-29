@@ -13,8 +13,8 @@ import {
 } from '../../packages/workers/src/pvp/wild-rules';
 import { countWhere } from '../../packages/core/src/inventory-count';
 
-// Best first. Attack level each needs (content levelrequire); dragon weapons also need Lost City. This revision has no
-// dragon scimitar (bun scripts/gear.ts find scimitar: bronze to rune).
+// Best first. Attack level each needs (content levelrequire); dragon weapons also need Lost City. The dragon scimitar is
+// left out: it needs Monkey Madness (tier60.rs2), and this list checks no quest.
 export const MELEE: [RegExp, number][] = [
     [/^dragon dagger(\(p\+*\))?$/i, 60], [/^dragon (longsword|mace)$/i, 60], [/^rune scimitar$/i, 40],
     [/^rune (longsword|sword|mace|battleaxe)$/i, 40], [/^adamant scimitar$/i, 30], [/^adamant (longsword|sword|mace)$/i, 30],

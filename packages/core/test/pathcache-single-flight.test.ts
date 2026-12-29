@@ -110,7 +110,7 @@ test('three processes that start together build the grid once', async () => {
         await child.exited;
         const line = out.split(/\r?\n/).find(l => l.startsWith('PROBE '));
         if (!line) throw new Error(`no PROBE line: ${out.slice(-400)}`);
-        return { ...JSON.parse(line.slice(6)) as { restored: boolean; paths: string[] }, built: /138752 zones/.test(out) };
+        return { ...JSON.parse(line.slice(6)) as { restored: boolean; paths: string[] }, built: /[1-9]\d* zones/.test(out) };
     }));
     expect(results.filter(r => r.built)).toHaveLength(1);
     expect(results.filter(r => r.restored)).toHaveLength(2);

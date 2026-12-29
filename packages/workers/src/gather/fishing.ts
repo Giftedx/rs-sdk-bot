@@ -5212,8 +5212,16 @@ export async function runShiloFlyFishing(
 
 /** The south stand of the Lumbridge river, where the walk of a run ends. */
 export const LUMBRIDGE_RIVER = { x: 3240, z: 3243, level: 0 } as const;
-/** The permanent fire (loc 2732) in the small house beside the river. A fire is shared: another cook at it costs nothing. */
+/** The fire tile in the small house beside the river. The cooks need a loc of the category cooking_fire there. */
 export const LUMBRIDGE_FIRE = { x: 3245, z: 3246, id: 2732 } as const;
+/** The house holds misc_spitroast 5608, which cooks nothing (maps/m50_50.jm2, cooking.rs2:2), and the nearest cooking fire is
+ *  53 steps or more from each stand of the river. The bench cases extra:fish-cook-lumbridge-* need this to be true. */
+export const LUMBRIDGE_FIRE_COOKS: boolean = false;
+/** Refuses the cooks of the river row before it buys or walks anything. A run that only gets the kit needs no fire. */
+export function checkRiverFire(cfg: Pick<NormalizedGatherConfig, 'args' | 'env'>, cooks = LUMBRIDGE_FIRE_COOKS): void {
+    if (cooks || resolveSetting(cfg, 'FISH_COOK_99') !== '1' || resolveSetting(cfg, 'FISH_KIT_ONLY')) return;
+    throw Error('FISH_COOK_99=1 with FISH_BANK=lumbridge: no cooking fire is beside the river. Use FISH_BANK=shilo FISH_COOK_FIRE=1.');
+}
 /** The one door of the fire house. It shuts itself 500 ticks after each open (doors.rs2 open_door). */
 export const LUMBRIDGE_FIRE_DOOR = { x: 3246, z: 3244 } as const;
 const inFireHouse = (p: { worldX: number; worldZ: number }) => p.worldX >= 3243 && p.worldX <= 3248 && p.worldZ >= 3244 && p.worldZ <= 3248;
@@ -6247,7 +6255,8 @@ export async function runFishingSession(s: Session, cfg: NormalizedGatherConfig,
             if ((rawMethod === 'karambwanji' || rawMethod === 'karambwan') && (resolveSetting(cfg, 'BANKED') === '1' || cfg.handling === 'bank')) {
                 return runBankedKarambwanFishing(s, rawMethod, cfg, stop);
             }
-            if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);
+            if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') checkRiverFire(cfg);
+    if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);
             if (
                 (rawMethod === 'fly' || rawMethod === 'riverBait') &&
                 (resolveSetting(cfg, 'BANKED') === '1' || resolveSetting(cfg, 'FISH_BANK') === 'shilo' || cfg.handling === 'bank')

@@ -191,6 +191,9 @@ const EXTRA_SHOP_GATES: Readonly<Record<string, { readonly requiresQuest?: strin
     herbloreshopogre: { requiresQuest: 'Watchtower' },
 };
 
+// Rasool sells at twice the item value (quest_deserttreasure.npc, shop_sell_multiplier 2000). Trade needs no quest.
+const SHOP_PRICE_FACTORS: Readonly<Record<string, number>> = { rasoolshop1: 2 };
+
 // Zanaris realm shops require Lost City + fairy-ring entry; only VERIFIED_SPECIAL_SHOP_PROFILES (jukat_dagger) handle that.
 let cachedShopIndex: Map<number, ShopCatalogEntry[]> | undefined;
 
@@ -233,7 +236,7 @@ export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalo
                 itemId: meta.id,
                 stock: row.count,
                 restockTicks: row.restockTicks,
-                cost: Math.max(1, meta.cost),
+                cost: Math.max(1, meta.cost * (SHOP_PRICE_FACTORS[shop.inv] ?? 1)),
                 ...(tile ? { tile } : {}),
                 ...(gate ?? {}),
             });

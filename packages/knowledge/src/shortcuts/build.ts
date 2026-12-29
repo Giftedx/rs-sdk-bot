@@ -10,7 +10,7 @@ import { kindOf, mapAssumptions, minimize, rollFailed } from './assumptions';
 import { freeQuestEdges } from '../free-quest';
 import { runAll } from './interpreter';
 import { parseScripts, stripComments } from './parser';
-import { MAX_CAPPED, MAX_RUNS, MOVE_TEXT, OPS, skipBuildFile } from './tables';
+import { MAX_CAPPED, MAX_RUNS, MOVE_TEXT, OPS, skipBuildFile, STILL_PROCS } from './tables';
 import {
     Unsupported,
     type BuildInput, type BuildOutput, type Coord, type Ctx, type Placement, type RunResult,
@@ -33,7 +33,7 @@ export function movingScripts(scripts: Map<string, Script>): Set<string> {
             queue.push(k);
             continue;
         }
-        if (t.includes('~')) for (const m of t.matchAll(/~(\w+)/g)) addCaller(`proc,${m[1]}`, k);
+        if (t.includes('~')) for (const m of t.matchAll(/~(\w+)/g)) if (!STILL_PROCS.has(m[1]!)) addCaller(`proc,${m[1]}`, k);
         if (t.includes('@')) for (const m of t.matchAll(/@(\w+)/g)) addCaller(`label,${m[1]}`, k);
         if (t.includes('queue(')) for (const m of t.matchAll(/\b(?:weak|strong|long)?queue\((\w+)/g)) addCaller(`queue,${m[1]}`, k);
     }

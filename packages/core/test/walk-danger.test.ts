@@ -257,7 +257,7 @@ test('Lumbridge to Draynor bank: closing every hunter shuts the castle grounds i
     const p = walkProfile(acct, { energy: 100 });
     const spawns = harmSpawns(p, walkExposure(p, 0, cornerTiles(from, pf.findLongPath(0, from.x, from.z, to.x, to.z, 500)), { reach: npcReach(grid, pf.getDoorAt) }));
     expect(spawns.length).toBeGreaterThan(0);
-    expect(spawns.every(s => s.id === 917)).toBe(true); // Jail guard
+    expect(spawns.every(s => [917, 447, 448, 449].includes(s.id))).toBe(true); // Jail guards (draynor.npc)
     const end = (avoidHarm: true | typeof spawns) => {
         const c = guardRoute(grid, { ...acct, avoidHarm }, [from, to], () => cornersOf(pf.findLongPath(0, from.x, from.z, to.x, to.z, 500)));
         const last = c?.[c.length - 1];
@@ -376,10 +376,10 @@ test('Lumbridge to Draynor bank: routeHarm prices the walk round the deadly jail
     const from = { x: 3222, z: 3218, level: 0 }, to = { x: 3092, z: 3243, level: 0 };
     const acct = { skills: { attack: 1, strength: 1, defence: 1, hitpoints: 10 }, varps: {}, items: [], counts: {}, coins: 0 };
     const p = walkProfile(acct, { energy: 100 });
-    // The bare path crosses the jail guards north of the jail (multi-combat, burst 6, floor line 12 over 10 HP).
+    // The bare path crosses a jail guard at the jail (max hit 3): 11 Hitpoints are needed over 10.
     const bareExp = walkExposure(p, 0, cornerTiles(from, pf.findLongPath(0, from.x, from.z, to.x, to.z, 500)), { reach });
     expect(bareExp.zones[0]!.name).toBe('Jail guard');
-    expect(walkVerdict(p, bareExp)).toMatchObject({ verdict: 'refuse', needHeal: 0 });
+    expect(walkVerdict(p, bareExp)).toMatchObject({ verdict: 'refuse', need: 11, needHeal: 1 });
     const prevService = process.env.ROUTE_SERVICE;
     process.env.ROUTE_SERVICE = '0';
     try {

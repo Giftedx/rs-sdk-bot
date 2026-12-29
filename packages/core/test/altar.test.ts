@@ -452,7 +452,7 @@ test('an underground travel start counts at its surface distance in the altar ra
     pickBestAltar(world as never, { x: 2527, z: 3413, level: 0 }, weak, { routeOpts: { deadline: performance.now() + 5_000 } });
     expect(loadTravel().some(t => t.from && t.from.z >= 6400 && t.to.z < 6400 && Math.abs(t.to.x - 3226) <= 2 && Math.abs(t.to.z - 3108) <= 2)).toBe(true);
     expect(order[0]).toBe('2617,3308');
-    expect(order.indexOf('3243,3206')).toBeGreaterThan(order.indexOf('2694,3461'));
+    expect(order.indexOf('3243,3208')).toBeGreaterThan(order.indexOf('2694,3461'));
 });
 
 // From underground, a travel that starts on the surface counts at its surface distance too: in the Ardougne sewers the

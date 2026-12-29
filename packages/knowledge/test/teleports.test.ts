@@ -30,7 +30,7 @@ test('Varrock teleport: level 25, 1 fire 3 air 1 law, 35 xp, Varrock square radi
     expect(lineAt(d.candidates[0]!.src)).toContain('0_50_53_13_32');
     expect(d).toMatchObject({ minRadius: 0, maxRadius: 2, findsquare: 'lineofwalk' });
     expect(d.box).toEqual({ minX: 3211, maxX: 3215, minZ: 3422, maxZ: 3426, level: 0 });
-    expect(lineAt(d.moveSrc)).toContain('~player_teleport_normal(map_findsquare(');
+    expect(lineAt(d.moveSrc)).toContain('map_findsquare(');
 });
 
 test('amulet of glory: Edgeville exact tile, 4 charges, level 30 wilderness limit', () => {

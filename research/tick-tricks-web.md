@@ -249,7 +249,7 @@ throughput per 3-tick cycle, so it pays only when the main account must train bo
 | Bones on an altar (gilded altar, POH) | POH came in 2006. The only altar script restores points (`c/skill_prayer/scripts/altar.rs2:1-20`) | **no** |
 | Ectofuntus | no `ectofuntus` script; Ghosts Ahoy is not in `c/quests/` | **no** |
 | Bury bones | `bury_bone.rs2:10-15`: `p_delay(0)`, so 2 ticks per bone. Dragon bones 72 XP (`configs/bones.obj:82`) | code: 36 XP per tick (900 at x25) |
-| Prayer flicking | 5-tick drain timer, cleared when all prayers are off (`skill_prayer/scripts/prayer.rs2:30-43,163`) | code (`research/tricks-plan.md`) |
+| Prayer flicking | No gain: each active prayer drains on every tick, also on the tick that turns it on (`skill_prayer/scripts/prayer.rs2:33-36`) | code (`research/tricks-plan.md`) |
 | Quest XP | Holy Grail and other quests (`research/quest-xp.md`) | code |
 
 ## 11. Runecraft
@@ -441,7 +441,7 @@ uses one of the two and the next action uses the other.
 | Weapon switch | code: keeps the timer | Equip does not touch `%action_delay` (`c/player/scripts/equip.rs2:10-66`); the timer comes from the weapon that hit (`player_melee.rs2:56-60`) | A faster weapon does not shorten a running cooldown | none |
 | Special attacks | code: members only | `specwep.rs2:2` checks `map_members`. Energy 1,000, +100 every 50 ticks (`combat.constant:1-3`). Dragon dagger, longsword, mace, spear, halberd and battleaxe, magic shortbow and longbow, rune thrownaxe, rune claws, Excalibur (`player_special_attack.rs2:20-30`, `specwep.rs2:52-105`). No granite maul | Dragon battleaxe and Excalibur are instant buttons that do not touch the timer | none priced |
 | Ranged rapid style | code | 1 tick off the weapon's attack rate (`player_ranged.rs2:22-23`); shortbows default to 4 (`combat.param:76-78`) | magic shortbow 3 | `ranged-dragons` |
-| Prayer toggle in one tick | code: zero drain | Prayer drains on a 5-tick timer; turning off the last prayer clears it (`c/skill_prayer/scripts/prayer.rs2:30-44, 163-174`). Off and on in one tick restarts the timer, so the drain count never grows. Each toggle runs `p_clearpendingaction` (`prayers/protectfrommelee.rs2:8`), so the attack must be clicked again (3 inputs a tick) | Protect from Melee with no drain | Quest fights that need Protect from Melee (Demon Slayer, Prince Ali's jail) |
+| Prayer toggle in one tick | code: no gain | Each active prayer drains on every tick, also on the tick that turns it on (`c/skill_prayer/scripts/prayer.rs2:33-36`). Each toggle runs `p_clearpendingaction` (`prayers/protectfrommelee.rs2:8`), so the attack must be clicked again (3 inputs a tick) | Protect from Melee on the attack ticks only, for a quarter of the points | Quest fights that need Protect from Melee (Demon Slayer, Prince Ali's jail) |
 | Prayer and special energy pause | code | The drain and regen timers are normal timers, which need access (`e/engine/entity/Player.ts:938, 1069`): they stop while a bank or dialog is open or the player is delayed | — | — |
 
 #### 18.1.1 Splash-superheat, measured and priced

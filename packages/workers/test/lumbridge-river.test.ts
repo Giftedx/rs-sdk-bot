@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, checkRiverFire, lumbridgeKitLack, lumbridgeLoad, LUMBRIDGE_FIRE, LUMBRIDGE_FIRE_COOKS, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, waitPastLevelBox } from '../src/gather/fishing';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { safeStop } from '../../../scripts/route/retry-safe-stop';
@@ -428,4 +428,16 @@ test('only FISH_BANK=lumbridge starts the river loop', () => {
     const src = readFileSync(join(import.meta.dir, '../src/gather/fishing.ts'), 'utf8');
     expect(src.split('return runLumbridgeFlyCooking(').length).toBe(2);
     expect(src).toContain(`if (rawMethod === 'fly' && resolveSetting(cfg, 'FISH_BANK') === 'lumbridge') return runLumbridgeFlyCooking(s, cfg, stop);`);
+});
+
+test('the river loop refuses the cooks while the house beside the river has no cooking fire', () => {
+    const content = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');
+    const map = readFileSync(join(content, 'maps/m50_50.jm2'), 'utf8').split('==== LOC ====')[1]!.split('====')[0]!;
+    const locs = [...map.matchAll(/^0 (\d+) (\d+): (\d+)/gm)].filter(m => 3200 + Number(m[1]) === LUMBRIDGE_FIRE.x && 3200 + Number(m[2]) === LUMBRIDGE_FIRE.z).map(m => Number(m[3]));
+    expect(locs.includes(LUMBRIDGE_FIRE.id)).toBe(LUMBRIDGE_FIRE_COOKS);
+    const cook = { args: [], env: { FISH_COOK_99: '1' } };
+    expect(() => checkRiverFire(cook, false)).toThrow('no cooking fire is beside the river');
+    checkRiverFire(cook, true);
+    checkRiverFire({ args: [], env: { FISH_COOK_99: '1', FISH_KIT_ONLY: '3109/3167' } }, false);
+    checkRiverFire({ args: [], env: {} }, false);
 });

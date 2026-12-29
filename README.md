@@ -17,7 +17,7 @@ There are two attempts at Overall. The [Iron Man runner](scripts/ironman-live-ru
 | Goal | What counts |
 |---|---|
 | Win skill boards | Give a [specialist](packages/core/src/specialist-boards.ts) a fresh clock when its route can beat the record. Check the rank after the run. |
-| Complete every quest | Read the journals across owned accounts. The [public boards](packages/planner/src/public-hiscores.json) require 147 Quest Points for a single runner. |
+| Complete every quest | Read the journals across owned accounts. The [public boards](packages/planner/src/public-hiscores.json) hold the points of a single runner: our 69 routed quests give 147, and the game has 161 from 77 quests. |
 | Collect useful items and best-in-slot gear | Trace each item to a route, unlock or combat kit. The [supply bill](packages/planner/src/supply-bill.ts) covers named needs. The full collection is wider. |
 | Hold the Wilderness | Max the army's seven combat skills and fight with melee, Ranged and Magic. At the Lava Maze, protect access to the two runite rocks and get the ore home. Count kills and control separately. |
 
@@ -140,7 +140,7 @@ Our local server changes affect practice only.
 
 The [public hiscore schema](packages/planner/src/public-hiscores.json) tracks Max's deployed content. Revision 289 alone does not identify the cache format or the enabled skills.
 Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains category 21. The SDK defaults to 10× XP for Slayer and 25× for other skills.
-Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
+Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from the 69 quests that have a route. The game has 161 points from 77 quests.
 
 A run with `--ready-only` plays a row only after its practice proof is in `scripts/ironman-live-run/ready-rows.json`. It waits logged out at the first row that is not ready.
 An account whose order has `cuts` in `packages/planner/src/ironman-seeds.json` also needs its own whole practice route in `orders` of that file.

@@ -25,7 +25,7 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '3433,3552': [22, 3.8], // banshees
     '3485,3489': [60, 4.5], // werewolves
     '3206,3204': [2, 0.3], // rats
-    '3029,3305': [8, 12.9], // cows
+    '3029,3305': [8, 22.5], // cows
     '3018,3294': [3, 8.3], // birds
     '3292,3297': [17, 7.1], // scorpions
     '3124,9861': [30, 17.5], // zombies

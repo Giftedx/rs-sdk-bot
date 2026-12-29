@@ -360,11 +360,13 @@ export function weaponRange(id: number, names = getObjNames()): number | undefin
     return range || undefined;
 }
 // The bow special: the magic longbow's when the kit carries one (pvp_magic_longbow.rs2: no hit roll, +10 Ranged levels
-// to its max hit, 10 tiles), else the magic shortbow's (two arrows, accuracy x10/7, 7 tiles). Both cost 35%.
+// to its max hit, 10 tiles), else the magic shortbow's (two arrows, accuracy x10/7, 7 tiles). The cost comes from the gear data (sa_energy).
+/** The special energy of a weapon, of 1000 (knowledge/gear.json `special.energy`). */
+const specEnergy = (id: number, names = getObjNames()): number => gearByDebugname().get(names.get(id) ?? '')?.special?.energy ?? 1000;
 export function bowSpec(kit: Kit, names = getObjNames()): SpecConfig | undefined {
     const ids = kit.ranged ?? [];
     const bow = ids.find(id => names.get(id) === 'magic_longbow') ?? ids.find(id => names.get(id) === 'magic_shortbow');
-    return bow === undefined ? undefined : { kit: [bow], bar: 'combat_bow:specbar', cost: 350, below: 0.5, style: 'ranged' };
+    return bow === undefined ? undefined : { kit: [bow], bar: 'combat_bow:specbar', cost: specEnergy(bow, names), below: 0.5, style: 'ranged' };
 }
 // A turn's ranged weapons: the magic shortbow when the kit carries it with the longbow (4 ticks, 3 on rapid, against
 // the longbow's 6); the longbow is the special's.

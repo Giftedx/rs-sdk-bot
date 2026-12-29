@@ -484,7 +484,7 @@ try {
             await cross('tunnel down', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
             await q.converse([], () => !q.dialogOpen(), 30);
         }
-        await q.talk('nilhoof', /^nilhoof$/i, [], () => q.msgCount(/gives you some food/i) > 0 || q.sawText(/so you still live/i), { x: 2315, z: 9805 }, 60);
+        await q.talk('nilhoof', /^niloof$/i, [], () => q.msgCount(/gives you some food/i) > 0 || q.sawText(/so you still live/i), { x: 2315, z: 9805 }, 60);
         q.milestone(6);
     }
     if (from('witch')) {

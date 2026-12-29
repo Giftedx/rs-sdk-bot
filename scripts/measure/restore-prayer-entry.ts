@@ -27,5 +27,5 @@ try{
  console.log('PRAYER_RESTORE_ENTRY '+JSON.stringify({before,after,drained}));
 }finally{drained=await settle([s],drained,'practice Prayer entry drain');}
 if(!drained||stopped()){console.log('RESULT fail practice Prayer drain or cancellation');process.exit(1);}
-const result=await runAioLogistics(name,['restore-prayer','ALTAR=3243,3205'],{...process.env,PRAYER_GUARD:'0'});
+const result=await runAioLogistics(name,['restore-prayer','ALTAR=3243,3208'],{...process.env,PRAYER_GUARD:'0'});
 process.exit(/^RESULT ok(?: |$)/.test(result)&&!stopped()?0:1);

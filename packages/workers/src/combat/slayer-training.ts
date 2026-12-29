@@ -16,7 +16,10 @@ import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
-import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { splatReader } from '../../../core/src/own-hitsplats';
+import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
+import { npcThreat } from '../../../knowledge/src/npc-threat';
 import { questFlags } from '../../../core/src/quest-status';
 import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
@@ -36,7 +39,6 @@ import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT,
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
-import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { slayerBones } from './slayer-bones';
@@ -219,6 +221,8 @@ const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
     'greater demons', 'vampires', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
     'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
+    // Lumbridge Swamp caves: a light source is needed there, and a wall beast needs a spiny helmet (slayer_equipment.rs2).
+    'wall beasts', 'cave slime', 'cave bugs',
 ]);
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies', 'turoth', 'kurask']);
 const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds', 'black demons']);
@@ -2429,6 +2433,24 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
     return true;
 }
 
+/** A camp whose monsters hit with melee only takes the protection on the attack ticks. */
+export const slayerPulses = (protection: number, ids: readonly number[]): boolean =>
+    protection === PROTECT.melee && ids.every(id => (npcAttackStyles().get(id) ?? ['melee']).every(style => style === 'melee'));
+
+/** What the pulse reads from the state of one tick, or null for an account that cannot use the prayer. */
+export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean) {
+    const prayers = state?.prayers;
+    if (!state?.player || state.player.isDead || !prayers?.activePrayers || (prayers.prayerLevel ?? 0) < prayerLevelOf(prayer)) return null;
+    const self = resolveSelfSlot(state, client);
+    return {
+        attackers: state.nearbyNpcs.filter(n => n.hp !== 0 && isNpcTargetingMe(state, n, self)).map(n => ({ index: n.index, id: n.id })),
+        hits: poisonOnly ? [] : (state.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').map(e => ({ tick: e.tick, damage: e.damage })),
+        protectOn: !!prayers.activePrayers[prayer],
+        points: prayers.prayerPoints ?? 0,
+        dialogOpen: !!state.dialog?.isOpen,
+    };
+}
+
 async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
     const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
@@ -2530,15 +2552,18 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         }
         if (!stop()) await walk(site, 4);
     };
-    // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
-    // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
-    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
+    // A melee camp gets the protection on the attack ticks only (prayer-guard/pulse.ts), and the guard protects the ways by
+    // the monsters in view. The other camps hold the protection: Magic for the infernal mages, Missiles for the dagannoths.
+    const pulsed = slayerPulses(protection, site.ids);
+    const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection));
+    let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
-    // The prayer guard keeps one boost (Ultimate Strength) beside the protection prayer. This adds Incredible Reflexes at
-    // no point cost: 12 bench seeds each gave 1.6 to 2.8 % fewer ticks a kill on wolves, blue dragons and hellhounds, none
-    // on cave crawlers. It holds the guard, so each trip, walk and drink releases it first.
-    let offence: ReturnType<typeof createMeleeBossFlick> | undefined;
+    // Strength and Attack prayers save 1.6 to 2.8 % of the ticks of a kill and drain two points where the protection drains
+    // one, and an altar trip takes about 200 ticks. So the hunt has none. The pulse holds the guard: each trip and walk
+    // releases it first.
+    let pulse: ReturnType<typeof createProtectPulse> | undefined;
+    const endPulse = () => pulse?.release(prayer !== null);
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     let others: number | undefined;
     const exit = task.name === 'dagannoth' ? dagannothExitWatch() : undefined;
@@ -2549,16 +2574,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
-        prayer ??= protectSessionPrayer(s.sdk, protection);
-        offence = createMeleeBossFlick({
+        prayer ??= forceProtect();
+        const splats = splatReader();
+        pulse = createProtectPulse({
             tick: () => s.tick(),
-            st: () => s.sdk.getState(),
-            togglePrayer: prayerIndex => s.direct?.({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
-            holdPrayer: () => holdSessionPrayer(s.sdk),
-            protectIndex: protection,
-            attackSpeed: inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false),
+            toggle: prayerIndex => s.direct?.({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+            hold: () => holdSessionPrayer(s.sdk),
+            rate: id => npcThreat(id)?.attackRate ?? 4,
+            prayer: protection,
+            steady: !pulsed,
         });
-        let lastFightAt = -99;
         const rooms = CAMP_ROOMS[task.name] !== undefined;
         const plan = burrow || rooms || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
@@ -2617,7 +2643,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     return credited;
                 }
                 if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
-                    offence.release();
+                    endPulse();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                     await enterSite();
                     since = campFrom = s.tick();
@@ -2626,7 +2652,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             }
             if (site === GROWN_DRAGON_CAMP && ((player.hp ?? 99) <= GROWN_DRAGON_LEAVE_HP && !slayerFoodHeal(s.sdk.getInventory()) || !bones.pay())) {
                 console.log('SLAYER_GROWN_DRAGONS ' + JSON.stringify({ kills: credited, left: task.left - credited, hp: player.hp }));
-                offence.release();
+                endPulse();
                 site = crowd.site;
                 await enterSite();
                 activeSite = site;
@@ -2638,9 +2664,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             }
             // Not only after a kill: the points also fall on the walks and waits between two kills.
             if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined)) {
-                offence.release();
+                endPulse();
                 if (deferProtect) { prayer?.release(); prayer = null; }
                 await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
+                if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
                 // Each way into the hellhound chambers needs a dose of its own.
@@ -2649,7 +2676,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 activeSite = site;
                 skipNpcUntil.clear();
                 emptySince = victim = lostAt = undefined;
-                if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection);
+                if (deferProtect && !stop()) prayer ??= forceProtect();
                 since = campFrom = s.tick();
                 continue;
             }
@@ -2685,7 +2712,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)) {
-                offence.release();
+                endPulse();
                 const tripFrom = s.tick(), teleport = canCastCamelot(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
                 // The walk out along the coast costs about 80 ticks. The missile prayer stays on until the teleport lands.
                 if (!teleport) await leaveLighthouseCavern(s, stop);
@@ -2700,7 +2727,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 await enterSite();
                 console.log('DAGANNOTH_FOOD_TRIP ' + JSON.stringify({ ticks: s.tick() - tripFrom, left: task.left - credited, teleport }));
-                prayer = protectSessionPrayer(s.sdk, protection);
+                prayer = forceProtect();
                 victim = undefined;
                 lostAt = undefined;
                 since = campFrom = s.tick();
@@ -2746,10 +2773,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     active = undefined;
                 }
             }
-            // The boosts stay on across the short gap between two kills.
-            if (active) lastFightAt = now;
-            const toggled = now - lastFightAt <= 5 && offence.tick(!!state.dialog?.isOpen);
-            if (now - lastFightAt > 5) offence.release();
+            const toggled = pulse.tick();
             const noFight = victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0);
             if (await bones.take(noFight)) continue;
             if (bones.bury(noFight)) {
@@ -2801,6 +2825,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (!near(s, activeSite, 2) && now - lastRepositionAt >= 15) {
                         lastRepositionAt = now;
                         emptySince = now;
+                        endPulse();
                         if (rooms) await walkLocal(s, activeSite, 2, stop, 100);
                         else await walk(activeSite, 2);
                         continue;
@@ -2812,6 +2837,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         activeSite = { ...patrol, ids: site.ids };
                         lastPatrolAt = now;
                         emptySince = undefined;
+                        endPulse();
                         await walkLocal(s, activeSite, 3, stop, 100);
                         continue;
                     }
@@ -2857,8 +2883,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         throw Error('Slayer hunt stopped');
     } finally {
         eater.eatAtHp = undefined;
-        offence?.release();
+        endPulse();
         prayer?.release();
+        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats() }));
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         if (fightTicks) {
             fightTicks.dispose();

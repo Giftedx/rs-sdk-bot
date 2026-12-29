@@ -3203,8 +3203,8 @@ test.concurrent('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and o
       bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
       get inventory(){return inv;},
       get nearbyLocs(){
-        if(player.worldZ<9000)return [];
-        if(Math.max(Math.abs(player.worldX-3152),Math.abs(player.worldZ-9578))<=14)return [zanarisBank];
+        if(player.worldZ>4800)return [];
+        if(Math.max(Math.abs(player.worldX-2384),Math.abs(player.worldZ-4458))<=14)return [zanarisBank];
         return [cosmicRuin];
       },
       equipment:[{id:772,slot:3,count:1}],
@@ -3231,9 +3231,9 @@ test.concurrent('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and o
         findNearbyLoc:()=>undefined,
         findPath:(x,z)=>({success:true,reachedDestination:true,waypoints:[{x,z}]}),
         sendInteractLoc:async(_x,_z,id)=>{
-          if(id===zanarisBank.id){player.worldX=3152;player.worldZ=9578;st.bank.isOpen=true;generation++;return {success:true,data:{routed:true}};}
+          if(id===zanarisBank.id){player.worldX=2384;player.worldZ=4458;st.bank.isOpen=true;generation++;return {success:true,data:{routed:true}};}
           if(id===2484){directAltars++;const n=inv.filter(i=>i.id===1436).length;inv=inv.filter(i=>i.id!==1436);inv.push({slot:inv.length,id:564,count:n*2});xp+=Math.floor(n*8*25);slots();return {success:true,data:{routed:true}};}
-          if(id===2471){directPortals++;player.worldX=3173;player.worldZ=9501;return {success:true,data:{routed:true}};}
+          if(id===2471){directPortals++;player.worldX=2405;player.worldZ=4381;return {success:true,data:{routed:true}};}
           return {success:false};
         },
         sendUseItemOnLoc:async()=>{player.worldX=2162;player.worldZ=4833;return {success:true,data:{routed:true}};},

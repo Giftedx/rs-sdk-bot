@@ -20,6 +20,7 @@
 // plan-row-live.ts runs the host's errands as a `foraging spawn` step (packages/workers/src/gather/foraging.ts runSpawn,
 // which banks each trip) right before the host step.
 import { readFileSync } from 'node:fs';
+import { shopSellers } from '../../packages/core/src/shop-index';
 import { join, resolve } from 'node:path';
 import { LOC_SOURCES, PICK_SOURCES } from '../../packages/core/src/gather';
 import { wildernessLevel } from '../../packages/core/src/danger';
@@ -234,13 +235,10 @@ export function questerKey(text: string): string | undefined {
     return /^[a-z]+$/.test(m[1]!) ? m[1] : undefined;
 }
 
-let shopStock: Map<string, number> | undefined;
-/** The largest stock of an item in any shop (knowledge/shops.json, by item debugname), 0 when no shop sells it. */
+/** The largest stock of an item in any shop that the route can reach (core shop-index), 0 when no such shop sells it. */
 export function maxShopStock(id: number): number {
-    shopStock ??= (JSON.parse(readFileSync(join(resolve(import.meta.dir, '..', '..'), 'knowledge', 'shops.json'), 'utf8')) as { stock: { item: string; count: number }[] }[])
-        .flatMap(shop => shop.stock).reduce((m, r) => m.set(r.item, Math.max(m.get(r.item) ?? 0, r.count)), new Map<string, number>());
     const name = catalogItem(id)?.debugname;
-    return name ? shopStock.get(name) ?? 0 : 0;
+    return name ? Math.max(0, ...(shopSellers().get(name) ?? []).map(s => s.stock)) : 0;
 }
 /**
  * The shop items of a sweep that no shop stocks in the needed count but the ground has, as ground gathers. Wydin and the

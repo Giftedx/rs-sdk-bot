@@ -383,13 +383,13 @@ export function miscHeld(stage: number): readonly number[] {
 
 // Witch's House: %ballquest (varp 226), quests/quest_ball/configs/quest_ball.constant:1-6 and quest.constant:5. The
 // active lines of ball_journal.rs2, from the highest stage down. Stages 3 and 5 (the diary read after the mouse) show
-// one text (ball_journal.rs2:30-33): the parser names 3, and quest-ball.ts runs both alike.
+// one text: the parser names 3, and quest-ball.ts runs both alike. Stages 1 and 2 (the magnet found) also show one
+// text: the parser names 1, the sweep withdraws a banked magnet, and quest-ball.ts skips the cupboard with one in the pack.
 export function ballJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 7;
     if (/Now the shapeshifter is dead I should return the boy's ball/i.test(text)) return 6;
-    if (/I have worked out how to unlock the back door to the garden/i.test(text)) return 3;
-    if (/I have found a magnet in a cupboard in the basement/i.test(text)) return 2;
+    if (/I should avoid the witch to reach the shed with the ball/i.test(text)) return 3;
     if (/I should find a way into the garden where the ball is/i.test(text)) return 1;
     if (/I can start this quest by speaking to the little boy/i.test(text)) return 0;
     return undefined;
@@ -2475,7 +2475,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     ball: {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7, inPlace: ballInPlace,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
-        held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
+        held: (stage) => (stage === 1 || stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
     regicide: {
         key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld,

@@ -23,6 +23,12 @@ test('Entrana, Mage Arena cellar, Lighthouse, and Ape Atoll sellers are off the 
     expect((shopSellers().get('staff_of_air') ?? []).map(s => s.npc)).toContain('Zaff');
     expect((shopSellers().get('ring_mould') ?? []).map(s => s.npc)).toContain('Rommik');
     expect((shopSellers().get('ring_mould') ?? []).map(s => s.npc)).toContain('Dommik');
+    // Port Phasmatys is behind the ghosts' toll; Ali Morrisane and the market seller of Pollnivneach open their shops from their talk alone.
+    const buckets = (shopSellers().get('bucket_empty') ?? []).map(s => s.shop);
+    expect(offMap({ x: 3658, z: 3477, level: 0 })).toBe(true);
+    for (const shop of ['ahoy_generalshop', 'feud_morrisanes', 'pollnivneach_generalstore']) expect(buckets).not.toContain(shop);
+    for (const shop of ['generalshop3', 'arheinstore']) expect(buckets).toContain(shop);
+    expect((shopSellers().get('beer') ?? []).map(s => s.shop)).not.toContain('fd_bandit_bar');
 });
 
 test('shopSellers caches built sellers and invalidates when source files change', async () => {
@@ -43,7 +49,7 @@ test('shopSellers caches built sellers and invalidates when source files change'
         expect(first.get('hammer')?.[0]?.shop).toBe('general_store');
         // The window title keys the shop's open record (shop-seen.ts), whichever line of the block holds it.
         expect(first.get('hammer')?.[0]?.title).toBe('Keeper General Store');
-        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(7);
+        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(8);
 
         const hit = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(hit.get('hammer')?.[0]?.npc).toBe('Keeper');

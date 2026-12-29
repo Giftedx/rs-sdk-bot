@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'bun:test';
+import { createProtectPulse, PULSE_OVERDUE_TICKS, protectPulse, type PulseView } from '../src/prayer-guard/pulse';
+
+/** One NPC against the pulse, in the order of the engine: inputs, NPC attack, prayer timer. `lag`: ticks that a button is late. */
+function fight(o: { ticks: number; rate: number; param?: number; first?: number; lag?: number; steady?: boolean; reachUntil?: number }) {
+    let now = 0, on = false, counter = 0, spent = 0, taken = 0, attacks = 0;
+    const inbox: number[] = [];
+    let view: PulseView = { attackers: [], hits: [], protectOn: false, points: 99, dialogOpen: false };
+    let next = o.first ?? 3;
+    const pulse = createProtectPulse({
+        tick: () => now, view: () => view, rate: () => o.param ?? o.rate, steady: o.steady,
+        toggle: () => inbox.push(now + 1 + (o.lag ?? 0)), hold: () => ({ release() {} }),
+    });
+    for (now = 1; now <= o.ticks; now++) {
+        while (inbox.length && inbox[0]! <= now) { inbox.shift(); on = !on; }
+        const hits: { tick: number; damage: number }[] = [];
+        if (now >= next && now <= (o.reachUntil ?? Infinity)) { attacks++; const damage = on ? 0 : 5; taken += damage; hits.push({ tick: now, damage }); next = now + o.rate; }
+        if (on) { counter += 12; if (counter >= 60) { spent++; counter -= 60; } }
+        view = { attackers: [{ index: 7, id: 49 }], hits, protectOn: on, points: 99 - spent, dialogOpen: false };
+        pulse.tick();
+    }
+    return { spent, taken, attacks, stats: pulse.stats(), pulse, view: () => view };
+}
+
+describe('the protection pulse', () => {
+    test('is on for each attack and costs a quarter of a prayer that stays on', () => {
+        const pulsed = fight({ ticks: 400, rate: 4 }), steady = fight({ ticks: 400, rate: 4, steady: true });
+        expect(pulsed.attacks).toBe(100);
+        expect(pulsed.taken).toBe(0);
+        expect(steady.taken).toBe(0);
+        expect(steady.spent).toBe(79);
+        expect(pulsed.spent).toBeLessThanOrEqual(21);
+    });
+
+    test('learns an attack rate that is faster than the param', () => {
+        const r = fight({ ticks: 200, rate: 4, param: 6 });
+        expect(r.taken).toBeLessThanOrEqual(5);
+        expect(r.stats.missed).toBeLessThanOrEqual(1);
+    });
+
+    test('goes on earlier when the buttons arrive a tick late', () => {
+        const r = fight({ ticks: 400, rate: 6, lag: 1 });
+        expect(r.stats.lead).toBe(1);
+        expect(r.taken).toBeLessThanOrEqual(15);
+    });
+
+    test('goes off when the NPC stops attacking', () => {
+        const r = fight({ ticks: 60, rate: 4, reachUntil: 20 });
+        expect(r.view().protectOn).toBe(false);
+        expect(r.spent).toBeLessThan(6);
+    });
+
+    test('an attacker with no attack yet and two attackers keep it on; no attacker keeps it off', () => {
+        const v = (n: number): PulseView => ({ attackers: Array.from({ length: n }, (_, i) => ({ index: i, id: 49 })), hits: [], protectOn: false, points: 50, dialogOpen: false });
+        const p = protectPulse({ rate: () => 4 });
+        expect(p.want(10, v(0))).toBe(false);
+        expect(p.want(11, v(1))).toBe(true);
+        expect(p.want(11 + PULSE_OVERDUE_TICKS + 1, v(1))).toBe(false);
+        expect(p.want(30, v(2))).toBe(true);
+        expect(p.want(31, { ...v(2), points: 0 })).toBe(false);
+    });
+
+    test('release turns the prayer off once and gives the guard back', () => {
+        const sent: number[] = [];
+        let held = 0;
+        const view: PulseView = { attackers: [{ index: 1, id: 49 }], hits: [], protectOn: true, points: 50, dialogOpen: false };
+        const p = createProtectPulse({ tick: () => 5, view: () => view, rate: () => 4, toggle: i => sent.push(i), hold: () => { held++; return { release() { held--; } }; } });
+        expect(p.release()).toBe(false);
+        expect(p.tick()).toBe(false);
+        expect(held).toBe(1);
+        expect(p.release()).toBe(true);
+        expect(p.release()).toBe(false);
+        expect([sent, held]).toEqual([[14], 0]);
+    });
+
+    test('an open window is closed for protection only', () => {
+        const sent: number[] = [];
+        let view: PulseView = { attackers: [], hits: [], protectOn: true, points: 50, dialogOpen: true };
+        const p = createProtectPulse({ tick: () => 5, view: () => view, rate: () => 4, toggle: i => sent.push(i), hold: () => ({ release() {} }) });
+        expect(p.tick()).toBe(false);
+        view = { ...view, attackers: [{ index: 1, id: 49 }], protectOn: false };
+        expect(p.tick()).toBe(true);
+        expect(sent).toEqual([14]);
+    });
+});

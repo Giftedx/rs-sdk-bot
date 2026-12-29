@@ -14,7 +14,7 @@ export const DEFAULT_SHOP_CACHE = join(repoRoot, '.practice', 'cache', 'shop-sel
 export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number; restockTicks?: number; title?: string };
 
 // Entrana's sellers (Frincos's herblore shop, 2808,3342), Mage Arena cellar sellers (Lundail, 2534,4714), Lighthouse
-// sellers (Jossik, 2509,3639,1), and Ape Atoll sellers (Tutab, 2757,2770) sit off ordinary surface routing and AcquireItem's offMap check excludes them.
+// sellers (Jossik, 2509,3639,1), Ape Atoll sellers (Tutab, 2757,2770) and Port Phasmatys sellers sit off ordinary surface routing and AcquireItem's offMap check excludes them.
 export const ENTRANA = { minX: 2798, maxX: 2878, minZ: 3326, maxZ: 3394 };
 export const MAGE_ARENA_CELLAR = { minX: 2500, maxX: 2580, minZ: 4650, maxZ: 4780 };
 export const LIGHTHOUSE = { minX: 2500, maxX: 2520, minZ: 3625, maxZ: 3650 };
@@ -23,14 +23,19 @@ export const isEntrana = (t: Tile) => t.level === 0 && t.x >= ENTRANA.minX && t.
 export const isMageArenaCellar = (t: Tile) => t.level === 0 && t.x >= MAGE_ARENA_CELLAR.minX && t.x <= MAGE_ARENA_CELLAR.maxX && t.z >= MAGE_ARENA_CELLAR.minZ && t.z <= MAGE_ARENA_CELLAR.maxZ;
 export const isLighthouse = (t: Tile) => t.x >= LIGHTHOUSE.minX && t.x <= LIGHTHOUSE.maxX && t.z >= LIGHTHOUSE.minZ && t.z <= LIGHTHOUSE.maxZ;
 export const isApeAtoll = (t: Tile) => t.x >= APE_ATOLL.minX && t.x <= APE_ATOLL.maxX && t.z >= APE_ATOLL.minZ && t.z <= APE_ATOLL.maxZ;
-export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t) || isApeAtoll(t);
+// The barrier of Port Phasmatys opens for 2 ectotokens and an amulet of ghostspeak, or after Ghosts Ahoy (ghost_guard.rs2).
+export const PORT_PHASMATYS = { minX: 3650, maxX: 3711, minZ: 3456, maxZ: 3510 };
+export const isPortPhasmatys = (t: Tile) => t.x >= PORT_PHASMATYS.minX && t.x <= PORT_PHASMATYS.maxX && t.z >= PORT_PHASMATYS.minZ && t.z <= PORT_PHASMATYS.maxZ;
+export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t) || isApeAtoll(t) || isPortPhasmatys(t);
+// The bartender of the desert Bandit Camp refuses a trade before Desert Treasure sends the player to him (dt_bandits.rs2).
+const SHUT_SHOPS: ReadonlySet<string> = new Set(['fd_bandit_bar']);
 // NPCs that call ~openshop(...) in their script without setting param=owned_shop in .npc.
 const SCRIPT_SHOPS: Readonly<Record<number, { shop: string; title: string }>> = {
     545: { shop: 'craftingshop2', title: 'Dommiks Crafting Store.' },
     546: { shop: 'memberstaffshop', title: "Zaff's Superior Staffs!" },
     585: { shop: 'craftingshop', title: 'Rommiks Crafty Supplies.' },
 };
-type ShopCache = { v: 7; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+type ShopCache = { v: 8; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -42,7 +47,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 7 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 8 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -89,10 +94,12 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
             }
             continue;
         }
-        let shop: string | undefined, title: string | undefined;
+        let shop: string | undefined, title: string | undefined, talks = false, trades = false;
         for (let i = lineIdx; i < lines.length; i++) {
             const line = lines[i]!;
             if (line.startsWith('[')) break;
+            // openShop clicks Trade (or Buy): a keeper whose shop opens from his talk alone, as Ali Morrisane, is no seller.
+            if (/^op\d=/.test(line)) { if (/^op\d=(Trade|Buy)$/i.test(line.trim())) trades = true; else talks = true; }
             if (line.startsWith('param=shop_title,')) title = line.slice(17).trim();
             if (!line.startsWith('param=owned_shop,')) continue;
             shop = line.slice(17).match(/^[a-z0-9_]+/)?.[0] ?? shop;
@@ -101,7 +108,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
             shop = SCRIPT_SHOPS[n.id]!.shop;
             title ??= SCRIPT_SHOPS[n.id]!.title;
         }
-        if (shop) {
+        if (shop && (trades || !talks) && !SHUT_SHOPS.has(shop)) {
             let list = owners.get(shop);
             if (!list) { list = []; owners.set(shop, list); }
             list.push({ npc: n.name, npcId: n.id, spawns: n.spawns, ...(title ? { title } : {}) });
@@ -117,7 +124,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 7, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 8, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;
