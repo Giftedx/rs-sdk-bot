@@ -122,6 +122,36 @@ export function kitWithdraw(need: KitNeed, held: Counts, bank: Counts): { id: nu
     return out;
 }
 
+/** The prayer points and the healing that the fight with the Slagilith starts with. Without prayer it took 80 hitpoints in 120 ticks. */
+export const FIGHT_POINTS = 50;
+export const FIGHT_HEAL = 40;
+const SLAGILITH_MAX_HIT = 16;
+
+export interface FightState { points: number; level: number; hp: number; maxHp: number; heal: number }
+
+/** What a fight still needs: an altar, and the healing (`heal` is what the pack holds) with that for the hitpoints under 70%. */
+export function fightNeeds(o: FightState): { pray: boolean; heal: number } {
+    const want = FIGHT_HEAL + Math.max(0, Math.ceil(o.maxHp * 0.7) - o.hp);
+    return { pray: o.points < Math.min(o.level, FIGHT_POINTS), heal: Math.max(0, want - o.heal) };
+}
+
+/** Leaves the fight one hit before quest-lib retreats at a quarter of the hitpoints: with no prayer and no meal it is lost. */
+export const fightLost = (o: Pick<FightState, 'points' | 'hp' | 'maxHp' | 'heal'>): boolean =>
+    o.points <= 0 && o.heal <= 0 && o.hp <= Math.ceil(o.maxHp * 0.25) + SLAGILITH_MAX_HIT;
+
+/** The meals that give `heal`, the largest first, in at most `free` slots. */
+export function mealTakes(heal: number, free: number, foods: readonly { id: number; heal: number }[], bank: Counts): { id: number; amount: number }[] {
+    const out: { id: number; amount: number }[] = [];
+    for (const food of [...foods].sort((a, b) => b.heal - a.heal)) {
+        const amount = Math.min(bank(food.id), free, Math.ceil(heal / food.heal));
+        if (amount <= 0) continue;
+        out.push({ id: food.id, amount });
+        heal -= amount * food.heal;
+        free -= amount;
+    }
+    return out;
+}
+
 /** The quests that Yanni Salika asks for (favour_yanni.rs2) and the levels of the journal. */
 export const FAVOUR_QUESTS: readonly string[] = ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'];
 export const FAVOUR_LEVELS: Readonly<Record<string, number>> = { Crafting: 25, Herblore: 18, Agility: 36, Smithing: 30 };
