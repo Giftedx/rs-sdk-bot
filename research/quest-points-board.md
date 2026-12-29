@@ -1343,7 +1343,7 @@ Findings:
   chain `drunkmonk,murder,zanaris` ran Monk's Friend in 252 quest ticks (Woodcutting 56) and Murder Mystery in 341
   (Crafting 51), gathering their items itself (a jug of water and logs from spawns, 3 pots of flour from a shop, the
   knife for Lost City from the Seers' Village spawn). Evidence: `.practice/lostcity/run.ts` (`c`).
-- **The way out of Zanaris.** The quest completes inside (3220,9592). From there the shared walker found no route to
+- **The way out of Zanaris.** The quest completes inside (2452,4472). From there the shared walker found no route to
   the Ardougne north bank (304 idle ticks, "no route to 2619,3332,0") and reached the swamp shed in 5 ticks by the
   exit beside the entrance. `walkWithFerryFallback` takes that step first: the same walk arrived in 740 ticks, 302 of
   them the planner's failed direct plan at the shed. The quest script itself ends with that step, so the account logs

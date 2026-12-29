@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { marketQuotes as parseMarketCacheQuotes } from '../../core/src/market-cache';
 import { offMap as isOffMapShopTile } from '../../core/src/shop-index';
+import { inZanaris } from '../../core/src/zanaris';
 import { SHELF_MAX_AGE_MS } from '../../core/src/shop-shelf';
 import type { Shop } from '../../knowledge/src/shops';
 import type { GearSources } from '../../knowledge/src/gear-sources';
@@ -191,9 +192,6 @@ const EXTRA_SHOP_GATES: Readonly<Record<string, { readonly requiresQuest?: strin
 };
 
 // Zanaris realm shops require Lost City + fairy-ring entry; only VERIFIED_SPECIAL_SHOP_PROFILES (jukat_dagger) handle that.
-const isZanarisShopTile = (tile: { readonly x: number; readonly z: number; readonly level: number }): boolean =>
-    tile.level === 0 && tile.x >= 3100 && tile.x <= 3300 && tile.z >= 9500 && tile.z <= 9700;
-
 let cachedShopIndex: Map<number, ShopCatalogEntry[]> | undefined;
 
 export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalogEntry[]> {
@@ -224,7 +222,7 @@ export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalo
         if (/^(skill_guide_|smithing_|crafting_make_)|_free$/.test(shop.inv)) continue;
         if (!derivedProfile(shop.inv)) continue;
         const tile = shopTiles.get(shop.inv);
-        if (tile && isZanarisShopTile(tile)) continue;
+        if (tile && inZanaris(tile)) continue;
         const gate = SHOP_GATES[shop.inv] ?? EXTRA_SHOP_GATES[shop.inv];
         for (const row of shop.stock) {
             if (row.count <= 0) continue;

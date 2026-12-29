@@ -11,6 +11,7 @@ import {
     totalAvailableHeal,
 } from '../../core/src/sustain';
 import { xpForLevel } from '../../core/src/xp-curve';
+import { inZanaris, surfaceTile } from '../../core/src/zanaris';
 import { routeFares, type Account as WorldAccount, type Tile, type World } from '../../core/src/world';
 import type { Gear, Skill } from '../../knowledge/src/gear';
 import { canWear } from '../../knowledge/src/gear-query';
@@ -636,10 +637,6 @@ function isInAlKharidRegion(t: WorkerTile): boolean {
     return t.level === 0 && t.x >= 3267 && t.x <= 3330 && t.z >= 3140 && t.z <= 3325;
 }
 
-function isInZanarisRegion(t: WorkerTile): boolean {
-    return t.level === 0 && t.x >= 3130 && t.x <= 3270 && t.z >= 9530 && t.z <= 9600;
-}
-
 function toWorldAccount(acct: WorkerAccountView, world: WorkerWorldView, availableCoins: number): WorldAccount {
     const skills: Record<string, number> = {};
     for (const [name, stat] of Object.entries(acct.skills)) {
@@ -808,7 +805,7 @@ function evaluateTileReachabilityUncached(
         }
     }
 
-    if (isInZanarisRegion(target) && !isInZanarisRegion(acct.pos)) {
+    if (inZanaris(target) && !inZanaris(acct.pos)) {
         const hasDramen = accountOwnedItemCount(acct, DRAMEN_STAFF_ID, { includeBank: true, requireTrustedBank: true }) > 0;
         if (!cachedHasCompletedQuest(acct, 'Lost City', cache) || !hasDramen) {
             return {
@@ -850,8 +847,8 @@ function evaluateTileReachabilityUncached(
     fare = Math.max(fare, ferryFallbackFare(pos, target, undefined, staged));
 
     const sameBand = (acct.pos.z >= 6400) === (target.z >= 6400);
-    const normZ = (z: number) => (z >= 6400 ? z - 6400 : z);
-    const cheb = Math.max(Math.abs(acct.pos.x - target.x), Math.abs(normZ(acct.pos.z) - normZ(target.z)));
+    const [a, b] = inZanaris(acct.pos) && inZanaris(target) ? [acct.pos, target] : [surfaceTile(acct.pos), surfaceTile(target)];
+    const cheb = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
     const levelDelta = Math.abs(acct.pos.level - target.level);
     const dungeonPenalty = sameBand ? 0 : 40;
     const travelTicks = Math.max(1, Math.ceil(cheb * 1.15 + levelDelta * 12 + dungeonPenalty + (fare > 0 ? 40 : 0)));

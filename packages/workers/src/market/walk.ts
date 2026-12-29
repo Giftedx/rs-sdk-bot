@@ -5,6 +5,7 @@ import { goTo, walkPath, sessionWalker, walkRoute } from '../../../core/src/walk
 import { waitUntil } from '../../../core/src/ticks';
 import type { Session } from '../../../core/src/inprocess';
 import type { Tile, Account } from '../../../core/src/world';
+import { inZanaris, ZANARIS_SHED } from '../../../core/src/zanaris';
 import type { Outcome } from '../../../core/src/act';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { isStopFilePresent } from '../stop';
@@ -128,8 +129,7 @@ const inEast = (t: Tile) => t.level === 0 && t.x >= 2870 && t.x <= 3280 && t.z >
 const inArdougne = (t: Tile) => t.level === 0 && t.x >= 2550 && t.x <= 2700 && t.z >= 3240 && t.z <= 3400;
 const ARDOUGNE_NORTH: Tile = { x: 2619, z: 3332, level: 0 };
 const inKandarin = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
-export const ZANARIS_SHED: Tile = { x: 3201, z: 3169, level: 0 };
-export const inZanaris = (t: Tile) => t.level === 0 && t.x >= 3136 && t.x < 3264 && t.z >= 9536 && t.z < 9600;
+export { inZanaris, ZANARIS_SHED };
 
 export function stagedBoat(boat: Travel | undefined, from: Tile, to: Tile, account: Account) {
     if (!boat?.from || boat.kind !== 'boat' || boat.run.how !== 'npc') throw Error('known NPC boat required');

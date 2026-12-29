@@ -265,7 +265,7 @@ test('strange box: the solver reads the models, and the job clicks the right ans
 test('ent: the player chopping it is sent to another tree of the same kind, and scripts may not click it', async () => {
     const f = fake(base(3233, 3244));
     f.state.player.animId = 867;
-    f.state.nearbyNpcs = [npc(30, 449, 'Willow', 3234, 3244, { size: 2, options: ['Chop down'] })];
+    f.state.nearbyNpcs = [npc(30, 1736, 'Willow', 3234, 3244, { size: 2, options: ['Chop down'] })];
     f.state.nearbyLocs = [{ id: 1308, name: 'Willow', x: 3240, z: 3240, distance: 7, options: ['Chop down'], optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] }];
     const w = f.watch();
     await f.step();

@@ -24,7 +24,8 @@ export const HOSTILE: { name: string; lo: number; hi: number; range: number }[] 
 // interval (400-1200 ticks) later, so the watcher holds the script and talks to it at once.
 export const FRIENDLY: Record<number, string> = { 409: 'genie', 410: 'old_man', 956: 'drunken_dwarf', 1210: 'kings_messenger' };
 export const TRIFFID_SEED = 407;
-export const ENT = { lo: 444, hi: 452 };
+// npc.pack macro_ent_*: 1719-1750 and the two jungle trees. The low ids 444-452 are goblins, a giant rat and jail guards.
+export const isEnt = (id: number): boolean => (id >= 1719 && id <= 1750) || id === 1791 || id === 1792;
 export const WHIRLPOOL = { lo: 403, hi: 406 };
 export const BIG_FISH = 390;
 export const MIME_NPC = 1056;
@@ -234,7 +235,7 @@ const RANDOM_EVENT_NPC_SET = (() => {
     for (const h of HOSTILE) for (let id = h.lo; id <= h.hi; id++) ids.add(id);
     for (const k of Object.keys(FRIENDLY)) ids.add(Number(k));
     ids.add(TRIFFID_SEED);
-    for (let id = ENT.lo; id <= ENT.hi; id++) ids.add(id);
+    for (let id = 1719; id <= 1792; id++) if (isEnt(id)) ids.add(id);
     for (let id = WHIRLPOOL.lo; id <= WHIRLPOOL.hi; id++) ids.add(id);
     ids.add(BIG_FISH);
     return ids;

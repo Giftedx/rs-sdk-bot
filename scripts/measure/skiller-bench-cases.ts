@@ -899,7 +899,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=cosmic', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-cosmic-zanaris',
       presetConfig: {
-        position: { x: 3152, z: 9578, level: 0 },
+        position: { x: 2384, z: 4458, level: 0 },
         varps: { 63: 6, 101: 1, 147: 6, 281: 1000 },
         skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
         equipment: [{ id: 772, count: 1, slot: 3 }],
@@ -1909,7 +1909,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The same with Legends' Quest complete and Prayer 90: the hunt buries the bones (slayer-bones.ts). Blue dragons start at
     // the grown ones and go on at the babies. A grown one gives 1,050 Slayer XP and a baby 500, so the count of grown ones
     // decides whether level 50 comes 1 to 5 kills before the end of the task.
-    ...([['blue-dragons', 25, 60, 50, 3145, 9914], ['trolls', 18, 37, 50, 3212, 9550]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
+    ...([['blue-dragons', 25, 60, 50, 3145, 9914], ['trolls', 18, 37, 50, 2444, 4430]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
       key: 'extra:slayer-bones-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && Number(s.match(new RegExp('MILESTONE slayer task=' + name.replace('-', ' ') + ' credited=(\\d+) '))?.[1] ?? 0) >= left - 5 && /SLAYER_BONES \{"buried":[1-9]/.test(s),
@@ -2014,7 +2014,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=trolls credited=' + left + ' '),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: name === '-arena' ? { x: 2901, z: 3618, level: 0 } : { x: 3212, z: 9550, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+      presetConfig: { position: name === '-arena' ? { x: 2901, z: 3618, level: 0 } : { x: 2444, z: 4430, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: 18 },
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 556, count: 146 }, { id: 555, count: 42 }],
@@ -2058,7 +2058,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['60', 'CAP=4500'], timeoutMs: 120_000,
       pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=58 xp=12760\b/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 3214, z: 9554, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 57 },
+      presetConfig: { position: { x: 2446, z: 4434, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 57 },
         varps: { 394: 66, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 60 }] },
@@ -2826,7 +2826,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // extra:walk-zanaris-ladder-out: out of Zanaris without runes. The ladder beside the market asks a question first.
     { key: 'extra:walk-zanaris-ladder-out', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 180_000, scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok,
-      presetConfig: { position: { x: 3249, z: 9588, level: 0 }, skills: { Hitpoints: 99, Agility: 99 } } },
+      presetConfig: { position: { x: 2481, z: 4468, level: 0 }, skills: { Hitpoints: 99, Agility: 99 } } },
     // From Burthorpe to the Rellekka Slayer cave over the rocks behind Tenzing's house, with climbing boots on. The back door
     // opens for varp 315 (Death Plateau, the map got).
     { key: 'extra:walk-tenzing-to-slayer-cave', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2796', '3615', '0'], pass: ok,
@@ -2990,7 +2990,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['{bot:b}', order, mode, 'shop-buy', 'jukat', '4000', 'BLIND_BUY=1', 'STOCK_TARGET=2', 'STOP_AT_TARGET=1', 'BANK_AT=0', 'NO_BUY_TICKS=1200', 'STALL_TICKS=0', 'COIN_RESERVE=5000', 'FLOAT=400000'],
       pass: s => ok(s) && s.includes(`boughtTotal=${units} bankedTotal=${units} `) && s.includes(units ? 'stop=stock-target' : 'stop=stock-wait') && s.includes('rival end') && s.includes('out=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2581, z: 3298, level: 0 }, varps: { 147: 6 }, bank: [{ id: 772, count: 1 }, { id: 995, count: 400000 }, { id: 1601, count: 1 }] },
-      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3252, z: 9573, level: 0 }, varps: { 147: 6 }, inventory: [{ id: 995, count: 3000000 }] } }],
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2484, z: 4453, level: 0 }, varps: { 147: 6 }, inventory: [{ id: 995, count: 3000000 }] } }],
     })),
     // The strict Ironman smith-magic shopping trip: from the Ardougne south bank to the Magic Guild store (Magic 66 door),
     // a staff of fire, then the row's 595 nature runes, each banked at Yanille, then the walk to the zoo iron rocks

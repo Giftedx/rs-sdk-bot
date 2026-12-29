@@ -15,7 +15,7 @@
   "crafting": 12,
   "fletching": 6,
   "firemaking": 1,
-  "herblore": 4,
+  "herblore": 5,
   "cooking": 2,
   "runecraft": 1,
   "thieving": 4,
@@ -60,27 +60,27 @@
     "willow_tree_table": {
      "low": 56,
      "high": 175,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:113"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:116"
     },
     "maple_tree_table": {
      "low": 28,
      "high": 87,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:128"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:131"
     },
     "yew_tree_table": {
      "low": 14,
      "high": 44,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:143"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:146"
     },
     "magic_tree_table": {
      "low": 7,
      "high": 21,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:158"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:161"
     },
     "hollow_tree_table": {
      "low": 64,
      "high": 94,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:174"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:177"
     }
    }
   },
@@ -120,27 +120,27 @@
     "willow_tree_table": {
      "low": 48,
      "high": 150,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:112"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:115"
     },
     "maple_tree_table": {
      "low": 24,
      "high": 75,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:127"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:130"
     },
     "yew_tree_table": {
      "low": 12,
      "high": 37,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:142"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:145"
     },
     "magic_tree_table": {
      "low": 6,
      "high": 18,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:157"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:160"
     },
     "hollow_tree_table": {
      "low": 59,
      "high": 81,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:173"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:176"
     }
    }
   },
@@ -180,27 +180,27 @@
     "willow_tree_table": {
      "low": 40,
      "high": 125,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:111"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:114"
     },
     "maple_tree_table": {
      "low": 20,
      "high": 62,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:126"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:129"
     },
     "yew_tree_table": {
      "low": 10,
      "high": 31,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:141"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:144"
     },
     "magic_tree_table": {
      "low": 5,
      "high": 15,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:156"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:159"
     },
     "hollow_tree_table": {
      "low": 46,
      "high": 68,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:172"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:175"
     }
    }
   },
@@ -240,27 +240,27 @@
     "willow_tree_table": {
      "low": 36,
      "high": 112,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:110"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:113"
     },
     "maple_tree_table": {
      "low": 18,
      "high": 56,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:125"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:128"
     },
     "yew_tree_table": {
      "low": 9,
      "high": 28,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:140"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:143"
     },
     "magic_tree_table": {
      "low": 5,
      "high": 13,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:155"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:158"
     },
     "hollow_tree_table": {
      "low": 42,
      "high": 57,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:171"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:174"
     }
    }
   },
@@ -300,27 +300,27 @@
     "willow_tree_table": {
      "low": 32,
      "high": 100,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:109"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:112"
     },
     "maple_tree_table": {
      "low": 16,
      "high": 50,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:124"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:127"
     },
     "yew_tree_table": {
      "low": 8,
      "high": 25,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:139"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:142"
     },
     "magic_tree_table": {
      "low": 4,
      "high": 12,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:154"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:157"
     },
     "hollow_tree_table": {
      "low": 36,
      "high": 54,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:170"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:173"
     }
    }
   },
@@ -360,27 +360,27 @@
     "willow_tree_table": {
      "low": 24,
      "high": 75,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:108"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:111"
     },
     "maple_tree_table": {
      "low": 12,
      "high": 37,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:123"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:126"
     },
     "yew_tree_table": {
      "low": 6,
      "high": 19,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:138"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:141"
     },
     "magic_tree_table": {
      "low": 3,
      "high": 9,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:153"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:156"
     },
     "hollow_tree_table": {
      "low": 28,
      "high": 40,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:169"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:172"
     }
    }
   },
@@ -395,7 +395,7 @@
    "paramLevelrequire": 0,
    "paramSrc": "scripts/skill_woodcutting/configs/axes/axes.obj:58",
    "wieldAttack": 1,
-   "wieldSrc": "scripts/tutorial/scripts/tutorial.rs2:279",
+   "wieldSrc": "scripts/tutorial/scripts/tutorial.rs2:309",
    "successChance": {
     "normal_tree_table": {
      "low": 64,
@@ -420,27 +420,27 @@
     "willow_tree_table": {
      "low": 16,
      "high": 50,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:107"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:110"
     },
     "maple_tree_table": {
      "low": 8,
      "high": 25,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:122"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:125"
     },
     "yew_tree_table": {
      "low": 4,
      "high": 12,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:137"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:140"
     },
     "magic_tree_table": {
      "low": 2,
      "high": 6,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:152"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:155"
     },
     "hollow_tree_table": {
      "low": 18,
      "high": 26,
-     "src": "scripts/skill_woodcutting/configs/trees.dbrow:168"
+     "src": "scripts/skill_woodcutting/configs/trees.dbrow:171"
     }
    }
   }
@@ -520,7 +520,7 @@
    "miningLevel": 0,
    "miningLevelSrc": "scripts/skill_mining/configs/pickaxes.obj:24",
    "wieldAttack": 1,
-   "wieldSrc": "scripts/tutorial/scripts/tutorial.rs2:279",
+   "wieldSrc": "scripts/tutorial/scripts/tutorial.rs2:309",
    "miningRate": 7,
    "miningRateSrc": "scripts/skill_mining/configs/pickaxes.obj:25"
   }
@@ -692,6 +692,7 @@
      "smithing/iron_warhammer",
      "smithing/iron_battleaxe",
      "smithing/iron_chainbody",
+     "smithing/oil_lantern_frame",
      "smithing/iron_kiteshield",
      "smithing/iron_claws",
      "smithing/iron_2h_sword",
@@ -721,6 +722,7 @@
      "smithing/steel_platelegs",
      "smithing/steel_plateskirt",
      "smithing/steel_platebody",
+     "smithing/bullseye_lantern_nolens",
      "smithing/mithril_dagger",
      "smithing/mithril_axe",
      "smithing/mithril_mace",
@@ -798,7 +800,7 @@
      ],
      "hold": "held",
      "role": "tool",
-     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:101"
+     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:110"
     }
    ],
    "consumed": [
@@ -806,7 +808,7 @@
      "item": "(rung input)",
      "id": null,
      "perAction": null,
-     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:106",
+     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:115",
      "note": "bars per the ladder rung inputs"
     }
    ],
@@ -815,21 +817,21 @@
      "anyOf": [
       "_anvil"
      ],
-     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:39"
+     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:45"
     }
    ],
    "conditions": [
     {
      "text": "if(loc_type = doric_anvil) {",
-     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:53"
+     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:59"
     },
     {
      "text": "if(%viking < ^viking_complete) {",
-     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:67"
+     "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:73"
     }
    ],
    "gaps": [],
-   "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:101"
+   "src": "scripts/skill_smithing/scripts/smithing/smithing.rs2:110"
   },
   {
    "id": "smithing/furnace",
@@ -862,7 +864,7 @@
      ],
      "hold": "worn",
      "role": "bonus",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:204",
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:211",
      "note": "iron bar: no 50% impure fail while worn (members world)"
     },
     {
@@ -874,7 +876,7 @@
      ],
      "hold": "worn",
      "role": "bonus",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:220",
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:227",
      "note": "gold bar XP x2.5 while worn"
     }
    ],
@@ -883,7 +885,7 @@
      "item": "(rung input)",
      "id": null,
      "perAction": null,
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:196",
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:203",
      "note": "ores per the ladder rung inputs"
     }
    ],
@@ -902,11 +904,11 @@
     },
     {
      "text": "if ($product = iron_bar) {",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:202"
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:209"
     }
    ],
    "gaps": [],
-   "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:204"
+   "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:211"
   },
   {
    "id": "smithing/cannonball",
@@ -950,7 +952,7 @@
    "conditions": [
     {
      "text": "case steel_bar : @smelt_cannonballs;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:15"
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:18"
     },
     {
      "text": "if(map_members = ^false) {",
@@ -1067,7 +1069,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_crafting/scripts/leather/leather.rs2:112"
+     "src": "scripts/skill_crafting/scripts/leather/leather.rs2:114"
     }
    ],
    "consumed": [
@@ -1075,7 +1077,7 @@
      "item": "thread",
      "id": 1734,
      "perAction": 0.2,
-     "src": "scripts/skill_crafting/scripts/leather/leather.rs2:124",
+     "src": "scripts/skill_crafting/scripts/leather/leather.rs2:126",
      "note": "one thread per 5 items made"
     }
    ],
@@ -1094,8 +1096,11 @@
     "idPattern": null,
     "rungs": [
      "crafting/glass-beer-glass",
+     "crafting/glass-candle-lantern",
+     "crafting/glass-oil-lamp",
      "crafting/glass-vial",
-     "crafting/glass-glass-orb"
+     "crafting/glass-glass-orb",
+     "crafting/glass-bullseye-lantern-lens"
     ]
    },
    "minLevel": null,
@@ -1118,7 +1123,7 @@
      "item": "molten_glass",
      "id": 1775,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:102"
+     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:132"
     }
    ],
    "locs": [],
@@ -1142,13 +1147,13 @@
      "item": "bucket_sand",
      "id": 1783,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:43"
+     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:45"
     },
     {
      "item": "soda_ash",
      "id": 1781,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:45"
+     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:47"
     }
    ],
    "locs": [
@@ -1162,7 +1167,7 @@
    "conditions": [
     {
      "text": "case bucket_sand, soda_ash : @smelt_glass;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:16"
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:19"
     }
    ],
    "gaps": [],
@@ -1203,13 +1208,6 @@
    ],
    "consumed": [
     {
-     "item": "gold_bar",
-     "id": 2357,
-     "perAction": 1,
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:13",
-     "note": "one bar per item (scripts/skill_crafting/scripts/jewellery/jewellery.rs2 \"inv_del(inv, $bar, 1)\"); perfect_gold_bar is used first when held"
-    },
-    {
      "item": "(rung input)",
      "id": null,
      "perAction": 1,
@@ -1225,13 +1223,11 @@
      "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:1"
     }
    ],
-   "conditions": [
-    {
-     "text": "case gold_bar, perfect_gold_bar : @craft_gold_interface;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:13"
-    }
+   "conditions": [],
+   "gaps": [
+    "anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+    "anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/"
    ],
-   "gaps": [],
    "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:29"
   },
   {
@@ -1268,13 +1264,6 @@
    ],
    "consumed": [
     {
-     "item": "gold_bar",
-     "id": 2357,
-     "perAction": 1,
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:13",
-     "note": "one bar per item (scripts/skill_crafting/scripts/jewellery/jewellery.rs2 \"inv_del(inv, $bar, 1)\"); perfect_gold_bar is used first when held"
-    },
-    {
      "item": "(rung input)",
      "id": null,
      "perAction": 1,
@@ -1290,13 +1279,11 @@
      "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:1"
     }
    ],
-   "conditions": [
-    {
-     "text": "case gold_bar, perfect_gold_bar : @craft_gold_interface;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:13"
-    }
+   "conditions": [],
+   "gaps": [
+    "anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+    "anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/"
    ],
-   "gaps": [],
    "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:77"
   },
   {
@@ -1333,13 +1320,6 @@
    ],
    "consumed": [
     {
-     "item": "gold_bar",
-     "id": 2357,
-     "perAction": 1,
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:13",
-     "note": "one bar per item (scripts/skill_crafting/scripts/jewellery/jewellery.rs2 \"inv_del(inv, $bar, 1)\"); perfect_gold_bar is used first when held"
-    },
-    {
      "item": "(rung input)",
      "id": null,
      "perAction": 1,
@@ -1355,13 +1335,11 @@
      "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:1"
     }
    ],
-   "conditions": [
-    {
-     "text": "case gold_bar, perfect_gold_bar : @craft_gold_interface;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:13"
-    }
+   "conditions": [],
+   "gaps": [
+    "anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+    "anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/"
    ],
-   "gaps": [],
    "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:125"
   },
   {
@@ -1411,7 +1389,7 @@
    "conditions": [
     {
      "text": "case silver_bar : @craft_silver;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:14"
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:17"
     }
    ],
    "gaps": [],
@@ -1464,7 +1442,7 @@
    "conditions": [
     {
      "text": "case silver_bar : @craft_silver;",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:14"
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:17"
     }
    ],
    "gaps": [],
@@ -1481,7 +1459,8 @@
     "rungs": [
      "crafting/pottery-pot",
      "crafting/pottery-pie-dish",
-     "crafting/pottery-bowl"
+     "crafting/pottery-bowl",
+     "crafting/pottery-pot-lid"
     ]
    },
    "minLevel": null,
@@ -1875,10 +1854,16 @@
     ],
     "idPattern": null,
     "rungs": [
+     "firemaking/burn-candles",
      "firemaking/burn-normal-logs",
+     "firemaking/burn-torches",
+     "firemaking/burn-candle-lanterns",
+     "firemaking/burn-oil-lamps",
      "firemaking/burn-oak-logs",
+     "firemaking/burn-oil-lanterns",
      "firemaking/burn-willow-logs",
      "firemaking/burn-maple-logs",
+     "firemaking/burn-bullseye-lanterns",
      "firemaking/burn-yew-logs",
      "firemaking/burn-magic-logs"
     ]
@@ -2020,8 +2005,10 @@
      "cooking/cooking_generic_anchovies",
      "cooking/cooking_generic_bear_meat",
      "cooking/cooking_generic_beef",
+     "cooking/cooking_generic_beef_undead",
      "cooking/cooking_generic_bread",
      "cooking/cooking_generic_chicken",
+     "cooking/cooking_generic_chicken_undead",
      "cooking/cooking_generic_drunk_dragon",
      "cooking/cooking_generic_half_baked_batta",
      "cooking/cooking_generic_half_baked_crunchies",
@@ -2043,6 +2030,7 @@
      "cooking/cooking_snail_corpse2",
      "cooking/cooking_generic_cod",
      "cooking/cooking_generic_meat_pie",
+     "cooking/cooking_generic_nettle_tea",
      "cooking/cooking_generic_pike",
      "cooking/cooking_snail_corpse3",
      "cooking/cooking_generic_salmon",
@@ -2558,7 +2546,7 @@
      "hold": "either",
      "role": "tool",
      "src": "scripts/skill_woodcutting/scripts/woodcut.rs2:238",
-     "note": "wield Attack 1 (scripts/tutorial/scripts/tutorial.rs2:279); levelrequire param 0 (scripts/skill_woodcutting/configs/axes/axes.obj:58) is not read by woodcut.rs2"
+     "note": "wield Attack 1 (scripts/tutorial/scripts/tutorial.rs2:309); levelrequire param 0 (scripts/skill_woodcutting/configs/axes/axes.obj:58) is not read by woodcut.rs2"
     }
    ],
    "consumed": [],
@@ -2859,7 +2847,7 @@
      "hold": "either",
      "role": "tool",
      "src": "scripts/skill_mining/scripts/pickaxe_checker.rs2:19",
-     "note": "wield Attack 1 (scripts/tutorial/scripts/tutorial.rs2:279); mining_rate 7 (scripts/skill_mining/configs/pickaxes.obj:25)"
+     "note": "wield Attack 1 (scripts/tutorial/scripts/tutorial.rs2:309); mining_rate 7 (scripts/skill_mining/configs/pickaxes.obj:25)"
     }
    ],
    "consumed": [],
@@ -2913,7 +2901,7 @@
      "item": "feather",
      "id": 314,
      "perAction": 1,
-     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:81",
+     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:80",
      "note": "per fish caught, not per attempt"
     }
    ],
@@ -2927,14 +2915,14 @@
      "id": 335,
      "level": 20,
      "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:27",
-     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:81"
+     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:80"
     },
     {
      "item": "raw_salmon",
      "id": 331,
      "level": 30,
-     "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:80",
-     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:81"
+     "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:79",
+     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:80"
     }
    ],
    "option": {
@@ -2958,7 +2946,7 @@
     ]
    },
    "minLevel": 25,
-   "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:93",
+   "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:92",
    "items": [
     {
      "anyOf": [
@@ -2969,7 +2957,7 @@
      ],
      "hold": "held",
      "role": "tool",
-     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:99"
+     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:98"
     },
     {
      "anyOf": [
@@ -2989,7 +2977,7 @@
      "item": "fishing_bait",
      "id": 313,
      "perAction": 1,
-     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:144",
+     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:143",
      "note": "per fish caught, not per attempt"
     }
    ],
@@ -3002,8 +2990,8 @@
      "item": "raw_pike",
      "id": 349,
      "level": 25,
-     "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:93",
-     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:144"
+     "levelSrc": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:92",
+     "src": "scripts/skill_fishing/scripts/fishing_spots/freshfish.rs2:143"
     }
    ],
    "option": {
@@ -3673,7 +3661,7 @@
     "trigger": "[opnpc1,_category_633]",
     "spot": "_category_633",
     "npcs": 3,
-    "src": "scripts/skill_fishing/configs/fishing.npc:602"
+    "src": "scripts/skill_fishing/configs/fishing.npc:601"
    }
   },
   {
@@ -3742,7 +3730,7 @@
     "trigger": "[opnpc1,_slimeyfish]",
     "spot": "_slimeyfish",
     "npcs": 3,
-    "src": "scripts/skill_fishing/configs/fishing.npc:772"
+    "src": "scripts/skill_fishing/configs/fishing.npc:763"
    }
   },
   {
@@ -3809,7 +3797,7 @@
     "trigger": "[oploc1,loc_2630]",
     "spot": "loc_2630",
     "npcs": 0,
-    "src": "scripts/_unpack/225/all.loc:12805"
+    "src": "scripts/_unpack/225/all.loc:12965"
    }
   },
   {
@@ -3886,7 +3874,7 @@
     "trigger": "[oploc1,loc_2027]",
     "spot": "loc_2027",
     "npcs": 0,
-    "src": "scripts/_unpack/225/all.loc:11335"
+    "src": "scripts/_unpack/225/all.loc:11488"
    }
   },
   {
@@ -3955,7 +3943,7 @@
     "trigger": "[oploc2,loc_2027]",
     "spot": "loc_2027",
     "npcs": 0,
-    "src": "scripts/_unpack/225/all.loc:11336"
+    "src": "scripts/_unpack/225/all.loc:11489"
    }
   },
   {
@@ -3983,7 +3971,7 @@
      ],
      "hold": "held",
      "role": "tool",
-     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:27"
+     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:34"
     }
    ],
    "consumed": [
@@ -3999,11 +3987,11 @@
    "conditions": [
     {
      "text": "if (map_members = ^false) {",
-     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:38"
+     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:45"
     }
    ],
    "gaps": [],
-   "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:27",
+   "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:34",
    "note": "makes unicorn_horn_dust, a potion secondary"
   },
   {
@@ -4031,7 +4019,7 @@
      ],
      "hold": "held",
      "role": "tool",
-     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:27"
+     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:34"
     }
    ],
    "consumed": [
@@ -4047,12 +4035,57 @@
    "conditions": [
     {
      "text": "if (map_members = ^false) {",
-     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:38"
+     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:45"
     }
    ],
    "gaps": [],
-   "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:27",
+   "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:34",
    "note": "makes dragon_scale_dust, a potion secondary"
+  },
+  {
+   "id": "herblore/grind-garlic",
+   "skill": "herblore",
+   "appliesTo": {
+    "kinds": [
+     "potion"
+    ],
+    "idPattern": null,
+    "rungs": []
+   },
+   "minLevel": null,
+   "levelSrc": null,
+   "items": [
+    {
+     "anyOf": [
+      "pestle_and_mortar"
+     ],
+     "ids": [
+      233
+     ],
+     "hold": "held",
+     "role": "tool",
+     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:34"
+    }
+   ],
+   "consumed": [
+    {
+     "item": "garlic",
+     "id": 1550,
+     "perAction": 1,
+     "src": "scripts/skill_herblore/configs/grinding/grindables.obj:40",
+     "note": "ground into fd_crushed_garlic"
+    }
+   ],
+   "locs": [],
+   "conditions": [
+    {
+     "text": "if (map_members = ^false) {",
+     "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:45"
+    }
+   ],
+   "gaps": [],
+   "src": "scripts/skill_herblore/scripts/grinding/grind_ingredient.rs2:34",
+   "note": "makes fd_crushed_garlic, a potion secondary"
   },
   {
    "id": "thieving/pickpocket",
@@ -4066,11 +4099,17 @@
      "thieving/pickpocket_man",
      "thieving/pickpocket_woman",
      "thieving/pickpocket_farmer",
+     "thieving/pickpocket_ham_female",
+     "thieving/pickpocket_ham_male",
      "thieving/pickpocket_warrior",
      "thieving/pickpocket_rogue",
      "thieving/pickpocket_guard",
+     "thieving/pickpocket_feud_bandit_bearded",
      "thieving/pickpocket_viking",
+     "thieving/pickpocket_desert_bandit",
+     "thieving/pickpocket_feud_bandit",
      "thieving/pickpocket_knight_of_ardougne",
+     "thieving/pickpocket_feud_menaphite",
      "thieving/pickpocket_watchman",
      "thieving/pickpocket_paladin",
      "thieving/pickpocket_gnome",
@@ -4082,10 +4121,15 @@
    "items": [],
    "consumed": [],
    "locs": [],
-   "conditions": [],
+   "conditions": [
+    {
+     "text": "def_obj $weapon = inv_getobj(worn, ^wearpos_rhand);",
+     "src": "scripts/skill_thieving/scripts/pickpocketing/blackjack.rs2:74"
+    }
+   ],
    "gaps": [],
    "src": "scripts/skill_thieving/scripts/pickpocketing",
-   "note": "scan of 1 script file(s) found no inv or worn item check"
+   "note": "scan of 2 script file(s) found the item checks in conditions; none is a tool gate for this method"
   },
   {
    "id": "thieving/stall",
@@ -4165,9 +4209,12 @@
      "agility/course-gnomeball-game",
      "agility/course-low-level-agility-arena-obstacles",
      "agility/course-medium-level-agility-arena-obstacles",
+     "agility/course-werewolf-skullball-course",
      "agility/course-barbarian-outpost-agility-course",
      "agility/course-high-level-agility-arena-obstacles",
-     "agility/course-wilderness-course"
+     "agility/course-use-crystal-equipment",
+     "agility/course-wilderness-course",
+     "agility/course-werewolf-agility-course"
     ]
    },
    "minLevel": null,
@@ -4258,6 +4305,12 @@
  "gaps": [
   "fishing: _category_453 op1 \"Fish\" (scripts/skill_fishing/configs/fishing.npc:8) has no [opnpc1,_category_453] handler under scripts/skill_fishing/scripts/fishing_spots; its npcs are handled by name at scripts/quests/quest_fishingcompo/scripts/hemenster_fishing.rs2:1 (not a skill method)",
   "herblore: chocolate_dust is a potion input but scripts/skill_herblore/configs/grinding/grindables.obj has no grind recipe that makes it",
+  "crafting/jewellery-gold-ring: anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+  "crafting/jewellery-gold-ring: anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+  "crafting/jewellery-gold-necklace: anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+  "crafting/jewellery-gold-necklace: anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+  "crafting/jewellery-gold-amulet: anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
+  "crafting/jewellery-gold-amulet: anchor not found: scripts/skill_smithing/scripts/smelting/smelting.rs2 /case gold_bar, perfect_gold_bar : @craft_gold_interface;/",
   "runecraft/altar: no .rs2 or .obj file under content/scripts names a tiara; only a talisman used on the ruins enters the altar"
  ]
 }

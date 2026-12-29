@@ -147,12 +147,15 @@
   ],
   "at": {
    "locs": [
-    "willowtree"
+    "willowtree",
+    "willow_tree2",
+    "willow_tree3",
+    "willow_tree4"
    ]
   },
   "src": {
-   "level": "scripts/skill_woodcutting/configs/trees.dbrow:103",
-   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:104",
+   "level": "scripts/skill_woodcutting/configs/trees.dbrow:106",
+   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:107",
    "row": "scripts/skill_woodcutting/configs/trees.dbrow:100"
   }
  },
@@ -172,9 +175,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_woodcutting/configs/trees.dbrow:118",
-   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:119",
-   "row": "scripts/skill_woodcutting/configs/trees.dbrow:115"
+   "level": "scripts/skill_woodcutting/configs/trees.dbrow:121",
+   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:122",
+   "row": "scripts/skill_woodcutting/configs/trees.dbrow:118"
   }
  },
  {
@@ -193,9 +196,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_woodcutting/configs/trees.dbrow:133",
-   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:134",
-   "row": "scripts/skill_woodcutting/configs/trees.dbrow:130"
+   "level": "scripts/skill_woodcutting/configs/trees.dbrow:136",
+   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:137",
+   "row": "scripts/skill_woodcutting/configs/trees.dbrow:133"
   }
  },
  {
@@ -214,9 +217,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_woodcutting/configs/trees.dbrow:148",
-   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:149",
-   "row": "scripts/skill_woodcutting/configs/trees.dbrow:145"
+   "level": "scripts/skill_woodcutting/configs/trees.dbrow:151",
+   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:152",
+   "row": "scripts/skill_woodcutting/configs/trees.dbrow:148"
   }
  },
  {
@@ -236,9 +239,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_woodcutting/configs/trees.dbrow:164",
-   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:165",
-   "row": "scripts/skill_woodcutting/configs/trees.dbrow:160"
+   "level": "scripts/skill_woodcutting/configs/trees.dbrow:167",
+   "xp": "scripts/skill_woodcutting/configs/trees.dbrow:168",
+   "row": "scripts/skill_woodcutting/configs/trees.dbrow:163"
   }
  },
  {
@@ -413,12 +416,15 @@
     "goldrock1",
     "goldrock2",
     "macro_goldrock1",
-    "macro_goldrock2"
+    "macro_goldrock2",
+    "dwarf_gold_mine",
+    "dwarf_gold_mine_l",
+    "dwarf_gold_mine_r"
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:99",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:100",
+   "level": "scripts/skill_mining/configs/mine.dbrow:102",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:103",
    "row": "scripts/skill_mining/configs/mine.dbrow:91"
   }
  },
@@ -441,9 +447,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:112",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:113",
-   "row": "scripts/skill_mining/configs/mine.dbrow:104"
+   "level": "scripts/skill_mining/configs/mine.dbrow:115",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:116",
+   "row": "scripts/skill_mining/configs/mine.dbrow:107"
   }
  },
  {
@@ -468,9 +474,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:128",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:129",
-   "row": "scripts/skill_mining/configs/mine.dbrow:117"
+   "level": "scripts/skill_mining/configs/mine.dbrow:131",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:132",
+   "row": "scripts/skill_mining/configs/mine.dbrow:120"
   }
  },
  {
@@ -495,9 +501,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:144",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:145",
-   "row": "scripts/skill_mining/configs/mine.dbrow:133"
+   "level": "scripts/skill_mining/configs/mine.dbrow:147",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:148",
+   "row": "scripts/skill_mining/configs/mine.dbrow:136"
   }
  },
  {
@@ -519,9 +525,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:157",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:158",
-   "row": "scripts/skill_mining/configs/mine.dbrow:149"
+   "level": "scripts/skill_mining/configs/mine.dbrow:160",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:161",
+   "row": "scripts/skill_mining/configs/mine.dbrow:152"
   }
  },
  {
@@ -541,9 +547,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:170",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:171",
-   "row": "scripts/skill_mining/configs/mine.dbrow:164"
+   "level": "scripts/skill_mining/configs/mine.dbrow:173",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:174",
+   "row": "scripts/skill_mining/configs/mine.dbrow:167"
   }
  },
  {
@@ -561,9 +567,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:180",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:181",
-   "row": "scripts/skill_mining/configs/mine.dbrow:175"
+   "level": "scripts/skill_mining/configs/mine.dbrow:183",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:184",
+   "row": "scripts/skill_mining/configs/mine.dbrow:178"
   }
  },
  {
@@ -582,9 +588,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:190",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:191",
-   "row": "scripts/skill_mining/configs/mine.dbrow:185"
+   "level": "scripts/skill_mining/configs/mine.dbrow:193",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:194",
+   "row": "scripts/skill_mining/configs/mine.dbrow:188"
   }
  },
  {
@@ -603,9 +609,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:200",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:201",
-   "row": "scripts/skill_mining/configs/mine.dbrow:195"
+   "level": "scripts/skill_mining/configs/mine.dbrow:203",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:204",
+   "row": "scripts/skill_mining/configs/mine.dbrow:198"
   }
  },
  {
@@ -624,9 +630,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:210",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:211",
-   "row": "scripts/skill_mining/configs/mine.dbrow:205"
+   "level": "scripts/skill_mining/configs/mine.dbrow:213",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:214",
+   "row": "scripts/skill_mining/configs/mine.dbrow:208"
   }
  },
  {
@@ -645,9 +651,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_mining/configs/mine.dbrow:220",
-   "xp": "scripts/skill_mining/configs/mine.dbrow:221",
-   "row": "scripts/skill_mining/configs/mine.dbrow:215"
+   "level": "scripts/skill_mining/configs/mine.dbrow:223",
+   "xp": "scripts/skill_mining/configs/mine.dbrow:224",
+   "row": "scripts/skill_mining/configs/mine.dbrow:218"
   }
  },
  {
@@ -693,7 +699,7 @@
   "table": "cooking_generic",
   "row": "cooking_generic_curry",
   "level": 60,
-  "xp": 280,
+  "xp": 221,
   "inputs": [
    "uncooked_curry"
   ],
@@ -703,7 +709,7 @@
   "at": {},
   "src": {
    "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:32",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:33",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:34",
    "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:27"
   }
  },
@@ -721,9 +727,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:41",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:42",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:36"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:42",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:43",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:37"
   }
  },
  {
@@ -740,9 +746,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:54",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:55",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:50"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:55",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:56",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:51"
   }
  },
  {
@@ -759,9 +765,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:67",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:68",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:62"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:68",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:69",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:63"
   }
  },
  {
@@ -778,9 +784,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:82",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:83",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:77"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:83",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:84",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:78"
   }
  },
  {
@@ -797,9 +803,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:97",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:98",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:92"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:98",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:99",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:93"
   }
  },
  {
@@ -816,9 +822,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:110",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:111",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:105"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:111",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:112",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:106"
   }
  },
  {
@@ -835,9 +841,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:119",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:120",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:114"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:120",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:121",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:115"
   }
  },
  {
@@ -854,9 +860,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:136",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:137",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:131"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:137",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:138",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:132"
   }
  },
  {
@@ -873,9 +879,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:147",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:148",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:141"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:148",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:149",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:142"
   }
  },
  {
@@ -892,9 +898,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:159",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:160",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:154"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:160",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:161",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:155"
   }
  },
  {
@@ -911,9 +917,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:171",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:172",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:166"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:172",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:173",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:167"
   }
  },
  {
@@ -930,9 +936,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:181",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:182",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:176"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:182",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:183",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:177"
   }
  },
  {
@@ -940,7 +946,7 @@
   "table": "cooking_generic",
   "row": "cooking_generic_meat_pie",
   "level": 20,
-  "xp": 110,
+  "xp": 104,
   "inputs": [
    "uncooked_meat_pie"
   ],
@@ -949,9 +955,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:193",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:194",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:188"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:194",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:196",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:189"
   }
  },
  {
@@ -968,9 +974,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:206",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:207",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:201"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:208",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:209",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:203"
   }
  },
  {
@@ -987,9 +993,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:219",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:220",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:214"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:221",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:222",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:216"
   }
  },
  {
@@ -1006,9 +1012,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:230",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:231",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:225"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:232",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:233",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:227"
   }
  },
  {
@@ -1025,9 +1031,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:241",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:242",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:236"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:243",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:244",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:238"
   }
  },
  {
@@ -1044,9 +1050,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:251",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:252",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:246"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:253",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:254",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:248"
   }
  },
  {
@@ -1063,9 +1069,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:261",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:262",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:256"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:263",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:264",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:258"
   }
  },
  {
@@ -1082,9 +1088,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:271",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:272",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:266"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:273",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:274",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:268"
   }
  },
  {
@@ -1101,9 +1107,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:281",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:282",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:276"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:283",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:284",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:278"
   }
  },
  {
@@ -1120,9 +1126,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:292",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:293",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:287"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:294",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:295",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:289"
   }
  },
  {
@@ -1139,9 +1145,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:302",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:303",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:297"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:304",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:305",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:299"
   }
  },
  {
@@ -1158,9 +1164,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:312",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:313",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:307"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:314",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:315",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:309"
   }
  },
  {
@@ -1177,9 +1183,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:322",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:323",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:317"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:324",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:325",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:319"
   }
  },
  {
@@ -1196,9 +1202,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:331",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:332",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:326"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:333",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:334",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:328"
   }
  },
  {
@@ -1215,9 +1221,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:340",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:341",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:335"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:342",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:343",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:337"
   }
  },
  {
@@ -1234,9 +1240,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:351",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:352",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:346"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:353",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:354",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:348"
   }
  },
  {
@@ -1253,9 +1259,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:361",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:362",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:356"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:363",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:364",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:358"
   }
  },
  {
@@ -1272,9 +1278,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:372",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:373",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:367"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:374",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:375",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:369"
   }
  },
  {
@@ -1291,9 +1297,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:382",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:383",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:377"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:384",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:385",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:379"
   }
  },
  {
@@ -1310,9 +1316,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:392",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:393",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:387"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:394",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:395",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:389"
   }
  },
  {
@@ -1329,9 +1335,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:407",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:408",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:401"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:409",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:410",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:403"
   }
  },
  {
@@ -1348,9 +1354,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:421",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:422",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:415"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:423",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:424",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:417"
   }
  },
  {
@@ -1367,9 +1373,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:435",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:436",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:429"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:437",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:438",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:431"
   }
  },
  {
@@ -1386,9 +1392,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:448",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:449",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:443"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:450",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:451",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:445"
   }
  },
  {
@@ -1405,9 +1411,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:460",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:461",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:455"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:462",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:463",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:457"
   }
  },
  {
@@ -1424,9 +1430,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:473",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:474",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:467"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:475",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:476",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:469"
   }
  },
  {
@@ -1443,9 +1449,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:486",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:487",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:480"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:488",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:489",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:482"
   }
  },
  {
@@ -1462,9 +1468,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:499",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:500",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:493"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:501",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:502",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:495"
   }
  },
  {
@@ -1481,9 +1487,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:511",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:512",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:506"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:513",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:514",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:508"
   }
  },
  {
@@ -1500,9 +1506,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:523",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:524",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:518"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:525",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:526",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:520"
   }
  },
  {
@@ -1510,7 +1516,7 @@
   "table": "cooking_generic",
   "row": "cooking_generic_karambwanji",
   "level": 1,
-  "xp": 10,
+  "xp": 30,
   "inputs": [
    "tbwt_raw_karambwanji"
   ],
@@ -1519,9 +1525,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:537",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:538",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:532"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:539",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:540",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:534"
   }
  },
  {
@@ -1538,9 +1544,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:551",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:552",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:545"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:553",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:554",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:547"
   }
  },
  {
@@ -1557,9 +1563,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:564",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:565",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:559"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:566",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:567",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:561"
   }
  },
  {
@@ -1576,9 +1582,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:578",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:580",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:573"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:580",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:582",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:575"
   }
  },
  {
@@ -1595,9 +1601,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:592",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:594",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:587"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:594",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:596",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:589"
   }
  },
  {
@@ -1614,9 +1620,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:605",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:606",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:600"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:607",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:608",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:602"
   }
  },
  {
@@ -1633,9 +1639,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:615",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:616",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:610"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:617",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:618",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:612"
   }
  },
  {
@@ -1643,7 +1649,7 @@
   "table": "cooking_generic",
   "row": "cooking_snail_corpse1",
   "level": 12,
-  "xp": 70,
+  "xp": 65,
   "inputs": [
    "snail_corpse1"
   ],
@@ -1652,9 +1658,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:625",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:626",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:620"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:627",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:628",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:622"
   }
  },
  {
@@ -1662,7 +1668,7 @@
   "table": "cooking_generic",
   "row": "cooking_snail_corpse2",
   "level": 17,
-  "xp": 80,
+  "xp": 73.5,
   "inputs": [
    "snail_corpse2"
   ],
@@ -1671,9 +1677,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:640",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:641",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:635"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:642",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:644",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:637"
   }
  },
  {
@@ -1681,7 +1687,7 @@
   "table": "cooking_generic",
   "row": "cooking_snail_corpse3",
   "level": 22,
-  "xp": 95,
+  "xp": 85,
   "inputs": [
    "snail_corpse3"
   ],
@@ -1690,9 +1696,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:656",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:657",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:651"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:659",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:660",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:654"
   }
  },
  {
@@ -1709,9 +1715,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:671",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:672",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:666"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:674",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:675",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:669"
   }
  },
  {
@@ -1728,9 +1734,85 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:684",
-   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:685",
-   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:679"
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:687",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:688",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:682"
+  }
+ },
+ {
+  "skill": "cooking",
+  "table": "cooking_generic",
+  "row": "cooking_generic_nettle_tea",
+  "level": 20,
+  "xp": 52,
+  "inputs": [
+   "bowl_nettlewater"
+  ],
+  "outputs": [
+   "bowl_nettletea"
+  ],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:699",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:700",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:694"
+  }
+ },
+ {
+  "skill": "cooking",
+  "table": "cooking_generic",
+  "row": "cooking_generic_beef_undead",
+  "level": 1,
+  "xp": 30,
+  "inputs": [
+   "raw_beef_undead"
+  ],
+  "outputs": [
+   "cooked_meat_undead"
+  ],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:711",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:712",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:706"
+  }
+ },
+ {
+  "skill": "cooking",
+  "table": "cooking_generic",
+  "row": "cooking_generic_chicken_undead",
+  "level": 1,
+  "xp": 30,
+  "inputs": [
+   "raw_chicken_undead"
+  ],
+  "outputs": [
+   "cooked_chicken_undead"
+  ],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:725",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:726",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:720"
+  }
+ },
+ {
+  "skill": "cooking",
+  "table": "cooking_generic",
+  "row": "cooking_generic_bowl_hot_water",
+  "level": 0,
+  "xp": 0,
+  "inputs": [
+   "bowl_water"
+  ],
+  "outputs": [
+   "bowl_hot_water"
+  ],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:739",
+   "xp": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:740",
+   "row": "scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow:735"
   }
  },
  {
@@ -4111,6 +4193,25 @@
  {
   "skill": "smithing",
   "table": "smithing",
+  "row": "oil_lantern_frame",
+  "level": 26,
+  "xp": 25,
+  "inputs": [
+   "iron_bar"
+  ],
+  "outputs": [
+   "oil_lantern_frame"
+  ],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1381",
+   "xp": "scripts/skill_smithing/configs/smithing/smithing.struct:15",
+   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1376"
+  }
+ },
+ {
+  "skill": "smithing",
+  "table": "smithing",
   "row": "steel_claws",
   "level": 43,
   "xp": 75,
@@ -4122,9 +4223,28 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1381",
+   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1392",
    "xp": "scripts/skill_smithing/configs/smithing/smithing.struct:26",
-   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1376"
+   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1387"
+  }
+ },
+ {
+  "skill": "smithing",
+  "table": "smithing",
+  "row": "bullseye_lantern_nolens",
+  "level": 49,
+  "xp": 37.5,
+  "inputs": [
+   "steel_bar"
+  ],
+  "outputs": [
+   "bullseye_lantern_nolens"
+  ],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1403",
+   "xp": "scripts/skill_smithing/configs/smithing/smithing.struct:26",
+   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1398"
   }
  },
  {
@@ -4141,9 +4261,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1392",
+   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1414",
    "xp": "scripts/skill_smithing/configs/smithing/smithing.struct:37",
-   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1387"
+   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1409"
   }
  },
  {
@@ -4160,9 +4280,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1403",
+   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1425",
    "xp": "scripts/skill_smithing/configs/smithing/smithing.struct:48",
-   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1398"
+   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1420"
   }
  },
  {
@@ -4179,9 +4299,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1414",
+   "level": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1436",
    "xp": "scripts/skill_smithing/configs/smithing/smithing.struct:59",
-   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1409"
+   "row": "scripts/skill_smithing/configs/smithing/smithing.dbrow:1431"
   }
  },
  {
@@ -4302,8 +4422,8 @@
   "skill": "fletching",
   "table": "fletching_table",
   "row": "fletching_opal_tips",
-  "level": 11,
-  "xp": 1.5,
+  "level": 17,
+  "xp": 3,
   "inputs": [
    "opal"
   ],
@@ -4312,17 +4432,17 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:5",
-   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:6",
-   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:1"
+   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:11",
+   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:12",
+   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:7"
   }
  },
  {
   "skill": "fletching",
   "table": "fletching_table",
   "row": "fletching_oyster_pearl_tips",
-  "level": 41,
-  "xp": 3.2,
+  "level": 34,
+  "xp": 6.2,
   "inputs": [
    "smalloysterpearls"
   ],
@@ -4331,17 +4451,17 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:14",
-   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:15",
-   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:10"
+   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:20",
+   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:21",
+   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:16"
   }
  },
  {
   "skill": "fletching",
   "table": "fletching_table",
   "row": "fletching_oyster_pearls_tips",
-  "level": 41,
-  "xp": 3.2,
+  "level": 34,
+  "xp": 6.2,
   "inputs": [
    "bigoysterpearls"
   ],
@@ -4350,17 +4470,17 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:21",
-   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:22",
-   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:17"
+   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:27",
+   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:28",
+   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:23"
   }
  },
  {
   "skill": "fletching",
   "table": "fletching_table",
   "row": "fletching_opal_bolts",
-  "level": 11,
-  "xp": 1.6,
+  "level": 17,
+  "xp": 3,
   "inputs": [
    "opal_bolttips"
   ],
@@ -4369,17 +4489,17 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:28",
-   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:29",
-   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:24"
+   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:34",
+   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:35",
+   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:30"
   }
  },
  {
   "skill": "fletching",
   "table": "fletching_table",
   "row": "fletching_pearl_bolts",
-  "level": 41,
-  "xp": 3.2,
+  "level": 34,
+  "xp": 6.2,
   "inputs": [
    "pearl_bolttips"
   ],
@@ -4388,9 +4508,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:35",
-   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:36",
-   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:31"
+   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:41",
+   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:42",
+   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:37"
   }
  },
  {
@@ -4407,9 +4527,9 @@
   ],
   "at": {},
   "src": {
-   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:42",
-   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:43",
-   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:38"
+   "level": "scripts/skill_fletching/configs/bolts/bolts.dbrow:48",
+   "xp": "scripts/skill_fletching/configs/bolts/bolts.dbrow:49",
+   "row": "scripts/skill_fletching/configs/bolts/bolts.dbrow:44"
   }
  },
  {
@@ -5476,6 +5596,246 @@
  {
   "skill": "magic",
   "table": "magic_spell_table",
+  "row": "magic_spell_smoke_rush",
+  "level": 50,
+  "xp": 30,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:19",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:22",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:13"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_shadow_rush",
+  "level": 52,
+  "xp": 31,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:38",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:41",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:32"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_blood_rush",
+  "level": 56,
+  "xp": 33,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:57",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:59",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:51"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_ice_rush",
+  "level": 58,
+  "xp": 34,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:74",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:76",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:68"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_smoke_burst",
+  "level": 62,
+  "xp": 36,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:92",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:95",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:86"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_shadow_burst",
+  "level": 64,
+  "xp": 37,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:111",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:114",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:105"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_blood_burst",
+  "level": 68,
+  "xp": 39,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:130",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:132",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:124"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_ice_burst",
+  "level": 70,
+  "xp": 40,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:148",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:150",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:142"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_smoke_blitz",
+  "level": 74,
+  "xp": 42,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:166",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:169",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:160"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_shadow_blitz",
+  "level": 76,
+  "xp": 43,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:185",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:188",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:179"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_blood_blitz",
+  "level": 80,
+  "xp": 45,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:204",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:206",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:198"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_ice_blitz",
+  "level": 82,
+  "xp": 46,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:222",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:224",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:216"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_smoke_barrage",
+  "level": 86,
+  "xp": 48,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:240",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:243",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:234"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_shadow_barrage",
+  "level": 88,
+  "xp": 49,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:259",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:262",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:253"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_blood_barrage",
+  "level": 92,
+  "xp": 51,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:278",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:280",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:272"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_ice_barrage",
+  "level": 94,
+  "xp": 52,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:296",
+   "xp": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:298",
+   "row": "scripts/skill_combat/configs/magic/ancient_combat_spells.dbrow:290"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
   "row": "magic_spell_wind_strike",
   "level": 1,
   "xp": 5.5,
@@ -6011,6 +6371,141 @@
  {
   "skill": "magic",
   "table": "magic_spell_table",
+  "row": "magic_spell_tele_block",
+  "level": 85,
+  "xp": 80,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:642",
+   "xp": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:644",
+   "row": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:636"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_paddewwa",
+  "level": 54,
+  "xp": 64,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:12",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:14",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:8"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_senntisten",
+  "level": 60,
+  "xp": 70,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:22",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:24",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:18"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_kharyrll",
+  "level": 66,
+  "xp": 76,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:32",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:34",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:28"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_lassar",
+  "level": 72,
+  "xp": 82,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:42",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:44",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:38"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_dareeyak",
+  "level": 78,
+  "xp": 88,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:52",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:54",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:48"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_carrallangar",
+  "level": 84,
+  "xp": 94,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:62",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:64",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:58"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_annakarl",
+  "level": 90,
+  "xp": 100,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:72",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:74",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:68"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleport_ghorrock",
+  "level": 96,
+  "xp": 106,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/ancient_teleports.dbrow:82",
+   "xp": "scripts/skill_magic/configs/ancient_teleports.dbrow:84",
+   "row": "scripts/skill_magic/configs/ancient_teleports.dbrow:78"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
   "row": "magic_spell_enchant_level1",
   "level": 7,
   "xp": 17.5,
@@ -6191,6 +6686,51 @@
  {
   "skill": "magic",
   "table": "magic_spell_table",
+  "row": "magic_spell_teleother_lumbridge",
+  "level": 74,
+  "xp": 84,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:133",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:135",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:127"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleother_falador",
+  "level": 82,
+  "xp": 92,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:144",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:146",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:138"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
+  "row": "magic_spell_teleother_camelot",
+  "level": 90,
+  "xp": 100,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:155",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:157",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:149"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
   "row": "magic_spell_charge_air_orb",
   "level": 66,
   "xp": 76,
@@ -6198,9 +6738,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:129",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:131",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:125"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:164",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:166",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:160"
   }
  },
  {
@@ -6213,9 +6753,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:139",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:141",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:135"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:174",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:176",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:170"
   }
  },
  {
@@ -6228,9 +6768,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:149",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:151",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:145"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:184",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:186",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:180"
   }
  },
  {
@@ -6243,9 +6783,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:159",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:161",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:155"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:194",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:196",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:190"
   }
  },
  {
@@ -6258,9 +6798,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:169",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:171",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:165"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:204",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:206",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:200"
   }
  },
  {
@@ -6273,9 +6813,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:177",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:179",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:173"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:212",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:214",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:208"
   }
  },
  {
@@ -6288,9 +6828,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:185",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:187",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:181"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:220",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:222",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:216"
   }
  },
  {
@@ -6303,9 +6843,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:193",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:195",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:189"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:228",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:230",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:224"
   }
  },
  {
@@ -6318,9 +6858,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:202",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:204",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:198"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:237",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:239",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:233"
   }
  },
  {
@@ -6333,9 +6873,47 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_magic/configs/magic_spells.dbrow:210",
-   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:212",
-   "row": "scripts/skill_magic/configs/magic_spells.dbrow:206"
+   "level": "scripts/skill_magic/configs/magic_spells.dbrow:245",
+   "xp": "scripts/skill_magic/configs/magic_spells.dbrow:247",
+   "row": "scripts/skill_magic/configs/magic_spells.dbrow:241"
+  }
+ },
+ {
+  "skill": "thieving",
+  "table": "pickpocket",
+  "row": "pickpocket_ham_female",
+  "level": 15,
+  "xp": 18.5,
+  "inputs": [],
+  "outputs": [],
+  "at": {
+   "npcs": [
+    "favour_female_ham_civilian"
+   ]
+  },
+  "src": {
+   "level": "scripts/areas/area_lumbridge/configs/ham_hideout.dbrow:10",
+   "xp": "scripts/areas/area_lumbridge/configs/ham_hideout.dbrow:11",
+   "row": "scripts/areas/area_lumbridge/configs/ham_hideout.dbrow:7"
+  }
+ },
+ {
+  "skill": "thieving",
+  "table": "pickpocket",
+  "row": "pickpocket_ham_male",
+  "level": 20,
+  "xp": 22.2,
+  "inputs": [],
+  "outputs": [],
+  "at": {
+   "npcs": [
+    "favour_male_ham_civilian"
+   ]
+  },
+  "src": {
+   "level": "scripts/areas/area_lumbridge/configs/ham_hideout.dbrow:20",
+   "xp": "scripts/areas/area_lumbridge/configs/ham_hideout.dbrow:21",
+   "row": "scripts/areas/area_lumbridge/configs/ham_hideout.dbrow:17"
   }
  },
  {
@@ -6399,12 +6977,14 @@
   ],
   "at": {
    "npcs": [
-    "farmer1"
+    "farmer1",
+    "farmer2",
+    "farmer3"
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:33",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:34",
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:35",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:36",
    "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:30"
   }
  },
@@ -6425,9 +7005,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:45",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:46",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:41"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:47",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:48",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:43"
   }
  },
  {
@@ -6450,9 +7030,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:56",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:57",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:53"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:58",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:59",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:55"
   }
  },
  {
@@ -6473,9 +7053,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:73",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:74",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:68"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:75",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:76",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:70"
   }
  },
  {
@@ -6495,9 +7075,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:85",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:86",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:81"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:87",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:88",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:83"
   }
  },
  {
@@ -6517,9 +7097,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:96",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:97",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:93"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:98",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:99",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:95"
   }
  },
  {
@@ -6539,9 +7119,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:108",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:109",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:105"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:110",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:111",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:107"
   }
  },
  {
@@ -6572,9 +7152,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:127",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:128",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:117"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:129",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:130",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:119"
   }
  },
  {
@@ -6599,9 +7179,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:143",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:144",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:140"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:145",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:146",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:142"
   }
  },
  {
@@ -6629,9 +7209,96 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:169",
-   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:170",
-   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:157"
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:171",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:172",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:159"
+  }
+ },
+ {
+  "skill": "thieving",
+  "table": "pickpocket",
+  "row": "pickpocket_desert_bandit",
+  "level": 53,
+  "xp": 79.4,
+  "inputs": [],
+  "outputs": [
+   "coins",
+   "1doseantipoison",
+   "lockpick"
+  ],
+  "at": {
+   "npcs": [
+    "fourdiamonds_sword_bandit_1",
+    "fourdiamonds_sword_bandit_free"
+   ]
+  },
+  "src": {
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:185",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:186",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:181"
+  }
+ },
+ {
+  "skill": "thieving",
+  "table": "pickpocket",
+  "row": "pickpocket_feud_bandit_bearded",
+  "level": 45,
+  "xp": 65,
+  "inputs": [],
+  "outputs": [
+   "coins"
+  ],
+  "at": {
+   "npcs": [
+    "feud_arabian_guard2_multi"
+   ]
+  },
+  "src": {
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:201",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:202",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:198"
+  }
+ },
+ {
+  "skill": "thieving",
+  "table": "pickpocket",
+  "row": "pickpocket_feud_bandit",
+  "level": 55,
+  "xp": 84.3,
+  "inputs": [],
+  "outputs": [
+   "coins"
+  ],
+  "at": {
+   "npcs": [
+    "feud_arabian_guard_multi"
+   ]
+  },
+  "src": {
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:212",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:213",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:209"
+  }
+ },
+ {
+  "skill": "thieving",
+  "table": "pickpocket",
+  "row": "pickpocket_feud_menaphite",
+  "level": 65,
+  "xp": 137.5,
+  "inputs": [],
+  "outputs": [
+   "coins"
+  ],
+  "at": {
+   "npcs": [
+    "feud_egyptian_doorman_multi"
+   ]
+  },
+  "src": {
+   "level": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:224",
+   "xp": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:225",
+   "row": "scripts/skill_thieving/configs/pickpocking/pickpocket.dbrow:221"
   }
  },
  {
@@ -6781,8 +7448,8 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:103",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:106",
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:105",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:108",
    "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:94"
   }
  },
@@ -6802,9 +7469,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:123",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:124",
-   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:117"
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:125",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:126",
+   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:119"
   }
  },
  {
@@ -6825,9 +7492,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:137",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:138",
-   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:131"
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:139",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:140",
+   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:133"
   }
  },
  {
@@ -6835,7 +7502,7 @@
   "table": "stealing",
   "row": "stealing_misc_fish_market",
   "level": 42,
-  "xp": 4.2,
+  "xp": 42,
   "inputs": [],
   "outputs": [
    "raw_salmon",
@@ -6848,9 +7515,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:154",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:155",
-   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:147"
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:156",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:158",
+   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:149"
   }
  },
  {
@@ -6858,7 +7525,7 @@
   "table": "stealing",
   "row": "stealing_misc_veg_market",
   "level": 2,
-  "xp": 1,
+  "xp": 10,
   "inputs": [],
   "outputs": [
    "potato",
@@ -6873,9 +7540,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:171",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:172",
-   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:164"
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:174",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:175",
+   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:167"
   }
  },
  {
@@ -6883,7 +7550,7 @@
   "table": "stealing",
   "row": "stealing_etc_fish_market",
   "level": 42,
-  "xp": 4.2,
+  "xp": 42,
   "inputs": [],
   "outputs": [
    "raw_salmon",
@@ -6896,9 +7563,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:190",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:191",
-   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:183"
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:193",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:194",
+   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:186"
   }
  },
  {
@@ -6906,7 +7573,7 @@
   "table": "stealing",
   "row": "stealing_etc_veg_market",
   "level": 2,
-  "xp": 1,
+  "xp": 10,
   "inputs": [],
   "outputs": [
    "potato",
@@ -6921,9 +7588,9 @@
    ]
   },
   "src": {
-   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:207",
-   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:208",
-   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:200"
+   "level": "scripts/skill_thieving/configs/stalls/stealing.dbrow:210",
+   "xp": "scripts/skill_thieving/configs/stalls/stealing.dbrow:211",
+   "row": "scripts/skill_thieving/configs/stalls/stealing.dbrow:203"
   }
  },
  {
@@ -7070,9 +7737,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_firemaking/configs/firemaking.obj:103",
-   "xp": "scripts/skill_firemaking/configs/firemaking.obj:104",
-   "row": "scripts/skill_firemaking/configs/firemaking.obj:88"
+   "level": "scripts/skill_firemaking/configs/firemaking.obj:105",
+   "xp": "scripts/skill_firemaking/configs/firemaking.obj:106",
+   "row": "scripts/skill_firemaking/configs/firemaking.obj:90"
   }
  },
  {
@@ -7087,9 +7754,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_firemaking/configs/firemaking.obj:123",
-   "xp": "scripts/skill_firemaking/configs/firemaking.obj:124",
-   "row": "scripts/skill_firemaking/configs/firemaking.obj:107"
+   "level": "scripts/skill_firemaking/configs/firemaking.obj:125",
+   "xp": "scripts/skill_firemaking/configs/firemaking.obj:126",
+   "row": "scripts/skill_firemaking/configs/firemaking.obj:109"
   }
  },
  {
@@ -7104,9 +7771,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_firemaking/configs/firemaking.obj:142",
-   "xp": "scripts/skill_firemaking/configs/firemaking.obj:143",
-   "row": "scripts/skill_firemaking/configs/firemaking.obj:127"
+   "level": "scripts/skill_firemaking/configs/firemaking.obj:144",
+   "xp": "scripts/skill_firemaking/configs/firemaking.obj:145",
+   "row": "scripts/skill_firemaking/configs/firemaking.obj:129"
   }
  },
  {
@@ -7121,9 +7788,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_firemaking/configs/firemaking.obj:161",
-   "xp": "scripts/skill_firemaking/configs/firemaking.obj:162",
-   "row": "scripts/skill_firemaking/configs/firemaking.obj:146"
+   "level": "scripts/skill_firemaking/configs/firemaking.obj:163",
+   "xp": "scripts/skill_firemaking/configs/firemaking.obj:164",
+   "row": "scripts/skill_firemaking/configs/firemaking.obj:148"
   }
  },
  {
@@ -7138,9 +7805,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_firemaking/configs/firemaking.obj:180",
-   "xp": "scripts/skill_firemaking/configs/firemaking.obj:181",
-   "row": "scripts/skill_firemaking/configs/firemaking.obj:165"
+   "level": "scripts/skill_firemaking/configs/firemaking.obj:182",
+   "xp": "scripts/skill_firemaking/configs/firemaking.obj:183",
+   "row": "scripts/skill_firemaking/configs/firemaking.obj:167"
   }
  },
  {
@@ -7155,9 +7822,9 @@
   "outputs": [],
   "at": {},
   "src": {
-   "level": "scripts/skill_firemaking/configs/firemaking.obj:199",
-   "xp": "scripts/skill_firemaking/configs/firemaking.obj:200",
-   "row": "scripts/skill_firemaking/configs/firemaking.obj:184"
+   "level": "scripts/skill_firemaking/configs/firemaking.obj:201",
+   "xp": "scripts/skill_firemaking/configs/firemaking.obj:202",
+   "row": "scripts/skill_firemaking/configs/firemaking.obj:186"
   }
  },
  {

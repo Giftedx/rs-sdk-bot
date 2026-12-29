@@ -29,7 +29,8 @@ import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
-import { inZanarisRealm, PROFILES } from '../market/preflight';
+import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
+import { PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
@@ -64,12 +65,11 @@ const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, 
 const TURAEL = { x: 2931, z: 3536, level: 0 };
 // Vannaka spawns at 3147,9914 (m49_154.jm2); stand at 3145,9914 inside survivability.ts inKnownEdgeDungeon (x<=3145).
 const VANNAKA = { x: 3145, z: 9914, level: 0 };
-// Chaeldar stands in Zanaris (m50_149.jm2), west of the diamond toll door. She needs combat 70 and gives 55 to 85 kills.
-const CHAELDAR = { x: 3212, z: 9551, level: 0 };
+// Chaeldar stands in Zanaris (m38_69.jm2), west of the diamond toll door. She needs combat 70 and gives 55 to 85 kills.
 const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     turael: { id: 70, name: 'Turael', pos: TURAEL },
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
-    chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR },
+    chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
@@ -1504,7 +1504,7 @@ async function talkThroughLoc(
 async function leaveZanaris(s: Session, stop: () => boolean) {
     const realm = PROFILES.jukat_dagger!.realm!;
     const p = () => s.sdk.getState()?.player;
-    // The walker's own ladder (3222,9588) serves the side west of the toll door. Only the market side needs this exit.
+    // The walker's own ladder (2454,4468) serves the side west of the toll door. Only the market side needs this exit.
     if (!p() || !inZanarisRealm(p()!) || p()!.worldX < realm.toll!.x) return;
     await walkLocal(s, { x: realm.ladder.x, z: realm.ladder.z - 2, level: 0 }, 2, stop, 120);
     await talkThroughLoc(s, realm.ladder, realm.ladder.say, () => !p() || !inZanarisRealm(p()!), stop, 100);
@@ -2006,7 +2006,7 @@ export async function slayerHandOver(s: Session, walk: Walk, stop: () => boolean
         return !poison.poisoned && (hp() >= HAND_OVER_HP || await (deps.eat ?? eatBeforeWalk)(s, HAND_OVER_HP - 1, stop));
     };
     const p = player(), from = hp(), since = s.tick();
-    const inside = !!p && (p.worldZ > 6400 || inSlayerTowerUpper(p));
+    const inside = !!p && (p.worldZ > 6400 || inZanarisRealm(p) || inSlayerTowerUpper(p));
     const teleport = inside && canCastCamelot(pack(), s.sdk.getSkill('Magic')?.level ?? 1);
     if (teleport) await walk(SEERS_BANK, 4);
     else await (deps.leave ?? leaveCamp)(s, walk, stop);

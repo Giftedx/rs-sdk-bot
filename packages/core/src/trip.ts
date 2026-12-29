@@ -11,6 +11,7 @@ import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
 import { findCoveringStaff, staffCovers, staffCoversAny } from './travel';
 import type { Account, Leg, RouteOptions, Tile, World } from './world';
 import { abortable, executionContext, throwIfExecutionAborted } from '../../../vendor/rs-sdk/sdk/execution-context';
+import { inZanaris, surfaceTile } from './zanaris';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const BANK_STOP_COST = 10; // estimate in ticks: open the bank, withdraw, close
@@ -206,8 +207,8 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     // Underground coordinates sit at z >= 6400 (surface z + 6400): project to surface z when ranking surface banks so
     // dungeon starts compare nearby local banks instead of northernmost Wilderness/Zanaris banks.
     const bankDist = (b: Tile) => {
-        const z = from.z >= 6400 && b.z < 6400 ? from.z - 6400 : from.z;
-        return Math.max(Math.abs(b.x - from.x), Math.abs(b.z - z));
+        const at = (from.z >= 6400 && b.z < 6400) || (inZanaris(from) && !inZanaris(b)) ? surfaceTile(from) : from;
+        return Math.max(Math.abs(b.x - at.x), Math.abs(b.z - at.z));
     };
     const freeSlots = Math.max(0, 28 - (acct.packSlots ?? acct.items.length));
     const lb = world.lowerBounds?.(from, to, acct, richer);

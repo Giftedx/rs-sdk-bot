@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { MAX_SHOP_ACTION_QUANTITY } from '../../../../vendor/rs-sdk/sdk/action-quantity';
+import { inZanarisRealm, ZANARIS_BANK, ZANARIS_SHED } from '../../../core/src/zanaris';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import type { BankSellerPolicy, BuyListRequest, GEPricePlan, GETripRequest, ItemRequest, SaleRequest, ShopProfile } from './types';
 
@@ -207,8 +208,18 @@ export function validateBankSeller(r: BankSellerPolicy) {
     });
 }
 
-export const inZanarisRealm = (p: { worldX: number; worldZ: number }): boolean =>
-    p.worldX >= 3130 && p.worldX <= 3270 && p.worldZ >= 9530 && p.worldZ <= 9600;
+export { inZanarisRealm };
+
+// The Zanaris market: in by the shed with the Dramen staff worn, a diamond at the toll door, out by the market's ladder.
+const ZANARIS_MARKET: NonNullable<ShopProfile['realm']> = {
+    inside: inZanarisRealm,
+    wear: /^dramen staff$/i,
+    stand: { x: ZANARIS_SHED.x, z: ZANARIS_SHED.z },
+    door: { id: 2406, x: 3202, z: 3169 },
+    toll: { id: 2411, x: 2470, z: 4438, stand: { x: 2469, z: 4438 }, item: /^diamond$/i, say: /^okay/i },
+    ladder: { id: 2410, x: 2485, z: 4471, say: /ready to leave/i },
+    outBank: { x: 3269, z: 3167 },
+};
 
 export const PROFILES: Record<string, ShopProfile> = {
     khazard_paste: {
@@ -440,34 +451,18 @@ export const PROFILES: Record<string, ShopProfile> = {
     },
     jukat: {
         npc: /^jakut$/i,
-        npcSpot: { x: 3252, z: 9572 },
-        bankSpot: { x: 3152, z: 9578 },
+        npcSpot: { x: 2484, z: 4452 },
+        bankSpot: { x: ZANARIS_BANK.x, z: ZANARIS_BANK.z },
         items: [{ re: /^dragon longsword$/i, buyPerTick: 2, shelf: 2 }],
-        realm: {
-            inside: inZanarisRealm,
-            wear: /^dramen staff$/i,
-            stand: { x: 3201, z: 3169 },
-            door: { id: 2406, x: 3202, z: 3169 },
-            toll: { id: 2411, x: 3238, z: 9558, stand: { x: 3237, z: 9558 }, item: /^diamond$/i, say: /^okay/i },
-            ladder: { id: 2410, x: 3253, z: 9591, say: /ready to leave/i },
-            outBank: { x: 3269, z: 3167 },
-        },
+        realm: ZANARIS_MARKET,
     },
     // Zanaris ruby ring shop (lostcity.inv cheapringshop stock1=ruby_ring,5,500; lostcity.npc irksol sell=500, delta=10).
     irksol: {
         npc: /^irksol$/i,
-        npcSpot: { x: 3247, z: 9589 },
-        bankSpot: { x: 3152, z: 9578 },
+        npcSpot: { x: 2479, z: 4469 },
+        bankSpot: { x: ZANARIS_BANK.x, z: ZANARIS_BANK.z },
         items: [{ re: /^ruby ring$/i, buyPerTick: 5, shelf: 5 }],
-        realm: {
-            inside: inZanarisRealm,
-            wear: /^dramen staff$/i,
-            stand: { x: 3201, z: 3169 },
-            door: { id: 2406, x: 3202, z: 3169 },
-            toll: { id: 2411, x: 3238, z: 9558, stand: { x: 3237, z: 9558 }, item: /^diamond$/i, say: /^okay/i },
-            ladder: { id: 2410, x: 3253, z: 9591, say: /ready to leave/i },
-            outBank: { x: 3269, z: 3167 },
-        },
+        realm: ZANARIS_MARKET,
     },
     scavvo: {
         npc: /^scavvo$/i,
@@ -629,18 +624,10 @@ export const PROFILES: Record<string, ShopProfile> = {
     },
     jukat_dagger: {
         npc: /^jakut$/i,
-        npcSpot: { x: 3252, z: 9572 },
-        bankSpot: { x: 3152, z: 9578 },
+        npcSpot: { x: 2484, z: 4452 },
+        bankSpot: { x: ZANARIS_BANK.x, z: ZANARIS_BANK.z },
         items: [{ re: /^dragon dagger$/i, buyPerTick: 2, shelf: 2 }],
-        realm: {
-            inside: inZanarisRealm,
-            wear: /^dramen staff$/i,
-            stand: { x: 3201, z: 3169 },
-            door: { id: 2406, x: 3202, z: 3169 },
-            toll: { id: 2411, x: 3238, z: 9558, stand: { x: 3237, z: 9558 }, item: /^diamond$/i, say: /^okay/i },
-            ladder: { id: 2410, x: 3253, z: 9591, say: /ready to leave/i },
-            outBank: { x: 3269, z: 3167 },
-        },
+        realm: ZANARIS_MARKET,
     },
     siegfried: {
         npc: /^siegfried erkle$/i,

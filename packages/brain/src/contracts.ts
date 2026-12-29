@@ -23,6 +23,7 @@ import {
     type WorkerWorldView,
 } from '../../workers/src/contracts';
 import { isNoRouteFact, type NoRouteFact } from './no-route';
+import { surfaceTile } from '../../core/src/zanaris';
 
 // ============================================================================
 // Section 3.1: Account Lifecycle, Roles, AccountState, WorldSnapshot & Holds
@@ -347,10 +348,8 @@ export const HUB_BANKER_LOCATIONS = {
 } as const;
 export type HubBankId = keyof typeof HUB_BANKER_LOCATIONS;
 
-// The map keeps each dungeon 6400 tiles north of the land above it (Taverley Dungeon 2884,9798 under 2884,3398).
-export const UNDERGROUND_Z_OFFSET = 6400;
-// The hub bank nearest a tile: Chebyshev distance plus 100 a floor. A dungeon tile counts as the land tile above it;
-// its raw z is about 6400 from every bank, which would make the bank with the largest z the nearest to every dungeon.
+// The hub bank nearest a tile: Chebyshev distance plus 100 a floor. A dungeon tile counts as the land tile above it
+// (Taverley Dungeon 2884,9798 under 2884,3398) and Zanaris as its shed; the raw z is far from every bank, which would make the bank with the largest z the nearest to every dungeon.
 export function nearestHubBank(pos: { x: number; z: number; level: number } | null | undefined, fallback: HubBankId = 'varrock_west'): HubBankId {
     return hubBanksByDistance(pos, fallback)[0]!;
 }
@@ -370,10 +369,10 @@ export function standsAtHubBank(pos: { x: number; z: number; level: number } | n
 export function hubBanksByDistance(pos: { x: number; z: number; level: number } | null | undefined, fallback: HubBankId = 'varrock_west'): HubBankId[] {
     const ids = Object.keys(HUB_BANKER_LOCATIONS) as HubBankId[];
     if (!pos) return [fallback, ...ids.filter(id => id !== fallback)];
-    const z = pos.z >= UNDERGROUND_Z_OFFSET ? pos.z - UNDERGROUND_Z_OFFSET : pos.z;
+    const { x, z } = surfaceTile(pos);
     const dist = (id: HubBankId) => {
         const t = HUB_BANKER_LOCATIONS[id].bankTile;
-        return Math.max(Math.abs(pos.x - t.x), Math.abs(z - t.z)) + Math.abs(pos.level - t.level) * 100;
+        return Math.max(Math.abs(x - t.x), Math.abs(z - t.z)) + Math.abs(pos.level - t.level) * 100;
     };
     return ids.map(id => ({ id, d: dist(id) })).sort((a, b) => a.d - b.d).map(e => e.id);
 }

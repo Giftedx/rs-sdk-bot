@@ -15,7 +15,7 @@ test('ferryFallbackFare is the fare that both ferry fallbacks stage before they 
         ['Ardougne to Varrock', { x: 2584, z: 3293, level: 0 }, VARROCK_WEST, 60],
         ['Kandarin to Varrock, by Ardougne north', { x: 2809, z: 3441, level: 0 }, VARROCK_WEST, 60],
         ['Ardougne upper floor to Falador', { x: 2575, z: 3269, level: 1 }, { x: 3017, z: 3288, level: 0 }, 60],
-        ['Zanaris to Ardougne, by the shed', { x: 3220, z: 9592, level: 0 }, ARDOUGNE_NORTH, 60],
+        ['Zanaris to Ardougne, by the shed', { x: 2452, z: 4472, level: 0 }, ARDOUGNE_NORTH, 60],
         ['Taverley to Varrock', { x: 2895, z: 3440, level: 0 }, VARROCK_WEST, 0],
         ['Kandarin to Ardougne', { x: 2809, z: 3441, level: 0 }, ARDOUGNE_NORTH, 0],
     ];

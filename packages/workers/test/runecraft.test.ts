@@ -437,8 +437,8 @@ test('explicit RUNE_ALTAR=cosmic validates pinned Zanaris ruins, Cosmic altar, a
     expect(chooseRuneAltar(99, new Set([1454]), 'cosmic').altar).toBe(COSMIC_ALTAR);
     expect(() => chooseRuneAltar(26, new Set([1454]), 'cosmic')).toThrow('requires Runecraft27');
     expect(runeBankOptions({ altar: 'cosmic', essenceTarget: 27 }).altar).toBe('cosmic');
-    expect(inZanarisCosmic({ worldX: 3173, worldZ: 9501, level: 0 })).toBe(true);
-    expect(inZanarisCosmic({ worldX: 3152, worldZ: 9578, level: 0 })).toBe(true);
+    expect(inZanarisCosmic({ worldX: 2405, worldZ: 4381, level: 0 })).toBe(true);
+    expect(inZanarisCosmic({ worldX: 2384, worldZ: 4458, level: 0 })).toBe(true);
     expect(inZanarisCosmic({ worldX: 3092, worldZ: 3243, level: 0 })).toBe(false);
 });
 
@@ -3195,9 +3195,9 @@ test.concurrent('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and o
     const bank=new Map([[1454,1],[1436,10],[564,0]]);
     const slots=()=>inv.forEach((it,i)=>it.slot=i);
     const bankRows=()=>[...bank].map(([id,count],slot)=>({slot,id,count})).filter(r=>r.count>0);
-    const player={worldX:3173,worldZ:9501,level:0,isDead:false,lifeId:1,respawnCount:0};
-    const zanarisBank={id:2213,name:'Bank booth',x:3152,z:9579,level:0,distance:10,reachable:true,optionsWithIndex:[{opIndex:2,text:'Use-quickly'}]};
-    const cosmicRuin={id:2458,x:3175,z:9496,level:0,distance:3,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
+    const player={worldX:2405,worldZ:4381,level:0,isDead:false,lifeId:1,respawnCount:0};
+    const zanarisBank={id:2213,name:'Bank booth',x:2384,z:4459,level:0,distance:10,reachable:true,optionsWithIndex:[{opIndex:2,text:'Use-quickly'}]};
+    const cosmicRuin={id:2458,x:2407,z:4376,level:0,distance:3,reachable:true,name:'Mysterious ruins',optionsWithIndex:[{opIndex:1,text:'Enter'}]};
     const st={
       player,dialog:{isOpen:false,options:[]},interface:{isOpen:false,interfaceId:-1},modalOpen:false,
       bank:{isOpen:false,noteMode:false,get items(){return bankRows();}},
@@ -3254,7 +3254,7 @@ test.concurrent('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and o
         walkPath:async()=>{walkPathCalls++;return {ok:true};},
         sessionWalker:async()=>({}),
       },
-      'packages/core/src/world':{interactionApproach:async()=>({x:3175,z:9499,level:0})},
+      'packages/core/src/world':{interactionApproach:async()=>({x:2407,z:4379,level:0})},
     };
     for(const [path,module]of Object.entries(modules))mock.module(resolve(path),()=>module);
     console.log=()=>{};

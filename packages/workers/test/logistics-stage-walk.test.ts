@@ -1121,16 +1121,16 @@ test('persistent walks, Zanaris bounds/exit, fare packing, awayFrom, and fareFau
     expect(await walkTargetPersist(s, to, 4, stuck)).toEqual({ ok: false, reason: 'blocked', detail: 'door' });
     expect(calls).toBe(2);
 
-    for (const [x, z] of [[3136, 9536], [3152, 9578], [3220, 9592], [3263, 9599]]) expect(inZanaris({ x: x!, z: z!, level: 0 })).toBe(true);
-    for (const [x, z, level] of [[3135, 9578, 0], [3264, 9578, 0], [3152, 9535, 0], [3152, 9600, 0], [3152, 9578, 1]]) expect(inZanaris({ x: x!, z: z!, level: level! })).toBe(false);
+    for (const [x, z] of [[2368, 4352], [2405, 4381], [2384, 4458], [2452, 4472], [2495, 4479]]) expect(inZanaris({ x: x!, z: z!, level: 0 })).toBe(true);
+    for (const [x, z, level] of [[2367, 4458, 0], [2496, 4458, 0], [2384, 4351, 0], [2384, 4480, 0], [2384, 4458, 1]]) expect(inZanaris({ x: x!, z: z!, level: level! })).toBe(false);
 
     const zCalls: string[] = [], zWalk = async ({ x, z }: { x: number; z: number }): Promise<Outcome> => { zCalls.push(x + ',' + z); return { ok: true, ticks: 1 }; };
     const noSail = async (): Promise<Outcome> => { throw Error('unexpected ferry inside Zanaris'); };
-    expect(await walkWithFerryFallback({ x: 3220, z: 9592, level: 0 }, { x: 3152, z: 9578, level: 0 }, zWalk, noSail, () => 0)).toEqual({ ok: true, ticks: 1 });
-    expect(await walkWithFerryFallback({ x: 3152, z: 9578, level: 0 }, { x: 3237, z: 9558, level: 0 }, zWalk, noSail, () => 0)).toEqual({ ok: true, ticks: 1 });
-    expect(zCalls).toEqual(['3152,9578', '3237,9558']);
+    expect(await walkWithFerryFallback({ x: 2452, z: 4472, level: 0 }, { x: 2384, z: 4458, level: 0 }, zWalk, noSail, () => 0)).toEqual({ ok: true, ticks: 1 });
+    expect(await walkWithFerryFallback({ x: 2384, z: 4458, level: 0 }, { x: 2469, z: 4438, level: 0 }, zWalk, noSail, () => 0)).toEqual({ ok: true, ticks: 1 });
+    expect(zCalls).toEqual(['2384,4458', '2469,4438']);
 
-    const zanaris = { x: 3220, z: 9592, level: 0 }, shed = '3201,3169', bank = { x: 2619, z: 3332, level: 0 };
+    const zanaris = { x: 2452, z: 4472, level: 0 }, shed = '3201,3169', bank = { x: 2619, z: 3332, level: 0 };
     const outCalls: string[] = []; let coins = 70;
     const outWalk = async ({ x, z }: { x: number; z: number }): Promise<Outcome> => { outCalls.push(x + ',' + z); return outCalls.length === 2 ? { ok: false, reason: 'precondition', detail: 'no route to 2619,3332,0', ticks: 0 } : { ok: true, ticks: 1 }; };
     const sail = async (boat: ReturnType<typeof loadTravel>[number]): Promise<Outcome> => { outCalls.push(boat.id); coins -= boat.coins; return { ok: true, ticks: 1 }; };

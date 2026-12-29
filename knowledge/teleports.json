@@ -1184,7 +1184,7 @@
       "maxZ": 3924,
       "level": 0
      },
-     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:28"
+     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:31"
     }
    ],
    "gaps": []
@@ -1194,7 +1194,7 @@
    "kind": "lever",
    "name": "Wilderness lever to Ardougne",
    "trigger": "[oploc1,wildoutlever]",
-   "triggerSrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:32",
+   "triggerSrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:35",
    "from": [
     {
      "x": 3153,
@@ -1231,7 +1231,7 @@
       "maxZ": 3311,
       "level": 0
      },
-     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:44"
+     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:50"
     }
    ],
    "gaps": []
@@ -1241,7 +1241,7 @@
    "kind": "lever",
    "name": "Lever into the King Black Dragon lair",
    "trigger": "[oploc1,dragonkinginlever]",
-   "triggerSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:359",
+   "triggerSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:363",
    "from": [
     {
      "x": 3067,
@@ -1264,7 +1264,7 @@
        "x": 2717,
        "z": 9802,
        "level": 0,
-       "src": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:371",
+       "src": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:378",
        "wilderness": 0
       }
      ],
@@ -1278,7 +1278,7 @@
       "maxZ": 9802,
       "level": 0
      },
-     "moveSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:371"
+     "moveSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:378"
     }
    ],
    "gaps": []
@@ -1288,7 +1288,7 @@
    "kind": "lever",
    "name": "Lever out of the King Black Dragon lair",
    "trigger": "[oploc1,dragonkingoutlever]",
-   "triggerSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:374",
+   "triggerSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:381",
    "from": [
     {
      "x": 2717,
@@ -1311,7 +1311,7 @@
        "x": 3067,
        "z": 10254,
        "level": 0,
-       "src": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:385",
+       "src": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:395",
        "wilderness": 42
       }
      ],
@@ -1325,7 +1325,7 @@
       "maxZ": 10254,
       "level": 0
      },
-     "moveSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:385"
+     "moveSrc": "scripts/areas/area_wilderness/scripts/king_black_dragon.rs2:395"
     }
    ],
    "gaps": []
@@ -1341,7 +1341,7 @@
      "x": 3202,
      "z": 3169,
      "level": 0,
-     "src": "maps/m50_49.jm2:5006",
+     "src": "maps/m50_49.jm2:5007",
      "wilderness": 0
     }
    ],
@@ -1371,8 +1371,8 @@
      "option": null,
      "candidates": [
       {
-       "x": 3220,
-       "z": 9592,
+       "x": 2452,
+       "z": 4472,
        "level": 0,
        "src": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:99",
        "wilderness": 0
@@ -1382,10 +1382,10 @@
      "maxRadius": 0,
      "findsquare": null,
      "box": {
-      "minX": 3220,
-      "maxX": 3220,
-      "minZ": 9592,
-      "maxZ": 9592,
+      "minX": 2452,
+      "maxX": 2452,
+      "minZ": 4472,
+      "maxZ": 4472,
       "level": 0
      },
      "moveSrc": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:99"
@@ -1453,7 +1453,7 @@
      "x": 3253,
      "z": 3402,
      "level": 0,
-     "src": "maps/m50_53.jm2:12919",
+     "src": "maps/m50_53.jm2:12920",
      "wilderness": 0
     }
    ],
@@ -2271,7 +2271,7 @@
    "kind": "npc",
    "name": "Wizard Cromperty (East Ardougne) to the Rune essence mine",
    "trigger": "[opnpc3,ardounge_wizard]",
-   "triggerSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:9",
+   "triggerSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:13",
    "from": [
     {
      "x": 2683,
@@ -2297,7 +2297,7 @@
     {
      "type": "note",
      "text": "sets the essence mine exit to ^essence_mine_to_cromperty",
-     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:10"
+     "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:14"
     }
    ],
    "wildernessMax": null,
@@ -2648,7 +2648,7 @@
    "kind": "npc",
    "name": "Wizard Cromperty teleport block",
    "trigger": "[opnpc1,ardounge_wizard] dialogue: Can I be teleported please?",
-   "triggerSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:50",
+   "triggerSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:54",
    "from": [
     {
      "x": 2683,
@@ -2667,7 +2667,7 @@
      "quest": "quest_totem",
      "message": "the teleport works only before the quest is complete",
      "src": [
-      "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:57",
+      "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:61",
       "scripts/general/configs/quest.constant:56"
      ]
     }
@@ -2684,7 +2684,7 @@
        "x": 2649,
        "z": 3271,
        "level": 0,
-       "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:74",
+       "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:78",
        "wilderness": 0
       }
      ],
@@ -2699,7 +2699,7 @@
       "level": 0
      },
      "when": "%totemquest < 3 (^totem_crate_delivered, scripts/quests/quest_totem/configs/quest_totem.constant:4)",
-     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:81"
+     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:85"
     },
     {
      "option": null,
@@ -2708,7 +2708,7 @@
        "x": 2638,
        "z": 3321,
        "level": 0,
-       "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:76",
+       "src": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:80",
        "wilderness": 0
       }
      ],
@@ -2723,7 +2723,7 @@
       "level": 0
      },
      "when": "%totemquest >= 3 (^totem_crate_delivered, scripts/quests/quest_totem/configs/quest_totem.constant:4)",
-     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:81"
+     "moveSrc": "scripts/areas/area_ardougne_east/scripts/wizard_cromperty.rs2:85"
     }
    ],
    "gaps": []
@@ -2849,7 +2849,7 @@
      "x": 2543,
      "z": 3168,
      "level": 0,
-     "src": "maps/m39_49.jm2:5772",
+     "src": "maps/m39_49.jm2:5771",
      "wilderness": 0
     }
    ],
@@ -3232,7 +3232,7 @@
      "x": 3184,
      "z": 3164,
      "level": 0,
-     "src": "maps/m49_49.jm2:4635",
+     "src": "maps/m49_49.jm2:4655",
      "wilderness": 0
     }
    ],
@@ -3434,7 +3434,7 @@
      "x": 3312,
      "z": 3254,
      "level": 0,
-     "src": "maps/m51_50.jm2:4995",
+     "src": "maps/m51_50.jm2:4987",
      "wilderness": 0
     }
    ],
@@ -3633,10 +3633,10 @@
    "triggerSrc": "scripts/skill_runecraft/scripts/runecraft.rs2:19",
    "from": [
     {
-     "x": 3175,
-     "z": 9496,
+     "x": 2407,
+     "z": 4376,
      "level": 0,
-     "src": "maps/m49_148.jm2:6731",
+     "src": "maps/m37_68.jm2:6731",
      "wilderness": 0
     }
    ],
@@ -3744,8 +3744,8 @@
      "option": null,
      "candidates": [
       {
-       "x": 3173,
-       "z": 9501,
+       "x": 2405,
+       "z": 4381,
        "level": 0,
        "src": "scripts/skill_runecraft/configs/runecraft.dbrow:100",
        "wilderness": 0
@@ -3755,10 +3755,10 @@
      "maxRadius": 0,
      "findsquare": "lineofwalk",
      "box": {
-      "minX": 3173,
-      "maxX": 3173,
-      "minZ": 9501,
-      "maxZ": 9501,
+      "minX": 2405,
+      "maxX": 2405,
+      "minZ": 4381,
+      "maxZ": 4381,
       "level": 0
      },
      "moveSrc": "scripts/skill_runecraft/scripts/runecraft.rs2:9"
@@ -4244,43 +4244,43 @@
   },
   {
    "text": "no teleport from Tutorial Island",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:123"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:137"
   },
   {
    "text": "no teleport in the Fishing Trawler wreck",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:127"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:141"
   },
   {
    "text": "no teleport during Fishing Trawler",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:131"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:145"
   },
   {
    "text": "no teleport during a duel",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:143"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:157"
   },
   {
    "text": "no teleport in Castle Wars game or waiting room",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:148"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:162"
   },
   {
    "text": "teleport through player_teleport_normal breaks Karamja rum in the inventory",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:91"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:106"
   },
   {
    "text": "teleport destroys the plague sample",
-   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:94"
+   "src": "scripts/skill_magic/scripts/spells/teleport.rs2:109"
   },
   {
    "text": "a members staff gives no free runes on a free world",
-   "src": "scripts/skill_magic/scripts/magic.rs2:64"
+   "src": "scripts/skill_magic/scripts/magic.rs2:71"
   },
   {
    "text": "only the wielded weapon-slot staff replaces runes",
-   "src": "scripts/skill_magic/scripts/magic.rs2:63"
+   "src": "scripts/skill_magic/scripts/magic.rs2:70"
   },
   {
    "text": "a matching staff removes the whole count of that rune",
-   "src": "scripts/skill_magic/scripts/magic.rs2:80"
+   "src": "scripts/skill_magic/scripts/magic.rs2:87"
   },
   {
    "text": "map_findsquare picks a random standable tile in the square ring min..max (Chebyshev distance) that passes the line-of-walk or line-of-sight test back to the centre; it returns the centre when none passes",

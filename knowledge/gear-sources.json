@@ -134,6 +134,25 @@
    ]
   },
   {
+   "npc": "fourdiamonds_elder",
+   "item": "staff_of_zaros",
+   "id": 4675,
+   "cost": 80000,
+   "gate": {
+    "text": "~dt_eblis_refuses = true",
+    "src": "scripts/quests/quest_deserttreasure/scripts/dt_eblis.rs2:31",
+    "quest": "Desert Treasure"
+   },
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_eblis.rs2:346",
+   "at": [
+    {
+     "x": 3185,
+     "z": 2983,
+     "level": 0
+    }
+   ]
+  },
+  {
    "npc": "horror_lighthousekeeeper_injured",
    "item": "unfinished_saradominbook",
    "id": 3839,
@@ -283,7 +302,7 @@
    "quest": "Biohazard",
    "item": "doctor_gown",
    "id": 430,
-   "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:113"
+   "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:131"
   },
   {
    "quest": "Big Chompy Bird Hunting",
@@ -295,115 +314,115 @@
    "quest": "Big Chompy Bird Hunting",
    "item": "ogre_bow",
    "id": 2883,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:102"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:106"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat1",
    "id": 2978,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:588"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:592"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat2",
    "id": 2979,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:598"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:602"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat3",
    "id": 2980,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:608"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:612"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat4",
    "id": 2981,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:618"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:622"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat5",
    "id": 2982,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:628"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:632"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat6",
    "id": 2983,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:638"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:642"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat7",
    "id": 2984,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:648"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:652"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat8",
    "id": 2985,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:658"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:662"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat9",
    "id": 2986,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:668"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:672"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat10",
    "id": 2987,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:678"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:682"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat11",
    "id": 2988,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:688"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:692"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat12",
    "id": 2989,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:698"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:702"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat13",
    "id": 2990,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:708"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:712"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat14",
    "id": 2991,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:718"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:722"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat15",
    "id": 2992,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:728"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:732"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat16",
    "id": 2993,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:738"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:742"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat17",
    "id": 2994,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:748"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:752"
   },
   {
    "quest": "Big Chompy Bird Hunting",
    "item": "cbhat18",
    "id": 2995,
-   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:758"
+   "src": "scripts/quests/quest_chompybird/scripts/rantz.rs2:762"
   },
   {
    "quest": "Family Crest",
@@ -427,7 +446,7 @@
    "quest": "Family Crest",
    "item": "steel_gauntlets",
    "id": 778,
-   "src": "scripts/quests/quest_crest/scripts/quest_crest.rs2:9"
+   "src": "scripts/quests/quest_crest/scripts/quest_crest.rs2:10"
   },
   {
    "quest": "Death Plateau",
@@ -445,31 +464,31 @@
    "quest": "Death Plateau",
    "item": "death_spikedboots",
    "id": 3107,
-   "src": "scripts/quests/quest_death/scripts/death_smithy.rs2:132"
+   "src": "scripts/quests/quest_death/scripts/death_smithy.rs2:135"
   },
   {
    "quest": "Death Plateau",
    "item": "death_spikedboots",
    "id": 3107,
-   "src": "scripts/quests/quest_death/scripts/death_smithy.rs2:204"
+   "src": "scripts/quests/quest_death/scripts/death_smithy.rs2:207"
   },
   {
    "quest": "Death Plateau",
    "item": "trollromance_toboggon",
    "id": 4083,
-   "src": "scripts/quests/quest_death/scripts/death_smithy.rs2:257"
+   "src": "scripts/quests/quest_death/scripts/death_smithy.rs2:260"
   },
   {
    "quest": "Death Plateau",
    "item": "steel_claws",
    "id": 3097,
-   "src": "scripts/quests/quest_death/scripts/quest_death.rs2:220"
+   "src": "scripts/quests/quest_death/scripts/quest_death.rs2:225"
   },
   {
    "quest": "The Tourist Trap",
    "item": "bronze_dart",
    "id": 806,
-   "src": "scripts/quests/quest_desertrescue/scripts/al_shabim.rs2:62"
+   "src": "scripts/quests/quest_desertrescue/scripts/al_shabim.rs2:72"
   },
   {
    "quest": "The Tourist Trap",
@@ -490,10 +509,64 @@
    "src": "scripts/quests/quest_desertrescue/scripts/mining_slave.rs2:185"
   },
   {
+   "quest": "Desert Treasure",
+   "item": "sapphire_ring",
+   "id": 1637,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_pyramid.rs2:185"
+  },
+  {
+   "quest": "Desert Treasure",
+   "item": "mithril_scimitar",
+   "id": 1329,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_pyramid.rs2:186"
+  },
+  {
+   "quest": "Desert Treasure",
+   "item": "sapphire_necklace",
+   "id": 1656,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_pyramid.rs2:187"
+  },
+  {
+   "quest": "Desert Treasure",
+   "item": "emerald_ring",
+   "id": 1639,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_pyramid.rs2:188"
+  },
+  {
+   "quest": "Desert Treasure",
+   "item": "ring_of_dueling_4",
+   "id": 2560,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_pyramid.rs2:190"
+  },
+  {
+   "quest": "Desert Treasure",
+   "item": "fd_ring_visibility",
+   "id": 4657,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_rasool.rs2:90"
+  },
+  {
+   "quest": "Desert Treasure",
+   "item": "fd_ring_visibility",
+   "id": 4657,
+   "src": "scripts/quests/quest_deserttreasure/scripts/dt_rasool.rs2:114"
+  },
+  {
    "quest": "Nature Spirit",
    "item": "silver_sickle_blessed",
    "id": 2963,
    "src": "scripts/quests/quest_druidspirit/scripts/filliman.rs2:187"
+  },
+  {
+   "quest": "Between a Rock...",
+   "item": "rune_pickaxe",
+   "id": 1275,
+   "src": "scripts/quests/quest_dwarfrock/scripts/dwarfrock_dondakan.rs2:473"
+  },
+  {
+   "quest": "Between a Rock...",
+   "item": "dwarf_goldrock_helmet",
+   "id": 4567,
+   "src": "scripts/quests/quest_dwarfrock/scripts/dwarfrock_forging.rs2:79"
   },
   {
    "quest": "Elemental Workshop",
@@ -529,7 +602,7 @@
    "quest": "Haunted Mine",
    "item": "crystalshard_necklace",
    "id": 4081,
-   "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_crystals.rs2:69"
+   "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_crystals.rs2:73"
   },
   {
    "quest": "Hazeel Cult",
@@ -643,7 +716,7 @@
    "quest": "Temple of Ikov",
    "item": "ice_arrow",
    "id": 78,
-   "src": "scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:121"
+   "src": "scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:123"
   },
   {
    "quest": "Temple of Ikov",
@@ -667,7 +740,7 @@
    "quest": "Imp Catcher",
    "item": "amulet_of_accuracy",
    "id": 1478,
-   "src": "scripts/quests/quest_imp/scripts/quest_imp.rs2:3"
+   "src": "scripts/quests/quest_imp/scripts/quest_imp.rs2:4"
   },
   {
    "quest": "Digsite Quest",
@@ -721,19 +794,19 @@
    "quest": "Observatory Quest",
    "item": "maple_longbow",
    "id": 851,
-   "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:247"
+   "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:250"
   },
   {
    "quest": "Observatory Quest",
    "item": "black_2h_sword",
    "id": 1313,
-   "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:250"
+   "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:253"
   },
   {
    "quest": "Observatory Quest",
    "item": "amulet_of_defence",
    "id": 1729,
-   "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:259"
+   "src": "scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:262"
   },
   {
    "quest": "Observatory Quest",
@@ -763,25 +836,37 @@
    "quest": "Legends Quest",
    "item": "bronze_pickaxe",
    "id": 1265,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:949"
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:950"
   },
   {
    "quest": "Legends Quest",
    "item": "holy_water",
    "id": 732,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1011"
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1012"
   },
   {
    "quest": "Legends Quest",
    "item": "holy_water",
    "id": 732,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1377"
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1378"
   },
   {
    "quest": "Legends Quest",
    "item": "deathdaggerdone",
    "id": 747,
    "src": "scripts/quests/quest_legends/scripts/viyeldi.rs2:32"
+  },
+  {
+   "quest": "Mountain Daughter",
+   "item": "mdaughter_bear_helmet",
+   "id": 4502,
+   "src": "scripts/quests/quest_mdaughter/scripts/mdaughter_hamal.rs2:417"
+  },
+  {
+   "quest": "Mountain Daughter",
+   "item": "mdaughter_bear_helmet",
+   "id": 4502,
+   "src": "scripts/quests/quest_mdaughter/scripts/mdaughter_kendal.rs2:359"
   },
   {
    "quest": "Monkey Madness",
@@ -805,25 +890,31 @@
    "quest": "Monkey Madness",
    "item": "mm_sigil",
    "id": 4035,
-   "src": "scripts/quests/quest_mm/scripts/mm_zooknock.rs2:408"
+   "src": "scripts/quests/quest_mm/scripts/mm_zooknock.rs2:400"
+  },
+  {
+   "quest": "Monkey Madness",
+   "item": "mm_sigil",
+   "id": 4035,
+   "src": "scripts/quests/quest_mm/scripts/mm_zooknock.rs2:410"
   },
   {
    "quest": "Monkey Madness",
    "item": "iron_scimitar",
    "id": 1323,
-   "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:873"
+   "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:878"
   },
   {
    "quest": "Monkey Madness",
    "item": "bronze_scimitar",
    "id": 1321,
-   "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:883"
+   "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:888"
   },
   {
    "quest": "Monkey Madness",
    "item": "mm_amulet_of_monkey_speak",
    "id": 4021,
-   "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1098"
+   "src": "scripts/quests/quest_mm/scripts/quest_mm.rs2:1103"
   },
   {
    "quest": "Murder Mystery",
@@ -871,7 +962,7 @@
    "quest": "Tree Gnome Village",
    "item": "gnome_amulet",
    "id": 589,
-   "src": "scripts/quests/quest_tree/scripts/quest_tree.rs2:97"
+   "src": "scripts/quests/quest_tree/scripts/quest_tree.rs2:98"
   },
   {
    "quest": "Troll Romance",
@@ -925,13 +1016,7 @@
    "quest": "The Fremennik Trials",
    "item": "viking_sword",
    "id": 3757,
-   "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:339"
-  },
-  {
-   "quest": "Waterfall Quest",
-   "item": "glarials_amulet_waterfall_quest",
-   "id": 295,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:152"
+   "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:338"
   },
   {
    "quest": "Lost City",
@@ -1625,6 +1710,17 @@
    ]
   },
   {
+   "shop": "ahoy_generalshop",
+   "npc": "ahoy_ghost_shopkeeper",
+   "spawns": [
+    {
+     "x": 3658,
+     "z": 3477,
+     "level": 0
+    }
+   ]
+  },
+  {
    "shop": "amuletshop",
    "npc": "davon",
    "spawns": [
@@ -1855,8 +1951,8 @@
    "npc": "irksol",
    "spawns": [
     {
-     "x": 3247,
-     "z": 9589,
+     "x": 2479,
+     "z": 4469,
      "level": 0
     }
    ]
@@ -1965,8 +2061,19 @@
    "npc": "jakut",
    "spawns": [
     {
-     "x": 3252,
-     "z": 9572,
+     "x": 2484,
+     "z": 4452,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "dt_bandit_shop",
+   "npc": "dt_bandit_shopkeeper",
+   "spawns": [
+    {
+     "x": 3175,
+     "z": 2988,
      "level": 0
     }
    ]
@@ -2011,6 +2118,39 @@
     {
      "x": 3281,
      "z": 3398,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "fd_bandit_bar",
+   "npc": "fourdiamonds_bartender",
+   "spawns": [
+    {
+     "x": 3159,
+     "z": 2981,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "feud_alispub",
+   "npc": "feud_ali_the_barman",
+   "spawns": [
+    {
+     "x": 3361,
+     "z": 2955,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "feud_morrisanes",
+   "npc": "feud_ali_m",
+   "spawns": [
+    {
+     "x": 3304,
+     "z": 3211,
      "level": 0
     }
    ]
@@ -2262,8 +2402,8 @@
    "npc": "generalassistant8",
    "spawns": [
     {
-     "x": 3144,
-     "z": 9567,
+     "x": 2376,
+     "z": 4447,
      "level": 0
     }
    ]
@@ -2273,8 +2413,8 @@
    "npc": "generalshopkeeper8",
    "spawns": [
     {
-     "x": 3146,
-     "z": 9567,
+     "x": 2378,
+     "z": 4447,
      "level": 0
     }
    ]
@@ -2686,6 +2826,17 @@
    ]
   },
   {
+   "shop": "pollnivneach_generalstore",
+   "npc": "feud_marketseller",
+   "spawns": [
+    {
+     "x": 3359,
+     "z": 2987,
+     "level": 0
+    }
+   ]
+  },
+  {
    "shop": "ranging_guild_armourshop",
    "npc": "ranging_guild_armour_salesman",
    "spawns": [
@@ -2714,6 +2865,17 @@
     {
      "x": 2661,
      "z": 3419,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "rasoolshop1",
+   "npc": "shadow_warrior_rasool",
+   "spawns": [
+    {
+     "x": 2535,
+     "z": 3432,
      "level": 0
     }
    ]
@@ -2770,6 +2932,17 @@
      "x": 3191,
      "z": 3351,
      "level": 1
+    }
+   ]
+  },
+  {
+   "shop": "salesman_ranging",
+   "npc": "salesman_ranging",
+   "spawns": [
+    {
+     "x": 2957,
+     "z": 3203,
+     "level": 0
     }
    ]
   },
@@ -2888,8 +3061,8 @@
    "npc": "slayer_master_4",
    "spawns": [
     {
-     "x": 3212,
-     "z": 9551,
+     "x": 2444,
+     "z": 4431,
      "level": 0
     }
    ]
@@ -3099,6 +3272,116 @@
     {
      "x": 3499,
      "z": 3506,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop1",
+   "npc": "wilderness_capeseller_1",
+   "spawns": [
+    {
+     "x": 3218,
+     "z": 3879,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop10",
+   "npc": "wilderness_capeseller_10",
+   "spawns": [
+    {
+     "x": 3046,
+     "z": 3628,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop2",
+   "npc": "wilderness_capeseller_2",
+   "spawns": [
+    {
+     "x": 2967,
+     "z": 3765,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop3",
+   "npc": "wilderness_capeseller_3",
+   "spawns": [
+    {
+     "x": 3228,
+     "z": 3687,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop4",
+   "npc": "wilderness_capeseller_4",
+   "spawns": [
+    {
+     "x": 3016,
+     "z": 3947,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop5",
+   "npc": "wilderness_capeseller_5",
+   "spawns": [
+    {
+     "x": 3288,
+     "z": 3941,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop6",
+   "npc": "wilderness_capeseller_6",
+   "spawns": [
+    {
+     "x": 3099,
+     "z": 3519,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop7",
+   "npc": "wilderness_capeseller_7",
+   "spawns": [
+    {
+     "x": 3025,
+     "z": 3706,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop8",
+   "npc": "wilderness_capeseller_8",
+   "spawns": [
+    {
+     "x": 3072,
+     "z": 3811,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "wildernesscapeshop9",
+   "npc": "wilderness_capeseller_9",
+   "spawns": [
+    {
+     "x": 3237,
+     "z": 3621,
      "level": 0
     }
    ]

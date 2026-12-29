@@ -410,7 +410,7 @@ test('the antidote stock takes two bottles at most, and a banked task kit asks f
 });
 
 test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async () => {
-    let at = { worldX: 3212, worldZ: 9551, level: 0 };
+    let at = { worldX: 2444, worldZ: 4431, level: 0 };
     const walks: number[] = [];
     const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
     const ok = await rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, 'test',
@@ -1788,7 +1788,7 @@ test('the way from the Zanaris market to Chaeldar is the toll door, free from th
     } as unknown as Session;
     const walk = async () => { throw Error('no walk out of Zanaris'); };
     expect(await enterZanaris(s, walk, () => false)).toBe(true);
-    expect(sent).toEqual([{ type: 'interactLoc', x: 3238, z: 9558, locId: 2411, optionIndex: 1, reason: 'SDK' }]);
+    expect(sent).toEqual([{ type: 'interactLoc', x: 2470, z: 4438, locId: 2411, optionIndex: 1, reason: 'SDK' }]);
     // The west side needs no door.
     expect(await enterZanaris(s, walk, () => false)).toBe(true);
     expect(sent).toHaveLength(1);

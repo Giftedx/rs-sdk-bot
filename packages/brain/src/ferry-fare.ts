@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Travel } from '../../core/src/travel';
 import type { Tile } from '../../core/src/world-types';
+import { inZanaris, ZANARIS_SHED } from '../../core/src/zanaris';
 
 const PORT_SARIM_FERRY = 'npc:captain_tobias:karamja-musa-point@3028,3216';
 const ARDOUGNE_FERRY = 'npc:customs_officer:ardougne@2772,3225';
@@ -56,9 +57,7 @@ export function loadFerryTravelEdges(root = REPO_ROOT): readonly FerryEdge[] {
 const inEast = (t: Tile) => t.level === 0 && t.x >= 2870 && t.x <= 3280 && t.z >= 3150 && t.z <= 3510;
 const inArdougne = (t: Tile) => t.level === 0 && t.x >= 2550 && t.x <= 2700 && t.z >= 3240 && t.z <= 3400;
 const inKandarin = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
-const inZanaris = (t: Tile) => t.level === 0 && t.x >= 3136 && t.x < 3264 && t.z >= 9536 && t.z < 9600;
 const ARDOUGNE_NORTH: Tile = { x: 2619, z: 3332, level: 0 };
-const ZANARIS_SHED: Tile = { x: 3201, z: 3169, level: 0 };
 
 // Coins the fallback needs (pack and bank together) before it walks from `from` to `to`. 0 when it takes no boat.
 // `reachable` says whether the account has a route to a tile. With no route to Ardougne North, the fallback walks its

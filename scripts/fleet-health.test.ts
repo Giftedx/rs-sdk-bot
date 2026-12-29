@@ -56,7 +56,7 @@ test('classifyLocation identifies ship decks, sealed ship holds, dungeons, Pater
     const entrana = classifyLocation({ worldX: 2861, worldZ: 9737, level: 0 }, { labels, hubAreas });
     expect(entrana.kind).toBe('entrana_dungeon');
     expect(entrana.autoFixable).toBe(false);
-    expect(classifyLocation({ worldX: 3201, worldZ: 9550, level: 0 }, { labels, hubAreas }).kind).toBe('zanaris');
+    expect(classifyLocation({ worldX: 2433, worldZ: 4430, level: 0 }, { labels, hubAreas }).kind).toBe('zanaris');
     expect(classifyLocation({ worldX: 2800, worldZ: 3000, level: 0 }, { labels, hubAreas }).kind).toBe('off_hub_area');
     expect(classifyLocation({ worldX: 3185, worldZ: 3436, level: 0 }, { labels, hubAreas }).kind).toBe('ok');
 });

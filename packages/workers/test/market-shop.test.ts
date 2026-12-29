@@ -265,23 +265,23 @@ test('existing shop profiles retain their NPC, route endpoints and commodity cou
 });
 
 test('Jakut pays one toll before the first shop walk and skips payment after the observed crossing',async()=>{
-    const from={worldX:3154,worldZ:9577},events:unknown[]=[];
-    const pay=async()=>{events.push('toll');from.worldX=3238;from.worldZ=9558;return true;};
+    const from={worldX:2386,worldZ:4457},events:unknown[]=[];
+    const pay=async()=>{events.push('toll');from.worldX=2470;from.worldZ=4438;return true;};
     const walk=async(x:number,z:number,tol:number,level:number)=>{events.push(['walk',x,z,tol,level]);return true;};
     expect(await approachShop(PROFILES.jukat!,from,walk,pay)).toBe(true);
     expect(await approachShop(PROFILES.jukat!,from,walk,pay)).toBe(true);
-    expect(events).toEqual(['toll',['walk',3252,9572,2,0],['walk',3252,9572,2,0]]);
+    expect(events).toEqual(['toll',['walk',2484,4452,2,0],['walk',2484,4452,2,0]]);
 });
 
 test.each(['jukat','catherby'])('a reached cap before the %s approach pays no toll and starts no walk',async profile=>{
     const events:string[]=[];
-    expect(await approachShop(PROFILES[profile]!,{worldX:3154,worldZ:9577},async()=>{events.push('walk');return true;},async()=>{events.push('toll');return true;},()=>true)).toBe(false);
+    expect(await approachShop(PROFILES[profile]!,{worldX:2386,worldZ:4457},async()=>{events.push('walk');return true;},async()=>{events.push('toll');return true;},()=>true)).toBe(false);
     expect(events).toEqual([]);
 });
 
 test('a cap reached during the paid crossing starts no NPC walk',async()=>{
     const events:string[]=[];let stopped=false;
-    const paid=await approachShop(PROFILES.jukat!,{worldX:3154,worldZ:9577},async()=>{events.push('walk');return true;},async()=>{events.push('toll');stopped=true;return true;},()=>stopped);
+    const paid=await approachShop(PROFILES.jukat!,{worldX:2386,worldZ:4457},async()=>{events.push('walk');return true;},async()=>{events.push('toll');stopped=true;return true;},()=>stopped);
     expect(paid).toBe(false);expect(events).toEqual(['toll']);
 });
 
@@ -293,19 +293,19 @@ test.each([3238,3252])('a Jakut shop-side entry at x=%i needs no second diamond'
 
 test('an unobserved toll crossing cannot start the NPC walk',async()=>{
     let walks=0;
-    await expect(approachShop(PROFILES.jukat!,{worldX:3154,worldZ:9577},async()=>{walks++;return true;},async()=>false)).rejects.toThrow('realm toll: crossing unobserved');
+    await expect(approachShop(PROFILES.jukat!,{worldX:2386,worldZ:4457},async()=>{walks++;return true;},async()=>false)).rejects.toThrow('realm toll: crossing unobserved');
     expect(walks).toBe(0);
 });
 
 test('a missing toll diamond keeps the prerequisite failure before any NPC walk',async()=>{
     let walks=0;
-    await expect(approachShop(PROFILES.jukat!,{worldX:3154,worldZ:9577},async()=>{walks++;return true;},async()=>{throw Error('realm toll: no diamond in the pack or in the bank');})).rejects.toThrow('realm toll: no diamond');
+    await expect(approachShop(PROFILES.jukat!,{worldX:2386,worldZ:4457},async()=>{walks++;return true;},async()=>{throw Error('realm toll: no diamond in the pack or in the bank');})).rejects.toThrow('realm toll: no diamond');
     expect(walks).toBe(0);
 });
 
 test.each(['catherby','sarim','betty'])('ordinary %s shop approaches retain their single walk without a toll',async name=>{
     const profile=PROFILES[name]!,walks:unknown[]=[];
-    expect(await approachShop(profile,{worldX:3154,worldZ:9577},async(...args)=>{walks.push(args);return false;},async()=>{throw Error('unexpected realm toll');})).toBe(false);
+    expect(await approachShop(profile,{worldX:2386,worldZ:4457},async(...args)=>{walks.push(args);return false;},async()=>{throw Error('unexpected realm toll');})).toBe(false);
     expect(walks).toEqual([[profile.npcSpot.x,profile.npcSpot.z,2,profile.npcSpot.level??0]]);
 });
 
@@ -313,7 +313,7 @@ test("Jakut's shelf of 2 dragon longswords bounds the unit price, so a reserve a
     const p = PROFILES.jukat!;
     expect(p.npc.test('Jakut')).toBe(true);
     expect(p.items).toEqual([{ re: /^dragon longsword$/i, buyPerTick: 2, shelf: 2 }]);
-    expect(p.realm!.inside({ worldX: 3220, worldZ: 9592 })).toBe(true);
+    expect(p.realm!.inside({ worldX: 2452, worldZ: 4472 })).toBe(true);
     expect(p.realm!.inside({ worldX: 3201, worldZ: 3169 })).toBe(false);
     expect(p.realm!.wear.test('Dramen staff')).toBe(true);
     const config = { sellMultiplier: 1000, haggle: 10 };
@@ -347,8 +347,8 @@ test('the ladder talk continues each line and takes the leave choice', () => {
 
 test('Jakut realms exclude non-Zanaris dungeons such as Dwarven Mine', () => {
     for (const profile of [PROFILES.jukat!, PROFILES.jukat_dagger!, PROFILES.irksol!]) {
-        expect(profile.realm!.inside({ worldX: 3152, worldZ: 9578 })).toBe(true);
-        expect(profile.realm!.inside({ worldX: 3252, worldZ: 9572 })).toBe(true);
+        expect(profile.realm!.inside({ worldX: 2384, worldZ: 4458 })).toBe(true);
+        expect(profile.realm!.inside({ worldX: 2484, worldZ: 4452 })).toBe(true);
         expect(profile.realm!.inside({ worldX: 3077, worldZ: 9774 })).toBe(false);
         expect(profile.realm!.inside({ worldX: 3115, worldZ: 9928 })).toBe(false);
         expect(profile.realm!.inside({ worldX: 3201, worldZ: 3169 })).toBe(false);
