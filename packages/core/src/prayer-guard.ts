@@ -43,4 +43,5 @@ export {
     meleeFlickDue,
     meleeProtectPrayerOps,
     protectSessionPrayer,
+    pulseCoversMelee,
 } from './prayer-guard/hold';

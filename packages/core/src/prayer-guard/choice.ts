@@ -61,8 +61,6 @@ export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]
     };
 };
 
-// Ticks the Strength and Attack prayers stay on after the last tick with an attack pending.
-const OFFENCE_GRACE = 6;
 // Prayers that turn each other off (skill_prayer/configs, prayer_deactivate): Defence, Strength, Attack, protection.
 const EXCLUSIVE = [[0, 3, 9], [1, 4, 10], [2, 5, 11], [12, 13, 14]];
 export const areExclusivePrayers = (a: number, b: number): boolean =>
@@ -139,7 +137,7 @@ export const activeProtectionIndex = (activePrayers: readonly boolean[]): number
     activePrayers[12] ? 12 : activePrayers[13] ? 13 : activePrayers[14] ? 14 : -1;
 
 export const prayerKeepExpiry = (prayer: number, now: number, calmTicks: number): number =>
-    now + (prayer >= 12 || prayer === PROTECT_ITEM ? calmTicks : OFFENCE_GRACE);
+    now + (prayer >= 12 || prayer === PROTECT_ITEM ? calmTicks : 0);
 
 export const shouldDropOwned = (prayer: number, actionType: string, threatNow: boolean): boolean =>
     prayer < 12 && prayer !== PROTECT_ITEM ? true : actionType !== 'walkTo' && !threatNow;
@@ -155,16 +153,31 @@ export function weakNpc(npc: any, st: any): boolean {
     return Number.isFinite(mine) && Number.isFinite(theirs) && theirs >= 0 && theirs <= Math.floor(mine / 10);
 }
 
+// This many of the worst hits in a row would kill the player: the prayer is worth its points, down to the last one.
+const DEADLY_HITS = 4;
+// Above this part of the points the guard also blocks hits of 1/20 of the Hitpoints. The rest waits for a deadly attacker.
+const RESERVE = 1 / 4, WORTH_PART = 20;
+
+/**
+ * Whether a protection prayer is worth its points: Protect from Melee takes 12 of the 60 drain a point on each tick
+ * (prayer.rs2 prayer_drain). `incoming` is the sum of the max hits that can land in the next tick.
+ */
+export function worthPoints(incoming: number, hp: number, points: number, base: number): boolean {
+    if (incoming * DEADLY_HITS >= hp) return true;
+    return incoming > 1 && incoming * WORTH_PART >= hp && points > base * RESERVE;
+}
+
 // `forced`: a script asks for this protection (hold.ts protectSessionPrayer), so the weak-NPC rule does not apply. The
 // Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
 // nearest hunter.
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    // A low combat level still permits damage, even when offensive prayers would waste inputs.
-    const { npc, rival } = threat;
-    if (threat.threatNow && (forced || !npc || rival || !weakNpc(npc, st)
-        || (attackableNpc(npc) && (o.npcThreats?.get(npc.id)?.maxHit ?? 0) > 0))) {
+    const { npc, rival, incoming } = threat;
+    const hp = st?.player?.hp;
+    // Without the max hit the combat level decides.
+    const worth = incoming === undefined || typeof hp !== 'number' ? !weakNpc(npc, st) : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel);
+    if (threat.threatNow && (forced || !npc || rival || worth)) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
             : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;

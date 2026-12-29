@@ -18,6 +18,7 @@ export const unregisterSessionPrayer = (sdk: object): void => {
     const key = unwrapGuarded(sdk);
     sessionPrayers.delete(key);
     sessionProtects.delete(key);
+    pulsing.delete(key);
 };
 export const hasSessionPrayerGuard = (sdk: object | null | undefined): boolean =>
     Boolean(sdk && typeof sdk === 'object' && sessionProtects.has(unwrapGuarded(sdk)));
@@ -28,6 +29,11 @@ const guardAttackTicks = new WeakMap<object, number>();
 export const markGuardAttackSent = (sdk: object, tick: number): void => { guardAttackTicks.set(unwrapGuarded(sdk), tick); };
 export const guardAttackSentAt = (sdk: object | null | undefined): number | undefined =>
     sdk && typeof sdk === 'object' ? guardAttackTicks.get(unwrapGuarded(sdk)) : undefined;
+// While the guard pulses Protect from Melee (pulse.ts), the prayer is off between two attacks, and the attacks still do 0 damage.
+const pulsing = new WeakSet<object>();
+export const markPulseCover = (sdk: object, on: boolean): void => { const key = unwrapGuarded(sdk); if (on) pulsing.add(key); else pulsing.delete(key); };
+/** The guard has Protect from Melee on at each attack of the NPCs that hit the player, also when the state shows it off. */
+export const pulseCoversMelee = (sdk: object | null | undefined): boolean => Boolean(sdk && typeof sdk === 'object' && pulsing.has(unwrapGuarded(sdk)));
 export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: 'steady'): { release(): void } =>
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex, mode) ?? { release() {} };
 
