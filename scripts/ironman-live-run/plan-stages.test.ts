@@ -28,7 +28,7 @@ import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, BONE_YARD_STEP, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, HERB_PURSE_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
@@ -1252,11 +1252,17 @@ describe('the row runner rules', () => {
         expect(order.indexOf('magic-curse-99')).toBe(55);
         const all = (planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.spec as { steps: RowStep[] }).steps;
         // The Guild visit follows Lundail and runs only when Lundail sold too few laws.
-        expect(all[2]).toBe(ALCH_GUILD_STEP);
+        expect(all.slice(2, 4)).toEqual([TUTAB_LAW_STEP, ALCH_GUILD_STEP]);
         const lawsAt = (n: number) => view({ skills: { Magic: xpForLevel(80) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
         expect(stepDecision(ALCH_GUILD_STEP, lawsAt(82)).run).toBe(true);
         expect(stepDecision(ALCH_GUILD_STEP, lawsAt(83)).run).toBe(false);
-        const steps = all.filter(st => st !== ALCH_GUILD_STEP);
+        // Tutab comes first for an account with the greegree of Monkey Madness.
+        const monkey = (laws: number, greegree: number) => view({ ownedCounts: new Map([[563, laws], [4031, greegree]]), ownedIds: new Set(greegree ? [563, 4031] : [563]) });
+        expect(TUTAB_LAW_STEP.text).toBe(`scripts/route/tutab-runes.ts LAWS=${ALCH_TRIP_LAWS} RUNES_HELD=554:70,555:100,556:200,557:15`);
+        expect(stepDecision(TUTAB_LAW_STEP, monkey(20, 1)).run).toBe(true);
+        expect(stepDecision(TUTAB_LAW_STEP, monkey(83, 1)).run).toBe(false);
+        expect(stepDecision(TUTAB_LAW_STEP, monkey(20, 0)).run).toBe(false);
+        const steps = all.filter(st => st !== ALCH_GUILD_STEP && st !== TUTAB_LAW_STEP);
         expect(steps.map(st => parseStep(st.text).script)).toEqual([
             'scripts/aio-market.ts', 'scripts/route/lundail-laws.ts', 'scripts/aio-skiller.ts', 'scripts/aio-skiller.ts',
         ]);

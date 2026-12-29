@@ -571,6 +571,7 @@ export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: s
     return out;
 }
 const runeArg = (runes: Readonly<Record<number, number>>) => Object.entries(runes).map(([id, n]) => `${id}:${n}`).join(',');
+const TELEPORT_WATERS = 100, MM_GREEGREE = 4031;
 /** The laws the alch row's Lundail step holds after its buy: the teleport float and every hold that starts there. */
 export const ALCH_TRIP_LAWS = LUNDAIL_FLOAT.law + countWhere(RUNE_HOLDS, h => h.name === 'lawrune' && h.from[0] === 'magic-alch-lundail');
 /** The alch row's other Lundail runes: the Family Crest and Biohazard preset runes and the Legends cosmics (with the
@@ -591,9 +592,15 @@ export const ALCH_GUILD_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
     needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
 };
+/** The alch row's visit to Tutab on Ape Atoll, between Lundail and the Guild: other buyers empty those two shelves (live
+ *  Haggisnt found 1 and then 0 laws at the Guild, and 19 at Lundail). It needs the greegree that Monkey Madness leaves. */
+export const TUTAB_LAW_STEP: RowStep = {
+    text: `scripts/route/tutab-runes.ts ${runeOrder(ALCH_TRIP_LAWS, { 554: ALCH_TRIP_RUNES[554]!, 555: TELEPORT_WATERS, 556: LUNDAIL_SHELF[556]!.base, 557: ALCH_TRIP_RUNES[557]! })}`,
+    extra: true, needsOwnedId: MM_GREEGREE, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
+};
 /** The waters and airs of the teleports from the alch row to Legends' Quest, for an order that plays Horror from the Deep
  *  later. With the presets' 16 and 100 the run has none left in the troll chain, and Family Crest visits Lundail again. */
-export const TELEPORT_TRIP_RUNES: Readonly<Record<number, number>> = { 555: 100, 556: LUNDAIL_SHELF[556]!.base };
+export const TELEPORT_TRIP_RUNES: Readonly<Record<number, number>> = { 555: TELEPORT_WATERS, 556: LUNDAIL_SHELF[556]!.base };
 /** That visit in such an order. */
 const ALCH_GUILD_NO_HORROR: RowStep = { ...ALCH_GUILD_STEP, text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...TELEPORT_TRIP_RUNES }) };
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
@@ -1289,6 +1296,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
             { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} ${HORROR_TRIP_SETTING}` },
+            TUTAB_LAW_STEP,
             ALCH_GUILD_STEP,
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },

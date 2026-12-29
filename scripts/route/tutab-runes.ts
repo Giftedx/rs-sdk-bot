@@ -1,0 +1,66 @@
+// Law and elemental runes from Tutab's shop on Ape Atoll (mm_magic_shop: 1,000 of each, laws at 40 coins), for an account
+// that has finished Monkey Madness. It is the source left when Lundail and the Magic Guild store are empty: the shop opens
+// only for a player with that quest's greegree and M'speak amulet. scripts/generated/quest-mm.ts holds the way there.
+// Usage: bun scripts/route/tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=<rune id>:<bank count>,...] [KEEP_COINS=<count>]
+//   Runes that Tutab does not sell are left out. Practice: extra:tutab-runes.
+import { countById } from '../../packages/core/src/inventory-count';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { bankCounts, depositAllExcept, openBankChecked, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { MM_BANK_FOODS, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
+import { guildRunesOrder, guildRunesShort, type GuildRunesOrder } from '../../packages/workers/src/market/spare-alch';
+import { openQuest } from '../generated/quest-lib';
+import { runQuestMM } from '../generated/quest-mm';
+
+const COINS = 995, LAW = 563, AIR = 556, AMULET = 4021, GREEGREE = 4031, TRIP_MEALS = 3;
+/** The Camelot Teleport that ends the trip. */
+const HOME_RUNES: Readonly<Record<number, number>> = { [LAW]: 1, [AIR]: 5 };
+
+/** The runes to buy, laws first: the order's shortfall and the teleport home. Empty when no law is short. */
+export function tutabOrder(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; count: number }[] {
+    const lines = guildRunesShort(own, o).filter(l => l.id in TUTAB_RUNES);
+    if (!lines.some(l => l.id === LAW)) return [];
+    return lines.map(l => ({ id: l.id, count: l.short + (HOME_RUNES[l.id] ?? 0) }));
+}
+
+if (import.meta.main) {
+    const name = process.argv[2];
+    if (!name) { console.error('RESULT fail usage: tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=...]'); process.exit(2); }
+    const order = guildRunesOrder(process.env);
+    const q = await openQuest({ cap: Number(process.env.CAP ?? 2_500), eatAt: 50, name });
+    const handle: QuestPrepHandle = {
+        ...q,
+        near: (x, z, tol = 2) => q.near(x, z, tol),
+        opLoc: (loc, op = 1) => q.opLoc(loc, op),
+        waitTicks: (ticks = 1) => q.waitTicks(ticks),
+        waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
+    };
+    try {
+        const start = q.T(), done = questFlags(q.s.client)?.some(f => f.name === 'Monkey Madness' && f.state === 'complete');
+        if (!done) await q.end(true, 'tutab-runes skipped: Monkey Madness is not complete');
+        else {
+            await openBankChecked(handle, 'tutab kit');
+            await depositAllExcept(handle, new Set());
+            const bank = bankCounts(q.s), own = (id: number) => bank[id] ?? 0;
+            const lines = tutabOrder(own, order), worn = (id: number) => (q.st()?.equipment ?? []).some((e: { id?: number }) => e?.id === id);
+            const kit = [GREEGREE, AMULET].filter(id => !worn(id));
+            const coins = own(COINS) - (order.keepCoins ?? 0);
+            if (!lines.length || coins < TUTAB_RUNES[LAW]! || kit.some(id => own(id) < 1)) {
+                await q.s.bot.closeBank();
+                await q.end(true, `tutab-runes skipped ${JSON.stringify({ lines, coins, missing: kit.filter(id => own(id) < 1) })}`);
+            } else {
+                let room = TRIP_MEALS;
+                const meals = MM_BANK_FOODS.flatMap(f => { const n = Math.min(room, own(f.id)); room -= n; return n > 0 ? [{ id: f.id, amount: n }] : []; });
+                await withdrawIdsChecked(handle, [{ id: COINS, amount: coins }, ...kit.map(id => ({ id, amount: 1 })), ...meals,
+                    { id: LAW, amount: Math.min(own(LAW), 3) }, { id: AIR, amount: Math.min(own(AIR), 15) }, { id: 554, amount: Math.min(own(554), 3) }]);
+                await q.s.bot.closeBank();
+                await runQuestMM({ session: q.s, keepAlive: true, shop: lines });
+                await openBankChecked(handle, 'tutab runes');
+                await depositAllExcept(handle, new Set());
+                const laws = countById(q.st()?.bank?.items ?? [], LAW);
+                await q.s.bot.closeBank();
+                console.log(`TUTAB_LAWS ${JSON.stringify({ want: order.laws, laws, before: own(LAW), ticks: q.T() - start })}`);
+                await q.end(true, `tutab-runes laws=${laws}`);
+            }
+        }
+    } catch (e) { await q.fail(`tutab-runes ${String(e).slice(0, 200)}`); }
+}

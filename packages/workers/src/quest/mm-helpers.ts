@@ -258,6 +258,18 @@ export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
 }
 
+/** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
+export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
+/** The most units that the shelf and the coins allow. Each unit sold adds 1% of the base cost to the price, rounded up here. */
+export function tutabAffordable(id: number, want: number, shelf: number, price: number, coins: number): number {
+    let n = 0;
+    for (let left = coins; n < Math.min(want, shelf); n++) {
+        left -= price + Math.ceil(n * (TUTAB_RUNES[id] ?? 40) / 100);
+        if (left < 0 || price <= 0) break;
+    }
+    return n;
+}
+
 const tutabTargets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
 const tutabReserve = 6;
 
