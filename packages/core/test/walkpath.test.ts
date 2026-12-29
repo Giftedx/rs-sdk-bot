@@ -1053,3 +1053,31 @@ test('a walk that stands still beside a monster that blocks its tile plans round
     // The first plan does not know the tree: a walk that does not stand still keeps its path.
     expect(avoided[0]).toBe(0);
 });
+
+test('a monster that shuts the only way leaves the walk on its planned path', async () => {
+    let at = { x: 3000, z: 3200 }, tick = 0;
+    const listeners = new Set<() => void>(), tree = { x: 3010, z: 3200 }, clicks: { x: number; z: number }[] = [];
+    const deps: PathDeps = {
+        pos: () => ({ ...at, level: 0 }),
+        onTick: cb => { listeners.add(cb); return () => listeners.delete(cb); },
+        walk: (x, z) => { clicks.push({ x, z }); },
+        interactLoc: () => {},
+        locs: () => [],
+        // The monster walks on after a while.
+        blockers: () => tick < 40 ? [tree] : [],
+        // The road goes round a wall at 3013-3025,3200, which the straight line to the goal crosses.
+        plan: (_l, _from, to, avoid) => avoid?.length ? [] : [{ x: 3012, z: 3200 }, { x: 3012, z: 3208 }, { x: 3026, z: 3208 }, { x: 3026, z: 3200 }, to],
+    };
+    const walk = walkPath(deps, [{ x: 3030, z: 3200, tol: 1 }], { maxTicks: 60 });
+    let r: Awaited<typeof walk> | null = null;
+    for (let i = 0; i < 70 && !r; i++) {
+        r = await Promise.race([walk, Promise.resolve(null)]);
+        const c = clicks.at(-1);
+        tick++;
+        if (c && at.x < 3009) at = { x: at.x + 1, z: at.z };
+        for (const l of [...listeners]) l();
+    }
+    // Also after the walk stood still, no click is on the wall.
+    expect(clicks.length).toBeGreaterThan(2);
+    expect(clicks.filter(c => c.z === 3200 && c.x > 3012 && c.x < 3026)).toEqual([]);
+});

@@ -423,14 +423,14 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, avoid);
         if (!standing.length) return plain;
         const round = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, [...avoid, ...standing]);
-        return round.tiles.length && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
+        return round.planned && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
     };
     const buildAsync = async (from: PathTile, firstPoint: number, avoid: readonly PathTile[] = []) => {
         const standing = stalled ? deps.blockers?.() ?? [] : [];
         const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, avoid);
         if (!standing.length) return plain;
         const round = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, [...avoid, ...standing]);
-        return round.tiles.length && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
+        return round.planned && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
     };
     const endDist = (pathTiles: readonly PathTile[]) => pathTiles.length ? d8(pathTiles[pathTiles.length - 1]!, goal) : Infinity;
     const buildAround = (from: PathTile, firstPoint: number) => {
