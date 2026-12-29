@@ -668,12 +668,13 @@ export const TOPUP_LAWS = 22;
 /** A Guild visit for a run that found Lundail's shelf empty: live Haggisnt got 19 of 94 laws. With none left the rows from
  *  qp-mid-skilling to heroes-quest took 1,690 ticks more (route probe 52373190571, seeds 7 and 8). */
 export const LAW_TOPUP_STEP: RowStep = {
-    text: guildRunes('', TOPUP_LAWS, { 556: 60 }), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12,
+    text: guildRunes('', TOPUP_LAWS, { 556: 60 }), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12, skipIfQuest: 'Lost City',
 };
 /** The second visit, on the way from the knight farm to Heroes' Quest. The store gets one law back each 300 ticks, and live
  *  Haggisnt found 1 law of 1,000 at qp-mid-skilling. The quest casts HERO_TELEPORT_LAWS, and the rows after it the others. */
 export const HERO_LAW_STEP: RowStep = {
-    text: guildRunes('', 12, {}), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6, skipIfStarted: "Hero's Quest",
+    text: guildRunes('', 12, {}), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6,
+    skipIfQuest: "Hero's Quest", skipIfStarted: "Hero's Quest",
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks

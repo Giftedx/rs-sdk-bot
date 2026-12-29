@@ -1030,6 +1030,7 @@ describe('the row runner rules', () => {
         expect(stepDecision(laws!, at(0)).run).toBe(true);
         expect(stepDecision(laws!, at(HERO_TELEPORT_LAWS)).run).toBe(false);
         expect(stepDecision(laws!, at(0, ["hero's quest"])).run).toBe(false);
+        expect(stepDecision(laws!, { ...at(0), completeQuests: new Set(["hero's quest"]) }).run).toBe(false);
         // The knight farm of the row pays the laws at the price of the shelf.
         const cost = (n: number) => purchaseCost('heroes-quest', 99_999, { ...at(n), bankObserved: true, guildLaws: 20 });
         expect(cost(0) - cost(12)).toBeGreaterThan(12 * 200);
