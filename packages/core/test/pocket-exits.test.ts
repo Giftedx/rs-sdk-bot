@@ -191,7 +191,9 @@ test('the walker plans out of the essence mine, the chaos altar and the Wizards\
     expect(exits(world.route(mountain, burthorpe, { ...able, varps: {}, unlocks: ['complete:troll_quest'] }))).toContain(passage);
     // With climbing boots on, the way to the arena climbs the rocks above Tenzing. Without them it goes round by Rellekka.
     const [turael, arena, up] = [{ x: 2931, z: 3536, level: 0 }, { x: 2895, z: 3618, level: 0 }, 'loc:troll_climbingrocks'];
-    const barefoot = world.route(turael, arena, afterDad), booted = world.route(turael, arena, { ...afterDad, worn: ['death_climbingboots'] });
+    // Troll Stronghold starts only after Death Plateau (death_ig_commander.rs2:7-9), and that quest opens Tenzing's house.
+    const atArena = { ...afterDad, varps: { ...afterDad.varps, death_equiproom: 80 } };
+    const barefoot = world.route(turael, arena, atArena), booted = world.route(turael, arena, { ...atArena, worn: ['death_climbingboots'] });
     expect(exits(booted)).toEqual(['loc:death_fullstyle', up, 'loc:troll_climbingrocks_top', 'loc:troll_climbingrocks_bottom']);
     expect(barefoot.ok && booted.ok && booted.cost < barefoot.cost / 2).toBe(true);
     // Without Agility 15 no route leaves Trollheim: every way down is a climb (quest_troll.rs2:18, :140, :164).

@@ -6659,7 +6659,14 @@
   "x": 2820,
   "z": 3557,
   "level": 0,
-  "kind": "open",
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "death_equiproom",
+   "minimum": 80,
+   "whenAxis": true
+  },
   "trigger": "scripts/quests/quest_death/scripts/quest_death.rs2:63",
   "src": "maps/m44_55.jm2:4258"
  },
@@ -6669,7 +6676,14 @@
   "x": 2822,
   "z": 3555,
   "level": 0,
-  "kind": "open",
+  "angle": 2,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "death_equiproom",
+   "minimum": 80,
+   "whenAxis": false
+  },
   "trigger": "scripts/quests/quest_death/scripts/quest_death.rs2:46",
   "src": "maps/m44_55.jm2:4336"
  },

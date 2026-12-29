@@ -10,7 +10,8 @@ import { createWorld, pathWork, pruneScopeLabelFiles, scopeLabelFile, scopeOfLab
 // A 10 HP account: the danger rule closes White Wolf Mountain, so Burthorpe and Ardougne share one map area
 // (components.ts) but no walk joins them.
 const weak: Account = { skills: { attack: 1, strength: 1, defence: 1, hitpoints: 10, ranged: 1, magic: 1, prayer: 1 }, varps: {}, items: [] };
-const BURTHORPE: Tile = { x: 2821, z: 3552, level: 0 }, ARDOUGNE: Tile = { x: 2619, z: 3332, level: 0 };
+// BURTHORPE_EAST is on the open side of Tenzing's house: his doors shut the garden west of it before Death Plateau.
+const BURTHORPE: Tile = { x: 2821, z: 3552, level: 0 }, BURTHORPE_EAST: Tile = { x: 2826, z: 3552, level: 0 }, ARDOUGNE: Tile = { x: 2619, z: 3332, level: 0 };
 let dir: string, legs: LegCache, pl: PathLength, w: World, measured = 0;
 beforeAll(async () => {
     await loadPathfinding();
@@ -43,7 +44,7 @@ test('after 64 measured nulls a scope is labelled, and legs between its areas ar
     }
     expect(ardougne.length).toBe(96);
     pl.withDanger!(weak, BURTHORPE, ARDOUGNE, () => pl.withPolicy!(blocked, () => {
-        const home = pl(BURTHORPE, { x: 2816, z: 3552, level: 0 }, blocked, 1);
+        const home = pl(BURTHORPE, BURTHORPE_EAST, blocked, 1);
         expect(home).not.toBeNull();
         // The first 64 legs each flood the grid before they measure null; the 64th labels the scope.
         for (const t of ardougne.slice(0, 64)) expect(pl(BURTHORPE, t, blocked, 1)).toBeNull();
@@ -52,7 +53,7 @@ test('after 64 measured nulls a scope is labelled, and legs between its areas ar
         for (const t of ardougne.slice(64)) expect(pl(BURTHORPE, t, blocked, 1)).toBeNull();
         expect(measured).toBe(65);
         // A leg inside one area of the scope is still measured.
-        expect(pl(BURTHORPE, { x: 2816, z: 3552, level: 0 }, blocked, 1)).toBe(home);
+        expect(pl(BURTHORPE, BURTHORPE_EAST, blocked, 1)).toBe(home);
     }));
 }, 120_000);
 
