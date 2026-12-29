@@ -93,7 +93,7 @@ export function errandKit(q: Quest, name: string) {
         console.log(`${name}_BANK ${JSON.stringify({ label, took: take })}`);
         await closeBankChecked(p);
     };
-    /** Cast a city teleport when the spot is farther than `far` tiles from here and the pack has the runes. */
+    /** Cast a city teleport when its landing `to` is farther than `far` tiles from here and the pack has the runes. */
     const teleportNear = async (label: string, comp: string, to: { x: number; z: number }, far = 100) => {
         if (q.pos() && q.lvl() === 0 && q.near(to.x, to.z, far)) return;
         if (!q.canCast(comp)) return;

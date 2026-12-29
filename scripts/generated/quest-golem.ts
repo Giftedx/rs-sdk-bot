@@ -57,7 +57,7 @@ try {
         const lost = needs();
         if (inDesert()) {
             if (!lost.papyrus && !lost.pestle && !lost.vial && lost.clay <= held(I.jugWater)) return;
-            await k.teleportNear('out of the desert', 'magic:lumbridge_teleport', { x: 3270, z: 3170 }, 60);
+            await k.teleportNear('out of the desert', 'magic:lumbridge_teleport', LUMBRIDGE, 60);
             if (inDesert()) await go('out of the desert', { ...SHANTAY, tol: 3 });
         }
         const n = needs();
@@ -65,7 +65,7 @@ try {
         const tools = (n.clay > 0 && pickaxe() === undefined) || n.pestle || n.vial;
         if (!n.papyrus && !tools && !n.clay && !n.passes) return;
         if (n.papyrus && (k.banked(I.papyrus) ?? 0) > 0) n.papyrus = false;
-        await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', { x: 3270, z: 3170 }, 120);
+        await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
         if (n.papyrus && held(I.coins) > 30) await papyrus();
         const room = 2 + (needs().papyrus ? 1 : 0) + jugs + n.passes;
         if (tools || needs().papyrus || held(I.coins) < 200 || k.free() < room + 4) {
@@ -173,7 +173,7 @@ try {
         },
         case: async () => { await go('display case', { x: 3260, z: 3450, level: 1, tol: 2 }); await k.useLoc('open the display case', CASE, 1, () => held(I.statuette) > 0); },
         insert: async () => {
-            if (!inDesert()) await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', { x: 3270, z: 3170 }, 120);
+            if (!inDesert()) await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
             await south();
             await temple();
             await k.itemOnLoc('insert the statuette', I.statuette, STATUETTES[3], () => state().a >= 4, 20);
