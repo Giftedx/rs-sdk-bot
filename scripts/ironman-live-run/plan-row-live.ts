@@ -54,6 +54,7 @@ import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
+import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { mmBankMeals, GRAND_TREE_BANK, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
@@ -63,7 +64,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -483,15 +484,15 @@ function questTook(step: RowStep, view: AccountView): string | undefined {
 // Below level 54 the first XP, the staff and most of the air runes show that the visit was made. A second one finds the shelf that sold
 // too few laws, and the bank batches of the loop make up for them (rc-body-loop.ts).
 function runecraftGuildLaws(view: AccountView): number | null {
-    const xp = view.skills.Runecraft ?? 0;
+    const xp = view.skills.Runecraft ?? 0, lamps = planCuts().includes('favour-runecraft');
     const airs = view.ownedCounts?.get(1383) ? view.ownedCounts.get(556) ?? 0 : 0;
-    if (xp < xpForLevel(54)) return xp > 0 && airs >= RUNECRAFT_AIRS / 2 ? null : RUNECRAFT_LAWS;
-    if (xp >= XP_99 || airs >= 3) return null;
+    if (xp < xpForLevel(54)) return xp > 0 && airs >= (lamps ? LAMP_ROW_AIRS : RUNECRAFT_AIRS) / 2 ? null : RUNECRAFT_LAWS;
+    if (xp >= XP_99 - (lamps ? LAMPS_XP : 0) || airs >= 3) return null;
     return 0;
 }
 
 export function runecraftGuildStep(step: RowStep, view: AccountView | null): RowStep {
-    if (step.text !== RUNECRAFT_GUILD_STEP || !view) return step;
+    if ((step.text !== RUNECRAFT_GUILD_STEP && step.text !== LAMP_GUILD_STEP) || !view) return step;
     const laws = runecraftGuildLaws(view);
     if (laws === null) return { ...step, skipReason: 'Runecraft 99, or the loop has its staff of water and air runes' };
     if (laws !== 0) return step;
@@ -768,8 +769,9 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
         const target = runecraftGuildLaws(view);
         if (target === null) return 0;
-        const laws = Math.max(0, target - have(LAW_RUNE));
-        return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS], [NATURE_RUNE, PICKAXE_SALE_NATURES]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) })), undefined, view.guildShelf) + laws * EMPTY_SHELF_LAW_COINS;
+        const laws = Math.max(0, target - have(LAW_RUNE)), lamps = planCuts().includes('favour-runecraft');
+        const rest = lamps ? [[556, LAMP_ROW_AIRS], [557, LAMP_ROW_EARTHS]] : [[556, RUNECRAFT_AIRS]];
+        return (lamps ? LAMP_ROW_COINS : 0) + (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], ...rest, [NATURE_RUNE, PICKAXE_SALE_NATURES]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) })), undefined, view.guildShelf) + laws * EMPTY_SHELF_LAW_COINS;
     }
     if (row === 'lundail-runes' && view?.bankObserved) {
         // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts lundailRowBuy):

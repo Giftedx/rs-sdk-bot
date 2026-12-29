@@ -15,7 +15,7 @@ import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_M
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
-import { FAVOUR_QUESTS } from '../../packages/workers/src/quest/favour';
+import { FAVOUR_QUESTS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
@@ -345,6 +345,13 @@ export const RUNECRAFT_KEEP_LAWS = 100;
 /** The nature rune that sells the rune pickaxe before the Slayer row (19,180 coins): others empty the shelf, so two visits look for it. */
 export const PICKAXE_SALE_NATURES = 1;
 export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS},561:${PICKAXE_SALE_NATURES}`;
+/** The same visit when both lamps of One Small Favour go on Runecraft (cut favour-runecraft): half the trips, and the earth
+ *  runes of the two Lumbridge and three Watchtower Teleports of the quest. The laws of the quest come from the loop's batch. */
+export const LAMP_ROW_AIRS = 380, LAMP_ROW_EARTHS = 12, LAMP_ROW_COINS = 300;
+/** The laws that its batch leaves: 27 for the teleports of the quest, 110 for the Slayer row (one for 7,300 XP) and 26 for the last
+ *  quests. A batch trip of 25 essence gives 24 more for about 110 ticks. */
+export const LAMP_KEEP_LAWS = 165;
+export const LAMP_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${LAMP_ROW_AIRS},557:${LAMP_ROW_EARTHS},561:${PICKAXE_SALE_NATURES}`;
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -722,6 +729,7 @@ const FLETCH_40_STEP: RowStep = {
 
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
+export const FAVOUR_RUNECRAFT_STEP = 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft';
 
 /** The workers for each planner row id. */
 export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
@@ -1884,6 +1892,24 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'glass-relog': {
         'craft-flax': spec => ({ ...spec, steps: stepReplace(spec, ' TELEGRAB=1', ' SEAWEED_RELOG=1 SEAWEED_BATCH=18 BUCKETS=9').steps.filter(s => s.trains) }),
         watchtower: spec => ({ ...spec, steps: [...spec.steps, MAGIC_99_STEP] }),
+    },
+    // One Small Favour ends the Runecraft row: the loop stops at the XP that both lamps leave, with the laws of its own batch
+    // for the quest, so an empty rune shop cannot stop it. The last step finishes the level when the quest could not run.
+    'favour-runecraft': {
+        'rc-fire-yanille': spec => {
+            const [guild, loop] = spec.steps as [RowStep, RowStep];
+            return {
+                ...spec,
+                steps: [{ ...guild, text: LAMP_GUILD_STEP }, { ...loop, text: `${loop.text.replace(`KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, `KEEP_LAWS=${LAMP_KEEP_LAWS}`)} LAMP_XP=${LAMPS_XP}` },
+                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS }, loop],
+                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:favour-full the quest alone and extra:favour-lamps-runecraft both lamps on Runecraft',
+            };
+        },
+        'slayer-99': spec => ({
+            ...spec,
+            steps: spec.steps.filter(s => s.text !== FAVOUR_STEP_TEXT),
+            evidence: 'extra:slayer-row plays the row from Slayer 1 and the bank of a whole run, and extra:slayer-row-sale-bare the kit of its start',
+        }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,

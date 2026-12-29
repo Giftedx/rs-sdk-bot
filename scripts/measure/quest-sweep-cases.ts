@@ -2776,6 +2776,36 @@ FAVOUR_CASES.push({
       351: 10 + (15 << 12) + (511 << 16), 416: 0, 417: 0 } },
 });
 
+// The Runecraft row and the Slayer row after it, from the bank of a whole run (hosted run 52378149396, seed 8) at the start of
+// each. IRONMAN_PUBLIC_PLAN=trial plays them in the order and with the cuts of the next account: there the lamps of One Small
+// Favour can be in either row.
+const LATE_BANK: readonly (number | readonly [number, number])[] = [
+  1171, 1205, 292, 297, 294, 1601, 76, 589, 298, 1468, 1469, 413, 552, 1277, 309, 2409, 2411, 788, 786, 784, 785, 787, 4021, 4031, 4020, 592, 676, 677, 687, 669, 670, 4035,
+  759, 769, 440, 607, 605, 608, 611, 616, 1843, 1848, 1839, 1542, 2231, 1844, 1845, 1846, 602, 15, 16, 17, 1939, 1733, 2890, 35, 2888, 2886, 2887, 1785, 1775, 1357, 1586, 1588,
+  1577, 1585, 58, 772, 2568, 1241, 74, 75, 1580, 86, 87, 88, 861, 886, 888, 1751, 1590, 231, 1506, 1063, 2376, 425, 423, 32, 426, 428, 430, 3206, 1035, 1033, 841, 3097, 1458,
+  2146, 233, 1887, 1351, 1617, 28, 1635, 4084, 433, 952, 275, 1005, 303, 305, 341, 353, 1592, 1597, 1139, 1101, 177, 2952, 2327, 590, 3436, 3414, 3396, 279, 1387, 278, 284,
+  285, 209, 215, 201, 203, 1755, 1511, 1625, 722, 1523, 1265, 1359, 975, 1495, 333,
+  [1931, 4], [882, 25], [299, 40], [554, 73], [564, 11], [2349, 6], [1794, 3], [689, 3], [1059, 3], [1734, 2], [1061, 3], [946, 2], [229, 5], [1823, 2], [806, 6], [1793, 2],
+  [1777, 2], [1925, 5], [56, 7], [313, 24], [847, 10], [2351, 2], [560, 16], [40, 25], [52, 10], [78, 6], [205, 3], [217, 3], [884, 650], [2313, 2], [1621, 5], [2323, 3],
+  [960, 8], [199, 2], [1623, 2], [1627, 3], [1480, 3], [557, 2],
+];
+const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
+  key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], timeoutMs: 1_200_000, output,
+  pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && done.test(s),
+  presetConfig: { varps: FAVOUR_CASES.at(-1)!.presetConfig!.varps, ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
+    bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
+});
+const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
+FAVOUR_CASES.push(
+  lateRow('extra:rc-row', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
+    inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
+  /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
+  lateRow('extra:slayer-row', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }],
+    inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
+  [...LATE_GEAR.map(([id]) => [id, 1] as const), [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
+);
+
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,
   hunt: 268, blackknight: 286, fishingcompo: 322, seaslug: 383, chompybird: 482, squire: 500, merlin: 598,

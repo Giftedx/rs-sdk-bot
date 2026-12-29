@@ -2,7 +2,8 @@
 // When its law runes end at Runecraft 54 or more, one batch at the Law altar makes the laws of all later trips. Below 54 a
 // batch from the bank at the loop's own altar takes the place of the trips that have no laws.
 // Needs: Rune Mysteries, Plague City with the read scroll, the body talisman, and three air runes a trip.
-// Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>]
+// LAMP_XP=<n>: a later step gives this Runecraft XP from lamps, so the loop and its batches stop that much below the level.
+// Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>]
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -64,7 +65,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<'ready
 /** Mines and crafts the essence that the laws of the loop need, or below Runecraft 54 the essence to the next altar. The
  *  banked essence of a stopped batch counts. With no Falador Teleport for the way to the altar it mines at Varrock, which is
  *  nearer to each altar than Yanille. */
-async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, runes: 'law' | 'air' = 'law'): Promise<void> {
+async function bankBatch(s: Session, account: string, cap: number, keepLaws: number, goalXp: number, runes: 'law' | 'air' = 'law'): Promise<void> {
     const start = s.tick(), left = () => Math.max(1, cap - (s.tick() - start));
     const banked = async (work: (q: ReturnType<typeof prepHandle>, owned: Record<number, number>) => Promise<void>) => {
         const q0 = await openQuest({ session: s, ownsSession: false, name: account, cap: left(), eatAt: 0, food: [] });
@@ -82,12 +83,12 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     const hasFalador = (owned: Record<number, number>) => FALADOR_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     await banked(async (q, owned) => {
         if (altar === 'law' && !owned[LAW_TALISMAN]) await q.fail('the bank has no law talisman for the law batch');
-        essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, undefined, keepLaws) : lowBatchEssence(xp0);
+        essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0, goalXp) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, goalXp, keepLaws) : lowBatchEssence(xp0);
         held = owned[ESSENCE] ?? 0;
         falador = hasFalador(owned);
     });
     // A stay at the essence bank ends with the later batches in the bank too. Enough essence for this batch makes no stay.
-    const site = falador ? 'distentor' : 'aubury', goal = essence + (runes === 'law' && held < essence ? laterBatchEssence(xp0, keepLaws) : 0);
+    const site = falador ? 'distentor' : 'aubury', goal = essence + (runes === 'law' && held < essence ? laterBatchEssence(xp0, keepLaws, goalXp) : 0);
     console.log(`RUNE_LOOP_BATCH ${JSON.stringify({ altar, essence, held, site, goal })}`);
     for (let attempt = 0; attempt < 4 && held < goal; attempt++) {
         const r = await runEssenceGatherer(s, { cap: left(), bankAt: 28, bankTarget: goal, allowShopUpgrade: false, site });
@@ -104,40 +105,44 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : 'craft failed'}`);
 }
 
-export async function runBodyLoop(account: string, level = 99, cap = 60_000, maxTrips?: number, keepLaws = 0): Promise<void> {
+export async function runBodyLoop(account: string, level = 99, cap = 60_000, maxTrips?: number, keepLaws = 0, lampXp = 0): Promise<void> {
+    const goalXp = Math.max(0, xpForLevel(level) - lampXp);
     const s = await openBot(account);
     const start = s.tick();
     const left = () => cap - (s.tick() - start);
     const total = { trips: 0, essence: 0, xp: 0, batches: 0 };
     let result: Awaited<ReturnType<typeof runTeleportLoop>> | undefined, failure: string | undefined;
     try {
-        for (;;) {
+        while ((s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) {
             const kit = packReady(s) ? 'ready' : await takeKit(s, account, left());
             if (kit !== 'ready') {
-                await bankBatch(s, account, left(), keepLaws, kit);
+                await bankBatch(s, account, left(), keepLaws, goalXp, kit);
                 total.batches++;
                 continue;
             }
             // A restarted run that lacks the laws of later rows makes them now. A trip that is under way ends first.
             const p = s.sdk.getState()?.player, xp = s.sdk.getSkillXp('Runecraft') ?? 0;
             const held = (id: number) => countById(s.sdk.getInventory(), id);
-            const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, held(LAW_RUNE), keepLaws);
+            const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, held(LAW_RUNE), keepLaws, goalXp);
             const inTrip = held(ESSENCE) > 0 || inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
             if (topUp && !inTrip) {
-                await bankBatch(s, account, left(), keepLaws);
+                await bankBatch(s, account, left(), keepLaws, goalXp);
                 total.batches++;
                 continue;
             }
-            result = await runTeleportLoop(s, level, { cap: left(), maxTrips: maxTrips === undefined ? (topUp ? 1 : undefined) : maxTrips - total.trips });
+            result = await runTeleportLoop(s, level, { cap: left(), goalXp, maxTrips: maxTrips === undefined ? (topUp ? 1 : undefined) : maxTrips - total.trips });
             total.trips += result.trips; total.essence += result.essence; total.xp += result.xp;
-            if (topUp && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < xpForLevel(level)) continue;
+            if (topUp && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) continue;
             // packReady is false now, so the next round banks and makes the laws or the levels, or names the runes that are missing.
             if (result.failure !== 'no teleport runes' || total.batches >= 5) break;
         }
     } catch (e) {
         failure = String(e).slice(0, 300);
     }
-    await finish([s], !failure && !!result?.ok, `rc-body-loop ${JSON.stringify({ ...result, ...total, ...(failure ? { failure } : {}), totalTicks: s.tick() - start })}`);
+    // A law batch can pass the goal itself, after a trip that ended with no teleport runes.
+    const reached = (s.sdk.getSkillXp('Runecraft') ?? 0) >= goalXp;
+    if (reached && !failure && result) result = { ...result, ok: true, failure: undefined };
+    await finish([s], !failure && (reached || !!result?.ok), `rc-body-loop ${JSON.stringify({ ...result, ...total, ...(failure ? { failure } : {}), totalTicks: s.tick() - start })}`);
 }
 
 if (import.meta.main) {
@@ -145,8 +150,8 @@ if (import.meta.main) {
     const arg = (name: string) => { const v = rest.map(a => new RegExp(`^${name}=(\\d+)$`).exec(a)?.[1]).find(Boolean); return v ? Number(v) : undefined; };
     const level = rest.find(a => /^\d+$/.test(a));
     if (!account) {
-        console.error('RESULT fail usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>]');
+        console.error('RESULT fail usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>]');
         process.exit(2);
     }
-    await runBodyLoop(account, level ? Number(level) : 99, arg('CAP'), arg('MAX_TRIPS'), arg('KEEP_LAWS'));
+    await runBodyLoop(account, level ? Number(level) : 99, arg('CAP'), arg('MAX_TRIPS'), arg('KEEP_LAWS'), arg('LAMP_XP'));
 }

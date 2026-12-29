@@ -1765,6 +1765,15 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             },
         },
     },
+    // One Small Favour in the Runecraft row, with both lamps on Runecraft: 250,000 XP a lamp. The price of slayer-99 has no lamp.
+    'favour-runecraft': {
+        rows: {
+            'rc-fire-yanille': row => ({
+                ...moreXp('runecraft', 500_000)(row),
+                setupTicks: { floor: 3_430, realistic: 3_490, evidence: 'MEASURED', source: 'extra:favour-full 3,432, 3,480 and 3,488 ticks at seeds 7, 8 and 9 (hosted run 52613579925)' },
+            }),
+        },
+    },
     // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
     'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and

@@ -61,13 +61,19 @@ describe('Runecraft teleport loop', () => {
         }
         expect(lawBatchEssence(xpForLevel(54), 0)).toBe(575);
         expect(lawBatchEssence(xpForLevel(54), 0, goal, 100)).toBe(675);
+        // XP that lamps give after the loop needs no trip and no law.
+        const early = goal - 500_000;
+        expect(lawBatchEssence(xpForLevel(54), 0, early, 100)).toBeLessThan(675 - 250);
+        expect(laterBatchEssence(xpForLevel(20), 100, early)).toBe(lawBatchEssence(xpForLevel(54), 0, early, 100));
+        expect(lawBatchEssence(early, 0, early)).toBe(0);
+        expect(lawTopUp(early, 0, 100, early)).toBe(false);
         // The laws that a row buys to reach the Law altar.
         expect(loopLaws(0, xpForLevel(54))).toBe(30);
     });
 });
 
 test('a trip that spends the last laws ends with no teleport runes and casts nothing', async () => {
-    const play = async (laws: number, maxTrips?: number) => {
+    const play = async (laws: number, maxTrips?: number, goalXp?: number) => {
         let tick = 0, essence = 24, xp = 0;
         const casts: string[] = [];
         const session = {
@@ -89,7 +95,7 @@ test('a trip that spends the last laws ends with no teleport runes and casts not
             },
             direct: async (a: { type: string }) => { casts.push(a.type); return { success: true }; },
         } as any;
-        return { result: await runTeleportLoop(session, 99, { cap: 500, maxTrips }), casts };
+        return { result: await runTeleportLoop(session, 99, { cap: 500, maxTrips, goalXp }), casts };
     };
     for (const laws of [0, 2]) {
         const { result, casts } = await play(laws);
@@ -100,6 +106,8 @@ test('a trip that spends the last laws ends with no teleport runes and casts not
     // The last trip of a limit needs no runes for another one. It still goes back to Ardougne when it can.
     expect(await play(0, 1)).toMatchObject({ result: { ok: true, trips: 1 }, casts: [] });
     expect((await play(2, 1)).casts.length).toBeGreaterThan(0);
+    // An XP goal below the level ends the loop at the altar, with laws for more trips in the pack.
+    expect(await play(9, undefined, 3_000)).toMatchObject({ result: { ok: true, trips: 1, xp: 3_000 }, casts: [] });
 });
 
 test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {
