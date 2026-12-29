@@ -509,7 +509,7 @@ test('a Prayer trip that comes back to its camp prays beside the way and casts o
     // The next task has another camp, and the church of Lumbridge lies on the way to Chaeldar.
     expect(await trip(2577, 9893, 0, false)).toBe('3243,3207 pray');
     // An altar that gives no point leaves the old way.
-    expect(await trip(2577, 9893, 0, true, runes, false)).toBe('2694,3461 pray pray');
+    expect(await trip(2577, 9893, 0, true, runes, false)).toBe('2694,3461 pray 3243,3207 pray');
     // On foot the way out of Morytania ends beside the altar of Paterdomus. The worker went to Varrock for 583 ticks.
     expect(await trip(3428, 3530, 0, true, [])).toBe('leave exit 3415,3488 pray');
 });
