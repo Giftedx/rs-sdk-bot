@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -168,6 +168,31 @@ test('a new enchanted gem comes from the shop of the master, and a held gem cost
     stock = [];
     await expect(buySlayerGem(session, 'Vannaka', () => false)).rejects.toThrow('gem purchase unobserved');
     expect(calls.at(-1)).toBe('close');
+});
+
+test('an account with no fish in the pack or the bank buys six meals, and only then', async () => {
+    const run = async (start: { id: number; count: number }[], bank: { id: number; count: number }[]) => {
+        const calls: unknown[] = [];
+        let pack = start, tick = 0;
+        const session = {
+            tick: () => tick,
+            onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+            bankView: () => bank,
+            sdk: { getInventory: () => pack, getState: () => ({ shop: { shopItems: [{ id: 361, count: 5, buyPrice: 130 }, { id: 379, count: 3, buyPrice: 200 }] } }) },
+            bot: {
+                openShop: async () => ({ success: true, message: '' }),
+                buyFromShop: async (item: { id: number }, count: number) => { calls.push([item.id, count]); pack = [...pack, { id: item.id, count }]; },
+                closeShop: async () => { calls.push('close'); },
+            },
+        } as unknown as Session;
+        const got = await buySlayerMeals(session, async () => { calls.push('walk'); }, () => false,
+            async (_s, _w, _stop, reqs) => { calls.push(reqs); pack = [{ id: 995, count: 1500 }]; return true; });
+        return [got, calls];
+    };
+    expect(await run([{ id: 995, count: 2000 }], [])).toEqual([6, ['walk', [379, 3], [361, 3], 'close']]);
+    expect(await run([{ id: 995, count: 100 }], [{ id: 995, count: 5000 }])).toEqual([6, [[{ id: 995, amount: 1400 }], 'walk', [379, 3], [361, 3], 'close']]);
+    expect(await run([{ id: 995, count: 2000 }], [{ id: 333, count: 1 }])).toEqual([0, []]);
+    expect(await run([{ id: 995, count: 100 }], [])).toEqual([0, []]);
 });
 
 // Hosted run 51800109697 seed 8, ticks 33527 to 33592: after the second Talk the account stands diagonal to Turael, and the
