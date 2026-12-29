@@ -274,6 +274,9 @@ export const crawlerBottles = (deficit: number, coins: number): number =>
  *  altar trip for each 14 kills at most (hosted run 52621299191, seed 8: five trips and six doses in 57 kills). */
 export const houndDosesPaid = (left: number, coins: number, owned: Stock): boolean =>
     cover(owned) + Math.max(0, Math.floor((coins - SLAYER_FARE_COINS) / ANTIDOTE_MAX_PRICE)) * bottle >= (1 + Math.ceil(left / 14)) * DOSE;
+/** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
+ *  crawlers too and does not replace them, so the task goes on: food carries the 8 HP that the poison takes each 30 ticks. */
+export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
@@ -1995,7 +1998,10 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await buyFromMaster(LEAF_BLADED_SPEAR);
         }
     }
-    if (name === 'cave crawlers') {
+    const crawlerStock = () => [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) {
+        console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995) }));
+    } else if (name === 'cave crawlers') {
         const short = (ticks: number) => Math.ceil((ticks - cover(s.sdk.getInventory())) / bottle);
         if (short(crawlerBudget(left)) <= 0) return;
         const budget = crawlerBudget(left) + (poison?.poisoned ? DOSE : 0);
@@ -2464,8 +2470,13 @@ async function makeGamesNecklace(s: Session, plan: NecklacePlan, walk: Walk, sto
             await walk(VAULT_GATE, 0);
             const lies = () => (s.sdk.getState()?.groundItems ?? []).some(i => i.id === GOLD_BAR && i.x === VAULT_BAR.x && i.z === VAULT_BAR.z);
             if (!await waitUntil(s, lies, { timeoutTicks: 4 })) throw Error('no gold bar in the vault');
-            await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
-            if (!await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 12 })) throw Error('no gold bar from the vault');
+            // The walk can click the gate as its last step. The gate holds the player for some ticks and drops the first cast.
+            for (let cast = 0; cast < 3 && !held(GOLD_BAR) && lies() && !stop(); cast++) {
+                await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 5 });
+                await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
+                await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 8 });
+            }
+            if (!held(GOLD_BAR)) throw Error('no gold bar from the vault');
             await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 3 });
         }
         await walk(FALADOR_FURNACE, 1);
@@ -2823,7 +2834,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     await bones.last();
                     return credited;
                 }
-                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
+                const owned = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory()) && !crawlersOnFood(countById(owned, 995), owned)) {
                     endPulse();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                     await enterSite();
