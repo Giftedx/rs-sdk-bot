@@ -1034,16 +1034,18 @@ test('a walk that stands still beside a monster that blocks its tile plans round
         plan: (_l, from, to, avoid) => {
             avoided.push(avoid?.length ?? 0);
             return avoid?.some(t => t.x === tree.x && t.z === tree.z) && from.x < tree.x
-                ? [{ x: from.x + 1, z: 3201 }, { x: tree.x + 1, z: 3201 }, { x: tree.x + 2, z: 3200 }, to] : [{ x: to.x, z: to.z }];
+                ? [{ x: from.x, z: 3201 }, { x: tree.x + 1, z: 3201 }, { x: tree.x + 2, z: 3200 }, to] : [{ x: to.x, z: to.z }];
         },
     };
     const walk = walkPath(deps, [{ x: 3030, z: 3200, tol: 1 }]);
     let r: Awaited<typeof walk> | null = null;
     for (let i = 0; i < 80 && !r; i++) {
         r = await Promise.race([walk, Promise.resolve(null)]);
+        // As the client: straight along the road before it leaves it, and no diagonal step past the tree.
         for (let k = 0; k < 2; k++) {
-            const next = { x: at.x + Math.sign(click.x - at.x), z: at.z + Math.sign(click.z - at.z) };
-            if (next.x !== tree.x || next.z !== tree.z) at = next;
+            const dx = Math.sign(click.x - at.x), dz = Math.abs(click.x - at.x) > Math.abs(click.z - at.z) ? 0 : Math.sign(click.z - at.z);
+            const shut = (x: number, z: number) => x === tree.x && z === tree.z;
+            if (!shut(at.x + dx, at.z + dz) && !(dx && dz && (shut(at.x + dx, at.z) || shut(at.x, at.z + dz)))) at = { x: at.x + dx, z: at.z + dz };
         }
         for (const l of [...listeners]) l();
     }

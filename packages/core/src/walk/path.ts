@@ -294,6 +294,17 @@ function lineHitsSquare(from: PathTile, to: PathTile, squares: readonly HunterSq
     return false;
 }
 
+/** Is the straight or diagonal line from `from` the only shortest way to `to`, and is it free of `blocks`? A diagonal step needs both tiles beside it. */
+function onlyWayClear(from: PathTile, to: PathTile, blocks: readonly PathTile[]): boolean {
+    const dx = to.x - from.x, dz = to.z - from.z;
+    if (dx && dz && Math.abs(dx) !== Math.abs(dz)) return false;
+    const sx = Math.sign(dx), sz = Math.sign(dz), blocked = (x: number, z: number) => blocks.some(b => b.x === x && b.z === z);
+    for (let x = from.x, z = from.z; x !== to.x || z !== to.z; x += sx, z += sz) {
+        if (blocked(x + sx, z + sz) || (sx && sz && (blocked(x + sx, z) || blocked(x, z + sz)))) return false;
+    }
+    return true;
+}
+
 function selectClickIndex(
     deps: PathDeps,
     level: number,
@@ -545,14 +556,18 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             return harm?.verdict === 'clear' && harm.summary.damage > 0;
         };
         const clickAhead = (span: number) => {
-            // The client routes a click itself and does not know the monster either, so a click beside one stays short of it.
-            const near = Math.max(0, idx), beside = stalled ? (deps.blockers?.() ?? []).filter(b => tiles.slice(near, near + look).some(q => d8(q, b) <= 1)) : [];
-            const closed = beside.length ? [...squares, ...beside.map(b => ({ ...b, r: 0 }))] : squares;
-            let i = selectClickIndex(deps, level, tiles, idx, span, closed, inside, squares.length ? held : HOLD, look, holdsGoal);
+            let i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look, holdsGoal);
             if (i < 0 && !sentThisTick && walksThrough()) i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, HOLD, look, holdsGoal);
             if (sentThisTick) return;
             const from = deps.pos();
             if (!from) return;
+            // The client routes a click itself and does not know a standing monster, so beside one a click has one way only.
+            const near = Math.max(0, idx), blocks = stalled ? deps.blockers?.() ?? [] : [];
+            if (i > near && blocks.some(b => tiles.slice(near, i + 1).some(t => d8(t, b) <= 1))) {
+                let k = Math.min(i, near + SHORT);
+                while (k > near && (d8(tiles[k]!, from) === 0 || !onlyWayClear(from, tiles[k]!, blocks))) k--;
+                if (k > near) i = k;
+            }
             holdAt = i < 0 ? holdKey(from) : '';
             if (i < 0) {
                 // Hold: a bot still running toward its last click is stopped on its own tile, short of the square.
