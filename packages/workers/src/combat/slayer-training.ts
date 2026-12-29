@@ -256,8 +256,9 @@ type Task = { name: string; left: number };
 
 /** Coins that a purchase leaves for Chaeldar's tasks: four bottles of antipoison and the fares. */
 export const CHAELDAR_MIN_COINS = 2_800;
-/** Coins for the fares of a task: the ships, the carts and the Shantay pass. */
-const SLAYER_FARE_COINS = 500;
+/** Coins that each purchase of the row leaves: the fares (ships, carts, the Shantay pass) and one bottle at 432, because
+ *  Turael gives cave crawlers too, and he does not replace his own tasks. */
+const SLAYER_FARE_COINS = 700;
 /** The most cave crawlers that Chaeldar gives (chaeldar_cavecrawlers in slayer_tasks.dbrow). */
 export const CHAELDAR_MOST_CRAWLERS = 85;
 /** Coins with which the next task comes from Chaeldar. Turael refuses to replace cave crawlers, so the largest crawler task
@@ -265,6 +266,14 @@ export const CHAELDAR_MOST_CRAWLERS = 85;
  *  ones too. A floor that ignores those bottles sends the rest of the row to Vannaka. */
 export const chaeldarCoins = (owned: Stock): number => SLAYER_FARE_COINS
     + Math.ceil(Math.max(0, crawlerBudget(CHAELDAR_MOST_CRAWLERS) - cover(owned)) / bottle) * ANTIDOTE_MAX_PRICE;
+/** Bottles to buy when a task lacks `deficit`: more for the crawler tasks to come, as far as the coins stay above the floor
+ *  of the next Chaeldar task. */
+export const crawlerBottles = (deficit: number, coins: number): number =>
+    Math.max(deficit, Math.min(CRAWLER_BOTTLES, Math.floor((coins - SLAYER_FARE_COINS - ANTIDOTE_MAX_PRICE) / ANTIDOTE_MAX_PRICE)));
+/** The owned doses and the coins pay the hellhound task: the spiders of the corridor poison on each way in, and a task has one
+ *  altar trip for each 14 kills at most (hosted run 52621299191, seed 8: five trips and six doses in 57 kills). */
+export const houndDosesPaid = (left: number, coins: number, owned: Stock): boolean =>
+    cover(owned) + Math.max(0, Math.floor((coins - SLAYER_FARE_COINS) / ANTIDOTE_MAX_PRICE)) * bottle >= (1 + Math.ceil(left / 14)) * DOSE;
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
@@ -333,6 +342,8 @@ export function shouldSkipSlayerTask(
         keepCoins?: number;
         /** The bot stands at a camp: the trip is paid. */
         atCamp?: boolean;
+        /** The antipoison of a hellhound task is owned or affordable (houndDosesPaid). */
+        antipoisonPaid?: boolean;
         /** Kills of the task and Slayer XP to the goal: with them a slow task goes to Turael (slayerSkipGain). */
         left?: number;
         remainingXp?: number;
@@ -349,6 +360,7 @@ export function shouldSkipSlayerTask(
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
     if (name === 'trolls') return !opts.hasTrollAccess;
+    if (name === 'hellhounds' && opts.antipoisonPaid === false && !opts.atCamp) return true;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
     if (MIRROR_TASKS.has(name)) {
@@ -1968,7 +1980,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
-        if (deficit() > 0) await buyAntidotes(Math.max(deficit(), CRAWLER_BOTTLES));
+        if (deficit() > 0) await buyAntidotes(crawlerBottles(deficit(), held(995) + countById(s.bankView?.() ?? [], 995)));
         if (!cover(s.sdk.getInventory())) throw Error('Slayer antipoison shortage after resupply');
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
@@ -3373,6 +3385,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             totalCoins: countById(inv, 995) + countById(bank, 995),
             keepCoins: slayerCoinReserve(remainingXp, s.sdk.getSkill('Magic')?.baseLevel ?? 1, countById(inv, 563) + countById(bank, 563)),
+            antipoisonPaid: houndDosesPaid(task.left, countById(inv, 995) + countById(bank, 995), [...inv, ...bank]),
             atCamp, left: task.left, remainingXp,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {

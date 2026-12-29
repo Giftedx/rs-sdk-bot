@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { CHAELDAR_MIN_COINS, CHAELDAR_MOST_CRAWLERS, SLAYER_ROW_PACE, SLAYER_SKIP_MARGIN, TASK_PACE, TURAEL_SKIP, chaeldarCoins, chooseSlayerMaster, shouldSkipSlayerTask, slayerSkipGain } from '../src/combat/slayer-training';
+import { CHAELDAR_MIN_COINS, CHAELDAR_MOST_CRAWLERS, SLAYER_ROW_PACE, SLAYER_SKIP_MARGIN, TASK_PACE, TURAEL_SKIP, chaeldarCoins, chooseSlayerMaster, crawlerBottles, houndDosesPaid, shouldSkipSlayerTask, slayerSkipGain } from '../src/combat/slayer-training';
 
 const configs = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/skill_slayer/configs');
 const lines = (file: string) => readFileSync(resolve(configs, file), 'utf8').split(/\r?\n/);
@@ -81,7 +81,17 @@ test('owned antipoison keeps the tasks of Chaeldar', () => {
     expect(2_694).toBeLessThan(CHAELDAR_MIN_COINS);
     expect(chooseSlayerMaster(700_000, true, 2_694, left)).toBe('chaeldar');
     // Without a dose the purse must pay two bottles, and the fares in each case.
-    expect(chaeldarCoins([])).toBe(1_540);
-    expect([chooseSlayerMaster(700_000, true, 1_539), chooseSlayerMaster(700_000, true, 1_540)]).toEqual(['vannaka', 'chaeldar']);
-    expect([chooseSlayerMaster(700_000, true, 499, left), chooseSlayerMaster(700_000, false, 9_000, left)]).toEqual(['vannaka', 'vannaka']);
+    expect(chaeldarCoins([])).toBe(1_740);
+    expect([chooseSlayerMaster(700_000, true, 1_739), chooseSlayerMaster(700_000, true, 1_740)]).toEqual(['vannaka', 'chaeldar']);
+    expect([chooseSlayerMaster(700_000, true, 699, left), chooseSlayerMaster(700_000, false, 9_000, left)]).toEqual(['vannaka', 'vannaka']);
+});
+
+test('the antipoison purchases never spend the last coins of the row', () => {
+    // The live start of the row buys four bottles. With 2,448 coins (seed 8 of run 52621299191) two leave the next task payable.
+    expect([crawlerBottles(1, 4_005), crawlerBottles(1, 2_448), crawlerBottles(2, 1_740), crawlerBottles(1, 700)]).toEqual([4, 2, 2, 1]);
+    // Seed 8 of that run stood at the hellhounds with 175 coins and no dose. Such a task goes to Turael.
+    expect([houndDosesPaid(57, 175, []), houndDosesPaid(57, 1_740, []), houndDosesPaid(57, 175, [{ id: 175, count: 2 }])]).toEqual([false, true, true]);
+    const gear = { hasWaterfallAccess: true, hasMirrorShield: false, coins: 175, hasDustyKey: true, hasAntiDragonShield: true, left: 57, remainingXp: 300_000 };
+    expect([shouldSkipSlayerTask('hellhounds', { ...gear, antipoisonPaid: false }), shouldSkipSlayerTask('hellhounds', { ...gear, antipoisonPaid: true })]).toEqual([true, false]);
+    expect(shouldSkipSlayerTask('hellhounds', { ...gear, antipoisonPaid: false, atCamp: true })).toBe(false);
 });
