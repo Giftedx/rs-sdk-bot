@@ -9,7 +9,7 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    favourKit, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
@@ -22,6 +22,10 @@ import { runMiningSession } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
+import { getWorld } from '../../packages/core/src/bot';
+import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { smelt } from '../route/smith-unlock';
@@ -62,6 +66,7 @@ const VARROCK_FOUNTAIN = { id: 879, x: 3238, z: 3434 };
 const VARROCK_RANGE = { id: 2728, x: 3237, z: 3403 };
 const TAVERLEY_CUP: Spot = { x: 2903, z: 3441 };
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 };
+const ARDY_CHURCH = PRAYER_ALTARS.find(a => a.name === 'East Ardougne Church Altar')!;   // on the way from Cromperty to that bank
 const HAM_TRAPDOOR = { id: 5492, x: 3166, z: 3252 };
 const HAM_TRAPDOOR_SIDE: Spot = { x: 3166, z: 3251, tol: 1 };
 const PIGEON_PEN: Spot = { x: 2618, z: 3324 };                  // three cages, 2618,3323-3325
@@ -88,9 +93,13 @@ handoff.QUEST_SCRIPT_ID = 'quest-favour';
 const account = (globalThis as { QUEST_SESSION?: { name: string } }).QUEST_SESSION?.name ?? process.argv[2]!;
 const druidCrowd = druidCrowdWatch<LegendsDruidSite>(() => liveDruidSiteCensus(account, LEGENDS_DRUID_SITES, accountServer(account)));
 druidCrowd.refresh();
-const q = await openQuest({ cap: 9000, eatAt: 45, burst: true });
+// An account that logs in under the retreat floor with no meal first walks to an altar and a bank.
+const q = await openQuest({ cap: 9000, eatAt: 45, burst: true, lowHpPlanned: true });
 const p = prepHandle(q);
 try {
+    const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
+    const hurt = () => q.hp() < Math.ceil(maxHp() / 2) && !q.meal();
+    if (!hurt()) q.planLowHp(false);
     const word = (n: number): number => (q.s.client as { var?: number[] } | undefined)?.var?.[n] ?? 0;
     const fav = () => word(FAVOUR_VARP);
     const multi = () => word(FAVOUR_MULTI_VARP);
@@ -101,7 +110,7 @@ try {
     const worked = (from: number) => () => fav() > from;
     // The bank of the last login (the status file), so a restart walks to no bank that has nothing for it.
     const seenBank = bankStock(q.s.name, { server: accountServer(q.s.name) });
-    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...RUNES, ...PICKS, LOCKPICK]
+    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...RUNES, ...PICKS, ...q.food, LOCKPICK]
         .map(id => [id, id === ITEM.coins ? seenBank.coins : seenBank.items?.[itemName(id) ?? ''] ?? 0]));
 
     // An open chat page or window ends with the next click in the world, but a spell or an item click needs it shut.
@@ -164,7 +173,7 @@ try {
     const pickaxe = (): number | undefined => MINING_PICKAXES_DESC.find(id => held(id) > 0 || worn().some((i: any) => i.id === id));
 
     // Bank stops. The kit is what favourKit says is left to use, the runes, the coins, a pickaxe for the Slagilith (it takes a
-    // third of the damage of any other weapon, favour_petra.rs2) and one meal.
+    // third of the damage of any other weapon, favour_petra.rs2) and with 'meals' the food for that fight.
     const kit = (): KitNeed[] => favourKit(fav(), multi(), held);
     const short = (...keys: string[]): KitNeed[] => kit().filter(n => (!keys.length || keys.includes(n.key)) && kitShort(n, held) > 0);
     const steelWork = () => short('steel').length > 0;
@@ -172,16 +181,32 @@ try {
         await shut();
         bank = await openBankChecked(p, label, at);
         const keep = new Set<number>([...RUNES, ...QUEST_IDS, ...PICKS, ...worn().map((i: any) => i.id), ITEM.coins, ...kit().filter(n => fav() > 0 || n.key !== 'cages').flatMap(n => n.ids),
-            ...(steelWork() ? [ITEM.coal, ITEM.ironOre, ITEM.knife, ITEM.logs] : [])]);
+            ...(steelWork() ? [ITEM.coal, ITEM.ironOre, ITEM.knife, ITEM.logs] : []), ...(keys.includes('meals') ? q.food : [])]);
         const weapon = worn().find((i: any) => i.slot === 3)?.id;
         if (weapon !== undefined && !PICKS.has(weapon)) mainHand = weapon;
         if (mainHand !== undefined) keep.add(mainHand);
         await depositAllExcept(p, keep);
         const take = bankTakes(keys);
+        if (keys.includes('meals')) {
+            // Three slots stay free for the parts of the weather vane.
+            const free = 25 - q.inv().length - take.filter(t => !RUNES.includes(t.id) || !held(t.id)).reduce((n, t) => n + (RUNES.includes(t.id) || t.id === ITEM.coins ? 1 : t.amount), 0);
+            take.push(...mealTakes(fightState().heal, free, meals, id => bank?.[id] ?? 0));
+        }
         await withdrawIdsChecked(p, take);
         for (const t of take) bank[t.id] = (bank[t.id] ?? 0) - t.amount;
         console.log(`FAVOUR_BANK ${JSON.stringify({ label, stage: fav(), took: take, short: short().map(n => n.key) })}`);
         await closeBankChecked(p);
+        q.planLowHp(false);
+    };
+    const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
+    const points = () => q.st()?.prayers?.prayerPoints ?? 0;
+    const packHeal = () => totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food);
+    const fightState = () => fightNeeds({ points: points(), level: q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1, hp: q.hp(), maxHp: maxHp(), heal: packHeal() });
+    const pray = async () => {
+        if (!fightState().pray) return;
+        await go('Ardougne church', { ...ARDY_CHURCH.stand, tol: 3 });
+        const done = await rechargePrayerNearest(q.s, await getWorld(), { altars: [ARDY_CHURCH], legTimeoutTicks: 150 });
+        console.log(`FAVOUR_PRAY ${JSON.stringify({ stage: fav(), ok: done.ok, before: done.before, after: done.after, ticks: done.ticks, detail: done.detail })}`);
     };
     /** What the pack takes from the bank as last seen. */
     const bankTakes = (keys: readonly string[]): { id: number; amount: number }[] => {
@@ -413,28 +438,52 @@ try {
         const style = smash();
         if (style && q.st()?.combatStyle?.currentStyle !== style.index) await q.s.sdk.sendSetCombatStyle(style.index);
     };
-    const slagilith = async () => {
+    // Ends as 'lost' with no prayer, no meal and few hitpoints left, for as long as another try is allowed.
+    const slagilithFight = async (mayLeave: boolean): Promise<'done' | 'lost'> => {
         const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => /^slagilith$/i.test(n.name ?? ''));
         const cover = q.protectPrayer(PFM);
         try {
             if (pickaxe() === undefined) await fromPickaxe();
             if (!inScrollBox()) await go('scroll place', { ...SCROLL_TILE, x: 2619, tol: 1 });
             if (!attacker()) await wear(pickaxe());
+            await q.waitUntil(() => !!smash(), 3);
+            await smashStyle();
             if (fav() < FAVOUR.slagilith || !foe()) await scrollRead('wake the Slagilith', () => fav() >= FAVOUR.slagilith && !!foe(), 14);
             // A click on the pack does nothing while the spell holds the player.
             await q.waitUntil(() => !q.st()?.player?.delayed, 24);
             for (let k = 0; k < 4 && pickaxe() !== undefined && !worn().some((i: any) => PICKS.has(i.id)); k++) await wear(pickaxe());
-            await q.waitUntil(() => !!smash(), 3);
-            await smashStyle();
             let blow = -9;
             for (let k = 0; k < 480 && fav() === FAVOUR.slagilith; k++) {
                 await q.guard('slagilith');
+                if (mayLeave && fightLost({ points: points(), hp: q.hp(), maxHp: maxHp(), heal: packHeal() })) return 'lost';
+                // The server drops a style click while a spell or a page holds the player. Any style but Smash meets ten times the defence.
+                if (k % 3 === 0) await smashStyle();
                 const n = foe();
                 if (!n) { if (k > 8) break; }
                 else if (n.hp !== 0 && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text)) && (!q.engaged(n) || q.s.tick() - blow > 10)) { blow = q.s.tick(); await q.attack(n); }
                 await q.waitTicks(1);
             }
         } finally { cover.release(); }
+        return 'done';
+    };
+    const slagilith = async () => {
+        for (let left = 2; await slagilithFight(left > 0) === 'lost'; left--) {
+            console.log(`FAVOUR_FIGHT_LEFT ${JSON.stringify({ hp: q.hp(), left, t: q.T() })}`);
+            await q.teleport('leave the Slagilith', 'magic:ardougne_teleport', 2661, 3301);
+            await readyForFight();
+        }
+    };
+    // The altar and the bank of Ardougne lie on the way to the cave.
+    const readyForFight = async () => {
+        if (fav() > FAVOUR.slagilith) return;
+        const kitDue = fav() < FAVOUR.slagilith && short('cages', 'bronze', 'iron', 'pot').length > 0;
+        const need = fightState();
+        if (inScrollBox() && !need.pray && !hurt()) return;
+        await pray();
+        if (kitDue) await pigeons(Math.min(5, held(ITEM.pigeonCage) + held(ITEM.pigeons) + 3), 1);
+        const food = need.heal > 0 && (!bank || meals.some(f => (bank![f.id] ?? 0) > 0));
+        if (kitDue || food) await bankStop('favour second kit', ['cages', 'bronze', 'iron', 'pot', 'steel', 'hammer', 'meals'], ARDY_NORTH_BANK);
+        q.planLowHp(false);
     };
     const fromPickaxe = async () => {
         await bankStop('favour pickaxe', []);
@@ -604,10 +653,8 @@ try {
         }],
         [F.slagilith, 'slagilith', async () => {
             await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i]);
-            if (at() === F.scroll && short('cages', 'bronze', 'iron', 'pot').length) {
-                await pigeons(Math.min(5, held(ITEM.pigeonCage) + held(ITEM.pigeons) + 3), 1);
-                await bankStop('favour second kit', ['cages', 'bronze', 'iron', 'pot', 'steel', 'hammer'], ARDY_NORTH_BANK);
-            }
+            // FIGHT=raw goes in as the account stands: the case that makes it leave and come back.
+            if (!process.argv.includes('FIGHT=raw')) await readyForFight();
             await slagilith();
         }],
         [F.slagilithDead, 'petra', async () => {
@@ -705,6 +752,10 @@ try {
         if (open.length || low.length) await q.fail(`One Small Favour needs ${[...open, ...low].join(', ')}`);
     }
     console.log(`FAVOUR_START ${JSON.stringify({ stage: at(), multi: multi(), lamps: lampsLeft(at(), multi()), skill: lampStat })}`);
+    // The errand of the Slagilith makes its own stop. Any other state with few hitpoints and no meal starts at the nearest bank.
+    const fightNext = at() > F.backCromperty && at() <= F.slagilith;
+    if (hurt() && !fightNext && at() < FAVOUR_COMPLETE) await bankStop('favour meals', ['meals']);
+    if (!fightNext) q.planLowHp(false);
     let stuck = 0;
     while (at() < FAVOUR_COMPLETE) {
         const stage = at(), t0 = q.T();
