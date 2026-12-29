@@ -640,6 +640,7 @@ export async function readSlayerDialogue(
         } else if (opts?.again && s.tick() - pageAt >= GEM_AGAIN_TICKS) {
             pageAt = s.tick();
             sent = undefined;
+            console.log('SLAYER_GEM_AGAIN ' + JSON.stringify({ after: s.tick() - start }));
             await opts.again();
         }
         await waitTicks(s, 1);
