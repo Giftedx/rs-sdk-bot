@@ -514,7 +514,7 @@ export function chooseSlayerAmulet(o: { remainingXp: number; count: (id: number)
     return plans.sort((a, b) => (b.saved - b.cost) - (a.saved - a.cost))[0] ?? null;
 }
 
-/** The stop at the gem merchant and at Aemad, with the teleport to Ardougne. */
+/** The stop at the gem merchant and at Aemad, with the teleport to Ardougne (extra:slayer-amulet-parts). */
 const AMULET_PARTS_TICKS = 130;
 /** True when only the wool is missing and the amulet still pays twice for its trip with the stop that buys the wool. */
 export function wantsAmuletParts(o: Parameters<typeof chooseSlayerAmulet>[0]): boolean {
