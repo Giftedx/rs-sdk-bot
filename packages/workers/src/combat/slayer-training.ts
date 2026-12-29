@@ -2466,6 +2466,13 @@ export const slayerPulses = (protection: number, ids: readonly number[]): boolea
     protection === PROTECT.melee && ids.every(id => (npcAttackStyles().get(id) ?? ['melee']).every(style => style === 'melee'));
 
 /**
+ * No food left and less than 60 % of the Hitpoints. Two fire giants land a hit now and then between the pulses: 185 damage
+ * in 66 kills took an account without food to the floor of its Hitpoints, and the row ended (hosted run 52598852391).
+ */
+export const slayerHpCareful = (p: { hp: number; maxHp: number } | null | undefined, pack: Stock): boolean =>
+    !!p && p.hp < 0.6 * p.maxHp && countById(pack, PLAIN_FOOD) === 0;
+
+/**
  * The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out.
  * After three kills the ticks that the prayer was on give the points of a kill (0.2 a tick). Before that the model of
  * the kill counts twice: a monster with a high defence takes almost two times its ticks.
@@ -2621,6 +2628,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             rate: id => npcThreat(id)?.attackRate ?? 4,
             prayer: protection,
             steady: !pulsed,
+            careful: () => slayerHpCareful(s.sdk.getState()?.player, s.sdk.getInventory()),
             boost: {
                 prayer: ULTIMATE_STRENGTH,
                 speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),

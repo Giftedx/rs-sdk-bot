@@ -37,6 +37,8 @@ export interface PulseOptions {
     rate(npcId: number): number;
     /** The prayer stays on for the whole hunt: the NPC shoots or casts, and the server reads the prayer at another tick. */
     steady?: boolean;
+    /** The prayer stays on for as long as this holds: the account has no Hitpoints left for a hit between two pulses. */
+    careful?(): boolean;
 }
 
 export interface PulseStats { attacks: number; missed: number; damage: number; toggles: number; onTicks: number; ticks: number; lead: number }
@@ -116,7 +118,7 @@ export function protectPulse(o: PulseOptions) {
         }
         seen = Math.max(seen, ...v.hits.map(h => h.tick));
         if (v.points <= 0) return false;
-        return o.steady || v.attackers.some(a => needs(now, a));
+        return o.steady || !!o.careful?.() || v.attackers.some(a => needs(now, a));
     };
     return {
         stats: (): PulseStats => ({ ...stats }),
