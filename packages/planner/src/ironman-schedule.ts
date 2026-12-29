@@ -1678,6 +1678,8 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
+/** The Golem from the shore of Karamja to its last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898). */
+const GOLEM_TICKS = 904;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1687,6 +1689,9 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+/** A quest that no planner row has, played at the end of this row. */
+const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
+    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp }));
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1820,6 +1825,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // The Golem ends the last quest row: its XP comes after Crafting and Thieving 99, and one point moves the Quest Points board alone.
+    'the-golem': { rows: { 'fishing-contest': addQuest(1, GOLEM_TICKS, { crafting: 25_000, thieving: 25_000 }) } },
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
