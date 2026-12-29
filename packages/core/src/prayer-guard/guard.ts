@@ -694,7 +694,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const p14 = PROTECT.melee, fresh = hitTicks.splice(0);
         const attackers = !stats.manual && wanted.includes(p14) && !forcedProtects.at(-1)?.steady && !rivalNear && pending.kind !== 'other'
             ? pulseAttackers(st, p, selfSlot, { ...threatOpts, step }) : null;
-        careful = typeof p.hp !== 'number' || p.hp <= 2 * (incoming ?? p.hp);
+        careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp);
         const pulseOn = pulse.want(now, { attackers: attackers ?? [], hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false });
         if (attackers && !pulseOn) {
             betweenHits = true;

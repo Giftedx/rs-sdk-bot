@@ -155,8 +155,9 @@ export function weakNpc(npc: any, st: any): boolean {
 
 // This many of the worst hits in a row would kill the player: the prayer is worth its points, down to the last one.
 const DEADLY_HITS = 4;
-// Above this part of the points the guard also blocks hits of 1/20 of the Hitpoints. The rest waits for a deadly attacker.
-const RESERVE = 1 / 4, WORTH_PART = 20;
+// Above this part of the points the guard also blocks hits of 1/10 of the Hitpoints. The rest waits for a deadly attacker:
+// Hitpoints come back by themselves, and points do not.
+const RESERVE = 1 / 2, WORTH_PART = 10;
 
 /**
  * Whether a protection prayer is worth its points: Protect from Melee takes 12 of the 60 drain a point on each tick
@@ -178,7 +179,7 @@ export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions
     const hp = st?.player?.hp;
     // Without the max hit the combat level decides.
     const worth = incoming === undefined || typeof hp !== 'number' ? forced || !weakNpc(npc, st)
-        : (forced && attacks) || worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks);
+        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks);
     if (threat.threatNow && (!npc || rival || worth)) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
