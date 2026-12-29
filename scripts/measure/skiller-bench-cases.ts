@@ -1846,6 +1846,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 394: 10, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 40 }] } },
+    // A login beside the lesser demons of an open task: they attack while the gem page opens, and the prayer flicks start.
+    { key: 'extra:slayer-resume-under-attack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['35', 'CAP=1500'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && /^SLAYER_RESUME at camp/m.test(s) && /MILESTONE slayer task=lesser demons credited=3 /.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"lesser demons","ticks":(\d+)/,
+      presetConfig: { position: { x: 2837, z: 9556, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 34 },
+        varps: { 43: 1, 65: 10, 394: 3, 395: 28 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
+        bank: [{ id: 329, count: 40 }] } },
     // One task from the master who gives it, with the first SLAYER_TASK_TICKS line as the result: the walk to the camp and all
     // kills. The target level is above the XP of the task, so a next task follows.
     ...([['rats', 3, 22, 16, 2931, 3536], ['ghosts', 12, 30, 33, 2931, 3536], ['blue-dragons', 25, 30, 50, 3145, 9914]] as const).map(([name, task, left, target, x, z]): BenchCase => ({

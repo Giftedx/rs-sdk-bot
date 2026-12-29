@@ -1833,6 +1833,26 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
     expect(choose(400_000, { 1731: 1, 1619: 2 })).toBeNull();
 });
 
+test('the gem is used again when its page does not open', async () => {
+    // Live Haggisnt logged in beside lesser demons: a prayer click in the tick after the gem left no page for 65 ticks.
+    const run = async (openAt: number) => {
+        let tick = 0;
+        const uses: number[] = [];
+        const session = {
+            tick: () => tick,
+            onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+            sdk: {
+                getState: () => ({ recentDialogs: tick < openAt ? [] : [{ observationId: 50, text: ["You're currently assigned to kill lesser demons; only 22 more to go."] }] }),
+                getDialog: () => null,
+            },
+        } as unknown as Session;
+        return { task: await readSlayerDialogue(session, true, () => false, 40, { again: async () => { uses.push(tick); } }), uses };
+    };
+    expect(await run(2)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [] });
+    expect(await run(10)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [4, 8] });
+    await expect(run(99)).rejects.toThrow('Slayer assignment not observed');
+});
+
 test('wantsAmuletParts sends the grind to Aemad when only the wool of the amulet is missing', () => {
     // Live Haggisnt at Slayer 71: an amulet of accuracy, 2 uncut diamonds, a chisel, and no wool, shears, mould or gold bar.
     const have: Record<number, number> = { 1478: 1, 1617: 2, 1755: 1, 557: 53, 554: 47 };
