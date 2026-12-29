@@ -2104,8 +2104,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Turael does not replace his own cave crawlers, and 100 coins buy no antipoison.
     {
       key: 'extra:slayer-crawlers-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['63', 'CAP=6000'], timeoutMs: 120_000,
-      pass: s => ok(s) && /SLAYER_CRAWLERS_ON_FOOD/.test(s) && /MILESTONE slayer task=cave crawlers/.test(s),
+      scriptArgs: ['65', 'CAP=9000'], timeoutMs: 120_000,
+      pass: s => ok(s) && /SLAYER_CRAWLERS_ON_FOOD/.test(s) && /MILESTONE slayer task=cave crawlers credited=50/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 62 },
         varps: { 43: 1, 394: 50, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
