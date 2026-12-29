@@ -3140,6 +3140,35 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
+const ALFONSE = { x: 2793, z: 3188, level: 0 };
+/** Six meals at Alfonse's prices, the boats and the coins that the next bank stop asks for. */
+const MEAL_COINS = 1_500;
+/**
+ * Cooked fish from Alfonse in Brimhaven (brimhaven.inv karamja_fishrestaurant) for an account that holds none in the pack or
+ * the bank: the eat guard eats only fish, and a run from 3 swordfish ate them before Slayer 99 (extra:slayer-row-sale-bare,
+ * extra:slayer-buys-meals).
+ */
+export async function buySlayerMeals(s: Session, walk: Walk, stop: () => boolean, withdraw = withdrawFromNearestBank): Promise<number> {
+    const held = (id: number | readonly number[]) => countById(s.sdk.getInventory(), id);
+    const bank = s.bankView?.() ?? [];
+    if (held(PLAIN_FOOD) || countById(bank, PLAIN_FOOD)) return 0;
+    if (held(995) + countById(bank, 995) < MEAL_COINS) return 0;
+    if (held(995) < MEAL_COINS) await withdraw(s, walk, stop, [{ id: 995, amount: MEAL_COINS - held(995) }], 'Slayer meals');
+    await walk(ALFONSE, 3);
+    if (stop() || !(await openShopAgain(s, /^alfonse the waiter$/i, stop)).success) return 0;
+    try {
+        for (const id of [379, 361, 373]) {
+            const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id), before = held(id);
+            const amount = item ? affordableBottles(6 - held(PLAIN_FOOD), item.count, item.buyPrice, held(995) - 100, 28 - s.sdk.getInventory().length) : 0;
+            if (stop() || amount <= 0) continue;
+            await s.bot.buyFromShop(item!, amount);
+            await waitUntil(s, () => held(id) >= before + amount, { timeoutTicks: 8 });
+        }
+    } finally { await s.bot.closeShop(); }
+    console.log('SLAYER_MEALS ' + JSON.stringify({ bought: held(PLAIN_FOOD), coins: held(995) }));
+    return held(PLAIN_FOOD);
+}
+
 export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd, amuletXp?: number) {
     // A relog (waitOutCrowd) replaces `s`, whose ticks count from 0 again: `now` counts on.
     let relogTicks = 0, born = s.sdk.getState()?.player;
@@ -3225,7 +3254,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (tasks === 0 && !bankUnknown && atGuildStore(s.sdk.getState()?.player)) runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
         await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
         kitBanked = false;
-        if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
+        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) await buySlayerMeals(s, walk, stop);
+        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) throw Error('Slayer needs food');
         if (atCamp) {
             console.log('SLAYER_RESUME at camp');
         } else if (!weaponChecked) {

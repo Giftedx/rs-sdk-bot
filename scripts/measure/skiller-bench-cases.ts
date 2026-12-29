@@ -1853,6 +1853,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(name === 'on-foot' ? [] : [{ id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }])],
         bank: [{ id: 333, count: 20 }, { id: 175, count: 4 }] },
     })),
+    // Four hellhounds with no fish in the pack or the bank, and the coins in the bank: six meals from Alfonse come first.
+    { key: 'extra:slayer-buys-meals', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['22', 'CAP=3500'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && /^SLAYER_MEALS \{"bought":6,/m.test(s) && /MILESTONE slayer task=hellhounds credited=4 /.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 165: 30, 394: 4, 395: 31 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 200 }, { id: 177, count: 1 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }],
+        bank: [{ id: 995, count: 4000 }, { id: 175, count: 4 }] } },
     // Ten fire giants from inside the Waterfall dungeon: the seven-giant east room feeds the task without a wait.
     { key: 'extra:slayer-fire-giants-east', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['35', 'CAP=2400'], timeoutMs: 90_000,
