@@ -514,7 +514,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
         quietHunters.update(st, p, o.hunters, now, !hasNpcThreat);
         const protectsNow = wornNow >= 12 && hasNpcThreat ? protectsActiveThreat(st, selfSlot, wornNow, threatOpts) : false;
-        let newest = lastEvent, hit = false;
+        let newest = lastEvent, hit = false, hitDamage = 0;
         const freshSplats = splats.fresh(s.client);
         if (poisonTicks.size > 0) for (const t of poisonTicks) if (now - t > 20) poisonTicks.delete(t);
         const events = st.combatEvents;
@@ -572,7 +572,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     && !findDamageSourceNpc(st, selfSlot);
                 const hitWindow = p.combat?.inCombat ? 8 : 3;
                 if (e.tick > lastEvent && !stunned && !fell && !poison && !agilityTrap) hitTicks.push({ tick: e.tick, damage: e.damage });
-                if (!stunned && !fell && !poison && !agilityTrap && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
+                if (!stunned && !fell && !poison && !agilityTrap && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) { hit = true; hitDamage = Math.max(hitDamage, e.damage); }
             }
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
@@ -681,11 +681,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const threat = assessThreat(st, p, selfSlot, { ...threatOpts, step }, hit, stunFaceNpc, !hasNpcThreat);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
             if (threat.npc || threat.rival) activeThreat = true;
+            if (!threat.npc && !threat.rival && hit) threat.incoming = hitDamage;
             if (threat.npc) threat.incoming = incomingMaxHit(st, selfSlot, threat.npc, { ...threatOpts, step });
             incoming = threat.incoming; rivalNear = threat.rival !== null;
             // A steady scope keeps its prayer on. Any other scope names the prayer for the threats that come.
             const scope = forcedProtects.at(-1), forced = scope?.index;
-            const effectiveThreat = scope?.steady ? { ...threat, threatNow: true, npc: null } : threat;
+            const effectiveThreat = scope?.steady ? { ...threat, threatNow: true, npc: null, incoming: undefined } : threat;
             const effectiveOpts = forced !== undefined ? { ...o, protect: () => forced } : o;
             if (scope?.steady) threatNow = true;
             wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined);

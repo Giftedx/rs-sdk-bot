@@ -1062,8 +1062,13 @@ try {
 
     // 6. Key from the crate in the east room, through the fire giant room, key on the puzzle-room door sets 6.
     if (!has(ITEM.baxKey)) {
-        await dash('falls crate', [[2574, 9873], [2584, 9876], [2589, 9887]]);
-        await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
+        await dash('falls crate', [[2574, 9873], [2584, 9876]]);
+        // The search of the crate holds the prayer buttons for 2 ticks, and the skeletons of the room hit for 5 of 10.
+        const crateCover = canPfm() && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
+        try {
+            await dash('falls crate', [[2589, 9887]]);
+            await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
+        } finally { crateCover?.release(); }
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
     // shut by a closed large double door (loc 1516/1519 at 2564-2565,9881, maps/m40_154.jm2). The SDK collision masks
