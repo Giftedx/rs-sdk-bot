@@ -71,7 +71,7 @@ const PFM = 14;
 const QUEST_IDS = new Set<number>([...Object.values(ITEM).filter(id => id >= 4415), ...TEA_CUPS]);
 const PICKS = new Set<number>(MINING_PICKAXES_DESC);
 
-const lampSkill = (process.env.LAMP_SKILL ?? 'slayer').toLowerCase();
+const lampSkill = (process.argv.find(a => a.startsWith('LAMP_SKILL='))?.slice(11) ?? process.env.LAMP_SKILL ?? 'slayer').toLowerCase();
 const lampStat = lampSkill[0]!.toUpperCase() + lampSkill.slice(1);
 const q = await openQuest({ cap: 9000, eatAt: 45, burst: true });
 const p = prepHandle(q);

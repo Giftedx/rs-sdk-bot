@@ -15,6 +15,7 @@ import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_M
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
+import { FAVOUR_QUESTS } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
@@ -51,6 +52,8 @@ export interface RowStep {
     /** Quest journal names: the step gathers an item that only these quests use (itemConsumerQuests), so it is skipped
      *  when every one is complete. */
     skipIfQuestsDone?: readonly string[];
+    /** Quest journal names: the step is optional and is skipped until every one is complete. */
+    needsQuests?: readonly string[];
     /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
     trains?: { skill: string; level: number };
     /** With trains: the step also makes these items, so at the level it is skipped only when the account owns each
@@ -716,6 +719,9 @@ const FLETCH_40_STEP: RowStep = {
     trains: { skill: 'Fletching', level: 40 },
 };
 
+/** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
+export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
+
 /** The workers for each planner row id. */
 export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     [START_ROW]: { steps: [{ text: 'scripts/route/strict-start.ts' }], evidence: 'route ironman-strict 00-start' },
@@ -1220,8 +1226,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // of live HaggisNew, and extra:slayer-row-sale-no-coins has too few for the first nature rune. extra:slayer-row-sale-nurmof starts
         // at the Body altar, where Nurmof takes the pickaxe (extra:pickaxe-sale-nurmof).
         spareAlch: SLAYER_SALE_RUNES,
-        steps: [WEAPON_POISON_STEP, { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
+        // One Small Favour gives two lamps of 100,000 Slayer XP each at the Slayer rate of the server: about 3,450 ticks for
+        // the XP of about 11,700 ticks of tasks. A lamp wants level 30. The step names no `quest`, because a stop between the
+        // end of the quest and the second lamp must run the script again; with both lamps used it ends at once.
+        steps: [WEAPON_POISON_STEP, { text: 'scripts/route/slayer-training.ts 30', trains: { skill: 'Slayer', level: 30 } },
+            { text: FAVOUR_STEP_TEXT, trains: { skill: 'Slayer', level: 99 }, needsQuests: FAVOUR_QUESTS },
+            { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
+        evidence: 'extra:slayer-row-favour plays the row from the state of a run at Slayer 75, quester:quest:favour the quest alone with both lamps, and extra:favour-resume-60, extra:favour-resume-120, extra:favour-resume-150, extra:favour-resume-180, extra:favour-resume-215, extra:favour-resume-245 and extra:favour-lamp-lost go on from a stop inside it. extra:favour-lamps-runecraft uses both lamps on Runecraft (LAMP_SKILL=runecraft). extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [

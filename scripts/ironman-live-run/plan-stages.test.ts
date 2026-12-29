@@ -28,7 +28,7 @@ import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, BONE_YARD_STEP, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, HERB_PURSE_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, FAVOUR_STEP_TEXT, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
@@ -36,6 +36,7 @@ import { fireKitSlots } from '../../packages/workers/src/gather/foraging';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
+import { stageUsesQuest } from './session-plan';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const rows = () => planStages().map(s => s.args![1]!);
@@ -689,6 +690,25 @@ describe('the optimized-order stage plan', () => {
             if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
             else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
         }
+    });
+
+    test('the Slayer row plays One Small Favour from level 30 before the tasks, and only with its three quests', () => {
+        const row = planRowInfo(planStageForRow('slayer-99')!.id)!.spec;
+        const steps = 'steps' in row ? row.steps : [];
+        expect(steps.map(s => s.text).slice(-3)).toEqual(['scripts/route/slayer-training.ts 30', FAVOUR_STEP_TEXT, 'scripts/route/slayer-training.ts 99']);
+        const favour = steps.find(s => s.text === FAVOUR_STEP_TEXT)!, quests = favour.needsQuests!;
+        const view = (done: readonly string[], xp: number) => ({ skills: { Slayer: xp }, completeQuests: new Set(done.map(q => q.toLowerCase())), startedQuests: new Set<string>(), coins: 0 }) as never;
+        expect(stepDecision(favour, view(quests, 195_120)).run).toBe(true);
+        expect(stepDecision(favour, view(quests.slice(1), 195_120))).toEqual({ run: false, why: `needs ${quests[0]}` });
+        // A finished quest alone does not skip the step: a lamp can be left.
+        expect(stepDecision(favour, view([...quests, 'One Small Favour'], 195_120)).run).toBe(true);
+        expect(stepDecision(favour, view(quests, XP_99)).run).toBe(false);
+        // The row stays a skill row, so the runner gives the Slayer training its eat guard back after the quest worker.
+        expect(stageUsesQuest(planStageForRow('slayer-99')!)).toBe(false);
+        const names = new Set(questDefinitions().map(q => q.name));
+        expect(quests.filter(q => !names.has(q))).toEqual([]);
+        const order = planStages().map(s => s.id.replace(/^plan-\d+-/, ''));
+        for (const r of ['rune-mysteries', 'druidic-ritual', 'shilo-village']) expect(order.indexOf(r)).toBeLessThan(order.indexOf('slayer-99'));
     });
 
     test('every step names a script on disk, a real quest, and never trains past the row target or 99', () => {

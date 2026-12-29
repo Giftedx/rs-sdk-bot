@@ -2702,7 +2702,7 @@ const FAVOUR_LIVE = {
     { id: 1625, count: 1 }, { id: 1329, count: 1 }, { id: 333, count: 4 }, { id: 329, count: 6 }, { id: 1387, count: 1 }, { id: 1383, count: 1 }],
 };
 const FAVOUR_CASES: BenchCase[] = ([
-  ['extra:favour-full', 0, 0, 2383, 4458, 0, [772, 177, 1590, 4155, 329, 329, 329, 329, 329, 329], []],
+  ['quester:quest:favour', 0, 0, 2383, 4458, 0, [772, 177, 1590, 4155, 329, 329, 329, 329, 329, 329], []],
   ['extra:favour-resume-60', 60, 0, 3229, 3437, 0, [2353, 2349, 2351, 1931, 329], [1265]],
   ['extra:favour-resume-120', 120, (1 << 1) | (1 << 2) | (1 << 12) | (1 << 11) | (1 << 10), 2544, 2971, 0, [1629, 4425, 2353, 2349, 2351], [1755]],
   ['extra:favour-resume-150', 150, 510 | (1 << 25), 2662, 3305, 0, [4428, 425, 425, 425, 425, 425, 1931, 2353, 2349, 2351, 2347], []],
@@ -2711,14 +2711,30 @@ const FAVOUR_CASES: BenchCase[] = ([
   ['extra:favour-resume-245', 245, 510 | (1 << 25) | (7 << 20), 3229, 3437, 0, [], []],
   ['extra:favour-lamp-lost', 285, 510 | (1 << 25) | (7 << 20) | (1 << 29), 3185, 3436, 0, [], []],
 ] as const).map(([key, stage, multi, x, z, level, pack, without]) => ({
-  key, script: 'scripts/generated/quest-favour.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 1_200_000,
+  key, ...(stage ? { script: 'scripts/generated/quest-favour.ts', scriptArgs: [] } : { script: 'scripts/aio-quester.ts', scriptArgs: ['favour'] }),
+  preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
   pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s)
     && new RegExp(`^FAVOUR_LAMPS .*"xp":${key.endsWith('lamp-lost') ? 100_000 : 200_000},"left":0`, 'm').test(s),
-  presetConfig: { position: { x, z, level }, skills: { ...FAVOUR_LIVE.skills, Slayer: 82 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
+  presetConfig: { position: { x, z, level }, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
     varps: { ...completeQuestVarps(FAVOUR_EXCEPT), 165: 30, 212: 14, 416: stage, 417: multi },
     inventory: [...FAVOUR_LIVE.runes, ...pack.map(id => ({ id, count: 1 }))],
     bank: FAVOUR_LIVE.bank.filter(i => !(without as readonly number[]).includes(i.id)) },
 } as BenchCase));
+// Both lamps on Runecraft at the lowest level that a lamp takes: 100,000 before the rate of 25, so 250,000 XP a lamp. One lamp
+// is in the pack and Yanni gives the lost one again.
+FAVOUR_CASES.push({ ...FAVOUR_CASES[7]!, key: 'extra:favour-lamps-runecraft', scriptArgs: ['LAMP_SKILL=runecraft'],
+  pass: (s: string) => ok(s) && /^FAVOUR_LAMPS \{"skill":"Runecraft","xp":500000,"left":0\}/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[7]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Runecraft: 30 },
+    varps: { ...FAVOUR_CASES[7]!.presetConfig!.varps, 417: 510 | (1 << 25) | (7 << 20) }, inventory: [...FAVOUR_LIVE.runes, { id: 4447, count: 1 }] },
+});
+// The Slayer row of the plan from the same state: the quest and its lamps, then the tasks up to 99.
+FAVOUR_CASES.push({
+  key: 'extra:slayer-row-favour', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
+  pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^FAVOUR_LAMPS .*"xp":200000,"left":0/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, bank: [...FAVOUR_LIVE.bank, { id: 187, count: 1 }] },
+});
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

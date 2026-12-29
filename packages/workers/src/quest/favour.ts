@@ -1,7 +1,6 @@
 // One Small Favour (quests/quest_favour at the pinned rs-sdk): what the state of the quest says about the work that is
 // left. The server transmits %onesmallfavour (varp 416) and %onesmallfavourmulti (417), so the numbers come from the
 // client and a new login resumes from them.
-import { countById } from '../../../core/src/inventory-count';
 
 export const FAVOUR_VARP = 416;
 export const FAVOUR_MULTI_VARP = 417;
@@ -32,7 +31,6 @@ export const FAVOUR_ITEM = {
 const I = FAVOUR_ITEM;
 
 export type Counts = (id: number) => number;
-export const countsOf = (items: readonly { id: number; count: number }[]): Counts => id => countById(items, id);
 
 const bit = (word: number, n: number): boolean => ((word >>> n) & 1) === 1;
 

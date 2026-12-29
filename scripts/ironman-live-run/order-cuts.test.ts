@@ -41,7 +41,7 @@ describe('the cuts of an account order', () => {
     // HaggisNew plays these rows on the live server: a changed step, need, price or hold reaches the run at its next row.
     const HAGGIS_NEW_ROWS: Record<string, string> = {
         'rc-fire-yanille': 'e92006451ecd',
-        'slayer-99': '34a2b5873e65',
+        'slayer-99': 'a8fbb2d46874',
         'curse-kit': '293f7f184243',
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
