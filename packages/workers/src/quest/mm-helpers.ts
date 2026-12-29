@@ -270,6 +270,27 @@ export function tutabAffordable(id: number, want: number, shelf: number, price: 
     return n;
 }
 
+/** The coins that `units` runes cost from Tutab's full shelf, by the price rise of tutabAffordable. */
+const tutabCoins = (id: number, units: number): number => {
+    let coins = 0;
+    for (let n = 0; n < units; n++) coins += TUTAB_RUNES[id]! + Math.ceil(n * TUTAB_RUNES[id]! / 100);
+    return coins;
+};
+/**
+ * MM_LAWS: the laws that the bank and the pack hold after the quest, for the teleports of the later rows. The zoo walk
+ * passes Tutab, whose shelf holds 1,000 laws, and the shelves of Lundail and of the Magic Guild are often empty. `casts`
+ * are the teleports that the quest still makes. The meals come first: coins that do not cover the order buy a part of it.
+ */
+export function tutabLawPlan(o: { want: number; owned: number; casts: number; coins: number; meals: number }): { laws: number; coins: number } {
+    const short = o.want > 0 ? Math.max(0, o.want - Math.max(0, o.owned - o.casts)) : 0;
+    const laws = tutabAffordable(563, short, 1_000, TUTAB_RUNES[563]!, o.coins - o.meals);
+    return { laws, coins: tutabCoins(563, laws) };
+}
+/** The laws of that plan as an order: a pack with no law needs one slot above the reserve. */
+export function tutabLawOrder(free: number, held: number, laws: number): { id: number; count: number }[] {
+    return laws > 0 && (held > 0 || free > tutabReserve) ? [{ id: 563, count: laws }] : [];
+}
+
 const tutabTargets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
 const tutabReserve = 6;
 
