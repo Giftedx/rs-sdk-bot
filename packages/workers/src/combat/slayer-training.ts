@@ -2466,6 +2466,13 @@ export const slayerPulses = (protection: number, ids: readonly number[]): boolea
     protection === PROTECT.melee && ids.every(id => (npcAttackStyles().get(id) ?? ['melee']).every(style => style === 'melee'));
 
 /**
+ * The first hit of a new victim is blocked only below 70 % of the Hitpoints. The early prayer costs about 2 ticks a kill, and
+ * 3 replays of slayer-99 went from 94 to 109 altar trips with it (hosted runs 52599797153 and 52600651523). The damage
+ * without it, 457 a row, is less than the Hitpoints that come back in the same ticks.
+ */
+export const slayerVictimGuard = (p: { hp: number; maxHp: number } | null | undefined): boolean => !!p && p.hp < 0.7 * p.maxHp;
+
+/**
  * No food left and less than 60 % of the Hitpoints. Two fire giants land a hit now and then between the pulses: 185 damage
  * in 66 kills took an account without food to the floor of its Hitpoints, and the row ended (hosted run 52598852391).
  */
@@ -2624,7 +2631,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let swingSeen = s.tick(), credited = 0;
         pulse = createProtectPulse({
             tick: () => s.tick(),
-            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false, victim),
+            view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false,
+                slayerVictimGuard(s.sdk.getState()?.player) ? victim : undefined),
             toggle: prayerIndex => s.direct?.({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
             hold: () => holdSessionPrayer(s.sdk),
             rate: id => npcThreat(id)?.attackRate ?? 4,
