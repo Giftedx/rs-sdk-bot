@@ -275,11 +275,11 @@ export const crawlerBottles = (deficit: number, coins: number): number =>
  *  altar trip for each 14 kills at most (hosted run 52621299191, seed 8: five trips and six doses in 57 kills). */
 export const houndDosesPaid = (left: number, coins: number, owned: Stock): boolean =>
     cover(owned) + Math.max(0, Math.floor((coins - SLAYER_FARE_COINS) / ANTIDOTE_MAX_PRICE)) * bottle >= (1 + Math.ceil(left / 14)) * DOSE;
+/** Hitpoints of food a cave crawler with no antipoison: 14 salmon carried 50 kills in 4 of 4 runs (hosted run 52626216508). */
+const CRAWLER_FOOD_HP = 3;
 /** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
  *  crawlers too and does not replace them, so the knights fill the purse first. When they cannot, the task goes on: food
  *  carries the 8 HP that the poison takes each 30 ticks. Case extra:slayer-crawlers-no-coins. */
-/** Hitpoints of food a cave crawler with no antipoison: 14 salmon carried 50 kills in 4 of 4 runs (hosted run 52626216508). */
-const CRAWLER_FOOD_HP = 3;
 export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
 /** The coins of an own kill to pick up (about 2 ticks): a purse below SLAYER_COIN_STOCK runs out of antipoison and of Chaeldar's
  *  tasks before level 99. A larger pile first. Case extra:slayer-row-few-laws. */
@@ -330,6 +330,8 @@ export const TASK_PACE: Readonly<Record<string, { xp: number; kill: number; way:
     'black demons': { xp: 1_570, kill: 144.9, way: 513, tasks: 2 },
     werewolves: { xp: 1_000, kill: 52.1, way: 536, tasks: 2 },
     kalphite: { xp: 400, kill: 26.9, way: 289, tasks: 1 },
+    // Case extra:slayer-dagannoth-long (hosted run 52640103569): six altar trips to Camelot in 70 kills.
+    dagannoth: { xp: 785, kill: 68.4, way: 750, tasks: 3 },
 };
 /** Ticks that a skip must save. Below them the measured paces do not tell the two choices apart, and the skip casts 2 laws. */
 export const SLAYER_SKIP_MARGIN = 300;
@@ -612,6 +614,14 @@ export function wantsAmuletParts(o: Parameters<typeof chooseSlayerAmulet>[0]): b
     if (o.stock.ballsOfWool > 0 || o.stock.shears > 0) return false;
     const plan = chooseSlayerAmulet({ ...o, stock: { ...o.stock, ballsOfWool: 1 } });
     return plan !== null && plan.saved >= 2 * (plan.cost + AMULET_PARTS_TICKS);
+}
+
+/** True when the ruby of an amulet of strength is worth the stop at the gem merchant for an account that holds the wool. */
+export function wantsAmuletRuby(o: Parameters<typeof chooseSlayerAmulet>[0]): boolean {
+    const spec = amuletSpec('amulet_of_strength');
+    if ((o.stock.ballsOfWool < 1 && o.stock.shears < 1) || o.count(spec.gem) + o.count(spec.uncut) > 0) return false;
+    const now = chooseSlayerAmulet(o), ruby = chooseSlayerAmulet({ ...o, count: id => o.count(id) + (id === spec.gem ? 1 : 0) });
+    return ruby?.kind === 'amulet_of_strength' && ruby.saved - ruby.cost - (now ? now.saved - now.cost : 0) >= 2 * AMULET_PARTS_TICKS;
 }
 
 export function slayerSpecBar(weaponId: number | undefined): string | undefined {
@@ -2382,7 +2392,7 @@ const PICKAXE_IDS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const RUBY_COINS_LEFT = 1_000;
 
 /** Buys the ball of wool, and on the way the ruby of the better amulet when the merchant has it. */
-async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby: boolean): Promise<void> {
+async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby: boolean, wool: boolean): Promise<void> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const buy = async (npc: RegExp, at: { x: number; z: number; level: number }, id: number, coinsLeft: number) => {
         await walk(at, 2);
@@ -2399,7 +2409,7 @@ async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby:
     try {
         await leaveCamp(s, walk, stop);
         if (ruby) await buy(ARDOUGNE_GEM_MERCHANT_NPC, ARDOUGNE_GEM_MERCHANT, RUBY, RUBY_COINS_LEFT);
-        await buy(AEMAD_NPC, AEMAD_SHOP, BALL_OF_WOOL, 0);
+        if (wool) await buy(AEMAD_NPC, AEMAD_SHOP, BALL_OF_WOOL, 0);
     } catch (e) { why = e instanceof Error ? e.message : String(e); }
     console.log('SLAYER_AMULET_PARTS ' + JSON.stringify({ looked: ruby, ruby: held(RUBY), wool: held(BALL_OF_WOOL), ticks: s.tick() - from, ...(why ? { why } : {}) }));
 }
@@ -2419,10 +2429,11 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
         hasPickaxe: pickaxe !== undefined && level('Smithing') >= 40,
         legendsDone: done('Legends Quest'), watchtowerDone: done('Watch Tower'), familyCrestDone: done('Family Crest'),
     });
-    if (!stop() && pack().length <= 26 && wantsAmuletParts({ remainingXp, count, stock: stock() })) {
-        const account = s.name;
-        await buyAmuletParts(s, walk, stop, count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
-            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now()));
+    if (!stop() && pack().length <= 26) {
+        const account = s.name, order = { remainingXp, count, stock: stock() }, wool = wantsAmuletParts(order);
+        const ruby = (wool || wantsAmuletRuby(order)) && count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
+            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now());
+        if (wool || ruby) await buyAmuletParts(s, walk, stop, ruby, wool);
     }
     const plan = chooseSlayerAmulet({ remainingXp, count, stock: stock() });
     if (!plan || stop()) return false;

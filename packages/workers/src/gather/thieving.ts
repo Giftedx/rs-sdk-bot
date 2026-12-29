@@ -1744,12 +1744,12 @@ export const KNIGHT_PATROL_WAYPOINTS: readonly Tile[] = [
     { x: 2652, z: 3292 },
     { x: 2647, z: 3306 },
 ];
-export interface PurseMark { profile: string; level: number; coins: number; spot: Tile; patrol: readonly Tile[]; cap: number }
+export interface PurseMark { profile: string; level: number; coins: number; spot: Tile; patrol: readonly Tile[]; cap: number; hpFloor: number }
 /** Pockets that give coins, the best first. Each account can pick the last one. */
 export const PURSE_MARKS: readonly PurseMark[] = [
-    { profile: 'knight_of_ardougne', level: 55, coins: 50, spot: KNIGHT_SPOT, patrol: KNIGHT_PATROL_WAYPOINTS, cap: 600 },
-    { profile: 'guard', level: 40, coins: 30, spot: { x: 2661, z: 3308 }, patrol: [{ x: 2661, z: 3308 }, { x: 2664, z: 3301 }, { x: 2652, z: 3306 }], cap: 600 },
-    { profile: 'man', level: 1, coins: 3, spot: { x: 3097, z: 3509 }, patrol: [{ x: 3097, z: 3509 }, { x: 3093, z: 3510 }, { x: 3100, z: 3510 }], cap: 1_500 },
+    { profile: 'knight_of_ardougne', level: 55, coins: 50, spot: KNIGHT_SPOT, patrol: KNIGHT_PATROL_WAYPOINTS, cap: 600, hpFloor: 25 },
+    { profile: 'guard', level: 40, coins: 30, spot: { x: 2661, z: 3308 }, patrol: [{ x: 2661, z: 3308 }, { x: 2664, z: 3301 }, { x: 2652, z: 3306 }], cap: 600, hpFloor: 25 },
+    { profile: 'man', level: 1, coins: 3, spot: { x: 3097, z: 3509 }, patrol: [{ x: 3097, z: 3509 }, { x: 3093, z: 3510 }, { x: 3100, z: 3510 }], cap: 1_500, hpFloor: 10 },
 ];
 export const pickKnightCoins = (s: Session, goal: number, walk: (to: Tile, ticks: number) => Promise<unknown>, stop: () => boolean): Promise<void> =>
     pickCoins(s, PURSE_MARKS[0]!, goal, walk, stop);
@@ -1757,7 +1757,7 @@ export const pickKnightCoins = (s: Session, goal: number, walk: (to: Tile, ticks
 export async function pickCoins(s: Session, mark: PurseMark, goal: number, walk: (to: Tile, ticks: number) => Promise<unknown>, stop: () => boolean): Promise<void> {
     const knight = pickpocketProfiles().find(p => p.name === mark.profile)!, from = s.tick();
     const held = () => countById(s.sdk.getInventory(), 995);
-    for (let round = 0; round < 40 && s.tick() - from < mark.cap && !stop() && held() < goal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 30; round++) {
+    for (let round = 0; round < 40 && s.tick() - from < mark.cap && !stop() && held() < goal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > mark.hpFloor + 5; round++) {
         const target = (s.sdk.getState()?.nearbyNpcs ?? [])
             .filter(n => knight.npcs.includes(n.id) && n.reachable !== false && !n.inCombat)
             .sort((a, b) => a.distance - b.distance)[0];
@@ -1770,7 +1770,7 @@ export async function pickCoins(s: Session, mark: PurseMark, goal: number, walk:
         await waitPickpocketCombatClear(s, stop);
         const picks = Math.min(200, Math.max(1, Math.ceil((goal - held()) / mark.coins)));
         await runPickpockets(s, knight, {
-            successes: picks, attempts: Math.max(picks * 3, 25), cap: 350, maxNoProgress: 12, hpFloor: 25, eatAt: 25, food: 0, foodReserve: 0,
+            successes: picks, attempts: Math.max(picks * 3, 25), cap: 350, maxNoProgress: 12, hpFloor: mark.hpFloor, eatAt: mark.hpFloor, food: 0, foodReserve: 0,
             xpRate: XP_RATE, members: true, stop,
         }).catch(() => undefined);
     }
