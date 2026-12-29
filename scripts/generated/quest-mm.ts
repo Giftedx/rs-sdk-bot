@@ -1195,11 +1195,11 @@ try {
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     };
     // The guard prays from an NPC's first attack on, and most of the tunnel's hits are first attacks: a walk of 200 ticks
-    // passes a new zombie each few ticks. So Protect from Melee is on while one is within reach of the next step.
+    // passes a new zombie each few ticks. So in the tunnel, and only there, Protect from Melee is on while one is near.
     let meleeCover: { release(): void } | undefined;
     const coverTick = (): void => {
         const p = q.pos();
-        const near = want !== null && !gardenReserve && !greegree() && !!p && pts() > 0 && place() !== 'mainland' && atollPrayer(p, q.st()?.nearbyNpcs ?? []) === PFM;
+        const near = want !== null && !greegree() && !!p && pts() > 0 && place() === 'dungeon' && atollPrayer(p, q.st()?.nearbyNpcs ?? []) === PFM;
         if (near) meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
         else { meleeCover?.release(); meleeCover = undefined; }
     };
