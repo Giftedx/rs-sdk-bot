@@ -951,6 +951,12 @@ describe('the row runner rules', () => {
         const done = saved(XP_99, []);
         expect(stepDecision(runecraftGuildStep(step, done), done).run).toBe(false);
         expect(runecraftGuildStep(step, saved(xpForLevel(54) - 1, []))).toBe(step);
+        // The shelf sold two laws, and the loop stopped after its first trip: no second visit, and no coins to farm for one.
+        const lawless = saved(2_875, [[1383, 1], [555, 32], [556, 640], [561, 1]]);
+        expect(stepDecision(runecraftGuildStep(step, lawless), lawless).run).toBe(false);
+        expect(purchaseCost('rc-fire-yanille', 21_000, lawless)).toBe(0);
+        const unstarted = saved(0, [[1383, 1], [556, 640]]);
+        expect(stepDecision(runecraftGuildStep(step, unstarted), unstarted).run).toBe(true);
     });
 
     test('the Runecraft row prices the runes that the bank lacks, and its laws only below level 54', () => {

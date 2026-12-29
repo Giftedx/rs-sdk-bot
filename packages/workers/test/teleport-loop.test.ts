@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { airBatchEssence, airTalismanSpent, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
+import { airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -35,6 +35,12 @@ describe('Runecraft teleport loop', () => {
             expect(xpForLevel(from) + (n - 1) * xp).toBeLessThan(xpForLevel(to));
         }
     });
+    test('one stay at the essence bank mines for the body batch and the law batch', () => {
+        const low = lowBatchEssence(xpForLevel(20)), law = lawBatchEssence(xpForLevel(54), 0, goal, 100);
+        expect(laterBatchEssence(2_875, 100)).toBe(low + law);
+        expect(laterBatchEssence(xpForLevel(20), 100)).toBe(law);
+        expect(laterBatchEssence(xpForLevel(54), 100)).toBe(0);
+    });
     test('a loop with laws for its own trips makes the kept laws only when a batch pays its way', () => {
         const xp = 193_500, own = loopLaws(xp, goal);
         expect(lawTopUp(xp, own, 100)).toBe(true);
@@ -58,6 +64,42 @@ describe('Runecraft teleport loop', () => {
         // The laws that a row buys to reach the Law altar.
         expect(loopLaws(0, xpForLevel(54))).toBe(30);
     });
+});
+
+test('a trip that spends the last laws ends with no teleport runes and casts nothing', async () => {
+    const play = async (laws: number, maxTrips?: number) => {
+        let tick = 0, essence = 24, xp = 0;
+        const casts: string[] = [];
+        const session = {
+            name: 'loop-test', ended: new Promise(() => {}), tick: () => tick,
+            onTick(callback: () => void) {
+                let active = true;
+                const step = () => { if (active) { tick++; callback(); queueMicrotask(step); } };
+                queueMicrotask(step);
+                return () => { active = false; };
+            },
+            sdk: {
+                getState: () => ({ player: { worldX: 2843, worldZ: 4832, level: 0 } }),
+                getInventory: () => [{ id: 563, count: laws, slot: 0 }, { id: 556, count: 640, slot: 1 }, ...Array.from({ length: essence }, (_, i) => ({ id: 1436, count: 1, slot: 2 + i }))],
+                getEquipment: () => [{ id: 1383 }],
+                getSkill: () => ({ baseLevel: 1, level: 1 }), getSkillXp: () => xp,
+                findNearbyLoc: () => ({ id: 2478, x: 2843, z: 4833, optionsWithIndex: [{ text: 'Craft-rune', opIndex: 1 }] }),
+                sendInteractLoc: async () => { xp += essence * 125; essence = 0; return { success: true }; },
+                sendDropItem: async () => ({ success: true }),
+            },
+            direct: async (a: { type: string }) => { casts.push(a.type); return { success: true }; },
+        } as any;
+        return { result: await runTeleportLoop(session, 99, { cap: 500, maxTrips }), casts };
+    };
+    for (const laws of [0, 2]) {
+        const { result, casts } = await play(laws);
+        expect(result).toMatchObject({ ok: false, trips: 1, xp: 3_000, failure: 'no teleport runes' });
+        expect(casts).toHaveLength(0);
+    }
+    expect((await play(3)).casts.length).toBeGreaterThan(0);
+    // The last trip of a limit needs no runes for another one. It still goes back to Ardougne when it can.
+    expect(await play(0, 1)).toMatchObject({ result: { ok: true, trips: 1 }, casts: [] });
+    expect((await play(2, 1)).casts.length).toBeGreaterThan(0);
 });
 
 test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {

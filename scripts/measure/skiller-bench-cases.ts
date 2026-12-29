@@ -1939,6 +1939,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 620 }, { id: 555, count: 40 }, { id: 1383, count: 1 },
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
+    // The Magic Guild shelf was empty, and the laws end inside the Air altar at Runecraft 19: the bank batches come from Varrock.
+    { key: 'extra:rc-body-loop-99-laws-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=48000', 'KEEP_LAWS=100'], timeoutMs: 900_000,
+      output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"site":"aubury"/.test(s),
+      presetConfig: {
+        position: { x: 2843, z: 4832, level: 0 },
+        varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 19, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        equipment: [{ id: 1383, count: 1, slot: 3 }],
+        inventory: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1446, count: 1 }, { id: 556, count: 640 }],
+        bank: [{ id: 1458, count: 1 }, { id: 555, count: 32 }],
+      } },
     // A restarted loop with laws for its own trips and none for the rows after it: it ends the trip that is under way, and
     // one batch makes the 100 laws.
     ...([['-top-up', 100, 1], ['-top-up-none', 0, 0]] as const).map(([name, keep, batches]): BenchCase => ({

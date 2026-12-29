@@ -29,6 +29,7 @@ const CROMPERTY = { id: 844, tile: { x: 2683, z: 3326, level: 0 } as Tile };
 const ESSENCE_ROCK = 2491;
 export const FALADOR = { spell: 'magic:falador_teleport', x: 2965, z: 3378 };
 const ARDOUGNE = { spell: 'magic:ardougne_teleport', x: 2661, z: 3301 };
+const ARDOUGNE_LAWS = 2;
 /** A lost wizard click is sent again after this many ticks: an answered one lands in the mine after 6. */
 const WIZARD_RETRY_TICKS = 8;
 
@@ -64,6 +65,12 @@ export const lawTopUp = (xp: number, laws: number, keep: number): boolean =>
 export function lowBatchEssence(xp: number): number {
     const body = xp >= xpForLevel(20);
     return Math.max(0, Math.ceil((xpForLevel(body ? LAW_LEVEL : 20) - xp) / (body ? BODY_XP : 125)));
+}
+
+/** The essence of the batches that follow the low batch from `xp`: one stay at the essence bank mines for all of them. */
+export function laterBatchEssence(xp: number, keep: number): number {
+    if (xp >= xpForLevel(LAW_LEVEL)) return 0;
+    return (xp < xpForLevel(20) ? lowBatchEssence(xpForLevel(20)) : 0) + lawBatchEssence(xpForLevel(LAW_LEVEL), 0, undefined, keep);
 }
 
 /** The essence for the Air altar that gives the air runes of every trip up to `goal`. */
@@ -224,7 +231,12 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
             if (count(ESSENCE) > 0) await craft(a);
             trips++;
             console.log('RUNE_LOOP_TRIP ' + JSON.stringify({ trip: trips, altar: a.name, ticks: s.tick() - at, level: level(), xp: xp(), laws: count(LAW_RUNE) }));
-            if (xp() < xpForLevel(target)) await teleport(ARDOUGNE);
+            if (xp() >= xpForLevel(target)) break;
+            // The next trip takes three laws, the way to the wizard included. With fewer the batch starts here, not in Ardougne.
+            const last = trips >= (o.maxTrips ?? Infinity);
+            if (last && count(LAW_RUNE) < ARDOUGNE_LAWS) break;
+            if (!last && count(LAW_RUNE) < LOOP_TRIP_RUNES[LAW_RUNE]!) return done('no teleport runes');
+            await teleport(ARDOUGNE);
         }
         return done();
     } catch (e) {
