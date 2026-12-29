@@ -87,6 +87,13 @@ test('the citizens are the choice only when each druid site costs more', () => {
     expect(place({ herbs: 4, others: { yanille: 14, taverley: 14, ardougne: 9 }, trips: FROM_YANILLE })).toBe('citizens');
 });
 
+test('druids that gave nothing twice are left, with the same players there', () => {
+    const at = { herbs: 4, others: { yanille: 3, taverley: 6, ardougne: 3 }, trips: { ...FROM_YANILLE, yanille: 127, citizens: 169 } };
+    expect(place(at)).toBe('yanille');
+    expect(place({ ...at, starved: { yanille: 1 } })).toBe('yanille');
+    expect(place({ ...at, starved: { yanille: 2 } })).toBe('citizens');
+});
+
 test('a census under way does not replace the players that the account counted itself', async () => {
     let answer = (_: { others: Record<string, number> }) => {};
     const crowd = druidCrowdWatch<'yanille' | 'taverley'>(() => new Promise(r => { answer = r; }));
