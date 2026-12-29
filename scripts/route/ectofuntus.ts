@@ -10,7 +10,7 @@ import { pendingQuestPrayerXp } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { atEctofuntus, bonesToTake, BUCKET, ECTO_BONES, ECTO_LOADS, ectoMove, ectoPlace, POT, SLIME } from '../../packages/workers/src/gather/ectofuntus';
 import { bankCounts, buyFromNpcShop, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { CANIFIS_BANK, inMorytania, reachCanifisBank, reachStart } from '../../packages/workers/src/quest/sweep-travel';
+import { CANIFIS_BANK, crossMortMyreGateNorth, inMorytania, reachCanifisBank, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { openQuest } from '../generated/quest-lib';
 
 const COINS = 995;
@@ -24,6 +24,10 @@ const TOWER_UP = 5280, TOWER_DOWN = 5281, ECTOFUNTUS = 5282, GRINDER = 5284;
 /** bone_grinder.rs2: the wind holds the player for its animation. */
 const WIND_TICKS = 3;
 const TRIES = 6;
+/** The tiles beside the stairs of each cellar floor (knowledge/shortcuts.json ahoy_cavern_stairs). */
+const DOWN_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 3: { x: 3691, z: 9886 }, 2: { x: 3672, z: 9886 }, 1: { x: 3686, z: 9886 } };
+const UP_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 0: { x: 3683, z: 9888 }, 1: { x: 3675, z: 9888 }, 2: { x: 3688, z: 9888 } };
+const LADDER_STAND = { x: 3669, z: 9888 };
 
 /** Fidelio, then the bank. The shelf costs a few coins, so the visit takes all of it and does not look at the bank first. */
 async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolean> {
@@ -31,6 +35,8 @@ async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolea
     if (!inMorytania(here)) await reachStart(s, await getWorld(), CANIFIS_BANK);
     const free = 28 - q.inv().length;
     if (q.cnt(COINS) >= SHOP_COINS && free >= FIDELIO_POTS + FIDELIO_BUCKETS && q.pos()!.worldX < CANIFIS_BANK.x) {
+        const gate = await crossMortMyreGateNorth(s);
+        if (!gate.ok) await q.fail(`Mort Myre gate: ${gate.detail}`);
         await q.travel('to Fidelio', FIDELIO);
         await buyFromNpcShop(q, /^fidelio$/i, [
             { id: BUCKET, pattern: /^bucket$/i, wantTotal: q.cnt(BUCKET) + FIDELIO_BUCKETS },
@@ -52,12 +58,18 @@ async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolea
     return true;
 }
 
-/** One click on the stairs, the ladder or the trapdoor `id`, until the player stands on the other floor. */
-async function climb(q: QuestPrepHandle, label: string, ids: readonly number[], arrived: () => boolean): Promise<void> {
+/** One click on the stairs, the ladder or the trapdoor of `ids`, until the player stands on the other floor. The stairs of a
+ *  cellar floor lie 9 to 19 tiles apart, out of sight of each other, so the walk to `stand` comes first. */
+async function climb(q: QuestPrepHandle, label: string, ids: readonly number[], arrived: () => boolean, stand?: { x: number; z: number }): Promise<void> {
     for (let i = 0; i < TRIES && !arrived(); i++) {
         await q.guard(label);
-        const loc = q.findLoc((l: any) => ids.includes(l.id));
-        if (!loc) { await q.waitTicks(1); continue; }
+        const find = () => q.findLoc((l: any) => ids.includes(l.id));
+        const loc = find();
+        if (!loc) {
+            if (stand) await q.s.direct({ type: 'walkTo', x: stand.x, z: stand.z, running: true, reason: 'SDK' });
+            await q.waitUntil(() => !!find(), stand ? 15 : 1);
+            continue;
+        }
         const opening = loc.id === TRAPDOOR;
         await q.opLoc(loc, 1);
         await q.waitUntil(() => arrived() || (opening && !!q.findLoc((l: any) => l.id === TRAPDOOR_OPEN)), (loc.distance ?? 10) + 6);
@@ -69,16 +81,16 @@ async function climb(q: QuestPrepHandle, label: string, ids: readonly number[], 
 async function toCellar(q: QuestPrepHandle): Promise<void> {
     const below = (level: number) => () => q.pos()!.worldZ > 6_400 && q.lvl() <= level;
     if (q.pos()!.worldZ < 6_400) await climb(q, 'down the trapdoor', [TRAPDOOR, TRAPDOOR_OPEN], below(3));
-    while (q.lvl() > 0) await climb(q, 'down the cellar stairs', [CELLAR_DOWN], below(q.lvl() - 1));
+    while (q.lvl() > 0) await climb(q, 'down the cellar stairs', [CELLAR_DOWN], below(q.lvl() - 1), DOWN_STANDS[q.lvl()]);
 }
 
 async function toGround(q: QuestPrepHandle): Promise<void> {
     if (q.pos()!.worldZ < 6_400) return climb(q, 'down the tower stairs', [TOWER_DOWN], () => q.lvl() === 0);
     while (q.lvl() < 3) {
         const level = q.lvl();
-        await climb(q, 'up the cellar stairs', [CELLAR_UP], () => q.lvl() > level);
+        await climb(q, 'up the cellar stairs', [CELLAR_UP], () => q.lvl() > level, UP_STANDS[level]);
     }
-    await climb(q, 'up the cellar ladder', [CELLAR_LADDER], () => q.pos()!.worldZ < 6_400);
+    await climb(q, 'up the cellar ladder', [CELLAR_LADDER], () => q.pos()!.worldZ < 6_400, LADDER_STAND);
 }
 
 /** One bone through the grinder. A bone that a stopped run left in it comes out first. */

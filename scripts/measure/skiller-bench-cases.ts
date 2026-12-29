@@ -2017,7 +2017,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: [`scripts/route/ectofuntus.ts 99 PENDING_XP=${xpForLevel(99) - xpForLevel(90) - short}`, 'scripts/route/morytania-prep.ts exit'],
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /RESULT ok ectofuntus .*"stop":"target"/.test(s) && s.includes('"exited":true,"tele":true'),
       output: /RESULT ok ectofuntus .*"ticks":(\d+)/,
-      presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 90, Magic: 99, Agility: 99 }, varps: { 302: 61, 339: 85 },
+      presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 90, Magic: 99, Agility: 99 }, varps: { 302: 61, 307: 5, 339: 85 },
         equipment: [{ id: 1333, count: 1, slot: 3 }],
         inventory: inventory.flatMap(([id, count]) => ([536, 1931, 1925, 4286].includes(id) ? Array.from({ length: count }, () => ({ id, count: 1 })) : [{ id, count }])),
         bank: [{ id: 995, count: 20_000 }, { id: 536, count: 8 }, { id: 563, count: 10 }, { id: 556, count: 40 }, { id: 554, count: 40 }, ...(pots ? [{ id: 1931, count: pots }, { id: 1925, count: buckets }] : [])] },
