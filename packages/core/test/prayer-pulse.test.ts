@@ -83,3 +83,51 @@ describe('the protection pulse', () => {
         expect(sent).toEqual([14]);
     });
 });
+
+/** The account swings each 4 ticks, on `delay` later when it has to walk. Order of the engine: inputs, swing, prayer timer. */
+function swings(o: { ticks: number; spare?: (points: number) => boolean; poisonAt?: number; walkAt?: number; stopAt?: number }) {
+    let now = 0, on = false, counter = 0, spent = 0, next = 3, boosted = 0, hits = 0, swung = false, sent = 0;
+    const inbox: number[] = [];
+    const pulse = createProtectPulse({
+        tick: () => now, rate: () => 4, hold: () => ({ release() {} }),
+        view: () => ({ attackers: [], hits: [], protectOn: false, points: 99 - spent, dialogOpen: false }),
+        toggle: i => { expect(i).toBe(10); sent++; inbox.push(now + 1); },
+        boost: { prayer: 10, speed: () => 4, spare: o.spare ?? (() => true), view: () => ({ on, engaged: now < (o.stopAt ?? Infinity), swung }) },
+    });
+    for (now = 1; now <= o.ticks; now++) {
+        while (inbox.length && inbox[0]! <= now) { inbox.shift(); on = !on; }
+        swung = false;
+        if (now === o.walkAt) next += 2;
+        if (now >= next && now < (o.stopAt ?? Infinity)) { hits++; if (on) boosted++; swung = true; next = now + 4; }
+        if (now === o.poisonAt) swung = true;
+        if (on) { counter += 12; if (counter >= 60) { spent++; counter -= 60; } }
+        pulse.tick();
+    }
+    return { spent, boosted, hits, on, sent, stats: pulse.stats() };
+}
+
+describe('the boost of the own swings', () => {
+    test('is on for each swing after the first and takes a point for 5 swings', () => {
+        const r = swings({ ticks: 402 });
+        expect(r.hits).toBe(100);
+        expect(r.boosted).toBe(99);
+        expect(r.spent).toBeLessThanOrEqual(20);
+        expect(r.stats.boostTicks).toBe(99);
+    });
+
+    test('a poison splat between two swings does not move the next one', () => {
+        const r = swings({ ticks: 202, poisonAt: 101 });
+        expect(r.boosted).toBe(r.hits - 1);
+    });
+
+    test('waits for a swing that comes two ticks late', () => {
+        const r = swings({ ticks: 202, walkAt: 100 });
+        expect(r.boosted).toBe(r.hits - 1);
+    });
+
+    test('goes off without a target, and stays off without spare points', () => {
+        expect(swings({ ticks: 60, stopAt: 30 }).on).toBe(false);
+        const none = swings({ ticks: 60, spare: () => false });
+        expect([none.boosted, none.sent, none.spent]).toEqual([0, 0, 0]);
+    });
+});

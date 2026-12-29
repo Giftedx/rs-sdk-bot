@@ -73,6 +73,7 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
+const ULTIMATE_STRENGTH = 10;
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
@@ -1609,9 +1610,22 @@ export async function rechargeSlayerPrayer(
     return (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label });
 }
 
+/** The way to Chaeldar passes the church of Lumbridge. The altar is about 10 ticks off it, and full points give the boost of a whole task. */
+export const slayerTopUpDue = (points: number, max: number): boolean => max - points >= 20;
+export const SLAYER_TOP_UP_COST = 60;
+
+async function topUpSlayerPrayer(s: Session, walk: Walk, stop: () => boolean): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || inZanarisRealm(p) || !slayerTopUpDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, s.sdk.getSkill('Prayer')?.baseLevel ?? 1)) return;
+    await rechargeSlayerPrayer(s, walk, stop, 'Slayer way to Chaeldar', {
+        recharge: (session, o) => rechargeCombatAltarIfLow(session, { ...o, maxCost: SLAYER_TOP_UP_COST }),
+    });
+}
+
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
     if (masterKey === 'chaeldar') {
+        await topUpSlayerPrayer(s, walk, stop);
         if (!(await enterZanaris(s, walk, stop))) throw Error('Slayer Zanaris entry failed');
     } else await leaveCamp(s, walk, stop, masterKey === 'vannaka', true);
     await walk(spec.pos, 3);
@@ -2437,6 +2451,10 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
 export const slayerPulses = (protection: number, ids: readonly number[]): boolean =>
     protection === PROTECT.melee && ids.every(id => (npcAttackStyles().get(id) ?? ['melee']).every(style => style === 'melee'));
 
+/** The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out. */
+export const slayerProtectNeed = (killTicks: number, left: number, pulsed: boolean): number =>
+    12 + Math.ceil(1.2 * Math.max(0, left) * killTicks * (pulsed ? 0.05 : 0.2));
+
 /** What the pulse reads from the state of one tick, or null for an account that cannot use the prayer. */
 export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean) {
     const prayers = state?.prayers;
@@ -2559,9 +2577,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
-    // Strength and Attack prayers save 1.6 to 2.8 % of the ticks of a kill and drain two points where the protection drains
-    // one, and an altar trip takes about 200 ticks. So the hunt has none. The pulse holds the guard: each trip and walk
-    // releases it first.
+    // Ultimate Strength takes the max hit of the dragon dagger from 20 to 22 and drains a point in 5 swings. An altar trip
+    // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need.
+    // The pulse holds the guard: each trip and walk releases it first.
     let pulse: ReturnType<typeof createProtectPulse> | undefined;
     const endPulse = () => pulse?.release(prayer !== null);
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
@@ -2576,6 +2594,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             away: () => !near(s, site, 45) });
         prayer ??= forceProtect();
         const splats = splatReader();
+        let swingSeen = s.tick(), credited = 0;
         pulse = createProtectPulse({
             tick: () => s.tick(),
             view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false),
@@ -2584,13 +2603,26 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             rate: id => npcThreat(id)?.attackRate ?? 4,
             prayer: protection,
             steady: !pulsed,
+            boost: {
+                prayer: ULTIMATE_STRENGTH,
+                speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+                spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
+                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed),
+                view: () => {
+                    const st = s.sdk.getState(), fight = st?.player?.combat;
+                    const swung = (st?.combatEvents ?? []).some(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
+                    swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
+                    return { on: !!st?.prayers?.activePrayers?.[ULTIMATE_STRENGTH], swung,
+                        engaged: fight?.targetType === 'npc' && !!st?.nearbyNpcs.some(n => n.index === fight.targetIndex && n.hp !== 0 && n.distance <= 2) };
+                },
+            },
         });
         const rooms = CAMP_ROOMS[task.name] !== undefined;
         const plan = burrow || rooms || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
-        let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
+        let last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;

@@ -8,6 +8,9 @@
 //
 // The engine reads the client's inputs, then moves the NPCs, then runs the player's timers. A button that goes out in the
 // view of tick T works in tick T + 1.
+//
+// The boost is a Strength prayer for the account's own swings: the server reads it on the tick of the swing, so one tick
+// in four is enough (12 of the 60 drain a point, 5 swings). Its caller gives it the points that the protection leaves over.
 import { PROTECT } from './choice';
 
 /** An NPC that does not attack for this many ticks after its next attack is due has given up or cannot reach the player. */
@@ -35,6 +38,33 @@ export interface PulseOptions {
 }
 
 export interface PulseStats { attacks: number; missed: number; damage: number; toggles: number; onTicks: number; ticks: number; lead: number }
+
+/** Ticks that the boost waits for a swing that is due: the account walks to its target. */
+export const BOOST_OVERDUE_TICKS = 2;
+
+export interface PulseBoost {
+    prayer: number;
+    /** Ticks between two swings of the weapon. */
+    speed(): number;
+    /** The boost as the view shows it, a live target in reach, and an own hit or miss that landed in this tick. */
+    view(): { on: boolean; engaged: boolean; swung: boolean };
+    /** Whether the points allow it. */
+    spare(points: number): boolean;
+}
+
+/** Decides for each tick whether the boost has to be on in the next tick. */
+export function swingPulse() {
+    let last: number | undefined;
+    return {
+        want(now: number, v: { engaged: boolean; swung: boolean; speed: number }): boolean {
+            // A splat sooner than the weapon allows is the poison of the weapon.
+            if (v.swung && (last === undefined || now - last >= v.speed)) last = now;
+            if (!v.engaged || last === undefined) return false;
+            const due = last + v.speed;
+            return now + 1 >= due && now + 1 - due <= BOOST_OVERDUE_TICKS;
+        },
+    };
+}
 
 /** Decides for each tick whether the protection prayer has to be on in the next tick. */
 export function protectPulse(o: PulseOptions) {
@@ -90,6 +120,7 @@ export interface ProtectPulseIO extends PulseOptions {
     /** Takes the prayers from the session's guard until its release (hold.ts). */
     hold(): { release(): void };
     prayer?: number;
+    boost?: PulseBoost;
 }
 
 /**
@@ -97,35 +128,50 @@ export interface ProtectPulseIO extends PulseOptions {
  * attack again. `release` turns the prayer off and gives the prayers back to the guard, before a walk or a trip.
  */
 export function createProtectPulse(io: ProtectPulseIO) {
-    const prayer = io.prayer ?? PROTECT.melee, pulse = protectPulse(io);
-    let hold: { release(): void } | undefined, sent: { on: boolean; at: number } | undefined;
-    const send = (on: boolean) => { sent = { on, at: io.tick() }; pulse.toggled(); void io.toggle(prayer); };
+    const prayer = io.prayer ?? PROTECT.melee, pulse = protectPulse(io), swings = swingPulse(), boost = io.boost;
+    let hold: { release(): void } | undefined, boostTicks = 0;
+    const sent = new Map<number, { on: boolean; at: number }>();
+    const send = (index: number, on: boolean) => { sent.set(index, { on, at: io.tick() }); pulse.toggled(); void io.toggle(index); };
     // The view shows a button one or two ticks after it goes out. A second button in between would undo the first.
-    const isOn = (v: PulseView) => {
-        if (sent && (v.protectOn === sent.on || io.tick() - sent.at >= PULSE_ECHO_TICKS)) sent = undefined;
-        return sent ? sent.on : v.protectOn;
+    const isOn = (index: number, shown: boolean) => {
+        const s = sent.get(index);
+        if (s && (shown === s.on || io.tick() - s.at >= PULSE_ECHO_TICKS)) sent.delete(index);
+        return sent.get(index)?.on ?? shown;
     };
     return {
-        stats: pulse.stats,
+        stats: () => ({ ...pulse.stats(), boostTicks }),
         tick(): boolean {
             const v = io.view();
             if (!v) return false;
             hold ??= io.hold();
-            const on = isOn(v), want = pulse.want(io.tick(), v);
+            let toggled = false;
+            const on = isOn(prayer, v.protectOn), want = pulse.want(io.tick(), v);
             // A button closes an open window. Protection is worth that, and the end of it can wait.
-            if (on === want || (v.dialogOpen && !want)) return false;
-            if (want && v.points <= 0) return false;
-            send(want);
-            return true;
+            if (on !== want && !(v.dialogOpen && !want) && !(want && v.points <= 0)) {
+                send(prayer, want);
+                toggled = true;
+            }
+            if (boost) {
+                const b = boost.view(), boosted = isOn(boost.prayer, b.on);
+                if (b.on) boostTicks++;
+                const due = swings.want(io.tick(), { ...b, speed: Math.max(1, boost.speed()) }) && boost.spare(v.points);
+                if (boosted !== due && !v.dialogOpen) {
+                    send(boost.prayer, due);
+                    toggled = true;
+                }
+            }
+            return toggled;
         },
         /** `keepOn`: the guard has the same prayer to hold (protectSessionPrayer), so it stays on. */
         release(keepOn = false): boolean {
             if (!hold) return false;
-            const v = io.view(), off = !keepOn && !!v && isOn(v);
-            if (off) send(false);
+            const v = io.view(), off = !keepOn && !!v && isOn(prayer, v.protectOn);
+            if (off) send(prayer, false);
+            const boosted = !!v && !!boost && isOn(boost.prayer, boost.view().on);
+            if (boosted) send(boost.prayer, false);
             hold.release();
             hold = undefined;
-            return off;
+            return off || boosted;
         },
     };
 }
