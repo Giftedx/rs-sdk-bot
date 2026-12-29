@@ -98,33 +98,3 @@ export const MM_PRESETS: Record<string, SaveConfig> = {
     },
     quest_mm_s40: mmPreset({ x: 2393, z: 9890, level: 0 }, { 365: 1, 372: mmGnomes({ narnode: 7, caranock: 3, daero: 5 }) }, [4004]),
 };
-
-// The save generator writes 309 varps (vendor/rs-sdk/sdk/test/utils/save-generator.ts:314) and drops higher ids, but
-// the Monkey Madness varps are 365-374 (content/pack/varp.pack:366-375). PlayerLoading.ts:101-111 reads any count
-// (save version below 7: one 4-byte value per id from 0). This rewrites the varp block of a generated save with
-// count = highest id + 1 and the CRC32 trailer again.
-export function extendVarpsBytes(buf: Buffer, varps: Record<number, number>, label = 'buffer'): Buffer {
-    const body = buf.subarray(0, buf.length - 4);
-    const crcOld = buf.readUInt32BE(buf.length - 4);
-    if ((Bun.hash.crc32(body) >>> 0) !== crcOld) throw new Error(`extendVarps: CRC of ${label} is not CRC32`);
-    let at = -1;
-    for (let i = 0; i + 2 + 309 * 4 <= body.length; i++) {
-        if (body.readUInt16BE(i) === 309 && body.readInt32BE(i + 2 + 281 * 4) === 1000) { at = i; break; }
-    }
-    if (at < 0) throw new Error(`extendVarps: no varp block in ${label}`);
-    const old: number[] = [];
-    for (let k = 0; k < 309; k++) old.push(body.readInt32BE(at + 2 + k * 4));
-    const count = Math.max(309, ...Object.keys(varps).map(k => Number(k) + 1));
-    const block = Buffer.alloc(2 + count * 4);
-    block.writeUInt16BE(count, 0);
-    for (let k = 0; k < count; k++) block.writeInt32BE(varps[k] ?? old[k] ?? 0, 2 + k * 4);
-    const out = Buffer.concat([body.subarray(0, at), block, body.subarray(at + 2 + 309 * 4)]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(Bun.hash.crc32(out) >>> 0, 0);
-    return Buffer.concat([out, crc]);
-}
-
-export function extendVarps(savePath: string, varps: Record<number, number>): void {
-    const { readFileSync, writeFileSync } = require('node:fs') as typeof import('node:fs');
-    writeFileSync(savePath, extendVarpsBytes(readFileSync(savePath), varps, savePath));
-}

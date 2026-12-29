@@ -196,7 +196,8 @@ test('an agility fixture starts with the null varps and full special energy, and
     expect(input.varps).toEqual({ 266: 1, 77: 2 });
     // The generated save must hold the values before the first login.
     const bytes = Buffer.from(createSaveData(preset)), varp = (id: number) => bytes.readInt32BE(135 + id * 4);
-    expect(bytes.readUInt16BE(133)).toBe(309);
+    expect(bytes.readUInt16BE(133)).toBe(1005);
+    expect(varp(1004)).toBe(1); // world_edition: no move of the character at the first login
     for (const id of Object.keys(NATIVE_NULL_VARPS).map(Number)) expect(varp(id)).toBe(-1);
     expect([varp(300), varp(266), varp(77)]).toEqual([1000, 1, 2]);
     expect(agilityFixturePreset({ varps: { 4: 123 } }).varps![4]).toBe(123);
