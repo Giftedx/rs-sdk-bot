@@ -350,9 +350,9 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
 /** The same visit when both lamps of One Small Favour go on Runecraft (cut favour-runecraft): half the trips, and the earth
  *  runes of the two Lumbridge and three Watchtower Teleports of the quest. The laws of the quest come from the loop's batch. */
 export const LAMP_ROW_AIRS = 380, LAMP_ROW_EARTHS = 12, LAMP_ROW_COINS = 300;
-/** The laws that its batch leaves: 27 for the teleports of the quest, 137 for the Slayer row (one for 7,300 XP) and 26 for the last
+/** The laws that its batch leaves: 29 for the teleports of the quest, 137 for the Slayer row (one for 7,300 XP) and 26 for the last
  *  quests. With 20 fewer the Slayer row makes a batch of its own. A batch trip of 25 essence gives 24 more for about 110 ticks. */
-export const LAMP_KEEP_LAWS = 190;
+export const LAMP_KEEP_LAWS = 192;
 export const LAMP_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${LAMP_ROW_AIRS},557:${LAMP_ROW_EARTHS},561:${PICKAXE_SALE_NATURES}`;
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;

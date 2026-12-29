@@ -2841,11 +2841,11 @@ const LATE_VARPS: Readonly<Record<number, number>> = {
   365: 10, 371: 85911, 372: 6712247, 373: 745, 374: 20488, 385: 45,
 };
 /** A quest that is complete keeps its later value: Plague City goes to 30 with the scroll of the Ardougne teleport (165). */
-// 149 counts the 2 points of One Small Favour, which is not done yet.
 const lateVarps = (): Record<number, number> => {
   const out: Record<number, number> = { ...LATE_VARPS };
-  for (const [id, done] of Object.entries(questPointVarps(149))) out[Number(id)] = Math.max(done, out[Number(id)] ?? 0);
-  return { ...out, 416: 0, 417: 0 };
+  for (const [id, done] of Object.entries(questPointVarps(147))) out[Number(id)] = Math.max(done, out[Number(id)] ?? 0);
+  // Horror from the Deep is a varbit (varp 351), so questPointVarps leaves it out. One Small Favour is not done yet.
+  return { ...out, 351: 10, 416: 0, 417: 0 };
 };
 const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
   key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
