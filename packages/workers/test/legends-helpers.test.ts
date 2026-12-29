@@ -9,6 +9,7 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_CAVES_MIN_PRAYER,
+    legendsHoldPrayer,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
     quietBullroarerSpot,
@@ -371,13 +372,20 @@ describe('Nezikchened summons', () => {
         const count = (id: number) => Number(id === 141 || id === 143);
         expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('water', 83, 18, count).drain).toBe(18);
-        // One dose stays for the points after the drain; the heroes before the final drain need 45 points.
-        expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 0, after: true });
-        expect(legendsSummonPrayer('final', 83, 20, count)).toMatchObject({ needed: 1, covered: true, after: true });
+        // One dose stays for the points after the drain; the heroes before the final drain need 70 points.
+        expect(legendsSummonPrayer('final', 83, 71, count)).toMatchObject({ drain: 62, needed: 0, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, count)).toMatchObject({ needed: 2, covered: true, after: true });
         expect(legendsSummonPrayer('final', 83, 20, id => Number(id === 143)).covered).toBe(false);
         expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('fire', 83, 42, () => 0)).toMatchObject({ covered: false, after: false });
         expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });
+    });
+    test('the prayer is on before a hero dies and through the summon, where the server drops its button', () => {
+        expect(legendsHoldPrayer({ healthPercent: 90 }, false)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: null }, false)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: 20 }, false)).toBe(true);
+        expect(legendsHoldPrayer(undefined, false)).toBe(true);
+        expect(legendsHoldPrayer({ healthPercent: 100 }, true)).toBe(true);
     });
     test('needsLegendsCavesAltarRecharge catches MoreHaggis s7/s8 36-pt dry caves entry and counts partial doses', () => {
         const zero = () => 0;
@@ -406,7 +414,7 @@ describe('Nezikchened summons', () => {
     });
     test('each summon verifies the minimum sips, leaves positive Prayer after the drain and skips redundant drinks', async () => {
         for (const [fight, points, doses, used, drain] of [
-            ['fire', 42, 3, 0, 74], ['fire', 79, 0, 0, 74], ['water', 18, 2, 1, 18], ['final', 20, 2, 1, 62], ['final', 61, 1, 0, 62],
+            ['fire', 42, 3, 0, 74], ['fire', 79, 0, 0, 74], ['water', 18, 2, 1, 18], ['final', 20, 3, 2, 62], ['final', 71, 1, 0, 62],
         ] as const) {
             const a = actor(points, doses);
             await prepareLegendsSummon(a.q, fight);
@@ -418,7 +426,7 @@ describe('Nezikchened summons', () => {
     });
     test('two sips and the summon are spaced by the potion input delay, counting receipt time once', async () => {
         for (const receipt of [1, 2, 3, 4]) {
-            const a = actor(0, 3, 'both', receipt);
+            const a = actor(20, 3, 'both', receipt);
             const spacing = Math.max(3, receipt);
             await prepareLegendsSummon(a.q, 'final');
             expect(a.inputs).toEqual([0, spacing]);

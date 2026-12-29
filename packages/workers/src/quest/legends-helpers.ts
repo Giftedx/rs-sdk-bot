@@ -83,8 +83,15 @@ export const LEGENDS_ITEMS = {
 
 export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
 export type LegendsSummon = 'fire' | 'water' | 'final';
-// The three heroes of the final fight took 32 to 45 points (hosted probe legends-quest, 3 seeds, prayer on at each hit).
-export const LEGENDS_HEROES_PRAYER = 45;
+// The three heroes of the final fight took 32 to 45 points with the prayer on at each hit (hosted probe legends-quest,
+// 3 seeds). The held prayer of legendsHoldPrayer adds about 25 points (estimate: 130 ticks, 1 point for 5 ticks).
+export const LEGENDS_HEROES_PRAYER = 70;
+
+// A dead hero starts the next summon, which delays the player for about 18 ticks. The server drops each prayer button in
+// that time, so the prayer has to be on before the hero dies.
+export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean): boolean {
+    return !npc || summoning || (npc.healthPercent ?? 100) <= 25;
+}
 
 // PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.
 // Echned removes 18 points. The potion effect in consume_effects.dbrow restores 7 + 25% of base.
