@@ -132,6 +132,14 @@ export function classifyDoor(loc: string, category: string | undefined, t: Trigg
     // (quest_itgronigen.rs2, _observatory_dungeon_gate). The gate is a wall on the north edge of its tile (shape 0,
     // angle 1), so the refused player is not on the gate's own tile: whenAxis is false. The way out to the north stays open.
     if(/^keepgate_closed(?:_left)?$/.test(loc)&&/%itkeepgatelock\s*=\s*0\s*&\s*coordz\(coord\)\s*>\s*coordz\(loc_coord\)/.test(body))return {kind:'quest',need:{varp:'itkeepgatelock',minimum:1,whenAxis:false},trigger:src};
+    // Tenzing's house (quest_death.rs2:46-79) stands between Burthorpe and the stile to Death Plateau. He opens the front
+    // door for a visitor (~death_get_map >= 2) and the back door for one with his map (>= 7). Those stages are bits of
+    // varp death_map, and the quest list shows only the finished quest, so the gate asks for that. Both are walls of
+    // shape 0. The front door refuses a player off its tile (outside), the back door one on its tile (inside).
+    const tenzing = /^death_sherpa_(back)?door$/.exec(loc);
+    if (tenzing && /~death_get_map\s*>=\s*\^death_(spoken_tenzing|got_map)/.test(body)) {
+        return { kind: 'quest', need: { varp: 'death_equiproom', minimum: constants?.get('death_complete')?.value ?? 80, whenAxis: !!tenzing[1] }, trigger: src };
+    }
 
     if (useTrig && /last_useitem|inv_total/.test(useTrig.body)) {
         // The Phoenix hideout door (quest_blackarmgang.rs2 unlock_weaponstore_door) sets `$leaving = ~check_axis(...)`

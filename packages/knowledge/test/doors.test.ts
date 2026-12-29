@@ -221,3 +221,11 @@ mes("The door is locked.");
     expect(classifyDoor('onegate', undefined, t, constants)).toMatchObject({ kind: 'quest', need: { varp: 'q', minimum: 1 } });
     expect(classifyDoor('twogate', undefined, t, constants).need?.minimum).toBeUndefined();
 });
+
+test('the doors of Tenzing\'s house let a player in at the front and out at the back only after Death Plateau', () => {
+    const file = 'scripts/quests/quest_death/scripts/quest_death.rs2';
+    const real = parseTriggers([{ file, text: readFileSync(resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content', file), 'utf8') }]);
+    // whenAxis is the check_axis value that refuses: false is a player outside the front door, true one inside the back door.
+    expect(classifyDoor('death_sherpa_door', undefined, real)).toMatchObject({ kind: 'quest', need: { varp: 'death_equiproom', minimum: 80, whenAxis: false } });
+    expect(classifyDoor('death_sherpa_backdoor', undefined, real)).toMatchObject({ kind: 'quest', need: { varp: 'death_equiproom', minimum: 80, whenAxis: true } });
+});

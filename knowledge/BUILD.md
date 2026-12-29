@@ -36,10 +36,10 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - gearShopNpcs: 151
 - pickablePlants: 1768
 - doors: 2838
-- doors_open: 1072
+- doors_open: 1070
 - doors_key: 55
 - doors_locked: 1530
-- doors_quest: 94
+- doors_quest: 96
 - doors_team: 4
 - doors_one_way: 31
 - doors_unknown: 37
