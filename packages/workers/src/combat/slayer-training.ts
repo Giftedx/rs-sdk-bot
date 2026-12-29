@@ -45,6 +45,7 @@ import { TAVERLEY_ROUTE } from './melee-gather';
 import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
+import { killWalk, watchNpcRespawns } from './npc-spot';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -825,6 +826,10 @@ export async function readSlayerCensus(account: string, server: string | undefin
     }
 }
 
+/** The longest walk between two kills: a longer one leads around a wall. */
+const KILL_WALK_MAX_STEPS = 22;
+/** Another room of the camp can hold a live monster, so a camp with rooms waits only this long at one spawn. */
+const ROOM_SPAWN_WAIT_TICKS = 15;
 const ROOM_MAX_PATH_STEPS = 22; // Under RS2 findPathToEntity 25-step limit minus Hellhound wanderrange=3.
 const TARGET_REFUSAL_RE = /can't reach|cannot reach|already under attack|someone else is fighting/i;
 
@@ -2751,7 +2756,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection));
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
-    let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
+    let fightTicks: ReturnType<typeof watchFightTicks> | undefined, respawns: ReturnType<typeof watchNpcRespawns> | undefined;
     // Ultimate Strength takes the max hit of the dragon dagger from 20 to 22 and drains a point in 5 swings. An altar trip
     // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need.
     // The pulse holds the guard: each trip and walk releases it first.
@@ -2798,6 +2803,15 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         });
         const rooms = CAMP_ROOMS[task.name] !== undefined;
         const plan = burrow || rooms || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
+        let walkPlan = plan;
+        if (!walkPlan) void sessionWalker(s).then(w => { walkPlan = w.plan; }, () => undefined);
+        respawns = watchNpcRespawns(s, new Set(site.ids));
+        // A stand behind a wall is no stand: the way to it must be short.
+        const between = killWalk(s, { spotter: respawns.spotter, inReach: (from, to) => {
+            if (!walkPlan || Math.max(Math.abs(to.x - activeSite.x), Math.abs(to.z - activeSite.z)) > 15) return false;
+            const corners = walkPlan(site.level, from, to), end = corners.at(-1);
+            return end?.x === to.x && end.z === to.z && expandPath(from, corners).length <= KILL_WALK_MAX_STEPS;
+        } });
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
@@ -3032,6 +3046,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     victim = undefined;
                     lostAt = undefined;
                 }
+                // The walk to the next fight uses the cooldown of the killing swing. A bone of this kill is worth more than the walk.
+                if (!canPull && credited + 1 < task.left && !bones.pay()) {
+                    const next = slayerTarget(s, hunted, undefined, plan, { maxSteps, excluded: skipNpcUntil, now });
+                    if (next) between.toward(next);
+                    else between.toSpawn();
+                }
                 if (target) emptySince = undefined;
                 else if (canPull) {
                     const why = noTargetReason(state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => ({ hp: n.hp, reachable: n.reachable, distance: n.distance,
@@ -3050,6 +3070,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // Recenter when empty (cooldown-gated) and rotate across the rooms of a camp when one clears.
                 if (!levelUp && canPull && !target) {
                     emptySince ??= now;
+                    if (between.toSpawn(rooms ? ROOM_SPAWN_WAIT_TICKS : undefined)) {
+                        await waitTicks(s, 1);
+                        continue;
+                    }
                     if (!near(s, activeSite, 2) && now - lastRepositionAt >= 15) {
                         lastRepositionAt = now;
                         emptySince = now;
@@ -3091,6 +3115,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                             victimLastHp = target.hp ?? undefined;
                         }
                         victim = target.index;
+                        between.reset();
                         lostAt = undefined;
                     }
                     if (s.tick() !== sentAt) continue;
@@ -3115,6 +3140,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         prayer?.release();
         if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit }));
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
+        respawns?.dispose();
         if (fightTicks) {
             fightTicks.dispose();
             console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0) + ' others=' + (others ?? 0).toFixed(1) + ' noTarget=' + JSON.stringify(noTarget));
