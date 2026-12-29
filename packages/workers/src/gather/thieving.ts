@@ -1747,7 +1747,7 @@ export const KNIGHT_PATROL_WAYPOINTS: readonly Tile[] = [
 /** Coins from the knights at the market of Ardougne until the pack holds `goal`. The account stands near KNIGHT_SPOT. */
 export async function pickKnightCoins(s: Session, goal: number, walk: (to: Tile, ticks: number) => Promise<unknown>, stop: () => boolean): Promise<void> {
     const knight = pickpocketProfiles().find(p => p.name === 'knight_of_ardougne')!, from = s.tick();
-    const held = () => s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+    const held = () => countById(s.sdk.getInventory(), 995);
     for (let round = 0; round < 40 && s.tick() - from < 600 && !stop() && held() < goal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 30; round++) {
         const target = (s.sdk.getState()?.nearbyNpcs ?? [])
             .filter(n => knight.npcs.includes(n.id) && n.reachable !== false && !n.inCombat)

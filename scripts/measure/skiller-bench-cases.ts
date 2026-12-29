@@ -2101,6 +2101,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 175 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
         bank: [{ id: 329, count: 30 }] },
     },
+    // No laws: each altar trip leaves on foot and needs a dose for the way out and in. Four doses pay the first way only.
+    {
+      key: 'extra:slayer-hellhounds-purse', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['65', 'CAP=9000'], timeoutMs: 180_000, bankSeen: true,
+      pass: s => ok(s) && /SLAYER_PURSE \{/.test(s) && /MILESTONE slayer task=hellhounds credited=40/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2896, z: 3440, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
+        varps: { 43: 1, 394: 40, 395: 31 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 720 }, { id: 175, count: 1 }, { id: 179, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 }))],
+        bank: [{ id: 329, count: 30 }] },
+    },
     // Turael does not replace his own cave crawlers, and 100 coins buy no antipoison.
     {
       key: 'extra:slayer-crawlers-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
