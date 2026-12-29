@@ -2598,7 +2598,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             away: () => !near(s, site, 45) });
         prayer ??= forceProtect();
         const splats = splatReader();
-        let swingSeen = s.tick(), credited = 0;
+        let swingSeen = s.tick(), maxHit = 0, credited = 0;
         pulse = createProtectPulse({
             tick: () => s.tick(),
             view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false),
@@ -2614,7 +2614,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited }),
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
-                    const swung = (st?.combatEvents ?? []).some(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
+                    const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
+                    const swung = own.length > 0;
+                    maxHit = Math.max(maxHit, ...own.map(e => e.damage));
                     swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
                     return { on: !!st?.prayers?.activePrayers?.[ULTIMATE_STRENGTH], swung,
                         engaged: fight?.targetType === 'npc' && !!st?.nearbyNpcs.some(n => n.index === fight.targetIndex && n.hp !== 0 && n.distance <= 2) };
@@ -2921,7 +2923,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         eater.eatAtHp = undefined;
         endPulse();
         prayer?.release();
-        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats() }));
+        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit }));
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         if (fightTicks) {
             fightTicks.dispose();
