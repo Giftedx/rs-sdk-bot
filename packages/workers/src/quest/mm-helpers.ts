@@ -990,6 +990,12 @@ export const MM_TUNNEL_POINTS = 32;
 export const MM_SIGIL_POINTS = 22;
 /** The points for the way from the landing through the archers at the ravine: a walk with 47 reached the cell with 38. */
 export const MM_GATE_POINTS = 12;
+/** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the Gorilla Statue. */
+export async function mmFillPoints(io: { points(): number; hasDose(): boolean; drink(): Promise<boolean>; statue(): Promise<void> }, need = MM_SIGIL_POINTS): Promise<boolean> {
+    for (let i = 0; i < 12 && io.points() < need && io.hasDose(); i++) if (!(await io.drink())) break;
+    if (io.points() < need && !io.hasDose()) await io.statue();
+    return io.points() >= need;
+}
 /** What comes after a return trip: the archers at the ravine, the tunnel to Zooknock, or the walk as a monkey to the demon. */
 export type MMReturnTo = 'gate' | 'tunnel' | 'demon';
 /**

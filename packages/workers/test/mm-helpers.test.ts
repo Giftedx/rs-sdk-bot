@@ -69,6 +69,7 @@ import {
     mmStatueFirst,
     MM_CHILD_LENDS,
     MM_GATE_POINTS,
+    mmFillPoints,
     mmReturnAltar,
     MM_TUNNEL_POINTS,
     mmJournal,
@@ -1009,6 +1010,27 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmStatueFirst(MM_TUNNEL_POINTS, { x: 2798, z: 2740, level: 0 })).toBe('no');
         // Past the bridge, in the tunnel and on another upper floor no walk to the statue starts.
         for (const at of [{ x: 2803, z: 2724, level: 0 }, { x: 2787, z: 9103, level: 0 }, { x: 2764, z: 2769, level: 1 }]) expect(mmStatueFirst(0, at)).toBe('no');
+    });
+
+    test('the demon entry drinks the doses in the pack before it goes to the statue', async () => {
+        const entry = (points: number, doses: number, drinks = true) => {
+            const calls: string[] = [];
+            const io = {
+                points: () => points, hasDose: () => doses > 0,
+                drink: async () => { calls.push('drink'); if (drinks) { doses--; points += 18; } return drinks; },
+                statue: async () => { calls.push('statue'); points = 47; },
+            };
+            return { io, calls };
+        };
+        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [10, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [22, 4, []]] as const) {
+            const e = entry(points, doses);
+            expect(await mmFillPoints(e.io)).toBe(true);
+            expect(e.calls).toEqual([...calls]);
+        }
+        // A dose that does not work must not loop, and the statue does not serve a pack that holds a dose.
+        const stuck = entry(0, 1, false);
+        expect(await mmFillPoints(stuck.io)).toBe(false);
+        expect(stuck.calls).toEqual(['drink']);
     });
 
     test('a return trip prays in the church before a leg that needs more points than are left', () => {

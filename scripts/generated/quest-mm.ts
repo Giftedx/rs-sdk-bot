@@ -73,6 +73,7 @@ import {
     mmPlace,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    mmFillPoints,
     mmReturnAltar,
     type MMReturnTo,
     MM_CHILD_LENDS,
@@ -2901,13 +2902,16 @@ try {
     const pmOn = (): boolean => !!q.st()?.prayers?.activePrayers?.[PFMAGIC];
     const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
     let potions = 0;
-    const keepPrayer = async (): Promise<void> => {
-        if (points() > 6) return;
+    const drinkDose = async (): Promise<boolean> => {
         const pot = ITEM.prayerPot.find(id => q.has(id));
-        if (!pot) return;
+        if (!pot) return false;
         const p0 = points();
         potions++;
-        await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 2);
+        await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 4);
+        return points() > p0;
+    };
+    const keepPrayer = async (): Promise<void> => {
+        if (points() <= 6) await drinkDose();
     };
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
     let fightTicks = 0, casts = 0, blows = 0;
@@ -3026,8 +3030,10 @@ try {
         try {
             if (meleeFight && !inBattle()) {
                 // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too.
-                if (points() < MM_SIGIL_POINTS) await prayAtStatue(MM_SIGIL_POINTS, true);
-                if (points() < MM_SIGIL_POINTS) await q.fail(`too few prayer points for the demon: ${points()}`);
+                const filled = await mmFillPoints({
+                    points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose, statue: () => prayAtStatue(MM_SIGIL_POINTS, true),
+                });
+                if (!filled) await q.fail(`too few prayer points for the demon: ${points()}`);
                 if (!q.prayerGuardOn() && !pmOn()) await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
             }
             // The teleport timer does not outlive a logout: a sigil still worn comes off first.
