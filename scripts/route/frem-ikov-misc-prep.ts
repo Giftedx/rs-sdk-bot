@@ -30,6 +30,7 @@ import { catchSharks } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { lastUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
+import { WATCHTOWER_PREP_ITEMS } from '../../packages/workers/src/quest/watchtower-prep';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -1282,18 +1283,22 @@ async function maybeBuyAdamantSword(s: Session, canTeleportFromCurrentBank = fal
 export const HOBGOBLIN_TBWT_SPEARS: readonly number[] = [1239, 1241];
 
 /**
- * Pre-loot at most 1 iron/steel spear while killing peninsula Hobgoblins for Temple of Ikov's 20 limpwurt roots
- * when Tai Bwo Wannai Trio is incomplete and no non-bronze spear is owned yet. Only loots while free pack slots
- * strictly exceed remaining required drop slots so taking 1 spear never forces an extra bank trip.
+ * Pre-loot 1 item of a later quest while killing Hobgoblins for Temple of Ikov's 20 limpwurt roots: the iron or steel
+ * spear of Tai Bwo Wannai Trio, and the unidentified guam of Watch Tower. The quest is open and none is owned. Only loots
+ * while free pack slots strictly exceed remaining required drop slots, so the item never forces an extra bank trip.
  */
-export function shouldPrelootTbwtSpear(o: {
-    tbwtComplete: boolean;
-    ownedSpears: number;
+export function shouldPrelootForQuest(o: {
+    questComplete: boolean;
+    owned: number;
     freeSlots: number;
     remainingRequiredSlots: number;
 }): boolean {
-    return !o.tbwtComplete && o.ownedSpears === 0 && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
+    return !o.questComplete && o.owned === 0 && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
 }
+
+/** hobgoblin.rs2 drops 1 of its herbs in 7 of 128 kills, and 32 of 128 herbs are guam: 130 kills give one in 83 of 100
+ *  hunts. Without it watchtower-prep picks the lock of the Chaos Druid tower for one, about 400 ticks. */
+const GUAMS = [WATCHTOWER_PREP_ITEMS.grimyGuam, WATCHTOWER_PREP_ITEMS.guam];
 
 async function gatherIkovHobgoblins(
     s: Session, deadlineTick: number, crowd: Promise<Record<HobgoblinSite, number> | null>, forced?: HobgoblinSite, inPlace = false,
@@ -1307,13 +1312,18 @@ async function gatherIkovHobgoblins(
     const site = forced ?? (others ? pickHobgoblinSite(others, 20) : here ?? 'peninsula');
     console.log(`NOTE ikov-hobgoblin-site site=${site} others=${JSON.stringify(others)}`);
     let bankedLimps = 0;
-    // The bank is not read before a hunt in place. The laws and the spear count as owned: the bank visit after it reads them.
+    // The bank is not read before a hunt in place. The laws, the spear and the guam count as owned: the bank visit after it reads them.
     let bankedLaws = inPlace ? 2 : 0;
     let bankedSpears = inPlace ? 1 : 0;
-    const tbwtComplete = () => questFlags(s.client)?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
+    let bankedGuams = inPlace ? 1 : 0;
+    const questComplete = (name: string) => questFlags(s.client)?.some(f => f.name === name && f.state === 'complete') === true;
     const totalLimps = () => bankedLimps + held(s, LIMPWURT);
     const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
     const totalSpears = () => bankedSpears + countById(inv(s), TBWT_SPEARS) + countById(s.sdk.getEquipment(), TBWT_SPEARS);
+    const spareSlots = () => ({
+        freeSlots: 28 - inv(s).length,
+        remainingRequiredSlots: Math.max(0, 20 - totalLimps()) + (totalLaws() < 2 && held(s, LAW_RUNE) === 0 ? 1 : 0),
+    });
     await runIkovGatherCombat(
         s,
         {
@@ -1332,12 +1342,11 @@ async function gatherIkovHobgoblins(
                 || (id === LAW_RUNE && totalLaws() < 2)
                 || (
                     HOBGOBLIN_TBWT_SPEARS.includes(id)
-                    && shouldPrelootTbwtSpear({
-                        tbwtComplete: tbwtComplete(),
-                        ownedSpears: totalSpears(),
-                        freeSlots: 28 - inv(s).length,
-                        remainingRequiredSlots: Math.max(0, 20 - totalLimps()) + (totalLaws() < 2 && held(s, LAW_RUNE) === 0 ? 1 : 0),
-                    })
+                    && shouldPrelootForQuest({ questComplete: questComplete('Tai Bwo Wannai Trio'), owned: totalSpears(), ...spareSlots() })
+                )
+                || (
+                    id === WATCHTOWER_PREP_ITEMS.grimyGuam
+                    && shouldPrelootForQuest({ questComplete: questComplete('Watch Tower'), owned: bankedGuams + countById(inv(s), GUAMS), ...spareSlots() })
                 ),
             nearFinalDrop: () => totalLimps() >= 19,
             goalMet: () => {
@@ -1345,6 +1354,7 @@ async function gatherIkovHobgoblins(
                     bankedLimps = banked(s, LIMPWURT);
                     bankedLaws = banked(s, LAW_RUNE);
                     bankedSpears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
+                    bankedGuams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
                 }
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
@@ -1366,9 +1376,10 @@ async function gatherIkovHobgoblins(
     const limps = banked(s, LIMPWURT);
     const laws = banked(s, LAW_RUNE);
     const spears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
+    const guams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     await s.bot.closeBank();
-    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears}`);
+    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams}`);
     return { limps, laws, bowReady };
 }
 
