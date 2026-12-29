@@ -42,14 +42,31 @@ export function worshipsNeeded(shortXp: number, count: Count): number {
 
 /** The bones, buckets and pots of a full pack, with four slots for the coins and the teleport out. A pot is free again after each worship. */
 export const ECTO_LOADS = 9, ECTO_POTS = 6;
-/** The bones to take from the bank for `shortXp`, best first: those that worship it, and one more, whose burial can spare a worship. */
-export function bonesToTake(shortXp: number, count: Count): { id: number; amount: number }[] {
-    const meals = ECTO_BONES.flatMap(b => Array.from({ length: count(b.meal) }, () => b.xp));
-    const bones = ECTO_BONES.flatMap(b => Array.from({ length: count(b.bone) }, () => b));
-    let short = shortXp - meals.reduce((sum, xp) => sum + xp, 0), n = 0;
-    for (; short > 0 && n < bones.length; n++) short -= bones[n]!.xp;
-    const taken = n ? bones.slice(0, Math.min(n + 1, Math.max(0, ECTO_LOADS - meals.length))) : [];
-    return ECTO_BONES.map(b => ({ id: b.bone, amount: taken.filter(t => t.bone === b.bone).length })).filter(r => r.amount > 0);
+export interface EctoKit { take: { id: number; amount: number }[]; worships: number; shop: boolean; ready: boolean }
+
+/** The kit of one trip from the bank `count`, best first: the pots of bonemeal for `shortXp`, the bones that worship the rest of it,
+ *  and one more bone, whose burial can spare a worship. `shop`: a bucket is short, or each pot. `ready`: the kit gives a worship without the shop. */
+export function ectoKit(shortXp: number, count: Count): EctoKit {
+    let short = shortXp;
+    const cover = (ids: { id: number; xp: number }[], room: number) => {
+        let n = 0;
+        for (; short > 0 && n < Math.min(ids.length, room); n++) short -= ids[n]!.xp;
+        return n;
+    };
+    const all = (id: (b: EctoBone) => number) => ECTO_BONES.flatMap(b => Array.from({ length: count(id(b)) }, () => ({ id: id(b), xp: b.xp })));
+    const meals = all(b => b.meal), bones = all(b => b.bone);
+    const ground = meals.slice(0, cover(meals, ECTO_LOADS)), room = ECTO_LOADS - ground.length, n = cover(bones, room);
+    const raw = n ? bones.slice(0, Math.min(n + 1, room)) : [], loads = [...raw, ...ground];
+    const slime = Math.min(loads.length, count(SLIME)), buckets = Math.min(loads.length - slime, count(BUCKET)), pots = Math.min(ECTO_POTS, raw.length, count(POT));
+    const held = (id: number) => loads.filter(l => l.id === id).length;
+    const worships = worshipsNeeded(shortXp, held);
+    const take = [...new Set(loads.map(l => l.id))].map(id => ({ id, amount: held(id) }));
+    // A worship empties its pot, so bonemeal gives the pot for the next bone.
+    const potless = raw.length > 0 && !pots && !ground.length;
+    return {
+        take: [...take, { id: POT, amount: pots }, { id: SLIME, amount: slime }, { id: BUCKET, amount: buckets }].filter(k => k.amount > 0),
+        worships, shop: slime + buckets < worships || potless, ready: loads.length > 0 && slime + buckets > 0 && !potless,
+    };
 }
 
 export type EctoPlace = 'cellar' | 'loft' | 'ground';

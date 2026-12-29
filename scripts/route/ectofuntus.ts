@@ -11,7 +11,7 @@ import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { pendingQuestPrayerXp } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { atEctofuntus, bonesToTake, BUCKET, ECTO_BONES, ECTO_LOADS, ECTO_POTS, ectoMove, ectoPlace, POT, SLIME, worshipsNeeded } from '../../packages/workers/src/gather/ectofuntus';
+import { atEctofuntus, ectoKit, BUCKET, ECTO_BONES, ECTO_LOADS, ECTO_POTS, ectoMove, ectoPlace, POT, SLIME, worshipsNeeded } from '../../packages/workers/src/gather/ectofuntus';
 import { bankCounts, buyFromNpcShop, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { CANIFIS_BANK, crossMortMyreGateNorth, inMorytania, reachCanifisBank, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { openQuest } from '../generated/quest-lib';
@@ -35,7 +35,7 @@ const LADDER_STAND = { x: 3669, z: 9888 };
 async function buyAtFidelio(q: QuestPrepHandle): Promise<void> {
     await q.travel('to Fidelio', FIDELIO);
     await buyFromNpcShop(q, /^fidelio$/i, [
-        { id: BUCKET, pattern: /^bucket$/i, wantTotal: Math.min(ECTO_LOADS, q.cnt(BUCKET) + FIDELIO_BUCKETS) },
+        { id: BUCKET, pattern: /^bucket$/i, wantTotal: Math.min(ECTO_LOADS - q.cnt(SLIME), q.cnt(BUCKET) + FIDELIO_BUCKETS) },
         { id: POT, pattern: /^pot$/i, wantTotal: Math.min(ECTO_POTS, q.cnt(POT) + FIDELIO_POTS) },
     ]);
 }
@@ -55,15 +55,13 @@ async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolea
     await openBankChecked(q, 'Canifis bank', CANIFIS_BANK);
     await depositAllExcept(q, new Set());
     const bank = bankCounts(s), count = (id: number) => bank[id] ?? 0;
-    const bones = bonesToTake(shortXp, count), loads = bones.reduce((n, b) => n + b.amount, 0);
-    const kit = [...bones, { id: POT, amount: Math.min(ECTO_POTS, loads, count(POT)) }, { id: BUCKET, amount: Math.min(ECTO_LOADS, loads, count(BUCKET)) }];
+    const { take, worships, ...kit } = ectoKit(shortXp, count);
     const runes = VARROCK_RUNES.every(r => count(r.id) >= r.amount) ? VARROCK_RUNES : [];
-    console.log(`ECTO_KIT ${JSON.stringify({ shortXp, kit, teleport: runes.length > 0 })}`);
     // One bucket short is a second way down to the pool and up again, about 125 ticks. The shop is 40 tiles behind the bank.
-    const worships = worshipsNeeded(shortXp, id => bones.find(b => b.id === id)?.amount ?? 0);
-    const shop = count(BUCKET) < worships && count(COINS) >= SHOP_COINS;
-    if (!loads || (!shop && kit.slice(-2).some(k => !k.amount))) return false;
-    await withdrawIdsChecked(q, [...kit.filter(k => k.amount > 0), ...runes, ...(shop ? [{ id: COINS, amount: SHOP_COINS }] : [])]);
+    const shop = kit.shop && count(COINS) >= SHOP_COINS;
+    console.log(`ECTO_KIT ${JSON.stringify({ shortXp, take, worships, shop, ready: kit.ready, teleport: runes.length > 0 })}`);
+    if (!kit.ready && !shop) return false;
+    await withdrawIdsChecked(q, [...take, ...runes, ...(shop ? [{ id: COINS, amount: SHOP_COINS }] : [])]);
     if (shop) await fromBank(q, () => buyAtFidelio(q));
     await fromBank(q, () => q.travel('to the Ectofuntus', TEMPLE));
     return true;

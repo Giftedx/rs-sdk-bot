@@ -141,6 +141,8 @@ describe('the cuts of an account order', () => {
         // Without a dragon bone the trip has nothing to worship, and pray-finish stays the way to Prayer 99.
         expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 })).run).toBe(false);
         expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[536, 9]])).run).toBe(true);
+        // A stopped trip can hold its bones as bonemeal.
+        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[4261, 2]])).run).toBe(true);
         expect(texts('pray-finish', ['ecto-bones'])).toEqual(texts('pray-finish', []));
     });
 
