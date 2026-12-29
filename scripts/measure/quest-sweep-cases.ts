@@ -2760,7 +2760,8 @@ FAVOUR_CASES.push(
       bank: [...FAVOUR_LIVE.bank.map(i => ({ id: i.id, count: i.count + (more.find(([id]) => id === i.id)?.[1] ?? 0) })),
         ...more.filter(([id]) => !FAVOUR_LIVE.bank.some(i => i.id === id)).map(([id, count]) => ({ id, count }))] },
   } as BenchCase)),
-  ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 44, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
+  // fightLost leaves at 41 of 99 Hitpoints, so -fight-again starts at 40: from 44 a lucky account won without a retreat.
+  ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 40, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
     ...FAVOUR_CASES[3]!, key, scriptArgs: [...args], bankSeen: true,
     pass: (s: string) => FAVOUR_CASES[3]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && (args.length > 0) === /^FAVOUR_FIGHT_LEFT /m.test(s),
     presetConfig: { ...FAVOUR_CASES[3]!.presetConfig!, position: { x, z, level: 0 }, current: { Prayer: 0, Hitpoints: hp }, inventory: FAVOUR_HURT_PACK,
