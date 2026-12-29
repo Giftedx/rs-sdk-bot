@@ -277,6 +277,12 @@ export const houndDosesPaid = (left: number, coins: number, owned: Stock): boole
 /** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
  *  crawlers too and does not replace them, so the task goes on: food carries the 8 HP that the poison takes each 30 ticks. */
 export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
+/** The coins of an own kill to pick up (about 2 ticks): a purse below SLAYER_COIN_STOCK runs out of antipoison and of Chaeldar's
+ *  tasks before level 99. A larger pile first. */
+export const SLAYER_COIN_STOCK = 3_000, SLAYER_LEAST_DROP = 40;
+export const slayerCoinDrop = <T extends { id: number; count?: number; distance: number }>(ground: readonly T[], coins: number): T | undefined =>
+    coins >= SLAYER_COIN_STOCK ? undefined
+        : ground.filter(g => g.id === 995 && (g.count ?? 0) >= SLAYER_LEAST_DROP && g.distance <= 5).sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
@@ -1152,7 +1158,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             } finally { edge.close(); }
         }
         // The 8 charges are for the way to Turael. The planner also rubbed on the way to the crawlers, 24 ticks slower than on foot.
-        const noJewelry = holdsGamesNecklace(s.sdk.getInventory()) && dest.x !== MASTERS.turael.pos.x;
+        const noJewelry = holdsGamesNecklace([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]) && dest.x !== MASTERS.turael.pos.x;
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(noJewelry ? { noJewelry } : {}) });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius) && !pastWest()) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
@@ -1685,16 +1691,15 @@ export const canCastLumbridge = (inv: Stock, magic: number): boolean =>
     magic >= 31 && countById(inv, 563) >= 1 && countById(inv, 556) >= 3 && countById(inv, 557) >= 1;
 
 /** The altars beside the way from a teleport back to a camp: one law pays the altar and the way back. By Lumbridge a trip casts
- *  two. The way is as long (path lengths: Waterfall and Taverley within 12 ticks, the Slayer Tower 13 shorter). */
-const SEERS_ALTAR = { x: 2694, z: 3461, level: 0 }, TAVERLEY_ALTAR = { x: 2925, z: 3482, level: 0 }, PATERDOMUS_ALTAR = { x: 3415, z: 3488, level: 0 },
-    PORT_SARIM_ALTAR = { x: 2992, z: 3177, level: 0 };
+ *  two. The way is as long: the path lengths of Waterfall and Taverley differ by at most 12 ticks. The planner has no way
+ *  through the door of the temple of Paterdomus, so the Slayer Tower keeps the church. */
+const SEERS_ALTAR = { x: 2694, z: 3461, level: 0 }, TAVERLEY_ALTAR = { x: 2925, z: 3482, level: 0 }, PORT_SARIM_ALTAR = { x: 2992, z: 3177, level: 0 };
 /** The altar of a Prayer trip that comes back to the camp at `p`, null when the pack has no teleport to its way. */
 export function campAltar(p: Pos, inv: Stock, magic: number): Point | null {
     const casts = (level: number, airs: number, rune = 0) => magic >= level && countById(inv, 563) >= 1 && countById(inv, 556) >= airs && (!rune || countById(inv, rune) >= 1);
     if (inWaterfallDungeon(p) || inFremCave(p) || inLegendsBasement(p)) return casts(45, 5) ? SEERS_ALTAR : null;
     if (inTaverleyDungeon(p)) return casts(37, 3, 555) ? TAVERLEY_ALTAR : null;
     if (inAsgarnianIce(p)) return casts(37, 3, 555) ? PORT_SARIM_ALTAR : null;
-    if (p && (inMorytania(p) || inSlayerTowerUpper(p))) return casts(25, 3, 554) ? PATERDOMUS_ALTAR : null;
     return null;
 }
 
@@ -1720,7 +1725,9 @@ export async function rechargeSlayerPrayer(
     const nearCamp = deps.back ? campAltar(from, s.sdk.getInventory(), magic) : null;
     if (nearCamp) {
         await walk(nearCamp, 2);
-        if (!stop() && await (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label })) return true;
+        // The walk prays itself when it passes an altar.
+        const full = () => (s.sdk.getState()?.prayers?.prayerPoints ?? 0) >= (s.sdk.getSkill('Prayer')?.baseLevel ?? 99) - 2;
+        if (full() || !stop() && await (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label })) return true;
         if (stop()) return false;
     }
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
@@ -1732,8 +1739,6 @@ export async function rechargeSlayerPrayer(
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
         if (!exit.ok) return false;
-        // The exit stands 25 tiles from the altar of the temple.
-        if (!stop()) await walk(PATERDOMUS_ALTAR, 2);
     }
     return (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label });
 }
@@ -2000,7 +2005,12 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     }
     const crawlerStock = () => [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
     if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) {
-        console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995) }));
+        const lost = 99 - (s.sdk.getState()?.player?.hp ?? 99), food = dagannothFood(s.sdk.getInventory(), s.bankView?.() ?? [], left, lost);
+        console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995), lost, food }));
+        if (food.length) {
+            await leaveCamp(s, walk, stop, false, true);
+            await withdrawFromNearestBank(s, walk, stop, food, 'Slayer crawler food');
+        }
     } else if (name === 'cave crawlers') {
         const short = (ticks: number) => Math.ceil((ticks - cover(s.sdk.getInventory())) / bottle);
         if (short(crawlerBudget(left)) <= 0) return;
@@ -2829,13 +2839,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         );
                         if (laws) await s.bot.pickupItem(laws);
                     }
+                    const coins = slayerCoinDrop((state.groundItems ?? []).filter(g => g.reachable !== false && canSessionLootGroundItem(s, g)),
+                        countById(invNow, 995) + countById(s.bankView?.() ?? [], 995));
+                    if (coins && (invNow.length < 28 || countById(invNow, 995) > 0)) await s.bot.pickupItem(coins);
                 }
                 if (credited === task.left || done()) {
                     await bones.last();
                     return credited;
                 }
                 const owned = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory()) && !crawlersOnFood(countById(owned, 995), owned)) {
+                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())
+                    && (!crawlersOnFood(countById(owned, 995), owned) || dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory()) && slayerFoodHeal(s.bankView?.() ?? []) > 0)) {
                     endPulse();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                     await enterSite();
@@ -2864,7 +2878,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
-                // Each way into the hellhound chambers needs a dose of its own.
+                // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, Turael replaces the task.
+                const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+                if (task.name === 'hellhounds' && !houndDosesPaid(task.left - credited, countById(stock, 995), stock)) {
+                    console.log('SLAYER_HOUNDS_UNPAID ' + JSON.stringify({ kills: credited, left: task.left - credited, coins: countById(stock, 995) }));
+                    crowd.leave = true;
+                    return credited;
+                }
                 if (taverleyTask) await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                 await enterSite();
                 activeSite = site;
