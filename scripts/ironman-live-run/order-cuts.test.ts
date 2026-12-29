@@ -42,7 +42,7 @@ describe('the cuts of an account order', () => {
     // HaggisNew plays these rows on the live server: a changed step, need, price or hold reaches the run at its next row.
     const HAGGIS_NEW_ROWS: Record<string, string> = {
         'rc-fire-yanille': 'e92006451ecd',
-        'slayer-99': '15d0efbcc750',
+        'slayer-99': '4c6b3340c814',
         'curse-kit': '293f7f184243',
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
@@ -268,9 +268,11 @@ describe('the cuts of an account order', () => {
     test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
         const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
         const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
-        expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=190', 'LAMP_XP=500000']);
+        expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=192', 'LAMP_XP=500000']);
         expect(quest).toMatchObject({ text: 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', needsQuests: ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'] });
         expect(rest).toEqual(spec('rc-fire-yanille', []).steps[1]!);
+        expect(parseStep(spec('herb-34-unlock', cuts).steps[0]!.text).env).toMatchObject({ HERB_RESERVE: '249:2,251:1,255:1' });
+        expect(NEXT.indexOf('herb-34-unlock')).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
         // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.
         for (const r of ['rune-mysteries', 'druidic-ritual', 'shilo-village']) expect(NEXT.indexOf(r)).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
         expect(stepDecision(rest!, view({ Runecraft: XP_99 })).run).toBe(false);
@@ -279,7 +281,8 @@ describe('the cuts of an account order', () => {
         const late = spec('slayer-99', cuts).steps.find(s => s.text.includes('quest-favour.ts'))!, favourQuests = quest!.needsQuests!;
         const done = (quests: readonly string[]) => ({ ...view({ Slayer: 0 }), completeQuests: new Set(quests.map(q => q.toLowerCase())) });
         expect(stepDecision(late, done(favourQuests)).run).toBe(true);
-        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(false);
+        // With the quest done it still runs, for a lamp that the Runecraft row left.
+        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(true);
         // The guild visit: a stopped row with its runes makes no second one, and one past the loop buys nothing.
         const before = process.env.IRONMAN_PUBLIC_PLAN;
         try {

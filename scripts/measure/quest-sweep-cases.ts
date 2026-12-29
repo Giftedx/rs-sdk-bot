@@ -2808,14 +2808,16 @@ FAVOUR_CASES.push({
     inventory: FEW_LAWS.inventory!.map(i => i.id === 563 ? { ...i, count: 40 } : i), bank: LAW_BATCH_BANK },
 }, ...([
   // A batch that stopped in the essence mine, and one that stopped before the Law altar with half of its laws made.
-  ['extra:law-stock-resume-mine', 2913, 4839, [[1265, 1], [1436, 10]], [[1436, 28], [563, 38], [556, 325], [555, 26]], 75],
-  ['extra:law-stock-resume-entrana', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50],
-] as const).map(([key, x, z, pack, bank, essence]): BenchCase => ({
+  ['extra:law-stock-resume-mine', 2913, 4839, [[1265, 1], [1436, 10]], [[1436, 28], [563, 38], [556, 325], [555, 26]], 75, 99],
+  ['extra:law-stock-resume-entrana', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50, 99],
+  // At Runecraft 54 the stock takes the same essence: it holds none for the training to 99.
+  ['extra:law-stock-level-54', 2857, 3370, [[1458, 1], [1436, 25], [563, 1], [556, 3], [555, 1]], [[1436, 25], [563, 62], [556, 322], [555, 25], [1265, 1]], 50, 54],
+] as const).map(([key, x, z, pack, bank, essence, runecraft]): BenchCase => ({
   key, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['LAW_STOCK=104', 'CAP=6000'], timeoutMs: 300_000,
   pass: (s: string) => new RegExp(`^RESULT ok law-stock .*"essence":${essence},`, 'm').test(s),
   output: /law-stock .*"ticks":(\d+)/,
   // 64: the place of the wizard in Yanille, where the portal of the mine leads (essence_mine.rs2).
-  presetConfig: { ...FEW_LAWS, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
+  presetConfig: { ...FEW_LAWS, skills: { ...FEW_LAWS.skills, Runecraft: runecraft }, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
     bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
 })));
 
@@ -2844,7 +2846,8 @@ const LATE_VARPS: Readonly<Record<number, number>> = {
 const lateVarps = (): Record<number, number> => {
   const out: Record<number, number> = { ...LATE_VARPS };
   for (const [id, done] of Object.entries(questPointVarps(147))) out[Number(id)] = Math.max(done, out[Number(id)] ?? 0);
-  return { ...out, 416: 0, 417: 0 };
+  // Horror from the Deep is a varbit (varp 351), so questPointVarps leaves it out. One Small Favour is not done yet.
+  return { ...out, 351: 10, 416: 0, 417: 0 };
 };
 const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
   key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
@@ -2853,14 +2856,20 @@ const lateRow = (key: string, row: string, runecraft: number, state: Partial<Non
   presetConfig: { varps: lateVarps(), ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
     bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
 });
+const withSlayer = (level: number, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, skills: { ...c.presetConfig!.skills, Slayer: level } } });
 const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
 FAVOUR_CASES.push(
   lateRow('extra:rc-row', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
   /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
   // The quest has no errand for stage 276, so its step fails each time.
-  lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 276 } },
+  { ...lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 276 } },
     [[1446, 1], [1438, 1], [1383, 1], [555, 40], [556, 900], [557, 12], [563, 500], [561, 1], [329, 8]], /PLAN_ROW_STEP_GIVEN_UP [^]*RESULT ok rc-body-loop /, /"totalTicks":(\d+)/),
+    // The two failures of the quest step are the only ones.
+    pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && s.match(/^RESULT fail/gm)?.length === 2 && /PLAN_ROW_STEP_GIVEN_UP [^]*^RESULT ok rc-body-loop .*"level":99/m.test(s) },
+  // The quest is done and one lamp is left. Its 100,000 XP takes Slayer 98 to 99, so the row needs no task.
+  withSlayer(98, lateRow('extra:slayer-row-lamp-left', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 5_000, varps: { ...lateVarps(), 416: 300, 417: 2 ** 29 } },
+    [[1231, 1], [555, 40], [556, 300], [557, 40], [563, 170], [329, 8]], /One Small Favour 300 lamps left 0 slayer=100000/, /One Small Favour .* ticks=(\d+)/)),
   lateRow('extra:slayer-row', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }],
     inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
   [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
