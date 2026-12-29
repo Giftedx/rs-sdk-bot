@@ -32,7 +32,9 @@ import {
     jailStagingTile,
     jailStagingWalkReady,
     demonOffencePrayers,
-    kitePrayerOps,
+    KITE_STEADY_HP,
+    KITE_STRENGTH_POINTS,
+    kitePrayers,
     DAD_FLYBACK_ANIM,
     DAD_KNOCKBACK_DELAY_TICKS,
     dadKnockbackBlocked,
@@ -767,41 +769,21 @@ test('jailStagingTile stands on the door tile 2771,2795 only while all guards ar
     expect(jailStagingTile([{ x: 2772, z: 2796 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2794 });
 });
 
-test('demonOffencePrayers and kitePrayerOps keep <=4 prayer toggles per action tick with zero-drain flicks', () => {
+test('the kite has Protect from Magic on for the tick of each wave only', () => {
     expect(demonOffencePrayers(43)).toEqual([10, 11]);
     expect(demonOffencePrayers(31)).toEqual([10, 5]);
     expect(demonOffencePrayers(1)).toEqual([]);
-
-    const off = demonOffencePrayers(43);
-    // Attack tick: flick Protect from Magic off->on + enable Ultimate Strength & Incredible Reflexes (+1 attack = 5 inputs).
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: true, offenceOn: false, points: 36, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12, 12, 10, 11], nextOffenceOn: true, flicked: true });
-
-    // Tick+1 (hit resolution tick): keep offensive prayers active, 0 toggles.
-    expect(kitePrayerOps({
-        attackTick: false, retreatTick: false, keepOffence: true,
-        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
-    })).toEqual({ toggles: [], nextOffenceOn: true, flicked: false });
-
-    // Retreat tick (tick+2): disable offensive prayers so tick+4 flick clears prayer_drain cleanly.
-    expect(kitePrayerOps({
-        attackTick: false, retreatTick: true, keepOffence: false,
-        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
-    })).toEqual({ toggles: [10, 11], nextOffenceOn: false, flicked: false });
-
-    // Low prayer points (<=4): never risk Protect from Magic; flick 12 only.
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: true, offenceOn: false, points: 4, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12, 12], nextOffenceOn: false, flicked: true });
-
-    // Missing Protect from Magic: restore 12 immediately above everything else.
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: false, offenceOn: false, points: 36, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12], nextOffenceOn: false, flicked: false });
+    const at = (sinceAttack: number | undefined, more: { points?: number; hp?: number } = {}) =>
+        kitePrayers({ sinceAttack, attackTick: sinceAttack === 0, points: 40, hp: 70, ...more });
+    // A button works one tick after its view: on in the view 3 ticks after a cast, off in the view of the next cast.
+    expect([0, 1, 2, 3].map(k => at(k).protect)).toEqual([false, false, false, true]);
+    // The prayer stays on until the first cast shows, and for an account that a wave could kill.
+    expect(at(undefined).protect).toBe(true);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP - 1 }).protect)).toEqual([true, true, true, true]);
+    // Strength is on for the swing, while the points last.
+    expect([0, 1, 2, 3].map(k => at(k).strength)).toEqual([true, false, false, false]);
+    expect(at(0, { points: KITE_STRENGTH_POINTS }).strength).toBe(false);
+    expect(at(3, { points: 0 }).protect).toBe(false);
 });
 
 test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_champion.rs2 p_delay(1)', () => {

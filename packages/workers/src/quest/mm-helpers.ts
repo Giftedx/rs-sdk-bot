@@ -864,7 +864,6 @@ export function childTalkTicks(pages: number, burst: boolean): number {
 
 const DEMON_STRENGTH_PRAYERS: readonly [number, number][] = [[10, 31], [4, 13], [1, 4]];
 const DEMON_ATTACK_PRAYERS: readonly [number, number][] = [[11, 34], [5, 16], [2, 7]];
-const DEMON_PFMAGIC = 12;
 
 /** Highest Strength + Attack prayer indices unlocked at `prayerLevel`. */
 export function demonOffencePrayers(prayerLevel: number): number[] {
@@ -876,61 +875,21 @@ export function demonOffencePrayers(prayerLevel: number): number[] {
     return out;
 }
 
-export interface KitePrayerInput {
-    attackTick: boolean;
-    retreatTick: boolean;
-    keepOffence: boolean;
-    protectOn: boolean;
-    offenceOn: boolean;
-    points: number;
-    offence: readonly number[];
-    needFlick: boolean;
-}
+/** The Hitpoints under which the kite keeps Protect from Magic on: a wave hits up to 31. */
+export const KITE_STEADY_HP = 45;
+/** The points that the kite keeps for the protection: it needs 1 for each 5 waves. */
+export const KITE_STRENGTH_POINTS = 16;
 
 /**
- * Tick-exact prayer toggles for melee kiting the Jungle Demon within the 5-input/tick cap:
- * - On an attack tick (+1 attack input = <=5): flick Protect from Magic off->on (clearing prayer_drain
- *   when no other prayer is active, prayer.rs2:30-44) and enable Strength+Attack prayers for the tick+1 hit.
- * - On the retreat tick (+1 walkTo input = <=5): disable Strength+Attack prayers so Protect from Magic
- *   is sole active prayer for the next clean zero-drain flick.
- * - Never leaves Protect from Magic off at tick end; skips offensive prayers below 5 prayer points.
+ * The prayers that the next tick of the Jungle Demon kite needs. The demon reads Protect from Magic on the tick of its cast
+ * (mm_demon.rs2 mm_demon_spellcast), and it casts each 4 ticks. A button works one tick after its view, so the protection
+ * goes on 3 ticks after a cast and off again on the cast. Strength counts on the tick of the swing only.
  */
-export function kitePrayerOps(i: KitePrayerInput): { toggles: number[]; nextOffenceOn: boolean; flicked: boolean } {
-    if (i.points <= 0) return { toggles: [], nextOffenceOn: i.offenceOn, flicked: false };
-    if (!i.protectOn) {
-        return { toggles: [DEMON_PFMAGIC], nextOffenceOn: i.offenceOn, flicked: false };
-    }
-    const canOffence = i.points > 4 && i.offence.length > 0;
-    if (i.attackTick) {
-        if (!i.offenceOn) {
-            if (i.needFlick) {
-                const add = canOffence ? i.offence : [];
-                return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC, ...add], nextOffenceOn: add.length > 0, flicked: true };
-            }
-            if (canOffence) return { toggles: [...i.offence], nextOffenceOn: true, flicked: false };
-            return { toggles: [], nextOffenceOn: false, flicked: false };
-        }
-        return { toggles: [], nextOffenceOn: true, flicked: false };
-    }
-    if (i.retreatTick) {
-        if (i.offenceOn) {
-            if (i.needFlick && i.offence.length + 2 <= 4) {
-                return { toggles: [...i.offence, DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-            }
-            return { toggles: [...i.offence], nextOffenceOn: false, flicked: false };
-        }
-        if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-        return { toggles: [], nextOffenceOn: false, flicked: false };
-    }
-    if (i.keepOffence) return { toggles: [], nextOffenceOn: i.offenceOn, flicked: false };
-    if (i.offenceOn) {
-        if (i.needFlick && i.offence.length + 2 <= 4) {
-            return { toggles: [...i.offence, DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-        }
-        return { toggles: [...i.offence], nextOffenceOn: false, flicked: false };
-    }
-    if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-    return { toggles: [], nextOffenceOn: false, flicked: false };
+export function kitePrayers(i: { sinceAttack: number | undefined; attackTick: boolean; points: number; hp: number }): { protect: boolean; strength: boolean } {
+    return {
+        protect: i.points > 0 && (i.sinceAttack === undefined || i.sinceAttack >= 3 || i.hp < KITE_STEADY_HP),
+        strength: i.attackTick && i.points > KITE_STRENGTH_POINTS,
+    };
 }
 
 // Troll Stronghold Dad knockback (troll_champion.rs2:83-87): anim(human_troll_flyback, 20) (seq.pack:1158 -> 1157)
@@ -1006,8 +965,12 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     return 'mainland';
 }
 
-/** The prayer points for a pass of the tunnel to Zooknock: the 3-tick flicks use 1 or 2, and the rest is a margin. */
-export const MM_TUNNEL_POINTS = 8;
+/** The prayer points for a pass of the tunnel to Zooknock: the zombies, spiders and skeletons cost about 14. */
+export const MM_TUNNEL_POINTS = 16;
+/** The points after a jailing: the garden, the bridge and the jungle cost about 10 before the tunnel. */
+export const MM_JAIL_POINTS = 32;
+/** The points for the Jungle Demon: about 60 waves, the opening talk and the way out. */
+export const MM_SIGIL_POINTS = 22;
 /**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
  * cries for 100 ticks, or until a relog, and then lends his new toy.

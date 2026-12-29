@@ -44,8 +44,6 @@ import {
     JAIL_RELOG_MAX,
     jailStagingTile,
     jailStagingWalkReady,
-    demonOffencePrayers,
-    kitePrayerOps,
     inMonkeyCage,
     isAtollKnockedOut,
     minderApproach,
@@ -55,6 +53,9 @@ import {
     JAIL_FALLBACK_ITER,
     ropeExitMove,
     childTalkTicks,
+    demonOffencePrayers,
+    kitePrayers,
+    MM_SIGIL_POINTS,
     backpackMonkeyPage,
     narnodeOpeningPage,
     WAREHOUSE_DOOR_FRONT,
@@ -71,6 +72,7 @@ import {
     TEMPLE_REROLL_STILL,
     mmPlace,
     mmStatueFirst,
+    MM_JAIL_POINTS,
     MM_TUNNEL_POINTS,
     MM_CHILD_LENDS,
     mmJournal,
@@ -1152,9 +1154,9 @@ try {
     // with no food (hosted run 47459396058 seed 11). A walk that is not there in 60 ticks goes on without it.
     const STATUE = { x: 2797, z: 2794 };
     let praying = false;
-    const prayAtStatue = async (below?: number): Promise<void> => {
+    const prayAtStatue = async (below?: number, asMonkey = false): Promise<void> => {
         const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-        if (praying || ITEM.prayerPot.some(id => q.has(id)) || pts() >= (below ?? base - 4) || level() !== 0 || inCell() || greegree()) return;
+        if (praying || ITEM.prayerPot.some(id => q.has(id)) || pts() >= (below ?? base - 4) || level() !== 0 || inCell() || (greegree() && !asMonkey)) return;
         praying = true;
         try {
             const p0 = pts(), until = q.T() + 60;
@@ -1163,7 +1165,6 @@ try {
             }
             const statuePfm = q.prayerGuardOn() && !inCell() ? q.protectPrayer(PFM) : null;
             try {
-                if (statuePfm) await q.waitUntil(() => prayOn(PFM) || inCell(), 4);
                 await walkStop('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
                 for (let i = 0; i < 3 && pts() < base && !inCell() && q.near(STATUE.x, STATUE.z, 3); i++) {
                     await q.guard('gorilla statue');
@@ -1440,8 +1441,7 @@ try {
         if (dExit?.isOpen && !dExit.isWaiting) void q.s.sdk.sendClickDialog(0);
         console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0} branch=${pickBranch}`);
         await jailDash(label);
-        // Re-jails drained a run to 0 points before the dungeon (hosted run 47459396058 seed 11, Hitpoints 73).
-        await prayAtStatue(25);
+        await prayAtStatue(MM_JAIL_POINTS);
     };
 
     // A village walk as a human: a patrol guard or a summoned guard can knock the bot back into the cell on the way, so
@@ -1568,7 +1568,9 @@ try {
     const withCrashIslandCover = async (cross: () => Promise<void>) => {
         const cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, PFM, 'steady') : null;
         try {
-            if (cover && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before Lumdo crossing');
+            // With no points left the crossing still goes on: the food covers the few hits of a scorpion.
+            if (cover && pts() > 0 && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before Lumdo crossing');
+            if (cover && pts() <= 0) await topUp(40);
             await cross();
         } finally {
             cover?.release();
@@ -2101,7 +2103,6 @@ try {
         await prayAtStatue();
         const templeInPfm = q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
         try {
-            if (templeInPfm) await q.waitUntil(() => prayOn(PFM) || inCell(), 4);
             await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
         } finally {
             templeInPfm?.release();
@@ -2293,7 +2294,6 @@ try {
                 if (p.worldX >= 2800 && p.worldX <= 2802 && p.worldZ >= 2784 && p.worldZ <= 2788) {
                     const templeOutPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
                     try {
-                        if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
                         const gs = templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
                         const hit = (x: number, zz: number) => gs.some(g => x >= g.x && x < g.x + g.size && zz >= g.z && zz < g.z + g.size);
                         const northClear = [2786, 2787, 2788].every(z => p.worldZ >= z || !hit(2801, z));
@@ -2909,8 +2909,6 @@ try {
     // range < 3 (mm_demon.rs2:332-340). A cast sets its next attack 4 ticks on (npc_spell_cast(..., 4),
     // npc_combat_magic.rs2:101), a melee attack 6 (npc_combat_melee.rs2:39). So after each attack the bot runs in, hits
     // once and runs back to a tile at range 3 before the next one: every attack is a wave, 0 under Protect from Magic.
-    // After each attack the prayer goes off and on in the same tick: the drain timer starts again at 5 ticks
-    // (prayer.rs2:30-33, 41-43) and never fires, so the prayer costs no points.
     const meleeFight = !fireCast(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id), q.s.sdk.getEquipment().map((i: any) => i.id));
     const kiteDemon = async (demon: () => any) => {
         const ATTACK = 64, CAST = 69;   // seq demon_attack, demon_casting (all.seq ids)
@@ -2938,12 +2936,19 @@ try {
             .sort((a: any, b: any) => Number(/aggressive/i.test(b.type)) - Number(/aggressive/i.test(a.type)))[0];
         if (style && tab?.currentStyle !== style.index) await q.s.sdk.sendSetCombatStyle(style.index);
         console.log(`NOTE demon melee weapon=${tab?.weaponName} style=${style?.name ?? '-'} ${style?.damageType ?? ''}`);
-        let lastAtk = -99, cad = 4, prevAnim = -1, lastFlick = -99, lastRestore = -99, seenDead = 0;
-        let blows = 0, waves = 0, demonMelee = 0, inRange = 0, flicks = 0, hpMin = q.hp();
-        const offence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
-        let offenceOn = offence.some(i => prayOn(i));
-        const sendToggle = (prayerIndex: number) => { void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }); };
-        const prayerHold = q.prayerGuardOn() ? holdSessionPrayer(q.s.sdk) : null;
+        let lastAtk = -99, cad = 4, prevAnim = -1, seenDead = 0;
+        let blows = 0, waves = 0, demonMelee = 0, inRange = 0, hpMin = q.hp();
+        const strength = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1)[0];
+        const sent = new Map<number, { on: boolean; at: number }>();
+        // The view can show a button two ticks after it goes out. A second button in between would undo the first.
+        const setTo = (prayerIndex: number, on: boolean): void => {
+            const s = sent.get(prayerIndex), shown = prayOn(prayerIndex);
+            if (s && (shown === s.on || q.T() - s.at >= 2)) sent.delete(prayerIndex);
+            if ((sent.get(prayerIndex)?.on ?? shown) === on) return;
+            sent.set(prayerIndex, { on, at: q.T() });
+            void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
+        };
+        const prayerHold = holdSessionPrayer(q.s.sdk);
         try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
@@ -2965,23 +2970,10 @@ try {
             const attackTick = (fresh || predicted) && d === 3 && s.x === p.worldX && s.z === p.worldZ;
             const stepOnCadence = (fresh || predicted) && !attackTick;
             const retreatTick = !fresh && !predicted && ((lastAtk > 0 && now - lastAtk === cad - 2 && d < 3) || (lastAtk < 0 && d < 3));
-            const keepOffence = !attackTick && !retreatTick && !stepOnCadence && lastAtk > 0 && now - lastAtk === 1;
-            const protectOn = pmOn() || now - lastRestore <= 1;
-            const needFlick = protectOn && now - lastFlick >= (attackTick ? 2 : 3);
-            const plan = kitePrayerOps({
-                attackTick,
-                retreatTick: retreatTick || stepOnCadence,
-                keepOffence,
-                protectOn,
-                offenceOn,
-                points: points(),
-                offence,
-                needFlick,
-            });
-            for (const idx of plan.toggles) sendToggle(idx);
-            if (!protectOn && plan.toggles.includes(PFMAGIC)) lastRestore = now;
-            if (plan.flicked) { flicks++; lastFlick = now; }
-            offenceOn = plan.nextOffenceOn;
+            const pray = kitePrayers({ sinceAttack: fresh || predicted ? 0 : lastAtk > 0 ? now - lastAtk : undefined, attackTick, points: points(), hp: q.hp() });
+            // The buttons go out before the attack or the step, because a button ends both.
+            setTo(PFMAGIC, pray.protect);
+            if (strength !== undefined) setTo(strength, pray.strength);
             if (fresh || predicted) {
                 lastAtk = fresh ? now : lastAtk + cad;
                 cad = fresh && a === ATTACK ? 6 : 4;
@@ -3002,11 +2994,11 @@ try {
             await q.waitTicks(1);
         }
         } finally {
-            for (const idx of offence) if (prayOn(idx)) sendToggle(idx);
-            if (!demon() && pmOn()) sendToggle(PFMAGIC);
-            prayerHold?.release();
+            setTo(PFMAGIC, false);
+            if (strength !== undefined) setTo(strength, false);
+            prayerHold.release();
         }
-        return { blows, waves, demonMelee, inRange, flicks, hpMin };
+        return { blows, waves, demonMelee, inRange, hpMin };
     };
     if (FROM < 140) {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
@@ -3024,11 +3016,12 @@ try {
         if (q.hp() < entryHp) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
-            if (q.prayerGuardOn()) await q.waitUntil(() => pmOn(), 5);
-            if (meleeFight && !q.prayerGuardOn() && !pmOn()) {
-                await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
+            if (meleeFight && !inBattle()) {
+                // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too.
+                if (points() < MM_SIGIL_POINTS) await prayAtStatue(MM_SIGIL_POINTS, true);
+                if (points() < MM_SIGIL_POINTS) await q.fail(`too few prayer points for the demon: ${points()}`);
+                if (!q.prayerGuardOn() && !pmOn()) await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
             }
-            if (meleeFight && !pmOn()) await q.fail('no magic protection before sigil');
             // The teleport timer does not outlive a logout: a sigil still worn comes off first.
             const wornSigil = inBattle() ? undefined : q.s.sdk.getEquipment().find((i: any) => i?.id === ITEM.sigil);
             if (wornSigil) await q.step('sigil off', () => q.s.direct({ type: 'useEquipmentItem', slot: wornSigil.slot, optionIndex: 1, reason: 'SDK' } as any), () => q.has(ITEM.sigil), 4, 3);
@@ -3081,7 +3074,7 @@ try {
                 blows = k.blows;
                 fightTicks = q.T() - t0;
                 if (demon()) await q.fail('demon: not dead');
-                console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} flicks=${k.flicks} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
+                console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
             }
             for (let t = 0; t < 1500 && !meleeFight; t++) {
                 await q.guard('demon');
@@ -3159,7 +3152,6 @@ try {
         }
         const dropPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
-            if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
             await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
         } finally {
             dropPfm?.release();
