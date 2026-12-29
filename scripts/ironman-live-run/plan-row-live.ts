@@ -1039,7 +1039,7 @@ export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 
 }
 
 /** The longest quiet part of a logged-out wait. The supervisor ends a worker after STALL_MS (15 min) with no output and no
- *  status write (packages/practice/src/supervise.ts), and a camped site holds a login for up to SITE_GATE_MAX_MS (30 min). */
+ *  status write (packages/practice/src/supervise.ts), and a camped site holds a login longer (site-census.ts waitSiteClear). */
 export const OFFLINE_WAIT_LINE_MS = 5 * 60_000;
 /** Runs the logged-out wait `wait` and calls `line` with the waited ms each `everyMs` until it ends. */
 export async function withWaitLines<T>(line: (waitedMs: number) => void, wait: () => Promise<T>, everyMs = OFFLINE_WAIT_LINE_MS): Promise<T> {

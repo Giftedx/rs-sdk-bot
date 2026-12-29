@@ -113,6 +113,15 @@ export function cheapestSite<K extends string>(ticks: Readonly<Record<K, number>
 
 /** The longest logged-out wait for a camped site to clear. After it the rerun logs in as before. */
 export const SITE_GATE_MAX_MS = 30 * 60_000;
+/**
+ * The sites where the other players kill. A login beside them can end the run, and the wait costs no board tick, so the
+ * gate holds longer there, and one failed census does not open it. A live census had five players at combat 123 to 126 on
+ * the way out of the Wilderness course while an Iron Man waited.
+ */
+const KILLER_SITES: ReadonlySet<ResourceSite> = new Set<ResourceSite>(['wild-course', 'bone-yard']);
+export const KILLER_GATE_MAX_MS = 6 * 60 * 60_000;
+/** The failed censuses in a row that open the gate of a killer site: the feed is down, and no later look tells more. */
+export const KILLER_FEED_ERRORS = 20;
 /** The time between two censuses of a camped site. */
 export const SITE_GATE_INTERVAL_MS = 30_000;
 
@@ -146,21 +155,29 @@ export interface SiteGateOptions {
 /**
  * Waits logged out until no other player stands at `site`: SITE_CLEAR_LOOKS censuses in a row with no other player end the
  * gate. A feed failure ends the gate, so the rerun logs
- * in as it did with no census. At most `maxMs`.
+ * in as it did with no census. At a killer site it takes KILLER_FEED_ERRORS failures in a row. At most `maxMs`.
  */
 export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult> {
     const read = o.read ?? (() => readWorldRoster());
     const now = o.now ?? Date.now;
-    const maxMs = o.maxMs ?? SITE_GATE_MAX_MS;
+    const killers = KILLER_SITES.has(o.site), maxErrors = killers ? KILLER_FEED_ERRORS : 1;
+    const maxMs = o.maxMs ?? (killers ? KILLER_GATE_MAX_MS : SITE_GATE_MAX_MS);
     const intervalMs = Math.max(1, o.intervalMs ?? SITE_GATE_INTERVAL_MS);
     const start = now();
     let samples = 0;
-    let others: string[] = [], empty = 0;
+    let others: string[] = [], empty = 0, errors = 0;
     for (;;) {
         if (o.stop?.()) return { end: 'stopped', samples, waitedMs: now() - start, others };
         try {
             others = playersIn(await read(), siteBox(o.site, o.combat), o.exclude);
+            errors = 0;
         } catch (e) {
+            // An unread site is not an empty one.
+            empty = 0;
+            if (++errors < maxErrors && now() - start + intervalMs <= maxMs) {
+                await o.sleep(intervalMs);
+                continue;
+            }
             return { end: 'feed-error', samples, waitedMs: now() - start, others, error: String(e instanceof Error ? e.message : e) };
         }
         samples++;
