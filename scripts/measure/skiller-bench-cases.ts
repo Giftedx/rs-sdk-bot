@@ -2162,8 +2162,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['59', 'CAP=6000'], timeoutMs: 120_000, bankSeen: true,
       pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=54 /.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 56 },
-        current: { Hitpoints: 73 }, varps: { 43: 1, 102: 36, 394: 54, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 70, Strength: 70, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 56 },
+        current: { Hitpoints: 66 }, varps: { 43: 1, 102: 36, 394: 54, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 175, count: 1 }, { id: 329, count: 1 }, { id: 995, count: 4000 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }] },
     },
     // Public Overall. The helper stages the tradeable kit. Haggis keeps the staff and pebble from Lost City and Waterfall.
