@@ -28,7 +28,8 @@ test('the mirror is fair: neither side wins by its place', () => {
 
 test('the builds rank as on the bench: potions and the lean kit win, the mage and cheaper armour lose', () => {
     for (const kit of ['tribrid-pots', 'tribrid-lean']) { const s = series(kit, 'tribrid', {}, {}, 400); expect(s.winsA).toBeGreaterThan(s.winsB); }
-    expect(series('mage', 'tribrid', {}, {}, 400).winRateA).toBeLessThan(0.1);
+    // 4,000 fights: the mage wins 9 to 10% of them, and 400 fights read that rate to 1.5% only.
+    expect(series('mage', 'tribrid', {}, {}, 4_000).winRateA).toBeLessThan(0.1);
     expect(series('tribrid-mithril', 'tribrid', {}, {}, 400).winRateA).toBeLessThan(0.1);
 });
 

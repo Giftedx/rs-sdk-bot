@@ -233,7 +233,8 @@ async function conductor() {
     const balcony = loc(5186, 3548, 3543);
     await operate('balcony', balcony, () => z() < 3543);
     await climb(loc(1747, 3548, 3539), 2);
-    await operate('repair conductor', loc(5176, 3548, 3536), () => stage() === 4);
+    // The Repair option does nothing: the rod goes on the broken conductor (fenk_castle.rs2).
+    await q.step('repair conductor', () => q.useOnLoc(4201, loc(5176, 3548, 3536)), () => stage() === 4, 18);
     await closePage();
     await climb(loc(1746, 3548, 3539), 1);
     await operate('leave balcony', balcony, () => z() >= 3543);

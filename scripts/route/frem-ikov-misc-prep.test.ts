@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
+import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
 import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
@@ -158,7 +159,7 @@ test('the gold ring is Make 1 on slot 0 of the furnace ring menu, a component th
 });
 
 test('shouldFireMsbSpec enforces Rev 289 35% energy, >=2 arrows, MSB worn, fresh target HP, and 3t cooldown', () => {
-    const base = { weaponId: 861, ammoCount: 100, energy: 350, enabled: 0, targetHp: 29, now: 100, lastSpecAt: 90 };
+    const base = { weaponId: 861, ammoCount: 100, energy: MSB_SPECIAL_COST, enabled: 0, targetHp: 29, now: 100, lastSpecAt: 90 };
     expect(shouldFireMsbSpec(base)).toBe(true);
     expect(shouldFireMsbSpec({ ...base, targetHp: null })).toBe(true);
     expect(shouldFireMsbSpec({ ...base, energy: 349 })).toBe(false);

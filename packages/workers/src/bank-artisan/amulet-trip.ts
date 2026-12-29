@@ -5,6 +5,7 @@ import { countById } from '../../../core/src/inventory-count';
 import { componentId } from '../../../core/src/logout';
 import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { WOOLLY_SHEEP } from '../../../core/src/gather';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { dismissDialogs } from './burst';
 import { jewelleryMenu, jewelleryRecipes, PVP_JEWELLERY_PIPELINES } from './crafting';
@@ -20,7 +21,6 @@ const LUMBRIDGE_SHEEP_PEN = { x: 3211, z: 3262, level: 0 } as const;
 const LUMBRIDGE_SPIN_WHEEL = { x: 3209, z: 3213, level: 1 } as const;
 const LUMBRIDGE_SOUTH_STAIRS = { x: 3206, z: 3209 } as const;
 const GOLD_ROCK_IDS: readonly number[] = [2098, 2099];
-const WOOLLY_SHEEP_NPC_ID = 43;
 export const GOLD_ORE = 444, GOLD_BAR = 2357, AMULET_MOULD = 1595, SHEARS = 1735, WOOL = 1737, BALL_OF_WOOL = 1759;
 export const CHISEL = 1755, COSMIC_RUNE = 564, NECKLACE_MOULD = 1597;
 export const RUBY = 1603;
@@ -191,10 +191,10 @@ export async function spinOneWool(s: Session, to: AmuletWalk, deadlineTick: numb
             const shears = inv(s).find(i => i.id === SHEARS);
             if (!shears) throw Error('missing shears for the amulet');
             const sheep = (s.sdk.getState()?.nearbyNpcs ?? [])
-                .filter(n => n.id === WOOLLY_SHEEP_NPC_ID && n.reachable !== false)
+                .filter(n => WOOLLY_SHEEP.includes(n.id) && n.reachable !== false)
                 .sort((a, b) => a.distance - b.distance)[0]
                 ?? (s.sdk.getState()?.nearbyNpcs ?? [])
-                    .filter(n => n.id === WOOLLY_SHEEP_NPC_ID)
+                    .filter(n => WOOLLY_SHEEP.includes(n.id))
                     .sort((a, b) => a.distance - b.distance)[0];
             if (!sheep) {
                 await waitTicks(s, 2);

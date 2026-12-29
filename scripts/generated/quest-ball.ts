@@ -289,7 +289,7 @@ try {
 
         // 3. The basement: the ladder, the gate (gloves worn), the cupboard: Open, then Search gives the magnet (2).
         const gate = () => q.findLoc(l => l.x === GATE.x && (l.z === GATE.z || l.z === GATE.z + 1) && /gate/i.test(l.name));
-        if (FROM < 2 || (FROM < 3 && !q.has(ITEM.magnet))) {
+        if (FROM < 3 && !q.has(ITEM.magnet)) {
             const gloved = () => q.s.sdk.getEquipment().some((e: any) => e.id === ITEM.gloves);
             const gloves = q.inv().find((i: any) => i.id === ITEM.gloves);
             if (!gloved() && gloves) await q.s.bot.equipItem(gloves);

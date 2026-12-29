@@ -5,6 +5,7 @@ import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect 
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
+import { COWS } from '../../../core/src/gather';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitUntil } from '../../../core/src/ticks';
@@ -840,6 +841,9 @@ export const MEATS = [
     { item: 2138, npc: 41, x: 2691, z: 3273, name: 'raw chicken' },
 ] as const;
 
+// The NPC ids that a meat comes from. Bears are only the grizzly of BEAR_SPAWNS.
+const MEAT_NPCS: Readonly<Record<(typeof MEATS)[number]['item'], readonly number[]>> = { 2132: COWS, 2134: [86, 87, 446], 2136: [105], 2138: [41] };
+
 type Meat = Omit<(typeof MEATS)[number], 'x' | 'z'> & { x: number; z: number };
 
 const DRAYNOR_MEATS: readonly Meat[] = MEATS.map(m => ({
@@ -1227,7 +1231,7 @@ export async function runDruidMeats(
             const target = () =>
                 state()?.nearbyNpcs.find(
                     n =>
-                        n.id === m.npc &&
+                        MEAT_NPCS[m.item].includes(n.id) &&
                         ((m.npc !== 105 && m.npc !== 41) || n.reachable === true) &&
                         !n.inCombat &&
                         (n.hp == null || n.maxHp == null || n.hp >= n.maxHp) &&

@@ -10,7 +10,7 @@ const world=createWorld({transports,doors:[],pathLength:(a,b)=>a.level===b.level
 const account={skills:{},varps:{},items:[]};
 
 for(const [name,from,to] of [
- ['Zanaris exit',{x:3222,z:9588,level:0},{x:3201,z:3169,level:0}],
+ ['Zanaris exit',{x:2454,z:4468,level:0},{x:3201,z:3169,level:0}],
  ['Wizard Tower down',{x:3104,z:3162,level:0},{x:3104,z:9576,level:0}],
  ['Wizard Tower up',{x:3103,z:9576,level:0},{x:3105,z:3162,level:0}],
  ['KBD ladder',{x:3017,z:3849,level:0},{x:3069,z:10255,level:0}],

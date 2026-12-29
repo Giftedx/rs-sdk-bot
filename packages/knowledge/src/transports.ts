@@ -51,7 +51,7 @@ export const NAMED_TRANSPORT_FILES: Record<string, string[]> = {
     'scripts/areas/monastery/scripts/prayer_guild.rs2': ['monasteryladder'],
     'scripts/minigames/game_ranging/scripts/ranging_guild_door.rs2': ['ranging_guild_door'],
     'scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2': ['loc_2188', 'loc_2189', 'domeladderdown'],
-    'scripts/areas/area_mage_arena/scripts/mage_arena.rs2': ['magearena_ladder_to_cellar', 'magearena_ladder_from_cellar'],
+    'scripts/areas/area_lostcity/scripts/zanaris_exit.rs2': ['zanarisladderout2'],
     'scripts/areas/area_wilderness/scripts/lava_maze.rs2': ['loc_1766', 'wildymirrorladdertop2', 'loc_1768'],
     'scripts/areas/area_gnome/scripts/brimstail_cave.rs2': ['gnome_caveentrance', 'gnome_caveladder'],
     'scripts/areas/area_karamja/scripts/misc_locs.rs2': ['volcano_entrance', 'climbing_rope2'],

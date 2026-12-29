@@ -979,8 +979,8 @@ export interface MeleeBossFlickIO {
 }
 
 /**
- * Stateful per-fight controller for zero-drain 3-prayer melee boss flicking (PFM + highest unlocked Strength &
- * Attack prayers). Releases the session prayer hold and disables active offensive prayers in `release()`, leaving
+ * Stateful per-fight controller for the 3 prayers of a short melee boss fight (PFM + highest unlocked Strength &
+ * Attack prayers). They drain a point in about 1.7 ticks, so a long hunt uses prayer-guard/pulse.ts. Releases the session prayer hold and disables active offensive prayers in `release()`, leaving
  * the protection prayer untouched so prayer-guard resumes seamlessly.
  */
 export function createMeleeBossFlick(io: MeleeBossFlickIO): { tick(dialogOpen: boolean): boolean; release(): boolean } {

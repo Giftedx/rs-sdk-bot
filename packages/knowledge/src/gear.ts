@@ -10,7 +10,7 @@ export const BONUS_PARAMS = {
 } as const;
 export type Bonus = (typeof BONUS_PARAMS)[keyof typeof BONUS_PARAMS];
 export const BONUSES = Object.values(BONUS_PARAMS) as Bonus[];
-export type Skill = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic' | 'slayer';
+export type Skill = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic' | 'slayer' | 'agility';
 
 export interface Gear {
     id: number;
@@ -46,10 +46,14 @@ export function parseStaffItems(files: readonly { text: string }[]): Set<string>
 const QUESTS: Record<string, string> = {
     death_equiproom: 'Death Plateau',
     zanaris: 'Lost City', heroes: "Hero's Quest", regicide: 'Regicide', legends: "Legends Quest", dragon_slayer: 'Dragon Slayer', viking: 'The Fremennik Trials',
+    mm: 'Monkey Madness', deserttreasure: 'Desert Treasure', roving_elves: 'Roving Elves',
 };
 // The token "slayer" in levelrequire_dragon_slayer_quest_defence belongs to the quest.
 const LABEL_SKILLS: readonly Skill[] = ['attack', 'strength', 'defence', 'ranged', 'magic'];
 const WIELD_SKILLS: ReadonlySet<string> = new Set([...LABEL_SKILLS, 'slayer']);
+
+/** crystal_equipment.constant: ^crystal_equip_level and ^crystal_equip_agility (gear.test.ts reads them from the content). */
+const CRYSTAL_LEVEL = 70, CRYSTAL_AGILITY = 50;
 
 // `[opheld2,<item>] @levelrequire_<label>(<levels...>, last_slot);` -> the levels in the order the label names its skills.
 export function parseRequirements(files: readonly { text: string; file: string }[]): Map<string, Gear['requires']> {
@@ -57,6 +61,12 @@ export function parseRequirements(files: readonly { text: string; file: string }
     for (const { text, file } of files) {
         const lines = text.split(/\r?\n/);
         lines.forEach((line, i) => {
+            // crystal_equipment.rs2 checks the quest and both levels in its own label: Ranged for the bow, Defence for the shield.
+            const crystal = /^\[opheld2,(roving_crystal_(bow|shield)_\w+)\]\s*@crystal_equip\(last_slot\);/.exec(line);
+            if (crystal) {
+                out.set(crystal[1]!, { skills: { [crystal[2] === 'bow' ? 'ranged' : 'defence']: CRYSTAL_LEVEL, agility: CRYSTAL_AGILITY }, quest: QUESTS.roving_elves, src: `${file}:${i + 1}` });
+                return;
+            }
             let m = /^\[opheld2,(\w+)\]\s*@levelrequire_(\w+)\(([^)]*)\)/.exec(line);
             let quest: string | undefined, at = i;
             if (!m) {
@@ -130,7 +140,7 @@ const QUEST_ONLY_GEAR_GATES: Readonly<Record<string, Gear['requires']>> = {
     cape_of_legends: { skills: {}, quest: 'Legends Quest', note: 'Sold only in Legends Guild shop (requires Legends Quest)' },
 };
 
-export function buildGear(blocks: ConfigBlock[], pack: Map<number, string>, requirements: Map<string, Gear['requires']>, pvpSpecials: Set<string>, defaults = new Map<string, number>(), staff = new Set<string>()): Gear[] {
+export function buildGear(blocks: ConfigBlock[], pack: Map<number, string>, requirements: Map<string, Gear['requires']>, pvpSpecials: Set<string>, defaults = new Map<string, number>(), staff = new Set<string>(), constants: ReadonlyMap<string, number> = new Map()): Gear[] {
     const ids = invert(pack);
     const out: Gear[] = [];
     for (const b of blocks) {
@@ -139,7 +149,7 @@ export function buildGear(blocks: ConfigBlock[], pack: Map<number, string>, requ
         if (!slot || id === undefined) continue;
         const bonuses = Object.fromEntries(BONUSES.map(k => [k, 0])) as Record<Bonus, number>;
         const rawParam = (key: string) => { const v = b.props.param?.find(p => p.startsWith(key + ',')); return v?.slice(key.length + 1).trim(); };
-        const param = (key: string) => { const v = rawParam(key); return v === undefined ? undefined : Number(v); };
+        const param = (key: string) => { const v = rawParam(key); return v === undefined ? undefined : v.startsWith('^') ? constants.get(v.slice(1)) : Number(v); };
         for (const [key, name] of Object.entries(BONUS_PARAMS)) bonuses[name] = param(key) ?? 0;
         // A special weapon with no sa_energy costs the param's default; a weapon with no attackrate attacks at its default.
         const special = pvpSpecials.has(b.name) || param('sa_energy') !== undefined || rawParam('specwep') === '^true';

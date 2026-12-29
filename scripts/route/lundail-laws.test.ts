@@ -231,13 +231,13 @@ test('a self-fund trip that stopped goes on with its notes, natures and coins, a
     expect(at(3, 40, { 847: 401 })).toMatchObject({ eligible: true, seedCoins, naturesHeld: 0, naturesNeeded: casts - 40 });
 });
 
-// The Wilderness from the Deserted Keep lever to Lundail's cellar: three webs, two ladders, a lever. A walk that meets a
+// The Wilderness from the Deserted Keep lever to Lundail's cellar: three webs and three levers. A walk that meets a
 // web which stands has no way.
 function lundailWorld(x: number, z: number, worn: number) {
     const at = { worldX: x, worldZ: z, level: 0 }, labels: string[] = [];
     const web = (wx: number, wz: number) => ({ id: 733, x: wx, z: wz, name: 'Web', optionsWithIndex: [{ text: 'Slash', opIndex: 1 }] });
     const webs = [web(3158, 3951), web(3095, 3957), web(3093, 3957)];
-    const locs = [...webs, { id: 2871, x: 3091, z: 3957, name: 'Ladder' }, { id: 2872, x: 2542, z: 4713, name: 'Ladder' }, { id: 1815, x: 3153, z: 3923, name: 'Lever' }];
+    const locs = [...webs, { id: 5959, x: 3090, z: 3956, name: 'Lever' }, { id: 5960, x: 2539, z: 4712, name: 'Lever' }, { id: 1815, x: 3153, z: 3923, name: 'Lever' }];
     // Web k stands between room k and room k + 1: the lever, the way, the gap between the two webs, the hut.
     const room = (p: { x: number; z: number }) => p.z > 10000 ? -30 : p.z > 4600 ? -10 : p.z < 3500 ? -20 : inLundailHut({ worldX: p.x, worldZ: p.z, level: 0 }) ? (p.x <= 3092 ? 3 : 2) : p.x > 3085 && p.z <= 3950 ? 0 : 1;
     const go = (p: { x: number; z: number }) => {
@@ -246,7 +246,7 @@ function lundailWorld(x: number, z: number, worn: number) {
         for (let k = Math.min(from, to); k < Math.max(from, to); k++) if (locs.includes(webs[k]!)) throw Error(`web ${k + 1} stands on the way to ${p.x},${p.z}`);
         Object.assign(at, { worldX: p.x, worldZ: p.z });
     };
-    const lands: Record<number, [number, number]> = { 2871: [2543, 4713], 2872: [3091, 3958], 1815: [2562, 3311], 2307: [2998, 3916], 1755: [3005, 3962] };
+    const lands: Record<number, [number, number]> = { 5959: [2539, 4712], 5960: [3090, 3956], 1815: [2562, 3311], 2307: [2998, 3916], 1755: [3005, 3962] };
     const st = () => ({ tick: 1, player: at, equipment: [{ id: worn }], nearbyNpcs: [], gameMessages: [], bank: { isOpen: false, items: [] } });
     const q = {
         s: {
@@ -301,7 +301,7 @@ function fakeLaps(world: ReturnType<typeof lundailWorld>, laps: number, fail?: s
 }
 
 test('the laps of the Wilderness course lie between the webs of the hut and the lever, and a stopped trip goes on with them', async () => {
-    const out = ['to lundail ladder up', 'op 2872', 'op 733', 'op 733', 'laps 4', 'op 2307', 'to wildy web 1 out', 'op 733', 'to wildoutlever lundail', 'op 1815'];
+    const out = ['to lundail lever out', 'op 5960', 'op 733', 'op 733', 'laps 4', 'op 2307', 'to wildy web 1 out', 'op 733', 'to wildoutlever lundail', 'op 1815'];
     const cellar = lundailWorld(2535, 4719, RUNE_SCIMITAR);
     await lundailWayOut(cellar.q, RUNE_SCIMITAR, fakeLaps(cellar, 4));
     expect(cellar.labels).toEqual(out);
@@ -373,11 +373,11 @@ test('the alch row runs the laps that the quests to Troll Romance leave to Agili
     expect(pendingQuestMagicXp(() => false, parseLateQuests('Horror from the Deep'))).toBe(pendingQuestMagicXp(() => false) - 116_550);
 });
 
-test('a trip that stopped in the cellar with nothing left to buy leaves by the ladder, not by the Ardougne lever', async () => {
+test('a trip that stopped in the cellar with nothing left to buy leaves by the lever of the cellar, not by the Ardougne lever', async () => {
     const world = lundailWorld(2535, 4719, RUNE_SCIMITAR);
     let banked: Record<number, number> | undefined;
     await acquireCosmicRunes(world.q, { [RUNE_SCIMITAR]: 1 }, 0, 0, [], { onGundaiBanked: (info) => { banked = info.bank; } });
-    expect(world.labels).toEqual(['to lundail ladder up', 'op 2872', 'op 733', 'op 733', 'to wildy web 1 out', 'op 733', 'to wildoutlever lundail', 'op 1815']);
+    expect(world.labels).toEqual(['to lundail lever out', 'op 5960', 'op 733', 'op 733', 'to wildy web 1 out', 'op 733', 'to wildoutlever lundail', 'op 1815']);
     expect(world.at).toMatchObject(ARDOUGNE_LEVER);
     expect(banked).toBeDefined();
     // On the surface a trip with nothing to buy does not start.

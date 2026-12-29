@@ -334,10 +334,10 @@ test('HUNT_PRESETS and resolveHuntSpots cover rev 289 Wilderness hotspots and re
 test('planWildernessEscape, wildernessCombatMargin, and assessWildernessThreat handle glory/tele/deep exits and PJ/multi risk', () => {
     expect(planWildernessEscape({ x: 3094, z: 3750 }, { glory: true, teleport: true }).kind).toBe('glory');
     expect(planWildernessEscape({ x: 3094, z: 3670 }, { glory: false, teleport: true }).kind).toBe('teleport');
-    // At Mage Bank (level 55) or Deserted Keep (level 51), cellar ladder / lever beat walking 200+ tiles south.
+    // At Mage Bank (level 55) or Deserted Keep (level 51), a lever beats walking 200+ tiles south.
     const mageBank = planWildernessEscape({ x: 3096, z: 3956 }, { glory: true, teleport: true });
-    expect(mageBank.kind).toBe('ladder');
-    expect(mageBank.loc?.id).toBe(2871);
+    expect(mageBank.kind).toBe('lever');
+    expect(mageBank.loc?.id).toBe(5959);
     expect(mageBank.web?.id).toBe(733);
     expect(planWildernessEscape({ x: 3150, z: 3925 }, { glory: true, teleport: false }).loc?.id).toBe(1815);
     // Walking south near Lava Maze surfaces the Lava Maze gate obstacle on path.

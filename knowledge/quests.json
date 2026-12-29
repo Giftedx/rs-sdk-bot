@@ -537,19 +537,28 @@
  },
  {
   "varp": "waterfall_quest",
-  "folder": "quest_deserttreasure",
+  "folder": "quest_waterfall",
   "complete": 10,
   "questPoints": 1,
-  "xp": [],
+  "xp": [
+   {
+    "skill": "attack",
+    "xp": 13750,
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:500"
+   },
+   {
+    "skill": "strength",
+    "xp": 13750,
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:501"
+   }
+  ],
   "src": "scripts/general/scripts/quests.rs2:198",
   "takes": [
-   1523,
-   4654,
-   4655,
-   4656,
-   4674
+   293,
+   295,
+   296
   ],
-  "giveSlots": 27
+  "giveSlots": 12
  },
  {
   "varp": "grail",
@@ -1960,13 +1969,22 @@
  },
  {
   "varp": "feud_var",
-  "folder": null,
+  "folder": "quest_feud",
   "complete": 28,
   "questPoints": 1,
   "xp": [],
   "src": "scripts/general/scripts/quests.rs2:333",
-  "takes": [],
-  "giveSlots": 0
+  "takes": [
+   1925,
+   4590,
+   4591,
+   4593,
+   4601,
+   4604,
+   4606,
+   4607
+  ],
+  "giveSlots": 10
  },
  {
   "varp": "onesmallfavour",

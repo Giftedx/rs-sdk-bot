@@ -2927,7 +2927,7 @@
    "source": "research/quest-plan.md section 1g: scripts/generated/quest-dragon.ts, preset quest_dragon (beside the Guild master; every skill 99, 46 QP of quest varps, rune helm, body, legs, scimitar), lockstep bench case quester:quest:dragon at seeds 7, 8 and 9: 1,330, 1,355, 1,305 ticks (floor = best seed, realistic = worst seed; research/aio-bench.md \"Planner quest rows\"); Guild master to Elvarg's death (quest complete), the walk to the Champions' Guild not counted; helper items 12,000 coins, 3 planks, 12 nails, hammer, mind bomb, unfired bowl, lobster pot, silk, teleport runes; XP: quest_dragon.rs2:33-34 (CODE-READ)",
    "supplies": [
     {
-     "item": "dragonfire shield",
+     "item": "anti-dragon shield",
      "itemId": 1540,
      "count": 1
     },
@@ -4650,7 +4650,7 @@
      "relogs": { "count": { "floor": 2, "realistic": 2 }, "evidence": "MEASURED", "source": "Two relogs between equipping at Varrock East, Velrak and Slayer." },
      "supplies": [
       { "item": "abyssal whip", "itemId": 4151, "count": 1 },
-      { "item": "dragonfire shield", "itemId": 1540, "count": 1 },
+      { "item": "anti-dragon shield", "itemId": 1540, "count": 1 },
       { "item": "super strength(3)", "itemId": 157, "count": 24 },
       { "item": "games necklace(8)", "itemId": 3853, "count": 8 },
       { "item": "shark", "itemId": 385, "count": 8 },

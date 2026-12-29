@@ -394,8 +394,8 @@ export async function reachMageArena(spec: Session, start: number, deadline: num
  }
 
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) < 4500) {
-  const ladder = findLocBy(spec, l => l.id === 2871 || /ladder/i.test(l.name));
-  if (ladder) await spec.direct({ type: 'interactLoc', x: ladder.x, z: ladder.z, locId: ladder.id, optionIndex: 1, reason: 'SDK' });
+  const lever = findLocBy(spec, l => l.id === 5959);
+  if (lever) await spec.direct({ type: 'interactLoc', x: lever.x, z: lever.z, locId: lever.id, optionIndex: 1, reason: 'SDK' });
   await waitTicks(spec, 1);
  }
 

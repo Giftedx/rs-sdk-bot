@@ -13,7 +13,7 @@ import { buildTransports, parseTransportHandlers, monkLadderSpawn, NAMED_TRANSPO
 import { classifyDoor, lockedDoorRows, parseTriggers, openedTeamDoor,type OpenDoorVariant,type DoorKind, type DoorNeed } from './doors';
 import { buildDbTables } from './dbtables';
 import { buildSkillActions } from './skills';
-import { buildQuests, parseConstants } from './quests';
+import { buildQuests, parseConstants, questJournalLabel } from './quests';
 import { parseDrops, parseDropProcs, expandProcItems } from './drops';
 import { parseScriptSources, parseShopNpcs, questNames, type GearSources } from './gear-sources';
 
@@ -44,7 +44,14 @@ const certs = [...objPack.values()].filter(n => n.startsWith('cert_')).length;
 const requireFiles = scriptFiles.filter(s => s.file.includes('/levelrequire/')
     || (s.text.includes('[opheld2,') && s.text.includes('~equip(')));
 const pvpSpecialFile = 'scripts/skill_combat/scripts/pvp/pvp_special_attack.rs2';
-const gear = buildGear(objBlocks, objPack, parseRequirements(requireFiles), parsePvpSpecials(readScript(pvpSpecialFile)), paramDefaults(blocksOf('.param')), parseStaffItems(scriptFiles));
+// Quest stage constants (`^priestperil_find_drezel_key = 5`): door thresholds, the quest table and the gear params read them.
+const questFile = 'scripts/general/configs/quest.constant';
+const questConstants = parseConstants(read(questFile), questFile);
+for (const cf of filesByExt.get('.constant')!) {
+    if (cf === questFile) continue;
+    for (const [k, v] of parseConstants(read(cf), cf)) if (!questConstants.has(k)) questConstants.set(k, v);
+}
+const gear = buildGear(objBlocks, objPack, parseRequirements(requireFiles), parsePvpSpecials(readScript(pvpSpecialFile)), paramDefaults(blocksOf('.param')), parseStaffItems(scriptFiles), new Map([...questConstants].map(([k, v]) => [k, v.value])));
 
 const npcSpawns: Spawn[] = [];
 const locSpawns: LocSpawn[] = [];
@@ -88,13 +95,6 @@ const { edges, unmatchedAngles } = buildTransports(handlers, locSpawns, locPack,
 // A diagonal door (shape 9, the north door of Juliet's house at 3160,3440) blocks its whole tile; the export
 // leaves it out, so it is kept here with its shape and core/src/pathcache.ts opens it.
 const locIds=new Map([...locPack].map(([id,name])=>[name,id]));
-// Quest stage constants (`^priestperil_find_drezel_key = 5`): door thresholds and the quest table read them.
-const questFile = 'scripts/general/configs/quest.constant';
-const questConstants = parseConstants(read(questFile), questFile);
-for (const cf of filesByExt.get('.constant')!) {
-    if (cf === questFile) continue;
-    for (const [k, v] of parseConstants(read(cf), cf)) if (!questConstants.has(k)) questConstants.set(k, v);
-}
 const lockedDoors = lockedDoorRows(blocksOf('.dbrow'));
 const doorMetaCache = new Map<string, { c: ReturnType<typeof classifyDoor>; openName?: string; openId?: number } | null>();
 const doorMetaFor = (name: string) => {
@@ -174,7 +174,7 @@ const doorKinds: Record<string, number> = {};
 for (const d of doors) doorKinds[d.kind] = (doorKinds[d.kind] ?? 0) + 1;
 
 const questListFile = 'scripts/player/interfaces/questlist.if';
-const questListNames = new Map(parseConfigs(read(questListFile), questListFile).filter(b => b.props.buttontype?.[0] === 'normal' && b.props.text?.[0]).map(b => [b.name, b.props.text![0]!] as const));
+const questListNames = new Map(parseConfigs(read(questListFile), questListFile).filter(b => b.props.buttontype?.[0] === 'normal' && b.props.text?.[0]).map(b => [b.name, questJournalLabel(b.name, b.props.text![0]!)] as const));
 const spawnsByNpc = new Map(npcs.map(n => [n.debugname, n.spawns.map(s => ({ x: s.x, z: s.z, level: s.level }))] as const));
 const scriptSources = parseScriptSources(scriptFiles, new Map(gear.map(g => [g.debugname, g.id] as const)), questNames(quests.quests, questListNames));
 const gearSources: GearSources = {

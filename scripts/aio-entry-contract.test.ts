@@ -16,7 +16,7 @@ const root=resolve(import.meta.dir,'..');
 
 test('travel and prayer recovery workers dispatch through AIO with the worker argument contract',()=>{
  expect(resolveLogisticsStep('walk-edge')).toEqual({script:'scripts/aio-logistics.ts',args:['walk-edge'],env:{}});
- expect(resolveLogisticsStep('restore-prayer',['ALTAR=3243,3205'])).toEqual({script:'scripts/aio-logistics.ts',args:['restore-prayer'],env:{ALTAR:'3243,3205'}});
+ expect(resolveLogisticsStep('restore-prayer',['ALTAR=3243,3208'])).toEqual({script:'scripts/aio-logistics.ts',args:['restore-prayer'],env:{ALTAR: '3243,3208'}});
  expect(resolveLogisticsStep('cure-poison')).toEqual({script:'scripts/aio-logistics.ts',args:['cure-poison'],env:{}});
 });
 

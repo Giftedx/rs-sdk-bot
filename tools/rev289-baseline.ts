@@ -125,7 +125,8 @@ export function loadRev289Baseline(repoRoot = resolve(import.meta.dir, '..'), op
     const prayers = new Set<string>();
     for (const m of prayersText.matchAll(/^data=name,(.+)$/gm)) prayers.add(m[1]!.trim().toLowerCase());
 
-    const magicIf = read(join(content, 'scripts', 'skill_magic', 'interfaces', 'magic.if'));
+    // The normal spellbook and the Ancient Magicks.
+    const magicIf = [['skill_magic', 'interfaces', 'magic.if'], ['interfaces', 'magic_zaros.if']].map(p => read(join(content, 'scripts', ...p))).join('\n');
     const spells = new Set<string>();
     for (const m of magicIf.matchAll(/^text=Level\s+\d+\s*:\s*(.+)$/gm)) spells.add(m[1]!.trim().toLowerCase());
 

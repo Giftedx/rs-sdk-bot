@@ -307,7 +307,8 @@ if (import.meta.main) {
         ...fishingRows(files(join(scripts, 'skill_fishing', 'scripts', 'fishing_spots'), '.rs2'), read('skill_fishing/configs/fishing.obj'), read('skill_fishing/configs/fishing.struct')),
         ...agilityRows({
             gnome: read('skill_agility/scripts/gnome_course.rs2'),
-            barbarian: read('skill_agility/scripts/barbarian_course.rs2'),
+            // The wall into Falador shares the label of the course's wall and gives its own XP in this branch.
+            barbarian: read('skill_agility/scripts/barbarian_course.rs2').replace(/^if\(loc_type = castlecrumbly\) \{[^}]*\}/m, ''),
             wilderness: read('skill_agility/scripts/wilderness_course.rs2'),
             werewolf: read('skill_agility/scripts/werewolf_course.rs2'),
             skullball: read('skill_agility/scripts/werewolf_skullball.rs2'),

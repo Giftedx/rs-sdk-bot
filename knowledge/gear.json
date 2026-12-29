@@ -23761,11 +23761,16 @@
    "rangeStrength": 70,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:3"
   },
   "members": true,
   "tradeable": true,
@@ -23795,11 +23800,16 @@
    "rangeStrength": 70,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:4"
   },
   "members": true,
   "tradeable": false,
@@ -23829,11 +23839,16 @@
    "rangeStrength": 68,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:5"
   },
   "members": true,
   "tradeable": false,
@@ -23863,11 +23878,16 @@
    "rangeStrength": 66,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:6"
   },
   "members": true,
   "tradeable": false,
@@ -23897,11 +23917,16 @@
    "rangeStrength": 64,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:7"
   },
   "members": true,
   "tradeable": false,
@@ -23931,11 +23956,16 @@
    "rangeStrength": 62,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:8"
   },
   "members": true,
   "tradeable": false,
@@ -23965,11 +23995,16 @@
    "rangeStrength": 60,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:9"
   },
   "members": true,
   "tradeable": false,
@@ -23999,11 +24034,16 @@
    "rangeStrength": 58,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:10"
   },
   "members": true,
   "tradeable": false,
@@ -24033,11 +24073,16 @@
    "rangeStrength": 56,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:11"
   },
   "members": true,
   "tradeable": false,
@@ -24067,11 +24112,16 @@
    "rangeStrength": 54,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:12"
   },
   "members": true,
   "tradeable": false,
@@ -24101,11 +24151,16 @@
    "rangeStrength": 52,
    "prayer": 0
   },
-  "attackRate": null,
+  "attackRate": 5,
   "attackRange": 10,
-  "tier": null,
+  "tier": 70,
   "requires": {
-   "skills": {}
+   "skills": {
+    "ranged": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:13"
   },
   "members": true,
   "tradeable": false,
@@ -24134,7 +24189,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:14"
   },
   "members": true,
   "tradeable": true,
@@ -24163,7 +24223,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:15"
   },
   "members": true,
   "tradeable": false,
@@ -24192,7 +24257,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:16"
   },
   "members": true,
   "tradeable": false,
@@ -24221,7 +24291,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:17"
   },
   "members": true,
   "tradeable": false,
@@ -24250,7 +24325,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:18"
   },
   "members": true,
   "tradeable": false,
@@ -24279,7 +24359,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:19"
   },
   "members": true,
   "tradeable": false,
@@ -24308,7 +24393,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:20"
   },
   "members": true,
   "tradeable": false,
@@ -24337,7 +24427,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:21"
   },
   "members": true,
   "tradeable": false,
@@ -24366,7 +24461,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:22"
   },
   "members": true,
   "tradeable": false,
@@ -24395,7 +24495,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:23"
   },
   "members": true,
   "tradeable": false,
@@ -24424,7 +24529,12 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "defence": 70,
+    "agility": 50
+   },
+   "quest": "Roving Elves",
+   "src": "scripts/quests/quest_roving/scripts/crystal_equipment.rs2:24"
   },
   "members": true,
   "tradeable": false,
@@ -27052,7 +27162,8 @@
    "skills": {
     "attack": 60
    },
-   "src": "scripts/levelrequire/scripts/tier60.rs2:11"
+   "src": "scripts/levelrequire/scripts/tier60.rs2:11",
+   "quest": "Monkey Madness"
   },
   "members": true,
   "tradeable": true,
@@ -27240,7 +27351,8 @@
     "magic": 50,
     "attack": 50
    },
-   "src": "scripts/levelrequire/scripts/tier50.rs2:23"
+   "src": "scripts/levelrequire/scripts/tier50.rs2:23",
+   "quest": "Desert Treasure"
   },
   "members": true,
   "tradeable": true,

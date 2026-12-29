@@ -19,10 +19,10 @@ export interface PrayerAltar {
 }
 
 export const PRAYER_ALTARS: readonly PrayerAltar[] = [
-    { id: 409, name: 'Lumbridge Church Altar', x: 3243, z: 3205, level: 0, stand: { x: 3243, z: 3206, level: 0 }, safe: true },
+    { id: 409, name: 'Lumbridge Church Altar', x: 3243, z: 3207, level: 0, stand: { x: 3243, z: 3208, level: 0 }, safe: true },
     { id: 409, name: 'Varrock East Church Altar', x: 3253, z: 3486, level: 0, stand: { x: 3253, z: 3487, level: 0 }, safe: true },
     { id: 409, name: 'Varrock Palace Chapel Altar', x: 3208, z: 3494, level: 1, stand: { x: 3208, z: 3493, level: 1 }, safe: true },
-    { id: 411, name: 'Varrock South-East Chaos Altar', x: 3259, z: 3381, level: 0, stand: { x: 3259, z: 3382, level: 0 }, safe: true },
+    { id: 61, name: 'Varrock South-East Chaos Altar', x: 3259, z: 3381, level: 0, stand: { x: 3259, z: 3382, level: 0 }, safe: true },
     {
         id: 2640,
         name: 'Edgeville Monastery Prayer Guild Altar',

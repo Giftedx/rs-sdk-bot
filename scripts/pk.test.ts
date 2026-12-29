@@ -106,7 +106,7 @@ test('defaultSpec identifies special-attack weapons from kit', () => {
     });
     expect(defaultSpec({ melee: [1305, 1201] })?.bar).toBe('combat_hacksword:specbar');
     expect(defaultSpec({ ranged: [861] })).toEqual({
-        kit: [861], bar: 'combat_bow:specbar', cost: 350, below: 0.5, style: 'ranged',
+        kit: [861], bar: 'combat_bow:specbar', cost: 550, below: 0.5, style: 'ranged',
     });
     expect(defaultSpec({ magic: [1401] })).toBeUndefined();
 });
@@ -511,7 +511,7 @@ test('fightPlayer drinks Magic potion when magic kit is present and Magic is unb
             { id: 554, slot: 2, count: 50, name: 'Fire rune', optionsWithIndex: [] },
             { id: 556, slot: 3, count: 50, name: 'Air rune', optionsWithIndex: [] },
         ],
-        equipment: [{ id: 2417, slot: 3, count: 1, name: 'Staff of zamorak', optionsWithIndex: [] }],
+        equipment: [{ id: 2417, slot: 3, count: 1, name: 'Zamorak staff', optionsWithIndex: [] }],
         nearbyPlayers: [{ index: 2, name: 'Dummy', x: 3060, z: 3884, combatLevel: 100, distance: 4 }],
         combatEvents: [], gameMessages: [], dialog: { isOpen: false },
     };

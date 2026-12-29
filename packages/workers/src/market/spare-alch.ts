@@ -45,7 +45,7 @@ export const SPARE_ALCH_MIN_GAIN = 5_000;
  * `insteadOf`: the item is spare only beside one of these, an adamant sword, rune sword or rune scimitar for the last quests.
  */
 export const SPARE_ALCH_ITEMS: readonly { id: number; name: string; cost: number; skills: readonly string[]; quests: readonly string[]; insteadOf?: readonly number[] }[] = [
-    { id: 1409, name: 'Staff of iban', cost: 42_500, skills: ['Magic'], quests: ['underground pass', 'regicide'] },
+    { id: 1409, name: "Iban's staff", cost: 42_500, skills: ['Magic'], quests: ['underground pass', 'regicide'] },
     { id: 1275, name: 'Rune pickaxe', cost: 32_000, skills: ['Mining', 'Runecraft', 'Smithing'], quests: [] },
     { id: 1231, name: 'Dragon dagger(p)', cost: 24_000, skills: ['Slayer', 'Prayer'], quests: [], insteadOf: [1287, 1289, 1333] },
     { id: 1359, name: 'Rune axe', cost: 12_800, skills: ['Woodcutting', 'Firemaking', 'Fletching'], quests: ['legends quest'] },

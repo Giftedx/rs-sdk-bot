@@ -1495,8 +1495,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-ball-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_ball', scriptArgs: ['sweep', 'ball'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_ball!.varps, 226: 2 },
         bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 2409, count: 1 }, { id: 2410, count: 1 }] },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^BALL_FROM 2$/m.test(s) && /^MILESTONE 7 /m.test(s)
-        && /^QUEST_SWEEP_RESUME .*"stage":2[,}]/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[2410\]/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^BALL_FROM 1$/m.test(s) && /^MILESTONE 7 /m.test(s)
+        && /^QUEST_SWEEP_RESUME .*"stage":1[,}]/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[2410\]/m.test(s) && !/^MILESTONE [12] /m.test(s) },
     // Eadgar's Ruse from the Ardougne South Bank with no ranarr owned: the sweep kills Chaos druids for the herb. The
     // staged ticks of `MILESTONE quest-sweep eadgar staged` measure the gathers.
     { key: 'extra:sweep-eadgar-no-ranarr', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,

@@ -39,6 +39,7 @@ import {
     type TelegrabPolicy,
     telegrabPolicy,
 } from './survivability';
+import { MSB_SPECIAL_COST } from './cannon';
 import { combatTrip } from './trip-kit';
 import {
     TickInputBudget,
@@ -2900,7 +2901,7 @@ export async function runRangedCamp(
         const client = s.client as { var?: Record<number, number>; varServ?: Record<number, number> } | undefined;
         const energy = client?.var?.[300] ?? client?.varServ?.[300] ?? 0;
         const enabled = client?.var?.[301] ?? client?.varServ?.[301] ?? 0;
-        if (energy >= 350 && enabled === 0 && typeof s.sdk.sendClickComponent === 'function') {
+        if (energy >= MSB_SPECIAL_COST && enabled === 0 && typeof s.sdk.sendClickComponent === 'function') {
             specAt = s.tick();
             void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
         }

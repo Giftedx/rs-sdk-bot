@@ -299,7 +299,7 @@ export function questTargetNames(root: string): string[] {
     try { folders = readdirSync(join(root, 'vendor', 'rs-sdk', 'server', 'content', 'scripts', 'quests')).filter(f => f.startsWith('quest_')); } catch { /* no content tree */ }
     const names = new Set(folders.filter(f => (known.get(f) ?? QP_FALLBACK[f] ?? 0) > 0).map(f => journal.get(f)).filter((n): n is string => !!n));
     for (const title of publicBoards.additionalQuestNames) names.add(title);
-    return names.size === publicBoards.questCount ? [...names] : [];
+    return names.size === publicBoards.contentQuestCount ? [...names] : [];
 }
 
 export type Scoreboard = {

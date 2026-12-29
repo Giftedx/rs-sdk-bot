@@ -47,7 +47,7 @@ try {
     const gateIn = () => q.step('gate in', () => q.opLoc(GATE, 1), () => inPen(x(), z()), 12, 4);
     const gateOut = () => q.step('gate out', () => q.opLoc(GATE, 1), () => !inPen(x(), z()), 12, 4);
     const banned = new Set<number>();
-    const copies = (n: number): any[] => (q.st()?.nearbyNpcs ?? []).filter((m: any) => m.name === `Diseased sheep ${n}` && !banned.has(m.index) && !inPen(m.x, m.z));
+    const copies = (n: number): any[] => (q.st()?.nearbyNpcs ?? []).filter((m: any) => m.name === `Sick-looking sheep (${n})` && !banned.has(m.index) && !inPen(m.x, m.z));
     const prod = (m: any) => q.s.direct({ type: 'interactNpc', npcIndex: m.index, optionIndex: m.optionsWithIndex?.find((o: any) => /prod/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
 
     const held = (id: number) => q.has(id) || worn(id);
@@ -128,7 +128,7 @@ try {
         while (inPenQueue.length) {
             const item = inPenQueue.shift()!;
             const bones = BONES[item.n]!;
-            await q.step(`feed ${item.n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Diseased sheep ${item.n}` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
+            await q.step(`feed ${item.n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Sick-looking sheep (${item.n})` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
             await q.converse([], () => !q.dialogOpen(), 6);
             await q.waitUntil(() => !!ground(bones), 6);
             await pickup(`bones ${item.n}`, bones);

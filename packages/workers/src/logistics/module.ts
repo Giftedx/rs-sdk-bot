@@ -758,7 +758,7 @@ export async function runLogisticsRole(
                 await waitUntil(s, () => !!s.sdk.getState()?.player, { timeoutTicks: 20 });
                 const spec = altarText(args, mergedEnv.ALTAR);
                 const p = s.sdk.getState()?.player;
-                const altar = parseAltar(spec) ?? nearestAltar(p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 3243, z: 3205, level: 0 });
+                const altar = parseAltar(spec) ?? nearestAltar(p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 3243, z: 3208, level: 0 });
                 const r = await prayAtAltar(s, altar);
                 ok = r.ok;
                 detail = `pray-at-altar ${r.detail}`;
@@ -885,7 +885,7 @@ export async function runLogisticsWorkerSession(sessionCore: SessionCore, cfg: L
                     const { nearestAltar, prayAtAltar } = await import('./recover');
                     const spec = cfg.altar ? `${cfg.altar.x},${cfg.altar.z}` : altarText(args, env.ALTAR);
                     const p = s.sdk.getState()?.player;
-                    const altar = parseAltar(spec) ?? nearestAltar(p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 3243, z: 3205, level: 0 });
+                    const altar = parseAltar(spec) ?? nearestAltar(p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 3243, z: 3208, level: 0 });
                     const r = await prayAtAltar(s, altar);
                     const ticksElapsed = Math.max(0, s.tick() - startTick);
                     return r.ok

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseConfigs } from '../../knowledge/src/config';
-import { questFolder } from '../../knowledge/src/quests';
-export { questFolder };
+import { questFolder, questJournalLabel } from '../../knowledge/src/quests';
+export { questFolder, questJournalLabel };
 
 export type QuestFlag = { id:number; name:string; state:'not started'|'started'|'complete'|'unknown' };
 export const QUEST_SOURCE='vendor/rs-sdk/server/content/scripts/player/interfaces/questlist.if';
@@ -11,7 +11,7 @@ export function questDefinitions(){
  if(definitions)return definitions;
  const root=resolve(import.meta.dir,'../../..');
  const pack=new Map(readFileSync(resolve(root,'vendor/rs-sdk/server/content/pack/interface.pack'),'utf8').split(/\r?\n/).flatMap(l=>{const m=l.match(/^(\d+)=(questlist:.+)$/);return m?[[m[2]!,Number(m[1])] as const]:[];}));
- definitions=parseConfigs(readFileSync(resolve(root,QUEST_SOURCE),'utf8'),QUEST_SOURCE).filter(b=>b.props.buttontype?.[0]==='normal'&&b.props.text?.[0]).flatMap(b=>{const id=pack.get('questlist:'+b.name);return id===undefined?[]:[{id,name:b.props.text![0]!,key:b.name}];});
+ definitions=parseConfigs(readFileSync(resolve(root,QUEST_SOURCE),'utf8'),QUEST_SOURCE).filter(b=>b.props.buttontype?.[0]==='normal'&&b.props.text?.[0]).flatMap(b=>{const id=pack.get('questlist:'+b.name);return id===undefined?[]:[{id,name:questJournalLabel(b.name,b.props.text![0]!),key:b.name}];});
  return definitions;
 }
 
@@ -59,6 +59,6 @@ export function questJournalNames(root = defaultQuestRoot): Map<string, string> 
     return new Map(
         parseConfigs(readFileSync(join(root, QUEST_SOURCE), 'utf8'), QUEST_SOURCE)
             .filter(b => b.props.buttontype?.[0] === 'normal' && b.props.text?.[0])
-            .map(b => [questFolder(b.name), b.props.text![0]!]),
+            .map(b => [questFolder(b.name), questJournalLabel(b.name, b.props.text![0]!)]),
     );
 }

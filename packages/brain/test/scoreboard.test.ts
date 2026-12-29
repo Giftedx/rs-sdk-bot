@@ -100,15 +100,15 @@ test('the record comes from the board file that the fleet refreshes, not from th
     expect(main().recordTicks).toBe(140_000);
 });
 
-test('the public scoreboard tracks Slayer and cannot finish on the 68-quest practice journal', () => {
+test('the public scoreboard tracks Slayer and cannot finish with one quest open', () => {
     const names = questTargetNames(join(import.meta.dir, '../../..'));
-    expect(names).toHaveLength(69);
+    expect(names).toHaveLength(77);
     expect(questTargetNames(root)).toEqual([]);
     const title = 'Creature of Fenkenstrain';
     const row = { name: 'Helper', server: SERVER, at: NOW, skills: [{ name: 'Slayer', level: 73 }],
         ranks: [{ board: 'Slayer', rank: 1, at: NOW }], quests: names.filter(n => n !== title) };
     const goals = buildOwnerGoals({ root, now: NOW, statuses: [row], questNames: names });
-    expect(goals.quests).toMatchObject({ complete: 68, total: 69, remaining: [title] });
+    expect(goals.quests).toMatchObject({ complete: 76, total: 77, remaining: [title] });
     expect(goals.specialists.rank1s.map(r => r.board)).toEqual(['Slayer']);
     expect(goals.metrics['specialists.rank1:helper:Slayer']).toBe(1);
     write(join(root, '.practice', 'live', 'status', 'Helper.json'), row);

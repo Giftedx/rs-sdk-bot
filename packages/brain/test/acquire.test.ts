@@ -879,15 +879,18 @@ test('verified special shop profiles jukat_dagger (1215) and tenzing (3105) enfo
     });
     const baseCoins = { 995: 100_000 };
 
-    // Dragon dagger (1215) requires Lost City + Dramen staff (772) + Diamond (1601) toll.
+    // Jukat's dragon dagger (1215) requires Lost City + Dramen staff (772) + Diamond (1601) toll. Rasool sells one at twice the
+    // value with no gate (quest_deserttreasure.npc:1910), so he is the only shop while a part of the toll is missing.
+    const rasool = { source: 'npc_shop', shopId: 'rasoolshop1', itemId: 1215, quantity: 1 };
+    expect(daggerShops.find((s) => s.shop === 'rasoolshop1')?.cost).toBe(2 * daggerShops.find((s) => s.shop === 'jukat_dagger')!.cost);
     const noQuest = makeAcct({ bank: { items: { ...baseCoins, 772: 1, 1601: 1 }, observedAt: NOW - 5_000, trusted: true } });
-    expect(resolveAcquireItem(noQuest, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(noQuest) }).ok).toBe(false);
+    expect(resolveAcquireItem(noQuest, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(noQuest) }).step).toMatchObject(rasool);
 
     const noStaff = makeAcct({ quests: { zanaris: 'complete' }, bank: { items: { ...baseCoins, 1601: 1 }, observedAt: NOW - 5_000, trusted: true } });
-    expect(resolveAcquireItem(noStaff, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(noStaff) }).ok).toBe(false);
+    expect(resolveAcquireItem(noStaff, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(noStaff) }).step).toMatchObject(rasool);
 
     const noDiamond = makeAcct({ quests: { zanaris: 'complete' }, bank: { items: { ...baseCoins, 772: 1 }, observedAt: NOW - 5_000, trusted: true } });
-    expect(resolveAcquireItem(noDiamond, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(noDiamond) }).ok).toBe(false);
+    expect(resolveAcquireItem(noDiamond, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(noDiamond) }).step).toMatchObject(rasool);
 
     const readyDagger = makeAcct({ quests: { zanaris: 'complete' }, bank: { items: { ...baseCoins, 772: 1, 1601: 1 }, observedAt: NOW - 5_000, trusted: true } });
     const daggerRes = resolveAcquireItem(readyDagger, { itemId: 1215, quantity: 1, allowedSources: ['npc_shop'] }, { world: worldOf(readyDagger) });

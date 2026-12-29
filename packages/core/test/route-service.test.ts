@@ -1120,7 +1120,7 @@ test.concurrent('Ikov cellar 2628,9859 -> Ardougne bank 2619,3332 with bank stoc
     );
     const elapsedMs = performance.now() - started;
     expect(plan).not.toBeNull();
-    expect(plan!.cost).toBe(283);
+    expect(plan!.cost).toBe(282);
     expect(plan!.bank).toBeUndefined();
     expect(elapsedMs).toBeLessThan(15_000);
 }, 30_000);

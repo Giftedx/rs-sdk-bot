@@ -11255,6 +11255,34 @@
   }
  },
  {
+  "locName": "zanarisladderout2",
+  "option": "op1",
+  "from": {
+   "x": 2454,
+   "z": 4468,
+   "level": 0
+  },
+  "to": {
+   "x": 3201,
+   "z": 3169,
+   "level": 0
+  },
+  "exact": true,
+  "src": "maps/m38_69.jm2:5570",
+  "toSrc": "scripts/areas/area_lostcity/scripts/zanaris_exit.rs2:4",
+  "handler": "scripts/areas/area_lostcity/scripts/zanaris_exit.rs2:2",
+  "interaction": {
+   "id": 5488,
+   "shape": 10,
+   "angle": 0,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m38_69.jm2:5570",
+   "configSrc": "scripts/areas/area_lostcity/configs/lostcity.loc:1"
+  }
+ },
+ {
   "locName": "ladder",
   "option": "op1",
   "from": {

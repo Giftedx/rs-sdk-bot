@@ -27,8 +27,7 @@ export const BANNED_PRAYERS = [
 ] as const;
 
 export const BANNED_SPELLS = [
-    'teleblock', 'tele block', 'ancient magick', 'ice barrage', 'ice blitz', 'ice burst', 'ice rush',
-    'blood barrage', 'blood blitz', 'shadow barrage', 'smoke barrage', 'lunar', 'vengeance',
+    'teleblock', 'lunar', 'vengeance',
     'arceuus', 'home teleport', 'bones to peaches', 'bolt enchant',
 ] as const;
 
@@ -71,20 +70,19 @@ export const BANNED_OSRS_ITEM_PHRASES = [
     'dragon boots', 'barrows gloves', 'helm of neitiznot', 'fire cape', 'void knight', 'godsword',
     'onyx', 'berserker necklace', 'regen bracelet', 'combat bracelet',
     'skills necklace', 'ring of stone', 'master wand', 'mages book', "mage's book",
-    'infinity boots', 'infinity robe', 'guthix rest', 'sanfew serum', 'antipoison++',
-    'saradomin sword', 'dark bow', 'zamorakian spear', 'dharok', 'ahrim', 'karil', 'torag',
-    'verac', 'guthan', 'rune crossbow', 'broad bolt', 'diamond bolt', 'dragonstone bolt',
+    'infinity boots', 'infinity robe', 'sanfew serum', 'antipoison++',
+    'saradomin sword', 'dark bow', 'zamorakian spear', 'rune crossbow', 'broad bolt', 'diamond bolt', 'dragonstone bolt',
     'ruby bolt', 'darklight', 'keris', 'salve amulet (e)', 'salve amulet(e)',
     'salve amulet (i)', 'salve amulet(i)', 'salve amulet(ei)', 'salve amulet (ei)',
     'void melee', 'void ranger', 'void mage',
     'proselyte', 'smoke devil', 'kraken', 'cerberus', 'zulrah', 'vorkath', 'god wars',
     'corporeal beast', 'dagannoth king', 'giant mole', 'marks of grace', 'motherlode',
     'wintertodt', 'tempoross', 'guardians of the rift', 'kourend', 'zeah', 'varlamore',
-    'prifddinas', 'fossil island', 'port phasmatys', 'piscatoris', 'ectofuntus', 'neitiznot',
+    'prifddinas', 'fossil island', 'piscatoris', 'neitiznot',
     'jatizso', 'dorgesh-kaan', 'rune pouch', 'looting bag', 'herb sack', 'seed box',
-    'desert treasure', 'recipe for disaster', 'lunar diplomacy', 'dream mentor',
-    "king's ransom", 'ghosts ahoy', 'swan song', 'fairy tale', 'animal magnetism',
-    'slug menace', 'recruitment drive', 'between a rock', 'hand in the sand', "mourning's end",
+    'recipe for disaster', 'lunar diplomacy', 'dream mentor',
+    "king's ransom", 'swan song', 'fairy tale', 'animal magnetism',
+    'slug menace', 'recruitment drive', 'hand in the sand', "mourning's end",
 ] as const;
 
 const BANNED_SKILL_MATCHERS = BANNED_SKILLS.map(sk => ({
@@ -344,12 +342,12 @@ export function checkKnowledgeParity(repoRoot: string, baseline: Rev289Baseline)
     issues.push(...checkSkillsList([...new Set(rates.map(r => r.skill))], baseline, 'knowledge/rates.json', 'knowledge'));
 
     const quests = readJson('quests.json') as { varp: string; questPoints?: number; xp?: { skill: string }[] }[];
-    if (quests.length !== publicBoards.questCount) {
-        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected ${publicBoards.questCount} rev-289 quests, found ${quests.length}` });
+    if (quests.length !== publicBoards.contentQuestCount) {
+        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected ${publicBoards.contentQuestCount} rev-289 quests, found ${quests.length}` });
     }
     const totalQp = quests.reduce((sum, q) => sum + (q.questPoints ?? 0), 0);
-    if (totalQp !== publicBoards.maxQuestPoints) {
-        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected ${publicBoards.maxQuestPoints} rev-289 quest points, found ${totalQp}` });
+    if (totalQp !== publicBoards.contentQuestPoints) {
+        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected ${publicBoards.contentQuestPoints} rev-289 quest points, found ${totalQp}` });
     }
     issues.push(...checkSkillsList([...new Set(quests.flatMap(q => (q.xp ?? []).map(x => x.skill)))], baseline, 'knowledge/quests.json', 'knowledge'));
 
@@ -915,6 +913,7 @@ if (import.meta.main) {
         join(repoRoot, 'vendor', 'rs-sdk', 'server', 'engine', 'src', 'engine', 'entity', 'PlayerStat.ts'),
         join(content, 'scripts', 'skill_prayer', 'configs', 'prayers.dbrow'),
         join(content, 'scripts', 'skill_magic', 'interfaces', 'magic.if'),
+        join(content, 'scripts', 'interfaces', 'magic_zaros.if'),
         join(content, 'scripts', 'general', 'configs', 'quest.enum'),
         join(content, 'scripts', 'player', 'interfaces', 'questlist.if'),
         join(repoRoot, 'packages', 'dashboard', 'client-assets', 'quest-rewards.json'),

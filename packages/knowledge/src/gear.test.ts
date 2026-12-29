@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { parseConfigs } from './config';
+import { parseConstants } from './quests';
 import { buildGear, paramDefaults, parsePvpSpecials, parseRequirements, parseStaffItems } from './gear';
 
 test('native in-line wield checks bind every required stat to its own item', () => {
@@ -27,6 +28,7 @@ test('parseRequirements reads the levels in the order the label names its skills
         '[opheld2,rune_platebody] @levelrequire_dragon_slayer_quest_defence(40, last_slot);',
         '[opheld2,viking_helmet_crush] @levelrequire_viking_quest_helm(45, last_slot);',
         '[opheld2,granite_shield] @levelrequire_defence_and_strength(50, last_slot);',
+        '[opheld2,dragon_scimitar] @levelrequire_mm_quest_attack(60, last_slot);',
     ].join('\n') }]);
     expect(req.get('dragon_halberd')).toMatchObject({ skills: { attack: 60, strength: 30 }, quest: 'Regicide', src: 'tier60.rs2:1' });
     expect(req.get('red_dragonhide_body')).toMatchObject({ skills: { ranged: 60, defence: 40 } });
@@ -34,6 +36,20 @@ test('parseRequirements reads the levels in the order the label names its skills
     expect(req.get('rune_platebody')).toMatchObject({ skills: { defence: 40 }, quest: 'Dragon Slayer' });
     expect(req.get('viking_helmet_crush')).toMatchObject({ skills: { defence: 45 }, quest: 'The Fremennik Trials' });
     expect(req.get('granite_shield')).toMatchObject({ skills: { defence: 50, strength: 50 } });
+    expect(req.get('dragon_scimitar')).toMatchObject({ skills: { attack: 60 }, quest: 'Monkey Madness' });
+});
+
+test('crystal equipment needs Roving Elves, Agility and the skill of its slot, at the levels of the content', () => {
+    const dir = '../../../vendor/rs-sdk/server/content/scripts/quests/quest_roving/';
+    const read = (file: string) => ({ file, text: readFileSync(new URL(dir + file, import.meta.url), 'utf8') });
+    const req = parseRequirements([read('scripts/crystal_equipment.rs2')]);
+    const constants = new Map([...parseConstants(read('configs/crystal_equipment.constant').text, 'x')].map(([k, v]) => [k, v.value]));
+    const level = constants.get('crystal_equip_level')!, agility = constants.get('crystal_equip_agility')!;
+    expect(req.get('roving_crystal_bow_new')).toMatchObject({ skills: { ranged: level, agility }, quest: 'Roving Elves' });
+    expect(req.get('roving_crystal_shield_100')).toMatchObject({ skills: { defence: level, agility }, quest: 'Roving Elves' });
+    const objs = parseConfigs(read('configs/crystal_equipment.obj').text, 'x.obj');
+    const bow = buildGear(objs, new Map([[1, 'roving_crystal_bow_new']]), req, new Set(), new Map(), new Set(), constants)[0]!;
+    expect(bow).toMatchObject({ tier: level, attackRate: constants.get('crystal_bow_attackrate') });
 });
 
 test('buildGear takes every bonus param, the param defaults, the special and the staff mark', () => {

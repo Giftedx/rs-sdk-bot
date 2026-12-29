@@ -63,6 +63,7 @@ import {
 import type { ArtisanExternalDeps, Session } from './types';
 import { earthPortal } from './earth-portal';
 import { countById } from '../../../core/src/inventory-count';
+import { GOBLINS } from '../../../core/src/gather';
 
 export {
     alchCasts,
@@ -2612,7 +2613,7 @@ export function earthProductionBatch(level: number, xp: number, missing: number,
 
 export function talismanTarget(id: number) {
     if (id === 1440) return { id, npcIds: [1, 2, 3, 4, 5, 6], spot: { x: 3221, z: 3219 } };
-    if (id === 1438) return { id, npcIds: [100], spot: { x: 3255, z: 3226 } };
+    if (id === 1438) return { id, npcIds: [...GOBLINS], spot: { x: 3255, z: 3226 } };
     throw Error('unsupported earth access drop');
 }
 

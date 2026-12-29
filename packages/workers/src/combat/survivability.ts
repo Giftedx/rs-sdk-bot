@@ -2238,7 +2238,7 @@ export type WildernessEscapeLoc = {
 
 export const WILDERNESS_ESCAPES: readonly WildernessEscapeLoc[] = [
     { id: 1815, kind: 'lever', name: 'Deserted Keep lever', option: 'Pull', x: 3153, z: 3923, wildLevel: 51 },
-    { id: 2871, kind: 'ladder', name: 'Mage Bank cellar ladder', option: 'Climb-down', x: 3091, z: 3957, wildLevel: 55 },
+    { id: 5959, kind: 'lever', name: 'Mage Bank cellar lever', option: 'Pull', x: 3090, z: 3956, wildLevel: 55 },
     { id: 733, kind: 'web', name: 'Mage Bank east web', option: 'Slash', x: 3095, z: 3957, wildLevel: 55 },
     { id: 733, kind: 'web', name: 'Mage Bank west web', option: 'Slash', x: 3093, z: 3957, wildLevel: 55 },
     { id: 1765, kind: 'ladder', name: 'Wilderness mirror ladder west', option: 'Climb-down', x: 3017, z: 3849, wildLevel: 42 },
@@ -2259,7 +2259,7 @@ export type WildernessEscapePlan = {
     detail: string;
 };
 
-const WILDERNESS_EXITS = WILDERNESS_ESCAPES.filter(e => e.id === 1815 || e.id === 2871);
+const WILDERNESS_EXITS = WILDERNESS_ESCAPES.filter(e => e.id === 1815 || e.id === 5959);
 const MAGE_BANK_EAST_WEB = WILDERNESS_ESCAPES.find(w => w.id === 733 && w.x === 3095 && w.z === 3957);
 const WILDERNESS_OBSTACLES = WILDERNESS_ESCAPES.filter(e => e.kind === 'gate' || e.kind === 'web');
 
@@ -2281,7 +2281,7 @@ export function planWildernessEscape(pos: { x: number; z: number }, has: { glory
         }
     }
     if (bestLoc && bestDist <= 35 && bestDist < southDist) {
-        const web = bestLoc.id === 2871 && pos.x >= 3093 ? MAGE_BANK_EAST_WEB : undefined;
+        const web = bestLoc.id === 5959 && pos.x >= 3093 ? MAGE_BANK_EAST_WEB : undefined;
         return {
             kind: bestLoc.kind as 'lever' | 'ladder',
             loc: bestLoc,

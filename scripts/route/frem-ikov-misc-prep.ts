@@ -33,6 +33,7 @@ import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/swee
 import { WATCHTOWER_PREP_ITEMS } from '../../packages/workers/src/quest/watchtower-prep';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
+import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
 const ARHEIN_SHOP = { x: 2804, z: 3430, level: 0 };
@@ -832,10 +833,9 @@ function totalCombatXp(s: Session): number {
     return total;
 }
 
-const MSB_SPEC_ENERGY = 350;
 const MSB_SPEC_MIN_TARGET_HP = 12;
 
-/** True when Magic shortbow Snapshot spec (35% energy in Rev 289, 2 arrows with +10 Ranged & +43% accuracy) should fire. */
+/** True when Magic shortbow Snapshot spec (MSB_SPECIAL_COST energy, 2 arrows with +10 Ranged & +43% accuracy) should fire. */
 export function shouldFireMsbSpec(o: {
     weaponId: number | undefined;
     ammoCount: number;
@@ -846,7 +846,7 @@ export function shouldFireMsbSpec(o: {
     lastSpecAt: number;
 }): boolean {
     if (o.weaponId !== MAGIC_SHORTBOW || o.ammoCount < 2) return false;
-    if (o.energy < MSB_SPEC_ENERGY || o.enabled !== 0) return false;
+    if (o.energy < MSB_SPECIAL_COST || o.enabled !== 0) return false;
     if (o.now - o.lastSpecAt < 3) return false;
     return o.targetHp === undefined || o.targetHp === null || o.targetHp >= MSB_SPEC_MIN_TARGET_HP;
 }

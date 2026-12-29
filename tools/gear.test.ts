@@ -8,7 +8,7 @@ test('knowledge/gear.json holds the PvP items with their config numbers', () => 
     expect(named('black_dragonhide_body').bonuses).toMatchObject({ rangeAttack: 30, magicAttack: -15, magicDefence: 50, rangeDefence: 55, stabDefence: 55 });
     expect(named('rune_platebody').requires).toMatchObject({ skills: { defence: 40 }, quest: 'Dragon Slayer' });
     expect(named('dragon_dagger_p')).toMatchObject({ attackRate: 4, special: { energy: 250, pvp: true } });
-    expect(named('magic_shortbow')).toMatchObject({ attackRange: 7, tier: 50, special: { energy: 350, pvp: true } });
+    expect(named('magic_shortbow')).toMatchObject({ attackRange: 7, tier: 50, special: { energy: 550, pvp: true } });
 });
 
 test('best ranks a slot by weighted bonuses and leaves out what the account cannot wear and staff items', () => {
@@ -23,13 +23,13 @@ const ranked = async (...argv: string[]) => { const [head, ...rows] = await gear
 
 test('best ranks a weapon by strength and attack, an arrow by ranged strength, armour by defence, and says so first', async () => {
     const weapons = await ranked('righthand');
-    expect(weapons.head).toBe('righthand: 272 items ranked by strength + rangeStrength + the highest attack bonus (the attack rate does not count)');
+    expect(weapons.head).toBe('righthand: 334 items ranked by strength + rangeStrength + the highest attack bonus (the attack rate does not count)');
     expect(weapons.items).toContain('abyssal_whip');
     expect(weapons.items.some(i => i === 'rune_claws' || i.includes('staff'))).toBe(false);
-    expect((await ranked('quiver')).items[0]).toBe('rune_arrow');
-    expect((await ranked('torso')).head).toBe('torso: 69 items ranked by stabDefence:1,slashDefence:1,crushDefence:1,magicDefence:1,rangeDefence:1');
+    expect((await ranked('quiver')).items.slice(0, 2)).toEqual(['barrows_karil_ammo', 'rune_arrow']);
+    expect((await ranked('torso')).head).toBe('torso: 108 items ranked by stabDefence:1,slashDefence:1,crushDefence:1,magicDefence:1,rangeDefence:1');
     expect((await ranked('righthand', '--weights', 'rangeAttack:2,rangeStrength', '--top', '1')).head).toEndWith('ranked by rangeAttack:2,rangeStrength:1');
-    expect((await ranked('ring')).head).toStartWith('ring: each of the 20 items has the score 0 ');
+    expect((await ranked('ring')).head).toStartWith('ring: each of the 21 items has the score 0 ');
     expect((await ranked('torso', '--levels', 'defence=40', '--quests', 'lost city')).items).not.toContain('rune_platebody');
 });
 

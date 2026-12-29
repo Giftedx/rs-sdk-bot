@@ -1,10 +1,10 @@
 import {expect,test} from 'bun:test';
-import {BUCKET,COW,gatherItems,MILK} from '../src/gather';
+import {BUCKET,COWS,gatherItems,MILK} from '../src/gather';
 import type {Session} from '../src/inprocess';
 
 function milkSession(mode:'both'|'milk only'|'bucket only'){
  let milk=1,buckets=2,tick=0,actions=0,pendingDebit=false;
- const cow={id:COW,distance:1};
+ const cow={id:COWS[0]!,distance:1};
  const inventory=()=>[{id:MILK,count:milk},...Array.from({length:buckets},(_,slot)=>({id:BUCKET,count:1,slot}))];
  const session={
   sdk:{getState:()=>({inventory:inventory(),player:{worldX:3253,worldZ:3269,level:0},nearbyNpcs:[cow]})},

@@ -70,6 +70,9 @@ export const GAME_CALLEES = new Set([
     'interactNpc', 'interactLoc', 'attack', 'talkTo',
 ]);
 
+/** Properties that hold a place, not an item, NPC, object or quest: their strings are no part of a name table. */
+const PLACE_KEYS = new Set(['destination']);
+
 /** Built-in string and regular-expression methods: their patterns are not game names. */
 export const STRING_METHODS = new Set(['test', 'match', 'matchAll', 'search', 'replace', 'replaceAll', 'split', 'exec', 'startsWith', 'endsWith', 'includes', 'indexOf', 'some', 'every', 'filter', 'find']);
 
@@ -499,7 +502,8 @@ function analyzeSource(ts: typeof TS, sf: TS.SourceFile): { lits: Lit[]; idCalls
                 const isCallArg = !!curParent && curParent.kind === ts.SyntaxKind.CallExpression && (curParent as TS.CallExpression).expression !== n;
                 if (!isCallArg && curContainer === 0) break;
                 const lt = literalText(ts, n);
-                if (lt && !isLabelOption(ts, n, curParent, curGrand, curGreat)) {
+                const place = curParent?.kind === ts.SyntaxKind.PropertyAssignment && PLACE_KEYS.has((curParent as TS.PropertyAssignment).name.getText(sf));
+                if (lt && !place && !isLabelOption(ts, n, curParent, curGrand, curGreat)) {
                     let callee: string | null = null;
                     let argIndex = -1;
                     if (isCallArg) {
@@ -543,7 +547,7 @@ function lineNumberAt(text: string, pos: number): number {
     return line;
 }
 
-const AST_CACHE_VERSION = 1;
+const AST_CACHE_VERSION = 2;
 const AST_CACHE_REL = join('.practice', 'cache', 'rev289-names-v1.json');
 
 type CachedFileEntry = {

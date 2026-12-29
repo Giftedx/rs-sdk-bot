@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { BONUSES, type Gear } from '../knowledge/src/gear';
 import { combatSpells, itemBonuses, spellbook, weaponSpeeds } from './gen-combat-data';
 
-test('bonus assets preserve the exact Black dagger and dragonhide variants from the gear catalogue', () => {
+test('bonus assets preserve the exact Black dagger, Death dagger and dragonhide variants from the gear catalogue', () => {
     const gear = JSON.parse(readFileSync(new URL('../../knowledge/gear.json', import.meta.url), 'utf8')) as Gear[];
     const out = itemBonuses(gear), shipped = JSON.parse(readFileSync(new URL('./client-assets/item-bonuses.json', import.meta.url), 'utf8'));
     for (const data of [out, shipped]) {
@@ -11,7 +11,7 @@ test('bonus assets preserve the exact Black dagger and dragonhide variants from 
         expect(data[746]).toEqual([5, 3, -4, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
         expect(data[1135].slice(3, 10)).toEqual([-15, 15, 40, 32, 45, 20, 40]);
         expect(data[2503].slice(3, 10)).toEqual([-15, 30, 55, 47, 60, 50, 55]);
-        expect(data['Black dagger']).toBeUndefined();
+        expect(data['Black dagger']).toEqual(data[1217]);
         expect(data['Dragonhide body']).toBeUndefined();
     }
 });

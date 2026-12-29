@@ -842,10 +842,8 @@ sweep packs no blood runes and no prayer potion at Strength 83 (`FIRE_MELEE_STRE
   each attack the bot runs in, hits once and runs back to a tile at range 3, so every attack is a wave, 0 under Protect
   from Magic. Conditions: Attack 99, Strength 83, the bronze sword (stab, Lunge). Evidence: `extra:ironman-mm-demon`,
   hosted run 47460704619: 598-883 ticks from the sigil to Daero, 6 of 6 seeds, 0 damage, 0 demon melee attacks.
-- Prayer flicks: a protect prayer that goes off and on in one tick starts its drain timer again at 5 ticks
-  (`prayer.rs2:30-33, 41-43`), so it costs no points. The demon fight kept Prayer 47 at 47. On the atoll the flick
-  every 3 ticks still loses points, because a prayer click in a talk closes the talk (the script skips those) and a
-  click while the player is delayed runs no script; two statue prayers cover the rest (`prayAtStatue`, the Gorilla
+- Prayer flicks save no point: each active prayer drains on every tick, also on the tick that turns it on
+  (`prayer.rs2:33-36`). One protect prayer takes a point each 5 ticks. On the atoll two statue prayers cover the loss (`prayAtStatue`, the Gorilla
   Statue at 2797,2794, `category=prayer_altar`): after the second jail, and after any jail with fewer than 25 points.
 - Food: 16 gnome battas and crunchies (heal 7-11) from the Gnome Waiter in the Grand Tree (`buyMeals`, 1,900 coins).
   The session HP floor stays out of the atoll (`planLowHp`): it counts each attacker's max hit whatever the prayer
