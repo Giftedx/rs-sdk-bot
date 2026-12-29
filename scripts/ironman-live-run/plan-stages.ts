@@ -95,6 +95,8 @@ export interface RowStep {
     needsLevel?: { skill: string; level: number };
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
     extra?: true;
+    /** A later step of the row does the same work slower: after this many failures the row goes on. */
+    tries?: number;
     /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
@@ -1901,13 +1903,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return {
                 ...spec,
                 steps: [{ ...guild, text: LAMP_GUILD_STEP }, { ...loop, text: `${loop.text.replace(`KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, `KEEP_LAWS=${LAMP_KEEP_LAWS}`)} LAMP_XP=${LAMPS_XP}` },
-                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS }, loop],
-                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:favour-full the quest alone and extra:favour-lamps-runecraft both lamps on Runecraft',
+                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2 }, loop],
+                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone and extra:favour-lamps-runecraft both lamps on Runecraft',
             };
         },
         'slayer-99': spec => ({
             ...spec,
-            steps: spec.steps.filter(s => s.text !== FAVOUR_STEP_TEXT),
+            // The quest is done by then. It runs here only when the Runecraft row went on without it.
+            steps: spec.steps.map(s => s.text === FAVOUR_STEP_TEXT ? { ...s, skipIfQuest: 'One Small Favour', tries: 2 } : s),
             evidence: 'extra:slayer-row plays the row from Slayer 1 and the bank of a whole run, and extra:slayer-row-sale-bare the kit of its start',
         }),
     },

@@ -499,6 +499,9 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
+/** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or is left out. */
+export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' => !step?.tries ? 'stop' : attempt < step.tries ? 'again' : 'on';
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -2242,7 +2245,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         clearSiteWait(ctx.account);
         return endHold;
     };
-    const runStep = async (text: string, step: RowStep | null = null, repaired = false): Promise<void> => {
+    const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const execute = () => recoverTrip(() => runOnce(text), step?.trains);
@@ -2288,9 +2291,14 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
             await runStep(farm, null, true);
-            return runStep(text, step, true);
+            return runStep(text, step, true, attempt);
         }
-        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+        const next = stepResultOk(step, result) ? 'ok' : afterFailure(step, attempt);
+        if (next === 'again' || next === 'on') {
+            emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
+            return next === 'again' ? runStep(text, step, repaired, attempt + 1) : undefined;
+        }
+        if (next === 'stop') throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);

@@ -7,7 +7,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -274,9 +274,12 @@ describe('the cuts of an account order', () => {
         // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.
         for (const r of ['rune-mysteries', 'druidic-ritual', 'shilo-village']) expect(NEXT.indexOf(r)).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
         expect(stepDecision(rest!, view({ Runecraft: XP_99 })).run).toBe(false);
-        // The Slayer row has no quest step then, and no lamp is left for it.
-        expect(texts('slayer-99', []).filter(t => t.includes('quest-favour.ts'))).toHaveLength(1);
-        expect(texts('slayer-99', cuts)).toEqual(texts('slayer-99', []).filter(t => !t.includes('quest-favour.ts')));
+        // A quest that fails twice does not stop the row: the last step trains to 99, and the Slayer row plays the quest then.
+        expect([afterFailure(quest!, 1), afterFailure(quest!, 2), afterFailure(loop!, 1), afterFailure(null, 1)]).toEqual(['again', 'on', 'stop', 'stop']);
+        const late = spec('slayer-99', cuts).steps.find(s => s.text.includes('quest-favour.ts'))!, favourQuests = quest!.needsQuests!;
+        const done = (quests: readonly string[]) => ({ ...view({ Slayer: 0 }), completeQuests: new Set(quests.map(q => q.toLowerCase())) });
+        expect(stepDecision(late, done(favourQuests)).run).toBe(true);
+        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(false);
         // The guild visit: a stopped row with its runes makes no second one, and one past the loop buys nothing.
         const before = process.env.IRONMAN_PUBLIC_PLAN;
         try {

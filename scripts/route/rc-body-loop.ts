@@ -2,7 +2,8 @@
 // When its law runes end at Runecraft 54 or more, one batch at the Law altar makes the laws of all later trips. Below 54 a
 // batch from the bank at the loop's own altar takes the place of the trips that have no laws.
 // Needs: Rune Mysteries, Plague City with the read scroll, the body talisman, and three air runes a trip.
-// LAMP_XP=<n>: a later step gives this Runecraft XP from lamps, so the loop and its batches stop that much below the level.
+// LAMP_XP=<n>: a later step gives up to this Runecraft XP from the lamps of One Small Favour, so the loop and its batches stop
+// that much below the level. The lamps that the account has used already do not count.
 // Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>]
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -12,6 +13,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { runEssenceGatherer } from '../../packages/workers/src/gather/mining';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { FAVOUR_MULTI_VARP, FAVOUR_VARP, lampXpToCome } from '../../packages/workers/src/quest/favour';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
 import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
@@ -106,8 +108,9 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
 }
 
 export async function runBodyLoop(account: string, level = 99, cap = 60_000, maxTrips?: number, keepLaws = 0, lampXp = 0): Promise<void> {
-    const goalXp = Math.max(0, xpForLevel(level) - lampXp);
     const s = await openBot(account);
+    const varp = (n: number): number => (s.client as { var?: number[] } | undefined)?.var?.[n] ?? 0;
+    const goalXp = Math.max(0, xpForLevel(level) - Math.min(lampXp, lampXpToCome(varp(FAVOUR_VARP), varp(FAVOUR_MULTI_VARP))));
     const start = s.tick();
     const left = () => cap - (s.tick() - start);
     const total = { trips: 0, essence: 0, xp: 0, batches: 0 };

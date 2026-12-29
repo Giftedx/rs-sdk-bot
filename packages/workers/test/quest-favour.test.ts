@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -88,6 +88,8 @@ describe('One Small Favour state', () => {
         expect(vanePartsLeft(1 << 21).map(p => p.name)).toEqual(['ornament', 'pillar']);
         expect(vanePartsLeft(7 << 20)).toEqual([]);
         expect(lampsLeft(FAVOUR.backYanni, 0)).toBe(0);
+        // The Runecraft loop stops below the level by the lamps to come: both before the end of the quest, none after the last lamp.
+        expect([lampXpToCome(0, 0), lampXpToCome(FAVOUR.backYanni, 0), ...[0, 1, 2].map(used => lampXpToCome(FAVOUR_COMPLETE, used << 29))]).toEqual([500_000, 500_000, 500_000, 250_000, 0]);
         expect([0, 1, 2].map(used => lampsLeft(FAVOUR_COMPLETE, used << 29))).toEqual([2, 1, 0]);
         // Bit 31 of the varp makes the word negative.
         expect(lampsLeft(FAVOUR_COMPLETE, (1 << 31) | (1 << 29))).toBe(1);
