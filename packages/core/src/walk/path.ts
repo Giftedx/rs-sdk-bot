@@ -564,9 +564,11 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             // The client routes a click itself and does not know a standing monster, so beside one a click has one way only.
             const near = Math.max(0, idx), blocks = stalled ? deps.blockers?.() ?? [] : [];
             if (i > near && blocks.some(b => tiles.slice(near, i + 1).some(t => d8(t, b) <= 1))) {
+                // The nearest path tile can lie past the first step round the monster, so the search goes back to that step.
+                const first = Math.max(0, near - 2);
                 let k = Math.min(i, near + SHORT);
-                while (k > near && (d8(tiles[k]!, from) === 0 || !onlyWayClear(from, tiles[k]!, blocks))) k--;
-                if (k > near) i = k;
+                while (k >= first && (d8(tiles[k]!, from) === 0 || !onlyWayClear(from, tiles[k]!, blocks))) k--;
+                if (k >= first) i = k;
             }
             holdAt = i < 0 ? holdKey(from) : '';
             if (i < 0) {
