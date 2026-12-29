@@ -27,7 +27,7 @@ export const QUEST_NAMES: Record<string, string> = {
     tbwt: "Tai Bwo Wannai Trio", totem: "Tribal Totem", troll: "Troll Stronghold", trolllove: "Troll Romance",
     favour: 'One Small Favour', upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
     waterfall: "Waterfall Quest",
-    fenk: "Creature of Fenkenstrain",
+    fenk: "Creature of Fenkenstrain", ahoy: "Ghosts Ahoy",
 };
 
 export const QUEST_SKILLS: Record<string, Record<string, number>> = {
@@ -44,6 +44,7 @@ export const QUEST_SKILLS: Record<string, Record<string, number>> = {
     mortton: { crafting: 20, herblore: 15, firemaking: 5 },
     routequest: { agility: 25 },
     fenk: { crafting: 20, thieving: 25 },
+    ahoy: { agility: 25, cooking: 20 },
     troll: { agility: 15, thieving: 30, prayer: 43 },
     trolllove: { agility: 28, prayer: 43 },
     eadgar: { herblore: 31, prayer: 40 },

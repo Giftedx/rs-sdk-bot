@@ -22,6 +22,7 @@ import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
+import { AHOY_FINDS } from './ahoy';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
@@ -227,6 +228,7 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     ikov: [{ id: 861, required: true }],
     druidspirit: [{ id: 552, required: true }],
     fenk: [{ id: 552, required: true }],
+    ahoy: [{ id: 552, required: false }],
     desertrescue: [
         { id: 1833, required: true },
         { id: 1835, required: true },
@@ -699,6 +701,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     hunt: [431, 432, 433],
     druidspirit: [2952],
     fenk: [4183, 4184, 4185, 4186, 4187, 4188, 4189, 4190, 4191, 4192, 4193, 4194, 4195, 4196, 4197, 4198, 4199, 4200, 4201],
+    ahoy: [...AHOY_FINDS],
     routequest: [2957, 2958],
     hauntedmine: [2958], // A filled druid pouch protects the staged food on the swamp crossing.
     zanaris: [771, 772],

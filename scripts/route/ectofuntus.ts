@@ -11,7 +11,7 @@ import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { pendingQuestPrayerXp } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { atEctofuntus, ectoKit, BUCKET, ECTO_BONES, ECTO_LOADS, ECTO_POTS, ectoMove, ectoPlace, POT, SLIME, worshipsNeeded } from '../../packages/workers/src/gather/ectofuntus';
+import { atEctofuntus, ectoKit, BUCKET, ECTO_BONES, ECTO_LOADS, ECTO_POTS, ectoMove, ectoPlace, POT, SLIME, worshipMove, type EctoMove } from '../../packages/workers/src/gather/ectofuntus';
 import { bankCounts, buyFromNpcShop, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { CANIFIS_BANK, crossMortMyreGateNorth, inMorytania, reachCanifisBank, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { openQuest } from '../generated/quest-lib';
@@ -122,6 +122,36 @@ async function change(q: QuestPrepHandle, id: number, act: () => Promise<unknown
     return q.waitUntil(() => q.cnt(id) !== had, ticks);
 }
 
+/** Plays one move of ectoMove or worshipMove. False: it had no effect. */
+export async function ectoAct(q: QuestPrepHandle, move: EctoMove): Promise<boolean> {
+    if (move === 'to-cellar') await toCellar(q);
+    else if (move === 'to-ground') await toGround(q);
+    else if (move === 'to-loft') await climb(q, 'up the tower stairs', [TOWER_UP], () => q.lvl() === 1);
+    else if (move === 'fill') {
+        const pool = q.findLoc((l: any) => /^pool of slime$/i.test(l.name ?? ''));
+        return !!pool && change(q, SLIME, () => q.useOnLoc(BUCKET, pool), 6);
+    } else if (move === 'grind') return grind(q);
+    else if (move === 'worship') {
+        const loc = q.findLoc((l: any) => l.id === ECTOFUNTUS);
+        return !!loc && change(q, SLIME, () => q.opLoc(loc, 1), 12);
+    }
+    return true;
+}
+
+/** `worships` worships with the pack, which keeps `spare` full buckets. Returns the worships that were played. */
+export async function worshipWithPack(q: QuestPrepHandle, worships: number, spare = 0): Promise<{ played: number; stop: string }> {
+    for (let played = 0, failed = 0; ;) {
+        await q.guard('ectofuntus');
+        const move = worshipMove(ectoPlace(q.pos()!), id => q.cnt(id), worships - played, spare);
+        if (move === 'done' || move === 'no-pot' || move === 'no-bucket') return { played, stop: move };
+        const ok = await ectoAct(q, move);
+        if (ok && move === 'worship') played++;
+        failed = ok ? 0 : failed + 1;
+        if (!ok) await q.waitTicks(1);
+        if (failed > TRIES) await q.fail(`ectofuntus: stuck ${move}`);
+    }
+}
+
 export async function runEctofuntus(account: string, level = 99, cap = 2_500, pending: 'quests' | number = 0): Promise<void> {
     const s = await openBot(account);
     const start = s.tick(), startXp = s.sdk.getSkillXp('Prayer') ?? 0;
@@ -143,17 +173,13 @@ export async function runEctofuntus(account: string, level = 99, cap = 2_500, pe
             if (s.tick() - start > cap) { done.stop = 'cap'; break; }
             const move = ectoMove(ectoPlace(q.pos()!), held, short());
             let ok = true;
-            if (move === 'to-cellar') { await toCellar(q); at.pool ??= s.tick() - start; }
-            else if (move === 'to-ground') { await toGround(q); at.up ??= s.tick() - start; }
-            else if (move === 'to-loft') { await climb(q, 'up the tower stairs', [TOWER_UP], () => q.lvl() === 1); at.loft ??= s.tick() - start; }
-            else if (move === 'fill') {
-                const pool = q.findLoc((l: any) => /^pool of slime$/i.test(l.name ?? ''));
-                ok = !!pool && await change(q, SLIME, () => q.useOnLoc(BUCKET, pool), 6);
-            } else if (move === 'grind') { ok = await grind(q); at.ground = s.tick() - start; }
-            else if (move === 'worship') {
-                const loc = q.findLoc((l: any) => l.id === ECTOFUNTUS);
-                ok = !!loc && await change(q, SLIME, () => q.opLoc(loc, 1), 12);
-                if (ok) done.worships++;
+            if (move !== 'bury' && move !== 'done' && move !== 'no-pot' && move !== 'no-bucket') {
+                ok = await ectoAct(q, move);
+                if (move === 'to-cellar') at.pool ??= s.tick() - start;
+                else if (move === 'to-ground') at.up ??= s.tick() - start;
+                else if (move === 'to-loft') at.loft ??= s.tick() - start;
+                else if (move === 'grind') at.ground = s.tick() - start;
+                else if (move === 'worship' && ok) done.worships++;
             } else if (move === 'bury') {
                 const bone = [...ECTO_BONES].map(b => q.inv().find(i => i.id === b.bone)).find(Boolean)!;
                 ok = await change(q, bone.id, () => s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: bone.optionsWithIndex?.find(o => /^bury$/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' }), 4);
