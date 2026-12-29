@@ -34,7 +34,6 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
 import { PROFILES } from '../market/preflight';
-import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
@@ -275,20 +274,6 @@ export const crawlerBottles = (deficit: number, coins: number): number =>
  *  altar trip for each 14 kills at most (hosted run 52621299191, seed 8: five trips and six doses in 57 kills). */
 export const houndDosesPaid = (left: number, coins: number, owned: Stock): boolean =>
     cover(owned) + Math.max(0, Math.floor((coins - SLAYER_FARE_COINS) / ANTIDOTE_MAX_PRICE)) * bottle >= (1 + Math.ceil(left / 14)) * DOSE;
-/** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
- *  crawlers too and does not replace them, so the knights fill the purse first. When they cannot, the task goes on: food
- *  carries the 8 HP that the poison takes each 30 ticks. Case extra:slayer-crawlers-no-coins. */
-export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
-/** The coins of an own kill to pick up (about 2 ticks): a purse below SLAYER_COIN_STOCK runs out of antipoison and of Chaeldar's
- *  tasks before level 99. A larger pile first. Case extra:slayer-row-few-laws. */
-export const SLAYER_COIN_STOCK = 3_000, SLAYER_LEAST_DROP = 40;
-export const slayerCoinDrop = <T extends { id: number; count?: number; distance: number }>(ground: readonly T[], coins: number): T | undefined =>
-    coins >= SLAYER_COIN_STOCK ? undefined
-        : ground.filter(g => g.id === 995 && (g.count ?? 0) >= SLAYER_LEAST_DROP && g.distance <= 5).sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
-/** With less, and with the skill for it, the coins come from the knights of Ardougne: a trip takes about 160 ticks and 1,000 coins
- *  about 50. One skip at Turael loses about 380. */
-export const purseTripDue = (coins: number, thieving: number): boolean => coins < SLAYER_FARE_COINS && thieving >= 90;
-export const SLAYER_PURSE_GOAL = 4_000;
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
@@ -1164,7 +1149,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             } finally { edge.close(); }
         }
         // The 8 charges are for the way to Turael. The planner also rubbed on the way to the crawlers, 24 ticks slower than on foot.
-        const noJewelry = holdsGamesNecklace([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]) && dest.x !== MASTERS.turael.pos.x;
+        const noJewelry = holdsGamesNecklace(s.sdk.getInventory()) && dest.x !== MASTERS.turael.pos.x;
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(noJewelry ? { noJewelry } : {}) });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius) && !pastWest()) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
@@ -1898,22 +1883,6 @@ const KALPHITE_SPARE_SLOTS = 4;
 
 /** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 30 Hitpoints.
  *  Case extra:slayer-crawlers-poisoned-trip. */
-async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boolean): Promise<boolean> {
-    const owned = () => countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995), before = owned(), from = s.tick();
-    if (!purseTripDue(short ? 0 : before, s.sdk.getSkill('Thieving')?.baseLevel ?? 1)) return false;
-    if (!countById(s.sdk.getInventory(), 995) && s.sdk.getInventory().length >= 28) return false;
-    try {
-        await leaveCamp(s, walk, stop, false, true);
-        await walk({ x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, level: 0 }, 3);
-        await pickKnightCoins(s, countById(s.sdk.getInventory(), 995) + Math.max(0, SLAYER_PURSE_GOAL - before), to => walk({ ...to, level: 0 }, 2), stop);
-    } catch (e) {
-        if (stop()) throw e;
-        console.log('SLAYER_PURSE_FAILED ' + String(e));
-    }
-    console.log('SLAYER_PURSE ' + JSON.stringify({ before, after: owned(), ticks: s.tick() - from }));
-    return owned() > before;
-}
-
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
@@ -2002,16 +1971,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await buyFromMaster(LEAF_BLADED_SPEAR);
         }
     }
-    const crawlerStock = () => [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) await fillPurse(s, walk, stop, true);
-    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) {
-        const lost = 99 - (s.sdk.getState()?.player?.hp ?? 99), food = dagannothFood(s.sdk.getInventory(), s.bankView?.() ?? [], left, lost);
-        console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995), lost, food }));
-        if (food.length) {
-            await leaveCamp(s, walk, stop, false, true);
-            await withdrawFromNearestBank(s, walk, stop, food, 'Slayer crawler food');
-        }
-    } else if (name === 'cave crawlers') {
+    if (name === 'cave crawlers') {
         const short = (ticks: number) => Math.ceil((ticks - cover(s.sdk.getInventory())) / bottle);
         if (short(crawlerBudget(left)) <= 0) return;
         const budget = crawlerBudget(left) + (poison?.poisoned ? DOSE : 0);
@@ -2480,13 +2440,8 @@ async function makeGamesNecklace(s: Session, plan: NecklacePlan, walk: Walk, sto
             await walk(VAULT_GATE, 0);
             const lies = () => (s.sdk.getState()?.groundItems ?? []).some(i => i.id === GOLD_BAR && i.x === VAULT_BAR.x && i.z === VAULT_BAR.z);
             if (!await waitUntil(s, lies, { timeoutTicks: 4 })) throw Error('no gold bar in the vault');
-            // The walk can click the gate as its last step. The gate holds the player for some ticks and drops the first cast.
-            for (let cast = 0; cast < 3 && !held(GOLD_BAR) && lies() && !stop(); cast++) {
-                await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 5 });
-                await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
-                await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 8 });
-            }
-            if (!held(GOLD_BAR)) throw Error('no gold bar from the vault');
+            await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
+            if (!await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 12 })) throw Error('no gold bar from the vault');
             await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 3 });
         }
         await walk(FALADOR_FURNACE, 1);
@@ -2839,17 +2794,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         );
                         if (laws) await s.bot.pickupItem(laws);
                     }
-                    const coins = slayerCoinDrop((state.groundItems ?? []).filter(g => g.reachable !== false && canSessionLootGroundItem(s, g)),
-                        countById(invNow, 995) + countById(s.bankView?.() ?? [], 995));
-                    if (coins && (invNow.length < 28 || countById(invNow, 995) > 0)) await s.bot.pickupItem(coins);
                 }
                 if (credited === task.left || done()) {
                     await bones.last();
                     return credited;
                 }
-                const owned = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())
-                    && (!crawlersOnFood(countById(owned, 995), owned) || dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory()) && slayerFoodHeal(s.bankView?.() ?? []) > 0)) {
+                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
                     endPulse();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                     await enterSite();
@@ -2878,14 +2828,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
-                // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do (case extra:slayer-hellhounds-purse), or
-                // Turael replaces the task.
-                const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-                if (task.name === 'hellhounds' && !houndDosesPaid(task.left - credited, countById(stock, 995), stock) && !await fillPurse(s, walk, stop, true)) {
-                    console.log('SLAYER_HOUNDS_UNPAID ' + JSON.stringify({ kills: credited, left: task.left - credited, coins: countById(stock, 995) }));
-                    crowd.leave = true;
-                    return credited;
-                }
+                // Each way into the hellhound chambers needs a dose of its own.
                 if (taverleyTask) await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                 await enterSite();
                 activeSite = site;
@@ -3405,7 +3348,6 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             lawVisits++;
             await provision(s, walk, stop, true, maxCasts, poison);
         }
-        if (!atCamp) await fillPurse(s, walk, stop, false);
         const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
         const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,
@@ -3482,7 +3424,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         tasks++;
         kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + credited + ' xp=' + (skill()!.experience - before));
-        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start, laws: countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) }));
+        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start }));
         taskFrom = now();
     }
     atGoal = true;
