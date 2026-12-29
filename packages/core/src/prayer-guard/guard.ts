@@ -37,7 +37,7 @@ import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, npcsInView, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
 import { markGuardAttackSent, markPulseCover, registerSessionPrayer, unregisterSessionPrayer } from './hold';
-import { protectPulse, swingPulse } from './pulse';
+import { LOST_COVER_TICKS, protectPulse, swingPulse } from './pulse';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
@@ -147,6 +147,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Protect from Melee for the attack ticks, and the Strength and Attack prayers for the swings (pulse.ts).
     const hitTicks: { tick: number; damage: number }[] = [];
     let careful = false, betweenHits = false;
+    // The tick in which the state showed that a button of Protect from Melee was lost.
+    let lostAt = -Infinity, onSentAt = -Infinity, onShown = true;
     const pulse = protectPulse({ rate: id => o.npcThreats?.get(id)?.attackRate ?? 4, careful: () => careful });
     const swings = swingPulse();
 
@@ -456,10 +458,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let lastMsgTail: unknown = null;
     const hunterIdMatch = o.hunters ? (id: number) => o.hunters!.has(id) : undefined;
     const tickBody = () => {
+        // Each return below leaves the account without the cover of the pulse.
+        markPulseCover(s.sdk, false);
         if (stopped || stats.yielded || holders > 0) return;
         const st = s.sdk.getState(), p = st?.player, prayers = st?.prayers;
         if (!p || p.isDead || !prayers || !Array.isArray(prayers.activePrayers)) return;
         const now = s.tick();
+        // The server dropped the button (a wall, a chant): no state of the STATE_LAG ticks after it shows the prayer on.
+        const asked = intents.get(PROTECT.melee);
+        if (asked?.on && asked.at < now && asked.at > onSentAt) { onSentAt = asked.at; onShown = false; }
+        if (prayers.activePrayers[PROTECT.melee]) onShown = true;
+        if (!onShown && now - onSentAt >= STATE_LAG) { lostAt = now; onShown = true; }
         syncDialogOpened(st, now);
         const msgs = st.gameMessages;
         let refused = false;
@@ -704,7 +713,6 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             wanted = wanted.filter(i => i !== p14);
             keep.delete(p14);
         }
-        markPulseCover(s.sdk, attackers !== null);
         // The damage of a swing is rolled in its own tick. The points below the half are for the protection.
         const swing = swingAt - swingBefore;
         const boost = swings.want(now, { engaged: pending.kind === 'attack', swung: swingAt === now, speed: swing >= 3 && swing <= 8 ? swing : 4 })
@@ -717,6 +725,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
         if (prayers.prayerPoints < 1) return;
         const windows = windowOpen(st, dialogOpenedAt, client);
+        markPulseCover(s.sdk, attackers !== null && !windows && !flicksPaused && !p.delayed && now - lostAt > LOST_COVER_TICKS);
         const required = forcedProtects.at(-1);
         const forcedMissing = required !== undefined && !active.includes(required.index);
         // During settlement/logout, pause 2- and 4-packet flick bursts so logout never overflows USER_EVENT_CAP (5)
@@ -936,6 +945,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const stop = () => {
         if (stopped) return;
         stopped = true;
+        markPulseCover(s.sdk, false);
         off();
         unregisterSessionPrayer(s.sdk);
         o.log?.(`PRAYER_GUARD ${JSON.stringify({ ...stats, points: [pointsFirst, pointsLast], taken, protectableTaken })}`);
