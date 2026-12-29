@@ -48,7 +48,7 @@ const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, compl
 
 test('the Slayer row makes the laws that its tasks and the last quests lack in one batch', async () => {
     const { slayerLawStep } = await import('./plan-row-live');
-    const spec = planRowSpec('slayer-99') as { steps: RowStep[] };
+    const spec = planRowInfo(planStageForRow('slayer-99')!.id)!.spec as { steps: RowStep[] };
     const step = spec.steps.find(s => s.text === SLAYER_LAW_STEP)!;
     expect(spec.steps.indexOf(step)).toBe(spec.steps.length - 2);
     const at = (owned: [number, number][], o: Partial<AccountView> = {}) => {
