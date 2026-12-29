@@ -136,7 +136,7 @@ try {
     };
     const pocket = async (label: string, look: number, ok: () => boolean) => {
         await findVillager(look);
-        await k.npcOp(label, n => NPC.villager.test(n.name ?? '') && (!look || villagerLook(n.id) === look), /^pickpocket$/i, ok, 14, 8);
+        await k.npcOp(label, n => NPC.villager.test(n.name ?? '') && (!look || villagerLook(n.id) === look), /^pickpocket$/i, ok, 24, 6);
     };
 
     let blade: number | undefined;
@@ -157,13 +157,16 @@ try {
         await holdBlackjack();
         await shut();
         const seen = new Map<number, number>();
+        let waited = 0, next = 0;
         for (const from = q.T(); stage() < 12;) {
             if (q.T() - from > 600) await q.fail('no villager alone for the blackjack');
-            const known = (q.st()?.nearbyNpcs ?? []).map((n: any) => ({ index: n.index, x: n.x, z: n.z, name: n.name ?? '', distance: n.distance, live: n }));
-            const me = q.pos()!, open = known.filter((n: any) => NPC.villager.test(n.name) && n.distance <= 15 && q.T() - (seen.get(n.index) ?? -99) > 5);
+            const known = (q.st()?.nearbyNpcs ?? []).map((n: any) => ({ index: n.index, x: n.x, z: n.z, name: n.name ?? '', live: n }));
+            const me = q.pos()!, open = known.filter((n: any) => NPC.villager.test(n.name) && n.live.reachable !== false && n.live.distance <= 12 && q.T() - (seen.get(n.index) ?? -99) > 5);
             const best = quietVillagers(open, known, { x: me.worldX, z: me.worldZ })[0] as { npc: any; crowd: number } | undefined;
             if (!best || best.crowd > 1) {
-                if (!best && !villagers().length) await findVillager(); else await q.waitTicks(1);
+                // A crowd near him clears in a few ticks. Without a villager near, the next place of theirs is the better wait.
+                if (open.length && ++waited % 6) await q.waitTicks(1);
+                else await go('look for a villager', { ...VILLAGERS[next++ % VILLAGERS.length]!, tol: 3 });
                 continue;
             }
             const op = best.npc.live.optionsWithIndex?.find((o: any) => /^knock-out$/i.test(o.text));
@@ -171,6 +174,7 @@ try {
             const out = q.msgCount(/render them unconscious/i), miss = q.msgCount(/only glances off/i), no = q.msgCount(/someone will see me|during combat/i);
             await q.s.direct({ type: 'interactNpc', npcIndex: best.npc.index, optionIndex: op.opIndex, reason: 'SDK' });
             await q.waitUntil(() => q.msgCount(/render them unconscious/i) > out || q.msgCount(/only glances off/i) > miss || q.msgCount(/someone will see me|during combat/i) > no, 12);
+            console.log(`FEUD_BLOW ${JSON.stringify({ t: q.T(), at: [me.worldX, me.worldZ], villager: [best.npc.x, best.npc.z], crowd: best.crowd, out: q.msgCount(/render them unconscious/i) - out, miss: q.msgCount(/only glances off/i) - miss, seen: q.msgCount(/someone will see me|during combat/i) - no })}`);
             if (q.msgCount(/only glances off/i) > miss) { await q.waitTicks(9); continue; }
             if (q.msgCount(/render them unconscious/i) === out) { seen.set(best.npc.index, q.T()); continue; }
             const pick = best.npc.live.optionsWithIndex?.find((o: any) => /^pickpocket$/i.test(o.text))?.opIndex ?? 3;
@@ -241,7 +245,10 @@ try {
             await shut();
             while (stage() === 1 && held(I.beer)) {
                 const n = state().drinks;
-                await k.itemOnNpc(`beer ${n + 1}`, I.beer, NPC.drunk, () => state().drinks !== n || stage() > 1, 20);
+                await k.itemOnNpc(`beer ${n + 1}`, I.beer, NPC.drunk, () => q.dialogOpen(), 12);
+                // The next beer goes in as soon as the varp counts this one, and that ends the talk.
+                await q.converse([], () => state().drinks !== n || stage() > 1, 40);
+                await shut();
             }
             await charmKit();
         },
