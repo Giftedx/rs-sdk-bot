@@ -173,9 +173,10 @@ export function liveRepairLogoutOf(account: string, o: {
  * The next step for an ended job with repair `repair`, after `attempts` repair runs in this streak. A retry needs no
  * owner stop file and a session that the server confirmed logged out. A failed connect leaves the proof held
  * (session-lifecycle.ts attemptOutcome): the server can have logged the account in. The session recovery confirms the
- * logout, and the step is a retry at the next check after that. A dropped session is a retry at once, with no backoff:
+ * logout, and the step is a retry at the next check after that. The first retry of a dropped session has no backoff:
  * the server keeps the player in the world while the board clock runs, and the next login of the run takes the player
- * over (fleet-trade-claim.ts droppedOwnSession).
+ * over (fleet-trade-claim.ts droppedOwnSession). The retries after it wait: with no internet each one ends in seconds,
+ * and the player has left the world after 500 ticks.
  */
 export function liveRepairStep(o: {
     repair: LiveRepair;
@@ -192,7 +193,10 @@ export function liveRepairStep(o: {
     if (o.attempts >= LIVE_REPAIR_MAX_ATTEMPTS) {
         return { act: 'hold', why: `${o.repair.kind}: ${o.attempts} repair runs in a row ended the same way: ${o.repair.why}` };
     }
-    if (o.logout === 'dropped') return { act: 'retry', attempt: o.attempts + 1 };
+    if (o.logout === 'dropped') {
+        const left = o.attempts ? o.endedAt + liveRepairBackoffMs(o.attempts) - o.now : 0;
+        return left > 0 ? { act: 'wait', ms: left } : { act: 'retry', attempt: o.attempts + 1 };
+    }
     if (o.logout === 'held') return { act: 'hold', why: 'logout held: the retry waits for the session recovery to confirm the logout' };
     const freshOwnerHold = o.logout === 'none' && o.neverLoggedIn === true && o.repair.kind === 'owner-hold';
     if (o.logout !== 'confirmed' && !freshOwnerHold) return { act: 'hold', why: 'no confirmed logout proof for the last session' };

@@ -427,6 +427,15 @@ export function isReleaseHoldStageEnd(exitCode: number, text: string): boolean {
 }
 
 /**
+ * True when the release check refused a login of the stage (worker-release/peers.ts): it could not read the state of its
+ * peers, as with no internet, or a release build ran. The stage has no session then, so it is safe to run again.
+ */
+export function isRefusedLogin(exitCode: number, text: string): boolean {
+    return exitCode !== 0 && !/LIVE_ANOMALY_ABORT/.test(text)
+        && /^\[run-module\] Stage failed: no worker progress: release (?:peer state unknown|build in progress)\b/m.test(text);
+}
+
+/**
  * True when the server logged the account out in play and the step ended on that: a restart of the live server logs out
  * every player in one tick. The bot's own logouts (a stop file, an anomaly abort, a death) end with another result. The
  * logout is confirmed, so no board clock runs, and the swarm starts the run again in a new process after its backoff
@@ -450,7 +459,7 @@ const lastResultLine = (text: string): string => text.match(/^RESULT .*$/gm)?.at
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
     if (exitCode === 0) return false;
     // Each can come after play, so the play markers below do not make it a gameplay failure.
-    if (isReleaseHoldStageEnd(exitCode, text) || isServerLogout(exitCode, text) || isLeaseEnd(exitCode, text)) return true;
+    if (isReleaseHoldStageEnd(exitCode, text) || isRefusedLogin(exitCode, text) || isServerLogout(exitCode, text) || isLeaseEnd(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
     return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager|game socket failed before the session opened/i.test(text);
 }
