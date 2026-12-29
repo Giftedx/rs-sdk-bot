@@ -67,7 +67,7 @@ describe('Runecraft teleport loop', () => {
 });
 
 test('a trip that spends the last laws ends with no teleport runes and casts nothing', async () => {
-    const play = async (laws: number) => {
+    const play = async (laws: number, maxTrips?: number) => {
         let tick = 0, essence = 24, xp = 0;
         const casts: string[] = [];
         const session = {
@@ -89,7 +89,7 @@ test('a trip that spends the last laws ends with no teleport runes and casts not
             },
             direct: async (a: { type: string }) => { casts.push(a.type); return { success: true }; },
         } as any;
-        return { result: await runTeleportLoop(session, 99, { cap: 500 }), casts };
+        return { result: await runTeleportLoop(session, 99, { cap: 500, maxTrips }), casts };
     };
     for (const laws of [0, 2]) {
         const { result, casts } = await play(laws);
@@ -97,6 +97,9 @@ test('a trip that spends the last laws ends with no teleport runes and casts not
         expect(casts).toHaveLength(0);
     }
     expect((await play(3)).casts.length).toBeGreaterThan(0);
+    // The last trip of a limit needs no runes for another one. It still goes back to Ardougne when it can.
+    expect(await play(0, 1)).toMatchObject({ result: { ok: true, trips: 1 }, casts: [] });
+    expect((await play(2, 1)).casts.length).toBeGreaterThan(0);
 });
 
 test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {

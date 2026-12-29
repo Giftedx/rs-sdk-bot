@@ -29,6 +29,7 @@ const CROMPERTY = { id: 844, tile: { x: 2683, z: 3326, level: 0 } as Tile };
 const ESSENCE_ROCK = 2491;
 export const FALADOR = { spell: 'magic:falador_teleport', x: 2965, z: 3378 };
 const ARDOUGNE = { spell: 'magic:ardougne_teleport', x: 2661, z: 3301 };
+const ARDOUGNE_LAWS = 2;
 /** A lost wizard click is sent again after this many ticks: an answered one lands in the mine after 6. */
 const WIZARD_RETRY_TICKS = 8;
 
@@ -232,7 +233,9 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
             console.log('RUNE_LOOP_TRIP ' + JSON.stringify({ trip: trips, altar: a.name, ticks: s.tick() - at, level: level(), xp: xp(), laws: count(LAW_RUNE) }));
             if (xp() >= xpForLevel(target)) break;
             // The next trip takes three laws, the way to the wizard included. With fewer the batch starts here, not in Ardougne.
-            if (count(LAW_RUNE) < LOOP_TRIP_RUNES[LAW_RUNE]!) return done('no teleport runes');
+            const last = trips >= (o.maxTrips ?? Infinity);
+            if (last && count(LAW_RUNE) < ARDOUGNE_LAWS) break;
+            if (!last && count(LAW_RUNE) < LOOP_TRIP_RUNES[LAW_RUNE]!) return done('no teleport runes');
             await teleport(ARDOUGNE);
         }
         return done();
