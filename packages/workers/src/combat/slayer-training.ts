@@ -1853,12 +1853,10 @@ const crawlerBudget = (left: number) => 5 * left + 60;
 /** The food that a crawler task lacks. With doses the poison takes about 1 HP a kill: one hit of 8 HP before each dose, and a
  *  dose covers 8 kills. 40 HP stay for the way out. */
 export const crawlerFoodNeed = (hp: number, pack: Stock, left: number): number => Math.max(0, 40 + left - hp - slayerFoodHeal(pack));
-/** True after the last dose when the Hitpoints and the food do not last to the last kill: the poison takes 8 HP each 30 ticks, and
- *  a kill takes 14. A cured account walks to Jiminua without a loss. A poisoned one lost 49 HP on the way.
- *  Case extra:slayer-crawlers-last-dose. */
-export const crawlerTripDue = (hp: number, pack: Stock, left: number): boolean =>
-    cover(pack) === 0 && hp + slayerFoodHeal(pack) - Math.max(0, left - CRAWLER_KILLS_A_DOSE) * CRAWLER_POISON_A_KILL < 40;
-const CRAWLER_KILLS_A_DOSE = 8, CRAWLER_POISON_A_KILL = 3.7;
+/** True after the last dose when more kills are left than it covers. The next poison needs a dose in any case, and a cured account
+ *  walks to Jiminua without a loss. A poisoned one lost about 35 HP on the way. Case extra:slayer-crawlers-last-dose. */
+export const crawlerTripDue = (pack: Stock, left: number): boolean => cover(pack) === 0 && left > CRAWLER_KILLS_A_DOSE;
+const CRAWLER_KILLS_A_DOSE = 8;
 /** Jiminua is 99 ticks out of the way, so one visit buys for the crawler tasks to come too. */
 const CRAWLER_BOTTLES = 4;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
@@ -2879,7 +2877,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 const owned = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
                 const lastDose = crawlers && !poison.poisoned && s.tick() < poison.immuneUntil && !crawlersOnFood(countById(owned, 995), owned)
-                    && crawlerTripDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited);
+                    && crawlerTripDue(s.sdk.getInventory(), task.left - credited);
                 if (lastDose) console.log('SLAYER_CRAWLER_TRIP ' + JSON.stringify({ hp: player.hp, left: task.left - credited, immune: poison.immuneUntil - s.tick() }));
                 if (lastDose || crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())
                     && (!crawlersOnFood(countById(owned, 995), owned) || dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory()) && slayerFoodHeal(s.bankView?.() ?? []) > 0)) {

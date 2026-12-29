@@ -2156,11 +2156,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         current: { Hitpoints: 73 }, varps: { 102: 36, 394: 10, 395: 37 }, equipment: [{ id: 1205, count: 1, slot: 3 }],
         inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 333, count: 1 })), { id: 995, count: 6000 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] },
     },
-    // The last dose goes at 65 Hitpoints and no food is left: the trip to Jiminua must start before the next poison.
+    // The last dose goes at 65 Hitpoints and no food is left. A trip that starts before the next poison keeps the account above 40.
     {
       key: 'extra:slayer-crawlers-last-dose', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['59', 'CAP=6000'], timeoutMs: 120_000, bankSeen: true,
-      pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=54 /.test(s),
+      pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=54 /.test(s) && Number(/^EAT_GUARD .*"hp":\[\d+,(\d+),/m.exec(s)?.[1]) >= 40,
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 70, Strength: 70, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 56 },
         current: { Hitpoints: 66 }, varps: { 43: 1, 102: 36, 394: 54, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],

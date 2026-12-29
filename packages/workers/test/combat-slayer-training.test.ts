@@ -1953,14 +1953,13 @@ test('the gem is used again when its page does not open', async () => {
     expect(await run(10, 24)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [4, 8] });
 });
 
-test('the crawler trip starts while the last dose holds, and only when the Hitpoints do not last', () => {
+test('the crawler trip starts while the last dose holds, unless it covers the kills left', () => {
     const salmon = (count: number) => Array.from({ length: count }, () => ({ id: 329, count: 1 }));
-    // Hosted run 52634310882 seed 10: no food, and 16 kills left after the last dose at 65 HP.
-    expect(crawlerTripDue(65, [], 16)).toBe(true);
-    expect(crawlerTripDue(65, [], 12)).toBe(false);
-    expect(crawlerTripDue(65, salmon(6), 16)).toBe(false);
-    expect(crawlerTripDue(65, salmon(6), 40)).toBe(true);
-    expect(crawlerTripDue(65, [{ id: 179, count: 1 }], 40)).toBe(false);
+    // Hosted run 52634310882 seed 10 had 16 kills left. Run 52638540936 seed 7 left poisoned with 3.
+    expect(crawlerTripDue([], 16)).toBe(true);
+    expect(crawlerTripDue(salmon(6), 9)).toBe(true);
+    expect(crawlerTripDue([], 8)).toBe(false);
+    expect(crawlerTripDue([{ id: 179, count: 1 }], 40)).toBe(false);
     expect(crawlerFoodNeed(65, [], 25)).toBe(0);
     expect(crawlerFoodNeed(49, salmon(1), 25)).toBe(7);
 });
