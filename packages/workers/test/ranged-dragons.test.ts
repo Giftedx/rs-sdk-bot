@@ -78,6 +78,7 @@ import {
     campArrowsAtArmourVisit,
     campArrowsFor,
     campCrowd,
+    campRestPays,
     campRestText,
     FUNDED_REFILL_SHARE,
     planEmergencyDargaudArrowRestock,
@@ -2305,6 +2306,10 @@ describe('dragon off-safespot loot melee protection', () => {
         const line = `RESULT fail ranged-dragons ranged=95->95 fail=${campRestText(['Hunter One', 'Hunter Two', 'Hunter Three'])}`;
         expect(shouldWaitOffline(line, 7, line)).toBe(CAMP_REST_TICKS);
         expect(parseSiteToken(line)).toBe('blue-dragons');
+        // The crowd still stands there after a rest: no second rest. A free camp, or a run that did not rest, may rest.
+        expect(campRestPays(true, campCrowd(st(a, b, c), 'Haggisnt'))).toBe(false);
+        expect(campRestPays(true, campCrowd(st(a, b), 'Haggisnt'))).toBe(true);
+        expect(campRestPays(false, campCrowd(st(a, b, c), 'Haggisnt'))).toBe(true);
     });
 
     test('selectBlueArrowChain orders upgraded tiers ahead of iron fallback and validates kit', () => {

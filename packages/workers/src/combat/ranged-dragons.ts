@@ -1393,6 +1393,13 @@ export function campCrowd(st: Parameters<typeof playersInView>[0], self: string,
     const others = practice ? Array.from({ length: practice }, (_, i) => `practice ${i + 1}`) : playersIn(playersInView(st), box, new Set([self.toLowerCase()]));
     return others.length > (box.room ?? 0) ? others : [];
 }
+/** The accounts of this process that rested and did not log in again yet. */
+const rested = new Set<string>();
+/**
+ * Whether a run may rest. A run that comes back from a rest to a crowd waited for the full time of the gate
+ * (site-census.ts SITE_GATE_MAX_MS): the crowd stays, so another rest costs a relog and saves nothing.
+ */
+export const campRestPays = (fromRest: boolean, others: readonly string[]): boolean => !(fromRest && others.length > 0);
 /** The RESULT text of a rest: the runner logs out, waits for the census of the camp, and starts the step again. */
 export const campRestText = (players: readonly string[]): string =>
     `blue dragons ${CONTESTED_WORD} by ${players.length} players ${waitOfflineText(CAMP_REST_TICKS)} ${siteToken('blue-dragons')}`;
@@ -2218,7 +2225,8 @@ export async function runRangedDragons(
 
     const startXp = currentXp();
     let emergencyArrowRestocks = 0;
-    let mayRest = true;
+    const fromRest = rested.delete(s.name);
+    let mayRest = campRestPays(fromRest, fromRest ? campCrowd(s.sdk.getState(), s.sdk.getState()?.player?.name ?? s.name) : []);
     let bonesLater = false;
     const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
     let ironShelf: number | undefined;
@@ -2533,7 +2541,7 @@ export async function runRangedDragons(
             if (!live && !practice) return false;
             const st = s.sdk.getState(), others = campCrowd(st, st?.player?.name ?? s.name, practice);
             if (!others.length || !campResumeArrow(opts, st?.player, s.sdk.getInventory(), s.sdk.getEquipment(), s.sdk.getSkill('Hitpoints')?.level ?? 0)) return false;
-            mayRest = nextWait(`${acct}:blue-dragons`, CAMP_RESTS) > 0;
+            mayRest = nextWait(`${s.name}:blue-dragons`, CAMP_RESTS) > 0;
             if (mayRest) crowd = others;
             return mayRest;
         };
@@ -2608,6 +2616,7 @@ export async function runRangedDragons(
         console.log('RANGED_DRAGONS_TRIP ' + JSON.stringify(summary));
         if (campRes?.rests && !trip.failure) {
             console.log('RANGED_DRAGONS_CROWD_REST ' + JSON.stringify({ others: crowd, xpShort: targetXp - currentXp() }));
+            rested.add(s.name);
             failure = campRestText(crowd);
             break;
         }
