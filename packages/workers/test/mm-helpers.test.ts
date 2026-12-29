@@ -12,6 +12,7 @@ import {
     sigilEntryHp,
     gardenEntryHp,
     atollEatAt,
+    atollPrayer,
     gardenCrossingReady,
     gardenWalkPrayer,
     gardenGuardThreat,
@@ -250,6 +251,16 @@ describe('Monkey Madness pure helpers', () => {
         expect(atollEatAt({ worldX: 2779, worldZ: 2765 }, false, 76) + 1 - 15 - 2).toBeGreaterThan(30);
         expect(atollEatAt(pos, true, 37)).toBe(0);
         expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(30);
+    });
+
+    test('the prayer is on before the first attack of an NPC on the way', () => {
+        const at = { worldX: 2776, worldZ: 9130 };
+        const npc = (name: string, dx: number) => ({ name, x: at.worldX + dx, z: at.worldZ });
+        expect([4, 5].map(dx => atollPrayer(at, [npc('Monkey Zombie', dx)]))).toEqual([14, null]);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Monkey Zombie', 4)])).toBe(13);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Scorpion', 2)])).toBe(14);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Jungle spider', 1)])).toBe(13);
+        expect(atollPrayer(at, [npc('Bird', 1)])).toBeNull();
     });
 
     test('a meal comes before the flight in the tunnel', () => {

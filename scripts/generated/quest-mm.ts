@@ -72,7 +72,6 @@ import {
     TEMPLE_REROLL_STILL,
     mmPlace,
     mmStatueFirst,
-    MM_JAIL_POINTS,
     MM_TUNNEL_POINTS,
     MM_CHILD_LENDS,
     mmJournal,
@@ -89,6 +88,7 @@ import {
     templeGuardToClear,
     tutabTravelBudget,
     atollRestock,
+    atollPrayer,
     battleGuideApproach,
     battleWieldReady,
     waiterTrading,
@@ -1185,19 +1185,7 @@ try {
         let w: number | null = typeof want === 'number' ? want : null;
         if (want === 'auto' && !greegree()) {
             const p = q.pos();
-            if (p) {
-                const d = (n: any) => Math.max(Math.abs(n.x - p.worldX), Math.abs(n.z - p.worldZ));
-                const npcs: any[] = q.st()?.nearbyNpcs ?? [];
-                // A melee NPC within 2 tiles first (a jungle scorpion hit 15 at the warehouse door while the prayer
-                // was on the archers), then an archer in its hunt range (a posted archer hit 18), then melee within 4.
-                // A spider or a snake beside the bot does not take the prayer off an archer in range: with no food an
-                // archer hit 10-17 four times in 16 ticks while Protect from Melee was on for a spider (practice seed 7,
-                // death at stage 110).
-                const archer = npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10));
-                if (npcs.some(n => MELEE.test(n.name) && d(n) <= 2 && !(archer && /spider|snake/i.test(n.name)))) w = PFM;
-                else if (archer) w = PFMISS;
-                else if (npcs.some(n => MELEE.test(n.name) && d(n) <= 4)) w = PFM;
-            }
+            if (p) w = atollPrayer(p, q.st()?.nearbyNpcs ?? []);
         }
         if (w !== null) {
             quiet = 0;
@@ -1206,7 +1194,17 @@ try {
         }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     };
-    const offWant = q.prayerGuardOn() ? () => {} : addTick(wantTick);
+    // The guard prays from an NPC's first attack on, and most of the tunnel's hits are first attacks: a walk of 200 ticks
+    // passes a new zombie each few ticks. So Protect from Melee is on while one is within reach of the next step.
+    let meleeCover: { release(): void } | undefined;
+    const coverTick = (): void => {
+        const p = q.pos();
+        const near = want !== null && !gardenReserve && !greegree() && !!p && pts() > 0 && place() !== 'mainland' && atollPrayer(p, q.st()?.nearbyNpcs ?? []) === PFM;
+        if (near) meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        else { meleeCover?.release(); meleeCover = undefined; }
+    };
+    const offCover = q.prayerGuardOn() ? addTick(coverTick) : () => {};
+    const offWant = q.prayerGuardOn() ? () => { offCover(); meleeCover?.release(); meleeCover = undefined; } : addTick(wantTick);
     const inCell =(): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
@@ -1442,7 +1440,7 @@ try {
         if (dExit?.isOpen && !dExit.isWaiting) void q.s.sdk.sendClickDialog(0);
         console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0} branch=${pickBranch}`);
         await jailDash(label);
-        await prayAtStatue(MM_JAIL_POINTS);
+        await prayAtStatue(MM_TUNNEL_POINTS);
     };
 
     // A village walk as a human: a patrol guard or a summoned guard can knock the bot back into the cell on the way, so

@@ -255,6 +255,22 @@ export function atollRestock(transformed: boolean, hp: number, maxHp: number, me
     };
 }
 
+const ATOLL_MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
+/**
+ * The protection for the NPCs near a human on the atoll: 14 Melee, 13 Missiles, or null. A melee NPC within 2 tiles comes
+ * first, then an archer in its hunt range, then a melee NPC within 4. A spider or a snake does not take the prayer off an
+ * archer in range, because the archer hits harder. In one tick the player runs 2 tiles and the NPC walks 1, so an NPC at 4
+ * tiles can attack one tick after a button works.
+ */
+export function atollPrayer(at: { worldX: number; worldZ: number }, npcs: readonly { name?: string | null; x: number; z: number }[]): 13 | 14 | null {
+    const d = (n: { x: number; z: number }) => Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ));
+    const melee = (n: { name?: string | null }) => ATOLL_MELEE.test(n.name ?? '');
+    const archer = npcs.some(n => /archer/i.test(n.name ?? '') && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10));
+    if (npcs.some(n => melee(n) && d(n) <= 2 && !(archer && /spider|snake/i.test(n.name ?? '')))) return 14;
+    if (archer) return 13;
+    return npcs.some(n => melee(n) && d(n) <= 4) ? 14 : null;
+}
+
 // Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
 export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
@@ -967,10 +983,8 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     return 'mainland';
 }
 
-/** The prayer points for a pass of the tunnel to Zooknock: the zombies, spiders and skeletons cost about 14. */
-export const MM_TUNNEL_POINTS = 16;
-/** The points after a jailing: the garden, the bridge and the jungle cost about 10 before the tunnel. */
-export const MM_JAIL_POINTS = 32;
+/** The prayer points in the village for a pass of the tunnel to Zooknock: the way there costs about 10 and the tunnel 20. */
+export const MM_TUNNEL_POINTS = 32;
 /** The points for the Jungle Demon: about 60 waves, the opening talk and the way out. */
 export const MM_SIGIL_POINTS = 22;
 /**
