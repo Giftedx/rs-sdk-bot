@@ -5,7 +5,7 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -301,18 +301,18 @@ test('canPrepMiscLumbridgeTele teleports from Seers when runes and law reserves 
     expect(canPrepMiscLumbridgeTele({ ...base, magicLevel: 30 })).toBe(false);
 });
 
-test('shouldPrelootTbwtSpear loots at most 1 hobgoblin iron/steel spear without forcing an extra bank trip', () => {
+test('a hobgoblin hunt takes 1 spear and 1 guam for later quests without forcing an extra bank trip', () => {
     expect(HOBGOBLIN_TBWT_SPEARS).toEqual([1239, 1241]);
     // Standard peninsula trip: 1 food + 3 Falador tele rune stacks = 24 free slots > 20 limpwurts -> loot 1 spear.
-    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(true);
+    expect(shouldPrelootForQuest({ questComplete: false, owned: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(true);
     // Still room when 2 free slots remain for 1 remaining limpwurt root.
-    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 2, remainingRequiredSlots: 1 })).toBe(true);
+    expect(shouldPrelootForQuest({ questComplete: false, owned: 0, freeSlots: 2, remainingRequiredSlots: 1 })).toBe(true);
     // Never steal the final slot needed for required limpwurts/law rune.
-    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 20, remainingRequiredSlots: 20 })).toBe(false);
-    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 1, remainingRequiredSlots: 1 })).toBe(false);
-    // Never loot once a non-bronze spear is already owned or Tai Bwo Wannai Trio is complete.
-    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 1, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
-    expect(shouldPrelootTbwtSpear({ tbwtComplete: true, ownedSpears: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
+    expect(shouldPrelootForQuest({ questComplete: false, owned: 0, freeSlots: 20, remainingRequiredSlots: 20 })).toBe(false);
+    expect(shouldPrelootForQuest({ questComplete: false, owned: 0, freeSlots: 1, remainingRequiredSlots: 1 })).toBe(false);
+    // Never loot once one is owned or the quest is complete.
+    expect(shouldPrelootForQuest({ questComplete: false, owned: 1, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
+    expect(shouldPrelootForQuest({ questComplete: true, owned: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
 });
 
 test('castTeleportTo waits for bankShut after leaveBank instead of sending same-tick IfButton while modal=5', async () => {
