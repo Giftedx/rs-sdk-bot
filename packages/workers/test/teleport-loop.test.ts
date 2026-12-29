@@ -61,6 +61,13 @@ describe('Runecraft teleport loop', () => {
         }
         expect(lawBatchEssence(xpForLevel(54), 0)).toBe(575);
         expect(lawBatchEssence(xpForLevel(54), 0, goal, 100)).toBe(675);
+        // At the goal the XP is worth nothing: 64 laws and the six of the way take 75 essence at 24 laws a trip of 25.
+        expect(lawBatchEssence(goal, 40, goal, 104)).toBe(75);
+        expect(lawBatchEssence(goal + 500_000, 40, goal, 104)).toBe(75);
+        expect(lawBatchEssence(goal, 104, goal, 104)).toBe(0);
+        // A stock at Runecraft 54 has its own XP as the goal, so it holds nothing for the training.
+        expect(lawBatchEssence(xpForLevel(54), 40, xpForLevel(54), 104)).toBe(75);
+        expect(lawBatchEssence(xpForLevel(54), 40, undefined, 104)).toBeGreaterThan(600);
         // The laws that a row buys to reach the Law altar.
         expect(loopLaws(0, xpForLevel(54))).toBe(30);
     });
