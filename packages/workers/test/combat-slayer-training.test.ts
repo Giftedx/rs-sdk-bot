@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { altarOnWayBack, grabVaultBar, slayerPurse, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { grabVaultBar, slayerPurse, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -527,20 +527,18 @@ test('a cast on the vault bar that the server drops is sent again', async () => 
     expect(casts).toBe(2);
 });
 
-test('a Prayer trip from the Slayer Tower with a Varrock Teleport prays at Paterdomus', async () => {
-    let at = { worldX: 3417, worldZ: 3565, level: 1 }, points = 3;
-    const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], walks: string[] = [];
-    const s = { sdk: { getState: () => ({ player: at, prayers: { prayerPoints: points } }), getInventory: () => runes, getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
-    const trip = (walk: (x: number) => void) => rechargeSlayerPrayer(s, async p => { walks.push(p.x + ',' + p.z); walk(p.x); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, 'test',
-        { leave: async () => {}, recharge: async () => { points = 99; return true; } });
-    expect(await trip(() => {})).toBe(true);
-    expect([walks, points]).toEqual([['3415,3488'], 99]);
-    expect(altarOnWayBack({ worldX: 3417, worldZ: 3565, level: 1 }, runes.slice(0, 2), 99)).toBeNull();
-    expect(altarOnWayBack({ worldX: 3417, worldZ: 3540, level: 0 }, runes, 99)).toBeNull();
-    // From the lighthouse cavern the altar of Camelot.
-    const cavern = { worldX: 2515, worldZ: 10020, level: 0 };
-    expect(altarOnWayBack(cavern, [{ id: 563, count: 1 }, { id: 556, count: 5 }], 99)).toMatchObject({ x: 2749, z: 3497, level: 1 });
-    expect(altarOnWayBack(cavern, runes, 99)).toBeNull();
+test('a Prayer trip from the lighthouse cavern casts Camelot Teleport and prays there', async () => {
+    let at = { worldX: 2515, worldZ: 10020, level: 0 };
+    const runes = [{ id: 563, count: 1 }, { id: 556, count: 5 }, { id: 557, count: 1 }], calls: string[] = [];
+    const s = { sdk: { getState: () => ({ player: at }), getInventory: () => runes, getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+    const trip = () => rechargeSlayerPrayer(s, async p => { calls.push(p.x + ',' + p.z); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, 'test',
+        { leave: async () => { calls.push('leave'); at = { worldX: 2509, worldZ: 3635, level: 0 }; }, recharge: async () => true });
+    expect(await trip()).toBe(true);
+    expect(calls).toEqual(['2757,3478']);
+    at = { worldX: 2515, worldZ: 10020, level: 0 };
+    runes[1]!.count = 2;
+    expect(await trip()).toBe(true);
+    expect(calls).toEqual(['2757,3478', 'leave']);
 });
 
 test('cave crawlers go on without antipoison only when no dose is owned and no bottle can be paid', () => {

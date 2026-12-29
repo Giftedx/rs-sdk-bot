@@ -278,6 +278,8 @@ export const houndDosesPaid = (left: number, coins: number, owned: Stock): boole
 /** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
  *  crawlers too and does not replace them, so the knights fill the purse first. When they cannot, the task goes on: food
  *  carries the 8 HP that the poison takes each 30 ticks. Case extra:slayer-crawlers-no-coins. */
+/** Hitpoints of food a cave crawler with no antipoison: 14 salmon carried 50 kills in 4 of 4 runs (hosted run 52626216508). */
+const CRAWLER_FOOD_HP = 3;
 export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
 /** The coins of an own kill to pick up (about 2 ticks): a purse below SLAYER_COIN_STOCK runs out of antipoison and of Chaeldar's
  *  tasks before level 99. A larger pile first. Case extra:slayer-row-few-laws. */
@@ -1710,16 +1712,8 @@ export const slayerAltarDue = (points: number, fighting: boolean, footOf = 0, re
 export const canCastLumbridge = (inv: Stock, magic: number): boolean =>
     magic >= 31 && countById(inv, 563) >= 1 && countById(inv, 556) >= 3 && countById(inv, 557) >= 1;
 
-const PATERDOMUS_ALTAR = { x: 3415, z: 3488, level: 0 }, CAMELOT_ALTAR = { x: 2749, z: 3497, level: 1 };
-/**
- * The altar on the way back to the camp, when one teleport from the camp leads to that way. Varrock Teleport from the Slayer Tower:
- * the altar of Paterdomus is 25 tiles off the way back. Camelot Teleport from the lighthouse cavern: each way back starts there.
- * Cases extra:slayer-tower-altar-laws, extra:slayer-tower-altar-foot and extra:slayer-dagannoth.
- */
-export const altarOnWayBack = (from: { worldX: number; worldZ: number; level: number } | null | undefined, inv: Stock, magic: number): Point | null => {
-    if (from && inSlayerTowerUpper(from) && magic >= 25 && countById(inv, 563) >= 1 && countById(inv, 556) >= 3 && countById(inv, 554) >= 1) return PATERDOMUS_ALTAR;
-    return from && inLighthouseCavern(from) && canCastCamelot(inv, magic) ? CAMELOT_ALTAR : null;
-};
+/** Where the Camelot Teleport lands. The altar of the castle is on the floor above, and the altar search starts on the ground. */
+const CAMELOT_LANDING = { x: 2757, z: 3478, level: 0 };
 
 export async function rechargeSlayerPrayer(
     s: Session,
@@ -1738,24 +1732,14 @@ export async function rechargeSlayerPrayer(
     const teleport = inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
         : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
-    const altar = altarOnWayBack(from, s.sdk.getInventory(), magic);
-    if (altar) {
-        const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0, before = points();
-        try {
-            await walk(altar, 1);
-            // The walker prays at an altar that it passes.
-            if (points() > before) return true;
-            return await (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label });
-        } catch (e) {
-            if (stop()) throw e;
-            console.log('SLAYER_WAY_BACK_ALTAR_FAILED ' + String(e));
-        }
-    }
-    if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
+    // Each way back to the lighthouse starts at Camelot too.
+    const camelot = !!from && inLighthouseCavern(from) && canCastCamelot(s.sdk.getInventory(), magic);
+    if (camelot) await walk(CAMELOT_LANDING, 4);
+    else if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
     const at = s.sdk.getState()?.player;
-    if (!stop() && at && (teleport || inZanarisRealm(at) || (at.level !== 0 && at.worldZ < 6400))) await walk(LUMBRIDGE_CHURCH, 3);
+    if (!stop() && at && !camelot && (teleport || inZanarisRealm(at) || (at.level !== 0 && at.worldZ < 6400))) await walk(LUMBRIDGE_CHURCH, 3);
     const p = s.sdk.getState()?.player;
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
@@ -2042,7 +2026,10 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         }
     }
     const crawlerStock = () => [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) await fillPurse(s, walk, stop, true);
+    // The men give 500 coins in about 1,100 ticks, so an account below the knights fights on its food first.
+    const fed = () => slayerFoodHeal(crawlerStock()) >= CRAWLER_FOOD_HP * left;
+    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())
+        && ((s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= PURSE_MARKS[0]!.level || !fed())) await fillPurse(s, walk, stop, true);
     if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) {
         const lost = 99 - (s.sdk.getState()?.player?.hp ?? 99), food = dagannothFood(s.sdk.getInventory(), s.bankView?.() ?? [], left, lost);
         console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995), lost, food }));

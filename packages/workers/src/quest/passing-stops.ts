@@ -342,8 +342,12 @@ const AEMAD_STOCK: readonly { id: number; name: RegExp; uses: readonly Use[] }[]
     { id: ROPE, name: /^rope$/i, uses: [{ quest: 'Digsite Quest', count: 2 }, { quest: 'Shilo Village', count: 1 }] },
 ];
 /** What Aemad sells of the things that later quests need and the account does not own. */
-export const aemadShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
-    AEMAD_STOCK.map(i => ({ id: i.id, name: i.name, count: passingShort(flags, owned(i.id), i.uses) })).filter(i => i.count > 0);
+export const aemadShort = (flags: Flags, owned: (id: number) => number): ShopItems => {
+    const count = (i: typeof AEMAD_STOCK[number], spare: number) => ({ id: i.id, name: i.name, count: Math.max(0, passingShort(flags, owned(i.id) - spare, i.uses)) });
+    // A stop that is made anyway takes a second ball: it strings the amulet of the Slayer row, which else goes to Aemad for it
+    // (slayer-training.ts buyAmuletParts).
+    return AEMAD_STOCK.some(i => count(i, 0).count > 0) ? AEMAD_STOCK.map(i => count(i, i.id === 1759 ? 1 : 0)).filter(i => i.count > 0) : [];
+};
 /**
  * From the imps south of Ardougne to its bank (route/strict-imp-beads.ts STRICT_IMP_AEMAD): the ropes and the ball of wool
  * at Aemad's, 55 tiles off that way (extra:imp-exit-aemad beside extra:imp-exit-plain). It saves the rope trip of
