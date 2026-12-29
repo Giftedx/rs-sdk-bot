@@ -720,6 +720,9 @@ const FLETCH_40_STEP: RowStep = {
     trains: { skill: 'Fletching', level: 40 },
 };
 
+/** One batch at the Law altar for the teleports of the tasks left (plan-row-live.ts slayerLawStep fills in the count).
+ *  The script reads its settings as arguments, so they stand behind `--`. */
+export const SLAYER_LAW_STEP = 'scripts/route/rc-body-loop.ts -- LAW_STOCK=0 CAP=6000';
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
 
@@ -1232,8 +1235,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // end of the quest and the second lamp must run the script again; with both lamps used it ends at once.
         steps: [WEAPON_POISON_STEP, { text: 'scripts/route/slayer-training.ts 30', trains: { skill: 'Slayer', level: 30 } },
             { text: FAVOUR_STEP_TEXT, trains: { skill: 'Slayer', level: 99 }, needsQuests: FAVOUR_QUESTS },
+            { text: SLAYER_LAW_STEP, trains: { skill: 'Slayer', level: 99 }, extra: true },
             { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-row-favour plays the row from the state of a run at Slayer 75, extra:favour-full the quest alone with both lamps, and extra:favour-resume-60, extra:favour-resume-120, extra:favour-resume-150, extra:favour-resume-180, extra:favour-resume-215, extra:favour-resume-245 and extra:favour-lamp-lost go on from a stop inside it. extra:favour-lamps-runecraft uses both lamps on Runecraft (LAMP_SKILL=runecraft). extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
+        evidence: 'extra:slayer-row-law-batch plays the row from a live state with too few laws, and extra:law-stock-resume-mine, extra:law-stock-resume-entrana and extra:law-stock-level-54 go on with a stopped law batch. extra:slayer-row-favour plays the row from the state of a run at Slayer 75, extra:favour-full the quest alone with both lamps, and extra:favour-resume-60, extra:favour-resume-120, extra:favour-resume-150, extra:favour-resume-180, extra:favour-resume-215, extra:favour-resume-245 and extra:favour-lamp-lost go on from a stop inside it. extra:favour-lamps-runecraft uses both lamps on Runecraft (LAMP_SKILL=runecraft). extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [
