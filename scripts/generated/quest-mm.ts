@@ -1170,8 +1170,8 @@ try {
     // The temple's Gorilla Statue (2797,2794; quest_mm.loc mm_gorillastatue1, category prayer_altar, op Pray-at)
     // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
     // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
-    // 2 points (hosted run 47456541597 seed 7, Prayer 47 with the flicks), so a pack with none prays here after the
-    // second jail and after any jail it leaves below `below` points (the statue is 26 tiles east of the cell; practice
+    // 2 points (hosted run 47456541597 seed 7, Prayer 47 with the flicks), so a pack with none prays here after
+    // any jail that it leaves below `below` points (the statue is 26 tiles east of the cell; practice
     // seed 7: 21 -> 47). Not from the temple floor: there the monkey guards held the walk 1,400 ticks and the bot died
     // with no food (hosted run 47459396058 seed 11). A walk that is not there in 60 ticks goes on without it.
     const STATUE = { x: 2797, z: 2794 };
