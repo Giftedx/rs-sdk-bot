@@ -36,6 +36,9 @@ export interface PathDeps {
     // Visible monsters that hunt this account, each with the square the walk keeps out of (danger.ts liveHunters).
     // sessionWalker leaves out a hunter that cannot hurt the account on a walk across its ground (harmlessHunter).
     hunters?(): readonly { x: number; z: number; r: number }[];
+    // The tiles of visible monsters that no step can enter (blockwalk=all). The plan does not know them, so a walk that
+    // stood still plans round them.
+    blockers?(): readonly PathTile[];
     // The harm verdict of a planned path (danger/exposure.ts walkVerdict) and whether its first tile is already in a
     // hunter's reach. walkPath does not start a `refuse` walk from outside a hunter's reach.
     danger?(level: number, tiles: readonly PathTile[]): { verdict: 'clear' | 'eat' | 'refuse'; start: boolean; summary: { zone: string; damage: number; need: number; needHeal: number; eatFirst?: number; floorLine?: number } };
@@ -402,13 +405,29 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
     // the bot waits at the edge of the square for the monster to wander off. Taking each shortest way round as the
     // Karamja scorpions moved swung the bot between the road and the far side of the volcano for 200 ticks (seed 5).
     let held = 0;
+    // A tree of Mort Myre stood on the path 600 ticks: each new plan went through it again.
+    let stalled = false;
+    const build = (from: PathTile, firstPoint: number, avoid: readonly PathTile[] = []) => {
+        const standing = stalled ? deps.blockers?.() ?? [] : [];
+        const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, avoid);
+        if (!standing.length) return plain;
+        const round = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, [...avoid, ...standing]);
+        return round.tiles.length && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
+    };
+    const buildAsync = async (from: PathTile, firstPoint: number, avoid: readonly PathTile[] = []) => {
+        const standing = stalled ? deps.blockers?.() ?? [] : [];
+        const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, avoid);
+        if (!standing.length) return plain;
+        const round = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, [...avoid, ...standing]);
+        return round.tiles.length && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
+    };
     const endDist = (pathTiles: readonly PathTile[]) => pathTiles.length ? d8(pathTiles[pathTiles.length - 1]!, goal) : Infinity;
     const buildAround = (from: PathTile, firstPoint: number) => {
         if (squares.length) {
-            const round = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, expandClosedSquares(squares));
+            const round = build(from, firstPoint, expandClosedSquares(squares));
             if (round.planned) {
                 const roundEnd = endDist(round.tiles);
-                const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor);
+                const plain = build(from, firstPoint);
                 const plainEnd = endDist(plain.tiles);
                 // Reject an avoidance detour whose corridor is severed short of the goal when the open plan reaches it.
                 if (roundEnd > Math.max(3, goalTol + 2) && plain.planned && plainEnd + 3 < roundEnd) {
@@ -420,15 +439,15 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 tiles = plain.tiles; seg = plain.seg; return;
             }
         }
-        const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor);
+        const plain = build(from, firstPoint);
         tiles = plain.tiles; seg = plain.seg;
     };
     const buildAroundAsync = async (from: PathTile, firstPoint: number) => {
         if (squares.length) {
-            const round = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, expandClosedSquares(squares));
+            const round = await buildAsync(from, firstPoint, expandClosedSquares(squares));
             if (round.planned) {
                 const roundEnd = endDist(round.tiles);
-                const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor);
+                const plain = await buildAsync(from, firstPoint);
                 const plainEnd = endDist(plain.tiles);
                 if (roundEnd > Math.max(3, goalTol + 2) && plain.planned && plainEnd + 3 < roundEnd) {
                     tiles = plain.tiles; seg = plain.seg; return;
@@ -439,7 +458,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 tiles = plain.tiles; seg = plain.seg; return;
             }
         }
-        const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor);
+        const plain = await buildAsync(from, firstPoint);
         tiles = plain.tiles; seg = plain.seg;
     };
     const startLoop = (harm: ReturnType<NonNullable<PathDeps['danger']>> | undefined): Promise<PathResult> => {
@@ -526,7 +545,10 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             return harm?.verdict === 'clear' && harm.summary.damage > 0;
         };
         const clickAhead = (span: number) => {
-            let i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look, holdsGoal);
+            // The client routes a click itself and does not know the monster either, so a click beside one stays short of it.
+            const near = Math.max(0, idx), beside = stalled ? (deps.blockers?.() ?? []).filter(b => tiles.slice(near, near + look).some(q => d8(q, b) <= 1)) : [];
+            const closed = beside.length ? [...squares, ...beside.map(b => ({ ...b, r: 0 }))] : squares;
+            let i = selectClickIndex(deps, level, tiles, idx, span, closed, inside, squares.length ? held : HOLD, look, holdsGoal);
             if (i < 0 && !sentThisTick && walksThrough()) i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, HOLD, look, holdsGoal);
             if (sentThisTick) return;
             const from = deps.pos();
@@ -844,6 +866,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                             clickAhead(span);
                             return;
                         }
+                        stalled = true;
                         replanThen(p, `still ${still}`, `no path from ${p.x},${p.z}`, () => clickAhead(span));
                         return;
                     }

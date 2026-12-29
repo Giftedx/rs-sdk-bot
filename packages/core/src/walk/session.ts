@@ -9,6 +9,7 @@ import { topUpFareFloat } from './fare-float';
 import { walkEat } from './harm';
 import type { PathDeps, PathTile } from './path';
 import { countById } from '../inventory-count';
+import { npcBlockTiles } from '../world/npc-blocks';
 
 // The door blocks of a plan. A paid crossing (travel.ts fareCrossings) stays open when the account holds its fare:
 // walkPath pays it (PathDeps.fare). Kept shut, it sends every ground walk between Lumbridge and Al Kharid round the
@@ -154,6 +155,7 @@ export async function sessionWalker(s: {
             return liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st))
                 .filter(h => !harmlessHunter(p, h.id, level, h.x, h.z));
         },
+        blockers: () => npcBlockTiles(s.sdk.getState()?.nearbyNpcs ?? [], { x: pos()?.x ?? 0, z: pos()?.z ?? 0, level: pos()?.level ?? 0 }, { x: 0, z: 0, level: -1 }),
         prayer: () => {
             const st = s.sdk.getState() as { prayers?: { prayerPoints?: number }; skills?: { name?: string; baseLevel?: number; level?: number }[] } | undefined;
             if (!st?.prayers || !Array.isArray(st.skills)) return null;
