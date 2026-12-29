@@ -147,13 +147,15 @@ try {
     // 6. Over the crumbled wall, the chest, out by the stronghold door (it opens from the north side). At 6 the chest gives
     // a lost orb again, and a run that stopped inside still has the way out to go.
     if (stage() < 6 || (stage() === 6 && (inside() || !q.has(ITEM.orb)))) {
-        // The troopers (2502-2516,3233-3246) stand on the way: the prayer goes on before the walk through them.
+        // The troopers (2502-2516,3233-3246) stand on the way: the prayer goes on before the walk through them. It stays on until
+        // the door out: the server drops a prayer button during the script of the wall (quest_tree.rs2:52-67, 12 ticks, then the
+        // commander hits for up to 12) and during a ladder. That is about 60 ticks, 12 points.
         await setPfm(true);
-        let strongholdPfm = q.protectPrayer(PFM);
+        const strongholdPfm = q.protectPrayer(PFM, 'steady');
         try {
         if (!inside()) {
             await q.walk('to wall', [{ x: WALL.x, z: WALL.z - 1, tol: 1 }]);
-            strongholdPfm.release();
+            if (points() > 0) await q.waitUntil(pfmOn, 3);
             const wall = () => q.findLoc(l => l.x === WALL.x && l.z === WALL.z && (l.optionsWithIndex ?? []).length > 0);
             // The wall op opens a mesbox, ~agility_exactmove to z=3254, p_teleport to z=3255, and runs a 7t cutscene if
             // Khazard Commander is within 4 tiles (quest_tree.rs2:50-65).
@@ -185,8 +187,6 @@ try {
         }
         if (!q.has(ITEM.orb)) {
             if (place() !== 'loft') await q.climb('ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 2), /climb-up/i, () => q.lvl() === 1);
-            strongholdPfm.release();
-            strongholdPfm = q.protectPrayer(PFM);
             const chest = () => named(/chest/i, CHEST, 2);
             if (!chest()) console.log(`WARN no chest: ${q.locs().slice(0, 15).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);
             // Open swaps chestclosed_khazard to chestopen_khazard; Search adds the orb before its mesbox (quest_tree.rs2:70-86).
