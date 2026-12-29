@@ -100,8 +100,17 @@ export function partWayStage(records: Readonly<Record<string, { status: string; 
     return last && records[last.id]!.status !== 'passed' ? last.id : null;
 }
 
-/** Set for a stage that the runner can defer: its lost respawn race ends the stage (plan-row-live.ts), with no wait. */
+/** Set for a stage that the runner can defer: its lost respawn races end the stage (leavesLostRace, plan-row-live.ts). */
 export const DEFER_SITE_ENV = 'IRONMAN_DEFER_SITE';
+/**
+ * The logged-out waits at a lost site before its row is deferred. The account stands at the rock then: a wait costs the
+ * relog and a look, about 9 ticks, and the trip back costs about 250 (live Haggisnt: 296 ticks for a visit with no ore).
+ * Five live runs got their ore after 1 to 7 waits.
+ */
+export const WAITS_BEFORE_DEFER = 7;
+/** True when a deferrable row leaves its lost site after `waits` logged-out waits there. */
+export const leavesLostRace = (deferSite: string | undefined, lostSite: ResourceSite | null, waits: number): boolean =>
+    lostSite !== null && deferSite === lostSite && waits >= WAITS_BEFORE_DEFER;
 /** The text of the stage failure that defers the row. It is not a fault and does not count as a repeat. */
 export const ROW_CONTESTED = 'PLAN_ROW_CONTESTED';
 export const rowContestedError = (stage: string, site: ResourceSite): Error => Error(`${ROW_CONTESTED} ${stage} ${siteToken(site)}`);
