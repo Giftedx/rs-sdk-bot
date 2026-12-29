@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { HOUND_PRAYER, houndTripPrayer, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -34,6 +34,12 @@ test('the three Priest in Peril gated camps need the Salve crossing, including t
 test('the hunt goes to an altar between kills too, and leaves a target only when the points are nearly out', () => {
     expect([8, 7, 2, 0].map(p => slayerAltarDue(p, false))).toEqual([false, true, true, true]);
     expect([7, 4, 3, 0].map(p => slayerAltarDue(p, true))).toEqual([false, false, true, true]);
+    // On foot the way out of the hellhound chambers passes the black demons again.
+    expect([28, 27].map(p => slayerAltarDue(p, true, HOUND_PRAYER.exit))).toEqual([false, true]);
+    // The trip starts with the points of the way in, the first hounds and, with no teleport, the way out.
+    expect(houndTripPrayer(false, true)).toBeGreaterThan(HOUND_PRAYER.way + 8);
+    expect(houndTripPrayer(false, false) - houndTripPrayer(false, true)).toBe(HOUND_PRAYER.exit);
+    expect(houndTripPrayer(true, true)).toBe(HOUND_PRAYER.corridor);
     const source = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
     expect(source).not.toMatch(/stop = \(\) => .*points\(\) </);
 });
@@ -1627,7 +1633,7 @@ test('rechargeSlayerPrayer removes the 60-cost cap so Taverley/Edgeville exits w
 
     // 4) All Slayer prayer recharge sites route through rechargeSlayerPrayer (no bare 60-cost rechargeCombatAltarIfLow calls left).
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(5);
+    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(6);
     expect(slayerSrc.match(/await rechargeCombatAltarIfLow\(/g)).toBeNull();
 });
 

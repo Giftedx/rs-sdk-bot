@@ -1838,17 +1838,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },
     })),
     // Hellhounds from the ladder at Taverley with the Prayer points that the task before left. The corridor to the camp passes
-    // black demons, and a walk plan keeps out of their ground while the account has no point for Protect from Melee.
-    ...([99, 3, 0] as const).map((points): BenchCase => ({
-      key: 'extra:slayer-hellhounds-prayer-' + points, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['76', 'CAP=2500'], timeoutMs: 120_000,
-      pass: (s: string) => ok(s) && /MILESTONE slayer task=hellhounds credited=4 /.test(s),
+    // black demons, and a walk plan keeps out of their ground while the account has no point for Protect from Melee. The way in
+    // takes 20 points, so a start with 25 has to refill first. -on-foot has no teleport runes: it leaves the camp for an altar
+    // through the corridor and comes back.
+    ...([['99', 99, 4], ['25', 25, 4], ['0', 0, 4], ['on-foot', 99, 31]] as const).map(([name, points, hounds]): BenchCase => ({
+      key: 'extra:slayer-hellhounds-prayer-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [hounds === 4 ? '22' : '51', 'CAP=' + (hounds === 4 ? 2500 : 6000)], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && new RegExp(`MILESTONE slayer task=hellhounds credited=${hounds} `).test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2884, z: 3394, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 75 },
-        current: { Prayer: points }, varps: { 43: 1, 394: 4, 395: 31 },
+      presetConfig: { position: { x: 2884, z: 3394, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
+        current: { Prayer: points }, varps: { 43: 1, 394: hounds, 395: 31 },
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4485 }, { id: 329, count: 6 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }, { id: 177, count: 1 }],
-        bank: [{ id: 333, count: 4 }] },
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4485 }, { id: 329, count: 6 }, { id: 177, count: 1 },
+          ...(name === 'on-foot' ? [] : [{ id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }])],
+        bank: [{ id: 333, count: 20 }, { id: 175, count: 4 }] },
     })),
     // Ten fire giants from inside the Waterfall dungeon: the seven-giant east room feeds the task without a wait.
     { key: 'extra:slayer-fire-giants-east', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',

@@ -1402,8 +1402,33 @@ async function enterTaverleyLadder(s: Session, walk: Walk, stop: () => boolean) 
     await clickLocUntil(s, TAVERLEY_ROUTE.LADDER_DOWN, () => inTaverleyDungeon(p()), stop, 'Taverley ladder down');
 }
 
-async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () => boolean, poison?: PoisonState) {
+// The corridor to the hellhounds passes black demons (level 172). Only Protect from Melee makes that safe, so with no Prayer
+// point a walk plan goes round through the Dusty gate, 293 tiles in place of 26, and the leg runs out of its ticks.
+// Points measured with the pulse guard (extra:slayer-hellhounds-prayer-on-foot): 20 from the ladder to the hounds, 8 of them
+// after the gate, 16 from the hounds back to the gate, and about 2.5 for a hound.
+export const HOUND_PRAYER = { way: 22, corridor: 12, fight: 20, exit: 24 } as const;
+/** Prayer points that a hellhound trip starts with, at the ladder or behind the Dusty gate. With no teleport it also needs the way out. */
+export const houndTripPrayer = (behindGate: boolean, teleportOut: boolean): number =>
+    (behindGate ? HOUND_PRAYER.corridor : HOUND_PRAYER.way + HOUND_PRAYER.fight) + (teleportOut ? 0 : HOUND_PRAYER.exit);
+/** The points that the hunt keeps for the way out of the hellhound chambers on foot. */
+const houndExitPrayer = (s: Session): number => inHellhoundChambers(s.sdk.getState()?.player)
+    && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) ? HOUND_PRAYER.exit : 0;
+
+/** Refills before the black demons when the points do not cover the way. True when it left for an altar. */
+async function refillForHounds(s: Session, dest: Point, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const p = s.sdk.getState()?.player, points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
+    if (dest.z < 9780 || dest.x >= 2880 || (behindTaverleyDustyGate(p) && (p?.worldX ?? 0) < 2880)) return false;
+    const need = Math.min(houndTripPrayer(behindTaverleyDustyGate(p), canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)),
+        (s.sdk.getSkill('Prayer')?.baseLevel ?? 43) - 2);
+    if (points() >= need) return false;
+    await rechargeSlayerPrayer(s, walk, stop, 'Slayer hellhound way');
+    if (!stop() && points() < need) throw Error('Slayer hellhound Prayer reserve unavailable');
+    return true;
+}
+
+async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () => boolean, poison?: PoisonState): Promise<void> {
     const p = () => s.sdk.getState()?.player;
+    await refillForHounds(s, dest, walk, stop);
     await enterTaverleyLadder(s, walk, stop);
     if (!behindTaverleyDustyGate(p())) {
         if ((p()?.worldX ?? 0) < TAVERLEY_ROUTE.DUSTY_GATE.x) {
@@ -1441,6 +1466,7 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
     } else if (dest.x < 2880 && ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810)) {
+        if (!stop() && await refillForHounds(s, dest, walk, stop)) return stop() ? undefined : enterTaverleyCamp(s, dest, walk, stop, poison);
         // Pre-drink Antipoison before crossing the m44_153 Poison spider corridor (poisons through PFM).
         if (!stop() && (!poison || s.tick() >= poison.immuneUntil) && cover(s.sdk.getInventory()) > 0) {
             const until = await antipoison(s);
@@ -1580,7 +1606,7 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
 }
 
 /** The hunt walks to an altar: with a target only when the points are nearly out, else early. */
-export const slayerAltarDue = (points: number, fighting: boolean): boolean => points < (fighting ? 4 : 8);
+export const slayerAltarDue = (points: number, fighting: boolean, wayOut = 0): boolean => points < (fighting ? 4 : 8) + wayOut;
 
 export async function rechargeSlayerPrayer(
     s: Session,
@@ -2663,7 +2689,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 continue;
             }
             // Not only after a kill: the points also fall on the walks and waits between two kills.
-            if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined)) {
+            if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, houndExitPrayer(s))) {
                 endPulse();
                 if (deferProtect) { prayer?.release(); prayer = null; }
                 await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
