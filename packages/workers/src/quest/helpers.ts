@@ -1,4 +1,5 @@
 import type { Session } from '../../../core/src/inprocess';
+import { PRAYER_ALTARS } from '../../../core/src/altar-catalog';
 import { inWilderness } from '../../../core/src/danger';
 import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
@@ -12,6 +13,37 @@ export const LUMBRIDGE_KNIFE_REACH = 40;
 export const takesLumbridgeKnife = (on: boolean, at: { x: number; z: number; level?: number }, pack: readonly { id: number }[], worn: readonly { id: number }[] = []): boolean =>
     on && (at.level ?? 0) === 0 && Math.max(Math.abs(at.x - LUMBRIDGE_KNIFE.x), Math.abs(at.z - LUMBRIDGE_KNIFE.z)) <= LUMBRIDGE_KNIFE_REACH
     && pack.length <= 24 && ![...pack, ...worn].some(i => i.id === LUMBRIDGE_KNIFE.id);
+
+interface ChurchIO {
+    s: { sdk: { getSkill(name: string): { baseLevel?: number } | null | undefined } };
+    st(): any;
+    T(): number;
+    guard(label: string): Promise<unknown>;
+    findLoc(pred: (l: any) => boolean): any;
+    opIndex(l: any, re: RegExp): number;
+    opLoc(l: any, op: number): Promise<unknown>;
+    waitUntil(pred: () => boolean, ticks: number): Promise<unknown>;
+}
+export const LUMBRIDGE_CHURCH = { x: 3243, z: 3207 };
+export const VARROCK_CHURCH = { x: 3253, z: 3486 };
+/** Walks to the altar at `church` and prays when fewer than `below` points are left. Returns whether the points are full. */
+export async function prayAtChurch(q: ChurchIO, church: { x: number; z: number }, below: number, walk: (label: string, to: { x: number; z: number; tol: number }[]) => Promise<void>): Promise<boolean> {
+    const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
+    const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+    const altar = PRAYER_ALTARS.find(a => a.x === church.x && a.z === church.z);
+    if (!altar || points() >= Math.min(below, base)) return false;
+    const p0 = points(), t0 = q.T();
+    await walk('to church', [{ x: altar.stand.x, z: altar.stand.z, tol: 1 }]);
+    for (let i = 0; i < 3 && points() < base; i++) {
+        await q.guard('church altar');
+        const l = q.findLoc(k => k.id === altar.id && Math.max(Math.abs(k.x - altar.x), Math.abs(k.z - altar.z)) <= 2);
+        if (!l) break;
+        await q.opLoc(l, q.opIndex(l, /pray/i));
+        await q.waitUntil(() => points() >= base, 8);
+    }
+    console.log(`NOTE church prayer ${p0} -> ${points()} ticks=${q.T() - t0}`);
+    return points() >= base;
+}
 
 /** Walk to the knife and take it. Another player can hold it, and no quest here needs it: with none in view, go on at once. */
 export async function takeLumbridgeKnife(s: Session, walk: (to: { x: number; z: number; tol: number }) => Promise<boolean>): Promise<boolean> {
