@@ -62,7 +62,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
+import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
@@ -2239,9 +2239,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 activeSession = null;
                 activeEnded = false;
             }
-            // Another player took the resource, and the runner has a row that does not need it (contested-defer.ts).
+            // Another player keeps the resource, and the runner has a row that does not need it (contested-defer.ts).
             const lostSite = isContestedWait(result) ? parseSiteToken(result) : null;
-            if (lostSite && process.env[DEFER_SITE_ENV] === lostSite) throw rowContestedError(stage.id, lostSite);
+            if (lostSite && leavesLostRace(process.env[DEFER_SITE_ENV], lostSite, reruns)) throw rowContestedError(stage.id, lostSite);
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
             let endHold = () => {};
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);

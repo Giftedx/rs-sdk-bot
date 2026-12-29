@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { LIVE_SERVER, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
-import { afterLostRace, clearSiteWait, readSiteWait, writeSiteWait, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, waitsOutCrowd, withoutWaiting, writeSiteMemory } from './contested-defer';
+import { afterLostRace, clearSiteWait, readSiteWait, writeSiteWait, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, leavesLostRace, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, WAITS_BEFORE_DEFER, waitsOutCrowd, withoutWaiting, writeSiteMemory } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -294,4 +294,13 @@ test('a new process reads the site wait of its own stage until the wait ends', (
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('a lost race waits at the site before its row is deferred', () => {
+    const site = 'heroes-runite';
+    expect([0, 1, WAITS_BEFORE_DEFER - 1].map(n => leavesLostRace(site, site, n))).toEqual([false, false, false]);
+    expect(leavesLostRace(site, site, WAITS_BEFORE_DEFER)).toBe(true);
+    // A row with no other row to play, or a result with no known site, waits on.
+    expect(leavesLostRace(undefined, site, 99)).toBe(false);
+    expect(leavesLostRace(site, null, 99)).toBe(false);
 });
