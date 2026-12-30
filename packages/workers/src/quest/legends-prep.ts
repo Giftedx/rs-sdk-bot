@@ -2649,6 +2649,10 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
         await acquireLockpickAndMagicGuild(q, lost.soul, 0, lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
+    if (lost.orb) {
+        await depositAllExcept(q, new Set());
+        await orbAgain(q, bankCounts(q.s));
+    }
     await equipBestCombatGear(q, bankCounts(q.s));
     await openBankChecked(q, 'legends trial goods kept');
     await depositAllExcept(q, new Set());
@@ -2849,6 +2853,21 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
+/** Makes a second orb, with the runes of its charge, from an open bank. The bank is open again after it. */
+async function orbAgain(q: QuestPrepHandle, bank: Record<number, number>): Promise<Record<number, number>> {
+    const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
+    console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
+    await acquireUnpoweredOrb(q, bank);
+    bank = await openBankChecked(q, 'legends gear bank');
+    if (!spell) {
+        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
+        await fromBank(q, () => q.travel('to betty', { ...BETTY_RUNE_SHOP, tol: 2 }));
+        await buyFromNpcShop(q, /^betty$/i, [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: LEGENDS_ORB_RUNES }]);
+        bank = await openBankChecked(q, 'legends gear bank after betty');
+    }
+    return bank;
+}
+
 /**
  * The magic gate of the caves keeps the orb and its runes. An account that left the caves by a teleport or a death makes
  * a second orb here, before the walk back to Shilo.
@@ -2860,16 +2879,7 @@ export async function soloOrbForCaves(q: QuestPrepHandle): Promise<void> {
     if (!q.has(LEGENDS_ITEMS.orb) && (bank[LEGENDS_ITEMS.orb] ?? 0) === 0) {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
-        const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
-        console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
-        await acquireUnpoweredOrb(q, bank);
-        bank = await openBankChecked(q, 'legends gear bank');
-        if (!spell) {
-            await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
-            await fromBank(q, () => q.travel('to betty', { ...BETTY_RUNE_SHOP, tol: 2 }));
-            await buyFromNpcShop(q, /^betty$/i, [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: LEGENDS_ORB_RUNES }]);
-            bank = await openBankChecked(q, 'legends gear bank after betty');
-        }
+        bank = await orbAgain(q, bank);
     }
     // The ship to Entrana takes no gear, so all of it lies in the bank after that trip.
     if (armed()) await closeBankChecked(q);

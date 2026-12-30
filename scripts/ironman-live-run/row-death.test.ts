@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { deathRecord } from '../../packages/core/src/death-recovery';
 import { parseWaitOffline } from '../../packages/core/src/wait-offline';
 import { parseSiteToken } from '../../packages/core/src/site-census';
-import { healStep, type AccountView } from './plan-row-live';
-import { afterDeath, deathReport, goodsLost, isDeath, killedByPlayer, type RowDeath } from './row-death';
+import { healStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
+import { afterDeath, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, RowDeathAgain, stepDied, type RowDeath, type RowDeaths, type StepDeath } from './row-death';
 
 const at = (x: number, z: number, by: string) =>
     deathRecord({ tick: 40, at: { x, z, level: 0 }, pack: [{ id: 995, count: 20 }, { id: 329, count: 1 }, { id: 329, count: 1 }], worn: [1329] }, `by=${by} taken=45 hits=1`, 90);
@@ -36,7 +38,7 @@ describe('a death in a step of a row', () => {
         const { held } = at(2995, 3366, 'Giant rat#87');
         expect([...held]).toEqual([[995, 20], [329, 2], [1329, 1]]);
         expect([...goodsLost(held, new Map([[329, 1], [1329, 1]]))]).toEqual([[995, 20], [329, 1]]);
-        expect(JSON.parse(deathReport('plan-14-knights-sword', first(), 'passed', new Map([[995, 105]])).slice('PLAN_ROW_DEATH '.length))).toEqual({
+        expect(JSON.parse(deathReport('plan-14-knights-sword', first(), 'passed', new Map([[995, 105]])).slice('DEATH row '.length))).toEqual({
             stage: 'plan-14-knights-sword', step: 'scripts/route/steel-nails.ts 12', at: '2995,3366,0', by: 'Giant rat#87',
             lost: { 995: 20, 1329: 1 }, again: { 995: 20 }, ticks: 320, end: 'passed',
         });
@@ -45,5 +47,110 @@ describe('a death in a step of a row', () => {
         const view = (now: number) => ({ skills: {}, completeQuests: new Set(), coins: 0, hp: { now, max: 45 } }) as unknown as AccountView;
         expect([45, 43, 42].map(now => healStep(view(now), true))).toEqual([null, null, 'scripts/eat-to-full.ts AT=45 BANK=1']);
         expect(healStep(view(42))).toBeNull();
+    });
+});
+
+/** One death in a step of the row, with what the runner was asked to do, in order. */
+const death = (deaths: RowDeaths, o: Partial<StepDeath> = {}) => {
+    const did: string[] = [];
+    let out = false;
+    const run = endStepDeath({
+        deaths, stage: 'plan-14-knights-sword', step: 'scripts/route/steel-nails.ts 12', result: 'RESULT fail steel-nails Error: mining health or life changed', partner: false,
+        login: { tick: () => 60 }, logOut: async () => { out = true; did.push('logout'); },
+        // The watch of the login writes the record during the logout.
+        record: () => out ? at(2995, 3366, 'Giant rat#87') : undefined,
+        goods: () => ({ owned: new Map([[995, 5], [329, 2], [1329, 1]]), carried: new Map([[329, 2], [1329, 1]]) }),
+        waitFree: async () => { did.push('wait'); return true; }, emit: line => did.push(line), ...o,
+    });
+    return { did, run };
+};
+const reports = (deaths: RowDeaths, lines: string[]) => {
+    deaths.report = (end, why) => {
+        if (!deaths.first || deaths.first.reported) return;
+        deaths.first.reported = true;
+        lines.push(deathReport('plan-14-knights-sword', deaths.first, end, new Map([[995, 105]]), why));
+    };
+};
+
+describe('the deaths of one row entry', () => {
+    test('a step that names no death died when its login recorded one in the step', () => {
+        const record = at(3028, 9738, 'unknown');
+        const nails = 'RESULT fail steel-nails Error: mining health or life changed';
+        expect(stepDied(nails, { record })).toBe(true);
+        expect(stepDied(nails, { dead: true })).toBe(true);
+        expect(stepDied(nails, {})).toBe(false);
+        // A death of an earlier step of the same login.
+        expect(stepDied(nails, { record, before: record })).toBe(false);
+    });
+    test('the first death starts the row once more, and the second one in any other step ends it as died, logged out', async () => {
+        const lines: string[] = [], plays: boolean[] = [], did: string[] = [];
+        const row = playRowEntry(async (deaths, again) => {
+            plays.push(again);
+            reports(deaths, lines);
+            const d = death(deaths, { step: again ? 'scripts/aio-quester.ts sweep squire' : 'scripts/route/steel-nails.ts 12', emit: line => lines.push(line) });
+            await d.run.finally(() => did.push(...d.did));
+            throw new RowDeathAgain('plan-14-knights-sword', 'scripts/route/steel-nails.ts 12');
+        });
+        await expect(row).rejects.toThrow(/^died in plan-14-knights-sword, the second death of this entry, after scripts\/route\/steel-nails\.ts 12: PLAN_ROW_STEP_FAILED /);
+        expect(plays).toEqual([false, true]);
+        expect(did).toEqual(['logout', 'logout']);
+        expect(lines.map(l => JSON.parse(l.slice('DEATH row '.length))).map(l => [l.step, l.end])).toEqual([['scripts/route/steel-nails.ts 12', 'died'], ['scripts/aio-quester.ts sweep squire', 'died']]);
+    });
+    test('the retry of a quest and the new start of the row share the one try', async () => {
+        const deaths: RowDeaths = { first: null };
+        // The quest plays again after its first death, with no new start of the row.
+        await death(deaths, { step: 'scripts/aio-quester.ts sweep squire' }).run;
+        expect(deaths.first?.step).toBe('scripts/aio-quester.ts sweep squire');
+        await expect(death(deaths).run).rejects.toThrow('died in plan-14-knights-sword, the second death of this entry');
+    });
+    test('a row that passes after its death plays twice and reports nothing as failed', async () => {
+        const lines: string[] = [];
+        let plays = 0;
+        expect(await playRowEntry(async deaths => {
+            reports(deaths, lines);
+            if (++plays === 1) { await death(deaths).run; throw new RowDeathAgain('plan-14-knights-sword', 'x'); }
+            deaths.report!('passed');
+            return 'done';
+        })).toBe('done');
+        expect(plays).toBe(2);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toStartWith('DEATH row {');
+    });
+    test('a next try with no way to the kit fails with that reason in the line of the death', async () => {
+        const lines: string[] = [];
+        let plays = 0;
+        await expect(playRowEntry(async deaths => {
+            reports(deaths, lines);
+            if (++plays === 1) { await death(deaths).run; throw new RowDeathAgain('plan-14-knights-sword', 'x'); }
+            throw new Error('PLAN_ROW_COINS_SHORT plan-14-knights-sword: 40 of 560 coins');
+        })).rejects.toThrow('PLAN_ROW_COINS_SHORT');
+        expect(JSON.parse(lines[0]!.slice('DEATH row '.length))).toMatchObject({ end: 'failed', why: 'PLAN_ROW_COINS_SHORT plan-14-knights-sword: 40 of 560 coins', lost: { 995: 20 } });
+        expect(plays).toBe(2);
+    });
+    test('the attacker is read after the logout: a player outside the Wilderness ends the row, one in it waits for the census', async () => {
+        const killed = (x: number, z: number, free: boolean) => {
+            const did: string[] = [], deaths: RowDeaths = { first: null };
+            reports(deaths, did);
+            return { did, run: death(deaths, { logOut: async () => { did.push('logout'); }, record: () => did.length ? at(x, z, 'player:Red Baron') : undefined, waitFree: async w => { did.push(parseSiteToken(w)!); return free; }, emit: line => did.push(line) }).run };
+        };
+        const town = killed(3222, 3218, true);
+        await expect(town.run).rejects.toThrow('died in plan-14-knights-sword, killed by player:Red Baron, and no census watches that place');
+        expect(town.did).toHaveLength(2);
+        expect(town.did[1]).toStartWith('DEATH row {');
+        const free = killed(3226, 3745, true);
+        await free.run;
+        expect(free.did).toEqual(['logout', 'bone-yard']);
+        const camped = killed(2998, 3933, false);
+        await expect(camped.run).rejects.toThrow('the census did not find the place free');
+        expect(camped.did.map(l => l.slice(0, 10))).toEqual(['logout', 'wild-cours', 'DEATH row ']);
+    });
+    test('the new start of a training row reads the XP that the account has', () => {
+        const steps = (row: string) => (planRowInfo(planStageForRow(row)!.id)!.spec as Extract<RowSpec, { steps: unknown }>).steps;
+        const trained = ['mine-zoo-iron', 'thieve-knights', 'slayer-99'].map(row => {
+            const step = steps(row).find(s => s.trains)!;
+            const at = (xp: number) => stepDecision(step, { ...parseStatusView({ name: 'Iron', bank: [] }, 'Iron')!, skills: { [step.trains!.skill]: xp } }).run;
+            return [row, at(xpForLevel(step.trains!.level) - 1), at(xpForLevel(step.trains!.level))];
+        });
+        expect(trained).toEqual([['mine-zoo-iron', true, false], ['thieve-knights', true, false], ['slayer-99', true, false]]);
     });
 });

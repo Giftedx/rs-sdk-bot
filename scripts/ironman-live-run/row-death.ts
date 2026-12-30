@@ -10,6 +10,10 @@ import { wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 
 /** True for a result that names a death, and false for the reading `died=false`. */
 export const isDeath = (result: string): boolean => /\bdied\b(?!=false)/.test(result);
+/** True when a failed step died. The mining and Slayer workers name no death ("mining health or life changed", "Slayer hunt
+ *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step. */
+export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean }): boolean =>
+    isDeath(result) || !!login.dead || (!!login.record && login.record !== login.before);
 
 /** The first death of a row entry, from its step to the report of the next try. */
 export interface RowDeath {
@@ -22,14 +26,29 @@ export interface RowDeath {
     readonly logins: { tick(): number }[];
     reported: boolean;
 }
+export type DeathEnd = 'passed' | 'failed' | 'died';
 /** The deaths of one row entry. `report` prints the line of the first one, once. */
-export interface RowDeaths { first: RowDeath | null; report?: (end: 'passed' | 'failed' | 'died') => void }
+export interface RowDeaths { first: RowDeath | null; report?: (end: DeathEnd, why?: string) => void }
 /** The logged-in ticks since the death. */
 const ticksSince = (d: RowDeath): number => d.logins.reduce((n, s) => n + s.tick(), 0) - (d.record?.tick ?? 0);
 
 /** Sends the row back to its first step. The message starts with no PLAN_ROW_STEP_FAILED, so no optional step takes it for its own failure. */
 export class RowDeathAgain extends Error {
     constructor(stage: string, step: string) { super(`PLAN_ROW_DEATH_AGAIN ${stage}: ${step}`); }
+}
+
+/** Plays a row, and after a death that sends it back plays it once more from its first step, on a new login. */
+export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) => Promise<T>): Promise<T> {
+    const deaths: RowDeaths = { first: null };
+    try {
+        return await play(deaths, false).catch(error => {
+            if (!(error instanceof RowDeathAgain)) throw error;
+            return play(deaths, true);
+        });
+    } catch (error) {
+        deaths.report?.('failed', error instanceof Error ? error.message : String(error));
+        throw error;
+    }
 }
 
 const WILD_SITES = (Object.keys(RESOURCE_SITES) as ResourceSite[]).filter(site => (RESOURCE_SITES[site] as SiteBox).wildLevel !== undefined);
@@ -63,12 +82,51 @@ export function goodsLost(had: ReadonlyMap<number, number>, now: ReadonlyMap<num
     return new Map([...had].map(([id, n]) => [id, n - (now.get(id) ?? 0)] as const).filter(([, n]) => n > 0));
 }
 
-/** The one line of a death, when its next try ends: the step, the tile, the attacker, the goods lost and got again, the ticks. */
-export function deathReport(stage: string, death: RowDeath, end: 'passed' | 'failed' | 'died', owned: ReadonlyMap<number, number>): string {
+/** The one line of a death, when its next try ends: the step, the tile, the attacker, the goods lost and got again, the ticks.
+ *  It starts as the line of the login does (core/src/death-recovery.ts deathLine), so one pattern finds both. */
+export function deathReport(stage: string, death: RowDeath, end: DeathEnd, owned: ReadonlyMap<number, number>, why?: string): string {
     const again = [...death.lost].map(([id, n]) => [id, Math.min(n, (owned.get(id) ?? 0) - (death.owned.get(id) ?? 0))] as const).filter(([, n]) => n > 0);
     const at = death.record?.at;
-    return `PLAN_ROW_DEATH ${JSON.stringify({
+    return `DEATH row ${JSON.stringify({
         stage, step: death.step.slice(0, 120), at: at ? `${at.x},${at.z},${at.level}` : null, by: death.record?.by ?? null,
-        lost: Object.fromEntries(death.lost), again: Object.fromEntries(again), ticks: ticksSince(death), end,
+        lost: Object.fromEntries(death.lost), again: Object.fromEntries(again), ticks: ticksSince(death), end, ...(why ? { why: why.slice(0, 200) } : {}),
     })}`;
+}
+
+/** What the runner gives for a death in a step. */
+export interface StepDeath {
+    readonly deaths: RowDeaths;
+    readonly stage: string;
+    readonly step: string;
+    readonly result: string;
+    readonly partner: boolean;
+    /** The login that died. */
+    readonly login: { tick(): number } | null;
+    /** Waits for the item recovery of the login and logs it out. */
+    logOut(): Promise<void>;
+    /** The record of the login. The watch of the login writes it, so it is read after the logout. */
+    record(): DeathRecord | undefined;
+    /** What the account owns after the logout, and what it carries. */
+    goods(): { owned: ReadonlyMap<number, number>; carried: ReadonlyMap<number, number> };
+    /** Waits logged out for the census of a Wilderness site. False when it did not find the place free. */
+    waitFree(wait: string): Promise<boolean>;
+    emit(line: string): void;
+}
+/** Logs the account out after a death in a step. Returns when the row goes on, and throws when it ends as `died`. */
+export async function endStepDeath(o: StepDeath): Promise<void> {
+    await o.logOut();
+    const record = o.record(), first = o.deaths.first, { owned, carried } = o.goods();
+    const death: RowDeath = { step: o.step, record, lost: goodsLost(record?.held ?? new Map(), carried), owned, logins: o.login ? [o.login] : [], reported: false };
+    const end = (why: string): Error => {
+        if (o.deaths.first === death) o.deaths.report?.('died', why);
+        else {
+            o.deaths.report?.('died');
+            o.emit(deathReport(o.stage, death, 'died', owned, why));
+        }
+        return new Error(`died in ${o.stage}, ${why}: PLAN_ROW_STEP_FAILED ${o.stage}: ${o.step}: ${o.result.slice(0, 200)}`);
+    };
+    const verdict = afterDeath({ first, record, partner: o.partner });
+    if (!verdict.again) throw end(verdict.why);
+    o.deaths.first = death;
+    if (verdict.wait && !await o.waitFree(verdict.wait)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
 }

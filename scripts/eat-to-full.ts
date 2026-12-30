@@ -46,6 +46,24 @@ export function bankMeals(bank: readonly { id: number; count: number }[], pack: 
 /** True when the bank walk failed for want of a route, or refused a danger that the food of the pack does not cover. */
 export const teleportsFrom = (detail: string): boolean => /no route|walk danger/.test(detail);
 
+/**
+ * Opens a bank for the meals. A lost fight can end where no way leads to a bank, as in the Kharazi Jungle, or with one
+ * Hitpoint and no food on the wrong side of a pack of wolves: then a teleport goes first. False with no route and no
+ * teleport. The account then eats what it holds, and the next step takes its own way out.
+ */
+export async function reachMealBank(open: () => Promise<unknown>, teleport: () => Promise<boolean>): Promise<boolean> {
+    try { await open(); return true; } catch (e) {
+        if (!teleportsFrom(String(e))) throw e;
+        if (!(await teleport())) {
+            if (!/no route/.test(String(e))) throw e;
+            console.log(`EAT_TO_FULL_NO_BANK ${String(e).slice(0, 160)}`);
+            return false;
+        }
+        await open();
+        return true;
+    }
+}
+
 export async function eatToFull(s: Session, target?: number): Promise<{ ok: boolean; eaten: number; hp: number; detail: string }> {
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0, base = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const want = Math.min(target ?? base(), base());
@@ -77,14 +95,9 @@ if (import.meta.main) {
             if (bankMeals([{ id: mealIds()[0]!, count: 28 }], s.sdk.getInventory(), hp?.level ?? want, want + carry).length) {
                 const { inspectFundingBank } = await import('./ironman-live-run/plan-row-live');
                 const { castAway } = await import('./ironman-live-run/session-safety');
-                // A lost fight can end where no way leads to a bank, as in the Kharazi Jungle, or with one Hitpoint and no
-                // food on the wrong side of a pack of wolves.
-                await inspectFundingBank(s).catch(async e => {
-                    if (!teleportsFrom(String(e)) || !(await castAway(s))) throw e;
-                    await inspectFundingBank(s);
-                });
+                const atBank = await reachMealBank(() => inspectFundingBank(s), () => castAway(s));
                 // A pack with little room holds too few meals for one trip: he eats beside the bank and takes the next ones.
-                for (let trip = 0; trip < 8; trip++) {
+                for (let trip = 0; atBank && trip < 8; trip++) {
                     const now = () => s.sdk.getSkill('Hitpoints')?.level ?? want;
                     const take = 28 - s.sdk.getInventory().length > 0 ? bankMeals(s.bankObservation?.()?.items ?? [], s.sdk.getInventory(), now(), want + carry) : [];
                     if (take.length) await withdrawBatchFast(s, take, (pred, ticks) => waitUntil(s, pred, { timeoutTicks: ticks }), { timeoutTicks: 10 });
