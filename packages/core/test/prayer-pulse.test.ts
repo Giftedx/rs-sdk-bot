@@ -44,6 +44,41 @@ describe('the protection pulse', () => {
         expect(r.taken).toBeLessThanOrEqual(15);
     });
 
+    test('goes on later again when the buttons work in the next tick', () => {
+        // A summon delays the player: the server drops the buttons of the first three attacks. Hosted run 52638404001, seed 9,
+        // Legends' Quest: after that the prayer stayed on for 3 of 5 ticks to the end of the fight.
+        const p = protectPulse({ rate: () => 5 });
+        let on = false, onTicks = 0, taken = 0, most = 0;
+        for (let now = 1; now <= 200; now++) {
+            const hit = now % 5 === 0;
+            if (hit && !on) taken++;
+            if (on && now > 100) onTicks++;
+            const want = p.want(now, { attackers: [{ index: 1, id: 934 }], hits: hit ? [{ tick: now, damage: on ? 0 : 5 }] : [], protectOn: on, points: 50, dialogOpen: false });
+            on = want && now > 15;
+            most = Math.max(most, p.stats().lead);
+        }
+        expect(most).toBe(1);
+        expect(p.stats().lead).toBe(0);
+        expect(taken).toBe(3);
+        expect(onTicks).toBe(20);
+    });
+
+    test('one early hit of something else does not change the attack rate for the rest of the hunt', () => {
+        // Hosted run 52645056107, seed 9, Legends' Quest: Nezikchened attacks each 5 ticks, and after a hit of another NPC the
+        // prayer was on for 2 of 5 ticks. The fight ended at 0 points.
+        const p = protectPulse({ rate: () => 5 });
+        let on = false, onTicks = 0, taken = 0;
+        for (let now = 1; now <= 200; now++) {
+            const hit = now % 5 === 0, other = now === 14;
+            if (hit && !on) taken++;
+            if (on && now > 100) onTicks++;
+            on = p.want(now, { attackers: [{ index: 1, id: 934 }], hits: hit || other ? [{ tick: now, damage: 0 }] : [], protectOn: on, points: 50, dialogOpen: false });
+        }
+        // The attack in the tick after the early hit comes before the new phase.
+        expect(taken).toBe(1);
+        expect(onTicks).toBe(20);
+    });
+
     test('attacks that come before they are due do not make the prayer go on earlier', () => {
         const p = protectPulse({ rate: () => 6 });
         // Each attack comes a tick before its button is due: a new phase, not a late button.
