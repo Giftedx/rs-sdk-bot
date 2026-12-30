@@ -93,11 +93,20 @@ async function wearBack(s: RecoverySession, worn: readonly number[]): Promise<nu
     return n;
 }
 
+// The stall guard is off while a recovery runs (bot/open.ts), so a walk that does not answer the stop must not hold the login.
+async function walkOrStop(o: RecoveryOptions, to: Tile, signal: AbortSignal, ticks: number): Promise<{ ok: boolean; reason?: string; detail?: string }> {
+    return Promise.race([o.walk(to, signal, ticks), new Promise<{ ok: boolean; reason: string; detail: string }>(resolve => {
+        const end = () => setImmediate(() => resolve({ ok: false, reason: 'aborted', detail: String(signal.reason) }));
+        if (signal.aborted) end();
+        else signal.addEventListener('abort', end, { once: true });
+    })]);
+}
+
 /** From the respawn through Aubury's teleport into the essence mine. */
 async function enterEssenceMine(s: RecoverySession, o: RecoveryOptions, signal: AbortSignal, ticks: number): Promise<{ ok: boolean; reason?: string; detail?: string }> {
     const inside = (st: any) => !!st?.player && inEssenceMine({ x: st.player.worldX, z: st.player.worldZ });
     if (inside(s.sdk.getState())) return { ok: true };
-    const walked = await o.walk(AUBURY, signal, ticks);
+    const walked = await walkOrStop(o, AUBURY, signal, ticks);
     if (!walked.ok) return walked;
     for (let i = 0; i < 3 && !signal.aborted; i++) {
         const npc = (s.sdk.getState()?.nearbyNpcs ?? []).find((n: any) => /^aubury$/i.test(n.name ?? ''));
@@ -141,7 +150,7 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
         const entered = walked.ok || stop.signal.aborted || !inEssenceMine(d.at) ? null : await enterEssenceMine(s, o, stop.signal, deadline - s.tick());
         if (entered && !entered.ok) walked = entered;
         else if (!walked.ok && !stop.signal.aborted) {
-            walked = await o.walk(d.at, stop.signal, deadline - s.tick());
+            walked = await walkOrStop(o, d.at, stop.signal, deadline - s.tick());
             // The planned walk can end two tiles from its goal.
             if (!near(s.sdk.getState()) && !stop.signal.aborted) await plainWalk();
         }

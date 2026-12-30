@@ -17,6 +17,7 @@ import type { QuestClock, QuestPointChange } from '../packages/practice/src/save
 import { PLAN_ACCOUNT_ENV, planCuts, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
+import { liveStopLine, liveStops } from '../scripts/measure/live-entries';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
 import type { SegmentRow } from '../scripts/measure/route-chain';
 import { buildRouteManifest, manifestMatches, ROUTE_MANIFEST_FILE, segmentSignature,
@@ -888,6 +889,9 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     const log = readFileSync(join(root, name + '.log'), 'utf8');
     const records = (tag: string) => Array.from(log.matchAll(new RegExp('^' + tag + ' (.+)$', 'gm')), m => JSON.parse(m[1]!));
     const ids = group.map(stage => stage.id);
+    // Practice can enter a failed row again where the live run waits for a person: such a route proves no live run.
+    const stops = liveStops(log);
+    eq(stops.length, 0, name + ' live run stops: ' + stops.map(s => liveStopLine(seed, s)).join(' '));
     ok(planReceiptPassed(log, ids[0]!, ids, { staged: true, eligible: Boolean(target || process.env.IRONMAN_PUBLIC_PLAN) }),
       name + ' guards, worker profiles, logout or receipts');
     deepStrictEqual(records('IRONMAN_CLOCK'), [{ BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick }]);

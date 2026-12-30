@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathText, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
 
 describe('cutPlan', () => {
+    test('names each row that it leaves out, once', () => {
+        const words = ['herb-34-unlock@35', 'herb-34-unlock@70', 'rune-axe@35'], lines = leftOutLines(words, plan(...words), row => ticks[row], 8);
+        expect(lines).toEqual(['CUT_LEFT_OUT herb-34-unlock s8: 6 ticks uncut, below 40']);
+        expect(leftOutOf(`route-cuts s8 0\tstep\t2026-01-01T00:00:00Z ${lines[0]}\r\nCUT_SHARD {}`)).toEqual(lines);
+        expect(leftOutLines(['rune-axe'], [], () => undefined, null, 'Someone')).toEqual(['CUT_LEFT_OUT rune-axe: no live stage of Someone']);
+    });
     test('cuts a row at each percentage of its uncut ticks', () => {
         expect(plan('rune-axe').map(c => c.tick)).toEqual([150, 300, 450]);
     });

@@ -351,6 +351,19 @@ export function crestSpent(stage: number, count?: (id: number) => number): reado
     return [...(stage >= 3 ? CREST_FISH : []), ...(made ? [CREST_BAR, CREST_RUBY] : [])];
 }
 
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because banked jewellery also took the bars and the rubies. Bench: extra:sweep-crest-banked-jewellery. */
+export function crestNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
+    const spent = stage === undefined ? [] : crestSpent(stage, owned);
+    return new Map([...base].filter(([id]) => !spent.includes(id)));
+}
+
+/** The needs `base`, which hold the extra items `was` of the login (QuestResume.extra), with `now` in their place: the bank shows what is not lost. */
+export function withExtra(base: ReadonlyMap<number, number>, was: readonly { readonly id: number; readonly count: number }[], now: readonly { readonly id: number; readonly count: number }[]): Map<number, number> {
+    const next = new Map(base);
+    for (const [rows, sign] of [[was, -1], [now, 1]] as const) for (const i of rows) next.set(i.id, (next.get(i.id) ?? 0) + sign * i.count);
+    return new Map([...next].filter(([, count]) => count > 0));
+}
+
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
 // and necklace from 5 until Avan takes them at 7 -> 8 (crest_man.rs2:53-59); Avan's piece from 8; at 10 Johnathon's
 // piece (Chronozon's drop, crest_chronozon.rs2:4-5) or the joined crest (quest_crest.rs2:117-123).

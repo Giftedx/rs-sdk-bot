@@ -28,7 +28,7 @@ import { pinnedSource } from './release-pin-load';
 import { dirname, join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { BASE_PROCESS_ENV, baseProcessEnv, stripSensitiveEnv } from './base-env';
-import { RELOG_REOPEN, bindHostedScope, canRelog, currentHostedScope, openBot, setRelogHook, settle, warmStaticBotTables } from './bot';
+import { RELOG_REOPEN, bindHostedScope, canRelog, currentHostedScope, openBot, setRelogHook, settle, warmStaticBotTables, withinStopLimit } from './bot';
 import { parseStep, runChainSteps, type Step } from './chain-step';
 import {
     BOT_CURRENT, BOT_LOAD_FILTER, BOT_MODULE, BOT_Q, botWrapper, hostedCallableSource,
@@ -81,6 +81,10 @@ export function hostedOpenOptions(log: (line: string) => void, defaultStop: NonN
     // The log is never undefined here: openBot (bot/open.ts) sends a call without a log back to the hosted bot.
     return { ...opts, log: opts.log ?? log, onStop: opts.onStop ?? defaultStop, onSessionEnd: opts.onSessionEnd ?? defaultStop };
 }
+
+/** Waits for the logins that a stopped worker still opens, inside the stop limit (bot/settle.ts). A login that comes later settles itself. */
+export const openingsEnd = (pending: readonly Promise<unknown>[], ms?: number): Promise<unknown> =>
+    pending.length ? withinStopLimit<unknown>([], 'login of a stopped worker', Promise.allSettled(pending), () => undefined, { ms }) : Promise.resolve();
 
 const fmt = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : inspect(a, { depth: 4 }))).join(' ');
 
@@ -338,7 +342,7 @@ function createInstance(name: string, id: string, script: string, args: string[]
                 const pending = [...inst.openings];
                 if (inst.sessions.length || pending.length) {
                     void inst.execution.cleanup(async () => {
-                        await Promise.allSettled(pending);
+                        await openingsEnd(pending);
                         return settle(inst.sessions, code === 0 && !pending.length, `script exit ${code}`, { log: l => inst.log(l) });
                     })
                         .then(ok => resolveDone(code || (ok ? 0 : 1)), e => { inst.log(`WARN exit cleanup failed: ${fmt([e])}`); resolveDone(code || 1); });
@@ -378,7 +382,7 @@ function createInstance(name: string, id: string, script: string, args: string[]
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             // Same steps as finish() in bot.ts, without the process exit: RESULT, ledgers, logout, close.
             const final = await inst.execution.cleanup(async () => {
-                await Promise.allSettled(pending);
+                await openingsEnd(pending);
                 return settle([...new Set([...sessions, ...inst.sessions])], ok && !pending.length, detail, { log: l => inst.log(l) });
             }).catch(e => { inst.log(`WARN settle failed: ${fmt([e])}`); return false; });
             resolveDone(final ? 0 : 1);

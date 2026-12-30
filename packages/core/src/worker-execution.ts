@@ -20,6 +20,9 @@ export function unwrapGuarded<T extends object>(value: T): T {
 // The stop of the work that a session is lent to, by that session. It lends itself to one step at a time.
 const borrowers = new WeakMap<object, (reason: unknown) => void>();
 
+/** Runs `work` outside each worker scope, so it still plays after its worker was stopped. */
+export const outsideWorker = <T>(work: () => T): T => executionContext.exit(() => cleanupContext.run(true, work));
+
 /**
  * Stops the work that plays on a loan of `lender`. The owner calls it before it logs `lender` out: a loop that casts or
  * acts in each free tick delays the player again, and the server refuses the logout of a delayed player (logout.rs2).
@@ -65,7 +68,7 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
     return {
         signal: controller.signal,
         run<T>(work: () => T): T { return cleanupContext.run(false, () => executionContext.run(context, work)); },
-        cleanup<T>(work: () => T): T { return executionContext.exit(() => cleanupContext.run(true, work)); },
+        cleanup: outsideWorker,
         stop,
         bind(session: Session): Session {
             const lender = borrowedFrom(session);

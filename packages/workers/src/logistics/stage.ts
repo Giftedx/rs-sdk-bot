@@ -20,7 +20,7 @@ import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { workerSourceRevision } from '../../../core/src/worker-release';
 import { parseConfigs } from '../../../knowledge/src/config';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { FUND_AMOUNT, FUND_BELOW, FUND_RESERVE } from './trade-helpers';
 import { isStopFilePresent } from '../stop';
 import { REPO_ROOT } from './types';
@@ -1208,7 +1208,7 @@ export async function bootstrapSupplyActor(
         return result;
     };
     try {
-        return await executionContext.run({ ...parent, signal }, async () => {
+        return await executionContext.run({ ...parent, signal }, () => abortable((async () => {
             await waitTicks(s, 3);
             check();
             const client = s.client;
@@ -1274,7 +1274,7 @@ export async function bootstrapSupplyActor(
             const result = { ok: true, role, phase, training, firstEarn, earned, heldCoins: count(995), bankBefore: bank, bankAfter: afterBank, ticks: s.tick() - start, hp: hp() };
             await mark('earned', result);
             return result;
-        });
+        })()));
     } finally {
         off();
         clearTimeout(timer);

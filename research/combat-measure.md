@@ -1652,19 +1652,23 @@ With 400 arrows the hunt picks its piles up (about 4.5 arrows for 5,000 XP) and 
 camp spends about 8 for that XP (306 arrows for 182,200 XP, 52739017742), so a small stock is no reason to stay there. The row from the saves of two whole routes with 350
 and 320 arrows, beside other players: 4,836 and 4,854 ticks against 5,511 and 6,312 without the cut (52739556536, 52739846922). From three saves with 820 to 830
 arrows and nobody there: 3,286, 3,033 and 2,921 against 3,657, 3,631 and 3,239 (52737699364, 52727230391). **Evidence.** `extra:ranged-dragons-whole*`, hosted runs 52735204351, 52736453762,
-52737228760, 52740131970 and 52740622336. **Gap.** No order plays the
-cut: whole routes do not show the gain. NextSafe beside other players at the shares of the practice table (25 % of the blue dragons held), seeds 7, 8 and 9, with the cut
-(52743907411) and without it (52746568483):
+52737228760, 52740131970 and 52740622336. The row from six saved states of whole NextSafe routes, ten random seeds for each state and arm
+(`tools/cut-sweep.ts ranged-dragons --random 100-109 --at 0`), blue dragons 45.5 % held as in the live feed. Without the cut: hosted runs 52750514568 and
+52751642879. With it: 52751118251 and 52752252874. All 120 plays passed, and the cut was faster in 59 of 60 pairs, by 673 ticks on average:
 
-| | Seed 7 | Seed 8 | Seed 9 |
+| Saved state | Without | With | Saved |
 |---|---|---|---|
-| Sum of the 22 boards | 1,573,537 against 1,557,731 | 1,535,977 against 1,533,122 | 1,542,651 against 1,543,929 |
-| Overall | 198,391 against 194,583 | 194,922 against 192,262 | 196,361 against 198,020 |
-| `ranged-dragons` | 3,895 against 4,185 | 2,908 against 2,944 | 3,872 against 3,519 |
-| Ranged XP of the row | 347,500 against 343,400 | 275,200 against 193,100 | 417,700 against 296,000 |
-| `legends-quest` | 6,720 against 5,419 | 5,502 against 5,191 | 5,907 against 5,517 |
+| 52746568483, seed 7 | 4,385 | 3,581 | 804 |
+| 52746568483, seed 8 | 2,971 | 2,672 | 299 |
+| 52746568483, seed 9 | 3,822 | 3,212 | 610 |
+| 52743907411, seed 7 | 4,423 | 3,629 | 794 |
+| 52743907411, seed 8 | 3,557 | 3,086 | 470 |
+| 52743907411, seed 9 | 5,356 | 4,294 | 1,063 |
 
-The routes of a pair differ before the camp, and `slayer-99` alone moves by up to 3,854 ticks. The cause of the slower `legends-quest` is not known.
+Both arms end with 11 dragon bones. The cut ends with about 2,700 Prayer XP less, 0.4 of one worship at the Ectofuntus.
+
+**Gap.** No live run played it, and the later rows were not played from these end states. Whole routes cannot show the gain: the routes of a pair differ before the
+camp (52743907411 with the cut, 52746568483 without it), and `slayer-99` alone moves by up to 3,854 ticks.
 
 **Claim.** The hill giants of the Edgeville dungeon do not replace the babies. **Conditions.** 223,000 XP from the Falador bank and back by
 teleport, big bones buried. The way through the trapdoor takes 222 ticks and needs no brass key. One giant fights at a time. The hunt eats

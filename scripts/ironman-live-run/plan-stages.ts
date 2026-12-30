@@ -354,6 +354,8 @@ export const KNIGHT_SHOP_WAITS = 3;
 /** The 12 looks that a row may ask for (wait-offline.ts RESTOCK_MAX_RERUNS) give 360 natures at Lundail. With 6 looks a row that found
  *  6 natures ended 69 short, and Magic 99 came 44,000 ticks later (hosted run 52685315548, seed 14). */
 export const NATURE_WAIT_TICKS = 108_000;
+/** The 21 natures of EARLY_SMITHING_RUNES come back to an empty shelf in 6,300 ticks, 42 minutes live. Twice that outlasts one other buyer. */
+export const HELD_NATURE_WAIT_TICKS = 12_600;
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
     const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
@@ -2135,7 +2137,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // 52670623080, seed 14). No board counts the logged-out ticks.
     // The laws wait in the same cellar: with fewer than the skip count of the Tutab step, the row takes 408 ticks to Tutab and 287 to the
     // Magic Guild (hosted run 52738254054, seed 48). withLawsMin sets the count after the other cuts.
-    'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
+    // The Superheat casts of the Smithing rows take the 21 natures of lundail-runes. With 2 the Smithing unlock went to the furnace: 939
+    // ticks against 445 (hosted run 52737741183, seeds 49 and 48).
+    'nature-wait': {
+        'lundail-runes': spec => stepSetting(spec, 'lundail-laws.ts', `HELD_WAIT=${HELD_NATURE_WAIT_TICKS}`),
+        'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`),
+    },
     // The knight farm waits logged out for a thin bakery shelf, up to three looks, before it steals at the stall, and
     // thieve-knights starts at the knights, where knight-coins ends, with no bank trip.
     'knight-food': {

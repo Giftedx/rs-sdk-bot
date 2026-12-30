@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
 import { holdSessionStop } from '../../packages/core/src/stop-hold';
+import { forceOut } from '../../packages/core/src/bot';
 import { safeSettleSessions } from './session-safety';
 
 test('a write that a full disk refuses outside every catch does not end the run; any other stray error still does', async () => {
@@ -90,6 +91,16 @@ describe('a stop and a script that holds it', () => {
         holdSessionStop(f.s.sdk);
         await f.settle('session boundary before plan-07-tree-gnome-village', true);
         expect(f.events).toEqual(['escape 0', 'logout 0']);
+    });
+
+    test('an escape that never ends does not hold the settle after a forced logout', async () => {
+        const f = fake();
+        let settled = 0;
+        const done = safeSettleSessions([f.s], false, 'stop file', { escape: () => new Promise(() => {}), settleFn: async () => { settled++; return true; } });
+        await f.run(3);
+        await forceOut(f.s, 'stop file', () => {}, 5);
+        expect(await done).toBe(false);
+        expect(settled).toBe(0);
     });
 
     test('a second stop for a danger ends the wait of the first one', async () => {

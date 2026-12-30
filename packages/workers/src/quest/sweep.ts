@@ -36,7 +36,7 @@ import { ahoyNeeds } from './ahoy';
 import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1744,6 +1744,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
     let spent: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
+    // The items beyond the kit that `base` holds for a resumed stage (QuestResume.extra).
+    let extra: readonly { readonly id: number; readonly count: number }[] = [];
     let caughtStart: Tile | undefined;
     let heldAtEntry: (id: number) => number = () => 0;
     let entryJournal: QuestJournalState | undefined;
@@ -1857,6 +1859,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     food.delete(id);
                 }
                 for (const i of start.extra) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
+                extra = start.extra;
                 held = start.held;
                 heldAtEntry = (id) => countItems(holds, id);
                 resumed = { resume: r, stage };
@@ -2427,6 +2430,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows(), resumed?.stage);
+            if (quest === 'crest' && resumed) {
+                const owned = (id: number) => countItems(pack(), id) + countItems(rows(), id), now = crestExtra(resumed.stage, owned);
+                base = withExtra(crestNeeds(base, resumed.stage, owned), extra, now);
+                extra = now;
+            }
             if (quest === 'misc') base = miscNeeds(base, resumed?.stage, id => countItems(pack(), id) + countItems(rows(), id));
             if (quest === 'misc' && !viewRows && landmass(here()) === 'isles') {
                 base = miscIsleBankNeeds(base, pack(), rows(), baseLevel('Magic'), envReserveCounts());

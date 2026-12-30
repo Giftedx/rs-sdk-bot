@@ -1003,6 +1003,8 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     mutateFile(seg2Log, t => t.replace(/^(PRAYER_GUARD .+ bot=aiobf)p$/m, '$1q'), /prayer guard count/);
     mutateFile(seg2Log, t => t + t.match(/^PRAYER_GUARD .+\n/m)![0], /prayer guard count/);
     mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+$/m, 'PRAYER_GUARD broken'), /invalid prayer guard/);
+    // A row that failed and that practice entered again: the live run would wait there for a person.
+    mutateFile(seg0Log, t => t.replace(/^PLAN_ROW_START .+$/m, line => `CUT1| ${line}\nCUT1| RESULT fail Error: PLAN_ROW_STEP_FAILED x\nCUT1| [run-module] Stage failed: PLAN_ROW_STEP_FAILED x\n${line}`), /live run stops: ROUTE_LIVE_STOP/);
 
     // 1. Route identity: switching off IRONMAN_PUBLIC_PLAN dynamically re-resolves the stored route (no module-load freeze)
     delete process.env.IRONMAN_PUBLIC_PLAN;

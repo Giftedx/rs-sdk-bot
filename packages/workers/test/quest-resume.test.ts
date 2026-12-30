@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -394,6 +394,17 @@ describe('crest resume start', () => {
             expect(crestSpent(stage, holds(773, 774))).toEqual(crestSpent(6));
         }
         expect(crestSpent(8, holds())).toEqual(crestSpent(6));
+        // The bank can hold the jewellery: the login sees only the pack, and the bank pass counts both.
+        const kit = new Map([[2365, 2], [1603, 2], [563, 6]]);
+        expect([...crestNeeds(kit, 6, holds(773, 774)).keys()]).toEqual([563]);
+        expect(crestNeeds(kit, 6, holds(773))).toEqual(kit);
+        expect(crestNeeds(kit, undefined, holds(773, 774))).toEqual(kit);
+        // A piece in the bank is not lost: the runes of the way to its owner come off the list, once.
+        const lost = crestExtra(8, holds()), airs = new Map([[556, 108], [557, 16], [563, 6]]);
+        expect(withExtra(airs, lost, crestExtra(8, holds(779, 780)))).toEqual(new Map([[556, 100], [557, 15], [563, 6]]));
+        expect(withExtra(airs, lost, crestExtra(8, holds(779)))).toEqual(new Map([[556, 103], [557, 16], [563, 6]]));
+        expect(withExtra(airs, lost, lost)).toEqual(airs);
+        expect(withExtra(new Map([[556, 5]]), [{ id: 556, count: 5 }], [])).toEqual(new Map());
         // The teleports to the brothers for the pieces that a death took. Avan has no second piece before 8.
         const extra = (stage: number, ...ids: number[]) => { const r = resumeStart(QUEST_RESUME.crest!, 'Family Crest', stage, { here: { x: 3278, z: 3404, level: 0 }, held: holds(...ids) }); return r.kind === 'resume' ? r.extra : undefined; };
         expect(extra(8)).toEqual([{ id: 556, count: 8 }, { id: 557, count: 1 }]);

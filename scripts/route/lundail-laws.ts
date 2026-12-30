@@ -14,6 +14,7 @@
 //   [LOOK=1 with 0 laws: walk in, record the shelf (SHOP_SEEN, LUNDAIL_LOOK), buy nothing and leave]
 //   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time,
 //    and then for the laws of LAWS_MIN, before the trip buys them]
+//   [HELD_WAIT=<ticks>: the most ticks logged out in the cellar for the natures of RUNES_HELD that the purchase left short]
 //   A player who can attack ends the walk between the levers with a logout before his first hit (site-census.ts wild-course),
 //   and the next login goes on from the same tile. PRACTICE_FEED=1 reads the feed of a practice world (extra:lundail-hunted-*).
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
@@ -246,9 +247,9 @@ export function parseLawsMin(v: string | undefined): number | undefined {
 }
 
 /** NATURE_WAIT, or 0 when the trip casts what the shelf holds. */
-export function parseNatureWait(v: string | undefined): number {
+export function parseNatureWait(v: string | undefined, name: 'NATURE_WAIT' | 'HELD_WAIT' = 'NATURE_WAIT'): number {
     const n = Number(v || 0);
-    if (!Number.isSafeInteger(n) || n < 0) throw Error(`NATURE_WAIT=${v}: expected ticks`);
+    if (!Number.isSafeInteger(n) || n < 0) throw Error(`${name}=${v}: expected ticks`);
     return n;
 }
 
@@ -288,7 +289,7 @@ if (import.meta.main) {
     const late = parseLateQuests(process.env.LATE_QUESTS);
     let packKeep: ReturnType<typeof parsePackKeep>;
     let minLaws: number | undefined;
-    let natureWait: number;
+    let natureWait: number, heldWait: number;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
@@ -299,6 +300,7 @@ if (import.meta.main) {
         packKeep = parsePackKeep(process.env.PACK_KEEP);
         minLaws = parseLawsMin(process.env.LAWS_MIN);
         natureWait = parseNatureWait(process.env.NATURE_WAIT);
+        heldWait = parseNatureWait(process.env.HELD_WAIT, 'HELD_WAIT');
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -431,6 +433,7 @@ if (import.meta.main) {
                     guard,
                     minLaws,
                     natureWait,
+                    heldWait,
                     ...(look ? { look: (shelf) => console.log(`LUNDAIL_LOOK ${JSON.stringify(Object.fromEntries(shelf.map((i) => [i.id, i.count])))}`) } : {}),
                 },
             );

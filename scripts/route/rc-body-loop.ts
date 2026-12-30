@@ -1,7 +1,8 @@
 // Train Runecraft with no bank between the trips (packages/workers/src/runecraft/teleport-loop.ts): Air below 20, then Body.
 // When its law runes end at Runecraft 54 or more, one batch at the Law altar makes the laws of all later trips. Below 54 a
 // batch from the bank at the loop's own altar takes the place of the trips that have no laws.
-// Needs: Rune Mysteries, Plague City with the read scroll, the body talisman, and three air runes a trip.
+// Needs: Rune Mysteries, Plague City with the read scroll, the body talisman, and three air runes a trip. Below Runecraft 20
+// it also needs the air talisman, and gets a lost one from the goblins.
 // LAMP_XP=<n>: a later step gives up to this Runecraft XP from the lamps of One Small Favour, so the loop and its batches stop
 // that much below the level. The lamps that the account has used already do not count.
 // UNTIL_BATCH=1: the loop ends after the first batch at the Law altar, and a later step plays the rest. An account with the laws
@@ -27,7 +28,7 @@ import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssenc
 import { openQuest } from '../generated/quest-lib';
 
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
-const LAW_RUNE = 563, AIR_RUNE = 556, LAW_TALISMAN = 1458;
+const LAW_RUNE = 563, AIR_RUNE = 556, LAW_TALISMAN = 1458, AIR_TALISMAN = 1438;
 /** Falador Teleport, from the essence bank to the bank of the Law altar route. */
 const FALADOR_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }];
 
@@ -49,7 +50,7 @@ function packReady(s: Session): boolean {
 }
 
 /** Banks the pack and takes the kit. `law` or `air` when those runes are short: a batch from the bank comes first. */
-async function takeKit(s: Session, account: string, cap: number): Promise<'ready' | 'law' | 'air'> {
+async function takeKit(s: Session, account: string, cap: number): Promise<'ready' | 'law' | 'air' | 'talisman'> {
     const q0 = await openQuest({ session: s, ownsSession: false, name: account, cap, eatAt: 0, food: [] });
     try {
         const q = prepHandle(q0);
@@ -61,6 +62,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<'ready
         const staff = (owned[WATER_STAFF] ?? 0) > 0, pick = usablePickaxe(id => owned[id] ?? 0, pickLevels(s, staff));
         const runes = Object.entries(tripRunes(staff)).map(([id, n]) => ({ id: Number(id), n }));
         const talismans = [...new Set([loopAltar(level).talisman, loopAltar(20).talisman])];
+        if (talismans.includes(AIR_TALISMAN) && !owned[AIR_TALISMAN]) return 'talisman';
         const missing = [...(pick ? [] : ['pickaxe']), ...talismans.filter(id => !owned[id]).map(id => `talisman ${id}`), ...runes.filter(r => (owned[r.id] ?? 0) < r.n).map(r => `rune ${r.id}`)];
         if (missing.length === 1 && missing[0] === `rune ${AIR_RUNE}` && owned[loopAltar(1).talisman]) return 'air';
         if (missing.length) await q.fail(`the bank has no ${missing.join(', ')}`);
@@ -145,6 +147,13 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     try {
         while ((s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) {
             const kit = packReady(s) ? 'ready' : await takeKit(s, account, left());
+            // A death can take the air talisman of Rune Mysteries, and below Runecraft 20 each trip needs it.
+            if (kit === 'talisman') {
+                const from = s.tick(), why = await gatherItems(s, await getWorld(), [{ id: AIR_TALISMAN, count: 1, how: 'kill' }]);
+                console.log(`RUNE_LOOP_TALISMAN ${JSON.stringify({ item: AIR_TALISMAN, ok: !why, ...(why ? { why } : {}), ticks: s.tick() - from })}`);
+                if (why) throw Error(`the air talisman: ${why}`);
+                continue;
+            }
             if (kit !== 'ready') {
                 if (await batch(kit)) break;
                 continue;
