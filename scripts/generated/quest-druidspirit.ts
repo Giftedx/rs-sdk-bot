@@ -11,7 +11,7 @@ import { openQuest } from './quest-lib';
 import { guardProtectsMelee } from '../../packages/core/src/danger';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { bloomDropSlot, druidBridgeJumpSettled } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, druidBridgeJumpSettled, grottoRestock, grottoWork } from '../../packages/workers/src/quest/prep-utils';
 
 // NS_FROM=<stage> (or the quest sweep's journal stage, packages/workers/src/quest/resume.ts druidspiritJournalStage)
 // skips each block that the stage shows done. A started run begins in the mausoleum beside Drezel. Benches:
@@ -251,8 +251,8 @@ try {
             await closeDialog();
             reach(70);
         }
-        // The stage moves to 75 before the pages that end with the pouch, and no later talk gives one
-        // (filliman.rs2:185-194): a stop in these pages loses the quest for good, so a planned one waits for the pouch.
+        // The stage moves to 75 before the pages that end with the pouch, and no later talk gives one (filliman.rs2:185-194):
+        // a planned stop waits for the pouch. A later run takes the one on the grotto floor (grottoRestock).
         const talk = await q.holdStop({ calm: true });
         await q.step('grotto search 2', search, () => q.dialogOpen(), 12, 4);
         await q.converse([], () => q.has(ITEM.pouchEmpty), 60);
@@ -262,11 +262,22 @@ try {
         await talk.safePoint();
         talk.release();
     }
-    if (S < 105 && !q.has(ITEM.pouchEmpty) && !q.has(ITEM.pouch)) await q.fail('no druid pouch: the grotto gives it one time only');
+    const rootwall = () => q.step('rootwall', () => { const r = q.findLoc(l => l.id === ROOTWALL.id && l.distance <= 12) ?? ROOTWALL; return q.opLoc(r, q.opIndex(r, /exit/i)); }, () => !under(), 12, 4);
+    // A death took the blessed sickle or the pouch: the grotto gives both again (extra:sweep-druidspirit-lost-kit-*).
+    if (S >= 75 && S < 105 && grottoWork({ blessed: q.has(ITEM.blessed), silver: q.has(ITEM.sickle), pouch: q.has(ITEM.pouch) || q.has(ITEM.pouchEmpty) })) {
+        if (!under()) {
+            if (!inCamp()) await jump('camp again', true);
+            await enterDoor('door again', under);
+        }
+        const work = await grottoRestock(q, q.findLoc(l => l.id === GROTTO.id && l.distance <= 12) ?? GROTTO);
+        console.log(`NATURE_GROTTO ${JSON.stringify({ ...work, blessed: q.has(ITEM.blessed), empty: q.has(ITEM.pouchEmpty), at: q.T() })}`);
+        await rootwall();
+        await jump('out again', false);
+    }
     // 10. Out, the bridge, the sickle's bloom by the log and the bush (80); three harvests picked (85); the pouch (90).
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
     const pickHarvest = async () => {
-        if (under()) await q.step('rootwall', () => { const r = q.findLoc(l => l.id === ROOTWALL.id && l.distance <= 12) ?? ROOTWALL; return q.opLoc(r, q.opIndex(r, /exit/i)); }, () => !under(), 12, 4);
+        if (under()) await rootwall();
         if (inCamp()) await jump('out 2', false);
         await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
         const ensureHarvestSpace = async () => {

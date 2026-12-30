@@ -1670,6 +1670,14 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
         && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
+    // A death took the blessed sickle and the druid pouch: a silver sickle waits in the bank, and the grotto blesses it and
+    // holds an empty pouch. 75: before the bloom. 95: two ghasts left.
+    ...([75, 95] as const).map(stage => ({
+      key: `extra:sweep-druidspirit-lost-kit-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: stage },
+        inventory: (PRESETS.quest_druidspirit!.inventory ?? []).filter(i => i.id !== 2961),
+        bank: [...(PRESETS.quest_druidspirit!.bank ?? []), { id: 2961, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NATURE_GROTTO \{"bless":true,"pouch":true,"blessed":true,"empty":true,/m.test(s) && /^MILESTONE 105 /m.test(s) } as BenchCase)),
     // Holy Grail from its start with no Excalibur in the pack or the bank: the Lady of the Lake gives it back for 500 coins.
     { key: 'extra:sweep-grail-no-excalibur', script: 'scripts/aio-quester.ts', preset: 'quest_grail', scriptArgs: ['sweep', 'grail'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_grail!, inventory: [], coins: 0,
@@ -1725,6 +1733,22 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
       pass: (s: string) => ok(s) && !/flee_guard flee/.test(s) },
+    // A stop in Mad Eadgar's cave at stage 50 with the parrot lost and the kit in the bank: out of the cave, with the runes of
+    // a Falador Teleport or on foot through the stronghold, back with the kit, and the parrot again from Eadgar.
+    ...(['', '-no-runes'] as const).map((kind): BenchCase => ({
+      key: `extra:sweep-eadgar-cave-lost-parrot${kind}`, script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2894, z: 10087, level: 2 }, coins: 0,
+        inventory: kind ? [] : [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }],
+        varps: { ...PRESETS.quest_eadgar!.varps, 335: 50, 336: 1 | (1 << 11) },
+        bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 2116 && i.id !== 2015), { id: 995, count: (PRESETS.quest_eadgar!.coins ?? 0) + 500 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":50[,}]/m.test(s) && /^MILESTONE resume 50 [\s\S]*^MILESTONE 60 [\s\S]*^MILESTONE 70 /m.test(s) })),
+    // A death took the whole stock of Eadgar's Ruse. The bank holds what the shops do not, and the grain and the chickens
+    // come last, when the potion, the chunks and the worn boots have left their slots.
+    { key: 'extra:sweep-eadgar-no-stock', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 3269, z: 3167, level: 0 }, inventory: [{ id: 1329, count: 1 }, { id: 563, count: 100 }], equipment: [], coins: 0,
+        bank: [{ id: 1511, count: 2 }, { id: 556, count: 117 }, { id: 555, count: 56 }, { id: 207, count: 1 }, { id: 946, count: 1 }, { id: 2114, count: 1 },
+          { id: 227, count: 1 }, { id: 557, count: 20 }, { id: 329, count: 3 }, { id: 995, count: 14_100 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BULK_LAST .*"id":1947,"count":10.*"capacity":null/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
     // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
     // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
     { key: 'extra:sweep-eadgar-resume-15', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
@@ -2494,6 +2518,14 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...Array.from({ length: 8 }, () => [329, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && s.includes('exit=logout')
         && !/MILESTONE (start|katrine|grubor|misc key|grip keys) /.test(s) },
+    // A death at %heroquest 11 before Grip's keys: the main comes by ship and goes in by Garv's door for the second time.
+    { key: 'extra:hero-resume-mansion-died', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
+      presetConfig: { ...PRESETS.quest_hero!, position: { x: 2662, z: 3284, level: 0 }, coins: 400, varps: { ...PRESETS.quest_hero!.varps, 188: 11 },
+        equipment: [[1165, 0], [1125, 4], [1077, 7], [1580, 9]].map(([id, slot]) => ({ id: id!, count: 1, slot: slot! })),
+        inventory: [[307, 1], [313, 25], [97, 1], [1511, 1], [590, 1], [563, 8], [556, 44], [554, 11], [555, 9],
+          ...Array.from({ length: 7 }, () => [329, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && /plan=gripKill/.test(s) && /^MILESTONE grip keys /m.test(s) },
     // A partner left in the side room without its kit and without a law rune walks out the Phoenix way (side door, panel,
     // kitchen door: quest-hero.ts leaveKaramja), takes the customs ship with the coins of its pack (live Mightyrod held
     // 270), banks and stages again.

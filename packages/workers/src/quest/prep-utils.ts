@@ -787,6 +787,39 @@ export function grottoWork(have: { blessed: boolean; silver: boolean; pouch: boo
     const bless = !have.blessed && have.silver, pouch = !have.pouch;
     return bless || pouch ? { bless, pouch } : null;
 }
+/** The respawn of the pouch: 100 ticks at most (engine ObjType respawnrate, less with more players), and some ticks of margin. */
+export const POUCH_WAIT_TICKS = 105;
+/** The part of a quest session that grottoRestock uses. */
+export interface GrottoQuest {
+    has(id: number): boolean;
+    st(): unknown;
+    s: { direct(action: any): Promise<unknown> };
+    useOnLoc(item: number, loc: any): unknown;
+    waitTicks(ticks: number): Promise<unknown>;
+    dialogOpen(): boolean;
+    converse(answers: RegExp[], done: () => boolean, ticks: number): Promise<unknown>;
+    step(label: string, act: () => unknown, done: () => boolean, ticks: number, tries: number): Promise<unknown>;
+}
+/**
+ * In the grotto: blesses a silver sickle at `altar` and takes the empty pouch from the floor, when a death took them. The
+ * wait for a pouch that another player took is in game: a new login starts the quest again from its bank, which costs more.
+ * Returns what it did, or null when the account holds both.
+ */
+export async function grottoRestock(q: GrottoQuest, altar: any): Promise<ReturnType<typeof grottoWork>> {
+    const BLESSED = 2963, SILVER = 2961, EMPTY = 2957, POUCH = 2958;
+    const work = grottoWork({ blessed: q.has(BLESSED), silver: q.has(SILVER), pouch: q.has(POUCH) || q.has(EMPTY) });
+    if (work?.bless && altar) {
+        await q.step('bless the sickle', () => q.useOnLoc(SILVER, altar), () => q.has(BLESSED), 10, 4);
+        await q.converse([], () => !q.dialogOpen(), 10);
+    }
+    if (work?.pouch) {
+        const lying = () => ((q.st() as any)?.groundItems ?? []).find((i: any) => i.id === EMPTY && i.x === POUCH_SPAWN.x && i.z === POUCH_SPAWN.z);
+        for (let t = 0; t < POUCH_WAIT_TICKS && !lying(); t++) await q.waitTicks(1);
+        await q.step('take the druid pouch', () => { const g = lying(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); },
+            () => q.has(EMPTY), 12, 6);
+    }
+    return work;
+}
 
 export function isMyrequeCutsceneLevel(level: number): boolean {
     return level === 1 || level === 2;

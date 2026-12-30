@@ -18,7 +18,7 @@ import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { bloomDropSlot, grottoWork, hellhoundRubyTiles, isMyrequeCutsceneLevel, POUCH_SPAWN, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS, strikingGhast } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, grottoRestock, grottoWork, hellhoundRubyTiles, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS, strikingGhast } from '../../packages/workers/src/quest/prep-utils';
 
 const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
@@ -125,15 +125,7 @@ try {
                     await q.opLoc(altar, Math.max(1, q.opIndex(altar, /pray/i)));
                     await q.waitUntil(() => prayerPts() >= (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1), 6);
                 }
-                const work = lostInGrotto();
-                if (work?.bless && altar) {
-                    await q.step('bless the sickle', () => q.useOnLoc(ITEM.silver, altar), () => q.has(ITEM.blessed), 10, 4);
-                    await q.converse([], () => !q.dialogOpen(), 10);
-                }
-                if (work?.pouch) await q.step('take the druid pouch', async () => {
-                    const g = ((q.st() as any)?.groundItems ?? []).find((i: any) => i.id === ITEM.pouchEmpty && i.x === POUCH_SPAWN.x && i.z === POUCH_SPAWN.z);
-                    return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1);
-                }, () => q.has(ITEM.pouchEmpty), 12, 6);
+                const work = await grottoRestock(q, altar);
                 if (work) console.log(`MYREQUE_GROTTO ${JSON.stringify({ ...work, blessed: q.has(ITEM.blessed), empty: q.has(ITEM.pouchEmpty), at: q.T() })}`);
                 await q.step('exit grotto altar', () => {
                     const r = q.findLoc(l => (l.optionsWithIndex ?? []).some((o: any) => /^exit$/i.test(o.text)) && l.distance <= 12)
