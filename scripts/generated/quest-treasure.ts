@@ -6,7 +6,7 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, boltsFor, deathsKept, runesLast,
+    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, banked, boltsFor, deathsKept, runesLast,
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -405,6 +405,7 @@ try {
             if (held(id) < want && stock(id) > 0) out.push({ id, amount: Math.min(stock(id), want - held(id)) });
         }
         if (mainHand !== undefined && !wears(mainHand) && !held(mainHand) && stock(mainHand) > 0 && !out.some(t => t.id === mainHand)) out.push({ id: mainHand, amount: 1 });
+        for (const id of banked(state(), held, stock)) if (!out.some(t => t.id === id)) out.push({ id, amount: 1 });
         const slots = out.reduce((n, t) => n + (RUNES.includes(t.id as never) || t.id === ITEM.coins ? (held(t.id) ? 0 : 1) : t.amount), 0);
         // One slot stays free: the shop, the bar and the obelisks need it.
         let room = Math.min(meals - mealsHeld(), 27 - q.inv().length - slots);

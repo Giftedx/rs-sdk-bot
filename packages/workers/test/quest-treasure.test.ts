@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, boltsFor, deathsKept, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { BLOOD, DAMIS_HALL, SHADOW, TREASURE, TREASURE_ITEM as I, banked, blastCasts, boltsFor, deathsKept, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -65,6 +65,16 @@ describe('Desert Treasure state', () => {
         expect(potStep(pack(4658, 4665))).toBe('pour');
     });
 
+    test('a bank visit takes the quest items that the stage still needs, and one pot', () => {
+        const all = [4654, 4655, 4656, 4657, 4674, 4658, 4661], some = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const none = some(), stock = some(...all);
+        expect(banked(hunt(), none, stock)).toEqual([4656]);
+        expect(banked(hunt({ stage: TREASURE.translation }), none, stock)).toEqual([4654, 4655, 4656]);
+        expect(banked(hunt({ fareedDead: true, shadow: SHADOW.agreed }), none, stock)).toEqual([4674]);
+        expect(banked(hunt({ fareedDead: true, shadow: SHADOW.agreed }), some(4674), stock)).toEqual([]);
+        expect(banked(hunt({ fareedDead: true, shadow: SHADOW.changed, blood: BLOOD.told }), none, stock)).toEqual([4657, 4661]);
+        expect(banked(hunt({ fareedDead: true, shadow: SHADOW.complete, blood: BLOOD.told }), some(4658), stock)).toEqual([]);
+    });
     test('the casts and the runes for the four guardians', () => {
         expect(blastCasts(130, 14)).toBeGreaterThanOrEqual(20);
         expect(blastCasts(290, 16)).toBeGreaterThan(blastCasts(130, 16));
