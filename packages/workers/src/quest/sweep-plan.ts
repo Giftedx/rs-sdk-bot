@@ -970,6 +970,16 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
+/**
+ * What the bank stop of Tribal Totem deposits for the step after it. The Agility potion of Tai Bwo Wannai Trio stays on
+ * Karamja only with 22 free slots (tbwt-agility-potion.ts LAKE_FREE_SLOTS). The leftovers of the quests before the totem
+ * held ten slots, so the step went to the Ardougne bank and back. Food, low runes and finished quest items are dropped there.
+ */
+export const LAKE_KIT: ReadonlySet<number> = new Set([995, 563, 303, 2152]);
+export const karamjaVisit = (quest: string, upcoming: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+    quest === 'totem' && upcoming[0] === 'tbwt' && env.QUEST_KARAMJA_VISIT === '1';
+export const lakeDeposits = (pack: readonly Item[], need: ReadonlyMap<number, number>): Item[] =>
+    [...new Set(pack.map(i => i.id))].filter(id => !LAKE_KIT.has(id) && !need.has(id)).map(id => ({ id, count: -1 }));
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
