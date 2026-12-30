@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -238,10 +238,13 @@ describe('quest sweep entry', () => {
         expect(questEntry('squire', "The Knight's Sword", 'started').kind).toBe('resume');
         expect(questEntry('priestperil', 'Priest in Peril', 'started').kind).toBe('run');
         expect(questEntry('ball', "Witch's House", 'started').kind).toBe('resume');
-        expect(questEntry('imp', 'Imp Catcher', 'started')).toEqual({
+        expect(questEntry('hero', "Heroes' Quest", 'started')).toEqual({
             kind: 'refuse',
-            reason: 'refused: Imp Catcher journal is started and quest-imp.ts has no resume stage',
+            reason: "refused: Heroes' Quest journal is started and quest-hero.ts has no resume stage",
         });
+        for (const [slug, name] of [['doric', "Doric's Quest"], ['imp', 'Imp Catcher'], ['legends', 'Legends Quest']] as const) {
+            expect(questEntry(slug, name, 'started').kind).toBe('run');
+        }
         expect(questEntry('imp', 'Imp Catcher', 'not started').kind).toBe('run');
         expect(questEntry('imp', 'Imp Catcher', 'unknown').kind).toBe('run');
         expect(questEntry('imp', 'Imp Catcher', 'complete')).toEqual({ kind: 'refuse', reason: 'refused: Imp Catcher is complete' });
@@ -267,7 +270,15 @@ describe('quest sweep entry', () => {
             expect(questResumable(slug)).toBe(true);
             expect(readFileSync(join(REPO_ROOT, resolveQuestScript(slug)), 'utf8').length).toBeGreaterThan(0);
         }
-        expect(questResumable('imp')).toBe(false);
+        expect(questResumable('dwarfcannon')).toBe(true);
+        expect(questResumable('hero')).toBe(false);
+    });
+
+    test("the journal of Witch's Potion says if the potion waits in the cauldron (hetty_journal.rs2)", () => {
+        expect(hettyPotionWaits("@str@I spoke to Hetty in her house at Rimmington.||@dbl@Hetty needs me to bring her the following:|@dre@An onion|")).toBe(false);
+        expect(hettyPotionWaits('@str@and an eye of newt which she used to make a potion.||@dbl@I should drink from the @dre@cauldron@dbl@ and improve my magic!')).toBe(true);
+        expect(hettyPotionWaits('')).toBeUndefined();
+        expect(hettyPotionWaits('@str@I drank from the cauldron and my magic power increased!||@red@QUEST COMPLETE!')).toBeUndefined();
     });
 });
 

@@ -52,6 +52,8 @@ import {
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
+import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
+import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND } from '../generated/waterfall';
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -330,6 +332,8 @@ const TOMB_VISIT_CASE: BenchCase = {
     timeoutMs: 600_000,
     pass: s => ok(s) && loggedOutOnce(s),
 };
+/** The visit of the strict route: two amulets from the chest, and the coffin from the far side, from the near side, or with waits for a skeleton. */
+const STRICT_TOMB_CASES: BenchCase[] = (['far', 'near', 'shield'] as const).map(side => ({ ...TOMB_VISIT_CASE, key: `extra:tomb-visits-strict-${side}`, scriptArgs: ['tomb-visits', side] }));
 
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
@@ -392,6 +396,7 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
     launchCase('extra:specialist-launch-duel-stop', 'stop'),
     TOMB_VISIT_CASE,
+    ...STRICT_TOMB_CASES,
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
@@ -500,14 +505,14 @@ async function runKillerRole(s: Session, specialist: string, stopFile: string | 
 const gameMessageNow = (s: Session, re: RegExp): boolean =>
     ((s.sdk.getState()?.gameMessages ?? []) as { text?: string; tick?: number }[]).some(m => re.test(m.text ?? '') && s.tick() - (m.tick ?? -99) <= 0);
 
-async function runTombVisits(bot: string): Promise<void> {
+async function runTombVisits(bot: string, side?: string): Promise<void> {
     configureSpecialistGuardEnv();
     const s = await openBot(bot);
     const stop = () => s.tick() > TOMB_VISIT_TICKS + 200;
     const pos = () => s.sdk.getState()?.player;
     const { stepAct } = specialistWaterfallSteps(s, stop);
     const pfm = createPfmSustainer(s);
-    let visits = 0, hits = 0, damage = 0, lowest = 30, lastHp = 30, ticks = 0, attacks = 0, lastSpot = -1;
+    let visits = 0, hits = 0, damage = 0, lowest = 30, lastHp = 30, ticks = 0, attacks = 0, lastSpot = -1, deadly = 0, spent = 0, most = 0;
     const off = s.onTick(() => {
         const p = pos(), hp = skillInfo(s, 'Hitpoints').level;
         if (p && p.worldZ > 9000) {
@@ -516,15 +521,20 @@ async function runTombVisits(bot: string): Promise<void> {
             if (p.spotanimId === 339 && lastSpot !== 339) attacks++;
             lastSpot = p.spotanimId;
             const guards = s.sdk.getNearbyNpcs().filter(n => n.id === 1681).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}/${n.animId ?? -1}`);
-            console.log(`TOMB ${visits} ${s.tick()} ${p.worldX},${p.worldZ} hp=${hp} spot=${p.spotanimId} run=${p.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
+            console.log(`TOMB ${visits} ${s.tick()} ${p.worldX},${p.worldZ} hp=${hp} spot=${p.spotanimId} blow=${(s.sdk.getState()?.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').at(-1)?.tick ?? -1} run=${p.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
         }
+        if (lastHp - hp >= 10) deadly++;
         if (hp < lastHp) { hits++; damage += lastHp - hp; lowest = Math.min(lowest, hp); }
         lastHp = hp;
     });
     try {
         while (s.tick() < TOMB_VISIT_TICKS) {
             await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+            const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0, before = points();
+            const shield = side === 'shield' ? await tombShield(s, stop) : null;
             await visitGlarialTomb(s, stop, {
+                ...(shield ? { before: (to: 'chest' | 'coffin' | 'ladder') => shield.walk({ chest: TOMB_CHEST_STAND, coffin: TOMB_COFFIN_STAND, ladder: TOMB_LADDER_STAND }[to]) } : {}),
+                ...(side ? { coffinStand: { ...(side !== 'far' ? TOMB_COFFIN_STAND : { x: 2542, z: 9810 }), tol: 0 }, atChest: (search: () => Promise<unknown>) => takeSpareAmulet(s, search, stop) } : {}),
                 stepAct, pfm: () => pfm(true),
                 walkFast: (pts, max, label) => walkWaypoints(s, pts, max, stop, label, { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra: () => pfm(true) }),
                 climb: (label, x, z, dir, done) => stepAct(label, async () => {
@@ -532,12 +542,17 @@ async function runTombVisits(bot: string): Promise<void> {
                     if (l) await s.sdk.sendInteractLoc(l.x, l.z, l.id, l.optionsWithIndex.find(o => dir.test(o.text))!.opIndex);
                 }, done, 10, 4),
             });
+            if (shield) console.log(`TOMB_WAITED ${visits} ${shield.waited()}`);
             visits++;
+            // A dose of prayer potion in the visit hides its price.
+            if (points() <= before) { spent += before - points(); most = Math.max(most, before - points()); }
+            const worn = s.sdk.getEquipment().find(i => i.id === 295);
+            if (worn) { await s.bot.unequipItem(worn); await waitTicks(s, 1); }
             for (const id of [295, 296, 229]) for (const item of s.sdk.getInventory().filter(i => i.id === id)) await s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
             await waitTicks(s, 2);
         }
         off();
-        await finish([s], true, `visits=${visits} tombTicks=${ticks} attacks=${attacks} hits=${hits} damage=${damage} lowest=${lowest}`);
+        await finish([s], true, `visits=${visits} tombTicks=${ticks} attacks=${attacks} hits=${hits} deadly=${deadly} damage=${damage} lowest=${lowest} points=${spent} most=${most}`);
     } catch (e) {
         off();
         await finish([s], false, `visits=${visits} ${String(e)}`);
@@ -1095,7 +1110,7 @@ if (import.meta.main) {
         : args[0] === '--probe'
             ? runSwingProbe(args[1]!)
         : args[1] === 'tomb-visits'
-            ? runTombVisits(args[0]!)
+            ? runTombVisits(args[0]!, args[2])
         : args[1] === '--companion'
             ? runCompanionMain([args[0]!, ...args.slice(2)])
             : args[0] === '--rehearse'

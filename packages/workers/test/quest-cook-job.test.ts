@@ -4,7 +4,7 @@ import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,questEntryHitpoints,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookEndsAtKitchen,cookJobRuntime,hettyDrinkChecks,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,questEntryHitpoints,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -251,6 +251,11 @@ test('Cook caller requires the bounded starter before quest entry or acquisition
  }finally{for(const spy of [open,starter,gather,complete,settle])spy.mockRestore();}
 });
 
+test('the drink after an earlier hand-in takes no item and no coin',()=>{
+ const b=snapshot({magicXp:0,quest:'started',pack:[{id:995,count:20}]}),a=snapshot({...b,quest:'complete',qp:1,magicXp:8125});
+ expect(Object.values(hettyDrinkChecks(b,a)).every(Boolean)).toBe(true);
+ for(const change of [{magicXp:0},{qp:0},{quest:'started' as const},{lifeId:1},{pack:[]}])expect(Object.values(hettyDrinkChecks(b,{...a,...change})).every(Boolean)).toBe(false);
+});
 test('Hetty checks exact price-limited purchases, reward, inputs, assets and life',()=>{
  const b=snapshot({magicXp:0,pack:[{id:1277,count:1}],bank:[{id:995,count:25}]});
  const a=snapshot({...b,quest:'complete',qp:1,magicXp:8125,bank:[{id:995,count:21}],bankGeneration:2});

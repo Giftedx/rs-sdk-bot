@@ -2300,6 +2300,31 @@ test('the damage line of a deadly hit shows the tick of the hit, not the respawn
     });
 });
 
+test('the two arrows of a tripwire are damage of a script, and each other hit beside a Dire Wolf stays prayable', () => {
+    // The step over the wire at 2287,3188 with a Dire Wolf 3 tiles away: the arrows land 4 ticks after the text.
+    const taken = (events: [tick: number, damage: number][], text = 'You snag the trip wire as you step over it.') => {
+        const lines: string[] = [], { w, s, advance } = world({ level: 98, points: 69 });
+        w.hp = 99;
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        w.npcs = [{ ...cow(32768 + 7), id: 1198, index: 7403, name: 'Dire Wolf', distance: 3 }];
+        advance(1);
+        w.messages.push({ tick: 2, text });
+        w.events = events.map(([tick, damage]) => ({ tick, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage, sourceIndex: -1 }));
+        // The guard sees an event in its own tick.
+        const all = w.events;
+        for (let t = 2; t <= 9; t++) { w.events = all.filter((e: any) => e.tick <= t); advance(1); }
+        guard.stop();
+        const stats = JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length));
+        return [stats.protectableTaken, stats.takenFrom['trap/none'] ?? stats.takenFrom[`trap/${PROTECT.melee}`] ?? 0];
+    };
+    expect(taken([[6, 5], [6, 5]])).toEqual([0, 10]);
+    // No text, another tick, another size and a third hit: the wolf did it.
+    expect(taken([[6, 5], [6, 5]], 'You successfully step over the tripwire.')).toEqual([10, 0]);
+    expect(taken([[7, 5]])).toEqual([5, 0]);
+    expect(taken([[6, 4]])).toEqual([4, 0]);
+    expect(taken([[6, 5], [6, 5], [6, 5]])).toEqual([5, 10]);
+});
+
 test.each(['You slip and fall to the pit below.', 'You slip and fall onto the spikes below.', '...You lose your footing and fall into the lava.'])(
     'a fall on the Wilderness course is no attack of a player: %s', text => {
         const lines: string[] = [];

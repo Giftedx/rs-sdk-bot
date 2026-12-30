@@ -1244,3 +1244,22 @@ test('a job that ends on a hit goes on when a natural Hitpoint comes back', () =
     expect([healthFell(9, 10), healthFell(10, 10), healthFell(11, 10), healthFell(undefined, 10)]).toEqual([true, false, false, true]);
     expect([healthAt(9, 9), healthAt(10, 9), healthAt(11, 9), healthAt(8, 9)]).toEqual([true, true, false, false]);
 });
+
+test('the floor gives the last hit of an attacker, and poison leaves it as it is', () => {
+    const f = world({ hp: 60, max: 99 }), { floor } = start(f.s);
+    // A splat of an attacker: type 1 with damage, type 0 for a blocked hit.
+    const splat = (type: number, damage: number) => { f.hit(damage); f.client.localPlayer.damageTypes[3] = type; f.client.localPlayer.damageCycles[3] = (f.s.tick() + 3) * 30; };
+    f.advance(5); splat(1, 4); f.advance();
+    expect(floor.attackerHitAt()).toBe(6);
+    f.advance(9); f.poison(3); f.advance();
+    expect(floor.attackerHitAt()).toBe(6);
+    f.advance(4); splat(0, 0); f.advance();
+    expect(floor.attackerHitAt()).toBe(21);
+    // A boost that ends takes 1 point with no splat. A larger fall with no splat still counts as a hit.
+    f.w.hp = 105; f.advance(3); f.hit(1); f.advance();
+    expect(floor.attackerHitAt()).toBe(21);
+    f.hit(2); f.advance();
+    expect(floor.attackerHitAt()).toBe(26);
+    floor.stop();
+    expect(floor.attackerHitAt()).toBeUndefined();
+});

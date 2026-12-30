@@ -61,6 +61,7 @@ import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/drui
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
 import { parseSiteToken, RESOURCE_SITES } from '../../core/src/site-census';
 import { isContestedWait, parseWaitOffline } from '../../core/src/wait-offline';
+import { relogHandle } from '../src/quest/prep-utils';
 import { componentId } from '../../core/src/logout';
 import { questDefinitions } from '../../core/src/quest-status';
 
@@ -1892,6 +1893,77 @@ describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it o
         expect(run.logsSpent).toBe(0);
         expect(run.most).toBeLessThanOrEqual(5);
         expect(run.listeners).toBe(0);
+    });
+});
+
+/** The 7 Shilo gem rocks for one player: a click gives a gem after 10 ticks, and the rock comes back 200 ticks later. */
+async function gemSiteAlone(o: { rubyAt: number; relog: boolean; players?: { name: string; x: number; z: number }[] }) {
+    const RESPAWN = 200;
+    const rocks = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]].map(([x, z]) => ({ x: x!, z: z!, back: 0 }));
+    let world = 1_000, online = 0, gems = 0;
+    const waits: { label: string; ticks: number; rocksUp: number }[] = [];
+    const inv: Array<{ id: number; slot: number; count: number }> = [{ id: 1265, slot: 0, count: 1 }, { id: 1755, slot: 1, count: 1 }];
+    const up = () => rocks.filter(r => r.back <= world);
+    const locs = () => up().map(r => ({ id: 2111, x: r.x, z: r.z, reachable: true, distance: 1 }));
+    const step = () => { world++; online++; if (online > 5_000) throw Error('no ruby'); };
+    const q: any = {
+        s: { tick: () => online, direct: async () => ({ success: true }), sdk: { getSkill: () => ({ baseLevel: 1 }), getSkillXp: () => gems * 65 } },
+        st: () => ({ nearbyLocs: locs(), nearbyPlayers: o.players ?? [] }),
+        fail: async (why: string) => { throw Error(why); },
+        pos: () => ({ worldX: 2823, worldZ: 3000 }),
+        inv: () => inv,
+        has: (id: number) => inv.some(i => i.id === id),
+        cnt: (id: number) => inv.filter(i => i.id === id).length,
+        dialogOpen: () => false,
+        guard: async () => undefined,
+        walk: async () => undefined,
+        findLoc: (pred: (l: any) => boolean) => locs().find(pred),
+        opLoc: async (l: any) => {
+            for (let i = 0; i < 10; i++) step();
+            rocks.find(r => r.x === l.x && r.z === l.z)!.back = world + RESPAWN;
+            if (++gems === o.rubyAt) inv.push({ id: 1619, slot: 2, count: 1 });
+        },
+        useOnItem: async (_a: number, uncut: number) => { inv.find(i => i.id === uncut)!.id = 1603; },
+        waitTicks: async (n: number) => { for (let i = 0; i < n; i++) step(); },
+        waitUntil: async (pred: () => boolean, max: number) => { for (let i = 0; i < max && !pred(); i++) step(); return pred(); },
+    };
+    if (o.relog) q.relogWait = async (label: string, ticks: number) => { waits.push({ label, ticks, rocksUp: up().length }); world += ticks; return true; };
+    await mineAndCutShiloGems(q, [1603], 1265);
+    return { online, waits };
+}
+
+describe('Shilo gem rocks without another player', () => {
+    test('each empty site is a logged-out wait of one respawn, and the quest goes on at the rocks', async () => {
+        const run = await gemSiteAlone({ rubyAt: 16, relog: true });
+        expect(run.waits.map(w => w.rocksUp)).toEqual([0, 0]);
+        for (const w of run.waits) expect(w.ticks).toBeGreaterThanOrEqual(200);
+        // 16 gems of 10 ticks, and no wait for a respawn.
+        expect(run.online).toBeLessThan(16 * 10 + 20);
+    });
+
+    test('a session that cannot relog waits at the rocks', async () => {
+        const run = await gemSiteAlone({ rubyAt: 16, relog: false });
+        expect(run.online).toBeGreaterThan(16 * 10 + 200);
+    });
+
+    test('beside another player the mining stays online until its own rule ends it', async () => {
+        await expect(gemSiteAlone({ rubyAt: 16, relog: true, players: [{ name: 'Rival', x: 2820, z: 2999 }] })).rejects.toThrow(/taken by Rival/);
+    });
+});
+
+describe('a quest handle that goes on after a relog', () => {
+    test('all calls reach the new handle, with the items that the quest keeps', () => {
+        const made = (name: string) => {
+            let keep: ReadonlyMap<number, number> | undefined;
+            return { name, s: { name }, keepForQuest: (k?: ReadonlyMap<number, number>) => { keep = k; }, keptForQuest: () => keep };
+        };
+        const h = relogHandle(made('first'));
+        const name = () => h.q.name;
+        h.q.keepForQuest(new Map([[563, 2]]));
+        h.swap(made('second'));
+        expect(name()).toBe('second');
+        expect(h.q.s.name).toBe('second');
+        expect(h.q.keptForQuest()?.get(563)).toBe(2);
     });
 });
 

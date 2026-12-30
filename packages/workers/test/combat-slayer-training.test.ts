@@ -86,6 +86,8 @@ test('assignment lines cover first, repeat and gem recovery with wrapped names',
     expect(readSlayerTask("We'll start you off hunting Crawling|Hands, you'll need to kill 48 of them.")).toEqual({ name: 'crawling hands', left: 48 });
     expect(readSlayerTask("Excellent, you're doing great. Your new task is to kill 12 Kalphite.")).toEqual({ name: 'kalphite', left: 12 });
     expect(readSlayerTask("You're currently assigned to kill cave crawlers; only 8 more to go.")).toEqual({ name: 'cave crawlers', left: 8 });
+    // MaxBittker/rs-sdk#144 writes the task name in the plural.
+    for (const name of ['Moss Giant', 'Moss Giants']) expect(readSlayerTask(`Your new task is to kill 40 ${name}.`)).toEqual({ name: 'moss giant', left: 40 });
     expect(readSlayerTask('You need something new to hunt.')).toBe('unassigned');
     expect(readSlayerTask("You're still hunting something; come back when you've finished your task.")).toBe('open');
     expect(readSlayerTask('I need another assignment.')).toBeUndefined();
@@ -1940,9 +1942,9 @@ test('the runes before the dagger leave its coins, the shield coins and the pric
     expect(runeCoinFloor(false, 30_500, 9_500)).toBe(30_500);
     expect(runeCoinFloor(false, 0, 9_500)).toBe(5_200);
     expect(runeCoinFloor(true, 0, 0)).toBe(1_000);
-    expect([affordableRunes(218, 3_000, 4, 52_000), affordableRunes(218, 100, 4, 52_000), affordableRunes(218, 3_000, 4, 0)]).toEqual([218, 100, 0]);
+    expect([affordableRunes(218, 3_000, 3_000, 52_000), affordableRunes(218, 100, 3_000, 52_000), affordableRunes(218, 3_000, 3_000, 0)]).toEqual([218, 100, 0]);
     for (const coins of [200, 1_500, 5_000]) {
-        const real = guildAffordable(556, 450, 3_000, coins), n = affordableRunes(450, 3_000, 4, coins);
+        const real = guildAffordable(556, 450, 3_000, coins), n = affordableRunes(450, 3_000, 3_000, coins);
         expect(n).toBeLessThanOrEqual(real);
         expect(n).toBeGreaterThan(0.9 * real);
     }
@@ -2209,7 +2211,7 @@ test('a low air rune stock is filled again, and the pack takes a law for each ca
     expect(shouldBuyTeleportRunes(600_000, 99, 90, 60, 60, 5_210, 1)).toBeNull();
     expect([runeCoinFloor(false, 0, 0, 59), runeCoinFloor(false, 0, 0, 60), runeCoinFloor(true, 0, 0, 59), runeCoinFloor(false, 30_500, 0, 59)])
         .toEqual([3_300, 5_200, 1_000, 33_800]);
-    expect(affordableRunes(250, 2_000, 4, 5_210 - runeCoinFloor(false, 0, 0, 59))).toBeGreaterThan(200);
+    expect(affordableRunes(250, 2_000, 2_000, 5_210 - runeCoinFloor(false, 0, 0, 59))).toBeGreaterThan(200);
     // Lumbridge, Falador and Varrock take 3 airs: 264 airs pay 88 laws, and with 52 in the pack the rest stayed in the bank.
     const bank = [{ id: 563, count: 88 }, { id: 556, count: 264 }, { id: 557, count: 25 }];
     expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
@@ -2229,13 +2231,26 @@ test('a task takes the laws for its altar trips from the bank before it starts',
     expect(lawReloadDue('hellhounds', 82, pack(4, 60), pack(97, 46), 44)).toBe(false);
 });
 
+test('a shelf that others emptied sells fewer runes for the same coins', async () => {
+    const { affordableRunes } = await import('../src/combat/slayer-training');
+    // Run 52703652477, seed 16: 40 water and 191 air runes at 24 coins each took 5,544 of 5,752 coins at Aubury.
+    expect(affordableRunes(231, 1_400, 2_000, 5_544)).toBe(231);
+    expect(affordableRunes(231, 1_400, 2_000, 5_752 - 3_300)).toBe(102);
+    // The same coins at a full shelf, and at one that lacks 200 runes: 12 coins for the first one.
+    expect(affordableRunes(231, 2_000, 2_000, 5_752 - 3_300)).toBe(231);
+    expect([affordableRunes(1, 1_800, 2_000, 11), affordableRunes(1, 1_800, 2_000, 12)]).toEqual([0, 1]);
+});
+
 test('a purse that pays no air runes is filled at the knights', async () => {
     const { airPurseGoal } = await import('../src/combat/slayer-training');
-    // 73 laws and 43 airs: 250 airs cost 2,250 above the floor of 3,500 without a mirror shield.
-    expect(airPurseGoal(430_000, 73, 43, 3_400, 0, false)).toBe(5_750);
-    expect(airPurseGoal(430_000, 73, 43, 3_400, 200, false)).toBe(5_950);
+    // 73 laws and 43 airs: 250 airs cost 2,125 above the floor of 3,500 without a mirror shield.
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 0, false)).toBe(5_625);
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 200, false)).toBe(5_825);
     expect(airPurseGoal(430_000, 73, 43, 4_100, 0, false)).toBe(0);
-    expect(airPurseGoal(430_000, 73, 43, 1_000, 0, true)).toBe(3_950);
+    expect(airPurseGoal(430_000, 73, 43, 1_000, 0, true)).toBe(3_825);
+    // The last look at Aubury's shelf: with 600 runes missing each one costs 24 coins, and with 200 missing 12 and more.
+    expect([airPurseGoal(430_000, 73, 43, 4_100, 0, false, 1_400), airPurseGoal(430_000, 73, 43, 5_900, 0, false, 1_400)]).toEqual([9_500, 0]);
+    expect(airPurseGoal(430_000, 73, 43, 4_100, 0, false, 1_800)).toBeGreaterThan(5_625);
     // Enough airs, too few laws and the end of the row need no purse.
     expect(airPurseGoal(430_000, 73, 60, 0, 0, false)).toBe(0);
     expect(airPurseGoal(430_000, 7, 0, 0, 0, false)).toBe(0);

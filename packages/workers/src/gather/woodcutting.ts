@@ -1972,6 +1972,10 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const heldLogs = () => countItems(s, logRe);
     const freeSpace = () => 28 - (s.sdk.getState()?.inventory?.length ?? 0);
+    // A trip to the camped grove asks for a number of logs. A short trip keeps them in the pack through its logged-out
+    // wait, so the next login cuts only the rest.
+    const wanted = woodGroveArg === 'seers-magic' && Number.isFinite(maxTrips) ? bankAt * maxTrips : null;
+    const missing = () => (wanted === null ? 0 : wanted - banked - heldLogs());
     const t0 = s.tick();
     const xp0 = s.sdk.getSkillXp('Woodcutting') ?? 0;
     const used = () => s.tick() - t0;
@@ -2310,7 +2314,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         let lastWcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
         let lastKnifeTreeKey = '';
         let droppedLogs = 0;
-        while (!over() && bankTrips < maxTrips) {
+        while (!over() && (wanted === null ? bankTrips < maxTrips : banked < wanted)) {
             const curLevels = readSkillLevels(s.sdk);
             if (crossedTierBoundary(toolLevels, curLevels, ['attack', 'woodcutting'], 'woodcutting-axe')) {
                 toolLevels = curLevels;
@@ -2327,7 +2331,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             if (s.tick() - progressTick > stallTicks) throw new Error(`no wood progress for ${stallTicks} ticks`);
             const invForKnife = s.sdk.getInventory() ?? [];
             const canDropLogs = dropMode && knifeEnabled && hasKnifeAndLogs(invForKnife) && typeof s.direct === 'function';
-            if (heldLogs() >= bankAt || freeSpace() === 0) {
+            if (heldLogs() >= bankAt || freeSpace() === 0 || (wanted !== null && missing() <= 0)) {
                 activeTree = undefined;
                 if (canDropLogs) {
                     const dropSlots = droppableSlotsWithProtectedLog(invForKnife, i => logRe.test(i.name), true);
@@ -2688,14 +2692,14 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             }
         }
 
-        if (!ended && !died) await bank();
+        if (!ended && !died && missing() <= 0) await bank();
         chops = banked + heldLogs();
         const perK = ((chops * 1000) / Math.max(1, used())).toFixed(2);
-        const ok = chops > 0 && !died && !ended;
+        const ok = (wanted === null ? chops > 0 : banked >= wanted) && !died && !ended;
         const offlineAsk = groveAsk && !ok && !died && !ended ? `${CONTESTED_WORD} magic grove ${groveAsk}` : !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
             ? offlineRespawnAsk({ waitTicks: treeKind === 'magic' ? 390 : 100, rerunCostTicks: 25, targetMet: ok })
             : null;
-        const line = `ticks=${used()} died=${died} tree=${treeKind} ${counters()} logsPer1kTicks=${perK}${offlineAsk ? ` ${offlineAsk}` : ''}`;
+        const line = `ticks=${used()} died=${died} tree=${treeKind} ${counters()} logsPer1kTicks=${perK}${!ok && wanted !== null ? ` wanted=${wanted}` : ''}${offlineAsk ? ` ${offlineAsk}` : ''}`;
         return {
             ok,
             kind: ok ? 'completed' : died ? 'died' : 'failed',

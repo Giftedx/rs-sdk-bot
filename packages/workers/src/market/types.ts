@@ -316,7 +316,8 @@ export interface BankSellerJournal {
     failure?: string;
 }
 
-export type Quote = { id: number; name: string; basePrice: number; bid: number | null; buyQuantity: number };
+/** `buyValue` is the coins of all open bids together. With `buyQuantity` and `bid` it bounds the depth (sureUnits). */
+export type Quote = { id: number; name: string; basePrice: number; bid: number | null; buyQuantity: number; buyValue?: number };
 
 export type ShopBuyConfig = {
     readonly mode: 'shop-buy';
