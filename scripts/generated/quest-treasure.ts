@@ -10,6 +10,7 @@ import {
     bestPot, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, type Diamond, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
@@ -57,7 +58,11 @@ const LAHEEB_CHEST: Fixed = { id: 6448, x: 3169, z: 2967 };
 const SHADOW_LADDER: Fixed = { id: 6560, x: 2547, z: 3421 };
 const ICE_GATE: Fixed = { id: 5043, x: 2838, z: 3739 };
 const ICE_CAVE: Fixed = { id: 6440, x: 2868, z: 3718 };
-const KAMIL_ZONE: Spot = { x: 2877, z: 3756, tol: 1 };
+const KAMIL_ZONE: Spot = { x: 2875, z: 3756, tol: 1 };
+// Kamil waits at 2855,3757. The wolves stand east of the zone that calls him and come back after 20 ticks.
+const KAMIL_REACH: Spot = { x: 2864, z: 3757 };
+// Inside the ice gate, out of the wind.
+const ICE_LEE: Spot = { x: 2839, z: 3738 };
 const LEDGE: Fixed = { id: 6455, x: 2837, z: 3804 };
 const SMALL_GATE: Fixed = { id: 6461, x: 2853, z: 3808 };
 const PYRAMID_DOOR: Fixed = { id: 6545, x: 3233, z: 2899 };
@@ -192,7 +197,7 @@ try {
         await q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' });
         await q.waitTicks(1);
     };
-    interface Fight { label: string; foe: () => any; over: () => boolean; spell?: typeof FIRE_BLAST | typeof WATER_BLAST; guard?: (foe: any) => number | undefined; stand?: Spot; ticks?: number }
+    interface Fight { label: string; foe: () => any; over: () => boolean; spell?: typeof FIRE_BLAST | typeof WATER_BLAST; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
         let casts = 0, blow = -9, gone = 0;
@@ -200,11 +205,12 @@ try {
             await q.guard(f.label);
             const n = f.foe();
             gone = n ? 0 : gone + 1;
-            if (gone > 25) break;
+            if (gone > (f.seek ? 60 : 25)) break;
             if (f.guard) protect(f.guard(n));
             await drinkPrayer();
             if (f.stand && !at(f.stand)) { await q.s.direct({ type: 'walkTo', x: f.stand.x, z: f.stand.z, running: true, reason: 'SDK' }); await q.waitTicks(1); continue; }
             if (q.dialogOpen()) { await shut(); continue; }
+            if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
             if (!n || n.hp === 0) { await q.waitTicks(1); continue; }
             const spell = f.spell && held(ITEM.deathRune) > 0 && q.castsWith(f.spell.runes) ? f.spell : undefined;
             if (spell) { if (await cast(n, spell)) casts++; else await q.waitTicks(1); continue; }
@@ -267,7 +273,8 @@ try {
         }
         if (mainHand !== undefined && !wears(mainHand) && !held(mainHand) && stock(mainHand) > 0) out.push({ id: mainHand, amount: 1 });
         const slots = out.reduce((n, t) => n + (RUNES.includes(t.id as never) || t.id === ITEM.coins ? (held(t.id) ? 0 : 1) : t.amount), 0);
-        let room = Math.min(meals - mealsHeld(), 28 - q.inv().length - slots);
+        // One slot stays free: the shop, the bar and the obelisks need it.
+        let room = Math.min(meals - mealsHeld(), 27 - q.inv().length - slots);
         for (const id of [...q.food].filter(f => !SWEETS.includes(f)).sort((a, b) => stock(b) - stock(a))) {
             const amount = Math.min(Math.max(0, room), stock(id));
             if (amount > 0) { out.push({ id, amount }); room -= amount; }
@@ -290,7 +297,7 @@ try {
         const need = runesFor(state());
         return [{ ids: [ITEM.deathRune], count: need.death }, { ids: [ITEM.airRune], count: Math.max(need.air, 60) }, { ids: [staff], count: 1, must: true }];
     };
-    const desertKit = (): Take[] => [{ ids: [ITEM.coins], count: 700 }, { ids: WATERSKINS, count: 2 }];
+    const desertKit = (): Take[] => [{ ids: [ITEM.coins], count: 700 }, { ids: WATERSKINS, count: 2 }, { ids: [ITEM.shantayPass], count: 1 }];
 
     // ---- The start: the archaeologist, Terry Balando, the Bandit Camp and Eblis.
     const start = async () => {
@@ -494,12 +501,30 @@ try {
             }, () => x() >= 2839, 6, 6);
         }
         if (state().trolls < 5) {
-            const troll = () => attacker() ?? npcs(NPC.iceTroll).find(n => n.hp !== 0 && n.reachable !== false && attackable(n));
-            if (!troll()) await within('ice trolls', { x: 2852, z: 3731, tol: 2 });
-            for (let k = 0; k < 9 && state().trolls < 5; k++) {
-                const dead = state().trolls;
-                await fight({ label: 'ice troll', foe: troll, over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 220 });
+            // The cold takes a point of each skill in ten ticks east of x 2839 (chill_zones.dbrow ice_path_zones). The trolls keep to
+            // 7 tiles round their spawns, so from beside the gate a blast reaches them and they reach nobody.
+            const near = () => npcs(NPC.iceTroll).filter(n => n.hp !== 0 && attackable(n)).sort((a, b) => fromLee(a) - fromLee(b))[0];
+            const fromLee = (n: any) => Math.max(Math.abs(n.x - ICE_LEE.x), Math.abs(n.z - ICE_LEE.z));
+            const t0 = q.T();
+            let far = 0, casts = 0;
+            while (state().trolls < 5 && q.T() - t0 < 1500) {
+                await q.guard('ice trolls');
+                await drinkPrayer();
+                const foe = attacker(), n = foe ?? near();
+                protect(foe ? PROTECT.melee : undefined);
+                if (!held(ITEM.deathRune) || !q.castsWith(FIRE_BLAST.runes)) {
+                    const dead = state().trolls;
+                    await fight({ label: 'ice troll', foe: () => attacker() ?? near(), over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 220 });
+                    continue;
+                }
+                const inReach = !!n && fromLee(n) <= 10;
+                far = inReach ? 0 : far + 1;
+                if (inReach && !foe && !at(ICE_LEE)) await q.s.direct({ type: 'walkTo', x: ICE_LEE.x, z: ICE_LEE.z, running: true, reason: 'SDK' });
+                if (n && (inReach || far > 6) && await cast(n, FIRE_BLAST)) casts++;
+                else await q.waitTicks(1);
             }
+            protect(undefined);
+            note('TROLLS', { dead: state().trolls, ticks: q.T() - t0, casts, hp: q.hp(), magic: q.s.sdk.getSkill('Magic')?.level });
             if (state().trolls < 5) await q.fail(`ice trolls ${state().trolls} of 5`);
             q.milestone('ice trolls');
         }
@@ -512,13 +537,12 @@ try {
         const kamil = () => npcs(/^kamil$/i)[0];
         for (let k = 0; k < 4 && !state().kamilDead; k++) {
             if (!kamil()) {
-                if (at(KAMIL_ZONE, 2)) await within('north of Kamil', { x: 2884, z: 3757, tol: 1 });
+                if (k > 0) await within('west of the call', { x: 2866, z: 3756, tol: 1 });
                 await within('Kamil', KAMIL_ZONE);
-                await q.waitUntil(() => !!kamil(), 8);
             }
             // Under Protect from Magic he comes beside the player and casts no more (dt_kamil.rs2 kamil_attack); his blows then
             // want Protect from Melee, which leaves one cast in three, of 5.
-            await fight({ label: 'Kamil', foe: kamil, over: () => state().kamilDead, spell: FIRE_BLAST, guard: n => !n || n.distance > 1 ? PROTECT.magic : PROTECT.melee, ticks: 300 });
+            await fight({ label: 'Kamil', foe: kamil, over: () => state().kamilDead, spell: FIRE_BLAST, seek: KAMIL_REACH, guard: n => !n ? (attacker() ? PROTECT.melee : undefined) : n.distance > 1 ? PROTECT.magic : PROTECT.melee, ticks: 300 });
         }
         if (!state().kamilDead) await q.fail('Kamil stands');
         await pages(() => true, 15);
@@ -605,6 +629,10 @@ try {
                 await depositAllExcept(p, new Set([...POT_IDS, ITEM.garlic, ITEM.garlicPowder, ITEM.spice, ITEM.pestle, ITEM.coins, ...RUNES, ...q.food]));
                 bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
                 await closeBankChecked(p);
+            }
+            if (!island()) {
+                await go('Entrana dock', { x: 3047, z: 3236, tol: 2 });
+                await questSail(q as any)('Entrana monk', /^monk of entrana$/i, [/ready to go/i], { x: 3047, z: 3235 }, { x: 2834, z: 3331 });
             }
             const plain = pot();
             await talk('High Priest', NPC.priest, HIGH_PRIEST, [], () => pot() !== plain);
