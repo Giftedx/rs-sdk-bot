@@ -25,6 +25,7 @@ import {
     summarizeWeaponLoot,
 } from '../src/pvp/fight';
 import { kitFrom } from '../src/pvp/wild-rules';
+import { isWeaponItem } from '../src/pvp/zero-risk';
 import { createDaggerWatch, inferGearPrayerBonus } from '../src/pvp/squad-dagger';
 import { cheapestExpendableSlot, pickUp, PICKUP_ITEMS, plannedPickups } from '../src/pvp/pk-gang';
 import { createTeamFocus, maxOverkillAttackers, pickEnemy } from '../src/pvp/pk-team';
@@ -690,6 +691,17 @@ describe('4. Enemy Weapon & High-Value Loot Vacuum', () => {
         expect(ENEMY_WEAPON_IDS.has(1305)).toBe(true);
         expect(ENEMY_WEAPON_IDS.has(1333)).toBe(true);
         expect(ENEMY_WEAPON_IDS.has(861)).toBe(true);
+    });
+
+    test('PICKUP_ITEMS holds every tradeable piece of gear with a cost of 30,000 or more, and the broken Barrows pieces of a kill', () => {
+        const gear = JSON.parse(readFileSync(new URL('../../../knowledge/gear.json', import.meta.url), 'utf8')) as { id: number; debugname: string; tradeable: boolean; cost: number; slot: string }[];
+        const wanted = new Set(PICKUP_ITEMS), dear = gear.filter(g => g.tradeable && g.cost >= 30_000 && !g.debugname.includes('pickaxe'));
+        expect(dear.length).toBeGreaterThan(100);
+        expect(dear.filter(g => !wanted.has(g.id)).map(g => g.debugname)).toEqual([]);
+        expect(dear.filter(g => g.slot === 'righthand' && !ENEMY_WEAPON_IDS.has(g.id)).map(g => g.debugname)).toEqual([]);
+        expect(gear.filter(g => /^barrows_.*_broken$/.test(g.debugname) && !wanted.has(g.id)).map(g => g.debugname)).toEqual([]);
+        expect(PICKUP_ITEMS.length).toBe(wanted.size);
+        for (const id of [4675, 4938]) expect(isWeaponItem(id)).toBe(true); // Ancient staff, broken Karil's crossbow
     });
 
     test('pickUp drops cheapest food (or empty vial first) on full 28-slot inventory to vacuum enemy weapons and never drops a shark for a shark', async () => {

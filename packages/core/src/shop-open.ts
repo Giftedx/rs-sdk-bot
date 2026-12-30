@@ -9,11 +9,14 @@ import {
 } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { countById } from './inventory-count';
 import type { SessionCore } from './session-types';
+import { noteShort, shopSlug } from './shop-seen';
 
 /** The Buy clicks that the server handles in one tick: a shop button is a user event, and it reads 5 of them a tick. */
 export const SHOP_CLICKS_PER_TICK = 5;
 /** Ticks after the first item of a batch in which the rest of the batch must come. */
 export const SHOP_BATCH_TICKS = 2;
+/** Ticks without an item, at a shelf that no longer holds the count of the clicks, after which another player had the items. */
+export const SHOP_LOST_TICKS = 3;
 
 /** The Buy 10, 5 and 1 clicks of one tick that buy the most of `want`. */
 export function tickPackets(want: number, perTick = SHOP_CLICKS_PER_TICK): number[] {
@@ -90,10 +93,32 @@ export function installShopTradeResend(s: Pick<SessionCore, 'sdk' | 'bot' | 'tic
 type BuyFromShop = SessionCore['bot']['buyFromShop'];
 
 /**
+ * Prints each purchase with its shelf, so a route log shows what a row needs from which shop:
+ * `SHOP_BUY {"shop","id","name","want","got","stock"}`. The units that did not come go to the shelf memory (shop-seen.ts
+ * emptyShelfOf), which lets a row wait for the restock.
+ */
+export function installShopBuyRecord(s: Pick<SessionCore, 'sdk' | 'bot'> & { name?: string }, log: (line: string) => void = console.log): void {
+    const buy = s.bot.buyFromShop;
+    if (typeof buy !== 'function') return;
+    s.bot.buyFromShop = async function (this: unknown, ...args: Parameters<BuyFromShop>): ReturnType<BuyFromShop> {
+        const [target, want = 1] = args, shop = s.sdk.getState()?.shop, lines = shop?.isOpen ? shop.shopItems : [];
+        const line = typeof target === 'object' && 'id' in target ? lines.find(i => i.id === target.id) : shortestNameMatch(lines, target);
+        const stock = line?.count, before = line ? countById(s.sdk.getInventory(), line.id) : 0;
+        const result = await buy.apply(s.bot, args);
+        if (shop && line) {
+            const got = Math.max(0, countById(s.sdk.getInventory(), line.id) - before);
+            log(`SHOP_BUY ${JSON.stringify({ shop: shopSlug(shop.title ?? ''), id: line.id, name: line.name, want, got, stock })}`);
+            if (got < want) noteShort(s.name, line.id, want - got);
+        }
+        return result;
+    };
+}
+
+/**
  * BotActions.buyFromShop sends one Buy click and waits for its items before the next one, so 1,000 arrows take 100
  * ticks. This wrapper sends the clicks of one tick together. A buy of one click, and each buy that cannot start, goes
- * to the SDK as before. The Iron Man shop guard judges every click with the shelf count before the batch, which is
- * never lower than the real count, so a batch passes no click that single clicks would not.
+ * to the SDK as before. The Iron Man shop guard judges every click of the batch, and holds a click back only when a
+ * player in view could sell to the shelf first (workers/src/market/ironman-shop-guard.ts).
  */
 export function installShopBuyBatch(s: Pick<SessionCore, 'sdk' | 'bot' | 'tick'>): void {
     const single = s.bot.buyFromShop;
@@ -121,11 +146,13 @@ export function installShopBuyBatch(s: Pick<SessionCore, 'sdk' | 'bot' | 'tick'>
             }
             if (sent === 0) break;
             let since = 0;
+            const sentAt = s.tick();
+            const onShelf = () => s.sdk.getState()?.shop?.shopItems.find(i => i.id === line.id)?.count ?? 0;
             try {
                 await s.sdk.waitForCondition(() => {
                     const got = held() - start;
                     if (got > 0 && !since) since = s.tick();
-                    return got >= sent || since > 0 && s.tick() - since >= SHOP_BATCH_TICKS;
+                    return got >= sent || (since > 0 ? s.tick() - since >= SHOP_BATCH_TICKS : s.tick() - sentAt >= SHOP_LOST_TICKS && onShelf() < sent);
                 }, 5000);
             } catch { /* nothing came, or the session ended: the count below decides */ }
             const got = held() - start;

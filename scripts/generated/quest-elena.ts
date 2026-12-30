@@ -10,7 +10,9 @@
 // EL_FROM=<varp stage>, else the stage that the quest sweep read from a started journal (packages/workers/src/quest/
 // resume.ts elenaJournalStage), starts at that stage from the start tile in Edmond's house. A stage in West Ardougne
 // goes back in through the garden: from stage 7 the dig drops the bot into the sewer (mud_patch.rs2:13-26), and from
-// stage 10 the pipe lets a worn gas mask through (sewerpipe.rs2:1-12).
+// stage 10 the pipe lets a worn gas mask through (sewerpipe.rs2:1-12). A run that starts in the sewer, the city, the
+// plague house or the cell goes on from there (resume.ts elenaInPlace).
+import { elenaPlace } from '../../packages/workers/src/quest/closed-rooms';
 import { openQuest } from './quest-lib';
 
 const EDMOND = { x: 2568, z: 3334 };
@@ -60,6 +62,8 @@ try {
     const edmond = /^edmond$/i;
     const inSewer = () => (q.pos()?.worldZ ?? 0) > 9000;
     const from = q.stageFrom('EL_FROM');
+    const place = () => { const p = q.pos(); return p ? elenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined; };
+    const start = from >= 8 ? place() : undefined;
 
     // 1. Edmond: "What's happened to her?", "Can I help find her?" sets 1 (edmond.rs2:2-8,52-66).
     // Edmond wanders between the garden and the house (door loc_1530 at 2570,3333): with the door shut the talk is
@@ -108,8 +112,8 @@ try {
     }
     if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     q.milestone(7);
-    if (from <= 27) {
-        await q.step('dig', () => q.useOnLoc(ITEM.spade, q.findLoc(l => (l.id === 2531 || l.id === 2532) && l.distance <= 10) ?? MUD), inSewer, 10, 4);
+    if (from <= 27 && (!start || start === 'sewer')) {
+        if (!start) await q.step('dig', () => q.useOnLoc(ITEM.spade, q.findLoc(l => (l.id === 2531 || l.id === 2532) && l.distance <= 10) ?? MUD), inSewer, 10, 4);
         if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         q.milestone(8);
         // 5. The rope on the grill (9), Edmond pulls (10) (sewerpipe.rs2:24-34, edmond.rs2:26-32).
@@ -125,6 +129,8 @@ try {
         if (!e.success) console.log(`WARN mask ${e.message}`);
         await q.step('pipe', () => q.opLoc(q.locAt(PIPE.x, PIPE.z) ?? PIPE, 1), () => !inSewer(), 15, 4);
         q.milestone('west');
+    }
+    if (from <= 27) {
         // 7. Jethick: the picture gives the book (20) (jethick.rs2:1-25).
         if (from <= 10) {
             await q.talk('jethick', /^jethick$/i, [/looking for a woman from east ardougne/i], () => q.has(ITEM.book), JETHICK, 60, true, JETHICK_PLAN);
@@ -133,7 +139,7 @@ try {
         // 8. The Rehnison door with Ted inside takes the book (21, doors.rs2:97-117); Ted (22); Milli upstairs (23)
         // (rehnisons.rs2).
         if (from <= 22) {
-            await q.walk('to rehnisons', [{ x: REHNISON_DOOR.x, z: REHNISON_DOOR.z, tol: 0 }]);
+            if (place() !== 'rehnison') await q.walk('to rehnisons', [{ x: REHNISON_DOOR.x, z: REHNISON_DOOR.z, tol: 0 }]);
             // The door does nothing unless Ted is within 7 tiles of the player (doors.rs2:101-103), and the book goes only after
             // the dialogue pages (:104-114): a second click would close them, so each try answers the pages first.
             for (let i = 0; i < 15 && q.has(ITEM.book); i++) {
@@ -151,10 +157,13 @@ try {
                 const door = () => q.findLoc(l => l.x === REHNISON_DOOR.x && l.z === REHNISON_DOOR.z && /door/i.test(l.name)) ?? { id: 2537, ...REHNISON_DOOR };
                 await q.step('rehnison door in', () => q.opLoc(door(), 1), () => (q.pos()?.worldZ ?? 0) > REHNISON_DOOR.z, 8, 5);
             }
+            if (from <= 21) await q.climb('stairs down to ted', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z), /walk-down|climb|down/i, () => q.lvl() === 0);
             if (from <= 21) await q.talk('ted', /^(ted|martha) rehnison$/i, [], () => q.sawText(/milli is upstairs/i), TED, 60, true, TED_PLAN);
             await q.climb('stairs up', () => q.locAt(STAIRS.x, STAIRS.z), /walk-up|climb|up/i, () => q.lvl() === 1);
             await q.talk('milli', /^milli rehnison$/i, [], () => q.sawText(/which building|mossy windowless/i), MILLI, 60, true, MILLI_PLAN);
             q.milestone(23);
+        }
+        if (place() === 'rehnison') {
             // Milli can wander to the east end of the upper room (up to ~6 tiles from STAIRS_TOP); match the top staircase
             // directly within room range rather than stopping at distance <= 5.
             await q.climb('stairs down', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z) ?? q.findLoc(l => l.id === STAIRS_TOP.id || (/stair/i.test(l.name) && l.distance <= 12)), /walk-down|climb|down/i, () => q.lvl() === 0);
@@ -212,9 +221,9 @@ try {
         }
         // 12. The warrant opens the plague house door; the barrel gives the key; the stairs down; the key opens Elena's
         // door; Elena (28) (plaguehouse.rs2, elena.rs2).
-        if (from <= 26) await q.openDoor('bravek door out', BRAVEK_DOOR.x, BRAVEK_DOOR.z);
-        await q.walk('to plague house 2', [{ x: PLAGUE_DOOR.x, z: PLAGUE_DOOR.z + 1, tol: 1 }]);
-        const inHouse = () => (q.pos()?.worldZ ?? 9999) < PLAGUE_DOOR.z && !inSewer();
+        if (from <= 26 || start === 'city') await q.openDoor('bravek door out', BRAVEK_DOOR.x, BRAVEK_DOOR.z);
+        const inHouse = () => place() === 'plague house' || inSewer();
+        if (!inHouse()) await q.walk('to plague house 2', [{ x: PLAGUE_DOOR.x, z: PLAGUE_DOOR.z + 1, tol: 1 }]);
         // With the warrant the mourner talks for 3 pages, then the door lets the bot in (doors.rs2:23-50).
         for (let i = 0; i < 3 && !inHouse(); i++) {
             await q.guard('plague door 2');
@@ -223,19 +232,23 @@ try {
             await q.converse([], inHouse, 30, true, PLAGUE_DOOR2_PLAN);
         }
         if (!inHouse()) await q.fail('plague door 2');
-        await q.step('barrel', () => q.opLoc(q.locAt(BARREL.x, BARREL.z) ?? BARREL, 1), () => q.has(ITEM.key), 10, 4);
+        if (!inSewer()) await q.step('barrel', () => q.opLoc(q.locAt(BARREL.x, BARREL.z) ?? BARREL, 1), () => q.has(ITEM.key), 10, 4);
         await q.step('cellar', () => q.opLoc(q.locAt(DOWN.x, DOWN.z) ?? DOWN, 1), inSewer, 10, 4);
         await q.step('elena gate', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 0) > GATE.x, 10, 4);
         // Elena's last page comes after the progress set (elena.rs2:8-9). Any text matched sooner: the seen pages keep
         // Bravek's, so the step returned without a talk and Edmond never queued the completion (route run 47667446078).
         await q.talk('elena', /^elena$/i, [], () => q.sawText(/go and see my father/i), ELENA, 60, true, ELENA_PLAN);
         q.milestone(28);
+    }
+    if (from <= 27 || start) {
         // 13. Back: the gate, the stairs up, the manhole into the sewer, the mud pile to the garden, Edmond queues the
         // completion (edmond.rs2:37-40, manhole.rs2:1-22, mud_pile.rs2:1-5).
-        await q.step('elena gate out', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 9999) <= GATE.x, 10, 4);
-        await q.climb('stairs up 2', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 8), /walk-up|climb|up/i, () => !inSewer());
-        await q.step('plague door out', () => q.opLoc(q.locAt(PLAGUE_DOOR.x, PLAGUE_DOOR.z) ?? PLAGUE_DOOR, 1), () => !inHouse(), 10, 4);
-        await q.walk('to manhole', [{ x: MANHOLE.x, z: MANHOLE.z + 1, tol: 1 }]);
+        if (place() === 'cell') {
+            await q.step('elena gate out', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 9999) <= GATE.x, 10, 4);
+            await q.climb('stairs up 2', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 8), /walk-up|climb|up/i, () => !inSewer());
+        }
+        if (place() === 'plague house') await q.step('plague door out', () => q.opLoc(q.locAt(PLAGUE_DOOR.x, PLAGUE_DOOR.z) ?? PLAGUE_DOOR, 1), () => place() === 'city', 10, 4);
+        if (!inSewer()) await q.walk('to manhole', [{ x: MANHOLE.x, z: MANHOLE.z + 1, tol: 1 }]);
         for (let i = 0; i < 6 && !inSewer(); i++) {
             await q.guard('manhole');
             const m = q.findLoc(l => (l.id === 2543 || l.id === 2544) && l.distance <= 6);

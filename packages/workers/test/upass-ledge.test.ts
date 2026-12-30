@@ -29,7 +29,7 @@ describe('Underground Pass ledge', () => {
 
     test('the spade stays in the pack until the bot is across the ledge, so a fall can dig the mud again', () => {
         const src = readFileSync(join(import.meta.dir, '..', '..', '..', 'scripts', 'generated', 'quest-upass.ts'), 'utf8');
-        const area2 = src.slice(src.indexOf("if (from('area2'))"), src.indexOf("if (from('paladins'))"));
+        const area2 = src.slice(src.indexOf("if (from('area2')"), src.indexOf("if (from('paladins')"));
         const ledge = area2.indexOf("cross('ledge'");
         expect(ledge).toBeGreaterThan(area2.indexOf("q.step('mud'"));
         expect(area2.indexOf("drop('spade'")).toBeGreaterThan(ledge);

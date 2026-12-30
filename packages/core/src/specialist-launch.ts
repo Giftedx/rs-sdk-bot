@@ -2,13 +2,14 @@ import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from './websocket-proxy';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {ownerPlanPath} from './plan-lock';
+import {isLocalServer} from './localserver';
 import {
-    fleetStateFile, hasStopFile, liveRoot, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths, statusReadDirs,
+    fleetStateFile, hasStopFile, liveRoot, repoRoot, resolveSpecialistHiscoresRel, simStatusDir, specialistHiscoresRelPaths, statusReadDirs,
 } from './practice-paths';
-import {processMatches} from './proc';
+import {pidAlive, processMatches} from './proc';
 import {fresh, localFile, MAX_LOGOUT_DRAIN_TICKS, readBound, sha, validateRehearsals, validateSupplies, type Binding, type SupplyRequirement} from './launch-evidence';
-import {missionSignature} from './session-admission';
-import {listAttempts, readLogoutProof, resolveLifecycleRoot, type AttemptReceipt} from './session-lifecycle';
+import {DROPPED_SESSION_REASON, missionSignature} from './session-admission';
+import {cutReason, listAttempts, ownerMachine, readLogoutProof, resolveLifecycleRoot, type AttemptReceipt} from './session-lifecycle';
 
 const jobAccounts = (job: any): string[] => (job?.accounts ?? [job?.account]).filter((n: unknown): n is string => typeof n === 'string');
 
@@ -79,15 +80,69 @@ function swarmRunsPlan(root:string, ownerMatches:(pid:number, marker:string)=>bo
     }catch{return false;}
 }
 
+/** The most logins of one launch that may follow a lost connection. */
+export const MAX_SPECIALIST_RETURNS = 5;
+
+type SessionRow = {server?:string; coordinatorRunId?:string|null; sessionAttemptId?:string|null; sessionCut?:string|null; result?:string;
+    skills?:{name?:string; level?:number}[]};
+
+/** The skill names of the boards that the job of this launch trains: the account's own board, then the boards of NEXT_BOARDS. */
+function goalBoards(own:string, nextBoards:string|undefined):string[]{
+    const known=new Map(Object.values(SPECIALIST_BOARDS).map(b=>[b.name.toLowerCase(),b.name]));
+    return [own,...(nextBoards??'').split(',').map(b=>b.trim()).filter(Boolean)].map(b=>{
+        const name=known.get(b.toLowerCase());
+        if(!name)throw Error('the goal board '+b+' is unknown');
+        return name;
+    });
+}
+
+/**
+ * The login that follows a lost connection of the same launch: its number and the attempt that was cut. Null when the
+ * latest attempt of the account is not a cut session of this ticket.
+ */
+export function specialistReturnOf(account:string, server:string, ticket:string, options:{root:string}):{n:number; after:string}|null{
+    const attempts=listAttempts(account,server,options), latest=attempts.at(-1);
+    const cuts=attempts.filter(a=>a.receipt && cutReason(a.receipt)!==null
+        && a.receipt.owner.specialistAuthorization?.ticket===ticket);
+    return latest && cuts.at(-1)?.attemptId===latest.attemptId ? {n:cuts.length, after:latest.attemptId} : null;
+}
+
+/**
+ * Why a held session cannot come back, or null when each condition of a return is a recorded fact: the server connection
+ * was lost, nobody asked the session to stop, each session of the account has ended, its worker is this process or is gone,
+ * the goal boards are not all at 99, and the launch has a return left.
+ */
+function returnRefusal(o:{account:string; server:string; ticket:string; runId:string; reason:string; attemptId:string; goals:()=>string[];
+    rows:readonly SessionRow[]; options:{root:string}; alive:(pid:number)=>boolean}):string|null{
+    if(o.reason!==DROPPED_SESSION_REASON)return 'the session is not a lost connection: '+o.reason;
+    const attempts=listAttempts(o.account,o.server,o.options), latest=attempts.at(-1)?.receipt;
+    if(!latest || latest.attemptId!==o.attemptId)return 'the lost session is not the latest attempt';
+    if(cutReason(latest)===null)return 'the session was told to stop or its script had ended';
+    if(attempts.some(a=>!a.receipt?.events.some(e=>e.kind==='ended')))return 'another session of the account has no recorded end';
+    if(latest.owner.machine!==ownerMachine() || (latest.owner.pid!==process.pid && o.alive(latest.owner.pid)))
+        return 'the worker of the lost session can still run';
+    const row=o.rows.find(r=>r?.server===o.server && r.coordinatorRunId===o.runId && r.sessionAttemptId===latest.attemptId);
+    if(!row || row.sessionCut!==cutReason(latest))return 'the status row of the lost session is missing';
+    const levels=o.goals().map(board=>row.skills?.find(k=>k?.name===board)?.level);
+    if(levels.some(level=>!Number.isSafeInteger(level) || level!<1))return 'the level of a goal board is unknown';
+    if(levels.every(level=>level!>=99))return 'the goal boards are at 99';
+    const back=specialistReturnOf(o.account,o.server,o.ticket,o.options);
+    if(!back)return 'the lost session has another ticket';
+    return back.n>MAX_SPECIALIST_RETURNS ? `the launch has used its ${MAX_SPECIALIST_RETURNS} returns` : null;
+}
+
 export function assertSpecialistLogin(root:string, name:string, now:number, env:Record<string,string|undefined>,
-    server=LIVE_SERVER, ownerMatches=processMatches){
+    server=LIVE_SERVER, ownerMatches=processMatches, alive=pidAlive){
     const account=name.toLowerCase();
-    if(!isActiveSpecialist(account))return;
+    // A bench case on a local server can take a generated account through this gate. It writes the launch files in a folder
+    // of its own (PRACTICE_GATE_ROOT, haggisgate.ts). A live server never reads this name of a board.
+    const practiceBoard=isLocalServer(server) && !isActiveSpecialist(account) ? env.PRACTICE_GATE_BOARD : undefined;
+    if(!isActiveSpecialist(account) && !practiceBoard)return;
     try{
         const bytes=readFileSync(join(root,specialistTokenPath(account))), ticket=sha(bytes);
         const token=JSON.parse(bytes.toString());
         const envRunId=env.FLEET_RUN_ID||env.COORDINATOR_RUN_ID;
-        if(server!==LIVE_SERVER || token?.version!==2 || token.account!==account
+        if((server!==LIVE_SERVER && !practiceBoard) || token?.version!==2 || token.account!==account
             || typeof token.runId!=='string' || !/^[a-z0-9-]{1,96}$/.test(token.runId) || token.runId!==envRunId
             || !/^[a-f0-9]{64}$/.test(token.source) || token.source!==env.WORKER_RELEASE
             || !/^[a-f0-9]{64}$/.test(token.mission) || token.mission!==env.SWARM_MISSION_HASH
@@ -126,13 +181,21 @@ export function assertSpecialistLogin(root:string, name:string, now:number, env:
         if(existsSync(join(runDir,'receipt.json')) || owner.runId!==token.runId
             || (!swarmOwned && (!Number.isSafeInteger(owner.pid) || owner.pid<=0 || !ownerMatches(owner.pid,token.runId))))
             throw Error('specialist controller run is no longer active');
-        const options={root:resolveLifecycleRoot(account,server,root)}, proof=readLogoutProof(account,server,options);
+        const options={root:resolveLifecycleRoot(account,server,practiceBoard?repoRoot:root)}, proof=readLogoutProof(account,server,options);
         if(proof.state==='none'){
             if(now>=token.expiresAt)throw Error('first-login authorization expired');
             for(const ref of token.bindings)readBound(root,ref,[],false);
             return ticket;
         }
-        if(proof.state!=='confirmed' || proof.ownerRun!==token.runId || proof.loggedOutAt>now)
+        const statusName=`${jobAccount}.json`;
+        const rows:SessionRow[]=(practiceBoard?[simStatusDir(repoRoot)]:statusReadDirs(root)).map(dir=>join(dir,statusName))
+            .filter(file=>existsSync(file)).map(file=>JSON.parse(readFileSync(file,'utf8')));
+        const cut=proof.state==='held';
+        if(proof.state==='held'){
+            const refusal=returnRefusal({account,server,ticket,runId:token.runId,reason:proof.reason,attemptId:proof.attemptId,rows,options,alive,
+                goals:()=>goalBoards(practiceBoard??SPECIALIST_BOARDS[account]!.name,planJobActive?job.env?.NEXT_BOARDS:undefined)});
+            if(refusal)throw Error(`specialist continuation needs the same run’s confirmed server logout; no return after a lost connection: ${refusal}`);
+        }else if(proof.state!=='confirmed' || proof.ownerRun!==token.runId || proof.loggedOutAt>now)
             throw Error('specialist continuation needs the same run’s confirmed server logout');
         const attempts=listAttempts(account,server,options), first=attempts[0]?.receipt, latest=attempts.at(-1), receipt=latest?.receipt;
         const sameTicket=(r:AttemptReceipt)=>r.account.toLowerCase()===account && r.server===server
@@ -140,18 +203,16 @@ export function assertSpecialistLogin(root:string, name:string, now:number, env:
             && r.owner.specialistAuthorization?.ticket===ticket && r.owner.specialistAuthorization?.mission===token.mission;
         if(!first || !sameTicket(first) || first.createdAt<token.at || first.createdAt>=token.expiresAt)
             throw Error('specialist continuation has no attempt from the first-login window');
-        const ended=receipt?.events.findIndex(e=>e.kind==='ended')??-1;
-        if(!receipt || latest?.attemptId!==proof.attemptId || latest.sha256!==proof.receiptSha256
+        const ended=receipt?.events.findIndex(e=>e.kind==='ended')??-1, endedAt=receipt?.events[ended]?.at??0;
+        if(!receipt || latest?.attemptId!==proof.attemptId || (proof.state==='confirmed' && latest.sha256!==proof.receiptSha256)
             || !sameTicket(receipt) || receipt.createdAt<first.createdAt || ended<1
-            || !receipt.events.slice(0,ended).some(e=>e.kind==='ready' && e.at>=receipt.createdAt && e.at<=proof.loggedOutAt))
+            || !receipt.events.slice(0,ended).some(e=>e.kind==='ready' && e.at>=receipt.createdAt && e.at<=endedAt))
             throw Error('specialist continuation proof is for another attempt or mission');
-        const statusName=`${jobAccount}.json`;
-        for(const dir of statusReadDirs(root)){
-            const statusFile=join(dir,statusName);
-            if(!existsSync(statusFile))continue;
-            const status=JSON.parse(readFileSync(statusFile,'utf8'));
-            if(status?.server===server && status.coordinatorRunId===token.runId && status.result)
-                throw Error('specialist run already published a terminal result');
+        for(const status of rows){
+            if(status?.server!==server || status.coordinatorRunId!==token.runId || !status.result)continue;
+            // The failed result of the cut session itself says that it was cut (status.ts sessionCut): it is no goal and no stop.
+            if(cut && status.sessionAttemptId===proof.attemptId && status.sessionCut && status.result.startsWith('fail'))continue;
+            throw Error('specialist run already published a terminal result');
         }
         return ticket;
     }catch(error){

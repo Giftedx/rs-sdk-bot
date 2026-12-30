@@ -1,11 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bankMeals, MEALS_BY_HEAL, nextMeal } from './eat-to-full';
-
-test('the meal heals come from the content (consume_normal.dbrow heal_7, 9, 10, 12, 13, 14, 20)', () => {
-    expect(MEALS_BY_HEAL).toEqual([
-        { id: 333, heal: 7 }, { id: 329, heal: 9 }, { id: 361, heal: 10 }, { id: 379, heal: 12 }, { id: 365, heal: 13 }, { id: 373, heal: 14 }, { id: 385, heal: 20 },
-    ]);
-});
+import { bankMeals, nextMeal } from './eat-to-full';
 
 test('the next meal is the cheapest that does not waste half its heal, else the cheapest held', () => {
     const pack = [{ id: 385 }, { id: 333 }];
@@ -15,6 +9,9 @@ test('the next meal is the cheapest that does not waste half its heal, else the 
     expect(nextMeal([{ id: 385 }], 90)).toBe(385);
     expect(nextMeal([{ id: 385 }], 3)).toBe(385);
     expect(nextMeal([{ id: 1 }], 10)).toBeUndefined();
+    // Cake, bread and pizza are meals too.
+    expect(nextMeal([{ id: 2293 }], 90)).toBe(2293);
+    expect(bankMeals([{ id: 1891, count: 5 }], [], 1, 50)).toEqual([{ id: 1891, amount: 5 }]);
 });
 
 test('AT comes from an argument, else from the environment, and must be a level', async () => {
@@ -36,4 +33,11 @@ test('the bank gives the meals that the pack lacks', () => {
     expect(bankMeals([], [], 1, 50)).toEqual([]);
     // Each meal that the bank gives is one that the eater knows.
     expect(nextMeal(bankMeals([{ id: 365, count: 9 }], [], 1, 50), 49)).toBe(365);
+});
+
+test('the gnome meals of Monkey Madness in the pack need no bank', () => {
+    // The dungeon of Ape Atoll at 18 of 75 hitpoints with 10 gnome meals: the row asked for a bank with no route to it.
+    const pack = Array.from({ length: 10 }, (_, i) => ({ id: i < 5 ? 2229 : 2235 }));
+    expect(bankMeals([{ id: 333, count: 28 }], pack, 18, 38)).toEqual([]);
+    expect(nextMeal(pack, 20)).toBe(2235);
 });

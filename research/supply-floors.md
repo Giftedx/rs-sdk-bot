@@ -238,7 +238,8 @@ Supplies: bronze bars 19, iron 36, steel 95, mithril 280, adamantite 340.
 | Bury dragon bones | 1-99 | 555 | 1,800 |
 
 Content: `skill_prayer/configs/bones.obj` (`bone_exp` 720 tenths), `scripts/bury_bone.rs2` (`p_delay(0)`, the bone
-is deleted **after** the delay, no level check). No altar or Ectofuntus bonus in rev 289 (`tick-tricks-web.md` 10).
+is deleted **after** the delay, no level check). The Ectofuntus gives 7,200 XP a bone,
+with a pot, a bucket of slime and about 14 ticks of grinding and worship (`scripts/route/ectofuntus.ts`).
 Big bones (15 XP) would need 2,663 bones and 5,400+ ticks.
 
 Measured (preset `floor_prayer`, Draynor bank, 560 dragon bones banked): **1,260, 1,260, 1,260** ticks.

@@ -11,10 +11,11 @@
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { killSpawns, outsideWilderness } from '../../packages/core/src/gather';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { XP_RATE } from '../../packages/core/src/content-facts';
 import { goTo } from '../../packages/core/src/walk';
 import { countById } from '../../packages/core/src/inventory-count';
 import type { Session } from '../../packages/core/src/inprocess';
-import { canFitGroundItem, canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { canFitGroundItem, canSessionLootGroundItem, guardGatedSession } from '../../packages/core/src/loot';
 import { lootItemKey, selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 import { aemadStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 
@@ -48,12 +49,27 @@ export function impExit(camp: { x: number; z: number }, target: number, coins: n
     return destination !== 'bank' && coins >= 60 ? { x: 2679, z: 3275, level: 0 } : { x: 2655, z: 3283, level: 0 };
 }
 
+/**
+ * A needed bead within this distance comes before the next imp. With four colours open one more bead saves about 6 kills,
+ * 100 ticks, and the walk back takes 10. The drop falls 4 to 5 ticks after the death, when the account is on its way.
+ */
+export const BEAD_REACH = 20;
+/**
+ * A lying bead at this distance ends the fight. The state lists a ground item to 15 tiles, and an own drop that leaves
+ * the list after its drop window is no longer proved to be the account's own (ironman-ground.ts), so it stays there.
+ */
+export const BEAD_EDGE = 11;
+
+/** Whether a lying bead comes before the imp under attack. A fight beside the account ends first, while the bead stays in view. */
+export const beadFirst = (bead: { distance: number } | undefined, impDistance: number): boolean =>
+    !!bead && (impDistance > 2 || bead.distance >= BEAD_EDGE);
+
 export function nextBead(s: Session, needed: readonly number[], skipped: ReadonlyMap<string, number>) {
     if (!needed.length) return;
     const st = s.sdk.getState();
     return selectCombatLootCandidate(st?.groundItems, /bead/i, skipped, s.tick(), false, {
         includeGlobalLoot: false,
-        canLoot: item => needed.includes(item.id) && item.distance <= 12
+        canLoot: item => needed.includes(item.id) && item.distance <= BEAD_REACH
             && canFitGroundItem(st, item, false) && canSessionLootGroundItem(s, item),
     });
 }
@@ -98,11 +114,115 @@ export function settleDeaths(dying: Map<number, number>, seen: ReadonlySet<numbe
     return n;
 }
 
+/** The Attack and Strength XP of one imp: 4 for each of its 8 hitpoints. A swing that completes it killed the imp. */
+export const IMP_KILL_XP = 4 * 8 * XP_RATE;
+
+/**
+ * The imp to attack. The own imp that a hit teleported away comes back by itself (three tiles a tick with the account's
+ * run) and has less than 8 hitpoints left, so it goes before a free imp at a like distance.
+ */
+export function chooseImp<T extends { index: number; distance: number; inCombat?: boolean }>(imps: readonly T[], own?: number): T | undefined {
+    const ticks = (n: T) => (n.index === own ? n.distance / 3 - 2 : n.distance / 2);
+    return imps.filter(n => n.index === own || !n.inCombat).sort((a, b) => ticks(a) - ticks(b))[0];
+}
+
+// The bronze sword swings each 4 ticks. After a click that the server refused, the account stood 44 ticks beside an
+// imp (hosted bench 52690724957).
+export const SWING_LATE_TICKS = 6;
+/** Whether a standing account must click its imp again: the imp teleported away, or no swing came for `quiet` ticks. */
+export const fightStalled = (distance: number, quiet: number, ticks: number): boolean =>
+    (distance > 2 && ticks >= 1) || quiet >= SWING_LATE_TICKS;
+
+/** The spawns beside `camp` that follow each other in one map file. The server gives their NPCs following indices. */
+export function spawnRun<T extends { x: number; z: number; src?: string }>(all: readonly T[], camp: T, reach: number): T[] {
+    const at = (t: T) => { const m = /^(.*):(\d+)$/.exec(t.src ?? ''); return { file: m?.[1], line: Number(m?.[2]) }; };
+    const home = at(camp), byLine = new Map(all.filter(t => at(t).file === home.file && tiles(t, camp) <= reach).map(t => [at(t).line, t]));
+    if (!home.file) return [];
+    let from = home.line;
+    while (byLine.has(from - 1)) from--;
+    const run: T[] = [];
+    for (let line = from; byLine.has(line); line++) run.push(byLine.get(line)!);
+    return run;
+}
+
+type Spot = { x: number; z: number };
+const tiles = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+// An unseen imp is worth a walk that is longer by one tick for each LOST_TICKS ticks since its last sight: it walks
+// (npc wander range 25) and teleports up to 20 tiles (imp.rs2).
+export const LOST_TICKS = 6;
+/** The ticks between the sight of a death and the next life in practice. The hunt learns the delay of its server: 69 live. */
+export const IMP_BACK_TICKS = 99;
+
+/**
+ * Where the imps of a camp are that the account cannot see. The server numbers the NPCs in the order of the map file, so
+ * once the lowest and the highest imp of the camp were in sight, each index has its spawn tile. A dead imp is back there
+ * after a fixed delay.
+ */
+export class ImpMemory {
+    backTicks = IMP_BACK_TICKS;
+    private lo = Infinity;
+    private hi = -Infinity;
+    /** The last sight of each imp, or the tile and tick of its next life. */
+    private readonly sights = new Map<number, Spot & { t: number }>();
+    private readonly died = new Map<number, number>();
+    private readonly looked: number[];
+
+    /** `spawns`: the spawn tiles of the camp in the order of the map file. */
+    constructor(private readonly spawns: readonly Spot[]) { this.looked = spawns.map(() => -Infinity); }
+
+    spawnOf(index: number): Spot | undefined {
+        return this.hi - this.lo === this.spawns.length - 1 ? this.spawns[index - this.lo] : undefined;
+    }
+
+    /** One tick: the imps in sight and the tile of the account. */
+    look(t: number, me: Spot, imps: readonly (Spot & { index: number; dead: boolean; shut?: boolean })[]): void {
+        const seen = new Set<number>();
+        for (const n of imps) {
+            seen.add(n.index);
+            this.lo = Math.min(this.lo, n.index);
+            this.hi = Math.max(this.hi, n.index);
+            if (n.dead) { if (!this.died.has(n.index)) this.died.set(n.index, t); this.sights.delete(n.index); continue; }
+            const at = this.died.get(n.index), home = this.spawnOf(n.index);
+            if (at !== undefined && home && tiles(n, home) <= 1 && t - at < this.backTicks) this.backTicks = t - at;
+            this.died.delete(n.index);
+            // An imp behind a fence is no target.
+            if (n.shut) this.sights.delete(n.index);
+            else this.sights.set(n.index, { x: n.x, z: n.z, t });
+        }
+        for (const [index, at] of this.died) {
+            const home = this.spawnOf(index);
+            if (home) this.sights.set(index, { x: home.x, z: home.z, t: at + this.backTicks });
+        }
+        for (const [index, s] of this.sights) if (!seen.has(index) && t > s.t && tiles(s, me) <= IMP_LOOK) { this.sights.delete(index); this.died.delete(index); }
+        this.spawns.forEach((s, i) => { if (tiles(s, me) <= IMP_LOOK) this.looked[i] = t; });
+    }
+
+    /** The tile that the account should walk to when it sees no imp. */
+    next(t: number, me: Spot): Spot {
+        let best = this.spawns[0]!, least = Infinity;
+        const offer = (to: Spot, cost: number) => { if (cost < least) { least = cost; best = to; } };
+        for (const s of this.sights.values()) {
+            const walk = tiles(s, me) / 2;
+            offer(s, Math.max(walk, s.t - t) + Math.max(0, t + walk - s.t) / LOST_TICKS);
+        }
+        this.spawns.forEach((s, i) => offer(s, tiles(s, me) / 2 + Math.max(0, IMP_BACK_TICKS - (t - this.looked[i]!)) / 2 + LOST_COST));
+        return best;
+    }
+}
+/** The server shows an NPC up to 15 tiles away; an imp that is not within this distance of its last tile walked off. */
+const IMP_LOOK = 12;
+// The price in ticks of a walk to a spawn whose imp was not seen, against a walk to an imp that was.
+const LOST_COST = 8;
+// The nine imps of the Ardougne camp spawn within this distance of its middle.
+const RUN_REACH = 30;
+
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-imp-beads.ts <account>'); process.exit(2); }
     const cap = Number(process.env.CAP ?? 24000);
     const s = await openBot(account);
+    // The stage runner attaches the loot guard. In a process of its own, a solo account could take no bead without it.
+    guardGatedSession(s);
     try {
         const t0 = s.tick();
         const COMBAT = ['Attack', 'Strength', 'Defence', 'Hitpoints'];
@@ -144,19 +264,24 @@ if (import.meta.main) {
         const loop = MODE === 'camp' ? [camp] : pool;
         console.log(`STRICT_IMP_LOOP ${JSON.stringify({ mode: MODE, stops: loop.map(t => [t.x, t.z]), campSpawns: campSpawns.map(t => [t.x, t.z]) })}`);
         const hp = () => s.sdk.getSkill('Hitpoints');
-        let kills = 0, fights = 0, walks = 0, stop = 0, justKilled = false;
+        let kills = 0, fights = 0, fightXp = 0, walks = 0, stop = 0, justKilled = false;
         const skipNpc = new Map<number, number>();
         const skipGround = new Map<string, number>();
         // The imps seen at 0 hitpoints. The hunt goes to its next imp at once; each counts as a kill when it leaves the
         // scene, and its drop lies on the tile (the bead check below takes it).
         const dying = new Map<number, number>();
+        // The imp under attack that a hit teleported away, and the memory of the camp's imps for a loop over at least four spawns.
+        let own: number | undefined;
+        const run = MODE === 'loop' ? spawnRun(mainland, camp, RUN_REACH) : [];
+        const memory = run.length >= LOOP_SIZE ? new ImpMemory(run) : undefined;
         const offDying = s.onTick(() => {
+            memory?.look(s.tick(), here(), (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === IMP).map((n: any) => ({ index: n.index, x: n.x, z: n.z, dead: impDown(n), shut: n.reachable === false })));
             if (dying.size) kills += settleDeaths(dying, new Set((st()?.nearbyNpcs ?? []).map((n: any) => n.index)), s.tick());
         });
         const lyingBead = () => nextBead(s, need(), skipGround);
-        const freeImp = () => (st()?.nearbyNpcs ?? [])
-            .filter((n: any) => n.id === IMP && !n.inCombat && n.reachable !== false && n.distance <= SEE && (skipNpc.get(n.index) ?? 0) <= s.tick())
-            .sort((a: any, b: any) => a.distance - b.distance)[0];
+        const freeImp = (but?: number) => chooseImp<any>((st()?.nearbyNpcs ?? [])
+            .filter((n: any) => n.id === IMP && n.index !== but && !impDown(n) && n.reachable !== false && n.distance <= SEE && (skipNpc.get(n.index) ?? 0) <= s.tick()), own);
+        const meleeXp = () => (s.sdk.getSkill('Attack')?.experience ?? 0) + (s.sdk.getSkill('Strength')?.experience ?? 0);
         const attackLeft = () => (s.sdk.getSkill('Attack')?.baseLevel ?? ATTACK_TARGET) < ATTACK_TARGET;
         let aggressive = false;
         const ensureStrengthStyle = async () => {
@@ -180,7 +305,8 @@ if (import.meta.main) {
             }
             const imp = freeImp();
             if (!imp) {
-                if (justKilled) {
+                // The drop comes some ticks after the death. The bead check above turns the walk around for a bead that is needed.
+                if (justKilled && !memory) {
                     justKilled = false;
                     await waitTicks(s, 1);
                     continue;
@@ -190,16 +316,23 @@ if (import.meta.main) {
                     await waitUntil(s, () => !!freeImp() || !!lyingBead(), { timeoutTicks: 15 });
                     continue;
                 }
-                let to = loop[stop++ % loop.length]!;
-                for (let tries = 0; tries < loop.length && Math.max(Math.abs(here().x - to.x), Math.abs(here().z - to.z)) <= 4; tries++) {
+                const target = memory?.next(s.tick(), here());
+                if (target && tiles(here(), target) <= 2) {
+                    await waitTicks(s, 1);
+                    continue;
+                }
+                let to = target ? { ...camp, x: target.x, z: target.z } : loop[stop++ % loop.length]!;
+                for (let tries = 0; !target && tries < loop.length && Math.max(Math.abs(here().x - to.x), Math.abs(here().z - to.z)) <= 4; tries++) {
                     to = loop[stop++ % loop.length]!;
                 }
                 const ac = new AbortController();
                 const nearCamp = () => Math.max(Math.abs(here().x - camp.x), Math.abs(here().z - camp.z)) <= 35;
+                const startTick = s.tick();
                 const off = s.onTick(() => {
                     if (lyingBead() || (nearCamp() && freeImp())) ac.abort('target');
+                    // The imp is not where the memory put it, or another one comes back sooner.
+                    else if (target && memory && s.tick() - startTick >= 3 && tiles(memory.next(s.tick(), here()), target) > 3) ac.abort('target');
                 });
-                const startTick = s.tick();
                 let r: { ok: boolean; detail?: string; reason?: string };
                 try {
                     r = await goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal });
@@ -221,7 +354,8 @@ if (import.meta.main) {
                 if (r?.reason !== 'cant_reach') await waitTicks(s, 1);
                 continue;
             }
-            fights++;
+            if (own !== imp.index) { fights++; own = imp.index; fightXp = meleeXp(); }
+            let stood = here(), quietFrom = 0;
             const gone = () => !(st()?.nearbyNpcs ?? []).some((n: any) => n.index === imp.index);
             let brokenIdle = 0;
             for (let ft = 0; ft < 45; ft++) {
@@ -232,12 +366,22 @@ if (import.meta.main) {
                     justKilled = true;
                     break;
                 }
-                if (impDown(cur)) {
+                // The XP of the last hit comes one tick before the imp shows 0 hitpoints. An imp beside the account gets its
+                // click after that tick: the server refuses a new fight while the old one is on ("I'm already under attack!").
+                const next = meleeXp() - fightXp >= IMP_KILL_XP ? freeImp(imp.index) : undefined;
+                if (impDown(cur) || (next && next.distance > 3)) {
                     dying.set(imp.index, s.tick());
                     skipNpc.set(imp.index, s.tick() + 12);
+                    own = undefined;
                     justKilled = true;
                     break;
                 }
+                // A hit teleported the imp away, and the account stands (imp.rs2: 1 hit in 10).
+                const moved = tiles(stood, here()) > 0;
+                if (beadFirst(lyingBead(), cur.distance)) break;
+                stood = here();
+                if (st()?.player?.animId !== -1 || moved) quietFrom = ft;
+                if (!moved && fightStalled(cur.distance, ft - quietFrom, ft)) break;
                 if (ft >= 2 && (cur.reachable === false || (!cur.inCombat && st()?.player?.targetIndex !== imp.index && cur.distance > 2))) {
                     if (++brokenIdle >= 2) break;
                 } else {

@@ -81,6 +81,7 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 1497, playerPrivate: true, label: 'upass_othainian_amulet' },
     { id: 1498, playerPrivate: true, label: 'upass_doomion_amulet' },
     { id: 1499, playerPrivate: true, label: 'upass_holthion_amulet' },
+    { id: 4272, x: 3660, z: 3516, level: 0, radius: 6, playerPrivate: true, untradeable: true, label: 'ahoy_bone_key_obj_add' },
 ];
 
 let cachedJm2Spawns: Map<number, Array<{ x: number; z: number; level: number }>> | null = null;

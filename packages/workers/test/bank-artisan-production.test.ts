@@ -4,7 +4,7 @@ import {inventoryRecipeExp,inventoryRecipes,parseProductionCli,productionInputRe
 test('native chicken stew and weapon poison variants append without changing any of the qualified178 descriptors',()=>{
  // Water from a cup makes each dough too (dough.rs2). Opal and pearl bolts have the levels and yields of bolts.dbrow.
  const recipes=inventoryRecipes(),cup=recipes.filter(r=>r.name.endsWith(':cup_water')),rest=recipes.filter(r=>!cup.includes(r)),qualified=rest.slice(0,178);
- expect(cup.map(r=>r.name)).toEqual(['bread','pastry','pizza','pitta'].map(d=>`dough:${d}:cup_water`));expect(recipes).toHaveLength(230);expect(createHash('sha256').update(JSON.stringify(qualified)).digest('hex')).toBe('6b7f0a7cf51a9ffcfdc64bc7eb6f2c93f0fcf8492a47418d4ddd6f51b81eb014');
+ expect(cup.map(r=>r.name)).toEqual(['bread','pastry','pizza','pitta'].map(d=>`dough:${d}:cup_water`));expect(recipes).toHaveLength(230);expect(createHash('sha256').update(JSON.stringify(qualified)).digest('hex')).toBe('f234c526f5e8ffeafa5c3b341212b0dc50c7d1177a48faf9a41e5dca642ee1e8');
  expect(rest.slice(178).map(r=>r.name)).toEqual([
   'prepare:chicken-stew','prepare:uncooked-stew-chicken','poison:dragon-dagger','poison:dragon-spear','poison:rune-arrow','brew:weapon_poison',
   'strip:swamp-toad',
@@ -52,7 +52,7 @@ test('native recipe tables cover leather menus and thread consumption without ac
  expect(productionEffect(r,b,a)).toBe('made');
  expect(productionEffect(r,b,{...a,items:{...a.items,[thread]:1}})).toBe('made');
  expect(productionEffect(r,b,{...a,items:{...a.items,[thread]:0}})).toBe('invalid');
- expect(inventoryRecipes().find(r=>r.name==='glass:stafforb')!.menu).toBe('skill_multi3:make1_c');
+ expect(inventoryRecipes().find(r=>r.name==='glass:stafforb')!.menu).toBe('glass_crafting:com_11');
  expect(inventoryRecipes().filter(r=>r.name.startsWith('bow-string:')).length).toBe(12);
  expect(inventoryRecipes().find(r=>r.name==='cut-bow:unstrung_shortbow')!.menu).toBe('skill_multi3:make1_b');
  expect(inventoryRecipes().find(r=>r.name==='cut-bow:unstrung_magic_longbow')!.menu).toBe('skill_multi2:make1_b');

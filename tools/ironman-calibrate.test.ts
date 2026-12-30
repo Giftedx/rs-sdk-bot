@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { IronmanActivity, PlacedIronmanStep } from '../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
-import { calibrateRow, chainCalibrations, closingRows, parseChainRows, practiceTicks } from './ironman-calibrate';
+import { calibrateRow, chainCalibrations, closingRows, parseChainRows, practiceTicks, scoredPoint } from './ironman-calibrate';
 
 const line = (seed: number, row: string, ticks: number, cached = false) =>
     `route-chain s${seed}\tRun\t2026-01-01T00:00:00Z ROUTE_CHAIN_ROW ${JSON.stringify({ seed, segment: '00-start', cached, row, ticks, carried: true, logins: 1 })}\r`;
@@ -25,6 +25,17 @@ test('closingRows takes the first row at which a board is complete, and the midd
     // Herblore closes at druids in one seed and at legends in two. A seed that stopped early has no word on the last boards.
     expect(closingRows(new Map([[9, seed(0, 1, 2)], [10, seed(1, 2)], [11, seed(0, 1, 2)], [12, state('legends', 0)]]))).toEqual({ herblore: 'legends', questpoints: 'last' });
     expect(closingRows(new Map([[9, 'STAGE_STATELESS {']]))).toEqual({});
+});
+
+test('scoredPoint takes the tick of the 147 points from the quest clock, not the end of the row', () => {
+    const point = (row: string, playtime: number, questClock: object | null) => `SESSION_CHECKPOINT ${JSON.stringify({ stage: `plan-07-${row}`, tick: 1, playtime, questClock })}\r\n`;
+    const change = (before: number, qp: number, playtime: number) => ({ before, qp, playtime, playtimeMs: playtime * 400 });
+    const seed = (at: number) => point('a', 50, change(140, 145, 40)) + point('fenk', 900, { ...change(149, 152, 890), earlier: [change(140, 145, 40), change(145, 147, at), change(147, 149, 700)] })
+        + point('last', 950, { ...change(149, 152, 890), earlier: [change(145, 147, at)] });
+    expect(scoredPoint(new Map([[7, seed(500)], [8, seed(520)]]), [7, 8])).toEqual({ row: 'fenk', after: [400, 380] });
+    // A log with only the last change of the row does not tell the tick.
+    expect(scoredPoint(new Map([[7, seed(500)], [8, point('fenk', 900, change(147, 149, 890))]]), [7, 8])).toBeNull();
+    expect(scoredPoint(new Map([[7, point('a', 50, null)]]), [7])).toBeNull();
 });
 
 test('calibrateRow: realistic is the mean seed work over the plan work, floor the least, after the plan travel', () => {

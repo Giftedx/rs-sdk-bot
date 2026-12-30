@@ -19,6 +19,7 @@ export interface PlanRouteSegment {
     script: string;
     args: string[];
     pass: (stdout: string) => boolean;
+    finished?: (stdout: string) => boolean;
     checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     timeoutMs: number;
     goal: string;
@@ -36,12 +37,20 @@ export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; pres
 export const PARTNER_SUFFIXES = ['p', 'q'] as const;
 const flagValue = (args: readonly string[], flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
 
-/** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
-export function planReceiptPassed(stdout: string, stage: string, expected: readonly string[] = [stage], opts: { staged?: boolean; eligible?: boolean } = {}): boolean {
+/** The lines of an account that left a fight for its life. A route that holds one is not green. */
+const ESCAPE = /^(?:HP_FLOOR (?:escape|dead|stop) |EVENT flee_guard flee )/m;
+/** The own account died. The rows can recover from it, but the route is not green. */
+const DEATH = /^DEATH at=/m;
+
+/**
+ * The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line.
+ * With `escapes` an escape or a death that the rows recovered from is no fault: the chain can go on from the end save.
+ */
+export function planReceiptPassed(stdout: string, stage: string, expected: readonly string[] = [stage], opts: { staged?: boolean; eligible?: boolean; escapes?: boolean } = {}): boolean {
     const headers = stdout.match(/^IRONMAN_STAGE_GUARDS .*$/gm) ?? [];
     const logouts = stdout.match(/^LOGOUT .+$/gm) ?? [];
     if (headers.length !== 1 || !logouts.length || logouts.some(line => !/^LOGOUT( logged-out)+$/.test(line.trim()))) return false;
-    if (/^(?:HP_FLOOR (?:escape|dead|stop) |WARN logout did not complete|EVENT flee_guard flee )/m.test(stdout)) return false;
+    if (/^WARN logout did not complete/m.test(stdout) || (!opts.escapes && ESCAPE.test(stdout))) return false;
     const lines = stdout.match(/^(?:PLAN_ROW_DONE|STAGE_RECEIPT) .*$/gm) ?? [];
     if (!expected.length || lines.length !== expected.length * 2) return false;
     try {
@@ -125,7 +134,8 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
             rows: [row],
             script: 'scripts/ironman-live-run/run-module.ts',
             args: ['--script', PLAN_ROW_SCRIPT, '--row', row, ...(staged && partner ? ['--staged-helper', partner] : [])],
-            pass: s => planReceiptPassed(s, stage.id, [stage.id], proof),
+            pass: s => !DEATH.test(s) && planReceiptPassed(s, stage.id, [stage.id], proof),
+            finished: s => planReceiptPassed(s, stage.id, [stage.id], { ...proof, escapes: true }),
             ...(checkSaves ? { checkSaves } : {}),
             timeoutMs: timeoutFor(stage.id),
             goal: `planner row ${row}: its stage receipt passes (${JSON.stringify(stage.outputs)})`,
@@ -164,7 +174,8 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
                 ...(partners.length ? ['--partners', partners.map((r, i) => `${r.id}=${PARTNER_SUFFIXES[i]}`).join(',')] : []),
                 ...(helpers.length ? ['--staged-helper', helpers.join(',')] : [])],
             ...(companions.length ? { companions } : {}),
-            pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids, proof),
+            pass: stdout => !DEATH.test(stdout) && planReceiptPassed(stdout, ids.at(-1)!, ids, proof),
+            finished: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids, { ...proof, escapes: true }),
             goal: rows.map(r => r.goal).join(' / '),
             timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),
         };

@@ -6,12 +6,15 @@
 import { openQuest } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { componentId } from '../../packages/core/src/logout';
+import { castRunes } from '../../packages/workers/src/quest/barcrawl';
 
 const ROMEO = { x: 3211, z: 3425 };
 const JULIET = { x: 3158, z: 3425 };                       // level 1
 const STAIRS = { id: 1722, x: 3156, z: 3435 };             // level 0; stairstop 1723 on level 1
 const LAWRENCE = { x: 3254, z: 3475 };
 const APOTHECARY = { x: 3195, z: 3404 };
+const SQUARE = { x: 3212, z: 3424 };                       // the landing of Varrock Teleport
+const VARROCK = 'magic:varrock_teleport';
 const ITEM = { message: 755, berries: 753, potion: 756 };
 
 export const hasJulietMessage = (items: readonly {id:number;count:number}[]) => items.some(i => i.id === ITEM.message && i.count > 0);
@@ -64,6 +67,9 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         const stage = await readRjStage(q);
         if (stage === 100) throw Error('Romeo & Juliet already complete');
         const questDone = () => state() === 'complete';
+        // One set stays for the last leg out of Juliet's room. A second one leaves that room the first time, and a third one
+        // shortens the way from the church to the Apothecary (the walk planner casts it).
+        q.keepForQuest(castRunes([VARROCK]));
 
         // Juliet's room. Her house's doors are loc_1533 / loc_1530 (maps/m49_53.jm2): the north door (3160,3440) into the
         // stairs room, the stairs (3156,3435), then two doors upstairs (3156,3431 and 3159,3427). The SDK plan finds no
@@ -91,7 +97,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
 
         // 2. Romeo takes the message (20 -> 30).
         if (stage <= 20) {
-            if (q.lvl() === 1) await downstairs('romeo 1');
+            if (q.lvl() === 1 && !(await q.spareCast('varrock teleport 1', VARROCK, SQUARE, ROMEO))) await downstairs('romeo 1');
             await q.walk('to romeo', [{ x: ROMEO.x, z: ROMEO.z, tol: 4 }]);
             await q.talk('romeo 1', /^romeo$/i, [], () => !msgItem(), ROMEO);
             q.milestone(30);
@@ -123,8 +129,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         }
 
         // 6. Varrock teleport to the square (3212,3424), Romeo: the completion is queued (60 -> 100).
-        if (!q.canCast('magic:varrock_teleport') && q.lvl() === 1) await downstairs('romeo 2');
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
+        if (!q.canCast(VARROCK) && q.lvl() === 1) await downstairs('romeo 2');
+        await q.teleport('varrock teleport', VARROCK, SQUARE.x, SQUARE.z);
         await q.talk('romeo 2', /^romeo$/i, [], questDone, ROMEO, 40, true);
         await q.waitUntil(questDone, 5);
         q.milestone(100);

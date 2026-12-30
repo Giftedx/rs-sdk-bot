@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BAIT_3PLUS1_OPTIONS, BAIT_3PLUS1_SWITCHES, buildTeamSideOptions, combatPickupWeapons, createTeamFocus, cureAfterEscape, driftedFromHome, pickEnemy, preferUnheldTargets, resolveTeamKit, shouldHaltTeamOnStop, shouldStopOnDying, shouldStopUnseen, team, teamWinner } from '../src/pvp/pk-team';
+import { BAIT_3PLUS1_OPTIONS, BAIT_3PLUS1_SWITCHES, BLOCK_WAIT, blockPool, bothFought, buildTeamSideOptions, combatPickupWeapons, createTeamFocus, cureAfterEscape, driftedFromHome, pickEnemy, preferUnheldTargets, resolveTeamKit, shouldHaltTeamOnStop, shouldStopOnDying, shouldStopUnseen, team, teamWinner } from '../src/pvp/pk-team';
 import { assessZeroRiskKit, getObjNames, itemCostOf, RING_OF_RECOIL_ID } from '../src/pvp/fight';
 import { bait3Plus1Fixture, benchCases, GANG_STACK, teamBait3Plus1Pass } from '../../../scripts/measure/aio-bench-cases';
 
@@ -551,4 +551,26 @@ test('combatPickupWeapons uses non-blocking direct pickup, skips multi-way piles
     } finally {
         clearInterval(timer);
     }
+});
+
+test('blockPool: each blocker takes its own enemy without a block, and the others attack a blocked enemy or wait', () => {
+    const live = ['x', 'y', 'z'], pool = (o: { blocker: boolean; member: number; blocked?: string[]; claimed?: string[]; age?: number }) =>
+        blockPool(live, { blocker: o.blocker, member: o.member, age: o.age ?? 0, blocked: x => (o.blocked ?? []).includes(x), claimed: x => (o.claimed ?? []).includes(x) });
+    expect(pool({ blocker: true, member: 0 })).toEqual(['x']);
+    expect(pool({ blocker: true, member: 1, claimed: ['x'] })).toEqual(['z']);
+    expect(pool({ blocker: true, member: 0, blocked: ['x'] })).toEqual(['y']);
+    // The other members wait for the first block, but not for ever.
+    expect(pool({ blocker: false, member: 4 })).toEqual([]);
+    expect(pool({ blocker: false, member: 4, age: BLOCK_WAIT })).toEqual(live);
+    expect(pool({ blocker: false, member: 4, blocked: ['y'] })).toEqual(['y']);
+    // With each enemy blocked or claimed, a blocker fights like the others.
+    expect(pool({ blocker: true, member: 0, blocked: ['x'], claimed: ['y', 'z'] })).toEqual(['x']);
+    expect(pool({ blocker: true, member: 0, claimed: live })).toEqual(live);
+});
+
+test('bothFought: a side without an attack fails the meeting, unless it only runs', () => {
+    expect(bothFought({ a: 5, b: 3 }, {})).toBe(true);
+    expect(bothFought({ a: 5, b: 0 }, {})).toBe(false);
+    expect(bothFought({ a: 5, b: 0 }, { b: true })).toBe(true);
+    expect(bothFought({ a: 0, b: 0 }, { b: true })).toBe(false);
 });
