@@ -2873,7 +2873,8 @@ const treasureCase = (key: string, varps: readonly [number, number, number], at:
   key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: [...args, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 1_200_000, bankSeen: true,
   pass: s => ok(s) && pass.test(s),
   presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
-    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 440: varps[0], 441: varps[1], 442: varps[2] },
+    // 351: Horror from the Deep, whose stage is a part of its varp, so completeQuestVarps leaves it out.
+    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 351: 10 + (15 << 12) + (511 << 16), 440: varps[0], 441: varps[1], 442: varps[2] },
     inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
 });
 const treasureEnd = (stage: number | string) => new RegExp(`^TREASURE_END \\{"stage":${stage},`, 'm');
