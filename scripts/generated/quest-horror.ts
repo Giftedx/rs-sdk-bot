@@ -188,16 +188,18 @@ try {
         // 3. East along the causeway to the bridge (the lighthouse side reaches its west half only, the shore its east
         // half only; trial 1): a plank, 4 nails and the hammer on each half. Cross jumps the gap to 2599; with both
         // halves fixed Cross walks back over it (quest_horror.rs2:62-167).
-        // No plank left: both halves stand.
+        // No plank: both halves stand. A new kit after a lost one can have a plank too many. The server then says that the
+        // half stands, and only the open page counts, because the west half can say it before the east half.
+        const stands = () => { const d = q.s.sdk.getDialog() as any; return !!d?.isOpen && /already fixed this half/i.test([d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ')); };
         if (q.has(ITEM.plank)) {
             await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
-            await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
+            await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i) || stands());
             if (x() < 2598) {
                 const agiXp = () => q.st()?.skills?.find((k: any) => k.name === 'Agility')?.experience ?? 0;
                 const agiXp0 = agiXp();
                 await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => horrorBridgeGapCrossed(x(), agiXp(), agiXp0), 14, 3);
             }
-            await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i));
+            await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i) || stands());
             await q.step('bridge back', () => q.opLoc(loc(BRIDGE_R), 1), () => x() <= 2595, 14, 3);
         }
         q.milestone('bridge');

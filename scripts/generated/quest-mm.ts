@@ -355,6 +355,8 @@ try {
         }
     }
     const FROM = opts.shop ? 999 : start;
+    // A try that starts here passes no milestone 120, and the row must know that the shop is behind (plan-row-live.ts deathLawFarm).
+    if (journal && FROM >= 120 && !opts.shop) q.milestone('past tutab');
     const STOP = Number(process.env.MM_STOP ?? 999);
     const ms = async (k: number | string): Promise<void> => { q.milestone(k); if (typeof k === 'number' && k >= STOP) await q.end(true, `stopped at ${k}`); };
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
@@ -2294,24 +2296,30 @@ try {
             want = 'auto';
             await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
         }
-        // A resume can stand in the village; every other way here ends at the landing.
-        if (!journal || place() !== 'village') await knockout('jail2', 100);
-        want = 'auto';
-        // A resume on the roof is past the ladder.
-        const roof = onRoof();
-        const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
-        try {
-            if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
-        } finally {
-            templeInPfm?.release();
+        // A resume can stand beside the trapdoor. The guards there hold a walk out, so it goes straight down.
+        const atTrapdoor = !!journal && place() === 'temple';
+        if (!atTrapdoor) {
+            // A resume can stand in the village; every other way here ends at the landing.
+            if (!journal || place() !== 'village') await knockout('jail2', 100);
+            want = 'auto';
+            // A resume on the roof is past the ladder.
+            const roof = onRoof();
+            const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
+            try {
+                if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
+            } finally {
+                templeInPfm?.release();
+            }
+            // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
+            // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
+            await topUp(30);
+            want = PFM;
+            if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
+            await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
+            await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
         }
-        // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
-        // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
-        await topUp(30);
         want = PFM;
-        if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
-        await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
-        await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
+        if (atTrapdoor) await topUp(30);
         await locOp('trapdoor open', { x: 2807, z: 2785 }, /trapdoor/i, /open/i, [], () => !!q.findLoc(l => l.x === 2807 && l.z === 2785 && /climb/i.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join())), 6);
         await locOp('trapdoor down', { x: 2807, z: 2785 }, /trapdoor/i, /climb/i, [], () => z() > 9152, 10);
        }

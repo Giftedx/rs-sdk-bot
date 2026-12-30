@@ -159,9 +159,12 @@ test('a started Horror from the Deep or Dragon Slayer whose journal stage spent 
     expect(nailsSpent(QUEST_RESUME.dragon!.spent!(80))).toBe(true);
     expect(nailsSpent(QUEST_RESUME.dragon!.spent!(90))).toBe(false);
     expect(nailsSpent(undefined)).toBe(false);
-    // At stage 1 of Horror a nail trip banks the key of the lighthouse, and Gunnjorn gives no second one.
+    // The key of the lighthouse without a plank is a lost kit, which needs nails again. The nail trip banks the key, and the
+    // sweep takes it back (extra:sweep-horror-bridge-banked). Only a journal with the repaired bridge ends the need.
     const pack = (...ids: number[]) => ({ sdk: { getInventory: () => ids.map((id, slot) => ({ id, slot, count: 1 })) } }) as unknown as Parameters<typeof spentAt>[0];
-    expect([[], [3848, 960, 960], [3848, 960], [3848]].map((ids) => nailsSpent(spentAt(pack(...ids), QUEST_RESUME.horror!, 1)))).toEqual([false, false, true, true]);
+    expect([[], [3848, 960, 960], [3848, 960], [3848]].map((ids) => nailsSpent(spentAt(pack(...ids), QUEST_RESUME.horror!, 1)))).toEqual([false, false, true, false]);
+    const repaired = QUEST_RESUME.horror!.stage('@dbl@Larrissa is very worried about her boyfriend Jossik.|@str@@bla@I need to repair the bridge leading to Rellekka.|')!;
+    expect(nailsSpent(spentAt(pack(3848), QUEST_RESUME.horror!, repaired))).toBe(true);
 });
 
 test('the nail trip makes a mithril axe only when asked, none of mithril or better is owned, and the levels allow', () => {

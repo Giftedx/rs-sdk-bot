@@ -317,7 +317,7 @@ export async function smithNails(s: Session, bars: number): Promise<number> {
     return held(s, STEEL_NAILS) - start;
 }
 
-/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and no plank, both halves of the bridge stand. */
+/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and one plank, one half of the bridge stands. */
 export const spentAt = (s: Session, r: Pick<QuestResume, 'spent'>, stage: number): readonly number[] => r.spent?.(stage, id => held(s, id)) ?? [];
 
 /** The items a started quest has spent at its journal stage; undefined when the quest is not started. */

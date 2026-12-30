@@ -27,6 +27,9 @@ export const STRICT_SWEEP_CASE_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
+// %chompybird_kills (varp 294) once the ogres have asked for onion, equa leaves and tomato, with the arrows made
+// (quest_chompybird.constant:16-27).
+const CHOMPY_ASKED = 1 | (1 << 1) | (1 << 2) | (1 << 4);
 // STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
 const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
 // STAGE_STATE of live HaggisNew plan-12-knights-sword, with the Woodcutting of plan-14-wc-3t-draynor.
@@ -214,12 +217,20 @@ function legendsPrepCases(): BenchCase[] {
         ['20-print', 20, 20, 0, [2423]],
         ['40', 40, 40, 2, [2418, 2419, 2424]],
         ['50', 50, 50, 2, [2418, 2419, 2424]],
+        // A death took the key, the wig and the paste.
+        ['40-lost', 40, 40, 2, []],
         ['100', 100, 100, 2, []],
     ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_prince!, varps: { ...PRESETS.quest_prince!.varps, 273: stage, 274: keystatus },
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
+    // -40-banked: the key and the disguise banked, and nothing in the pack to make another wig or paste. The sweep takes
+    // the three from the bank, and it buys and gathers nothing.
+    { key: 'extra:sweep-prince-resume-40-banked', script: 'scripts/aio-quester.ts', preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_prince!, varps: { ...PRESETS.quest_prince!.varps, 273: 40, 274: 2 },
+        inventory: PRESETS.quest_prince!.inventory!.filter(i => ![1759, 1765, 592, 1951, 1933, 1929].includes(i.id)), bank: [...[2418, 2419, 2424].map(id => ({ id, count: 1 })), { id: 995, count: 100 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[2418,2419,2424\]/m.test(s) && /^QUEST_SWEEP_BANK_DONE .*"buys":\[\],"gathers":\[\]/m.test(s) },
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
@@ -1111,11 +1122,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['45-bow', 45, [2862, 2859], [2871, 2883]],
         ['55-raw', 55, [2862, 2859], [2876, 2883]],
         ['60', 60, [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573], [2882, 2883]],
-    ] as const).map(([name, stage, spent, bank]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
+        // A death took the cooked chompy.
+        ['60-lost', 60, [], [2871, 2883], 1000],
+    ] as const).map(([name, stage, spent, bank, coins]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_chompybird', timeoutMs: 900_000, scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV],
-      presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage },
+      presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage, ...(coins ? { 294: CHOMPY_ASKED } : {}) },
         inventory: (PRESETS.quest_chompybird!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
-        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+        bank: [...(bank as readonly number[]).map(id => ({ id, count: 1 })), ...(coins ? [{ id: 995, count: coins }] : [])] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 45 ? 40 : stage},`, 'm').test(s) } as BenchCase)),
     // Dwarf Cannon from the Camelot Teleport landing with 2 law and 8 air runes and no water rune, as live IronKilt began
     // it after Legends: the Falador Teleport needs a water rune, which the bank holds.
@@ -1511,7 +1524,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: bank.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) } as BenchCase)),
     { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
-      presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
+      presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...PRESETS.quest_druid!.inventory!.filter(i => i.id !== 379), { id: 379, count: 10 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
     // Clock Tower started (%cogquest 10 = 1, Kojo done, no cog placed) at the black cog with a bucket of water, as live
@@ -1727,6 +1740,14 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
         && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
+    // A death took the blessed sickle and the druid pouch: a silver sickle waits in the bank, and the grotto blesses it and
+    // holds an empty pouch. 75: before the bloom. 95: two ghasts left.
+    ...([75, 95] as const).map(stage => ({
+      key: `extra:sweep-druidspirit-lost-kit-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: stage },
+        inventory: (PRESETS.quest_druidspirit!.inventory ?? []).filter(i => i.id !== 2961),
+        bank: [...(PRESETS.quest_druidspirit!.bank ?? []), { id: 2961, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NATURE_GROTTO \{"bless":true,"pouch":true,"blessed":true,"empty":true,/m.test(s) && /^MILESTONE 105 /m.test(s) } as BenchCase)),
     // Holy Grail from its start with no Excalibur in the pack or the bank: the Lady of the Lake gives it back for 500 coins.
     { key: 'extra:sweep-grail-no-excalibur', script: 'scripts/aio-quester.ts', preset: 'quest_grail', scriptArgs: ['sweep', 'grail'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_grail!, inventory: [], coins: 0,
@@ -1784,6 +1805,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3122, level: 0 }, varps: { ...PRESETS.quest_desertrescue!.varps, 197: stage },
         inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }], bank: [...(PRESETS.quest_desertrescue!.inventory ?? []), ...[1833, 1835, 1837, 1839, ...pack].map(id => ({ id, count: 1 })), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && (stage < 14 || /^TRAP_AGAIN /m.test(s)) })),
+    // A death took the sled at 22 or 25, or the sled and the flower at 30: Dunstan makes another one of banked materials.
+    ...([22, 25, 30] as const).map((stage): BenchCase => ({ key: `extra:sweep-trolllove-lost-sled-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_trolllove!, position: { x: 2946, z: 3368, level: 0 }, coins: 0, varps: { ...PRESETS.quest_trolllove!.varps, 385: stage },
+        inventory: [], bank: [...(PRESETS.quest_trolllove!.inventory ?? []), { id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && /^TROLLLOVE_AGAIN \{"sled":true/m.test(s) && /^MILESTONE 30 /m.test(s) })),
     // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8).
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
@@ -3143,6 +3169,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
       pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
+    // The key of Gunnjorn is in the bank. -banked: the west half of the bridge stands, and a new kit lies in the bank.
+    // -stands: both halves stand, and the pack holds a plank too many.
+    ...([['banked', 1, [], [{ id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }], /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m],
+      ['stands', 3, [960], [], /^QUEST_SWEEP_RESUME .*"stage":1\.5,"spent":\[960,1539,2347\]/m]] as const).map(([name, halves, pack, bank, seen]): BenchCase => ({ key: `extra:sweep-horror-bridge-${name}`,
+      script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (halves << 12) + (1 << 14) },
+        inventory: [...PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), ...pack.map(id => ({ id, count: 1 }))], bank: [{ id: 3848, count: 1 }, ...bank, { id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && seen.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) })),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299
@@ -3160,6 +3194,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
         bank: [2886, 2887, ...bank].map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    // Elemental Workshop after a death inside that took the kit: the box of the leather and the box of the needle are empty
+    // (bits 1, 2, 13, 14, 15). A cow, the tanner and a crafting shop give them again.
+    { key: 'extra:sweep-elemental-lost-leather', script: 'scripts/aio-quester.ts', preset: 'quest_elemental', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_elemental!, position: { x: 3222, z: 3218, level: 0 }, varps: { ...PRESETS.quest_elemental!.varps, 299: 57_350 },
+        inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => ![1741, 1733].includes(i.id)), bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_NPC \{"item":1741,.*"held":1/m.test(s) },
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
     // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
     // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.
@@ -3287,6 +3328,36 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[2]!, key: 'extra:favour-lights-no-coins', so
   presetConfig: { ...FAVOUR_CASES[2]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 75, Crafting: 25 },
     varps: { ...FAVOUR_CASES[2]!.presetConfig!.varps, 417: 1 << 9 },
     inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...[1755, 4425, 2353, 2349, 2351].map(id => ({ id, count: 1 }))] } });
+// The coin farm after a death banked a full pack with the items of the quest, and their owners give no second one: the scroll and
+// the tincture, and the chicken cages.
+FAVOUR_CASES.push(...([['extra:favour-goods-banked', 3, 150, [2349, 2351, 2347, 1931], [[4428, 1], [4416, 1]]],
+  ['extra:favour-cages-banked', 6, 250, [], [[4443, 5]]]] as const).map(([key, base, stage, held, goods]) => ({
+  ...FAVOUR_CASES[base]!, key, bankSeen: true, solo: true,
+  pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s) && /"label":"favour own goods"/.test(s)
+    && !/^FAVOUR_LOST/m.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[base]!.presetConfig!, varps: { ...FAVOUR_CASES[base]!.presetConfig!.varps, 416: stage },
+    inventory: [...FAVOUR_LIVE.runes, ...held.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...goods.map(([id, count]) => ({ id, count }))] },
+} as BenchCase)));
+// The bank was not seen, so the stop for the pigeon cages finds the chicken cages, and nobody has to be paid.
+FAVOUR_CASES.push({ ...FAVOUR_CASES[6]!, key: 'extra:favour-cages-unseen', solo: true,
+  pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":250,/m.test(s) && !/PICKPOCKET_RECEIPT|"label":"favour coins"/.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[6]!.presetConfig!, varps: { ...FAVOUR_CASES[6]!.presetConfig!.varps, 416: 250 },
+    inventory: FAVOUR_LIVE.runes.filter(i => i.id !== 995), bank: [...FAVOUR_LIVE.bank, { id: 4443, count: 5 }] } });
+// A death took the item and the coins: its owner sells another one, paid by the bank (-bank) or by the knights of Ardougne.
+const FAVOUR_KIT = [425, 425, 425, 425, 425, 1931, 2353, 2349, 2351, 2347], FAVOUR_LIT = 510 | (1 << 25), FAVOUR_VANE = FAVOUR_LIT | (7 << 20);
+FAVOUR_CASES.push(...([
+  ['old-mattress', 130, FAVOUR_LIT, FAVOUR_KIT, 4425], ['mattress', 135, FAVOUR_LIT, FAVOUR_KIT, 4426],
+  ['vane-part', 180, FAVOUR_LIT, [...FAVOUR_KIT, 4429, 4431], 0], ['vane-parts-2', 180, FAVOUR_LIT, [...FAVOUR_KIT, 4429], 0], ['vane-parts-3', 180, FAVOUR_LIT, FAVOUR_KIT, 0],
+  ['clay', 235, FAVOUR_VANE, [4416, 425, 425, 425, 425, 425], 0], ['salts', 240, FAVOUR_VANE, [4416, 1931, 425, 425, 425, 425, 425], 4442], ['mahogany', 275, FAVOUR_VANE, [], 4445],
+] as const).flatMap(([name, stage, multi, held, item]) => ['bank', 'knights'].map(payer => ({
+  ...FAVOUR_CASES[3]!, key: `extra:favour-lost-${name}-${payer}`, bankSeen: true, solo: true,
+  pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s) && (!item || new RegExp(`^FAVOUR_LOST .*"item":${item},`, 'm').test(s))
+    && /^PICKPOCKET_RECEIPT .*"effect":"success"/m.test(s) === (payer === 'knights') && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[3]!.presetConfig!, varps: { ...FAVOUR_CASES[3]!.presetConfig!.varps, 416: stage, 417: multi },
+    inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...held.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...(payer === 'bank' ? [{ id: 995, count: 1500 }] : [])] },
+} as BenchCase))));
 // The fight with the Slagilith without prayer points or a meal: the whole quest, the state in which a lost fight ends (Varrock,
 // 22 hitpoints, the scroll in the pack), a fight that starts unready, so the account leaves it and comes back, and the gang.
 const FAVOUR_HURT_PACK = [2347, 4428, 424, 2349, 1231, 2351, 1931, 425, 4416, 424, 424, 2353, 424].map(id => ({ id, count: 1 }))
