@@ -1357,6 +1357,15 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
     return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
 }
 /**
+ * The preparation of Morytania that a row plays again when Nature Spirit or In Search of the Myreque misses the sickle or the
+ * steel nails that a death took, or none. No shop sells a sickle. The preparation supplies more than one quest, so it carries
+ * the name of none, and it goes by the failure: after a death that took nothing it would make a second sickle.
+ */
+export function lostSickleSteps(text: string, result: string, steps: readonly RowStep[]): RowStep[] {
+    if (!['druidspirit', 'routequest'].includes(sweepQuestName(text) ?? '') || !/\bmissing (?:\d+:\d+,\s*)*(?:2961|2963|1539):\d/.test(result)) return [];
+    return [steps.find(s => /^scripts\/route\/morytania-prep\.ts(?: fenk)?$/.test(s.text)) ?? { text: 'scripts/route/morytania-prep.ts' }];
+}
+/**
  * The step that gives the Runecraft loop its body talisman again after a death took it (rc-body-loop.ts takeKit), or none: no
  * shop or spawn has one. The row buys the runes itself, because a death starts it again from its first step.
  */
@@ -2975,7 +2984,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             await runStep(farm, null, COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result)];
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostSickleSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result)];
         if (nails.length) {
             nailTries++;
             emit(`PLAN_ROW_GOODS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);

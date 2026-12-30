@@ -1245,8 +1245,9 @@ export function druidspiritFrom(stage: number): number | undefined {
 }
 const NS = { sickle: 2961, blessed: 2963, pouchEmpty: 2957, pouch: 2958, journal: 2967, spell: 2968, usedSpell: 2969, mushroom: 2970, stem: 2972, pear: 2974 };
 // The grotto Search with the silver sickle turns it into the blessed sickle at 70 -> 75 (filliman.rs2:165-195).
-export function druidspiritSpent(stage: number): readonly number[] {
-    return stage >= 75 ? [NS.sickle] : [];
+// A lost blessed sickle asks for a silver one again: the grotto blesses it (quest_druidspirit.rs2:362-386).
+export function druidspiritSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    return stage >= 75 && (stage >= 105 || count?.(NS.blessed) !== 0) ? [NS.sickle] : [];
 }
 // The quest items that a stopped run can hold at each stage: the journal from the grotto tree (25), the bloom spell
 // (35-55; the cast turns it into the used spell, quest_druidspirit.rs2:196-233), the fungus (50-55), the blessed sickle
