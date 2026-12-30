@@ -85,9 +85,9 @@ test('prayer-guard never resends interactLoc during player.delayed (p_delay on m
     client.executeBotAction({ type: 'interactLoc', x: 2741, z: 9685, locId: 2099, optionIndex: 1 });
     sentActions.length = 0;
     // Winning mining roll enters p_delay(0): player.delayed becomes true on tick 2.
-    // Guard may flick prayers (allowed while delayed), but MUST NOT resend interactLoc while delayed=true.
+    // The server refuses a prayer button and interactLoc while delayed=true, so the guard sends neither.
     step(true);
-    expect(sentActions.some(a => a.type === 'togglePrayer')).toBe(true);
+    expect(sentActions.some(a => a.type === 'togglePrayer')).toBe(false);
     expect(sentActions.filter(a => a.type === 'interactLoc' && a.delayed)).toHaveLength(0);
     // Next tick clears delayed=false (and rock is still up): deferred resend fires cleanly when not delayed.
     step(false);
