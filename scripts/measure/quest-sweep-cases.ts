@@ -126,7 +126,7 @@ function legendsLostCases(): BenchCase[] {
     [LEGENDS_ITEMS.soul, 1], [LEGENDS_ITEMS.mind, 1], [LEGENDS_ITEMS.earth, 60], [LEGENDS_ITEMS.law, 40], [LEGENDS_ITEMS.air, 200], [LEGENDS_ITEMS.water, 100], [LEGENDS_ITEMS.cosmic, 12],
     [LEGENDS_ITEMS.machete, 1], [LEGENDS_ITEMS.bull, 1], [PRAYER_POTION_4, 6], [329, 150]];
   const lost = (name: string, stage: number, bitsNow: number, bank: ReadonlyArray<number>, to: 'B' | 'C' | 'D' | 'E', milestones: readonly string[], map = true): BenchCase => ({
-    key: `extra:legends-lost-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends_e', scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', `LEG_TO=${to}`], timeoutMs: 1_200_000,
+    key: `extra:legends-lost-${name}`, solo: true, script: 'scripts/aio-quester.ts', preset: 'quest_legends_e', scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', `LEG_TO=${to}`], timeoutMs: 1_200_000,
     pass: s => ok(s) && milestones.every(m => new RegExp(`^MILESTONE ${m} `, 'm').test(s)),
     presetConfig: { ...PRESETS.quest_legends_e!, position: { level: 0, x: 3222, z: 3218 }, inventory: [], bank: [...supplies, ...[...bank, ...(map ? [LEGENDS_ITEMS.comp] : [])].map(id => [id, 1] as const)].map(([id, count]) => ({ id, count })),
       skills: { ...PRESETS.quest_legends_e!.skills, Prayer: 83, Magic: 82, Herblore: 68, Agility: 91 }, varps: { ...PRESETS.quest_legends_e!.varps, 139: stage, 140: bitsNow } },

@@ -100,7 +100,7 @@ const ITEM = {
     bar: 2357, hammer: 2347, lockpick: 1523, pick: 1275, soul: 566, mind: 558, earth: 557, law: 563, air: 556, water: 555, cosmic: 564,
     bowl: 721, bowlBless: 722, bowlPure: 726, reed: 727, book: 730, seeds: 735, seedsGerm: 736, weedU: 1525, weed: 1526, ardrigalU: 1527, ardrigal: 1528,
     vialWater: 227, vial: 229, weedSol: 737, ardrigalSol: 738, bravery: 739, rope: 954, orb: 567, crystalA: 741, crystalB: 742, crystalC: 743, heart: 744, heartGlow: 745,
-    dagger: 746, daggerDone: 747, hat: 740, totem: 749, gift: 750,
+    dagger: 746, daggerDone: 747, holyforce: 748, hat: 740, totem: 749, gift: 750,
 };
 const GEMS: Array<[number, number, number]> = [[1611, 2771, 9303], [1609, 2764, 9309], [1605, 2757, 9297], [1603, 2767, 9289], [1601, 2774, 9287], [1607, 2781, 9291], [1613, 2772, 9295]];
 const PRAYER_POT = [...LEGENDS_PRAYER_POTS].reverse();
