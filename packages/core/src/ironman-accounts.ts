@@ -107,9 +107,10 @@ export function nextRetryRepeatMark(stage: string, spent?: string): string {
 
 /**
  * The live repair kinds (packages/fleet/src/live-repair.ts) of an end that a failed stage gives. Only a repair mark
- * starts such a stage again, never a release change.
+ * starts such a stage again, never a release change. A run that failed after a death (`died`) names no stage, so any new
+ * mark is its repair.
  */
-export const FAILED_STAGE_KINDS: ReadonlySet<string> = new Set(['stage-failure', 'repeat-failure']);
+export const FAILED_STAGE_KINDS: ReadonlySet<string> = new Set(['stage-failure', 'repeat-failure', 'died']);
 
 /** The stage that a runner line names as failed: `PLAN_ROW_STEP_FAILED <stage>:`, `REPEAT_FAILURE <stage>:`, `Stage <stage> failed`, `Stopped before <stage>:`. */
 export function failedStageOf(text: string | undefined): string | undefined {

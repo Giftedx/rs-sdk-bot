@@ -22,6 +22,7 @@ import { openQuest } from './quest-lib';
 import { mealIds } from '../../packages/core/src/meals';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { dragonLost } from '../../packages/workers/src/quest/resume';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
@@ -217,6 +218,13 @@ try {
     const resumed = FROM > 0;
     const holds = (...ids: number[]): boolean => resumed && ids.some(id => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e.id === id));
 
+    // A death leaves the pieces, the map, the shield and Melzar's key on its tile, and past %dragonquest 2 the journal
+    // shows only the ship. Until Ned has the map each source gives its item again: Oziach the key (oziach.rs2:122), the
+    // two chests their piece (magic_door.rs2:50, melzars_maze.rs2:160) and the Duke the shield (duke_horacio.rs2:4).
+    const lost = dragonLost(FROM, id => holds(id));
+    const maze = lost.includes(ITEM.part1), needsKey = maze && !q.has(ITEM.melzarKey) && !mazeRoom(q.pos() && { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.pos()!.level });
+    if (lost.length) console.log(`DRAGON_LOST ${JSON.stringify({ from: FROM, lost, key: !needsKey })}`);
+
     // 1. Guildmaster: "Do you know where I could get a Rune Plate mail body?" sets 1.
     if (FROM < 1) {
         await q.talk('guildmaster', /^guild ?master$/i, [/rune plate mail body/i], () => q.sawText(/oziach lives in a hut/i), GUILDMASTER, 40);
@@ -224,7 +232,7 @@ try {
     }
 
     // 2. Oziach: the rune plate talk sets 2; the shield, map pieces 1-3 (the maze key) set the side varps.
-    if (FROM < 2) {
+    if (FROM < 2 || needsKey) {
         // The hut door (loc 1530 at 3070,3515, maps/m47_54.jm2 0 62 59) is on the south wall.
         // Oziach wanders out through the open door. The open door leaf then walls him into the pocket south of the hut
         // ("I can't reach that!" from 1 tile away in 2 of 5 proof runs), so the door is shut when he is outside and
@@ -281,7 +289,7 @@ try {
     // From the west the door is not "entering" (loc 2586 at 3051,9840 is a west wall, maps/m47_153.jm2 0 43 48 "2586 0";
     // door_procs.rs2:83-86), so below %dragon_oracle 3 it says "The door is locked." unless the pack holds all four
     // (magic_door.rs2:9-23).
-    if (FROM < 4 && !holds(ITEM.part3, ITEM.map)) {
+    if ((FROM < 4 || lost.includes(ITEM.part3)) && !holds(ITEM.part3, ITEM.map)) {
         if ((q.pos()?.worldZ ?? 0) < 9000) {
             await q.walk('to mine ladder', [{ x: MINE_LADDER.x, z: MINE_LADDER.z + 1, tol: 1 }]);
             const down = () => q.findLoc(l => /ladder|trapdoor/i.test(l.name) && Math.max(Math.abs(l.x - MINE_LADDER.x), Math.abs(l.z - MINE_LADDER.z)) <= 2);
@@ -320,7 +328,7 @@ try {
     };
     const room = () => { const p = q.pos(); return mazeRoom(p && { x: p.worldX, z: p.worldZ, level: p.level }); };
     const ahead = (r: MazeRoom): boolean => mazeAhead(r, room());
-    if (FROM < 5 && !room() && !holds(ITEM.part1, ITEM.map)) {
+    if ((FROM < 5 || maze) && !room() && !holds(ITEM.part1, ITEM.map)) {
         if (q.canCast('magic:falador_teleport')) await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
         const mine = q.pos();
         if (mine && mine.level === 0 && mine.worldZ >= 9780 && mine.worldZ <= 9900 && mine.worldX >= 2980 && mine.worldX <= 3060) {
@@ -333,20 +341,20 @@ try {
         await keyDoor('maze door', ITEM.melzarKey, MAZE_DOOR.x, MAZE_DOOR.z, { x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z }, () => (q.pos()?.worldX ?? 99999) <= MAZE_DOOR.x - 1);
         await ms(5);
     }
-    if (FROM < 6 && !holds(ITEM.part1, ITEM.map)) {
+    if ((FROM < 6 || maze) && !holds(ITEM.part1, ITEM.map)) {
         if (ahead('rat')) await kill('rat', NPC.rat, ITEM.red);
         if (ahead('rat')) await keyDoor('red door', ITEM.red, 2926, 3253, { x: 2927, z: 3253 }, () => (q.pos()?.worldX ?? 99999) <= 2925);
         if (ahead('red')) await q.dash('to rat ladder', 2928, 3255, 1, 25);
         if (ahead('red')) await q.climb('rat ladder up', ladder(/climb-up/i, { x: 2928, z: 3256 }), /climb-up/i, levelIs(1));
         await ms(6);
     }
-    if (FROM < 7 && !holds(ITEM.part1, ITEM.map)) {
+    if ((FROM < 7 || maze) && !holds(ITEM.part1, ITEM.map)) {
         if (ahead('ghost')) await kill('ghost', NPC.ghost, ITEM.orange);
         if (ahead('ghost')) await keyDoor('orange door', ITEM.orange, 2931, 3253, { x: 2930, z: 3253 }, () => (q.pos()?.worldX ?? 0) >= 2931);
         if (ahead('orange')) await q.climb('ghost ladder up', ladder(/climb-up/i, { x: 2934, z: 3254 }), /climb-up/i, levelIs(2));
         await ms(7);
     }
-    if (FROM < 8 && !holds(ITEM.part1, ITEM.map)) {
+    if ((FROM < 8 || maze) && !holds(ITEM.part1, ITEM.map)) {
         if (ahead('skeleton')) await kill('skeleton', NPC.skeleton, ITEM.yellow);
         if (ahead('skeleton')) await keyDoor('yellow door', ITEM.yellow, 2924, 3249, { x: 2924, z: 3250 }, () => (q.pos()?.worldZ ?? 99999) <= 3249);
         if (ahead('yellow')) await q.dash('to ladder room', 2939, 3240, 1, 40);
@@ -355,7 +363,7 @@ try {
         if (ahead('cellar ladder')) await q.climb('basement ladder', ladder(/climb-down/i, { x: 2932, z: 3240 }, 5), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await ms(8);
     }
-    if (FROM < 9 && !holds(ITEM.part1, ITEM.map)) {
+    if ((FROM < 9 || maze) && !holds(ITEM.part1, ITEM.map)) {
         await setPfm(true);
         if (ahead('zombie')) await kill('zombie', NPC.zombie, ITEM.blue);
         if (ahead('zombie')) await keyDoor('blue door', ITEM.blue, 2931, 9643, { x: 2931, z: 9643 }, () => (q.pos()?.worldX ?? 99999) <= 2930);
@@ -376,7 +384,7 @@ try {
         await searchChest('maze chest', { x: 2935, z: 9657 }, ITEM.part1);
         await setPfm(false);
     }
-    if (FROM < 9 && room()) {
+    if ((FROM < 9 || maze) && room()) {
         // The next stop is Port Sarim (dragonShipFirst) or, with no law rune, a walk to Lumbridge. The walker finds no
         // route out of the chest room (hosted run 47517004111: "no route to 3221,3218,0" from 2935,9656): every key door
         // shut behind the player and took its key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
@@ -403,7 +411,7 @@ try {
     };
     const stairs = (re: RegExp) => () => q.findLoc(l => /stair/i.test(l.name) && Math.max(Math.abs(l.x - 3205), Math.abs(l.z - 3209)) <= 3 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
     const doDuke = async (): Promise<void> => {
-        if ((FROM >= 10 && !resail) || holds(ITEM.shield)) return;
+        if ((FROM >= 10 && !resail && !lost.includes(ITEM.shield)) || holds(ITEM.shield)) return;
         if (q.canCast('magic:lumbridge_teleport')) await tele('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
         await q.walk('to castle stairs', [{ x: 3206, z: 3210, tol: 1 }]);
         await q.climb('castle stairs up', stairs(/climb-up/i), /climb-up/i, levelIs(1));

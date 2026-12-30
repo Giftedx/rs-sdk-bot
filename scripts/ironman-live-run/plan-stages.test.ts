@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
-import { COIN_FARMS, coinFarmAgain, SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { COIN_FARMS, resumeBeforeFarm, coinFarmAgain, SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -2263,6 +2263,20 @@ test('a step that spent the farmed coins and then lacks a few gets one more farm
     expect(coinFarmAgain(0, feud, lacks(0), view(0))).toContain('thieving knights TARGET_COINS=600 ');
     expect(coinFarmAgain(1, feud, lacks(576), view(576))).toContain('thieving knights TARGET_COINS=');
     expect(coinFarmAgain(COIN_FARMS, feud, lacks(576), view(576))).toBeNull();
+});
+
+test('an account without a purse gets a new one: a shop said no, or a resumed quest starts at a step without a price', () => {
+    const view = (coins: number) => ({
+        ...parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: coins }] }, 'Solo')!,
+        startedQuests: new Set(["hero's quest"]),
+    });
+    // cut-sweep --die heroes-quest@35: hero-prep walked from shop to shop for 1,900 ticks with 0 coins.
+    const said = "RESULT fail hero-prep kit short  xp= at=2946,3368,0 ticks=1905 msgs=You don't have enough coins. / You don't have enough coins.";
+    expect(coinRepairStep('scripts/route/hero-prep.ts', said, view(0), 747)).toContain('thieving knights TARGET_COINS=');
+    expect(coinRepairStep('scripts/route/hero-prep.ts', said, view(5_000), 747)).toBeNull();
+    const steps = (PLAN_ROWS['heroes-quest'] as { steps: RowStep[] }).steps;
+    expect(resumeBeforeFarm(steps, view(0), () => 0)).toBe(0);
+    expect(resumeBeforeFarm(steps, view(5_000), () => 0)).toBeGreaterThan(0);
 });
 
 test('a step that found no coins gets a farm step for them, and any other failure gets none', () => {

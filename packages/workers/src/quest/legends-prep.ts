@@ -13,6 +13,7 @@ import {
     knifeCut,
     pickKnifeResetLog,
 } from '../gather/knife-reset';
+import { glassMenu } from '../bank-artisan/glass-menu';
 import { idleCutDue, rockCycle, SWING_TICKS } from '../gather/rock-cycle';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
@@ -1480,7 +1481,7 @@ export async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Rec
         }
     }
     const blown = await makeFromMenu(
-        q.s, componentId('skill_multi3:make1_c'),
+        q.s, componentId(glassMenu('stafforb')),
         async () => q.useOnItem(LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass), () => q.has(LEGENDS_ITEMS.orb),
     );
     if (!blown) await q.fail('failed crafting Unpowered orb');
@@ -2580,6 +2581,30 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
         await q.walk('to obli shilo store', [{ ...OBLI_SHILO_STORE, tol: 1 }]);
     }
     await buyFromNpcShop(q, /^obli$/i, specs);
+}
+
+/**
+ * After a death the map, the machete and the bull roarer can lie on the ground. A run that goes on needs the first two to
+ * cut through the jungle, so it goes back to the guild for them (radimus_erkle.rs2 radimus_erkle_lost_map: an empty map
+ * for 30 coins). False when the pack or the bank has both. True with the kit of segment A in the pack, at the guild gate.
+ */
+export async function legendsFieldKitAgain(q: QuestPrepHandle): Promise<boolean> {
+    if (legendsGuildDone(q.has)) return false;
+    let bank = await openBankChecked(q, 'legends field kit bank');
+    const owned = (id: number) => q.has(id) || (bank[id] ?? 0) > 0;
+    if (legendsGuildDone(owned)) {
+        await closeBankChecked(q);
+        return false;
+    }
+    console.log(`LEGENDS_FIELD_KIT ${JSON.stringify({ map: owned(LEGENDS_ITEMS.map) || owned(LEGENDS_ITEMS.comp), machete: owned(LEGENDS_ITEMS.machete), coins: q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) })}`);
+    await depositAllExcept(q, new Set());
+    await equipBestCombatGear(q, bankCounts(q.s));
+    bank = await openBankChecked(q, 'legends field kit bank');
+    await depositAllExcept(q, new Set());
+    await withdrawIdsChecked(q, shiloSwapLoadout('A', bankCounts(q.s), true));
+    q.keepForQuest?.(LEGENDS_RUNE_WALL);
+    await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
+    return true;
 }
 
 /** The gems that the Gem Merchant's shelf lacks, by the shop record and by this account's own visit. */

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { dragonLost, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -690,7 +690,13 @@ describe('dragon', () => {
             expect(dragonHeld(10)).toEqual([]);
             expect(dragonHeld(22)).toEqual([1542, 1537, 1535, 1540]);
             expect(dragonHeld(21)).toEqual([1542, 1537, 1535, 1540]);
-            expect(dragonHeld(70)).toEqual([1535, 1536, 1537, 1538, 1540]);
+            expect(dragonHeld(70)).toEqual([1535, 1536, 1537, 1538, 1542, 1540]);
+            // A death on the ship: the journal shows stage 70, and the pack holds no piece, no map and no shield.
+            expect(dragonLost(12, id => id === 1536)).toEqual([1535, 1537, 1540]);
+            expect(dragonLost(12, id => id === 1538 || id === 1540)).toEqual([]);
+            expect(dragonLost(14, () => false)).toEqual([1540]);
+            expect(dragonLost(4, () => false)).toEqual([]);
+            expect(dragonLost(15, () => false)).toEqual([]);
             expect(dragonHeld(90)).toEqual([1540]);
             expect(dragonSpent(22)).toEqual([]);
             expect(dragonSpent(23)).toEqual([1907, 1791, 301, 950]);
@@ -748,7 +754,7 @@ describe('dragon', () => {
             expect(dragonStart(80, noShield)).toBeUndefined();
             expect(dragonStart(80, hasShield)).toBeUndefined();
             const dragonSrc = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-dragon.ts'), 'utf8');
-            expect(dragonSrc).toContain('if ((FROM >= 10 && !resail) || holds(ITEM.shield)) return;');
+            expect(dragonSrc).toContain('if ((FROM >= 10 && !resail && !lost.includes(ITEM.shield)) || holds(ITEM.shield)) return;');
             expect(dragonSrc).toContain('if (FROM < 10) await ms(10);');
         });
 

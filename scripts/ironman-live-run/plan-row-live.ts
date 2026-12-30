@@ -848,6 +848,10 @@ export const SLAYER_REPAIR_COINS = 3_000;
  * that other players keep low costs more, so the last purchase of the row can find no coins. `rowFloor` is what the open
  * quests of the row still spend: one trip pays them all. Null for any other failure.
  */
+/** With fewer coins than this an account buys nothing: a death took its purse. */
+export const EMPTY_PURSE = 100;
+/** The purse that an account with none gets when the row names no price. */
+const PURSE_REFILL = 1_000;
 export function coinRepairStep(text: string, result: string, view: AccountView | null, rowFloor = 0): string | null {
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
@@ -856,10 +860,11 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     const slayer = /\bSlayer stock, cash or pack space short for \d+: want (\d+) stock (\d+) price (\d+) coins (\d+)/.exec(result)?.slice(1).map(Number);
     const slayerUnpaid = /\bSlayer bank lacks fare and supply reserve\b/.test(result)
         || !!slayer && slayer[1]! >= slayer[0]! && slayer[2]! > 0 && slayer[0]! * slayer[2]! + 60 > slayer[3]!;
-    if (!missing && !withdraw && !unpaid && !slayerUnpaid) return null;
+    const broke = /\bYou don't have enough coins\b/.test(result) && !!view?.bankObserved && view.coins < EMPTY_PURSE;
+    if (!missing && !withdraw && !unpaid && !slayerUnpaid && !broke) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
-    const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view, REPAIR_MEN_COIN_MAX);
+    const farm = coinFarmStep(missing || withdraw || broke ? Math.max(need, rowFloor, broke ? PURSE_REFILL : 0) : need, view, REPAIR_MEN_COIN_MAX);
     return farm && !('error' in farm) ? farm.text : null;
 }
 
@@ -1340,6 +1345,8 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
         if (name === 'legends quest' && view.coins < legendsRowCoins(Object.fromEntries(view.ownedCounts ?? []), true, view.rubySoldOut)) return 0;
         const sweep = sweepQuestName(step.text);
         if (sweep && sweepFloor(sweep) > view.coins) return 0;
+        // A step without a price of its own (hero-prep.ts) walks from shop to shop with an empty purse.
+        if (!sweep && view.coins < EMPTY_PURSE) return 0;
     }
     return quest === undefined ? 0 : steps.length;
 }

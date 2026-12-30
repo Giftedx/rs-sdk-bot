@@ -504,17 +504,8 @@ try {
     };
     const questFlag = () => questFlags((q.s as any).client)?.find(f => /^legends'? quest$/i.test(f.name))?.state ?? 'unknown';
     const questStarted = () => questFlag() === 'started';
-    // ---- A: guild, map, Gujuo ----
-    const segA = async () => {
-        if (inCave()) await escapeCave();
-        if (AT) await toOpenGround();
-        if (SOLO && !process.env.LEG_SKIP_PREP && !(AT && legendsKitHeld('A', owns))) {
-            await beltNorth('out A');
-            await (await loadPrep()).prepSoloSegA(q as any);
-        }
-        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
-        q.keepForQuest(LEGENDS_RUNE_WALL);
-        if (PREP_ONLY) return;
+    // The notes and the machete from the guild, the way to Shilo, and the map of the jungle.
+    const mapTheJungle = async () => {
         if (!legendsGuildDone(q.has)) {
             if (AT && q.cheb(2728, 3350) > 30) await q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 });
             // legends_guard.rs2:98-107 runs ~forcemove(2729,3348) + p_delay(0) + p_teleport(2728,3350) (5 ticks after if_close).
@@ -524,7 +515,7 @@ try {
                 () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = legendsGuardToAsk(npcsOf(NPC.guards)); return n ? talkTo(n) : undefined; }, 6, 6));
             q.milestone('gate');
             await walk('study', { x: 2725, z: 3369 }, 1);
-            await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
+            if (!q.has(ITEM.map) && !q.has(ITEM.comp)) await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/, /^Terrible, I lost my map of the Kharazi Jungle\.$/, /^Yes, I'll pay for it\.$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
             q.milestone('notes');
             for (let k = 0; k < 8 && !q.has(ITEM.machete); k++) {
                 await q.guard('cupboard');
@@ -591,6 +582,19 @@ try {
         if (!q.has(ITEM.comp)) await q.fail('map not complete');
         q.milestone('map');
         await takeBullroarer();
+    };
+    // ---- A: guild, map, Gujuo ----
+    const segA = async () => {
+        if (inCave()) await escapeCave();
+        if (AT) await toOpenGround();
+        if (SOLO && !process.env.LEG_SKIP_PREP && !(AT && legendsKitHeld('A', owns))) {
+            await beltNorth('out A');
+            await (await loadPrep()).prepSoloSegA(q as any);
+        }
+        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
+        q.keepForQuest(LEGENDS_RUNE_WALL);
+        if (PREP_ONLY) return;
+        await mapTheJungle();
         await beltSouth('in 2819', 2819);
         const m = mark();
         await gujuo('gujuo rescue', [/^I was hoping to attract the attention of a native\.$/, /^I want to develop friendly relations with your people\.$/,
@@ -1407,6 +1411,8 @@ try {
                 console.log(`LEG_JOURNAL ${JSON.stringify({ stage, from: entry.from, env: entry.env ?? null, at: { x: x(), z: z(), level: q.lvl() }, cave: caveStep() })}`);
             }
         }
+        // The guild takes the map in stage 45, and an account in the jungle or in the caves holds what it needs there.
+        if (SOLO && AT >= 5 && AT < 45 && !inCave() && !inLowerCaves() && !inJungle() && await (await loadPrep()).legendsFieldKitAgain(q as any)) await mapTheJungle();
         for (let i = FROM; i <= TO; i++) await segs[i]!();
         await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone} relogs=${relogs} played=${played + q.T()}`);
     }

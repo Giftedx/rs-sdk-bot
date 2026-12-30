@@ -123,6 +123,15 @@ test('recovery: a far tile uses the planned walk', async () => {
     expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
 });
 
+test('recovery: a runner drops its goods past the last tile with Hitpoints', async () => {
+    const w = world();
+    for (const g of w.st.groundItems) { g.x += 2; g.z -= 1; }
+    w.st.groundItems.push({ id: ORE, count: 1, x: at.x, z: at.z, distance: 0 });
+    const result = recoverDeath(w.s, death(0), { walk: async () => ({ ok: true }), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
+    expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
+});
+
 test('recovery: a stronger hunter at the tile stops it before any pickup', async () => {
     const w = world();
     w.st.player.combatLevel = 3;

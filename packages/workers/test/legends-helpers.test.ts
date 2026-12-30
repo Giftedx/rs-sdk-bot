@@ -1594,8 +1594,8 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
             scimitar,
         ], []);
-        // The glass menu is a chat box (chat.rs2 skill_multi3): its buttons are options of the dialog, not a modal window.
-        const orbButton = componentId('skill_multi3:make1_c');
+        // The glass menu is a chat box (glass.rs2 craft_glass_interface): its buttons are options of the dialog, not a modal window.
+        const orbButton = componentId('glass_crafting:com_11');
         let menu = false;
         q.useOnItem = async () => { menu = true; };
         q.s.sdk.getDialog = () => ({ isOpen: menu, options: menu ? [{ text: 'Orb', componentId: orbButton }] : [] });

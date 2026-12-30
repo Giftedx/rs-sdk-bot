@@ -27,6 +27,8 @@ export const RESPAWN_TICKS = 20, PICKUP_TICKS = 8, PICKUP_TRIES = 3;
 // A death tile this near (same level) gets one plain walk first: on the bench goTo stood 37 ticks before it moved
 // for an 11-tile walk (extra:death-recovery, respawn=6 walk=49). The planned walk runs only when the plain one fails.
 export const NEAR_WALK = 20;
+// The drop lands where the server stopped the player: a runner covers one more step after the last state with Hitpoints.
+export const DROP_DRIFT = 3;
 const WEAR = /^(wield|wear)$/i;
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
@@ -114,9 +116,15 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
     } finally { off(); walk = s.tick() - begin; }
     const q = s.sdk.getState()?.player;
     if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` now=${q ? `${q.worldX},${q.worldZ},${q.level}` : '?'} reason=${walked.reason ?? 'not-there'}${walked.detail ? ` detail=${walked.detail.slice(0, 160)}` : ''}`);
-    // Our own items on the tile, the most valuable first.
+    // The pile nearest the death tile that holds most kinds of our own items, the most valuable item first.
     const ours = new Set([...d.pack.map(i => i.id), ...d.worn]);
-    const piles = ((s.sdk.getState()?.groundItems ?? []) as any[]).filter(g => g.x === d.at.x && g.z === d.at.z && ours.has(g.id))
+    const byTile = new Map<string, any[]>();
+    for (const g of (s.sdk.getState()?.groundItems ?? []) as any[]) {
+        if (!ours.has(g.id) || cheb(g, d.at) > DROP_DRIFT) continue;
+        const key = `${g.x},${g.z}`;
+        byTile.set(key, [...byTile.get(key) ?? [], g]);
+    }
+    const piles = ([...byTile.values()].sort((a, b) => b.length - a.length || cheb(a[0], d.at) - cheb(b[0], d.at))[0] ?? [])
         .sort((a, b) => unitValue(b.id, o.tables) * b.count - unitValue(a.id, o.tables) * a.count);
     let picked = 0;
     for (const g of piles) {
