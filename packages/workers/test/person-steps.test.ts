@@ -8,7 +8,7 @@ import { personGoodHeld, playPersonSteps } from '../../../scripts/ironman-live-r
 import { personSteps } from '../../../scripts/ironman-live-run/plan-stages';
 import { loadProvision, saveProvision } from '../../../scripts/ironman-live-run/provision-receipt';
 
-const MM = 'plan-18-monkey-madness', ORE = 'scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=gold-alkharid';
+const MM = 'plan-18-monkey-madness', ORE = 'scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=rimmington';
 const BAR = 'scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORE_RESERVE=0 ORDER_MODE=exact', SETTING = `${MM}:1|444:1 ${ORE}|2357:1 ${BAR}`;
 
 /** The rows of the order that the next account plays. */

@@ -812,11 +812,17 @@ export function oreProfileItemId(profile: OreProfile): number | undefined {
     return undefined;
 }
 
+/** The names that ORE_SITE takes, by profile. */
+const ORE_SITES: Partial<Record<OreProfile, readonly string[]>> = { coal: ['barbarian', 'mining-guild', 'falador'], gold: ['alkharid', 'al-kharid', 'rimmington', 'crafting-guild'] };
+
+/** The mine and the bank of a profile. Throws on a site that the profile does not have. */
 export function resolveOreArea(
     profile: OreProfile,
     opts: { miningLevel?: number; craftingLevel?: number; hasBrownApron?: boolean; siteOverride?: string } = {},
 ): { mine: { x: number; z: number; level: number }; bank: { x: number; z: number; level: number } } {
     const site = opts.siteOverride?.trim().toLowerCase();
+    const sites = ORE_SITES[profile] ?? [];
+    if (site && !sites.includes(site)) throw new Error(`ORE_SITE=${site} is no ${profile} site: ${sites.join(', ') || 'none'}`);
     if (profile === 'mixed') return ORE_AREAS.mixed;
     if (profile === 'clay') return ORE_AREAS.clay;
     if (profile === 'coal') {
