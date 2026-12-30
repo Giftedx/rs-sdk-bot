@@ -162,8 +162,8 @@ describe('Regicide goes on where the account stands', () => {
     });
 });
 
-// Hosted run 52807128577, regicide@38 seed 8: the guard of the old camp left after 500 ticks, the script took him for dead, and
-// four clicks on the crossing at 2188,3171 only called the camp guard.
+// A guard of the old camp who left looks the same as a dead one, and below stage 9 the server lets no one pass: a click on the
+// crossing at 2188,3171 only calls the camp guard.
 test('the crossing of the Tyras camp fights the guard that the server calls below stage 9', async () => {
     const server = (stage: number, leaves = 0) => {
         const seen: string[] = [];
