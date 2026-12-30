@@ -138,7 +138,7 @@ describe('healStep', () => {
 test('a needed item that a shelf ran out of is bought at the same counter after a logged-out restock, 12 looks at most', () => {
     noteShelf('ThinShelf', { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ id: 175, name: 'Antipoison(3)', count: 0 }] }, 1_000);
     const fail = 'RESULT fail crest-prep Jiminua sold 1 antipoison too few  xp=magic=1 died=false msgs=You pay the 30 coins...';
-    const ask = (result = fail, step: RowSpec['steps'][number] | null = { text: 'scripts/route/crest-prep.ts' }, since = 900) => shelfWait('ThinShelf', step, result, since);
+    const ask = (result = fail, step: Parameters<typeof shelfWait>[1] = { text: 'scripts/route/crest-prep.ts' }, since = 900) => shelfWait('ThinShelf', step, result, since);
     const first = ask()!;
     expect(first.buy).toBe('scripts/route/shelf-buy.ts SHOP=jiminuas-jungle-store ITEM=175 COUNT=1');
     expect(parseWaitOffline(first.result)).toBe(152);
