@@ -2608,6 +2608,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     // and Horror from the Deep's planks, tar, sand, seaweed, soda ash and molten glass from Varrock east.
     { key: 'extra:sweep-doric-mine-alkharid', script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_doric!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [{ id: 1265, count: 1 }] } },
+    // Peer and Koschei with a dose of super attack and super strength (quest-viking.ts KOSCHEI_POTIONS) or with none.
+    ...(['plain', 'boost'] as const).map((mode): BenchCase => ({ key: `extra:viking-koschei-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking_peer', scriptArgs: ['viking', 'VK_FROM=peer'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_viking_peer!, inventory: [...(PRESETS.quest_viking_peer!.inventory ?? []), ...(mode === 'boost' ? [149, 161].map(id => ({ id, count: 1 })) : [])] } })),
     { key: 'extra:sweep-viking-gather-catherby', script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_viking!, position: { x: 2807, z: 3441, level: 0 }, inventory: (PRESETS.quest_viking!.inventory ?? []).filter(i => i.id !== 1917 && i.id !== 1957) } },
     // A live resume at the Draugen: the quest items banked at Seers' Village, as IronKilt's after a failed Draugen start.

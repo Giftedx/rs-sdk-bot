@@ -250,6 +250,11 @@ export function koscheiEatBelow(prayerPoints: number, protectHp = KOSCHEI_PROTEC
 }
 /** The Hitpoints from which the Draugen (at most 7 a hit) meets no Protect from Melee: what it takes, form 4 need not. */
 export const DRAUGEN_PROTECT_HP = 50;
+/**
+ * The potions that Koschei's first three forms take a dose of, the fewest doses first. Peer banks the pack, so the bot drinks
+ * before it talks to him. A boost falls one level in 100 ticks. Practice: extra:viking-koschei-boost, extra:viking-koschei-plain.
+ */
+export const KOSCHEI_POTIONS: Readonly<Record<'Attack' | 'Strength', readonly number[]>> = { Attack: [149, 147, 145, 2436], Strength: [161, 159, 157, 2440] };
 /** The prayer points that the Draugen fight leaves for Koschei: his first three forms use about 80. */
 export const VIKING_KOSCHEI_POINTS = 80;
 /** The prayer points short of full that are worth the 16 ticks to the church of Seers' Village. */
@@ -820,6 +825,11 @@ try {
             if (!f) break;
             await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
+        }
+        for (const [name, ids] of inside ? [] : Object.entries(KOSCHEI_POTIONS)) {
+            const id = ids.find(i => q.has(i)), before = q.s.sdk.getSkill(name)?.level ?? 0;
+            if (id === undefined) continue;
+            await q.step(`drink ${name}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' }), () => (q.s.sdk.getSkill(name)?.level ?? 0) > before, 4, 2);
         }
         if (!inside) await talk('peer start', 'peer', [BECOME, YES], () => (q.inv().length === 0) && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0));
         q.milestone('banked');
