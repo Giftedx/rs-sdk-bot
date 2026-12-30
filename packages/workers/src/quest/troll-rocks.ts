@@ -35,6 +35,21 @@ export function spareBootsPickup(piles: number, age: number): 'take' | 'wait' | 
     return piles === 1 ? 'take' : 'wait';
 }
 
+/**
+ * The stone balls of Death Plateau that do not lie on their place of the mechanism yet. A placed ball lies there for 1,000
+ * ticks (quest_death.rs2 `death_place_stone`), also after a death. It must stay: the place takes no second ball, and after a
+ * login nothing shows that the pile is the account's own, so the loot guard refuses it.
+ */
+export const ballsToBring = <B extends { id: number; to: { x: number; z: number } }>(balls: readonly B[], ground: readonly { id: number; x: number; z: number }[]): B[] =>
+    balls.filter((b) => !ground.some((g) => g.id === b.id && g.x === b.to.x && g.z === b.to.z));
+
+/**
+ * Who comes before Dunstan's spikes when the climbing boots are lost. Tenzing gives them again only after Dunstan has the
+ * certificate (death_sherpa.rs2 `^death_given_cert`, map 5).
+ */
+export const climbingBootsAgain = (map: number, held: boolean): ('certificate' | 'tenzing')[] =>
+    held ? [] : map < 5 ? ['certificate', 'tenzing'] : ['tenzing'];
+
 /** True when Falador Teleport to the bank for the next quest's kit can be cast (Magic 37; 1 law, 3 air, 1 water). */
 export const castsFaladorExit = (magic: number, count: (id: number) => number): boolean =>
     magic >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;

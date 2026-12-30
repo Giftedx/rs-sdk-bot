@@ -242,3 +242,21 @@ test('without a meal the account fights Arrg under the prayer, and teleports at 
     expect(plan).toBeGreaterThan(0);
     expect(plan).toBeLessThan(script.indexOf('q.converse([/i am here to kill you/i]'));
 });
+
+// Death plays of qp-troll-chain at ticks 638 and 865, seed 7.
+test('a stone ball that lies on its place of the mechanism is not brought again', async () => {
+    const { ballsToBring } = await import('../src/quest/troll-rocks');
+    const blue = { id: 3110, to: { x: 2894, z: 3562 } }, yellow = { id: 3111, to: { x: 2895, z: 3562 } };
+    const spawns = [{ id: 3110, x: 2893, z: 3564 }, { id: 3111, x: 2893, z: 3561 }];
+    expect(ballsToBring([blue, yellow], spawns)).toEqual([blue, yellow]);
+    expect(ballsToBring([blue, yellow], [...spawns, { id: 3110, x: 2894, z: 3562 }])).toEqual([yellow]);
+    // Another ball on the place of the blue one does not count.
+    expect(ballsToBring([blue], [{ id: 3111, x: 2894, z: 3562 }])).toEqual([blue]);
+});
+
+test('Dunstan gets the certificate before Tenzing replaces lost climbing boots', async () => {
+    const { climbingBootsAgain } = await import('../src/quest/troll-rocks');
+    expect([2, 3, 4].map((map) => climbingBootsAgain(map, false))).toEqual([['certificate', 'tenzing'], ['certificate', 'tenzing'], ['certificate', 'tenzing']]);
+    expect(climbingBootsAgain(5, false)).toEqual(['tenzing']);
+    expect([0, 4, 5].map((map) => climbingBootsAgain(map, true))).toEqual([[], [], []]);
+});

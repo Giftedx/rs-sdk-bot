@@ -152,7 +152,8 @@ export function favourKit(stage: number, multi: number, held: Counts): KitNeed[]
     add('steel', [I.steel], (stage < FAVOUR.apothecary ? 3 : 0) + bar(I.steel));
     add('bronze', [I.bronze], bar(I.bronze));
     add('iron', [I.iron], bar(I.iron));
-    if (stage < FAVOUR.teaMade && held(I.tea) === 0) {
+    // A player can brew at each stage from the lesson on (guthix_rest.rs2), so a tea that a death took is made again.
+    if (stage <= FAVOUR.teaMade && held(I.tea) === 0) {
         const cup = TEA_CUPS.find(id => held(id) > 0);
         const herbs = cup !== undefined ? teaHerbsLeft(cup)! : [I.guam, I.guam, I.marentill, I.harralander];
         const want = (id: number) => herbs.filter(h => h === id).length;

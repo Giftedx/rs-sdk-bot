@@ -14,7 +14,7 @@
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { deathJournalStage } from '../../packages/workers/src/quest/resume';
-import { castsFaladorExit, nextSweep, spareBootsPickup, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
+import { ballsToBring, castsFaladorExit, climbingBootsAgain, nextSweep, spareBootsPickup, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
 import { closeBankChecked, coinsMissing, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest, readQuestJournalStage } from './quest-lib';
 
@@ -34,8 +34,9 @@ const STILE = { id: 3730, x: 2817, z: 3562 };
 const DUNSTAN = { x: 2919, z: 3574 };
 const SCOUT = { x: 2864, z: 3609 };             // in zone 0_44_56_48_24 (2864-2871,3608-3615)
 const ITEM = { ale: 1905, blurberry: 2064, premadeBlurberry: 2028, coins: 995, iou: 3103, combo: 3102, map: 3104, boots: 3105, spiked: 3107, cert: 3114, iron: 2351 };
-// Ball, its ground spawn (x 2893) and its mechanism tile: Blue W of Yellow, Red N of Blue, Purple E of Red, Green N of
+// Ball, its ground spawn (z; x is BALL_X) and its mechanism tile: Blue W of Yellow, Red N of Blue, Purple E of Red, Green N of
 // Purple (quest_death.rs2:37-44,92-93).
+const BALL_X = 2893;
 const BALLS = [
     { id: 3110, from: 3564, to: { id: 3676, x: 2894, z: 3562 } },  // blue
     { id: 3111, from: 3561, to: { id: 3676, x: 2895, z: 3562 } },  // yellow
@@ -55,7 +56,6 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? l;
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
-    const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
     const climbNear = (x: number, zz: number, re: RegExp) => () => q.findLoc(l => Math.abs(l.x - x) <= 2 && Math.abs(l.z - zz) <= 2 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
     const npcTalk = (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks = 80, holdOpen?: () => boolean) => q.talk(label, re, pats, ok, home, ticks, false, undefined, undefined, holdOpen);
     const c: any = (q.s as any).client;
@@ -243,23 +243,21 @@ try {
     await innDown();
     if (equip < 70) {
         await q.walk('to balls', [{ x: 2909, z: 3550, tol: 2 }, { x: 2893, z: 3561, tol: 0 }]);
-        if (q.inv().length <= 23) {
-            const takeOrder = [...BALLS].sort((a, b) => a.from - b.from);
-            for (const b of takeOrder) {
-                await q.step(`take ball ${b.id}`, () => { const g = ground(b.id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
+        const unlocked = () => q.msgCount(/equipment room door has unlocked/i) > 0;
+        const take = (b: typeof BALLS[number]) => q.step(`take ball ${b.id}`, () => { const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === b.id && o.x === BALL_X && o.z === b.from); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
+        const place = (b: typeof BALLS[number]) => q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
+        // A ball from before a death can vanish while the others come: the second round brings it again.
+        for (let round = 0; round < 2 && !unlocked(); round++) {
+            const open = ballsToBring(BALLS, q.st()?.groundItems ?? []);
+            if (q.inv().length <= 23) {
+                for (const b of [...open].sort((a, b) => a.from - b.from)) await take(b);
+                for (const b of [BALLS[2]!, BALLS[4]!, BALLS[3]!, BALLS[1]!, BALLS[0]!]) if (open.includes(b)) await place(b);
+            } else {
+                for (const b of open) { await take(b); await place(b); }
             }
-            const placeOrder = [BALLS[2]!, BALLS[4]!, BALLS[3]!, BALLS[1]!, BALLS[0]!];
-            for (const b of placeOrder) {
-                await q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
-            }
-        } else {
-            for (const b of BALLS) {
-                await q.step(`take ball ${b.id}`, () => { const g = ground(b.id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
-                await q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
-            }
+            await q.waitUntil(unlocked, 4);
         }
-        await q.waitUntil(() => q.msgCount(/equipment room door has unlocked/i) > 0, 4);
-        if (q.msgCount(/equipment room door has unlocked/i) === 0) await q.fail('door not unlocked');
+        if (!unlocked()) await q.fail('door not unlocked');
         q.milestone(70);
     }
 
@@ -291,7 +289,13 @@ try {
         await closeDlg();
     }
     if (map < 6 && !q.has(ITEM.spiked)) {
-        if (map >= 5 && !q.has(ITEM.boots)) {
+        const again = climbingBootsAgain(map, q.has(ITEM.boots));
+        if (again.includes('certificate')) {
+            await toDunstan();
+            await npcTalk('dunstan certificate', /^dunstan$/i, [], () => !q.has(ITEM.cert), DUNSTAN);
+            await closeDlg();
+        }
+        if (again.includes('tenzing')) {
             await toTenzing();
             await npcTalk('tenzing reclaim boots', /^tenzing$/i, [], () => q.has(ITEM.boots), TENZING);
             await closeDlg();

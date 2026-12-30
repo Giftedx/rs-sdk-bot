@@ -4,6 +4,7 @@ import { coverNeeded, handItem, FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 import { converseDialogue } from '../../../scripts/generated/quest-lib';
+import { findLongPath, getDoorAt, isTileWalkable } from '../../../vendor/rs-sdk/sdk/pathfinding';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const kit = (stage: number, multi = 0, held = pack()) => Object.fromEntries(favourKit(stage, multi, held).map(n => [n.key, n.count]));
@@ -40,7 +41,8 @@ describe('One Small Favour state', () => {
     test('the kit of a fresh start, and what each state no longer needs', () => {
         expect(kit(0)).toEqual({ steel: 4, bronze: 1, iron: 1, guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.apothecary).steel).toBe(1);
-        expect(kit(FAVOUR.teaMade)).toEqual({ steel: 1, bronze: 1, iron: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
+        expect(kit(FAVOUR.teaMade, 0, pack(I.tea))).toEqual({ steel: 1, bronze: 1, iron: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
+        expect(kit(FAVOUR.pilot)).toEqual({ steel: 1, bronze: 1, iron: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.lightsFixed).chisel).toBeUndefined();
         expect(kit(FAVOUR.vaneFixed)).toEqual({ pot: 1, cages: 5 });
         expect(kit(FAVOUR.horvikCages)).toEqual({ cages: 5 });
@@ -100,6 +102,33 @@ describe('One Small Favour state', () => {
         expect(['marentill', 'harralander', 'bowl', 'cup'].filter(k => k in needs)).toEqual([]);
         expect(TEA_CUPS.every(id => teaHerbsLeft(id)!.length > 0)).toBe(true);
         expect(kit(FAVOUR.vaneParts, 1 << 22, pack(I.pillarFixed))).toEqual({ steel: 1, hammer: 1, pot: 1, cages: 5 });
+    });
+
+    // guthix_rest.rs2 refuses a brewer only below favour_tea, and favour_bleemadge.rs2 takes any cup of the tea up to favour_tea_made.
+    test('a tea that a death took on the way to the pilot is made again', () => {
+        expect(kit(FAVOUR.teaMade)).toMatchObject({ guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1 });
+        const text = readFileSync(new URL('../../../scripts/generated/quest-favour.ts', import.meta.url), 'utf8');
+        const pilot = text.slice(text.indexOf("[F.pilot, 'pilot'"), text.indexOf("[F.arhein, 'arhein'"));
+        expect(pilot).toContain('await tea();');
+        expect(pilot).not.toContain('q.fail');
+        // The stage is past teaMade already, so the brewing ends with the tea in the pack.
+        expect(text).toContain('k < 6 && !held(ITEM.tea)');
+    });
+
+    // The yard gates and both doors of the house can be shut. A walk that ends in the yard then has no door in reach to Seth.
+    test('each tile where the walk to Seth can end is inside his house', () => {
+        const text = readFileSync(new URL('../../../scripts/generated/quest-favour.ts', import.meta.url), 'utf8');
+        const [x, z, tol] = /^const SETH: Spot = \{ x: (\d+), z: (\d+)(?:, tol: (\d+))? \};/m.exec(text)!.slice(1).map(n => Number(n ?? 3)) as [number, number, number];
+        const doors = [getDoorAt(0, 3225, 3293)!, getDoorAt(0, 3230, 3291)!];
+        const outside: string[] = [];
+        for (let dx = -tol; dx <= tol; dx++) for (let dz = -tol; dz <= tol; dz++) {
+            const to = { x: x + dx, z: z + dz };
+            if ((!dx && !dz) || !isTileWalkable(0, to.x, to.z)) continue;
+            const end = findLongPath(0, x, z, to.x, to.z, 500, doors).at(-1);
+            if (end?.x !== to.x || end.z !== to.z) outside.push(`${to.x},${to.z}`);
+        }
+        expect(isTileWalkable(0, x, z)).toBe(true);
+        expect(outside).toEqual([]);
     });
 
     test('the pickaxe for the ore follows the Mining level, and the one for the Slagilith the Attack level', () => {
