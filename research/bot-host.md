@@ -431,7 +431,7 @@ Source -> consumer -> decision -> check: dashboard `OBJS` and its examine/icon b
 
 ## Silences of the live game line
 
-**Claim:** a live line that is silent for more than 5.2 s does not come back. A script can stop its wait at 9 s with no false alarm in our records.
+**Claim:** a live line that is silent for more than 5.2 s does not come back. A script can stop its wait at 12 s with no false alarm in our records.
 
 **Conditions:** 811,990 ticks in 625 live sessions, nearly all of Iron Man accounts. The server clock is exact: 400.0 ms a tick, with at most 0.7 s of error in a whole session.
 
@@ -446,8 +446,8 @@ Source -> consumer -> decision -> check: dashboard `OBJS` and its examine/icon b
 
 - The late ticks come at once after the silence. The events at 5.2 s, at 3.6 s and one at 3.2 s match a block of our own event loop (`.practice/live/loop-lag.jsonl`), so they are no fault of the line.
 - Two of the three lost lines are a restart of the server: 26.4 and 27.3 s of silence, then a logout of every player. An earlier login does not help there. The third (19.8 s, `disconnected`) is a silent line.
-- The public server had one tick of 8.2 s in a wave of takeovers (`vendor/rs-sdk/docs/server-performance-2026-10-11.json`). So the limit is 9 s and not 6 s.
-- A limit of 9 s in place of 15 s saves 15 ticks for each silent line, and one occurred in 811,990 ticks.
+- The public server had one tick of 8.2 s in a wave of takeovers (`vendor/rs-sdk/docs/server-performance-2026-10-11.json`). One longer pause would end the step of every bot at once, so the limit is 12 s and not 6 or 9 s.
+- A limit of 12 s in place of 15 s saves about 7 ticks for each silent line, and one occurred in 811,990 ticks.
 - A blocked event loop reads no tick. Live workers had blocks of up to 16.3 s, so the limit counts only the time in which the loop ran (`quietClock` in `packages/core/src/tick-stream.ts`).
 
 **Evidence:** `bun tools/measure/tick-gaps.ts`.

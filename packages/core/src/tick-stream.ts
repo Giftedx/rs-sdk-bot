@@ -5,7 +5,8 @@ import { isLocalServer } from './localserver';
 export const DEFAULT_TICK_IDLE_MS = 15_000;
 // Live: in 806,093 recorded ticks no tick came more than 5.2 s late, and none came back after a longer silence. The
 // longest known interval between two ticks of the public server is 8.2 s (vendor docs/server-performance-2026-10-11.json).
-export const LIVE_TICK_IDLE_MS = 9_000;
+// The rest is reserve: one longer server pause would end the step of every bot at once.
+export const LIVE_TICK_IDLE_MS = 12_000;
 export const tickIdleFor = (server: string): number | undefined => isLocalServer(server) ? undefined : LIVE_TICK_IDLE_MS;
 const QUIET_STEP_MS = 1_000;
 /**

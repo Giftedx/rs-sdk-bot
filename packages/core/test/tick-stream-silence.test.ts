@@ -7,8 +7,8 @@ import { LIVE_TICK_STALL_MS, startTickStallWatch } from '../src/tick-stall';
 /** The longest known interval between two ticks of the public server, from the load record of the vendor tree. */
 const LONGEST_SERVER_TICK_MS = 8_177;
 
-test('the live limit is above the longest server tick and below the practice limit; the session watch leaves time to log out', () => {
-    expect(LIVE_TICK_IDLE_MS).toBeGreaterThan(LONGEST_SERVER_TICK_MS);
+test('the live limit is well above the longest server tick and below the practice limit; the session watch leaves time to log out', () => {
+    expect(LIVE_TICK_IDLE_MS).toBeGreaterThan(LONGEST_SERVER_TICK_MS + 3_000);
     expect(LIVE_TICK_IDLE_MS).toBeLessThan(DEFAULT_TICK_IDLE_MS);
     expect(LIVE_TICK_STALL_MS - LIVE_TICK_IDLE_MS).toBeGreaterThanOrEqual(10_000);
     expect(tickIdleFor('localhost:8888')).toBeUndefined();
