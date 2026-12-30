@@ -396,22 +396,25 @@ export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
 // anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
 // their WORN_KIT names.
 // In The Fremennik Trials the weapon is for the Draugen (armedStage): bare hands took 121 to 210 ticks.
-export const ARMED_QUESTS: ReadonlySet<string> = new Set([
-    'dragon', 'ball', 'desertrescue', 'viking',
-    // The hand still holds the tool or the staff of an earlier quest at the start of these.
-    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
-]);
+export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
 /** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
 export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
 
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
-    if (ARMED_QUESTS.has(quest)) {
-        gearById ??= new Map(loadGear().map((g) => [g.id, g]));
-        const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
-        return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
-    }
+    if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
     return weapon ? [{ id: weapon, required: true }] : [];
+}
+
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand.
+export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+]);
+/** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
+export function toolHandedKit(quest: string, weapon?: number): WornKit {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+    return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
 }
 
 export const PRINCE_SAFE_ATTACK_LEVEL = 60;
