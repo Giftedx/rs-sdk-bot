@@ -45,7 +45,7 @@ import {
 } from './rules';
 import { finish } from './settle';
 import { accountOnline, currentHostedScope } from './host-scope';
-import { endLoginHold, holdForLogin } from '../inprocess/login-hold';
+import { endLoginHold, holdForLogin } from '../login-hold';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, noteShelf, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';

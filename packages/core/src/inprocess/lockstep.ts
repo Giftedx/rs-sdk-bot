@@ -5,7 +5,7 @@ import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/Cl
 import { onRouteWorkDone, pendingRouteWork } from '../route-plan';
 import { tickWaits } from '../tick-stream';
 import { fineTimers } from '../timer-resolution';
-import { loginHoldLeft, stepHoldLeft } from './login-hold';
+import { loginHoldLeft, stepHoldLeft } from '../login-hold';
 import { transportParts } from './transport';
 import type { ClientLike } from './types';
 import { LIVE_TICK_MS } from '../websocket-proxy';

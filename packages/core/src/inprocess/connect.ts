@@ -17,7 +17,7 @@ import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
 import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
-import { endLoginHold, holdForLogin } from './login-hold';
+import { endLoginHold, holdForLogin } from '../login-hold';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
 import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';

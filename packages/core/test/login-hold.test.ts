@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { endLoginHold, endStepHold, holdForLogin, holdForStepChange, LOGIN_HOLD_MS, loginHoldLeft, stepHoldLeft } from '../src/inprocess/login-hold';
+import { endLoginHold, endStepHold, holdForLogin, holdForStepChange, LOGIN_HOLD_MS, loginHoldLeft, stepHoldLeft } from '../src/login-hold';
 
 const native = globalThis.WebSocket, lockstep = process.env.SIM_LOCKSTEP;
 class FakeSocket extends EventTarget {

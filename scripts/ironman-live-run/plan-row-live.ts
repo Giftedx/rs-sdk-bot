@@ -31,7 +31,7 @@ import {
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
-import { endStepHold, holdForStepChange } from '../../packages/core/src/inprocess/login-hold';
+import { endStepHold, holdForStepChange } from '../../packages/core/src/login-hold';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { packObserved } from '../../packages/core/src/container-observation';
 import { readLogoutProof, type LogoutProof } from '../../packages/core/src/session-lifecycle';

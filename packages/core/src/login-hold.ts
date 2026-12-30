@@ -1,7 +1,7 @@
 // Lockstep practice engine only (SIM_LOCKSTEP=1): the world waits while an account of this process logs in, and while a
 // plan row changes its step (from the end of one script to the first openBot of the next). Both take wall-clock time. An account that is online in that time gave a number
 // of ticks that the machine decided, so one seed played a row with a partner in two ways. A held session sends no
-// acknowledgement (lockstep.ts), and the engine runs no tick.
+// acknowledgement (inprocess/lockstep.ts), and the engine runs no tick.
 // A login hold ends when the client has sent its login block: from there the engine holds the tick itself until its login
 // thread answers (World.ts simAwaitAcks), and it needs the next tick to let the player in.
 // Without SIM_LOCKSTEP=1 nothing here has an effect: no hold, and the WebSocket class stays the same.
@@ -53,7 +53,7 @@ export function endLoginHold(name: string): void {
 
 /**
  * Holds the world between two steps of a row. No script waits for a tick there, but the tick listeners of the session's
- * monitors count as a waiting script (lockstep.ts), so ticks went by as fast as the engine ran them. A wait of the row
+ * monitors count as a waiting script (inprocess/lockstep.ts), so ticks went by as fast as the engine ran them. A wait of the row
  * itself (a logout, a dialog) still gets its ticks: see stepHoldLeft.
  */
 export function holdForStepChange(account: string): void {
