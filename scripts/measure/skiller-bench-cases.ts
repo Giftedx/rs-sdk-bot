@@ -1966,6 +1966,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 563, count: 60 }, { id: 556, count: 300 }, { id: 555, count: 40 }, { id: 557, count: 60 }, { id: 554, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }, { id: 4156, count: 1 }, { id: 563, count: 40 }] },
     }))),
+    ...(['pebble', 'amulet'] as const).map((kit): BenchCase => ({
+      key: 'extra:slayer-giants-way-' + kit, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['76', 'CAP=40000'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=fire giants credited=66 ') && !/HP_FLOOR escape/.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
+      presetConfig: { position: { x: 3212, z: 9550, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 60 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: 66, 395: 16 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 776, count: 1, slot: 9 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 563, count: 60 }, { id: 556, count: 300 }, { id: 555, count: 40 }, { id: 557, count: 60 }, { id: 554, count: 40 }],
+        bank: [{ id: 294, count: 1 }, ...(kit === 'amulet' ? [{ id: 295, count: 1 }, { id: 954, count: 3 }] : []), { id: 175, count: 6 }, { id: 329, count: 60 }, { id: 4156, count: 1 }, { id: 563, count: 40 }] },
+    })),
     ...([1478, 1725, 1731] as const).flatMap(neck => ([['trolls', 18], ['lesser demons', 28], ['blue dragons', 25], ['pyrefiends', 47], ['cockatrice', 44], ['fire giants', 16], ['hellhounds', 31]] as const).map(([name, task]): BenchCase => ({
       key: 'extra:slayer-neck-' + neck + '-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['76', 'CAP=40000'], timeoutMs: 240_000,
