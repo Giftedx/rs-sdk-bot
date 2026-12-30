@@ -199,6 +199,10 @@ describe('the cuts of an account order', () => {
         expect(camp(['camp-99', 'ecto-bones', 'camp-babies'])).toEqual([`${CAMP_99_STEP} KEEP_BONES=11 AFTER_BONES=babies`]);
         expect(camp(['camp-99', 'camp-babies'])).toEqual([`${CAMP_99_STEP} KEEP_BONES=1 AFTER_BONES=babies`]);
         expect(() => camp(['camp-babies'])).toThrow('camp-99');
+        // A trip that stops hurt on its way home stands in a town: the step plays once more, and its first act is the bank.
+        const spec = planRowSpec('ranged-dragons', loadIronmanAccountOrder('HardRockCafe')!, ['camp-99', 'ecto-bones', 'camp-babies']) as { steps: RowStep[] };
+        const step = spec.steps.find(s => s.text.includes('ranged-dragons.ts'))!;
+        expect([afterFailure(step, 1), afterFailure(step, 2)]).toEqual(['again', 'stop']);
         for (const name of ['$next', 'NextSafe', 'NextQuests']) expect(loadIronmanAccountCuts(name)).toContain('camp-babies');
         for (const name of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(name)).not.toContain('camp-babies');
     });
