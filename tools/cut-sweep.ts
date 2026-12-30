@@ -9,7 +9,7 @@
 //                  beside the live ticks. The rehearsal gives the quests and the place. A row that live entered more than
 //                  once is stopped, cut off and attacked at the same ticks (cut-row.ts --cut-live)
 //                  --alone 25 plays each row again with a lost connection of 25 ticks at each of its three most dangerous
-//                  ticks, and prints the Hitpoints there and the lowest while the character stood alone
+//                  ticks and at three more beside the strongest monsters, and prints the Hitpoints there and the lowest while the character stood alone
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
 //   rows           plan rows of the account's order; none is every row, or every row from --from on. <row>@<percent> is
 //                  one cut of that row, whatever --at holds
@@ -170,13 +170,13 @@ export function sweepTable(results: readonly CutResult[]): string {
 /** The replay of a lost connection at `d`, read from the row that was played with it: its last drop. */
 export function dropResult(d: Danger, r: CutResult, log: string): DropResult {
     const last = r.tries?.stops.findLast(s => s.how === 'drop'), at = log.split(/\r?\n/).findLast(l => /^ROW_TRY .*"how":"drop"/.test(l));
-    return { at: d.at, loss: d.loss, hp: last?.hp ?? d.hp, stood: last?.stood ?? 0, low: last?.low ?? null, position: at ? (JSON.parse(at.slice(8)) as { position: number[] }).position : null, ok: r.ok, ticks: r.ticks, line: r.line };
+    return { ...d, hp: last?.hp ?? d.hp, stood: last?.stood ?? 0, low: last?.low ?? null, position: at ? (JSON.parse(at.slice(8)) as { position: number[] }).position : null, ok: r.ok, ticks: r.ticks, line: r.line };
 }
 
 /** One line for each lost connection, the deadly ones first. */
 export function dropTable(results: readonly CutResult[]): string {
     const rows = results.flatMap(r => (r.drops ?? []).map(d => ({ row: r.row, seed: r.seed, uncut: r.ticks, ...d }))).sort((a, b) => (a.low ?? 999) - (b.low ?? 999));
-    return rows.map(d => `${d.low === 0 ? 'DEATH' : d.low === null ? '?    ' : 'lives'}  ${d.row.padEnd(26)} s${d.seed}  tick ${d.at}  hp ${d.hp} low ${d.low ?? '-'}  alone ${d.stood}  at ${d.position?.join(',') ?? '-'}  row ${d.ok ? `passed ${d.ticks} (${d.uncut ?? '-'})` : `FAILED ${clip(d.line ?? '?', 160)}`}`).join('\n');
+    return rows.map(d => `${d.low === 0 ? 'DEATH' : d.low === null ? '?    ' : 'lives'}  ${d.row.padEnd(26)} s${d.seed}  tick ${d.at}  hp ${d.hp} low ${d.low ?? '-'}  ${d.near ? `beside levels ${d.near}` : `lost ${d.loss} uncut`}  alone ${d.stood}  at ${d.position?.join(',') ?? '-'}  row ${d.ok ? `passed ${d.ticks} (${d.uncut ?? '-'})` : `FAILED ${clip(d.line ?? '?', 160)}`}`).join('\n');
 }
 
 export const cutResults = (log: string): CutResult[] =>
@@ -227,8 +227,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
             const { ok, ticks, step, line } = (await play(again ?? cut, false)).result;
             result.planned = { ok, ticks, step, line };
         }
-        // A row that fails without the lost connection says nothing about it.
-        if (args.alone && result.ok && result.dangers) {
+        if (args.alone && result.dangers) {
             result.drops = [];
             for (const d of result.dangers) {
                 const cutOff = await play(again ?? cut, false, d);

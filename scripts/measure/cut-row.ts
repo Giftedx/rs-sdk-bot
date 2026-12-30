@@ -95,7 +95,7 @@ async function eachLine(stream: ReadableStream<Uint8Array>, take: (line: string)
     if (rest) take(rest);
 }
 
-type Handoff = { ticks: number; raised: boolean; shops: Record<string, number>; /** The Hitpoints at each tick of the entry. */ hp: number[] };
+type Handoff = { ticks: number; raised: boolean; shops: Record<string, number>; /** The Hitpoints at each tick of the entry, and the combat levels beside the character. */ hp: number[]; near: number[] };
 
 /** The time a crashed character stood alone: its logged-in ticks, its tile at the crash, its Hitpoints then and at the end, and the lowest. */
 export interface CutCrash { stood: number; from: number[]; hp: [number, number]; low: number | null }
@@ -128,8 +128,10 @@ export async function passGap(gap: number, online: boolean, stand: (most: number
     return { stood, standing, low: alone?.low ?? null };
 }
 
-/** A tick of a row, its Hitpoints, and the Hitpoints lost in the ticks that follow. */
-export interface Danger { at: number; hp: number; loss: number }
+/** A tick of a row, its Hitpoints, the Hitpoints lost in the ticks that follow, and for a tick of threatTicks the combat levels beside the character. */
+export interface Danger { at: number; hp: number; loss: number; near?: number }
+/** A monster so near reaches a character that stands still. */
+const THREAT_TILES = 5;
 /** Two dangers of one row are at least so far apart, so that they are two fights. */
 const DANGER_APART_TICKS = 100;
 /**
@@ -147,6 +149,17 @@ export function dangerTicks(hp: readonly number[], alone: number, most: number):
     all.sort((a, b) => a.hp - a.loss - (b.hp - b.loss) || a.hp - b.hp || a.at - b.at);
     const found: Danger[] = [];
     for (const d of all) if (found.length < most && found.every(f => Math.abs(f.at - d.at) >= DANGER_APART_TICKS)) found.push(d);
+    return found;
+}
+
+/**
+ * The `most` ticks with the most combat levels beside the character for each Hitpoint, apart from the ticks of `known`.
+ * A bot that runs past strong monsters takes no hit, but a character that stands there does.
+ */
+export function threatTicks(hp: readonly number[], near: readonly number[], known: readonly Danger[], most: number): Danger[] {
+    const all = near.flatMap((n, i): Danger[] => (n > 0 && hp[i]! > 0 ? [{ at: i + 1, hp: hp[i]!, loss: 0, near: n }] : [])).sort((a, b) => b.near! / b.hp - a.near! / a.hp || a.at - b.at);
+    const found: Danger[] = [];
+    for (const d of all) if (found.length < most && [...known, ...found].every(f => Math.abs(f.at - d.at) >= DANGER_APART_TICKS / 2)) found.push(d);
     return found;
 }
 
@@ -193,8 +206,8 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
     restorePracticeShops(process.env.BENCH_START_SAVE!, true);
     const flag = abortFlagPath(cut.account);
     let ticks = 0, raised = false;
-    const hp: number[] = [];
-    const handOver = () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot(), hp } satisfies Handoff));
+    const hp: number[] = [], near: number[] = [];
+    const handOver = () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot(), hp, near } satisfies Handoff));
     // An abort ends the process as soon as the logout is confirmed, so the hand-over is written at the exit.
     process.on('exit', handOver);
     const res = await runStageModule({
@@ -203,7 +216,9 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
             if (s.name !== cut.account) return;
             s.onTick(() => {
                 advancePracticeShops(LIVE_TICK_MS);
-                hp.push(s.sdk.getState()?.player?.hp ?? hp.at(-1) ?? 0);
+                const state = s.sdk.getState();
+                hp.push(state?.player?.hp ?? hp.at(-1) ?? 0);
+                near.push((state?.nearbyNpcs ?? []).reduce((n, k) => n + (k.distance <= THREAT_TILES && k.optionsWithIndex.some(o => /^attack$/i.test(o.text)) ? k.combatLevel : 0), 0));
                 if (++ticks < cut.tick || raised) return;
                 raised = true;
                 if (cut.crash) {
@@ -247,7 +262,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     const alone = Number(process.env.CUT_ALONE ?? 0), drop = /^(\d+)\+(\d+)$/.exec(process.env.CUT_DROP ?? '');
     const tries = drop ? withDrop(live, Math.round(Number(drop[1]) * 100 / percent), Number(drop[2])) : live ?? (alone ? { stops: [], attacks: [] } : undefined);
     if (!tries) throw Error(`${account} has no failed try in ${row}`);
-    const hp: number[] = [];
+    const hp: number[] = [], near: number[] = [];
     const attack = async (body?: unknown) => {
         const out = await fetch(`http://127.0.0.1:${port}/attack/${cut.account}`, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10_000) });
         if (!out.ok) throw Error(`the practice world took no attack: ${out.status} ${await out.text()}`);
@@ -269,14 +284,17 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         rmSync(at.flag, { force: true });
         const first = existsSync(at.handoff) ? JSON.parse(readFileSync(at.handoff, 'utf8')) as Handoff : null;
         // The entry begins at `played - away`, on the clock of the live ticks.
-        for (const [i, h] of (first?.hp ?? []).entries()) hp[played - away + i] = h;
+        for (const [i, h] of (first?.hp ?? []).entries()) { hp[played - away + i] = h; near[played - away + i] = first!.near[i] ?? 0; }
         const runs = tries.attacks.length ? await attack() : [], struck = runs.filter(r => r.end).length > answered;
         const again = !!first && (first.raised || code !== 0 && struck);
         // Only the entry that ends the row speaks to the receipt check.
         for (const line of lines) console.log(again ? firstEntryLine(line) : line);
         if (!again) {
             tell(runs);
-            if (alone) console.log('ROW_DANGER ' + JSON.stringify(dangerTicks(Array.from(hp, (h, i) => h ?? hp[i - 1] ?? 0), alone, 3)));
+            if (alone) {
+                const full = Array.from(hp, (h, i) => h ?? hp[i - 1] ?? 0), hits = dangerTicks(full, alone, 3);
+                console.log('ROW_DANGER ' + JSON.stringify([...hits, ...threatTicks(full, Array.from(near, n => n ?? 0), hits, 3)]));
+            }
             return code;
         }
         answered = runs.length;
