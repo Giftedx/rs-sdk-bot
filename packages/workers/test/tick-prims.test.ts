@@ -114,6 +114,7 @@ test('gatherItems stepMine sends 3-tick knife-reset burst when holding knife and
             { tick: 0, type: 'useItemOnItem' },
             { tick: 0, type: 'clickComponent' },
             { tick: 0, type: 'interactLoc', locId: 2090 },
+            { tick: 0, type: 'closeModal' },
         ]);
     } finally {
         clearInterval(timer);
