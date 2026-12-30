@@ -21,6 +21,7 @@ import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
+import { sessionPoisoned } from '../../packages/core/src/sustain';
 import { componentId } from '../../packages/core/src/logout';
 import { mealsOwned, stockSlayerMeals } from '../route/morytania-prep';
 
@@ -108,6 +109,8 @@ const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM
 const CHEST_TICKS = 4_500;
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
+/** A spice costs 230 from its shelf of one. */
+const SPICE_COINS = 400;
 /** The bolts take a few more air runes than the blasts in their place, and each way home takes 5. */
 const HOME_AIRS = 20;
 const PROTECT = { magic: 12, melee: 14 } as const;
@@ -380,7 +383,11 @@ try {
     interface Take { ids: readonly number[]; count: number; note?: number; must?: boolean }
     let refills = 0;
     // The trip banks the whole pack, so what the script knew of the bank before it is wrong.
+    // It also banks the last meals, and the poison of the chest takes up to 105 hitpoints without a cure. So the account eats and drinks the
+    // cure first. Nobody fights it there: low hitpoints end no trip that fetches the food.
     const mealTrip = async (count: number) => {
+        q.planLowHp(true);
+        await q.feedTo((q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 10, 'meal trip');
         const got = await stockSlayerMeals(q.s, count);
         bank = await openBankChecked(p, 'after the meals');
         await closeBankChecked(p);
@@ -395,6 +402,15 @@ try {
         bank = await openBankChecked(p, label, where);
         const stock = (id: number) => bank?.[id] ?? 0;
         // Bad luck at the chest of Laheeb can eat the whole stock, and no part with a fight or a trap starts without a meal.
+        const cure = [...ANTIPOISON].reverse().find(id => stock(id) > 0);
+        const cured = () => !sessionPoisoned(q.s.sdk, q.T());
+        if (cure !== undefined && !cured() && heldOf(ANTIPOISON) === 0 && q.inv().length < 28) {
+            await withdrawIdsChecked(p, [{ id: cure, amount: 1 }]);
+            await closeBankChecked(p);
+            await q.waitUntil(cured, 6);
+            note('CURE', { cured: cured() });
+            bank = await openBankChecked(p, label, where);
+        }
         if (meals >= 7 && mealsHeld() + q.food.filter(f => !SWEETS.includes(f)).reduce((n, id) => n + stock(id), 0) < 4 && ++refills <= 4) {
             await closeBankChecked(p);
             note('MEALS', await mealTrip(14));
@@ -523,7 +539,12 @@ try {
         for (let k = 0; k < 4 && !held(id); k++) { await clearAttackers(); await buyFromNpcShop(p, seller, [{ id, pattern, wantTotal: 1 }]); }
         if (!held(id)) await q.fail(shelfStop(q.s.name, id, 1, `${label} sold nothing`));
     };
-    const spice = async () => { if (wantsSpice()) await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i); };
+    const spice = async () => {
+        if (!wantsSpice()) return;
+        // The purse of a kit pays the passes, and a meal trip banks the rest of the coins.
+        if (held(ITEM.coins) < SPICE_COINS) await load('spice coins', [{ ids: [ITEM.coins], count: SPICE_COINS, must: true }], 4);
+        await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i);
+    };
     // East Ardougne has four of the small goods. A fire at the market burns out while the account fetches the gas mask that the
     // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a cake is the treat of the troll child. The ashes lie
     // there from 100 to 199 ticks after the fire, for 100 ticks: the far errand comes first.
@@ -1009,7 +1030,7 @@ try {
         }
         const add = step === 'garlic' ? ITEM.garlicPowder : ITEM.spice, before = pot();
         // A lost fight with Dessous leaves an empty pot, and its new filling needs a second spice.
-        if (add === ITEM.spice && !owned(add)) { await load('spice coins', [{ ids: [ITEM.coins], count: 400, must: true }], 4); await spice(); }
+        if (add === ITEM.spice && !owned(add)) await spice();
         if (!held(add)) await load('spice', [{ ids: [add], count: 1, must: true }], 4);
         await q.step(`add ${step}`, () => q.useOnItem(add, pot()!), () => pot() !== before, 5);
     };
