@@ -27,6 +27,7 @@ import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packa
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
+import { hasPlainFood } from '../../packages/core/src/eat-guard';
 import { LAIR_TELEPORT_FLOOR } from '../../packages/core/src/hp-floor';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
@@ -65,9 +66,10 @@ const food = [...new Set([...DRAGON_GNOME_MEALS, ...mealIds()])];
 // bonus: npc_combat_melee.rs2), one attack in 4 ticks. The hit that crosses a line of 35 leaves 26 or more, a second one that lands
 // before the meal 16 or more, and one meal fits between two attacks. A meal holds the next swing back for 3 ticks, so a higher line
 // and small meals only lengthen the fight. The largest meals go first here. Everywhere else the first slot saves the fish for her.
+// When only cake bites are left, one bite does not make up for one hit: the line of 45 keeps two hits above the retreat line.
 const ELVARG_EAT_AT = LAIR_TELEPORT_FLOOR;
 let atElvarg = false;
-const q = await openQuest({ cap: 6000, eatAt: () => atElvarg ? ELVARG_EAT_AT : 45, largestMeal: () => atElvarg, food, lumbridgeOk: true, burst: true });
+const q = await openQuest({ cap: 6000, eatAt: () => atElvarg && hasPlainFood(q.inv()) ? ELVARG_EAT_AT : 45, largestMeal: () => atElvarg, food, lumbridgeOk: true, burst: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);

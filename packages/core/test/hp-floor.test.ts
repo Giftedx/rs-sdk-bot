@@ -141,7 +141,27 @@ test('with a teleport in the pack, Elvarg gets the fight down to three breaths b
     floor.stop();
 });
 
-test.each([1893, 2309])('the fight with Elvarg goes on below the flee line with cake and item %i, and the gate is the way out when they end', secondFood => {
+test('with a teleport, only cakes hold the fight with Elvarg down to two breaths and not to the end of the cakes', async () => {
+    const { w, s, advance, attacker, hit } = world({ hp: 41, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(1893, 1), { id: 556, slot: 2, count: 5, name: 'Air rune' }, { id: 563, slot: 3, count: 1, name: 'Law rune' }] });
+    const state = s.sdk.getState;
+    s.sdk.getState = () => ({ ...state(), equipment: [{ id: 1540, slot: 5 }] as any, skills: [{ name: 'Magic', level: 70, baseLevel: 70 }], nearbyLocs: [] });
+    w.npcs = [attacker({ id: 742, name: 'Elvarg', combatLevel: 83 })];
+    const { floor } = start(s);
+    await new Promise(r => setTimeout(r, 0));
+    while (!(await import('../src/magic-data')).nativeTeleport('camelot')) advance();
+    await new Promise(r => setTimeout(r, 0));
+    advance();
+    hit(10); advance();
+    hit(10); advance();
+    expect(w.hp).toBe(21);
+    expect(floor.escaping()).toBe(false);
+    hit(1); advance();
+    expect(floor.escaping()).toBe(true);
+    expect(w.sent.at(-1)).toMatchObject({ type: 'clickComponent', reason: 'hp-floor' });
+    floor.stop();
+});
+
+test.each([1893, 2309])('Elvarg takes the gate at the flee line with cake and item %i before a generic walk can take over', secondFood => {
     const { w, s, advance, attacker, hit, client } = world({
         hp: 34, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(secondFood, 1), { id: 35, slot: 2, count: 1 }],
     });
@@ -158,17 +178,13 @@ test.each([1893, 2309])('the fight with Elvarg goes on below the flee line with 
     hit(1);
     advance();
     expect(w.hp).toBe(29);
-    expect(floor.escaping()).toBe(false);
-    hit(13);
-    advance();
-    expect(w.sent.at(-1)).toMatchObject({ type: 'useInventoryItem', reason: 'hp-floor' });
-    expect(floor.escaping()).toBe(false);
-    w.inventory.splice(0, w.inventory.length, { id: 35, slot: 2, count: 1 });
-    hit(1);
-    advance();
     expect(takeovers).toBe(1);
     expect(w.sent.at(-1)).toMatchObject({ type: 'interactLoc', locId: 2607, x: 2847, z: 9636, reason: 'hp-floor' });
     expect(client.executeBotAction({ type: 'walkTo', x: 2857, z: 9626, reason: 'random-event' }).success).toBe(false);
+    hit(13);
+    advance();
+    expect(w.sent.at(-1)).toMatchObject({ type: 'useInventoryItem', reason: 'hp-floor' });
+    expect(takeovers).toBe(1);
     floor.stop();
 });
 

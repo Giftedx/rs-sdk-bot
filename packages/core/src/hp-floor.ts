@@ -193,8 +193,9 @@ export const FLEE_HP = 0.3;
  * The floor in the lair with no food. On foot it allows the approach from the far wall, the gate delay and another breath
  * after crossing. A teleport lands in 3 ticks and took 3 Hitpoints (hosted run 52699455071 seed 12): 35 keeps three hits
  * of 10, one of them for a cast that the server drops, and stays above the retreat line of a quest (quest-lib.ts RETREAT_AT).
+ * With only cakes left and a teleport ready, the account leaves at 20: two breaths of 10, each with the shield on.
  */
-export const LAIR_FLOOR = 60, LAIR_TELEPORT_FLOOR = 35;
+export const LAIR_FLOOR = 60, LAIR_TELEPORT_FLOOR = 35, LAIR_CAKE_FLOOR = 20;
 const insideLair = (p: Tile) => p.level === 0 && p.x >= ELVARG_GATE.x && p.x <= 2863 && p.z >= 9628 && p.z <= 9646;
 
 type Tile = { x: number; z: number; level: number };
@@ -694,7 +695,12 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // An escape needs a hit that landed: aggressive NPCs that target the player without damage give a floor from
         // estimates alone, which can reach full Hitpoints while the player walks past them.
         const hitLanded = now - lastDropTick <= ATTACK_TICKS;
-        if (!escape && hitLanded && h.hp <= curFloor && !feeds(st)) {
+        // With only cakes and other emergency food, a bite heals less than a hit takes. The fight goes on down to
+        // LAIR_CAKE_FLOOR when a teleport is ready, and to the flee line on foot, where the gate is far.
+        // The emergency eat above can still use that food during the retreat.
+        const lairRetreat = !escape && hitLanded && lair && food > 0 && !hasPlainFood(st.inventory ?? []) &&
+            h.hp <= (teleportFor(st, me, false) ? LAIR_CAKE_FLOOR : Math.max(h.max * FLEE_HP, floorLine(fleeHit(elvarg, false))));
+        if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !feeds(st)))) {
             stats.escapes++;
             escape = {
                 at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity, casts: 0,
