@@ -1149,6 +1149,11 @@ describe('the cuts of an account order', () => {
         });
     });
 
+    test('a failed kill of Wormbrain without the coins of his sale sends the row to the knights', () => {
+        const poor = { ...view({ Thieving: xpForLevel(99) }), coins: 2_190 } as AccountView;
+        expect(coinRepairStep('scripts/aio-quester.ts sweep dragon DS_WORMBRAIN_KILL=1', 'RESULT fail wormbrain: missing 995:12500 for piece 2 (pack 2190)', poor)).toContain('thieving knights TARGET_COINS=');
+    });
+
     test('a visit that lacks the coins of the stock sends the row to the knights for exactly those', () => {
         const poor = { ...view({ Thieving: xpForLevel(99) }), coins: 1_598 } as AccountView;
         const text = 'scripts/route/guild-runes.ts ALCH=1 NEED_ALL=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62';

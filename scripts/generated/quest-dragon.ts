@@ -26,7 +26,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { dragonLost, dragonNeedsKey } from '../../packages/workers/src/quest/resume';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked, wormbrainKill, WORMBRAIN_PRICE, WORMBRAIN_SHOP_COINS } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked, wormbrainKill, KLARENSE_PRICE, WORMBRAIN_PRICE, WORMBRAIN_SHOP_COINS } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
@@ -518,7 +518,8 @@ try {
             await q.openDoor('jail door', 3011, 3197);
             await q.dash('jail corridor', 3011, 3187, 1, 20);
             await killWormbrain();
-            if (!q.has(ITEM.part2) && q.cnt(ITEM.coins) < WORMBRAIN_PRICE) await q.fail(`wormbrain: missing 995:${WORMBRAIN_PRICE + (shipDue ? 2_000 : 0) + WORMBRAIN_SHOP_COINS} for piece 2 (pack ${q.cnt(ITEM.coins)})`);
+            const due = WORMBRAIN_PRICE + (shipDue ? KLARENSE_PRICE : 0);
+            if (!q.has(ITEM.part2) && q.cnt(ITEM.coins) < due) await q.fail(`wormbrain: missing 995:${due + WORMBRAIN_SHOP_COINS} for piece 2 (pack ${q.cnt(ITEM.coins)})`);
             if (!q.has(ITEM.part2)) await q.talk('wormbrain', /^wormbrain$/i, [/piece of map that i need/i, /could pay you/i, /10,000 it is/i], () => q.has(ITEM.part2), WORMBRAIN, 50);
         }
         await q.step('join map', () => q.useOnItem(ITEM.part1, ITEM.part2), () => q.has(ITEM.map), 4, 4);

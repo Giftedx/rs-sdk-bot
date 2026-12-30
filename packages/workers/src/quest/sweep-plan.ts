@@ -1015,7 +1015,7 @@ export function dragonShipFirst(at: { x: number; z: number } | null, sails: bool
 /** Wormbrain sells piece 2 of the map for this (wormbrain.rs2:63-71). */
 export const WORMBRAIN_PRICE = 10_000;
 /** What Klarense takes for the ship after him (klarense.rs2:91-96). */
-const KLARENSE_PRICE = 2_000;
+export const KLARENSE_PRICE = 2_000;
 /**
  * The chaos runes for his 5 Hitpoints (port_sarim.npc). A Wind Bolt hits 0 to 9: three that land leave him alive in 3.5% of
  * the kills and five in 0.1%.
@@ -1042,7 +1042,7 @@ export function wormbrainNeeds(base: ReadonlyMap<number, number>, owned: readonl
     next.set(562, casts);
     next.set(563, (base.get(563) ?? 0) + 1);
     next.set(556, (base.get(556) ?? 0) + 2 * casts + 1);
-    next.set(995, Math.min(coins, Math.max(coins - WORMBRAIN_PRICE, have(995) - spare)));
+    next.set(995, have(995) >= coins ? coins : Math.max(coins - WORMBRAIN_PRICE, have(995) - spare));
     return next;
 }
 /** The coins for Wormbrain and the ship are in the pack, or those for the ship with the runes of the kill. */

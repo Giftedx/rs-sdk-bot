@@ -5321,7 +5321,7 @@ test('Dragon Slayer with the runes of the kill keeps only the coins of the ship 
     expect([...need(2_700)]).toEqual([[995, 2_200], [563, 5], [556, 23], [562, 5]]);
     // The coins of the sale come along when they are there.
     expect(need(11_000).get(995)).toBe(10_500);
-    expect(need(20_000).get(995)).toBe(12_190);
+    expect([need(20_000), need(12_190)].map(n => n.get(995))).toEqual([12_190, 12_190]);
     // Without the cut, the level or the runes he sells the piece.
     for (const other of [need(20_000, runes, false), need(20_000, runes, true, 32), need(20_000, [{ id: 562, count: 2 }, ...runes.slice(1)]), need(20_000, runes.slice(1))]) expect(other).toEqual(base);
     // Behind the sale no coins are left in the need.
