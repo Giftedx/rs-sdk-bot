@@ -1827,6 +1827,20 @@ const LATE_CASTS: Readonly<Record<string, readonly string[]>> = {
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
 });
+/**
+ * Cut late-lundail: the runes of the last quests come from Lundail, not from the Magic Guild, whose live shelf held 0 to 2 laws at
+ * the last 7 looks. The trip starts at the lever of Ardougne and ends there, beside the first of the quests. It buys no law without 100
+ * coins for each (regicide-prep.ts lundailLawTrip). The row after it spends the coins that stay.
+ */
+const lundailVisit = (spec: StepRow): StepRow => ({
+    ...spec, steps: spec.steps.flatMap(s => {
+        const visit = /^scripts\/route\/guild-runes\.ts .*\bLAWS=(\d+) RUNES_HELD=(\S+) CARRY=(\S+)$/.exec(s.text);
+        if (!visit) return [s];
+        const { needsLevel: _, ...when } = s, [, laws, held, pack] = visit, coins = 100 * (Number(laws) + 2);
+        return [{ ...when, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins} TICKS=2000`, skipIfCoins: coins },
+            { ...when, text: `scripts/route/lundail-laws.ts ${laws} LAWS_MIN=${s.skipIfOwnedMin} RUNES_HELD=${held} PACK_KEEP=${pack}` }];
+    }),
+});
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
@@ -2174,6 +2188,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
     if (cuts.includes('late-casts') && Object.hasOwn(LATE_CASTS, row)) spec = withCasts(spec, LATE_CASTS[row]!);
+    if (cuts.includes('late-lundail') && row === 'dwarf-cannon') spec = lundailVisit(spec);
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];

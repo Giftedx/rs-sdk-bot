@@ -1833,6 +1833,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'quest-again': {},
     // The rune visits before the last quests look at each rune of the teleports, not at the laws alone (plan-stages.ts withCasts).
     'late-casts': {},
+    // The runes of the last quests from Lundail, not from the Magic Guild (plan-stages.ts lundailVisit).
+    'late-lundail': {},
     // Ten meals from the river step of the troll row.
     'troll-meals': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
