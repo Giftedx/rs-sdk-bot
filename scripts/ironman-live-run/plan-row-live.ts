@@ -75,7 +75,7 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
-import { afterDeath, deathReport, goodsLost, isDeath, RowDeathAgain, type RowDeaths } from './row-death';
+import { deathReport, endStepDeath, playRowEntry, RowDeathAgain, stepDied, type DeathEnd, type RowDeaths } from './row-death';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -2438,15 +2438,8 @@ export interface PlanRowRunResult {
 let endRuniteFeed: (() => void) | null = null;
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
-    const deaths: RowDeaths = { first: null };
     try {
-        return await runRow(ctx, opts, deaths).catch(error => {
-            if (!(error instanceof RowDeathAgain)) throw error;
-            return runRow(ctx, { ...opts, session: null }, deaths);
-        });
-    } catch (error) {
-        deaths.report?.('failed');
-        throw error;
+        return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths));
     } finally { endRuniteFeed?.(); endRuniteFeed = null; }
 }
 
@@ -2482,10 +2475,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     let activeEnded = false;
     let usedQuest = false;
     let selfFundAlchCompleted = false;
-    const reportDeath = (end: 'passed' | 'failed' | 'died') => {
+    const reportDeath = (end: DeathEnd, why?: string) => {
         if (!deaths.first || deaths.first.reported) return;
         deaths.first.reported = true;
-        emit(deathReport(stage.id, deaths.first, end, observedView()?.ownedCounts ?? new Map()));
+        emit(deathReport(stage.id, deaths.first, end, observedView()?.ownedCounts ?? new Map(), why));
     };
     deaths.report = reportDeath;
     const watchSessionEnd = (s: Session) => {
@@ -2699,7 +2692,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const fed = observedView(), lack = fightFoodLack(fed);
         if (lack <= 0 && fightReady(fed)) return;
         const cakes = Math.ceil(lack / foodTotalHeal(CAKE)!) + CAKES.reduce((n, id) => n + (fed?.ownedCounts?.get(id) ?? 0), 0);
-        const why = lack <= 0 ? ': no room for the meals of the bank' : await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
+        const why = lack <= 0 ? ': no room for the meals of the bank' : await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', error => {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            return `: ${String(error).slice(0, 160)}`;
+        });
         if (lack > 0) await runStep(fightFeedStep(max));
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
@@ -2743,6 +2739,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             });
         };
         await makeBar();
+        const recordBefore = activeSession ? deathRecordOf(activeSession) : undefined;
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -2759,28 +2756,29 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         if (deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
-        if (!stepResultOk(step, result) && isDeath(result) && planCuts().includes('quest-again')) {
-            const s = activeSession, dead = activeEnded ? null : s, record = s ? deathRecordOf(s) : undefined;
-            // The partner of Hero's Quest logs in again with each try (quest-hero.ts).
-            const verdict = afterDeath({ first: deaths.first, record, partner: !!stage.needsAlt && row !== 'heroes-quest' });
-            const end = (why: string) => {
-                reportDeath('died');
-                return new Error(`died in ${stage.id}, ${why}: PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
-            };
-            if (!verdict.again) throw end(verdict.why);
-            if (!dead) await dropEndedLogin();
-            else {
-                await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id));
-                activeSession = null;
-                activeEnded = false;
-            }
-            const after = view(), owned = after?.ownedCounts ?? new Map<number, number>();
-            const carried = new Map([...owned].map(([id, n]) => [id, n - (after?.bank?.counts.get(id) ?? 0)] as const));
-            deaths.first = { step: text, record, lost: goodsLost(record?.held ?? new Map(), carried), owned, logins: s ? [s] : [], reported: false };
-            if (verdict.wait) {
-                (await rest(verdict.wait, parseWaitOffline(verdict.wait)!, 1))();
-                if (isLiveWorld(serverOf(ctx.account)) && process.env[SITE_CLEARED_ENV] !== parseSiteToken(verdict.wait)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
-            }
+        const died = !stepResultOk(step, result) && stepDied(result, { record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
+        if (died && planCuts().includes('quest-again')) {
+            const login = activeSession;
+            await endStepDeath({
+                deaths, stage: stage.id, step: text, result, login, emit,
+                // The partner of Hero's Quest logs in again with each try (quest-hero.ts).
+                partner: !!stage.needsAlt && row !== 'heroes-quest',
+                logOut: async () => {
+                    if (!login || activeEnded) return dropEndedLogin();
+                    await endDeadLogin(login, 'died', () => settleForOfflineWait(ctx, login, stage.id));
+                    activeSession = null;
+                    activeEnded = false;
+                },
+                record: () => login ? deathRecordOf(login) : undefined,
+                goods: () => {
+                    const after = view(), owned = after?.ownedCounts ?? new Map<number, number>();
+                    return { owned, carried: new Map([...owned].map(([id, n]) => [id, n - (after?.bank?.counts.get(id) ?? 0)] as const)) };
+                },
+                waitFree: async wait => {
+                    (await rest(wait, parseWaitOffline(wait)!, 1))();
+                    return !isLiveWorld(serverOf(ctx.account)) || process.env[SITE_CLEARED_ENV] === parseSiteToken(wait);
+                },
+            });
             if (!mealDeath(text, result) && afterFailure(step, attempt) === 'stop') {
                 emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: text })}`);
                 throw new RowDeathAgain(stage.id, text);
@@ -2841,7 +2839,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             }
             if (next === 'on') return;
             // After a flee, the quest guard would retreat again at its first check.
-            const meals = mealFlee(text, result, attempt) ? null : healStep(view(), isDeath(result));
+            const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
             if (meals) await runStep(meals);
             const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : []).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
