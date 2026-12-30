@@ -109,6 +109,11 @@ describe('the cuts of an account order', () => {
         const enough = view({ Ranged: 814_000, Prayer: 336_000 }, [[884, 400]], 4_000);
         expect(stepDecision(step(['camp-99']), enough)).toEqual({ run: false, why: '400 camp arrows of 532, 4000 coins with the longbows' });
         expect(stepDecision(step([]), enough).run).toBe(true);
+        // The armour visit at Dargaud buys the arrows of the whole camp: no walk to a bank for Lowe's (seed 7 of NextSafe).
+        const rich = (laws: number) => view({ Ranged: 548_975, Prayer: 336_000, Magic: 610_512, Defence: 1_473_627 }, [[847, 255], [563, laws], [556, 500], [555, 500]], 7_520);
+        expect(stepDecision(step(['camp-99']), rich(134)).why).toMatch(/^the armour visit of the camp buys \d+ arrows$/);
+        expect(stepDecision(step(['camp-99']), rich(2)).run).toBe(true);
+        expect(stepDecision(step([]), rich(134)).run).toBe(true);
         // A dropped session on the safespot goes on there with 100 arrows or more (live WeeHaggis walked out for more).
         const at = (n: number, x = 2904, z = 9808) => ({ ...view({ Ranged: 788_475, Prayer: 330_125 }, [[884, n]], 11_619), pos: { x, z, level: 0 } }) as AccountView;
         expect(stepDecision(step(['camp-99']), at(260))).toEqual({ run: false, why: 'at the camp with 260 arrows' });

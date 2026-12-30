@@ -79,7 +79,9 @@ import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/wor
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
-import { BLUE_DRAGON_MULTI_SAFE } from '../../packages/workers/src/combat/ranged-dragons';
+import { BLUE_DRAGON_MULTI_SAFE, campArrowsAtArmourVisit } from '../../packages/workers/src/combat/ranged-dragons';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
+import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
 import { blueTripResumes } from '../../packages/workers/src/combat/trip-kit';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -568,6 +570,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
             return { run: false, why: `at the camp with ${owned} arrows` };
         }
         const goal = campArrowGoal(view.skills.Ranged ?? 0, parseStep(step.text).env.CAMP_BONES === '0' ? 0 : prayerBonesShort(view));
+        const visit = goal > campArrowGoal(view.skills.Ranged ?? 0, 0) ? 0 : visitArrows(view, step);
+        if (visit > 0) return { run: false, why: `the armour visit of the camp buys ${visit} arrows` };
         const coins = view.coins + BOW_FLOOR_COINS * saleBows(view, step);
         if (!campArrowsPay(goal, owned, coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${coins} coins with the longbows` };
     }
@@ -700,6 +704,20 @@ function saleBows(view: AccountView, step: RowStep): number {
         magicXp: view.skills.Magic ?? 0, plates: view.ownedCounts?.get(1115) ?? 0,
         done: name => view.completeQuests.has(name.toLowerCase()),
     } : undefined);
+}
+
+/** The arrows that the camp's armour visit buys (armourVisitArrows), read before a walk to a bank. The step asks the same there. */
+function visitArrows(view: AccountView, step: RowStep): number {
+    const stock: Record<number, number> = { ...Object.fromEntries(view.ownedCounts ?? []), 995: view.coins }, env = parseStep(step.text).env;
+    const xp = view.skills.Ranged ?? 0, level = (skill: string) => levelForXp(view.skills[skill] ?? 0);
+    return campArrowsAtArmourVisit({
+        stock, rangedLevel: levelForXp(xp), defenceLevel: level('Defence'), magicLevel: level('Magic'), reserve: envReserveCounts(),
+        alchBows: env.KEEP_ALCH_BOWS === '1' ? alchBowReserve({
+            late: parseLateQuests(env.LATE_QUESTS), magicXp: view.skills.Magic ?? 0, plates: stock[1115] ?? 0,
+            done: name => view.completeQuests.has(name.toLowerCase()),
+        }) : 0,
+        targetXpShort: xpForLevel(99) - xp, home: 'falador', preferredArrow: 'iron_arrow',
+    });
 }
 
 /** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
