@@ -262,7 +262,7 @@ try {
                             toggled = true;
                         }
                     }
-                    if (!q.dialogOpen() && (switched || toggled || (t % 4 === 0 && !q.engaged(wolf)))) {
+                    if (switched || toggled || (t % 4 === 0 && !q.engaged(wolf))) {
                         void q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
                     }
                     await q.waitTicks(1);

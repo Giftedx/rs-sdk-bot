@@ -76,3 +76,14 @@ describe('the own quest NPC beside the one of another player', () => {
         for (const text of ['Someone else is fighting that.', 'Someone else is already fighting that.']) expect(classifyLegendsFightRefusal(text)).toBe(8);
     });
 });
+
+// The server closes the open chat at each attack click (OpNpcHandler, clearPendingAction). A loop that waits for the chat
+// to close, and has no click that closes it, stands still until its limit.
+test('no fight loop waits for an open chat that it does not close', () => {
+    for (const [quest, attack] of [
+        ['chompybird', 'if (switched || toggled || (t % 4 === 0 && !q.engaged(wolf))) {'],
+        ['hero', 'if (switched || (!q.fighting(n) && q.T() - last >= 2)) {'],
+        ['horror', 'if (!inCombat || q.T() - lastCast >= 4) {'],
+        ['horror', 'else if (n && jrReady) {'],
+    ] as const) expect(readFileSync(join(REPO_ROOT, `scripts/generated/quest-${quest}.ts`), 'utf8')).toContain(attack);
+});

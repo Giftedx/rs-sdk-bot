@@ -418,7 +418,7 @@ try {
                     lastCast = q.T(); casts++;
                     if (await q.wieldCastStaff(spell.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
                 } else if (n.id === NPC.melee) {
-                    if ((!inCombat || q.T() - lastCast >= 4) && !q.dialogOpen()) {
+                    if (!inCombat || q.T() - lastCast >= 4) {
                         lastCast = q.T();
                         await q.wieldWeaponBack();
                         await q.attack(n);
