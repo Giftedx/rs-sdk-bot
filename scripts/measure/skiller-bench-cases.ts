@@ -4195,8 +4195,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/,
       presetConfig: (() => {
         const st = IRONKILT_MORYTANIA_RESUME(), kit = [[1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [995, 6_000]] as const;
-        return { ...st, varps: completeQuestVarps(['hauntedmine', 'routequest']),
-          bank: [...st.bank.filter(i => ![2961, 2963, 2976].includes(i.id) && !kit.some(([id]) => id === i.id)), ...kit.map(([id, count]) => ({ id, count }))] };
+        const lost = (i: { id: number }) => [2961, 2963, 2976].includes(i.id);
+        return { ...st, varps: completeQuestVarps(['hauntedmine', 'routequest']), inventory: st.inventory.filter(i => !lost(i)),
+          bank: [...st.bank.filter(i => !lost(i) && !kit.some(([id]) => id === i.id)), ...kit.map(([id, count]) => ({ id, count }))] };
       })(),
       pass: (s: string) => ok(s) && /^MORYTANIA_PREP_CHECK .*"work":\["sickle"/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":true,/m.test(s),
     },
