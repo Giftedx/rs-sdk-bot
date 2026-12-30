@@ -997,6 +997,8 @@ try {
             await q.step('crush the garlic', () => q.useOnItem(ITEM.pestle, ITEM.garlic), () => held(ITEM.garlicPowder) > 0, 5);
         }
         const add = step === 'garlic' ? ITEM.garlicPowder : ITEM.spice, before = pot();
+        // A lost fight with Dessous leaves an empty pot, and its new filling needs a second spice.
+        if (add === ITEM.spice && !owned(add)) { await load('spice coins', [{ ids: [ITEM.coins], count: 400, must: true }], 4); await spice(); }
         if (!held(add)) await load('spice', [{ ids: [add], count: 1, must: true }], 4);
         await q.step(`add ${step}`, () => q.useOnItem(add, pot()!), () => pot() !== before, 5);
     };

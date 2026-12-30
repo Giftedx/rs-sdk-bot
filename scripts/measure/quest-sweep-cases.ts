@@ -3028,6 +3028,9 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-ice', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [3097, 3496, 0], ['ONLY=ice'], /^MILESTONE .*ice diamond/m),
   treasureCase('extra:treasure-blood', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [3512, 3480, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
     { bank: treasureItems([...TREASURE_BANK, [4671, 1]]) }),
+  // After a lost fight with Dessous: the pot has its new blood and garlic, and the only spice is used.
+  treasureCase('extra:treasure-second-pot', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 3) | (5 << 19) | (2 << 24)], [3097, 3496, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
+    { bank: treasureItems([...TREASURE_BANK.filter(([id]) => id !== 2007), [4663, 1]]) }),
   treasureCase('extra:treasure-shadow', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19)], [2662, 3305, 0], ['ONLY=shadow', 'KITE_LOG=1'], /^MILESTONE .*shadow diamond/m),
   // A bank without a meal: the account cooks its own before the bandits, and again after bad luck at the locks.
   treasureCase('extra:treasure-hungry', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (2 << 24)], [3308, 3120, 0], ['ONLY=chest'],
