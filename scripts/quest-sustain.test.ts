@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {sessionPoisoned,ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
+import {noteSessionPoison,sessionPoisoned,ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
 import {waitUntil} from '../packages/core/src/ticks';
 import {withdrawBatchFast} from '../packages/core/src/bank-trip';
 
@@ -232,5 +232,16 @@ test('a withdrawal of the same food hides no failure: the click is lost, and the
  for(let i=0;i<8;i++)await g.step();
  expect(e.failure()).toBeNull();
  expect(g.sent.length).toBeGreaterThan(1);
+ e.stop();
+});
+
+test('a poison hit with no message makes the running eater drink a dose', async () => {
+ const g=game({skills:[{name:'Hitpoints',level:80,baseLevel:99}],inventory:[{id:175,slot:0,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]}],gameMessages:[]} as any);
+ const e=startQuestSustain(g.s,{food:[385],eatAt:40});
+ await g.step();
+ expect(g.sent).toEqual([]);
+ noteSessionPoison(g.s.sdk,g.s.tick());
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
  e.stop();
 });
