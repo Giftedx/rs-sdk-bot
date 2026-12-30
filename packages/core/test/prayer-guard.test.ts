@@ -850,6 +850,36 @@ test('the prayers that a lost connection left on get the pulse of a fight, and g
     expect(w.active.some(Boolean)).toBe(false);
 });
 
+test('a login that the guard sees late, or that shows a prayer after a button of the guard, leaves no prayer on', () => {
+    const late = world({ level: 45, prayers: [10, PROTECT.melee] });
+    const { getState } = late.s.sdk;
+    let seen = false;
+    late.s.sdk.getState = () => seen ? getState() : { ...getState(), player: null };
+    startPrayerGuard(late.s, { atLogin: true });
+    late.advance(12);
+    expect(late.w.active[10]).toBe(true);
+    seen = true;
+    late.advance(12);
+    expect(late.w.active.some(Boolean)).toBe(false);
+
+    const second = world({ level: 45 });
+    second.w.npcs = [cow(32768 + 7)];
+    second.w.hp = 40;
+    startPrayerGuard(second.s, { atLogin: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    second.advance(2);
+    expect(second.w.active[PROTECT.melee]).toBe(true);
+    second.w.active[10] = true;
+    second.advance(12);
+    expect(second.w.active[10]).toBe(false);
+
+    const held = world({ level: 45, prayers: [PROTECT.melee] });
+    const hold = startPrayerGuard(held.s, { atLogin: true }).hold();
+    held.advance(8);
+    hold.release();
+    held.advance(12);
+    expect(held.w.active[PROTECT.melee]).toBe(false);
+});
+
 test('the guard waits some ticks for the prayers of a login, and a login without prayers changes nothing', () => {
     const late = world({ level: 45 });
     startPrayerGuard(late.s, { atLogin: true });
