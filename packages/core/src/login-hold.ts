@@ -21,22 +21,35 @@ function loginSent(): void {
     for (const name of logins.keys()) { logins.delete(name); return; }
 }
 
-function watchLoginBlocks(): void {
-    if (watched) return;
-    watched = true;
-    const Native = globalThis.WebSocket;
-    globalThis.WebSocket = class extends Native {
+type SocketArgs = string | string[] | Bun.WebSocketOptions | undefined;
+type SocketClass = { new (url: string | URL, args?: SocketArgs): WebSocket };
+
+/** The game client asks for the protocol `binary` (ClientStream.openSocket). The proxy wrapper of websocket-proxy.ts hands it on as an options object. */
+export function isGameSocket(args: SocketArgs): boolean {
+    const protocols = typeof args === 'object' && !Array.isArray(args) ? (args as { protocols?: string | string[] }).protocols : args;
+    return Array.isArray(protocols) ? protocols.includes('binary') : protocols === 'binary';
+}
+
+/** `Native` with a count of the first writes of each game socket. It hands its arguments on unchanged. */
+export function watchedSocket(Native: SocketClass): SocketClass {
+    return class extends Native {
         #writes = 0;
         #game: boolean;
-        constructor(url: string | URL, protocols?: string | string[]) {
-            super(url, protocols);
-            this.#game = protocols === 'binary';
+        constructor(url: string | URL, args?: SocketArgs) {
+            super(url, args);
+            this.#game = isGameSocket(args);
         }
         override send(data: Parameters<WebSocket['send']>[0]): void {
             super.send(data);
             if (this.#game && this.#writes < LOGIN_WRITES && ++this.#writes === LOGIN_WRITES) loginSent();
         }
     };
+}
+
+function watchLoginBlocks(): void {
+    if (watched) return;
+    watched = true;
+    globalThis.WebSocket = watchedSocket(globalThis.WebSocket as unknown as SocketClass) as unknown as typeof WebSocket;
 }
 
 /** Starts the hold of a login, or keeps the one that runs. `online`: the account has a session to give back, so nothing logs in. */

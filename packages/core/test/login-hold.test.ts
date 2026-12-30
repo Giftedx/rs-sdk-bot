@@ -1,11 +1,14 @@
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { endLoginHold, endStepHold, holdForLogin, holdForStepChange, LOGIN_HOLD_MS, loginHoldLeft, stepHoldLeft } from '../src/login-hold';
+import { endLoginHold, endStepHold, holdForLogin, holdForStepChange, isGameSocket, LOGIN_HOLD_MS, loginHoldLeft, stepHoldLeft, watchedSocket } from '../src/login-hold';
+import { gameSocketOptions } from '../src/websocket-proxy';
 
 const native = globalThis.WebSocket, lockstep = process.env.SIM_LOCKSTEP;
 class FakeSocket extends EventTarget {
     sent: unknown[] = [];
+    readonly args: unknown;
+    constructor(_url?: unknown, args?: unknown) { super(); this.args = args; }
     send(data: unknown): void { this.sent.push(data); }
 }
 globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
@@ -111,6 +114,42 @@ test('between two steps the tick waits although the listener of a monitor is on,
         endStepHold('main');
         expect(stepHoldLeft(false)).toBe(0);
     } finally { endStepHold('main'); s.shim.stop('fixture-ended'); }
+});
+
+type Socket = Parameters<typeof watchedSocket>[0];
+/** The wrapper that installGameWebSocketProxy puts over a class on a side with a proxy. */
+const proxied = (Native: Socket): Socket => class extends Native {
+    constructor(url: string | URL, args?: ConstructorParameters<Socket>[1]) { super(url, gameSocketOptions(url, args, 'http://proxy.test:8080')); }
+};
+const LIVE_URL = 'wss://rs-sdk.maxbittker.com';
+
+test('two writes end the hold with the proxy wrapper over the watcher, and with the watcher over the proxy wrapper', () => {
+    setLockstep(true);
+    holdForLogin('partner'); // The global class is the watcher from here.
+    const over = proxied(globalThis.WebSocket as unknown as Socket);
+    const under = watchedSocket(proxied(FakeSocket as unknown as Socket));
+    for (const order of [over, under]) {
+        holdForLogin('partner');
+        const socket = new order('ws://localhost:1', 'binary');
+        socket.send(new Uint8Array(2));
+        expect(loginHoldLeft()).toBeGreaterThan(0);
+        socket.send(new Uint8Array(90));
+        expect(loginHoldLeft()).toBe(0);
+    }
+});
+
+test('a game socket is known by the string, the array and the options object', () => {
+    for (const args of ['binary', ['binary'], { protocols: 'binary' }, { protocols: ['binary'] }]) expect(isGameSocket(args as never)).toBe(true);
+    for (const args of [undefined, 'json', [], {}, { proxy: 'http://proxy.test:8080' }]) expect(isGameSocket(args as never)).toBe(false);
+});
+
+test('the watcher hands its second argument on unchanged, also the options object with a proxy', () => {
+    const Watched = watchedSocket(FakeSocket as unknown as Socket);
+    const options = gameSocketOptions(LIVE_URL, 'binary', 'http://proxy.test:8080');
+    expect(options).toMatchObject({ proxy: 'http://proxy.test:8080' });
+    for (const args of ['binary', ['binary'], options, undefined]) {
+        expect((new Watched(LIVE_URL, args as never) as unknown as FakeSocket).args).toBe(args);
+    }
 });
 
 test('each of two logins holds until its own block is out, and other sockets and later packets end no hold', () => {
