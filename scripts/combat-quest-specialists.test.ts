@@ -909,9 +909,15 @@ describe('duels with a separate holder', () => {
         expect(stop()).toBe(false);
         pit = false;
         expect(stop()).toBe(true);
+        // A duel that does not end holds the stop for 300 ticks only.
         pit = true;
+        tick = 100;
+        const long = stopAfterDuel(() => tick, () => pit, () => asked);
+        expect(long()).toBe(false);
+        tick = 399;
+        expect(long()).toBe(false);
         tick = 400;
-        expect(stop()).toBe(true);
+        expect(long()).toBe(true);
     });
 
     test('a session goes on with the swings only after the Waterfall route', async () => {
@@ -923,6 +929,23 @@ describe('duels with a separate holder', () => {
 });
 
 describe('companion tank launcher', () => {
+    test('a tank plays on after a lost connection, at most five times', async () => {
+        const { playAcrossLostConnections, TANK_RELOGS } = await import('./companion-tank');
+        const never = new Promise<{ ok: boolean; detail: string }>(() => {});
+        let lose: (() => void)[] = [];
+        const lost = () => new Promise<void>(r => lose.push(r));
+        const done = await playAcrossLostConnections({
+            session: 1, lost, stopped: () => false, relog: async s => s + 1,
+            play: async s => { if (s === 1) { lose.at(-1)!(); return never; } return { ok: true, detail: 'done' }; },
+        });
+        expect(done).toEqual({ session: 2, ok: true, detail: 'done' });
+        lose = [];
+        const ended = await playAcrossLostConnections({ session: 0, lost, stopped: () => false, relog: async s => s + 1, play: async () => { lose.at(-1)!(); return never; } });
+        expect([ended.session, ended.ok]).toEqual([TANK_RELOGS, false]);
+        const stopped = await playAcrossLostConnections({ session: 0, lost, stopped: () => true, relog: async s => s + 1, play: async () => { lose.at(-1)!(); throw Error('gone'); } });
+        expect([stopped.session, stopped.ok]).toEqual([0, false]);
+    });
+
     test('it takes the swing mode, the place and the potion kit from the environment', async () => {
         const { tankSwingOptions } = await import('./companion-tank');
         const { DUEL_POTION_KIT, KEEP_POTION_KIT, swingKitsNeeded } = await import('./combat-quest-specialists');

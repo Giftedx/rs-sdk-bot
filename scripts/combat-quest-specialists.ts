@@ -1533,7 +1533,10 @@ export const DUEL_ABSENT_LIMIT = 1_000;
 export const potionKitOf = (place: SwingPlace): readonly KitSpecItem[] => (place === 'duel' ? DUEL_POTION_KIT : KEEP_POTION_KIT);
 
 /** The tank at the Duel Arena: fills its pack at the chest, takes the challenge, eats in the pit, and loses when the food is gone. */
-async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit: readonly KitSpecItem[]; stop: StopFn; t0: number }): Promise<void> {
+/** What a tank knows after a new login: the ticks since it traded the potions. */
+export interface TankMemo { sinceHandover?: number }
+
+async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit: readonly KitSpecItem[]; stop: StopFn; t0: number; memo?: TankMemo }): Promise<void> {
     // The death in the pit is planned: it costs no item and ends the duel.
     hpFloorOf(s)?.configure({ plannedLowHp: () => inDuelPit(posOf(s)) });
     const peer = exactNameRe(o.specialistName);
@@ -1542,7 +1545,7 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
     const food = () => foods.reduce((n, id) => n + countById(s.sdk.getInventory(), id), 0);
     const kitSlots = kitSlotTotal(o.keepKit);
     const holdsKit = () => kitSlots > 0 && o.keepKit.every(k => countById(s.sdk.getInventory(), k.id) >= k.count);
-    let lastHandover = -DUEL_REFILL_TICKS;
+    let lastHandover = s.tick() - (o.memo?.sinceHandover ?? DUEL_REFILL_TICKS);
     let lastEat = -9;
     let lastAsk = -9;
     let duels = 0;
@@ -1550,6 +1553,7 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
     let lastSeen = -1;
     const stop = stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), o.stop);
     while (!stop()) {
+        if (o.memo) o.memo.sinceHandover = s.tick() - lastHandover;
         const p = posOf(s);
         if (!p || p.isDead) { await waitTicks(s, 1); continue; }
         if (inDuelPit(p)) {
@@ -1586,9 +1590,16 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
             const opened = await openBankOrChest(s as unknown as Parameters<typeof openBankOrChest>[0], 20);
             if (!opened.success) { console.log(`DUEL_BANK ${opened.message ?? 'not open'}`); await waitTicks(s, 1); continue; }
             await depositIds(s, [...new Set(s.sdk.getInventory().map(i => i.id).filter(id => !foods.includes(id)))], o.stop);
-            await withdrawTankPack(s, wantKit ? o.keepKit : [], o.stop);
+            const banked = s.sdk.getState()?.bank?.items ?? [];
+            const kit = wantKit && o.keepKit.every(k => countById(banked, k.id) + countById(s.sdk.getInventory(), k.id) >= k.count);
+            if (wantKit && !kit) {
+                // All potions are traded: this tank only fights now.
+                lastHandover = s.tick();
+                console.log(`TANK_NO_POTIONS name=${s.name}`);
+            }
+            await withdrawTankPack(s, kit ? o.keepKit : [], o.stop);
             await closeBankClean(s, o.stop);
-            console.log(`TANK_TRIP name=${s.name} ticks=${s.tick() - out} potions=${wantKit ? 1 : 0} food=${food()} duels=${duels}`);
+            console.log(`TANK_TRIP name=${s.name} ticks=${s.tick() - out} potions=${kit ? 1 : 0} food=${food()} duels=${duels}`);
             continue;
         }
         const specialist = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => peer.test(q.name ?? '') && inDuelLobby({ worldX: q.x, worldZ: q.z }));
@@ -1971,6 +1982,8 @@ export async function runCompanionRole(
         place?: SwingPlace;
         /** Potions that this tank trades to the specialist at the place (potionKitOf). */
         keepKit?: readonly KitSpecItem[];
+        /** Kept by the caller over a new login of a duel tank. */
+        memo?: TankMemo;
         /** Our accounts. An idle tank attacks any other player who attacks the specialist. Default: our trade partners. */
         ownedNames?: readonly string[];
     },
@@ -2023,7 +2036,7 @@ export async function runCompanionRole(
 
     if (opts.place === 'duel') {
         try {
-            await runDuelTankLoop(s, { specialistName: opts.specialistName, keepKit: opts.keepKit ?? [], stop, t0 });
+            await runDuelTankLoop(s, { specialistName: opts.specialistName, keepKit: opts.keepKit ?? [], stop, t0, memo: opts.memo });
         } catch (e) {
             if (!stop()) throw e;
         }

@@ -622,6 +622,14 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
     }
 }
 
+/** Closes the TCP connections of a process and leaves the process alive (Linux runner). Returns how many it closed. */
+async function cutConnections(pid: number): Promise<number> {
+    const list = await Bun.$`ss -Htnp state established`.nothrow().text();
+    const ports = [...new Set(list.split('\n').filter(l => l.includes(`pid=${pid},`)).map(l => /\S+:(\d+)\s+\S+:\d+/.exec(l)?.[1]).filter((p): p is string => !!p))];
+    for (const port of ports) await Bun.$`sudo -n ss -K state established sport = :${port}`.nothrow().quiet();
+    return ports.length;
+}
+
 /** The duel at which a variant cuts a session or asks for the stop. */
 const LAUNCH_EVENT_DUEL = 4;
 
@@ -677,7 +685,7 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         if (variant === 'cut-tank' && duel[2] !== potionTank.toLowerCase()) return;
         event = `${variant}@duel${duel[1]}`;
         console.log(`LAUNCH_EVENT ${event}`);
-        if (variant === 'cut-tank') void killTree(procs.get(potionTank)!.pid);
+        if (variant === 'cut-tank') void cutConnections(procs.get(potionTank)!.pid).then(n => console.log(`LAUNCH_CUT sockets=${n}`));
         else if (variant === 'cut-specialist') void killTree(procs.get(bot)!.pid).then(cut);
         else writeFileSync(stopFile, 'bench stop in a duel\n');
     };
@@ -699,6 +707,8 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         if (variant === 'route') await Promise.race([Promise.all(tanks.map(t => procs.get(t)!.exited)), Bun.sleep(60_000)]);
         const left = tanks.filter(t => procs.get(t)!.exitCode === 0).length;
         const good = variant === 'stop' ? loggedOut && stopWait >= 0 : code === 0;
+        // The bench wants one confirmed logout of the case's own account.
+        if (loggedOut) console.log('LOGOUT logged-out');
         console.log(`RESULT ${good ? 'ok' : 'fail'} ${['Strength', 'Defence', 'Hitpoints'].map(board).join(' ')} ticks=${meta?.levelPlaytime?.[SKILLS.indexOf('Hitpoints')] ?? 0} event=${event || 'none'}${stopWait >= 0 ? ` stopWait=${stopWait}` : ''} code=${code} loggedOut=${loggedOut} tanksLeft=${left}`);
         process.exitCode = good ? 0 : 1;
     } finally {

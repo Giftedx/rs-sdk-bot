@@ -700,6 +700,7 @@ describe('specialist launch companions', () => {
         tank('B', { bankAt: NOW - 7_200_000 });
         expect(check('A,B')).toThrow(/no fresh live bank observation .* B/);
         tank('B', { def: 99 });
+        expect(check('A,B')).toThrow(/tank B is not qualified: Defence 99, the duel takes at most 1/);
         tank('C');
         expect(check('A,B,C', { ...SWING_ENV, SWING_PLACE: 'keep' })).toThrow(/tank B is not qualified: Defence 99/);
     });
