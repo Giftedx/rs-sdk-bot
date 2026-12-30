@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse, toadLegsShort } from '../src/quest/passing-stops';
+import { monkRobesShort, aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse, toadLegsShort } from '../src/quest/passing-stops';
 import { ENTRANA_SANDPIT_STAND } from '../src/bank-artisan/crafting';
 import { resolveHorrorCastRunes } from '../src/quest/sweep';
 import { needs } from '../src/quest/sweep-needs';
@@ -95,6 +95,11 @@ describe('passing stops', () => {
         expect(toadLegsShort(trio('not started'), own(3032, 1))).toBe(0);
         expect(toadLegsShort(trio('started'), () => 0)).toBe(0);
         expect(toadLegsShort(undefined, () => 0)).toBe(0);
+    });
+
+    test("Scorpion Catcher takes the monk's robes that the account does not own, and only with the setting", () => {
+        const on = { QUEST_PASSING_STOPS: '1', QUEST_MONK_ROBES: '1' }, ids = (owned: number[], env: Record<string, string> = on) => monkRobesShort(id => (owned.includes(id) ? 1 : 0), env).map(r => r.id);
+        expect([ids([]), ids([544]), ids([542, 544]), ids([], { QUEST_PASSING_STOPS: '1' })]).toEqual([[544, 542], [542], [], []]);
     });
 
     test('the Scorpion Catcher sweep takes coins for the meals of Horror from the Deep only when meals are short', () => {

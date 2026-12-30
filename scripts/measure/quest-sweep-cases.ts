@@ -868,6 +868,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s)
         && !/^QUEST_PASSING_STOP .*"stop":"hudo".*"why"/m.test(s)
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) }) as BenchCase),
+    // The same tour with the monk's robes beside the scorpion of the monastery. -robes-plain is the tour without them, for the price.
+    ...(['', '-plain'] as const).map(name => ({ key: `extra:sweep-scorpion-robes${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62', 'QUEST_PASSING_STOPS=1', ...(name ? [] : ['QUEST_MONK_ROBES=1'])],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30, Mining: 99 },
+        inventory: [{ id: 995, count: 154 }],
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1511, 1], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && (name ? !/"stop":"monk-robes"/.test(s) : [544, 542].every(id => new RegExp(`^QUEST_PASSING_STOP .*"stop":"monk-robes","item":${id},"took":1`, 'm').test(s))) }) as BenchCase),
     // The bank of the lost Dagannoth Mother fight (hosted run 52306197517 seed 7): 3 salmon, so the tour buys 6 fish at
     // Alfonse. The bank holds the kit of Horror from the Deep, which filled the pack before the shop (52313524594 seed 9). -meals-owned: 12 salmon, and the tour leaves him out.
     ...([['short', 3], ['owned', 12]] as const).map(([name, salmon]) => ({ key: `extra:sweep-scorpion-meals-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,

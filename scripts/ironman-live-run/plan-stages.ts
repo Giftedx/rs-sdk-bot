@@ -1974,6 +1974,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The bar tour passes the swamp of the toad's legs, wherever the order plays Scorpion Catcher.
     'toad-legs-pass': Object.fromEntries(['qp-mid-skilling', 'qp-mid-late'].map(row => [row, (spec: StepRow): StepRow =>
         spec.steps.some(s => s.text.includes(' sweep scorpion')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_TOAD_LEGS=1') : spec])),
+    // The scorpion of the monastery stands one tile from the robes, wherever the order plays Scorpion Catcher.
+    'monk-robes': Object.fromEntries(['qp-mid-skilling', 'qp-mid-late'].map(row => [row, (spec: StepRow): StepRow =>
+        spec.steps.some(s => s.text.includes(' sweep scorpion')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_MONK_ROBES=1') : spec])),
     'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
