@@ -44,6 +44,7 @@ import {
     type OwnedKitLike,
     type ShiloTransitLike,
 } from './runtime';
+import { MM_VARROCK_CASTS } from './mm-helpers';
 import {
     ANTIPOISONS,
     BARE,
@@ -899,7 +900,7 @@ export function lawShopCanSupply(
 
 /** Laws of a teleport to the start of a quest whose other way is a boat trip: Clock Tower takes 124 ticks from Al Kharid
  *  with the Ardougne Teleport and 547 with the two boats. */
-export const QUEST_START_LAWS: Readonly<Record<string, { magic: number; laws: number }>> = { cog: { magic: 51, laws: 2 } };
+export const QUEST_START_LAWS: Readonly<Record<string, { magic: number; laws: number }>> = { cog: { magic: 51, laws: 2 }, mm: { magic: 25, laws: MM_VARROCK_CASTS } };
 
 /** True when the pack lacks the laws of QUEST_START_LAWS. A pack with the whole kit and the food makes no bank pass, and
  *  only a bank pass plans the teleport runes. */
