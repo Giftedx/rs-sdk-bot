@@ -1706,6 +1706,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:logout-after-poison', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['poison'], timeoutMs: 120_000,
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Hitpoints: 60 }, varps: { 102: 27 } },
       output: /POISON_LOGOUT_CHECK .*"ticks":(\d+)/, pass: s => ok(s) && Number(/POISON_LOGOUT_CHECK .*"ticks":(\d+)/.exec(s)?.[1] ?? 99) <= 8 },
+    // A game line that says nothing for 10 s, then one that stays silent past the live limits (tick-stream.ts, tick-stall.ts).
+    { key: 'extra:silent-line', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['silent'], timeoutMs: 120_000,
+      pass: s => ok(s) && /SILENT_LINE_CHECK .*"out":true/.test(s) },
     { key: 'logistics:restore-prayer', script: 'scripts/measure/restore-prayer-entry.ts', preset: 'fresh_lumbridge', scriptArgs: [],
       presetConfig: { position: { x: 3241, z: 3205, level: 0 }, skills: { Hitpoints: 60, Prayer: 43 } },
       pass: s => ok(s) && /"drained":true/.test(s) && /pray-at-altar prayer 43 at the Lumbridge church/.test(s) && s.includes('LOGOUT logged-out') },
