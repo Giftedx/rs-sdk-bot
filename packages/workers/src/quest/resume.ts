@@ -1201,8 +1201,8 @@ export function trollInPlace(stage: number, here: { x: number; z: number; level:
     // The top floor of the stronghold, before the prison door has taken the key of a Troll General (stage 30). A general hits
     // up to 38, so an account with too few prayer points goes to a bank and an altar first (sweep-travel.ts
     // leaveTrollStronghold). Under half its hitpoints with no shark it goes too, but only by Falador Teleport: on foot the walk
-    // past the throwers needs food, and under prayer the general takes 3 to 10 hitpoints. Benches extra:sweep-troll-general-again,
-    // extra:sweep-troll-general-tele, extra:sweep-troll-general-foot, extra:sweep-troll-general-hurt, extra:sweep-troll-general-weak.
+    // past the throwers needs food, and under prayer the general takes 0 to 10 hitpoints. Benches extra:sweep-troll-general-again,
+    // extra:sweep-troll-general-tele, extra:sweep-troll-general-foot, extra:sweep-troll-general-hurt.
     const top = here.level === 2 && here.x >= 2815 && here.x <= 2875 && here.z >= 10040 && here.z <= 10120;
     const fit = !!vitals && vitals.prayer >= TROLL_GENERAL_PRAYER && (held(385) > 0 || vitals.hp * 2 >= vitals.maxHp || !castsFaladorExit(vitals.magic, held));
     if (top && stage === 20 && (held(3135) > 0 || fit)) return TROLL_STAGES.indexOf('inside');
