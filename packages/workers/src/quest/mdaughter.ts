@@ -69,9 +69,10 @@ export function mdaughterMove(s: MdaughterState, held: Counts): MdaughterMove {
 }
 
 export interface KitNeed { key: string; id: number; count: number; any?: readonly number[] }
-/** The best of the tools that the camp needs come from the account: `any` names the ids that do the job. */
+/** The best of the tools that the camp needs come from the account: `any` names the ids that do the job. An account without one
+ *  gets the last id: Aemad of East Ardougne sells the iron axe beside the rope. */
 export const PICKAXES: readonly number[] = [1275, 1271, 1273, 1269, 1267, 1265];
-export const AXES: readonly number[] = [1359, 1357, 1355, 1361, 1353, 1349, 1351];
+export const AXES: readonly number[] = [1359, 1357, 1355, 1361, 1353, 1351, 1349];
 /** ~mdaughter_can_vault: a weapon_staff in the pack does the work of the pole that lies beside the camp. */
 export const STAVES: readonly number[] = [1379, 1391, 1381, 1383, 1385, 1387, 1389, 1393, 1395, 1397, 1399, 1401, 1403, 1405, 1407];
 /** mdaughter_thorn_gloves takes gloves, vambraces and gauntlets. */

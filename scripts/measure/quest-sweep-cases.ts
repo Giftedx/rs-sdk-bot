@@ -2909,6 +2909,7 @@ AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noSt
 // cave ahead, and on the island with a grave and three rocks. Varp 423 holds the state (quest_mdaughter.varbit).
 const MDAUGHTER_TASKS_DONE = (1 << 8) | (60 << 9) | (20 << 15) | (1 << 22);
 const MDAUGHTER_RUNES = [{ id: 563, count: 12 }, { id: 556, count: 60 }];
+const MDAUGHTER_ENV = STRICT_SWEEP_CASE_ENV.filter(e => e !== 'QUEST_SWEEP_STRICT_SOURCES=1');
 const MDAUGHTER_CASES: BenchCase[] = ([
   ['extra:mdaughter-full', 0, 2757, 3478, [], [954, 960, 1359, 1275, 1059]],
   ['extra:mdaughter-gather', 0, 2820, 3486, [], []],
@@ -2916,7 +2917,7 @@ const MDAUGHTER_CASES: BenchCase[] = ([
   ['extra:mdaughter-cave', 30 | MDAUGHTER_TASKS_DONE, 2774, 3698, [4494, 960, 1359], []],
   ['extra:mdaughter-grave', (60 | MDAUGHTER_TASKS_DONE | (1 << 29)) >>> 0, 2783, 3692, [4494, 960, 4502, 4492, 4492, 4492], []],
 ] as const).map(([key, word, x, z, pack, bank]) => ({
-  key, script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'mdaughter', ...STRICT_SWEEP_CASE_ENV], preset: 'quest_mdaughter', timeoutMs: 1_200_000,
+  key, script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'mdaughter', ...MDAUGHTER_ENV], preset: 'quest_mdaughter', timeoutMs: 1_200_000,
   pass: (s: string) => ok(s) && /^RESULT ok Mountain Daughter /m.test(s),
   presetConfig: { ...PRESETS.quest_mdaughter!, position: { x, z, level: 0 }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
     varps: { ...PRESETS.quest_mdaughter!.varps, 423: word }, equipment: FAVOUR_LIVE.equipment,
@@ -2927,7 +2928,7 @@ const mdaughterCase = (key: string) => MDAUGHTER_CASES.find(c => c.key === key)!
 MDAUGHTER_CASES.push(noStrength(mdaughterCase('extra:mdaughter-full'), 'extra:mdaughter-weak'), noStrength(mdaughterCase('extra:mdaughter-cave'), 'extra:mdaughter-cave-weak'), {
   // The end of Ghosts Ahoy among the villagers and then this quest, as the late quests of an order follow each other.
   ...ahoyCase('extra:ahoy-petition'), key: 'extra:mdaughter-after-ahoy', script: 'scripts/chain.ts',
-  scriptArgs: ['ahoy', 'mdaughter'].map(quest => `scripts/aio-quester.ts sweep ${quest} ${STRICT_SWEEP_CASE_ENV.join(' ')}`),
+  scriptArgs: [`scripts/aio-quester.ts sweep ahoy ${STRICT_SWEEP_CASE_ENV.join(' ')}`, `scripts/aio-quester.ts sweep mdaughter ${MDAUGHTER_ENV.join(' ')}`],
   pass: (s: string) => ok(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) && /^CHAIN .* RESULT ok Mountain Daughter  /m.test(s),
 });
 

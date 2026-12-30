@@ -1959,7 +1959,8 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     },
     // Ghosts Ahoy ends with a Camelot Teleport beside the bank of Seers' Village, where this sweep starts.
     'mountain-daughter': {
-        steps: [strictSweep('mdaughter', 'Mountain Daughter')],
+        // Without QUEST_SWEEP_STRICT_SOURCES: the spawns of a rope and an axe are 300 ticks farther than the shelf of Aemad.
+        steps: [noTollSweep('mdaughter', 'Mountain Daughter', STRICT_SWEEP_ENV.slice(0, 1))],
         evidence: 'Mountain Daughter: extra:mdaughter-full with the kit in the bank, extra:mdaughter-gather without it, extra:mdaughter-after-ahoy behind Ghosts Ahoy, extra:mdaughter-weak and extra:mdaughter-cave-weak with half of the hitpoints, and extra:mdaughter-rock, extra:mdaughter-cave and extra:mdaughter-grave from a stop inside it',
     },
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
