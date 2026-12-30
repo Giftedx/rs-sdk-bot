@@ -14,7 +14,7 @@ import {sparOptions} from '../../packages/workers/src/pvp/pk-spar';
 
 const args = process.argv.slice(2).filter(a => !a.includes('='));
 const guardOn = (process.argv.find(a => a.startsWith('GUARD='))?.slice(6) ?? process.env.GUARD ?? '1') !== '0';
-const profile = process.argv.find(a => a.startsWith('PROFILE='))?.slice(8);
+const profile = process.argv.find(a => a.startsWith('PROFILE='))?.slice(8) ?? '';
 if (!profile) throw Error('PROFILE=<fight profile of the hunter> required');
 if (!args.length || args.length % 3) throw Error('groups of walker, hunter and guard required');
 const CAP = 400;
