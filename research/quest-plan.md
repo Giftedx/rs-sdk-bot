@@ -1476,6 +1476,13 @@ from the private dig). Agility 10 is checked at the winch (`area_digsite.rs2:617
   digs with none). An offline draw of 2,000,000 values from the script stream
   (`engine/src/simseed.ts`, `simScriptRandom`) gives 7.4% and 5.0%, so the cause is not found. These two counts are most of the
   spread between runs.
+- An account with no opal finds it faster with the trowel than with the tray. The tray gives an uncut opal 3 times in 40,
+  and a cut at Crafting 25 fails 4 times in 10 (`gem.dbrow`: 128 to 250 of 256). The level-1 site gives a cut opal 1 time
+  in 12 to a player who wears leather gloves and boots (`area_digsite.rs2:239-307`). Saved route logs give 9.05 ticks a pan
+  and, with the tray alone, 25.3 pans (42 practice logs: 229 ticks on average, 810 at most) and 33.4 pans (9 live logs: 309
+  on average). Drawn from the server chances with 8 ticks a dig and 8 for the shop (estimates): the tray alone 243 ticks on
+  average and 886 at the 99th percentile, the trowel after rock sample 2 190 and 604, the trowel after 20 pans 216 and 617.
+  The Digsite Quest therefore buys the pair on its walk from the museum (`passing-stops.ts` `digKitStop`).
 
 ### Proof (MEASURED practice)
 
