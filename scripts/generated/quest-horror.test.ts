@@ -8,6 +8,7 @@ import {
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
     horrorDoorEntered,
+    horrorTorchTarred,
     JUNIOR_GONE_TICKS,
     juniorDefeated,
     motherTarget,
@@ -22,6 +23,14 @@ test('a visit to Razmire buys the planks of the lighthouse bridge only while Hor
     // Free slots and coins limit the extra planks, never those of In Search of the Myreque.
     expect(razmireVisitPlanks(6, false, 7, 5000)).toBe(7);
     expect(razmireVisitPlanks(6, false, 20, 600)).toBe(6);
+});
+
+test('the torch of the lighthouse is tarred when the tar is gone, or when the server says that it had tar before', () => {
+    expect(horrorTorchTarred(false, [], 10)).toBe(true);
+    expect(horrorTorchTarred(true, [], 10)).toBe(false);
+    // A login on the top floor brings new tar to a torch that took the first one before the stop.
+    expect(horrorTorchTarred(true, [{ tick: 12, text: 'You have already put tar on the torch.' }], 10)).toBe(true);
+    expect(horrorTorchTarred(true, [{ tick: 8, text: 'You have already put tar on the torch.' }], 10)).toBe(false);
 });
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {

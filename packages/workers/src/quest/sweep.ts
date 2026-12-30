@@ -250,7 +250,7 @@ import {
     inputSlots,
     leaveFishingContest,
     leaveQuestGround,
-    leaveKeepLeFaye,
+    leaveBelowStairs,
     leaveMorytania,
     onMorytaniaSurface,
     leaveStronghold,
@@ -2133,8 +2133,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if ((st()?.player?.level ?? 0) > 0) return fail(`no observed descent from ${JSON.stringify(here())}`);
         // After the descent: a run that ended upstairs in Keep Le Faye (Sir Mordred is on level 2) comes down inside it.
-        const keep = await leaveKeepLeFaye(s);
-        if (!keep.ok) return fail(keep.detail!);
+        // One that stopped on the top floor of the lighthouse comes down inside that.
+        const below = await leaveBelowStairs(s);
+        if (!below.ok) return fail(below.detail!);
         if (quest === 'blackknight') {
             const state = () => questFlags(s.client)?.find((f) => f.name === "Black Knight's Fortress")?.state ?? 'unknown';
             if (!(await waitUntil(s, () => state() !== 'unknown', { timeoutTicks: 20 }))) return fail('Black Knight journal state unavailable');

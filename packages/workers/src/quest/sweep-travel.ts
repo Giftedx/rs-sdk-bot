@@ -1232,6 +1232,12 @@ export async function recoverLowHpInRellekka(s: Session): Promise<{ ok: boolean;
     };
 }
 
+/** The way out of Keep Le Faye or the lighthouse for a player who came down their stairs. */
+export async function leaveBelowStairs(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const keep = await leaveKeepLeFaye(s);
+    return keep.ok ? leaveLighthouse(s) : keep;
+}
+
 /**
  * Leaves the ground that only a quest's own way out opens: the fortress, the caves, West Ardougne, the lighthouse, the
  * arena, the stronghold and the cavern. Each step does nothing for a player who stands elsewhere.

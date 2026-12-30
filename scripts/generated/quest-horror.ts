@@ -22,6 +22,7 @@ import {
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
     horrorDoorEntered,
+    horrorTorchTarred,
     juniorDefeated,
     motherTarget,
     type BasaltRockStep,
@@ -224,7 +225,7 @@ try {
         await q.step('stairs up 1', () => q.opLoc(loc(STAIRS_BASE), 1), () => lvl() === 1, 6, 6);
         await q.step('stairs up 2', () => q.opLoc(loc(STAIRS_MID), 2), () => lvl() === 2, 6, 6);
         const t2 = q.s.tick();
-        await useOn('tar', ITEM.tar, COG, () => !q.has(ITEM.tar));
+        await useOn('tar', ITEM.tar, COG, () => horrorTorchTarred(q.has(ITEM.tar), q.st()?.gameMessages ?? [], t2));
         await useOn('light', ITEM.tinder, COG, () => msgSince(/light the torch|already lit/i, t2));
         await useOn('glass', ITEM.glass, COG, () => !q.has(ITEM.glass) && z() < 4000);
         q.milestone(4);
