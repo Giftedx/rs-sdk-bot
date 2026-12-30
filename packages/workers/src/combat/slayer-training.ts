@@ -398,6 +398,10 @@ export function shouldSkipSlayerTask(
 
 /** The teleports of a whole row took 2.8 to 3.0 air runes a law (hosted run 51705098341, 3 rows, 78 to 95 laws). */
 const SLAYER_AIRS_PER_LAW = 3.5;
+/** A hellhound task takes up to 12 teleports. Below this stock it can end with no way out but the walk: 54 of 70 such tasks from
+ *  Slayer 1 did, at 50 ticks a kill more (hosted runs 52634297304, 52634304395 and 52634310882). */
+const SLAYER_LOW_AIRS = 60;
+const SLAYER_EARTH_RUNES = 40;
 
 export function shouldBuyTeleportRunes(
     remainingXp: number,
@@ -406,8 +410,10 @@ export function shouldBuyTeleportRunes(
     airs: number,
     waters: number,
     coins: number,
-): { air: number; water: number } | null {
+    earths = Infinity,
+): { air: number; water: number; earth?: number } | null {
     if (magic < 45 || laws < 8) return null;
+    const wantedEarths = Math.min(SLAYER_EARTH_RUNES, laws), earth = earths < 10 && earths < wantedEarths ? { earth: wantedEarths - earths } : {};
     if (remainingXp >= 150_000 && coins >= 7_000) {
         // Cover all starting Laws plus looted-Law teleports across the full 1-99 grind in one shop visit.
         const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, Math.ceil((laws + SLAYER_LOOT_LAW_AIR_BUFFER) * SLAYER_AIRS_PER_LAW));
@@ -415,15 +421,15 @@ export function shouldBuyTeleportRunes(
         if (airs >= targetAirs && waters >= targetWaters) return null;
         const air = airs < targetAirs ? Math.min(SLAYER_MAX_AIR_RUNES, targetAirs - airs + 15) : 0;
         const water = waters < targetWaters ? Math.min(SLAYER_MAX_WATER_RUNES, targetWaters - waters) : 0;
-        return { air, water };
+        return { air, water, ...earth };
     }
     // Mid-grind / resume top-up if pack+bank Airs ever run dry while banked Laws remain.
-    if (remainingXp >= 50_000 && coins >= 3_000 && airs < 25) {
+    if (remainingXp >= 50_000 && coins >= 3_000 && airs < SLAYER_LOW_AIRS) {
         const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, laws * 5);
         const targetWaters = Math.min(SLAYER_MAX_WATER_RUNES, laws);
         const air = airs < targetAirs ? Math.min(250, targetAirs - airs + 15) : 0;
         const water = waters < targetWaters ? Math.min(40, targetWaters - waters) : 0;
-        return air > 0 || water > 0 ? { air, water } : null;
+        return air > 0 || water > 0 ? { air, water, ...earth } : null;
     }
     return null;
 }
@@ -439,8 +445,9 @@ export function affordableRunes(want: number, stock: number, price: number, coin
 }
 
 /** The pack coins that a rune purchase leaves: the reserve, a mirror shield included, and the `keep` coins of the weapon bought next. */
-export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number): number => {
-    const reserve = ownsMirror ? 1_000 : 5_200;
+export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number, airs = Infinity): number => {
+    // Teleports are worth more than the shield: without it Turael replaces the cockatrices and the basilisks.
+    const reserve = ownsMirror ? 1_000 : airs < SLAYER_LOW_AIRS ? SLAYER_LAW_KEEP_COINS : 5_200;
     return keep > 0 ? keep + Math.max(0, reserve - banked) : reserve;
 };
 
@@ -1725,9 +1732,11 @@ export async function rechargeSlayerPrayer(
     // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in
     // alone. Each other dungeon and upper floor has a walk to its exit that the Lumbridge Teleport saves.
     const from = s.sdk.getState()?.player, magic = s.sdk.getSkill('Magic')?.level ?? 1;
+    const runes = Object.fromEntries([563, 556, 554, 555, 557].map(id => [id, countById(s.sdk.getInventory(), id)]));
     const teleport = inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
         : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
+    console.log('SLAYER_ALTAR_WAY ' + JSON.stringify({ at: from && [from.worldX, from.worldZ, from.level], teleport, runes }));
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
@@ -2545,11 +2554,11 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     const magic = s.sdk.getSkill('Magic')?.level ?? 1;
     const owned = (id: number) => countById(inv, id) + countById(bank, id);
     const ownsMirror = eq.some(i => i.id === MIRROR_SHIELD) || owned(MIRROR_SHIELD) > 0;
-    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995) - keep);
+    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995) - keep, owned(557));
     if (!plan || countById(inv, 995) < 1_500) return false;
-    const minReserve = runeCoinFloor(ownsMirror, keep, countById(bank, 995));
+    const minReserve = runeCoinFloor(ownsMirror, keep, countById(bank, 995), owned(556));
     if (countById(inv, 995) <= minReserve + 200) return false;
-    const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0);
+    const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0) + (plan.earth && countById(inv, 557) === 0 ? 1 : 0);
     if (inv.length + extraSlots > 28) return false;
     const inGuild = atGuildStore(s.sdk.getState()?.player);
     if (!inGuild) {
@@ -2559,7 +2568,7 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     if (stop() || !(await openShopAgain(s, inGuild ? PROFILES.magic_guild!.npc : /^Aubury$/i, stop)).success) return false;
     let bought = false;
     try {
-        for (const [id, want] of [[556, plan.air], [555, plan.water]] as const) {
+        for (const [id, want] of [[557, plan.earth ?? 0], [555, plan.water], [556, plan.air]] as const) {
             if (want <= 0 || stop()) continue;
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = countById(s.sdk.getInventory(), 995);
@@ -3197,7 +3206,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
     const owned = (id: number) => have(id) + countById(bank, id);
     const pair = Math.min(2, owned(563), Math.floor(owned(556) / 3));
-    const casts = magic >= 45 ? Math.max(pair, Math.min(maxCasts, owned(563), Math.floor(owned(556) / 5))) : pair;
+    const casts = magic >= 45 ? Math.max(pair, Math.min(maxCasts, owned(563), Math.floor(owned(556) / 3))) : pair;
     if (magic >= 25 && casts && (owned(554) || (magic >= 31 && owned(557)) ||
         (magic >= 37 && owned(555)) || (magic >= 45 && owned(556) >= 5))) {
         take(563, casts - have(563));
@@ -3437,7 +3446,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             if (!runesBought && await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
                 await provision(s, walk, stop, true, maxCasts);
             }
-        } else if (countById(s.sdk.getInventory(), 556) < 20 && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
+        } else if (countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 556) < SLAYER_LOW_AIRS && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
                 await provision(s, walk, stop, true, maxCasts);
             }
