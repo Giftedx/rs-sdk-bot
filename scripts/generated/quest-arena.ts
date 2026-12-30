@@ -72,11 +72,11 @@ export const ARENA_ENTRY_POINTS = 25;
 export const arenaAltarFirst = (points: number, level: number, locked: boolean): boolean => !locked && points < Math.min(ARENA_ENTRY_POINTS, level);
 
 // A lost connection leaves the account in the fight for up to 25 ticks, and a prayer that is off then gives the ogre 4 free
-// hits. So the prayer stays on in the first two fights when the points also pay for Bouncer. His fight takes up to 260
-// ticks, and that needs more points than the account has.
+// hits. So the prayer stays on in the first two fights while the points also pay for Bouncer. His fight takes up to 404 ticks
+// and 23 points with the prayer on for each hit only. The scorpion takes up to 5 points that way.
 export type ArenaFight = 'ogre' | 'scorpion' | 'bouncer';
-const STEADY_POINTS: Readonly<Partial<Record<ArenaFight, number>>> = { ogre: 34, scorpion: 33 };
-export const arenaSteady = (fight: ArenaFight, points: number): boolean => points >= (STEADY_POINTS[fight] ?? Infinity);
+const STEADY_POINTS: Readonly<Partial<Record<ArenaFight, number>>> = { ogre: 32, scorpion: 28 };
+export const arenaSteady = (fight: ArenaFight, points: number): boolean => points > (STEADY_POINTS[fight] ?? Infinity);
 
 export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
@@ -91,10 +91,12 @@ try {
     const entry = q.pos();
     const start = entry && { x: entry.worldX, z: entry.worldZ, level: entry.level };
     const onFloor = arenaPlace(start) === 'floor';
-    // A retreat has nowhere to go from the floor or a cell, and the prayer takes the hits at each Hitpoints level.
-    if (arenaLocked(start)) q.planLowHp(true);
     let questDone = false;
-    offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
+    // A retreat has nowhere to go from the floor or a cell, and the prayer takes the hits at each Hitpoints level. With a meal
+    // left, the Hitpoints floor eats it first.
+    const planHp = () => q.planLowHp(arenaLockedNow(q.s) && !q.has(ITEM.food));
+    planHp();
+    offDone = q.s.onTick(() => { planHp(); if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
     const prayers = (): any => q.st()?.prayers;
     const points = (): number => prayers()?.prayerPoints ?? 0;
     const pfmOn = (): boolean => points() > 0 && prayers()?.activePrayers?.[PFM] === true;
@@ -212,8 +214,10 @@ try {
     };
     // `retrigger`: Jeremy's talk brings the fighter out when none is out after ARENA_RETRIGGER_TICKS; 'now': at once.
     const fight = async (label: ArenaFight, re: RegExp, done: () => boolean, maxTicks = 600, retrigger: boolean | 'now' = false): Promise<void> => {
-        const steady = q.prayerGuardOn() && arenaSteady(label, points()) ? q.protectPrayer(PFM, 'steady') : undefined;
-        try { await fightOut(label, re, done, maxTicks, retrigger); } finally { steady?.release(); }
+        let steady = q.prayerGuardOn() && arenaSteady(label, points()) ? q.protectPrayer(PFM, 'steady') : undefined;
+        const release = () => { steady?.release(); steady = undefined; };
+        const off = q.s.onTick(() => { if (!arenaSteady(label, points())) release(); });
+        try { await fightOut(label, re, done, maxTicks, retrigger); } finally { off(); release(); }
     };
     const fightOut = async (label: ArenaFight, re: RegExp, done: () => boolean, maxTicks: number, retrigger: boolean | 'now'): Promise<void> => {
         const t0 = q.T();
