@@ -326,6 +326,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-three-boards-def40',
             'extra:specialist-duel-boards',
             'extra:specialist-duel-boards-def99',
+            'extra:specialist-duel-hitpoints',
             'extra:specialist-duel-defence',
             'extra:specialist-duel-defence-def99',
             'extra:specialist-launch-duel',
@@ -644,7 +645,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     });
 
     test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {
-        const { normalSwingStyle, resolveNextBoards, resolveSwingMode } = await import('./combat-quest-specialists');
+        const { normalSwingStyle, resolveBoardOrder, resolveNextBoards, resolveSwingMode, resolveSwingPotions } = await import('./combat-quest-specialists');
         const { componentId } = await import('../packages/core/src/logout');
         expect(resolveSwingMode(1333, '')).toBe('normal');
         expect(resolveSwingMode(1319, '')).toBe('relog');
@@ -654,6 +655,11 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(resolveNextBoards('strength', 'defence, hitpoints')).toEqual(['defence', 'hitpoints']);
         expect(() => resolveNextBoards('strength', 'defence,strength')).toThrow('twice');
         expect(() => resolveNextBoards('strength', 'magic')).toThrow('unknown board');
+        expect(resolveBoardOrder('hitpoints', { FIRST_BOARDS: 'strength,defence' })).toEqual(['strength', 'defence', 'hitpoints']);
+        expect(resolveBoardOrder('strength', { NEXT_BOARDS: 'defence' })).toEqual(['strength', 'defence']);
+        expect(() => resolveBoardOrder('hitpoints', { FIRST_BOARDS: 'strength', NEXT_BOARDS: 'strength' })).toThrow('in FIRST_BOARDS and in NEXT_BOARDS');
+        expect([resolveSwingPotions(''), resolveSwingPotions('1'), resolveSwingPotions('0')]).toEqual([true, true, false]);
+        expect(() => resolveSwingPotions('no')).toThrow('SWING_POTIONS must be 0 or 1');
         // The style of the board before stays on in one session, so Hitpoints and Attack name the accurate style.
         expect(normalSwingStyle('strength', 1333, 83)).toBe(componentId('combat_hacksword:hack1'));
         expect(normalSwingStyle('defence', 1333, 99)).toBe(componentId('combat_hacksword:hack3'));

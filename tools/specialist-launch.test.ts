@@ -690,6 +690,9 @@ describe('specialist launch companions', () => {
         expect(check('A')).toThrow(/duel needs 2 tanks, got 1/);
         tank('B', { strength: 11 });
         expect(check('A,B')).toThrow(/tank B has 11 of \d+ Super strength\(4\)/);
+        expect(check('A,B', { ...SWING_ENV, SWING_POTIONS: '0' })).not.toThrow();
+        const free = companionJobs({ account: 'haggismelee', board: 'Hitpoints', tanks: 'A,B', requirements: [], runId: 'r', cap: '1', swingEnv: { ...SWING_ENV, NEXT_BOARDS: '', FIRST_BOARDS: 'strength', SWING_POTIONS: '0' } });
+        expect([free.length, free.some((j) => 'TANK_KIT' in j.env)]).toEqual([2, false]);
         tank('B', { food: 10 });
         expect(check('A,B')).toThrow(/tank B has 10 of \d+ sharks or manta rays/);
         tank('B', { hp: 60 });

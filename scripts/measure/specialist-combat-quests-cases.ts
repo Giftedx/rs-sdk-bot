@@ -24,6 +24,7 @@ import {
     DUEL_POTION_KIT,
     DUEL_TANK_SPOT,
     POTION_TANK,
+    resolveSwingPotions,
     SWING_TANKS,
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
@@ -171,6 +172,7 @@ export type CombatBenchMode =
     | 'strength-setup'
     | 'three-boards'
     | 'duel-boards'
+    | 'duel-hitpoints'
     | 'duel-defence'
     | 'swing-probe'
     | 'swing-killer'
@@ -189,6 +191,11 @@ interface CombatModeSpec {
     readonly place?: SwingPlace;
 }
 
+// The duel runs of the launch. No tank brings potions, so the only stock is the kit of the holder and the food of the tanks.
+const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
+export const DUEL_HITPOINTS_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength,defence', CAP: '15000' } as const;
+export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
+
 export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec>> = {
     hp: { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: HP_SPECIALIST_KIT, env: {} },
     'hp-pvp': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: HITPOINTS_PVP_SPECIALIST_KIT, env: { HP_MODE: 'pvp' } },
@@ -200,7 +207,8 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1' }, swingMode: 'normal' },
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
     'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
-    'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', CAP: '9000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
+    'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_HITPOINTS_ENV, swingMode: 'normal', place: 'duel' },
+    'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     defence: { script: 'scripts/defence-specialist.ts', board: 'defence', kit: DEFENCE_SPECIALIST_KIT, env: {} },
@@ -254,7 +262,21 @@ const MAXED_TANK = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Praye
 // The accounts own sharks and no manta rays.
 const DUEL_TANK_BANK = [{ id: 563, count: 100 }, { id: 2552, count: 50 }, { id: 385, count: 1500 }, ...DUEL_POTION_KIT.map(k => ({ id: k.id, count: k.count * 6 }))];
 
-/** The three boards in duels against two tanks. The first one is the supplier too. */
+/** The saves of two duel tanks. The first one is the supplier too. */
+export function duelTankSaves(kit: readonly KitSpecItem[], tanks: readonly [SaveConfig['skills'], SaveConfig['skills']] = OWNED_DUEL_TANKS): [SaveConfig, SaveConfig] {
+    return [
+        { ...tankSupplierPresetConfig(kit, tanks[0]), bank: DUEL_TANK_BANK },
+        {
+            position: { ...DUEL_TANK_SPOT },
+            skills: tanks[1],
+            inventory: Array.from({ length: 28 }, () => ({ id: 385, count: 1 })),
+            equipment: [],
+            bank: DUEL_TANK_BANK,
+        },
+    ];
+}
+
+/** The boards of `mode` in duels against two tanks. */
 const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig['skills']], mode: CombatBenchMode = 'duel-boards', pass: (s: string) => boolean = beatsThreeBoards): BenchCase => ({
     key,
     script: SELF,
@@ -262,18 +284,8 @@ const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig
     presetConfig: {},
     scriptArgs: [mode, '{bot:s}', '{bot:t}'],
     companions: [
-        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: { ...tankSupplierPresetConfig(MELEE_PVP_SCIM_KIT, tanks[0]), bank: DUEL_TANK_BANK } },
-        {
-            suffix: 't',
-            preset: 'fresh_lumbridge',
-            presetConfig: {
-                position: { ...DUEL_TANK_SPOT },
-                skills: tanks[1],
-                inventory: Array.from({ length: 28 }, () => ({ id: 385, count: 1 })),
-                equipment: [],
-                bank: DUEL_TANK_BANK,
-            },
-        },
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(MELEE_PVP_SCIM_KIT, tanks)[0] },
+        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(MELEE_PVP_SCIM_KIT, tanks)[1] },
     ],
     timeoutMs: 900_000,
     pass: s => ok(s) && pass(s),
@@ -396,6 +408,7 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     normalSwingCase('extra:specialist-three-boards-def40', 'three-boards', beatsThreeBoards, 900_000, { ...TANK_SKILLS, Defence: 40 }),
     duelCase('extra:specialist-duel-boards', OWNED_DUEL_TANKS),
     duelCase('extra:specialist-duel-boards-def99', [MAXED_TANK, MAXED_TANK]),
+    duelCase('extra:specialist-duel-hitpoints', OWNED_DUEL_TANKS, 'duel-hitpoints', s => boardAt(s, 'strength') <= 4759 && boardAt(s, 'hitpoints') <= 15_532),
     duelCase('extra:specialist-duel-defence', OWNED_DUEL_TANKS, 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
     duelCase('extra:specialist-duel-defence-def99', [MAXED_TANK, MAXED_TANK], 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
     launchCase('extra:specialist-launch-duel', 'route'),
@@ -467,7 +480,7 @@ async function runCompanionMain(args: string[]): Promise<void> {
     }
     const role = roleRaw as 'supplier' | 'supplier-tank' | 'tank';
     const owned = (process.env.OWNED_AT_KEEP ?? '').split(',').filter(Boolean);
-    const carriesPotions = spec.swingMode === 'normal' && Number(offsetRaw ?? 0) === 1;
+    const carriesPotions = spec.swingMode === 'normal' && resolveSwingPotions(spec.env.SWING_POTIONS ?? '') && Number(offsetRaw ?? 0) === 1;
     try {
         const res = await runCompanionRole(s, {
             role,

@@ -8,7 +8,7 @@ import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
 import { resolveSupplierKitPlan, SPECIALIST_KITS } from '../packages/workers/src/logistics/specialist-supply';
 import { fresh, localFile, type SupplyRequirement } from '../packages/core/src/launch-evidence';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
-import { POTION_TANK, potionKitOf, resolveMeleeWeaponId, resolveNextBoards, resolveSwingMode, resolveSwingPlace, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from './combat-quest-specialists';
+import { POTION_TANK, potionKitOf, resolveBoardOrder, resolveMeleeWeaponId, resolveSwingMode, resolveSwingPlace, resolveSwingPotions, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from './combat-quest-specialists';
 
 const HOUR_MS = 3_600_000;
 
@@ -197,8 +197,7 @@ export function assertSwingTanks(root: string, board: string, tanks: string | un
     const names = tanks ? tanks.split(',') : [];
     const need = SWING_TANKS[place];
     if (names.length < need.count) throw Error(`the ${place} needs ${need.count} tanks, got ${names.length}: name them with --tanks`);
-    const first = board.toLowerCase() as MeleeBoard;
-    const kits = swingKitsNeeded([first, ...resolveNextBoards(first, env.NEXT_BOARDS ?? '')], place);
+    const kits = resolveSwingPotions(env.SWING_POTIONS ?? '') ? swingKitsNeeded(resolveBoardOrder(board.toLowerCase() as MeleeBoard, env), place) : 0;
     for (const [post, name] of names.entries()) {
         const stock = loadHolderBankSnapshot(root, name, name, now);
         const status = JSON.parse(readFileSync(findHolderStatusFile(root, name)!, 'utf8')) as { skills?: Array<{ name: string; level: number }> };
@@ -208,7 +207,7 @@ export function assertSwingTanks(root: string, board: string, tanks: string | un
         const owned = (id: number) => sumItemId(stock.bank, id) + sumItemId(stock.inventory, id);
         const food = owned(385) + owned(391);
         if (food < need.food) throw Error(`tank ${name} has ${food} of ${need.food} sharks or manta rays`);
-        if (post !== POTION_TANK) continue;
+        if (post !== POTION_TANK || kits === 0) continue;
         for (const k of potionKitOf(place)) {
             if (owned(k.id) < k.count * kits) throw Error(`tank ${name} has ${owned(k.id)} of ${k.count * kits} ${k.name}`);
         }
@@ -242,6 +241,7 @@ export function companionJobs(o: {
 }): CompanionJob[] {
     const jobs: CompanionJob[] = [];
     const place = swingPlaceOf(o.board, o.swingEnv ?? {});
+    const potions = resolveSwingPotions(o.swingEnv?.SWING_POTIONS ?? '');
     const tanks = o.tanks ? o.tanks.split(',') : [];
     if (tanks.length > 3) throw Error(`at most 3 tanks hold the Keep posts (got ${tanks.length})`);
     if (o.holder && tanks.some((t) => t.toLowerCase() === o.holder!.toLowerCase())) {
@@ -272,7 +272,7 @@ export function companionJobs(o: {
             env: {
                 FLEET_RUN_ID: o.runId,
                 ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place, STALL_TICKS: COMPANION_STALL_TICKS } : {}),
-                ...(place && post === POTION_TANK ? { TANK_KIT: '1' } : {}),
+                ...(place && potions && post === POTION_TANK ? { TANK_KIT: '1' } : {}),
             },
         });
     });

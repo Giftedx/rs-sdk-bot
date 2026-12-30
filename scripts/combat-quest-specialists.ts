@@ -1215,6 +1215,26 @@ export function resolveNextBoards(first: MeleeBoard, raw = process.env.NEXT_BOAR
     return boards as MeleeBoard[];
 }
 
+/**
+ * All boards of one account in the order that it trains them: FIRST_BOARDS, its own board, then NEXT_BOARDS. The own
+ * board is the one that the launch gate checks. Its rehearsal ends with the run, so a run of several boards has its last
+ * board as its own one.
+ */
+export function resolveBoardOrder(own: MeleeBoard, env: Readonly<Record<string, string | undefined>> = process.env): MeleeBoard[] {
+    const first = resolveNextBoards(own, env.FIRST_BOARDS ?? '');
+    const next = resolveNextBoards(own, env.NEXT_BOARDS ?? '');
+    const twice = next.find(b => first.includes(b));
+    if (twice) throw Error(`${twice} is in FIRST_BOARDS and in NEXT_BOARDS`);
+    return [...first, own, ...next];
+}
+
+/** False for a run with SWING_POTIONS=0: no tank brings potions. The end of each duel still refills the prayer points. */
+export function resolveSwingPotions(raw = process.env.SWING_POTIONS): boolean {
+    if (raw === undefined || raw === '' || raw === '1') return true;
+    if (raw === '0') return false;
+    throw Error(`SWING_POTIONS must be 0 or 1, got ${raw}`);
+}
+
 export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const;
 export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const;
 const VIAL_ID = 229;
@@ -2789,8 +2809,8 @@ export async function runMeleePvpSpecialist(
         swingMode?: SwingMode;
         /** Where the swings happen (SWING_PLACE). The Duel Arena needs normal swings. */
         place?: SwingPlace;
-        /** Boards that the same account trains to 99 after `board`, in this order (NEXT_BOARDS). Normal swings only. */
-        nextBoards?: readonly MeleeBoard[];
+        /** All boards of the account in their order (resolveBoardOrder). More than one needs normal swings. */
+        boards?: readonly MeleeBoard[];
         /** Ends at the Keep post, before the first swing, to measure the setup alone (SETUP_ONLY=1). */
         setupOnly?: boolean;
         onRetireSession?: (sess: Session) => void;
@@ -2803,11 +2823,11 @@ export async function runMeleePvpSpecialist(
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
     const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
-    const nextBoards = opts.nextBoards ?? resolveNextBoards(opts.board);
+    const boards = opts.boards ?? resolveBoardOrder(opts.board);
     const setupOnly = opts.setupOnly ?? process.env.SETUP_ONLY === '1';
     const place = opts.place ?? resolveSwingPlace();
     if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
-    if (nextBoards.length > 0 && swingMode !== 'normal') throw Error('NEXT_BOARDS needs normal swings (SWING_MODE=normal)');
+    if (boards.length > 1 && swingMode !== 'normal') throw Error('FIRST_BOARDS and NEXT_BOARDS need normal swings (SWING_MODE=normal)');
     const kit = meleePvpCoreKit(weaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
@@ -2831,7 +2851,7 @@ export async function runMeleePvpSpecialist(
         try {
             const done: string[] = [];
             const reports: string[] = [];
-            for (const board of [opts.board, ...nextBoards]) {
+            for (const board of boards) {
                 const report = await runWildyPvpSwings(s, {
                     board,
                     weaponId,
@@ -2851,7 +2871,7 @@ export async function runMeleePvpSpecialist(
             // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
             if (place === 'duel') {
                 await runWildyPvpSwings(s, {
-                    board: [opts.board, ...nextBoards].at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    board: boards.at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
                     place, shouldStop: stop, ownedNames, until: () => !inDuelPit(posOf(s)),
                 });
             }
@@ -3330,11 +3350,11 @@ export async function runMagicDefenceSpecialist(
 }
 
 /**
- * The run of the Strength and the Defence specialist: the Waterfall Quest, then the swings of `board` and of NEXT_BOARDS.
+ * The run of a melee specialist: the Waterfall Quest, then the swings of each board (resolveBoardOrder).
  * At the Duel Arena (SWING_PLACE=duel) a lost connection does not end the run: the same process logs in again, and the
  * gate of the launch decides (packages/core/src/specialist-launch.ts).
  */
-export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence'; defaultCap: number }): Promise<void> {
+export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence' | 'hitpoints'; defaultCap: number }): Promise<void> {
     const bot = process.argv[2] ?? '';
     const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
     const CAP = Number(capArg ?? process.env.CAP ?? o.defaultCap);
