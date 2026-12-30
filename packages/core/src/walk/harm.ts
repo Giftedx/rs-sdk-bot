@@ -3,7 +3,7 @@
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
 import { holdSessionEater } from '../sustain';
-import { waitTicks } from '../ticks';
+import { waitTicks, waitUntil } from '../ticks';
 import type { BankStock, TripPlan } from '../trip';
 import type { WalkOptions, Walker } from '../walk-leg';
 import type { Account, Tile, World } from '../world';
@@ -139,18 +139,19 @@ const REGEN_TICKS = 100, REST_HP = 2;
 // maximum Hitpoints do not reach that far, or when a hit lands during the wait.
 export async function restBeforeWalk(s: Walker, needHeal: number, stop: () => boolean = () => false): Promise<boolean> {
     const life = () => s.sdk.getState()?.player as { hp?: number; maxHp?: number } | undefined;
-    let last = life()?.hp ?? 0;
-    const target = last + needHeal, end = s.tick() + needHeal * REGEN_TICKS + 5;
-    if (last <= 0 || needHeal > REST_HP || target > (life()?.maxHp ?? 0)) return false;
-    console.log(`WALK_DANGER ${JSON.stringify({ action: 'rest', hp: last, until: target })}`);
-    while (last < target) {
-        if (stop() || s.tick() >= end) return false;
-        await waitTicks(s, 1);
+    const from = life()?.hp ?? 0, target = from + needHeal;
+    if (from <= 0 || needHeal > REST_HP || target > (life()?.maxHp ?? 0)) return false;
+    console.log(`WALK_DANGER ${JSON.stringify({ action: 'rest', hp: from, until: target })}`);
+    const timeoutTicks = needHeal * REGEN_TICKS + 5, end = s.tick() + timeoutTicks;
+    let last = from, over = false;
+    // A lost connection ends waitUntil: no tick and no Hitpoint comes after it.
+    await waitUntil(s, () => {
         const hp = life()?.hp ?? 0;
-        if (hp < last) return false;
+        over = stop() || hp < last || s.tick() >= end;
         last = hp;
-    }
-    return true;
+        return over || hp >= target;
+    }, { timeoutTicks });
+    return !over && last >= target;
 }
 
 // Takes food at the nearest bank that a walk reaches, then walks to `to`. `go` is goTo (walk/goto.ts); both walks run
