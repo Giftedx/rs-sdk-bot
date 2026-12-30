@@ -218,7 +218,7 @@ try {
             await buyAtFidelio(p);
         } else await closeBankChecked(p);
         // The bank gives these. What it does not hold, the sweep gathers before the quest (sweep.ts ahoyNeeds).
-        const missing = together ? kitLeft(held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
+        const missing = together && !TALKS ? ahoyKit(state(), held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
         if (missing.length) await q.fail(`missing ${missing.map(k => `${k.key} ${k.id}x${k.count - held(k.id)}`).join(', ')}`);
     };
     const bonesHeld = () => ECTO_BONES.reduce((n, b) => n + q.cnt(b.bone) + q.cnt(b.meal), 0);
@@ -268,7 +268,9 @@ try {
     /** Worships the bones in the pack for the tokens that are short, and fills the bucket for the bedsheet. */
     const worship = async (spare: number): Promise<boolean> => {
         const wanted = tokenLoad(state(), held, q.cnt(I.bucket) + q.cnt(I.slime), spare > 0).worships;
-        if (here().z < 6400 && held(POT)) await takeBones(wanted);
+        // The tolls and the boat need the tokens. For the signatures alone a second round costs more than it saves.
+        const owed = tokensReserved(state(), held, false) > q.cnt(I.tokens) + state().tokensWaiting;
+        if (here().z < 6400 && held(POT) && owed) await takeBones(wanted);
         const n = Math.min(bonesHeld(), wanted);
         if (!n && !(spare && !q.has(I.slime) && q.has(I.bucket))) return false;
         if (here().z < 6400) await go('to the Ectofuntus', TEMPLE);
@@ -547,7 +549,12 @@ try {
         else await leaveTown();
     };
     if (TALKS) {
-        // The kit is for sale in Varrock.
+        // The kit is for sale in Varrock, and it needs the slots of the emptied buckets. One bucket is for the milk.
+        await shut();
+        for (let k = 0; k < 4 && q.cnt(I.bucket) > 1; k++) {
+            await Promise.all(q.inv().filter((i: any) => i.id === I.bucket).slice(1, 6).map((i: any) => q.s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })));
+            await q.waitTicks(1);
+        }
         await exitTown('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
         await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
     }
