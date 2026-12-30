@@ -1804,6 +1804,11 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
+/** The six law runes of the three Ardougne Teleports of Roving Elves. A visit takes about 310 ticks, and each way out of Tirannwn on foot about 280 more than a cast. */
+const ROVING_RUNES_STEP: RowStep = {
+    text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 6, { 555: 6 }), quest: 'Roving Elves',
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6,
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1920,8 +1925,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     'roving-elves': {
         'fishing-contest': spec => ({
-            ...spec, steps: [...spec.steps, quester('roving', 'Roving Elves')],
-            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it`,
+            ...spec, steps: [...spec.steps, ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-no-laws walks out of Tirannwn without a law rune`,
         }),
     },
 };

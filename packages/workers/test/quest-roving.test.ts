@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contentRoot } from '../../knowledge/src/paths';
-import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn } from '../src/quest/roving';
+import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingStage, tombWorn } from '../src/quest/roving';
 
 const held = (...ids: number[]) => (id: number): number => ids.filter(i => i === id).length;
 const at = (x: number, z: number, level = 0) => ({ x, z, level });
@@ -42,20 +42,21 @@ describe('Roving Elves', () => {
     });
 
     test('the kit has a teleport for each visit that is left', () => {
-        expect(rovingCasts(0, held(), 'outside')).toBe(4);
-        expect(rovingCasts(ROVING.fetchSeed, held(), 'tirannwn')).toBe(4);
-        expect(rovingCasts(ROVING.fetchSeed, held(I.oldSeed), 'tomb')).toBe(3);
-        expect(rovingCasts(ROVING.seedEnchanted, held(I.seed), 'tirannwn')).toBe(3);
-        expect(rovingCasts(ROVING.seedPlanted, held(), 'raised room')).toBe(2);
+        expect(rovingCasts(0, held(), 'outside')).toBe(3);
+        expect(rovingCasts(ROVING.fetchSeed, held(), 'tirannwn')).toBe(3);
+        expect(rovingCasts(ROVING.fetchSeed, held(I.oldSeed), 'tomb')).toBe(2);
+        expect(rovingCasts(ROVING.seedEnchanted, held(I.seed), 'tirannwn')).toBe(2);
+        expect(rovingCasts(ROVING.seedPlanted, held(), 'raised room')).toBe(1);
         expect(rovingCasts(ROVING.seedPlanted, held(), 'tirannwn')).toBe(1);
         expect(rovingCasts(ROVING.complete, held(), 'outside')).toBe(0);
     });
 
     test('a later stage asks only for what it still uses', () => {
-        expect(rovingKit(0, held(), 'outside').map(n => n.id)).toEqual([I.pebble, I.rope, I.spade, I.law, I.water]);
-        expect(rovingKit(ROVING.seedEnchanted, held(I.seed, I.amulet), 'outside').map(n => n.id)).toEqual([I.rope, I.spade, I.law, I.water]);
-        expect(rovingKit(ROVING.seedEnchanted, held(I.seed), 'outside')[0]!.id).toBe(I.pebble);
-        expect(rovingKit(ROVING.seedPlanted, held(), 'outside')).toEqual([{ id: I.law, count: 2 }, { id: I.water, count: 2 }]);
+        expect(rovingKit(0, held()).map(n => n.id)).toEqual([I.pebble, I.rope, I.spade]);
+        expect(rovingKit(ROVING.seedEnchanted, held(I.seed, I.amulet)).map(n => n.id)).toEqual([I.rope, I.spade]);
+        expect(rovingKit(ROVING.seedEnchanted, held(I.seed))[0]!.id).toBe(I.pebble);
+        expect(rovingKit(ROVING.seedPlanted, held())).toEqual([]);
+        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside')).toEqual([{ id: I.law, count: 2 }, { id: I.water, count: 2 }]);
         expect(rovingShort([{ id: I.law, count: 8 }, { id: I.rope, count: 1 }], id => id === I.law ? 3 : 1)).toEqual([{ id: I.law, count: 5 }]);
     });
 

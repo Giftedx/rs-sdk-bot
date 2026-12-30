@@ -2820,7 +2820,8 @@ FAVOUR_CASES.push({
 // pebble and the key of the falls in the bank. The resume cases start with the quest items of the stage in the pack: at
 // the elves after Eluned's word, in the tomb with the old seed and no rune, at the ledge with the new seed and no key, in the
 // raised room after the planting, and at the elves for the gift with a full pack. extra:roving-early has the levels of the
-// `next` order after its Regicide row and starts where Regicide ends. %roving_elves_quest is varp 402 and its bits are 403.
+// `next` order after its Regicide row and starts where Regicide ends, and extra:roving-no-laws
+// starts there without a law rune. %roving_elves_quest is varp 402 and its bits are 403.
 const ROVING_RUNES = [{ id: 556, count: 286 }, { id: 563, count: 24 }, { id: 554, count: 25 }, { id: 557, count: 31 }, { id: 555, count: 24 }];
 const ROVING_BANK = [{ id: 563, count: 12 }, { id: 555, count: 40 }, ...FAVOUR_LIVE.bank.filter(i => i.id !== 329), { id: 294, count: 1 }, { id: 298, count: 1 }, { id: 292, count: 1 }, { id: 952, count: 1 }, { id: 2347, count: 1 },
   { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 379, count: 12 }];
@@ -2842,6 +2843,8 @@ const ROVING_CASES: BenchCase[] = ([
 } as BenchCase));
 ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-early',
   presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Prayer: 70, Agility: 80, Herblore: 34, Runecraft: 20, Slayer: 18 } } });
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-no-laws',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, inventory: ROVING_PACK.filter(i => i.id !== 563), bank: ROVING_BANK.filter(i => i.id !== 563) } });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

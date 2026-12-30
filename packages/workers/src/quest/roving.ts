@@ -46,27 +46,30 @@ type Count = (id: number) => number;
 /** Ardougne Teleport takes two law runes and two water runes. */
 const CAST = 2;
 /**
- * The Ardougne teleports that the rest of the quest casts. Tirannwn has no exit by foot that the world router knows, and
- * each visit there and the falls end with one.
+ * The Ardougne teleports that the rest of the quest casts, one for each visit to Tirannwn. Without the runes the bot walks
+ * out by the gate of Arandar, about 280 ticks more. The falls end with the barrel, which lands nearer to that gate.
  */
 export function rovingCasts(stage: number, has: Count, place: RovingPlace): number {
-    if (stage >= ROVING.complete) return place === 'tirannwn' ? 1 : 0;
     const here = place === 'tirannwn' ? 1 : 0;
-    if (stage <= ROVING.offeredHelp) return 4;
-    if (stage === ROVING.fetchSeed && !has(I.oldSeed)) return 3 + here;
-    if (stage === ROVING.fetchSeed || (stage === ROVING.seedEnchanted && !has(I.seed))) return 3;
-    if (stage === ROVING.seedEnchanted) return 2 + here;
-    return place === 'tirannwn' || place === 'outside' ? 1 : 2;
+    if (stage >= ROVING.complete) return here;
+    if (stage <= ROVING.offeredHelp) return 3;
+    if (stage === ROVING.fetchSeed && !has(I.oldSeed)) return 2 + here;
+    if (stage === ROVING.fetchSeed || (stage === ROVING.seedEnchanted && !has(I.seed))) return 2;
+    return stage === ROVING.seedEnchanted ? 1 + here : 1;
 }
 
 export interface RovingNeed { id: number; count: number }
 /** What the pack must hold for the rest of the quest. The tomb gives another amulet, and a crate in the falls another key. */
-export function rovingKit(stage: number, has: Count, place: RovingPlace): RovingNeed[] {
-    const casts = rovingCasts(stage, has, place) * CAST, out: RovingNeed[] = [];
+export function rovingKit(stage: number, has: Count): RovingNeed[] {
+    const out: RovingNeed[] = [];
     if (stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !has(I.oldSeed)) || (stage < ROVING.seedPlanted && !has(I.amulet))) out.push({ id: I.pebble, count: 1 });
     if (stage < ROVING.seedPlanted) out.push({ id: I.rope, count: 1 }, { id: I.spade, count: 1 });
-    if (casts) out.push({ id: I.law, count: casts }, { id: I.water, count: casts });
     return out;
+}
+/** The runes of the teleports that are left. */
+export function rovingRunes(stage: number, has: Count, place: RovingPlace): RovingNeed[] {
+    const count = rovingCasts(stage, has, place) * CAST;
+    return count ? [{ id: I.law, count }, { id: I.water, count }] : [];
 }
 export const rovingShort = (kit: readonly RovingNeed[], has: Count): RovingNeed[] =>
     kit.filter(n => has(n.id) < n.count).map(n => ({ id: n.id, count: n.count - has(n.id) }));

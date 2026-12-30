@@ -8,7 +8,7 @@
 // packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
 import { openQuest } from './quest-lib';
 import {
-    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingPlace, rovingShort, rovingStage, tombWorn,
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingStage, tombWorn,
 } from '../../packages/workers/src/quest/roving';
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
@@ -37,6 +37,9 @@ const KEY_CRATE = { id: 1999, x: 2589, z: 9888 };
 const HALL_DOORS = [1516, 1519], HALL_DOOR = { x: 2564, z: 9881 };
 const GIANT_DOOR = { id: 2002, x: 2568, z: 9893 };              // its tile is a corridor that a fire giant cannot enter
 const RAISED_DOOR = { id: 2002, x: 2566, z: 9901 };             // with the Waterfall Quest done it leads to the raised room
+const RAISED_EXIT = { id: 2002, x: 2604, z: 9900 };
+const FALLS_EXIT = { id: 2000, x: 2575, z: 9861 };
+const BARREL = { id: 2022, x: 2512, z: 3463 };
 const PLANTING = { x: 2603, z: 9912 };
 const PFM = 14;
 const RUNES = [ITEM.law, ITEM.water];
@@ -67,7 +70,10 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const worn = (): any[] => q.s.sdk.getEquipment().filter((i: any) => i.count > 0);
         const { outOfPit, walkLeg } = tirannwnWalker(q);
         let stage = leg.stage ?? 0;
-        const kit = () => rovingKit(stage, held, place());
+        const kit = () => rovingKit(stage, held);
+        const runes = () => rovingShort(rovingRunes(stage, held, place()), held);
+        /** The bank has been asked for the runes: what is short now is not there. */
+        let banked = false;
 
         const shut = async () => {
             const modal = () => (q.s.client as any)?.mainModalId ?? -1;
@@ -103,7 +109,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const tombAhead = () => stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) || (stage < ROVING.seedPlanted && !held(ITEM.amulet));
         const kitIds = () => new Set<number>([...kit().map(n => n.id), ...RUNES, ITEM.pebble, ITEM.amulet, ITEM.key, ITEM.oldSeed, ITEM.seed, ITEM.coins, ITEM.climbingBoots, ...SUPER_STRENGTH_IDS, ...q.food]);
         const clean = () => !tombAhead() || (q.inv().every((i: any) => kitIds().has(i.id)) && worn().every(tombWorn));
-        const ready = () => !rovingShort(kit(), held).length && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
+        const ready = () => !rovingShort(kit(), held).length && (banked || !runes().length) && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
         const takeOff = async () => {
             for (const i of worn().filter(i => !tombWorn(i))) await q.s.sdk.sendUseEquipmentItem(i.slot, 1);
             await q.waitUntil(() => worn().every(tombWorn), 4);
@@ -117,7 +123,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const bankStop = async () => {
             await shut();
             if (place() === 'tomb') await leaveTomb();
-            else if (place() !== 'outside') await toArdougne('to the bank');
+            else if (place() !== 'outside') await leave('to the bank');
             if (tombAhead() && 28 - q.inv().length >= worn().filter(i => !tombWorn(i)).length) await takeOff();
             const bank = await openBankChecked(p, 'roving kit', ARDY_NORTH_BANK);
             await depositAllExcept(p, kitIds());
@@ -139,13 +145,15 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (potion !== undefined) take.push({ id: potion, amount: 1 });
             const boots = tombAhead() && !worn().some(i => i.slot === 10) && !held(ITEM.climbingBoots) && stock(ITEM.climbingBoots) > 0;
             if (boots) take.push({ id: ITEM.climbingBoots, amount: 1 });
-            const want = take.filter(t => stock(t.id) >= t.amount);
+            for (const r of runes()) take.push({ id: r.id, amount: Math.min(r.count, stock(r.id)) });
+            const want = take.filter(t => t.amount > 0 && stock(t.id) >= t.amount);
             const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
             const slots = want.filter(t => !held(t.id)).length;
             // Two slots stay free for the amulet and the seed.
             want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) - packHeal(), 26 - q.inv().length - slots, meals, stock));
             await withdrawIdsChecked(p, want);
-            console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want })}`);
+            banked = true;
+            console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want, short: runes() })}`);
             await closeBankChecked(p);
             if (boots) {
                 await q.s.bot.equipItem(q.inv().find((i: any) => i.id === ITEM.climbingBoots) as any);
@@ -156,11 +164,26 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         };
         const outside = async () => {
             if (!ready()) return bankStop();
-            if (place() !== 'outside') await toArdougne(`leave ${place()}`);
+            if (place() !== 'outside') await leave(`leave ${place()}`);
         };
 
         // Isafdar. The world router stops at the gate of Arandar.
         let can: CanStep | undefined;
+        const canCast = () => RUNES.every(id => held(id) >= 2);
+        /** Out of Tirannwn or of the falls. */
+        const leave = async (label: string): Promise<void> => {
+            if (['falls', 'key room', 'raised room', 'ledge'].includes(place())) return leaveFalls();
+            if (place() !== 'tirannwn' || canCast()) return toArdougne(label);
+            await shut();
+            await outOfPit();
+            can ??= await groundSteps();
+            const way = planTirannwn(can, { x: x(), z: z() }, { x: GATE.x + 1, z: GATE.z - 1 });
+            if (way === undefined) await q.fail(`${label}: no way on foot from ${x()},${z()}, and no runes for Ardougne Teleport`);
+            const t0 = q.T();
+            await walkLeg('to the gate', way!);
+            await doorTo('Arandar gate', GATE, () => z() > GATE.z + 1);
+            console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
+        };
         const toCamp = async () => {
             if (place() !== 'tirannwn') {
                 await outside();
@@ -277,6 +300,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             console.log(`ROVING_GUARDIAN ${JSON.stringify({ ticks: q.T() - t0, hp0, hp: q.hp(), heal: packHeal() })}`);
         };
 
+        const hallDoor = () => q.findLoc((l: any) => HALL_DOORS.includes(l.id) && l.z === HALL_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
+        const openHallDoor = () => q.step('double door', () => { const d = hallDoor(); return d ? q.opLoc(d, q.opIndex(d, /^open$/i)) : undefined; }, () => !hallDoor(), 6, 6);
         const falls = async () => {
             if (!['raft island', 'tree island', 'ledge', 'falls', 'key room', 'raised room'].includes(place())) {
                 await outside();
@@ -302,8 +327,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                     }
                     // The router takes a shut door for an open one, so the bot opens the double door from its south side.
                     await q.dash('to the double door', HALL_DOOR.x, HALL_DOOR.z - 1, 1);
-                    const hallDoor = () => q.findLoc((l: any) => HALL_DOORS.includes(l.id) && l.z === HALL_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
-                    await q.step('double door', () => { const d = hallDoor(); return d ? q.opLoc(d, q.opIndex(d, /^open$/i)) : undefined; }, () => !hallDoor(), 6, 6);
+                    await openHallDoor();
                     await q.step('past the giants', async () => {
                         if (q.near(GIANT_DOOR.x, GIANT_DOOR.z, 0)) return q.useOnLoc(ITEM.key, GIANT_DOOR);
                         const d = hallDoor();
@@ -318,6 +342,26 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (!q.near(PLANTING.x, PLANTING.z, 6)) await q.walk('to the chalice', [{ ...PLANTING, tol: 4 }]);
             await q.waitUntil(() => !q.st()?.player?.isMoving, 2);
             await q.step('plant the seed', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.seed)!, optionIndex: 1, reason: 'SDK' }), () => !held(ITEM.seed), 9, 5);
+        };
+
+        /** Down to the hall, out to the ledge and into the river by the barrel. It lands nearer to Arandar than Ardougne Teleport. */
+        const leaveFalls = async () => {
+            await shut();
+            const cover = q.protectPrayer(PFM);
+            try {
+                if (place() === 'raised room') await q.step('out of the raised room', () => q.useOnLoc(ITEM.key, RAISED_EXIT), () => place() === 'key room', 15, 4);
+                if (place() === 'key room') await q.step('back past the giants', () => q.useOnLoc(ITEM.key, GIANT_DOOR), () => z() <= GIANT_DOOR.z, 12, 5);
+                if (place() === 'falls') {
+                    if (z() >= HALL_DOOR.z) {
+                        await q.dash('to the double door', HALL_DOOR.x, HALL_DOOR.z, 1);
+                        await openHallDoor();
+                    }
+                    await q.dash('to the falls exit', FALLS_EXIT.x, FALLS_EXIT.z + 2, 1);
+                    await doorTo('falls exit', FALLS_EXIT, () => place() === 'ledge');
+                }
+            } finally { cover.release(); }
+            await doorTo('barrel', BARREL, () => place() === 'outside');
+            await q.waitTicks(1);
         };
 
         const roomForGift = async () => {
@@ -370,7 +414,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (stuck >= 3) await q.fail(`stage ${stage} does not move`);
         }
         // The next row cannot walk out of Isafdar.
-        if (place() !== 'outside') await toArdougne('leave Isafdar');
+        if (place() !== 'outside') await leave('leave Isafdar');
         await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} played=${leg.played + q.T()} strength=${gained}`);
         return null;
     } catch (error) {
