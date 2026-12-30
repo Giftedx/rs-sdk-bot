@@ -17,10 +17,12 @@ import { amendKillReceipt, KILL_MESSAGES, killMessage, killReceiptProof, writeKi
 import { componentId } from '../../../core/src/logout';
 import { POISON_HITMARK, poisonSplat } from '../../../core/src/own-hitsplats';
 import { decodeHeadicons, weaponNameStyle } from '../../../core/src/opponent';
+import { loadPathfinding } from '../../../core/src/pathcache';
 import { believedPrayers, holdSessionPrayer, intendToggle, type PrayerIntent } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { tickWaits } from '../../../core/src/tick-stream';
+import { expandPath } from '../../../core/src/walk/path';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
 import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
@@ -925,6 +927,21 @@ export function pickFrozenKiteTile(opts: {
     }
     return null;
 }
+/** The path of a run out of the Wilderness on foot, kept from click to click. */
+export type EscapeRoute = { goalZ?: number; tiles?: { x: number; z: number }[] };
+/** The tile of the next click on the way to `goalZ`, 20 tiles on. A click straight south ends at the first wall: in the Lava Maze it
+ *  never gets out. Null when there is no path. */
+export function escapeStep(at: { x: number; z: number }, goalZ: number, route: EscapeRoute, find: (from: { x: number; z: number }, to: { x: number; z: number }) => { x: number; z: number }[]): { x: number; z: number } | null {
+    const nearest = () => (route.tiles ?? []).reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: Infinity, i: -1 });
+    let near = nearest();
+    if (route.goalZ !== goalZ || near.d > 3) {
+        const corners = find(at, { x: at.x, z: goalZ });
+        route.goalZ = goalZ;
+        route.tiles = corners.length && corners.at(-1)!.z <= goalZ + 8 ? [{ x: at.x, z: at.z }, ...expandPath(at, corners)] : [];
+        near = nearest();
+    }
+    return route.tiles?.[Math.min(near.i + 20, route.tiles.length - 1)] ?? null;
+}
 let kitePaths: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | null = null;
 let kiteLos: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | null = null;
 // A spell goes out only with a line of sight to the target (GameMap.ts isApproached, rsmod hasLineOfSight with
@@ -1081,6 +1098,14 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     const rangedIdx = o.rangedStyle ?? 1, meleeIdx = o.meleeStyle ?? (o.rangedStyle !== undefined ? 1 : undefined);
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
     let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, teleBlockCastAt = -10, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
+    // Above level 30 no teleport works, so a fight that may end in an escape loads the paths at its start: the load can take 2 s.
+    const escapeRoute: EscapeRoute = {};
+    let deepPaths: NonNullable<typeof kitePaths> | null = null;
+    const startAt = sdk.getState()?.player;
+    if (startAt && wildernessLevel(startAt.worldZ) > 30 && (o.flee || o.escapeAt !== undefined || o.escapeOutnumbered !== undefined)) {
+        void loadPathfinding().then(async () => { kitePaths ??= await import('../../../../vendor/rs-sdk/sdk/pathfinding'); kitePaths.initPathfinding(); deepPaths = kitePaths; })
+            .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
+    }
     const predictor = new StylePredictor();
     let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
@@ -1387,6 +1412,11 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             sentEvents++;
             return true;
         };
+        // A click on the way to the Wilderness level `reach`, else to `straight`.
+        const walkOut = (reach: number, straight: { x: number; z: number }): boolean => {
+            const to = (deepPaths && escapeStep(at, 3519 + 8 * reach, escapeRoute, (a, b) => deepPaths!.findLongPath(me.level ?? 0, a.x, a.z, b.x, b.z))) || straight;
+            return walk(to.x, to.z);
+        };
         const use = (item: { slot: number; optionsWithIndex: { text: string; opIndex: number }[] }, verb: RegExp): boolean => {
             const op = item.optionsWithIndex.find(x => verb.test(x.text));
             if (!op || sentEvents >= 5) return false;
@@ -1598,14 +1628,14 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // No teleport at all (no glory, no escape spell): the way out is a run south, at any level, or the escape
         // stands beside its attacker until its cap (review of PR #804).
         const runSouth = () => {
-            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+            if (now >= delayedUntil && now - ranAt > 2 && walkOut(0, { x: at.x, z: Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2) })) {
                 if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
                 ranAt = now;
             }
         };
         if (escaping && !reach && wildernessLevel(at.z) > 0) { runSouth(); continue; }
         if (escaping && reach && wildernessLevel(at.z) > reach) {
-            if (now >= delayedUntil && now - ranAt > 3 && walk(at.x, at.z - 14)) {
+            if (now >= delayedUntil && now - ranAt > 3 && walkOut(reach, { x: at.x, z: at.z - 14 })) {
                 if (ranAt < 0) log(`PK run south at HP ${me.hp}`);
                 ranAt = now;
             }
