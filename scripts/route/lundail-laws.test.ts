@@ -2,7 +2,7 @@ import { parseSiteToken, siteBox } from '../../packages/core/src/site-census';
 import { restockWait, shouldWaitOffline, waitRestockText } from '../../packages/core/src/wait-offline';
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { onlySlashInPack, LUNDAIL_TOPUP_MIN, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -648,6 +648,12 @@ test('a hunter near the way holds the trip in the cellar, where nobody can attac
     expect(inLundailCellar(world.at)).toBe(true);
     // The census before the next login counts each player that the level of the account lets attack it.
     expect([siteBox('wild-course', 90).minCombat, siteBox('wild-course').minCombat]).toEqual([34, 70]);
+});
+
+test('a weapon that a death left in the pack goes to the bank when it is the only one', () => {
+    const pack = [{ id: 1329 }, { id: 995 }];
+    expect(onlySlashInPack({ 995: 5000 }, [], pack)).toBe(true);
+    expect([onlySlashInPack({ 1329: 1 }, [], pack), onlySlashInPack({}, [{ id: 1329 }], pack), onlySlashInPack({}, [], [{ id: 995 }])]).toEqual([false, false, false]);
 });
 
 test('a trip that casts out of the cellar buys the runes of the cast above its order', () => {

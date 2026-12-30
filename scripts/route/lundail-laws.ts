@@ -60,6 +60,10 @@ export function lundailRawLawShort(bank: Readonly<Record<number, number>>, want:
     return Math.max(0, want - (bank[LAW] ?? 0));
 }
 
+/** After a death the pack holds the kept weapon, and it can be the only one that cuts the webs. The trip plans from the bank, so it banks the weapon first. */
+export const onlySlashInPack = (bank: Readonly<Record<number, number>>, worn: readonly { id: number }[], pack: readonly { id: number }[]): boolean =>
+    !canSlashLundail(bank) && !worn.some((i) => canSlashLundail({ [i.id]: 1 })) && pack.some((i) => canSlashLundail({ [i.id]: 1 }));
+
 /** Law runes to buy on a Lundail trip: full shortfall when cellar self-fund pays, else coin-gated lundailLawTrip. */
 export function lundailTripLawShort(bank: Readonly<Record<number, number>>, want: number, selfFundEligible: boolean): number {
     return selfFundEligible ? lundailRawLawShort(bank, want) : lundailLawTrip(bank, want);
@@ -319,7 +323,7 @@ if (import.meta.main) {
             await depositAllExcept(handle, new Set());
             // The trip goes on with what is worn: the staff of its casts, or the weapon that cut the webs.
             bank = addCounts(bankCounts(q.s), worn());
-        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0)) {
+        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0) || onlySlashInPack(bank, worn(), q.inv())) {
             if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
                 await unequipAll(handle);
             }
