@@ -12,7 +12,7 @@ import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
 import { DESERT_QUEST_CASES } from './desert-quest-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, planRowSpec, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, ENTRANA_VIAL_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, planRowSpec, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -2033,6 +2033,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/m.test(s),
+    }) as BenchCase),
+    // Digsite from the Draynor bank, where the row starts, with no vial owned and Jatix sold out: the Entrana step of the row
+    // (plan-stages.ts ENTRANA_VIAL_STEP) against the sweep's own way to Jatix and Jiminua. -jatix: his shelf holds one.
+    // -owned: a vial is banked, so the step makes no trip.
+    ...([['entrana', true, 0, false], ['sweep', false, 0, false], ['sweep-jatix', false, 1, false], ['owned', true, 0, true]] as const).map(([mode, step, shelf, vial]) => ({
+      key: `extra:dig-from-draynor-${mode}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
+      scriptArgs: [...(step ? [ENTRANA_VIAL_STEP.text] : []), 'scripts/aio-quester.ts sweep dig'], engineEnv: { SIM_LIVE_SHELVES: `herbloreshop:229=${shelf}` },
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3092, z: 3245, level: 0 }, inventory: [{ id: 946, count: 1 }], equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }],
+        bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => vial || i.id !== 229), { id: 995, count: 2000 }] },
+      pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/.test(s)
+        && (mode !== 'entrana' || /^ENTRANA_VIAL \{"vials":[12],/m.test(s)) && (mode !== 'owned' || /entrana-vial skipped vials=1/.test(s)),
     }) as BenchCase),
     // Digsite with two vials of water and no empty vial banked: the sweep empties one and visits no vial shop.
     { key: 'extra:dig-sweep-vial-emptied', script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
