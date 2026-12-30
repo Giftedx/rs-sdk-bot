@@ -170,16 +170,19 @@ try {
         }
         await crossRest();
     };
-    /** What no step after the Kendal uses. Ghosts Ahoy has no use for its own items once it is complete. */
+    /** What no step of this quest uses. Ghosts Ahoy has no use for its own items once it is complete. */
     const spent = (): number[] => {
         const vars = (q.s.client as { var?: number[] } | undefined)?.var, ahoy = ahoyState(vars?.[AHOY_VARP] ?? 0, vars?.[AHOY_FLAG_VARP] ?? 0);
         return [ASHES, BOWL, A.bucket, A.needle, VIAL, POT, PIE_DISH, ...(ahoy.stage >= AHOY.complete ? [A.map, A.boneKey, A.sheet, A.sheetGreen, A.scrap1, A.scrap2, A.scrap3] : [])];
     };
     /** Rocks that lie within a few steps of the way. `room`: the slots that stay free for the next items of the quest. */
     const passingRocks = async (reach: number, room = 2) => {
-        for (let k = 0; k < CAIRN_ROCKS && q.cnt(I.rock) < CAIRN_ROCKS && q.inv().length + room < 28; k++) {
+        for (let k = 0; k < CAIRN_ROCKS && q.cnt(I.rock) < CAIRN_ROCKS; k++) {
             const g = ((q.st()?.groundItems ?? []) as any[]).filter(i => i.id === I.rock && q.cheb(i.x, i.z) <= reach).sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
             if (!g) return;
+            // The goods of the quests before this one can fill the pack.
+            if (q.inv().length + room >= 28) await drop(spent());
+            if (q.inv().length + room >= 28) return;
             const had = q.cnt(I.rock);
             await pickUp('take a rock', I.rock, () => q.cnt(I.rock) > had);
         }
@@ -294,8 +297,6 @@ try {
         'hamal-corpse': () => hamal('Hamal: the corpse', [/^But he killed your daughter/, /^I will\.$/], () => stage() >= MDAUGHTER.burial),
         ragnar: () => talk('Ragnar', /^ragnar$/i, RAGNAR, [/^Thank you\. I will make sure/], () => q.has(I.necklace)),
         rocks: async () => {
-            // The goods of the quests before this one can fill the pack.
-            if (q.inv().length + CAIRN_ROCKS - q.cnt(I.rock) > 28) await drop(spent());
             for (let k = 0; k < 12 && q.cnt(I.rock) < CAIRN_ROCKS; k++) {
                 await go('to the rocks', ROCK_SPAWNS[k % ROCK_SPAWNS.length]!);
                 await passingRocks(5, 0);
