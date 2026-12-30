@@ -44,7 +44,7 @@ import {
 import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
-import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
+import { appendShopSeen, noteShelf, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';
 import { stopWaits } from '../stop-hold';
 
@@ -376,6 +376,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     s.onTick(() => {
         const st = s.sdk.getState();
         const seen = shopSeen(st?.shop, st?.tick ?? 0);
+        noteShelf(name, st?.shop);
         if (seen) {
             log(`SHOP_SEEN ${JSON.stringify(seen)}`);
             try { appendShopSeen(server, seen, repoRoot); } catch { /* the record is advice; a full disk must not stop the bot */ }

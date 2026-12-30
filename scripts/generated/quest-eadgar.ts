@@ -327,8 +327,9 @@ try {
     }
     if (from('start')) {
         // 1. The drunk parrot.
-        await catchParrot();
-        await falador(SANFEW_STAIRS);
+        // The sweep starts a run that has the parrot beside Sanfew (resume.ts caughtBeforeStart).
+        if (!q.has(ITEM.parrot)) await catchParrot();
+        if (q.cheb(SANFEW_STAIRS.x, SANFEW_STAIRS.z) > 40) await falador(SANFEW_STAIRS);
     }
     if (from('sanfew')) {
         // 2. Sanfew (level 1 of his house): "Have you any more work for me...", "I'll do it." (10).

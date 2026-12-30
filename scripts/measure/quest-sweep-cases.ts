@@ -558,14 +558,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: mode === 'live' ? [{ id: 995, count: 25 }, { id: 1511, count: 1 }] : [1351, 590, 303, 1205, 1171, 841].map(id => ({ id, count: 1 })).concat([{ id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }]) },
       pass: ok } as BenchCase)),
     // Fight Arena after a stop with few prayer points: in the corridor with the keys (5) and outside the north door (6) the altar
-    // comes first, and the cells (9) have no way out, so the quest goes on with the points that are left, up to the scorpion at least.
+    // comes first. The cells (9) have no way out: with 7 points and no meal, Bouncer kills the account there.
     // The floor (6) is a new login in the ogre fight at 10 of 17 Hitpoints with no meal: the quest goes on in place.
-    ...([['corridor', 5, { x: 2617, z: 3160, level: 0 }, 7, 10], ['outside', 6, { x: 2617, z: 3175, level: 0 }, 7, 10], ['cells', 9, { x: 2600, z: 3142, level: 0 }, 7, 19], ['floor', 6, { x: 2603, z: 3167, level: 0 }, 34, 17]] as const).map(([mode, stage, position, points, hp]) => ({
+    // 'fled' stands on the west side with 5 of 13 Hitpoints and no ogre out, too far from Jeremy to see him.
+    ...([['corridor', 5, { x: 2617, z: 3160, level: 0 }, 7, 10], ['outside', 6, { x: 2617, z: 3175, level: 0 }, 7, 10], ['floor', 6, { x: 2603, z: 3167, level: 0 }, 34, 17], ['fled', 6, { x: 2583, z: 3168, level: 0 }, 34, 13]] as const).map(([mode, stage, position, points, hp]) => ({
       key: `extra:sweep-arena-low-prayer-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_arena', timeoutMs: 600_000, bankSeen: true,
       scriptArgs: ['sweep', 'arena', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_arena!, position, coins: 0, varps: { ...PRESETS.quest_arena!.varps, 17: stage }, skills: { Attack: 83, Strength: 83, Hitpoints: hp, Prayer: 47 },
-        current: { Prayer: points, ...(mode === 'floor' ? { Hitpoints: 10 } : {}) }, equipment: [{ id: 74, count: 1, slot: 0 }, SWORD_WORN, { id: 75, count: 1, slot: 4 }], inventory: [{ id: 76, count: 1 }], bank: [{ id: 995, count: 60 }] },
-      pass: (s: string) => mode === 'cells' ? /^WARN arena: 7 prayer points and no way to an altar/m.test(s) && /^MILESTONE 10 /m.test(s) : mode === 'floor' ? ok(s) && /^QUEST_SWEEP_RESUME .*"inArena":true/m.test(s) : ok(s) && /^(ARENA_PRAY|QUEST_SWEEP_PRAY) .*"after":47/m.test(s) } as BenchCase)),
+        current: { Prayer: points, ...(mode === 'floor' ? { Hitpoints: 10 } : mode === 'fled' ? { Hitpoints: 5 } : {}) }, equipment: [{ id: 74, count: 1, slot: 0 }, SWORD_WORN, { id: 75, count: 1, slot: 4 }], inventory: [{ id: 76, count: 1 }], bank: [{ id: 995, count: 60 }] },
+      pass: (s: string) => mode === 'floor' || mode === 'fled' ? ok(s) && /^QUEST_SWEEP_RESUME .*"inArena":true/m.test(s) : ok(s) && /^(ARENA_PRAY|QUEST_SWEEP_PRAY) .*"after":47/m.test(s) } as BenchCase)),
     // Tree Gnome Village with the levels, the prayer points and the pack of live HaggisNew. 'rest' is the plan's row after its
     // stop at the log spawns: 4 logs, 22 of the prayer points of Fight Arena less 5. The part before the stop is 92 ticks and a
     // relog. 'logs' starts where Fight Arena ends and holds the six logs of the first rows. The account has seen its bank, so
@@ -1501,14 +1502,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_BANK_PASS .*"id":385,"count":21/m.test(s) },
     // The way out after Haunted Mine: a full bag with 33 banked laws gives one meal slot to a Law rune and the exit step
     // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus. After Legends' Quest the last
-    // law pays the way out too.
-    ...([['tele', 33], ['walk', 0], ['last-law', 1]] as const).map(([mode, laws]) =>
+    // law pays the way out too, and the way there from Ardougne leaves it.
+    ...([['tele', 33], ['walk', 0], ['last-law', 1], ['last-law-far', 1]] as const).map(([mode, laws]) =>
       ({ key: `extra:ironman-hauntedmine-exit-${mode}`, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 180_000,
         scriptArgs: ['scripts/aio-quester.ts sweep hauntedmine', 'scripts/route/morytania-prep.ts exit'],
-        presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
+        presetConfig: { ...PRESETS.quest_hauntedmine!, position: mode === 'last-law-far' ? { x: 2655, z: 3283, level: 0 } : { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
           bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: 37 },
-            { id: 385, count: 14 }, { id: 329, count: 20 }, ...(laws ? [{ id: 563, count: laws }] : [])],
-          ...(mode === 'last-law' ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
+            { id: 385, count: 14 }, { id: 329, count: 20 }, { id: 554, count: 5 }, ...(laws ? [{ id: 563, count: laws }] : [])],
+          ...(mode.startsWith('last-law') ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
         output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| MILESTONE 11 /m.test(s)
           && s.includes(`RESULT ok morytania-exit {"exited":true,"tele":${mode !== 'walk'}`)
@@ -2575,6 +2576,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:priestperil-paterdomus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_priestperil', scriptArgs: ['priestperil'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3408, z: 3485, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 1 } },
       pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 1') && s.includes('qp=1') },
+    // The iron key in the bank: the monument gives no second one (monuments.rs2), so the script takes it from the bank.
+    { key: 'extra:priestperil-key-in-bank', script: 'scripts/aio-quester.ts', preset: 'quest_priestperil', scriptArgs: ['sweep', 'priestperil'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_priestperil!, varps: { ...PRESETS.quest_priestperil!.varps, 302: 5 },
+        bank: [...(PRESETS.quest_priestperil!.bank ?? []), { id: 2945, count: 1 }, { id: 385, count: 5 }] },
+      pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 5') && s.includes('NOTE the iron key is in the bank') && s.includes('qp=1') },
+    // Another player gets the kill of the temple guardian: the journal stays at stage 2 and the script fights again.
+    { key: 'extra:priestperil-dog-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_priestperil', scriptArgs: ['{bot:b}'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3405, z: 9906, level: 0 }, skills: { ...PRESETS.quest_priestperil!.skills, Strength: 1 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } },
+      companions: [{ suffix: 'b', preset: 'quest_priestperil', presetConfig: { ...PRESETS.quest_priestperil!, inventory: [], equipment: [], skills: { ...PRESETS.quest_priestperil!.skills, Strength: 10 }, position: { x: 3405, z: 9903, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } } }],
+      pass: s => ok(s) && s.includes('MILESTONE rival kill') && s.includes('NOTE another player is near the temple guardian') && s.includes('qp=1') },
     { key: 'extra:zanaris-shamus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_zanaris!, varps: { ...PRESETS.quest_zanaris!.varps, 147: 1 } },
       pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 1') && s.includes('qp=3') },
