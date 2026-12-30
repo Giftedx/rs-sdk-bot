@@ -3174,6 +3174,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (1 << 12) + (1 << 14) },
         inventory: PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), bank: [{ id: 3848, count: 1 }, { id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }, { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) },
+    // A stop at the Reveller, with his quest items banked: %viking_bits 348 holds the strange object in the pipe (bit 0) and
+    // the swapped keg (bit 2), and the server sends neither. A second keg of beer is refused while the bank holds one.
+    ...([
+      ['pipe', 0b001, [3690, 3712], true], ['keg', 0b001, [3690, 3711, 3712], true], ['swapped', 0b101, [3690, 3711], true],
+      ['caught', 0, [3690, 3712], false],
+    ] as const).map(([at, bits, banked, won]) => ({
+      key: `extra:sweep-viking-reveller-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_viking_manni!, varps: { ...PRESETS.quest_viking_manni!.varps, 348: PRESETS.quest_viking_manni!.varps![348]! | bits },
+        inventory: (PRESETS.quest_viking_manni!.inventory ?? []).filter(i => ![3690, 3712, 3713].includes(i.id)), bank: [{ id: 995, count: 12_000 }, ...banked.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && s.includes(`VIKING_CONTEST_FIRST {"won":${won},`) && s.includes('VIKING_EAST_AGAIN ') === !won } as BenchCase)),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299
