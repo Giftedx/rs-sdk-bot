@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, VARROCK_EAST_BANK, VARROCK_WEST_BANK, arrowAssemblyClicks, arrowsOwnFinalBank, isSafeDraynorTree, planArrowsOwn, postLoweBank, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, VARROCK_EAST_BANK, VARROCK_WEST_BANK, arrowAssemblyClicks, arrowsOwnFinalBank, freeIronBars, isSafeDraynorTree, planArrowsOwn, postLoweBank, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
 import { nativeArrowProfile } from '../../packages/workers/src/bank-artisan/fletching';
 import { parsePen } from '../../packages/workers/src/gather';
 
@@ -46,6 +46,19 @@ test('planArrowsOwn requires 106 bars and 1,590 shafts/feathers for 1,578 iron a
     expect(plan.feathersTotalTarget).toBe(1590);
     expect(plan.shaftsTotalTarget).toBe(1590);
     expect(plan.logsToCut).toBe(106);
+});
+
+test('the arrowtips take only the iron bars that no later row needs', () => {
+    // Seed 14 of hosted run 52716122013: 563 arrows and tips for 105 of the 132 still short, with 4 bars that four quests take.
+    const stock = { targetArrows: 695, ironArrows: 563, ironTips: 105, headlessArrows: 0, feathers: 24, arrowShafts: 0, normalLogs: 0 };
+    expect(planArrowsOwn(stock)).toMatchObject({ barsToSmith: 2, targetTotalArrows: 698 });
+    expect(freeIronBars(4, 4)).toBe(0);
+    expect(planArrowsOwn({ ...stock, freeBars: freeIronBars(4, 4) })).toMatchObject({ barsToSmith: 0, targetTotalArrows: 668, headlessTargetTotal: 105 });
+    // One bar more than the quests take, then a stock that covers the need.
+    expect(planArrowsOwn({ ...stock, freeBars: freeIronBars(5, 4) })).toMatchObject({ barsToSmith: 1, targetTotalArrows: 683 });
+    expect(planArrowsOwn({ ...stock, freeBars: freeIronBars(20, 4) })).toMatchObject({ barsToSmith: 2, targetTotalArrows: 698 });
+    // Without a tip and a free bar the plan makes nothing.
+    expect(planArrowsOwn({ ...stock, ironTips: 0, freeBars: freeIronBars(2, 4) })).toMatchObject({ barsToSmith: 0, targetTotalArrows: 563, logsToCut: 0, needsFeatherSupplies: false });
 });
 
 test('planArrowsOwn accounts for partial supplies and exits cleanly when target is met', () => {
