@@ -832,6 +832,20 @@ describe('the cuts of an account order', () => {
         // 16 casts before Monkey Madness, 3 in its pack, and 2 for each of two entries after a death.
         expect(TUTAB_CUT_LAW_FLOOR).toBe(16 + 3 + 2 + 2);
     });
+    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, for NextSafe only', () => {
+        const cuts = ['early-lundail', 'gnome-mine'], sweep = texts('grand-tree', cuts).find(t => t.includes(' sweep grandtree '))!;
+        expect(texts('knights-sword', cuts).some(t => t.includes('steel-nails.ts'))).toBe(false);
+        // The bank stop keeps the kit of Druidic Ritual and Witch's House.
+        expect(texts('knights-sword', cuts).at(-1)).toBe(`scripts/route/gnome-mine.ts kit -- NAILS=12 BRONZE_WIRE=4 ${/PACK_KEEP=\S+/.exec(texts('knights-sword', ['early-lundail']).at(-1)!)![0]}`);
+        expect(parseStep(sweep).env.QUEST_SWEEP_NEXT_KIT).toContain('561:7,554:28');
+        expect(texts('grand-tree', cuts).at(-1)).toContain('gnome-mine.ts mine');
+        // The mine leaves bars and no axe: a count of axes here would play the step, and its tick limit, a second time.
+        expect((planRowSpec('grand-tree', NEXT, cuts) as { steps: RowStep[] }).steps.at(-1)!.skipIfOwnedMin).toBeUndefined();
+        expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
+        expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
+        expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe']);
+    });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
         expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:13,561:21,564:4']);
@@ -962,7 +976,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch', 'camp-babies'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch', 'camp-babies', 'gnome-mine'] : [])]);
             }
         });
 
