@@ -89,7 +89,7 @@ import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages
 import { inLegendsJungle, legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { ingredientsLeft, readTreasure, TREASURE_VARPS } from '../../packages/workers/src/quest/treasure';
-import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume, type QuestResumeAt } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, questVitals, resumeStart, type QuestResume, type QuestResumeAt } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -3439,7 +3439,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 liveAt = {
                     here: { x: p.worldX, z: p.worldZ, level: p.level },
                     held: (id: number) => holds.reduce((sum, it: any) => sum + (it?.id === id ? (it?.count ?? 1) : 0), 0),
-                    vitals: { prayer: s.sdk.getState()?.prayers?.prayerPoints ?? 0, hp: p.hp, maxHp: p.maxHp },
+                    vitals: questVitals(s.sdk.getState(), p),
                 };
             }
         } catch (error) {

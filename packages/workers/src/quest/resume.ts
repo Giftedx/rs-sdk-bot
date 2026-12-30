@@ -6,6 +6,7 @@
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { mazeRoom } from './melzar-maze';
+import { castsFaladorExit } from './troll-rocks';
 import { journalText } from '../../../core/src/quest-journal';
 import { mealIds } from '../../../core/src/meals';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
@@ -1198,11 +1199,12 @@ const TROLL_GENERAL_PRAYER = 45;
  */
 export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, vitals?: QuestVitals): number | undefined {
     // The top floor of the stronghold, before the prison door has taken the key of a Troll General (stage 30). A general hits
-    // up to 38, so an account with too few prayer points, or under half its hitpoints with no shark, goes to a bank and an altar
-    // first (sweep-travel.ts leaveTrollStronghold). Benches extra:sweep-troll-general-again, extra:sweep-troll-general-tele, extra:sweep-troll-general-foot,
-    // extra:sweep-troll-general-hurt.
+    // up to 38, so an account with too few prayer points goes to a bank and an altar first (sweep-travel.ts
+    // leaveTrollStronghold). Under half its hitpoints with no shark it goes too, but only by Falador Teleport: on foot the walk
+    // past the throwers needs food, and under prayer the general takes 3 to 10 hitpoints. Benches extra:sweep-troll-general-again,
+    // extra:sweep-troll-general-tele, extra:sweep-troll-general-foot, extra:sweep-troll-general-hurt, extra:sweep-troll-general-weak.
     const top = here.level === 2 && here.x >= 2815 && here.x <= 2875 && here.z >= 10040 && here.z <= 10120;
-    const fit = !!vitals && vitals.prayer >= TROLL_GENERAL_PRAYER && (held(385) > 0 || vitals.hp * 2 >= vitals.maxHp);
+    const fit = !!vitals && vitals.prayer >= TROLL_GENERAL_PRAYER && (held(385) > 0 || vitals.hp * 2 >= vitals.maxHp || !castsFaladorExit(vitals.magic, held));
     if (top && stage === 20 && (held(3135) > 0 || fit)) return TROLL_STAGES.indexOf('inside');
     const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
     return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
@@ -3089,7 +3091,10 @@ export type QuestResumeStart =
     }
     | { readonly kind: 'refuse'; readonly reason: string };
 
-export type QuestVitals = { readonly prayer: number; readonly hp: number; readonly maxHp: number };
+export type QuestVitals = { readonly prayer: number; readonly hp: number; readonly maxHp: number; readonly magic: number };
+/** The points, hitpoints and Magic level now, for the vitals of a QuestResumeAt. */
+export const questVitals = (st: { prayers?: { prayerPoints?: number }; skills?: readonly { name: string; level: number }[] } | null | undefined, p: { hp: number; maxHp: number }): QuestVitals =>
+    ({ prayer: st?.prayers?.prayerPoints ?? 0, hp: p.hp, maxHp: p.maxHp, magic: st?.skills?.find((k) => k.name === 'Magic')?.level ?? 1 });
 export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number; readonly varp?: ReadVarp; readonly vitals?: QuestVitals };
 
 // What the sweep does with the journal stage that it read: the script's FROM value and the items to leave out or fetch,
