@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { travelAllowed, loadTravel } from '../../packages/core/src/travel';
-import { NARNODE_SIDE, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, kitRows, steelCasts, treeGoals } from './gnome-mine';
+import { NARNODE_SIDE, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, castsPaid, kitRows, steelCasts, treeGoals } from './gnome-mine';
 import { ADAMANTITE_ORE, ADAMANT_BAR, COAL, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { IRON_ORE } from './smith-unlock';
 
@@ -19,6 +19,14 @@ test('the bank stop brings the best melee weapon for the Witch\'s House', () => 
     expect(kitRows(keep, owned, [], level)).toEqual([...keep, { id: 1353, amount: 1 }]);
     expect(kitRows(keep, owned, [{ id: 1357, count: 1 }], level)).toEqual(keep);
     expect(kitRows(keep, [], [], level)).toEqual(keep);
+});
+
+test('the bank stop asks for the runes of all seven casts', () => {
+    const runes = (nature: number, fire: number, nails = 0) => count({ 561: nature, 554: fire, [STEEL_NAILS]: nails });
+    expect(castsPaid(12, 49, runes(7, 28))).toBe(true);
+    expect(castsPaid(12, 49, runes(2, 128))).toBe(false);
+    expect(castsPaid(12, 42, runes(7, 28))).toBe(false);
+    expect(castsPaid(12, 49, runes(1, 4, 12))).toBe(true);
 });
 
 test('a full pack casts only the steel bars that its ores give', () => {

@@ -2103,17 +2103,17 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next
-    // rows stays. It changes the nail step of `early-lundail`.
+    // rows stays. A stop without the runes of the bars makes the guild trip as before. It changes the nail step of `early-lundail`.
     'gnome-mine': {
         'knights-sword': spec => ({ ...spec, steps: spec.steps.map(s => {
             if (!s.text.includes('steel-nails.ts')) return s;
             const keep = / (PACK_KEEP=\S+)/.exec(s.text)?.[1];
             if (!keep) throw new Error('order cut: gnome-mine needs the kit of early-lundail');
-            return { text: `scripts/route/gnome-mine.ts kit -- ${keep}` };
+            return { text: `scripts/route/gnome-mine.ts kit -- NAILS=12 BRONZE_WIRE=4 ${keep}` };
         }) }),
         'grand-tree': spec => {
             const row = stepSetting(spec, ' sweep grandtree ', GNOME_KIT);
-            return { ...row, steps: [...row.steps, { text: 'scripts/route/gnome-mine.ts mine -- NAILS=12' }] };
+            return { ...row, steps: [...row.steps, { text: 'scripts/route/gnome-mine.ts mine -- NAILS=12', skipIfOwnedIds: [1355, 1357, 1359], skipIfOwnedMin: 1 }] };
         },
         'wc-3t-draynor': spec => ({ ...spec, steps: [{ text: 'scripts/route/gnome-mine.ts smith -- NAILS=12 BRONZE_WIRE=4', skipIfOwnedIds: [1355, 1357, 1359], skipIfOwnedMin: 1 }, ...spec.steps] }),
     },

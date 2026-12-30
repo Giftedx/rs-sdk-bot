@@ -2,8 +2,9 @@
 // steel-nails.ts (order cut `gnome-mine`). The Grand Tree quest ends beside the root door of these tunnels
 // (quest_grandtree.rs2 [oploc1,grandtree_rootdoor] opens at the end of the quest), and few players know them: iron in the
 // west, coal and adamantite in the east. Three steps on the way of the order replace the one trip:
-//   bun scripts/route/gnome-mine.ts <account> kit PACK_KEEP=<item id>:<count>,...
-//     The bank stop between The Knight's Sword and Taverley, for the kit of the next rows.
+//   bun scripts/route/gnome-mine.ts <account> kit [NAILS=12] [BRONZE_WIRE=4] PACK_KEEP=<item id>:<count>,...
+//     The bank stop between The Knight's Sword and Taverley, for the kit of the next rows. Without the runes of the bars it
+//     makes the guild trip at once.
 //   bun scripts/route/gnome-mine.ts <account> mine [NAILS=12]
 //     From the end of The Grand Tree: iron to Mining 70 less the XP of the coal, the coal, the adamantite ore, and the bars
 //     by Superheat Item. The quest sweep brings the kit (QUEST_SWEEP_NEXT_KIT). A stop here is no failure of the row.
@@ -73,10 +74,24 @@ export function kitRows(keep: readonly PackKeepItem[], owned: readonly { id: num
     return weapon === undefined || countById(worn, weapon) > 0 || keep.some(k => k.id === weapon) ? [...keep] : [...keep, { id: weapon, amount: 1 }];
 }
 
-async function bankKit(s: Session, keep: readonly PackKeepItem[]) {
+/** The Superheat Item casts of the trip: one for each steel bar and one for the axe bar. */
+export const castsPaid = (nails: number, magic: number, count: (id: number) => number) =>
+    magic >= SUPERHEAT_MAGIC && heatRunes(steelBarsFor(nails, count(STEEL_NAILS)) + 1).every(r => count(r.id) >= r.amount);
+
+const guildTrip = (s: Session, nails: number, wire: number, keep: readonly PackKeepItem[] = []) =>
+    steelNails(s, nails, { mithrilAxe: true, adamantAxe: true, guildCoal: true, superheat: true, bronzeWire: wire, keep });
+
+async function bankKit(s: Session, keep: readonly PackKeepItem[], nails: number, wire: number) {
     const start = s.tick();
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     if (!(await ensureBankOpen(s, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    const owned = (id: number) => held(s, id) + countById(s.sdk.getState()?.bank?.items ?? [], id);
+    if (!castsPaid(nails, s.sdk.getSkill('Magic')?.level ?? 1, owned)) {
+        // The mine has no furnace. Without the runes the guild trip starts here, where the order without this cut makes it.
+        console.log(`GNOME_MINE_GUILD ${JSON.stringify({ why: 'no runes for the bars' })}`);
+        await s.bot.closeBank();
+        return guildTrip(s, nails, wire, keep);
+    }
     await depositPack(s);
     const worn = s.sdk.getEquipment().map(e => ({ id: e.id, count: 1 }));
     await withdrawPackKeep(s as any, kitRows(keep, s.sdk.getState()?.bank?.items ?? [], worn, skill => s.sdk.getSkill(skill)?.baseLevel ?? 1));
@@ -164,7 +179,7 @@ export async function smithBars(s: Session, nails: number, wire: number) {
     if (!barsReady(nails, all)) {
         console.log(`GNOME_MINE_FALLBACK ${JSON.stringify({ steel: all(STEEL_BAR), adamant: all(ADAMANT_BAR) })}`);
         await s.bot.closeBank();
-        return steelNails(s, nails, { mithrilAxe: true, adamantAxe: true, guildCoal: true, superheat: true, bronzeWire: wire });
+        return guildTrip(s, nails, wire);
     }
     const bars = steelBarsFor(nails, all(STEEL_NAILS)), wires = Math.min(all(BRONZE_BAR), Math.max(0, wire - all(BRONZE_WIRE)));
     const casts = [VARROCK_TELEPORT, LUMBRIDGE_TELEPORT].flatMap(spell => Object.entries(spellRunes(spell)!).map(([id, n]) => ({ id: Number(id), n })));
@@ -200,7 +215,7 @@ if (import.meta.main) {
     const nails = Number(kv.get('NAILS') ?? 12), wire = Number(kv.get('BRONZE_WIRE') ?? 0);
     const s = await openBot(name);
     try {
-        const receipt = step === 'kit' ? await bankKit(s, parsePackKeep(kv.get('PACK_KEEP')))
+        const receipt = step === 'kit' ? await bankKit(s, parsePackKeep(kv.get('PACK_KEEP')), nails, wire)
             : step === 'smith' ? await smithBars(s, nails, wire)
             // The smith step makes the guild trip for the bars that this one leaves.
             : await mineTree(s, nails).catch(err => {
