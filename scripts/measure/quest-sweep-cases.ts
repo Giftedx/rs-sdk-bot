@@ -2760,6 +2760,9 @@ FAVOUR_CASES.push(
       bank: [...FAVOUR_LIVE.bank.map(i => ({ id: i.id, count: i.count + (more.find(([id]) => id === i.id)?.[1] ?? 0) })),
         ...more.filter(([id]) => !FAVOUR_LIVE.bank.some(i => i.id === id)).map(([id, count]) => ({ id, count }))] },
   } as BenchCase)),
+  // Mining 40 cannot use the rune pickaxe of the bank: the ore of the steel bars needs the adamant one.
+  { ...FAVOUR_CASES[0]!, key: 'extra:favour-full-mining-40', presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, skills: { ...FAVOUR_CASES[0]!.presetConfig!.skills, Mining: 40 },
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 1265), { id: 1275, count: 1 }, { id: 1271, count: 1 }] } } as BenchCase,
   // fightLost leaves at 41 of 99 Hitpoints, so -fight-again starts at 40: from 44 a lucky account won without a retreat.
   ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 40, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
     ...FAVOUR_CASES[3]!, key, scriptArgs: [...args], bankSeen: true,
