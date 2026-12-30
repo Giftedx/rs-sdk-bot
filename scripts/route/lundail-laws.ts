@@ -296,7 +296,7 @@ if (import.meta.main) {
             return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
         };
         const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
-            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => hunters().map((r) => r[1]) }
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => hunters().map((r) => r[1]), combat: () => me()?.combatLevel }
             : undefined;
         const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
         let bank = await lundailStartBank(handle, laps, guard);
@@ -347,7 +347,8 @@ if (import.meta.main) {
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
         const look = process.env.LOOK === '1';
         if (look) runes = [];
-        if (look || inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2))) {
+        // A stopped trip that came out has bought what its coins paid for. It starts no second one.
+        if (inCellar || (!resumed && (look || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2))))) {
             // A look before the walk to the lever. The laps stay longer, so each hunter near the course holds them.
             const near = inCellar || !laps ? [] : hunters().map((r) => r[1]);
             const why = near.length ? wildHunterError(near, me()?.combatLevel) : inCellar ? undefined : guard.blocked({ x: 3154, z: 3924 });
