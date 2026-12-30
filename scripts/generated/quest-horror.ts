@@ -203,8 +203,12 @@ try {
         q.milestone('bridge');
         // 4. The key unlocks the door; the next click enters the 38_71 copy (2, quest_horror.rs2:1-58).
         await q.walk('to door', [{ x: DOOR.x, z: DOOR.z - 1, tol: 0 }]);
-        await q.step('unlock door', () => q.opLoc(loc(DOOR), 1), () => !q.has(ITEM.key), 10, 3);
-        await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => horrorDoorEntered(z()), 10, 4);
+        // The door takes the key, and Gunnjorn gives no second one: a planned stop waits until the account is inside.
+        const doorway = await q.holdStop({ calm: true });
+        try {
+            await q.step('unlock door', () => q.opLoc(loc(DOOR), 1), () => !q.has(ITEM.key), 10, 3);
+            await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => horrorDoorEntered(z()), 10, 4);
+        } finally { doorway.release(); }
         q.milestone(2);
     }
     if (FROM !== 'start' && FROM !== 'key' && z() < 4000) {
