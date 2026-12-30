@@ -10,7 +10,7 @@ import { levelForXp } from '../../packages/core/src/xp-curve';
 import type { Tile } from '../../packages/core/src/world';
 import { questSweepCoins, questSweepNeeds, questSweepRowCount, questSweepStaffRunes } from '../../packages/workers/src/quest/bank-needs';
 import {
-    ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe,
+    ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe, wormbrainKill, WORMBRAIN_PRICE,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
 import { physicalStaffRuneCount, staffMetRunes, staffWieldable } from '../../packages/workers/src/quest/cast-staff';
@@ -73,7 +73,8 @@ export interface StageSupply {
  * order with fewer coins. Horror from the Deep is the exception: its floor counts the runes that its sweep buys in
  * place of the blood runes, at LOW_SHELF_PRICE. The floor also counts what each sweep pays on its way: the fees of the
  * lacking gather items, the boat fares from `from` (questSweepCoins), and the Scorpion sweep's barcrawl drinks and
- * antipoison, which it adds at run time (sweep.ts scorpionBarcrawlNeeds, scorpionAntipoisonNeeds).
+ * antipoison, which it adds at run time (sweep.ts scorpionBarcrawlNeeds, scorpionAntipoisonNeeds). `killsWormbrain`: the
+ * sweep has DS_WORMBRAIN_KILL=1, and an account with the runes of that kill does not pay him.
  */
 export function stageSupply(
     quests: readonly string[],
@@ -82,6 +83,7 @@ export function stageSupply(
     coinsHeld: number,
     drained: (npcId: number, itemId: number) => boolean = (npcId, itemId) => isShopItemDrained(npcId, itemId),
     from?: Tile,
+    killsWormbrain = false,
 ): StageSupply {
     const level = (skill: string) => levelForXp(skills[skill] ?? 0);
     const need = new Map<number, number>();
@@ -93,7 +95,7 @@ export function stageSupply(
     };
     for (const quest of quests) {
         const n = questSweepNeeds(quest, level);
-        presetCoins += n.coins;
+        presetCoins += n.coins - (quest === 'dragon' && wormbrainKill(level('Magic'), owned, killsWormbrain) ? WORMBRAIN_PRICE : 0);
         const staff = questSweepStaffRunes(n, owned, level);
         for (const [rows, isSold] of [[n.bank, false], [n.shop, true]] as const) {
             for (const r of rows) {

@@ -577,3 +577,10 @@ test('a death during a quest plays the supply steps of that quest again before t
     expect(deathSupplySteps(troll, died, chain)).toEqual([]);
     expect(deathSupplySteps(death, died, chain)).toHaveLength(2);
 });
+
+test('the floor of Dragon Slayer has no 10,000 coins for Wormbrain while the account holds the runes of the kill', () => {
+    const skills = { ...SKILLS, Magic: 1_000_000 }, owned = (chaos: number) => (id: number) => ({ 562: chaos, 556: 100, 563: 50 })[id] ?? 0;
+    const floor = (chaos: number, kills?: boolean) => stageSupply(['dragon'], skills, owned(chaos), 12_000, ALL_DRAINED, undefined, kills).coins.floor;
+    expect(floor(5) - floor(5, true)).toBe(10_000);
+    expect(floor(2, true)).toBe(floor(2));
+});

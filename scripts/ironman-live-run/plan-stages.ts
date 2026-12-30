@@ -11,7 +11,7 @@
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
-import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
+import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN, WORMBRAIN_CASTS } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { isProtectedIronmanName } from '../../packages/core/src/ironman-accounts';
@@ -2111,6 +2111,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'smith-15-unlock': spec => stepSetting(spec, 'smith-unlock.ts', 'UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=563:6,556:18,554:2,555:5'),
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
+    },
+    // Wormbrain dies in his cell to Wind Bolts and Telekinetic Grab takes his map piece, for five chaos runes and not 10,000 coins.
+    'wormbrain-kill': {
+        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/RUNES_HELD=\S+/, runes => `${runes},562:${WORMBRAIN_CASTS}`) })) }),
+        'dragon-slayer': spec => stepSetting(spec, ' sweep dragon ', 'DS_WORMBRAIN_KILL=1'),
     },
     // The laws come from Tutab, whose shop the zoo walk of Monkey Madness passes: live Haggisnt found 19 of 250 laws at Lundail
     // and walked the legs of six quests. The Runecraft row takes its laws from the same purchase.

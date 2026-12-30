@@ -747,6 +747,10 @@ describe('dragon', () => {
             const kit: Record<number, number> = { 960: 3, 1539: 12, 2347: 1, 995: 12_150, 1537: 1 }, packed = (id: number) => kit[id] ?? 0;
             expect(dragonInPlace(23, { x: 2940, z: 3248, level: 0 }, packed)).toBe(4);
             expect(dragonInPlace(23, { x: 2934, z: 9654, level: 0 }, packed)).toBe(4);
+            // With the runes that kill Wormbrain the ship's coins are enough.
+            const short = (more: Record<number, number>) => (id: number) => ({ ...kit, 995: 2_100, ...more })[id] ?? 0;
+            expect(dragonInPlace(23, { x: 2934, z: 9654, level: 0 }, short({}))).toBeUndefined();
+            expect(dragonInPlace(23, { x: 2934, z: 9654, level: 0 }, short({ 562: 5, 556: 11, 563: 1 }))).toBe(4);
             expect(dragonInPlace(23, { x: 2941, z: 3248, level: 0 }, packed)).toBeUndefined();
             expect(dragonInPlace(23, { x: 2940, z: 3248, level: 0 }, (id) => (id === 960 ? 0 : packed(id)))).toBeUndefined();
             expect(dragonInPlace(90, { x: 3191, z: 3362, level: 0 }, hasShield)).toBeUndefined();

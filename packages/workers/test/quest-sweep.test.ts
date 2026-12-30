@@ -5314,6 +5314,22 @@ test('shop-backed elemental teleport runes, Aubury Varrock-tele retarget, and sh
  expect(withdraw.find((w) => w.id === 995)?.count).toBe(5000);
 });
 
+test('Dragon Slayer with the runes of the kill keeps only the coins of the ship and those that the account has over', async () => {
+    const { wormbrainKill, wormbrainNeeds } = await import('../src/quest/sweep-plan');
+    const base = new Map([[995, 12_190], [563, 4], [556, 12]]), runes = [{ id: 562, count: 5 }, { id: 563, count: 60 }, { id: 556, count: 143 }];
+    const need = (coins: number, more = runes, on = true, magic = 70) => wormbrainNeeds(base, [{ id: 995, count: coins }, ...more], magic, 500, on);
+    expect([...need(2_700)]).toEqual([[995, 2_200], [563, 5], [556, 23], [562, 5]]);
+    // The coins of the sale come along when they are there.
+    expect(need(11_000).get(995)).toBe(10_500);
+    expect(need(20_000).get(995)).toBe(12_190);
+    // Without the cut, the level or the runes he sells the piece.
+    for (const other of [need(20_000, runes, false), need(20_000, runes, true, 32), need(20_000, [{ id: 562, count: 2 }, ...runes.slice(1)]), need(20_000, runes.slice(1))]) expect(other).toEqual(base);
+    // Behind the sale no coins are left in the need.
+    expect(wormbrainNeeds(new Map([[995, 100]]), runes, 70, 500, true)).toEqual(new Map([[995, 100]]));
+    expect(wormbrainKill(33, id => ({ 562: 3, 556: 7, 563: 1 })[id] ?? 0, true)).toBe(true);
+    expect(wormbrainKill(33, id => ({ 562: 3, 556: 7 })[id] ?? 0, true)).toBe(false);
+});
+
 test('Dragon Slayer buys the ship before the Duke only from the maze door, or with no teleport', async () => {
     const { dragonShipFirst } = await import('../src/quest/sweep-plan');
     const outside = { x: 2941, z: 3248 };

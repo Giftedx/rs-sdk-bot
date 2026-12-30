@@ -460,6 +460,15 @@ describe('the cuts of an account order', () => {
         expect(tutabLawPlan({ want: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, owned: 14, casts: 3, coins: 2_700 + saved, meals: 2_800 }).laws).toBe(95);
     });
 
+    test('wormbrain-kill buys five chaos runes at Lundail and takes the price of the map piece off Dragon Slayer', () => {
+        const plain = ['early-lundail', 'tutab-laws'], cuts = [...plain, 'wormbrain-kill'];
+        const coins = (row: string, own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === row)!.coins!.cost!;
+        expect(texts('lundail-runes', cuts)).toEqual(texts('lundail-runes', plain).map(t => t.replace('564:4', '564:4,562:5')));
+        expect(texts('dragon-slayer', cuts).at(-1)).toBe(`${texts('dragon-slayer', plain).at(-1)} DS_WORMBRAIN_KILL=1`);
+        expect(coins('lundail-runes', cuts) - coins('lundail-runes', plain)).toBe(lundailShelfCost(562, 5));
+        expect(coins('dragon-slayer', plain) - coins('dragon-slayer', cuts)).toBe(10_000);
+    });
+
     test('tutab-laws charges the purchase to Monkey Madness, in the schedule and in the funding of the live row', () => {
         const coins = (row: string, own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === row)!.coins!.cost!;
         const plain = ['early-lundail'], cuts = [...plain, 'tutab-laws'], want = TUTAB_QUEST_LAWS + RUNECRAFT_LAWS;

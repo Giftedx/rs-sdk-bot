@@ -114,6 +114,8 @@ import {
     fares,
     fightMeals,
     dragonCakeDeposit,
+    wormbrainNeeds,
+    WORMBRAIN_SHOP_COINS,
     karamjaVisit,
     lakeDeposits,
     dropSpareMeals,
@@ -2429,6 +2431,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'misc' && !viewRows && landmass(here()) === 'isles') {
                 base = miscIsleBankNeeds(base, pack(), rows(), baseLevel('Magic'), envReserveCounts());
             }
+            if (quest === 'dragon' && (resumed?.stage ?? 0) < 80) base = wormbrainNeeds(base, [...pack(), ...rows()], baseLevel('Magic'), WORMBRAIN_SHOP_COINS);
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
             if (quest === 'routequest') base = myrequeSickleNeeds(base, pack(), rows());

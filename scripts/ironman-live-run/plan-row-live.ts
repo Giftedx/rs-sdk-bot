@@ -1139,6 +1139,8 @@ export function stepsToFund(steps: readonly RowStep[], view: AccountView | null)
     return farm < 0 ? steps : steps.slice(0, farm);
 }
 
+const killsWormbrain = (steps: readonly RowStep[]): boolean => steps.some(s => parseStep(s.text).env.DS_WORMBRAIN_KILL === '1');
+
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
 export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
@@ -3083,7 +3085,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         // The Fremennik quests can otherwise use the last coins before Zaff.
         const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
         const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
-        const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
+        const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos, killsWormbrain(spec.steps)) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
         const stepCoins = openStepCoins(stepsToFund(spec.steps, curView), curView);
@@ -3233,7 +3235,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     }
     const baseFarmBefore = farm && startView
         ? resumeBeforeFarm(info.spec.steps, startView, q => {
-            const floor = stageSupply([q], startView.skills, id => startView.ownedCounts?.get(id) ?? 0, startView.coins, undefined, startView.pos).coins.floor;
+            const floor = stageSupply([q], startView.skills, id => startView.ownedCounts?.get(id) ?? 0, startView.coins, undefined, startView.pos, killsWormbrain(info.spec.steps)).coins.floor;
             return q === resumeSweep ? resumedSweepFloor(q, resumeStage, floor, k => levelForXp(startView.skills[k] ?? 0)) : floor;
         })
         : 0;

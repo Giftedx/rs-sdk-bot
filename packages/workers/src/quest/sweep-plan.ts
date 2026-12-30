@@ -1012,6 +1012,43 @@ export function dragonShipFirst(at: { x: number; z: number } | null, sails: bool
     return !!at && Math.abs(at.x - 2935) <= 40 && Math.abs(at.z - 3250) <= 40;
 }
 
+/** Wormbrain sells piece 2 of the map for this (wormbrain.rs2:63-71). */
+export const WORMBRAIN_PRICE = 10_000;
+/** What Klarense takes for the ship after him (klarense.rs2:91-96). */
+const KLARENSE_PRICE = 2_000;
+/**
+ * The chaos runes for his 5 Hitpoints (port_sarim.npc). A Wind Bolt hits 0 to 9: three that land leave him alive in 3.5% of
+ * the kills and five in 0.1%.
+ */
+export const WORMBRAIN_CASTS = 5, WORMBRAIN_MIN_CASTS = 3;
+const TELEGRAB_MAGIC = 33;
+/** The coins above the needs of Dragon Slayer for the silk, the lobster pot and the fares of its sweep, which take 60 to 120. */
+export const WORMBRAIN_SHOP_COINS = 500;
+/**
+ * True when the account kills Wormbrain through the railings of his cell and takes the piece with Telekinetic Grab
+ * (DS_WORMBRAIN_KILL=1, order cut `wormbrain-kill`). The kill always drops it (wormbrain.rs2:10) and is open in the same
+ * state as the sale (npc_combat.rs2 npc_is_attackable). A Wind Bolt takes 1 chaos and 2 air runes, the Grab 1 law and 1 air.
+ */
+export const wormbrainKill = (magic: number, count: (id: number) => number, on = process.env.DS_WORMBRAIN_KILL === '1'): boolean =>
+    on && magic >= TELEGRAB_MAGIC && count(562) >= WORMBRAIN_MIN_CASTS && count(556) >= 2 * WORMBRAIN_MIN_CASTS + 1 && count(563) >= 1;
+/**
+ * The needs of Dragon Slayer with that kill: its runes, and of the 10,000 coins only what the account owns above `spare`, the
+ * coins that the sweep pays at the shops. The held coins are the way back: Wormbrain still sells the piece.
+ */
+export function wormbrainNeeds(base: ReadonlyMap<number, number>, owned: readonly Item[], magic: number, spare: number, on?: boolean): Map<number, number> {
+    const next = new Map(base), have = (id: number) => countItems(owned, id), coins = base.get(995) ?? 0;
+    if (coins < WORMBRAIN_PRICE || !wormbrainKill(magic, have, on)) return next;
+    const casts = Math.min(WORMBRAIN_CASTS, have(562));
+    next.set(562, casts);
+    next.set(563, (base.get(563) ?? 0) + 1);
+    next.set(556, (base.get(556) ?? 0) + 2 * casts + 1);
+    next.set(995, Math.min(coins, Math.max(coins - WORMBRAIN_PRICE, have(995) - spare)));
+    return next;
+}
+/** The coins for Wormbrain and the ship are in the pack, or those for the ship with the runes of the kill. */
+export const dragonCoinsHeld = (magic: number, held: (id: number) => number): boolean =>
+    held(995) >= WORMBRAIN_PRICE + KLARENSE_PRICE || (held(995) >= KLARENSE_PRICE && wormbrainKill(magic, held, true));
+
 // Elvarg's AP -> OP roll requires lineofwalk(npc_coord, coord) from the SW corner.
 // The skull at 2848,9634 blocks that ray to 2849,9634 despite valid melee contact.
 export function elvargApproach(

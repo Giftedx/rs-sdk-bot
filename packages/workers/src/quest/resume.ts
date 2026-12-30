@@ -6,6 +6,7 @@
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { mazeRoom } from './melzar-maze';
+import { dragonCoinsHeld } from './sweep-plan';
 import { journalText } from '../../../core/src/quest-journal';
 import { mealIds } from '../../../core/src/meals';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
@@ -798,7 +799,7 @@ export function dragonInPlace(
 ): number | undefined {
     // Melzar's Maze has no way back to a bank. The pack holds what the ship, Wormbrain and the map still take.
     if (stage === 23 && mazeRoom(here)) {
-        return held(DS_PLANK) >= 3 && held(DS_NAILS) >= 12 && held(DS_HAMMER) > 0 && held(995) >= 12_000 && held(DS_PART3) > 0 ? 4 : undefined;
+        return held(DS_PLANK) >= 3 && held(DS_NAILS) >= 12 && held(DS_HAMMER) > 0 && dragonCoinsHeld(99, held) && held(DS_PART3) > 0 ? 4 : undefined;
     }
     if (stage !== 90 || held(ANTIDRAGON_SHIELD) <= 0 || here.level !== 0) return undefined;
     const onCrandorSurface = here.x >= 2816 && here.x < 2880 && here.z >= 3215 && here.z <= 3315;

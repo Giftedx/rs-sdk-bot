@@ -1726,6 +1726,7 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+const moreCoins = (coins: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) + coins) } });
 /** A quest that no planner row has, played at the end of this row. */
 const addQuest = ({ qp, ticks, xp, requires = [], minLevel = {} }: LateQuest) => (row: IronmanActivity): IronmanActivity =>
     (Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), {
@@ -1792,6 +1793,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'camp-babies': {},
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
+    // Wormbrain's piece of the map without his price. Five chaos runes cost 77 coins from a full shelf.
+    'wormbrain-kill': { rows: { 'lundail-runes': moreCoins(77), 'dragon-slayer': moreCoins(-10_000) } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
         'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },

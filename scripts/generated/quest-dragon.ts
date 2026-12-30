@@ -21,11 +21,12 @@
 import { openQuest } from './quest-lib';
 import { mealIds } from '../../packages/core/src/meals';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { dragonLost, dragonNeedsKey } from '../../packages/workers/src/quest/resume';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked, wormbrainKill, WORMBRAIN_PRICE } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
@@ -49,7 +50,7 @@ const ITEM = {
     part1: 1535, part2: 1536, part3: 1537, map: 1538, shield: 1540, plank: 960, nails: 1539, hammer: 2347,
     bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, bread: 2309, law: 563,
 };
-const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
+const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742, wormbrain: 745 };
 // RS2-verified inline dialog burst plans (oziach.rs2:10-143, dragonslayer_ned.rs2:29-31).
 const DRAGON_OZIACH_PLAN = [
     'R', 2471, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R',
@@ -473,6 +474,36 @@ try {
         }
     };
 
+    // The railings of the cell (loc 997, blockrange=no) stop no spell. From the corridor the account kills Wormbrain with Wind
+    // Bolts, one cast in five ticks, and takes the piece off the floor of the cell. A failed kill or Grab leaves the sale.
+    const killWormbrain = async (): Promise<void> => {
+        const t0 = q.T(), chaos0 = q.cnt(562);
+        const magic = (): number => q.s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+        const piece = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.part2 && canSessionLootGroundItem(q.s, g, { allowUnreachable: true }));
+        const room = (): boolean => (q.st()?.inventory ?? []).length < 28;
+        const report = (why: string): void => console.log(`DRAGON_WORMBRAIN ${JSON.stringify({ why, piece: q.has(ITEM.part2), casts: chaos0 - q.cnt(562), ticks: q.T() - t0, coins: q.cnt(ITEM.coins) })}`);
+        if (!wormbrainKill(magic(), q.cnt)) return;
+        if (!room()) return report('no free slot');
+        if (!await q.waitUntil(() => !!npcId(NPC.wormbrain) || !!piece(), 60)) return report('not in his cell');
+        for (let cast = 0; cast < chaos0 && !piece() && q.has(562) && q.cnt(556) >= 3; cast++) {
+            await q.guard('wormbrain kill');
+            const n = npcId(NPC.wormbrain);
+            if (!n) { await q.waitUntil(() => !!piece(), 6); break; }
+            const left = q.cnt(562);
+            await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId('magic:wind_bolt'), reason: 'SDK' });
+            if (!await q.waitUntil(() => q.cnt(562) < left || !!piece(), 5)) continue;
+            await q.waitUntil(() => !!piece(), 5);
+        }
+        for (let grab = 0; grab < 3 && !q.has(ITEM.part2) && q.has(ITEM.law) && q.has(556); grab++) {
+            const g = piece();
+            if (!g) break;
+            await q.guard('wormbrain grab');
+            await q.s.direct({ type: 'spellOnGroundItem', x: g.x, z: g.z, itemId: g.id, spellComponent: componentId('magic:telekinetic_grab'), reason: 'SDK' });
+            await q.waitUntil(() => q.has(ITEM.part2), 8);
+        }
+        report(q.has(ITEM.part2) ? 'taken' : 'no piece');
+    };
+
     // 13. Wormbrain in the Port Sarim jail sells piece 2 for 10,000 coins; the three pieces join into the map.
     const doWormbrain = async (): Promise<void> => {
         if (FROM >= 13) return;
@@ -482,7 +513,9 @@ try {
             await q.walk('to jail', [{ x: 3011, z: 3197, tol: 0 }]);
             await q.openDoor('jail door', 3011, 3197);
             await q.dash('jail corridor', 3011, 3187, 1, 20);
-            await q.talk('wormbrain', /^wormbrain$/i, [/piece of map that i need/i, /could pay you/i, /10,000 it is/i], () => q.has(ITEM.part2), WORMBRAIN, 50);
+            await killWormbrain();
+            if (!q.has(ITEM.part2) && q.cnt(ITEM.coins) < WORMBRAIN_PRICE) await q.fail(`wormbrain: missing 995:${WORMBRAIN_PRICE} for piece 2 (pack ${q.cnt(ITEM.coins)})`);
+            if (!q.has(ITEM.part2)) await q.talk('wormbrain', /^wormbrain$/i, [/piece of map that i need/i, /could pay you/i, /10,000 it is/i], () => q.has(ITEM.part2), WORMBRAIN, 50);
         }
         await q.step('join map', () => q.useOnItem(ITEM.part1, ITEM.part2), () => q.has(ITEM.map), 4, 4);
         await q.converse([], () => !q.dialogOpen(), 4);
