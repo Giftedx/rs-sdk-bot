@@ -17,7 +17,7 @@
 //                  then. One play in 20 that stops shows here, not in the one play of a rehearsal
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
 //   rows           plan rows of the account's order; none is every row, or every row from --from on. <row>@<percent> is
-//                  one cut of that row, whatever --at holds
+//                  one cut of that row, whatever --at holds. <row>@30,53 is two cuts
 //   --hydrate-run  a traced rehearsal of the same order (route-chain.ts --no-cache --trace): it holds the start save and
 //                  the uncut ticks of each row
 //   --at           the cuts as a percentage of the uncut ticks of the row
@@ -53,6 +53,19 @@ const MIN_ROW_TICKS = 40;
 /** The row of a `<row>` or `<row>@<percent>` word. */
 export const rowOf = (word: string): string => word.split('@')[0]!;
 
+/** One word for each place: `<row>@30,53` is `<row>@30` and `<row>@53`. */
+export function cutWords(words: readonly string[]): string[] {
+    return words.flatMap(word => {
+        let row: string | undefined;
+        return word.split(',').map(part => {
+            const place = /^\d+$/.test(part);
+            if (place ? row === undefined : !/^[a-z0-9-]+(?:@\d+)?$/.test(part)) throw Error(`expected <row> or <row>@<percent>, not ${word}`);
+            if (!place) row = part.includes('@') ? rowOf(part) : undefined;
+            return place ? `${row}@${part}` : part;
+        });
+    });
+}
+
 /** The cuts of `rows` (`<row>` or `<row>@<percent>`), none for a row under MIN_ROW_TICKS. */
 export function cutPlan(rows: readonly string[], uncutOf: (row: string) => number | undefined, at: readonly number[]): Cut[] {
     return rows.flatMap((word): Cut[] => {
@@ -86,7 +99,7 @@ export const sweepRouteArgs = (a: SweepArgs): string =>
     `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.live ? ` --live ${a.live}` : ''}${a.alone ? ` --alone ${a.alone}` : ''}${a.random ? ` --random ${a.random.join('-')}` : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
 export function parseSweepArgs(text: string): SweepArgs {
     const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,6})?(?:,[a-z0-9-]+(?:@\d{1,6})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12}(?: --alone [1-9]\d{0,2})?| --random \d{1,4}-\d{1,4})?((?: --set (?:(?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1|SIM_LIVE_DOORS=(?:1|hard)|SIM_LATE_CLICKS=(?:1|0\.\d{1,4})))*)$/.exec(text.trim());
-    if (!m) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | --live <account> [--alone <ticks>] | --random <first>-<last>]');
+    if (!m || m[1]!.split(',').some(word => /^\d+$/.test(word))) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | --live <account> [--alone <ticks>] | --random <first>-<last>]');
     const alone = Number(/ --alone (\d+)/.exec(text)?.[1] ?? 0);
     const live = / --live (\w+)/.exec(text)?.[1];
     const random = / --random (\d+)-(\d+)/.exec(text)?.slice(1).map(Number) as [number, number] | undefined;
@@ -312,7 +325,7 @@ async function accountOrder(account: string): Promise<{ order: string[]; ticks: 
 }
 
 async function main(): Promise<number> {
-    const argv = process.argv.slice(2);
+    let argv = process.argv.slice(2);
     const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
     const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
     const routeArgs = value('--route-args'), shard = value('--shard'), fetchTo = value('--fetch'), dir = value('--dir');
@@ -332,6 +345,7 @@ async function main(): Promise<number> {
     let run = value('--run');
     const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
     if (!run) {
+        argv = cutWords(argv);
         const { order, ticks } = await accountOrder(account);
         const unknown = [...argv.map(rowOf), ...(from ? [from] : [])].filter(r => !order.includes(r));
         if (unknown.length) throw Error(`not in the order of ${account}: ${unknown.join(', ')}`);
