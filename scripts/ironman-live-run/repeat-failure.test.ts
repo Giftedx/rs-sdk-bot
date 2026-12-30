@@ -3,6 +3,7 @@ import {
     REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, nextStallCount, normalizeFailure, repeatFailureBlock, repeatFailureResult,
     stageFailureText,
 } from './repeat-failure';
+import type { StageState } from './stage-receipt';
 
 const STAGE = 'plan-54-qp-troll-chain';
 // The two IronHaggis plan-54 attempts (logs/plan-54-qp-troll-chain.log): one cause, different counts.
@@ -205,9 +206,9 @@ test('a stop file is no fault, so two stops in one step do not block the stage',
 
 describe('a row that meets more than one silence of the server', () => {
     const stall = '[run-module] Stage failed: PLAN_ROW_STALLED plan-73-slayer-99: tick stream stalled: no new game tick for 12000ms';
-    const play = (logs: string[], allowed = 2): boolean[] => {
+    const play = (logs: string[], allowed = 2, ofServer = true, states: (StageState | null)[] = []): boolean[] => {
         let count: ReturnType<typeof nextStallCount> | undefined;
-        return logs.map(log => (count = nextStallCount(count, allowed, log)).again);
+        return logs.map((log, i) => (count = nextStallCount(count, { allowed, ofServer }, log, states[i])).again);
     };
     test('a silence after XP is the first one again', () => {
         const worked = `LEDGER ticks=20000 xpGain=1340161 idle=1\n${stall}`;
@@ -218,8 +219,15 @@ describe('a row that meets more than one silence of the server', () => {
         // A prep step that each login plays again is no work.
         const prep = `PLAN_ROW_STEP {"step":"bank-all","result":"RESULT ok"}\n${stall}`;
         expect(play([prep, prep, prep])).toEqual([true, true, false]);
+        const other = prep.replace('bank-all', 'shop');
+        expect(play([prep, other, prep, other])).toEqual([true, true, true, false]);
+        // An item that is lost and bought again.
+        const state = (items: Record<string, number>) => ({ qp: 10, completedQuests: 2, skills: {}, items }) as unknown as StageState;
+        expect(play([stall, stall, stall], 2, true, [state({}), state({ rope: 1 }), state({ rope: 2 })])).toEqual([true, true, false]);
     });
-    test('a stand of the script keeps its one rerun', () => {
-        expect(play([`LEDGER ticks=900 xpGain=50\n${stall}`, `LEDGER ticks=900 xpGain=50\n${stall}`], 1)).toEqual([true, false]);
+    test('a stand gets no new count, whatever its fight gained', () => {
+        const stand = 'LEDGER ticks=900 xpGain=50\nRESULT fail stand: 100 ticks at 3200,3200,0';
+        expect(play([stand, stand, stand], 2, false)).toEqual([true, true, false]);
+        expect(play([stand, stand], 1, false)).toEqual([true, false]);
     });
 });

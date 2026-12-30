@@ -394,6 +394,8 @@ describe('a stand of the script gets one more play', () => {
         expect(stallRerunsOf(1, 'RESULT fail session ended: disconnected')).toBe(2);
         expect(stallRerunsOf(1, 'RESULT fail died')).toBe(0);
         expect(stallRerunsOf(1, `${stall}\nRESULT fail died`)).toBe(0);
+        // The second death of a row holds the run, also when the line went quiet in the same step.
+        expect(stallRerunsOf(1, '[run-module] Stage failed: died in plan-73-x, the second death: PLAN_ROW_STEP_FAILED plan-73-x: sweep: RESULT fail TickStallError: tick stream stalled: no new game tick for 12000ms')).toBe(0);
         expect(stallRerunsOf(1, 'RESULT fail no progress: walk rejected 3 times')).toBe(0);
     });
 });

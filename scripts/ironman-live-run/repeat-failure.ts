@@ -90,14 +90,16 @@ export function attemptProgress(
 export interface StallCount { reruns: number; again: boolean; state?: StageState; steps?: string[] }
 
 /**
- * The count after one more fault of a row that may run again `allowed` times. An attempt that made progress starts the count
- * anew: a row of 60,000 ticks meets more than two silences, and none of them needs a person. A stand of the script has one
- * rerun (`allowed` 1) and no new count.
+ * The count after one more fault of a row that may run again `allowed` times. An attempt that made progress before a fault
+ * `ofServer` (a silence or a lost connection) starts the count anew: a row of 60,000 ticks meets more than two of them, and none
+ * needs a person. A stand gets no new count, because the script can stand at the same place after the same fight each time.
+ * Progress is XP, a quest, or a step that no attempt since the first fault finished. An item is none: it can be lost and bought again.
  */
-export function nextStallCount(prev: StallCount | undefined, allowed: number, log: string, state?: StageState | null): StallCount {
-    const now = attemptProgress(log, state, prev?.state, prev?.steps);
-    const reruns = allowed > 1 && now.progressed ? 0 : prev?.reruns ?? 0;
-    return { reruns: reruns + 1, again: reruns < allowed, state: state ?? prev?.state, steps: now.steps ?? prev?.steps };
+export function nextStallCount(prev: StallCount | undefined, o: { allowed: number; ofServer: boolean }, log: string, state?: StageState | null): StallCount {
+    const bare = state ? { ...state, items: undefined } : prev?.state;
+    const now = attemptProgress(log, bare, prev?.state, prev?.steps);
+    const reruns = o.ofServer && now.progressed ? 0 : prev?.reruns ?? 0;
+    return { reruns: reruns + 1, again: reruns < o.allowed, state: bare, steps: [...new Set([...prev?.steps ?? [], ...now.steps ?? []])] };
 }
 
 /** The failure text with volatile numbers (counts, ticks, tiles) replaced, so one cause gives one signature. */

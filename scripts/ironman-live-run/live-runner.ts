@@ -36,7 +36,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, ROW_DEATH_ENV, noteRowDeath, attemptProgress, isRepeatFailure, nextFailureStreak, nextStallCount, type StallCount, repeatFailureBlock, repeatFailureResult, stageFailureText, type RowDeathNotes, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    EXIT_TRANSIENT, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -1129,7 +1129,7 @@ async function main(): Promise<void> {
                 // a new login: the stage runs again at once, and its finished steps are skipped (stallRerunsOf). The two kinds
                 // count apart: a lost connection does not take the one rerun of a stand.
                 const allowed = transient ? 0 : stallRerunsOf(code, text), rerunKey = `${stage.id}:${allowed}`;
-                const stalled = allowed ? nextStallCount(stallReruns.get(rerunKey), allowed, text, receipt.state) : null;
+                const stalled = allowed ? nextStallCount(stallReruns.get(rerunKey), { allowed, ofServer: !isSessionStand(code, text) && (isServerStall(code, text) || isDroppedSession(code, text)) }, text, receipt.state) : null;
                 if (stalled?.again) {
                     stallReruns.set(rerunKey, stalled);
                     saveState(state);

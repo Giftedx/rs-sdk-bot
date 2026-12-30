@@ -438,6 +438,8 @@ export function isNoProgress(exitCode: number, text: string): boolean {
  * one more play: a second stand is a fault of the script. Every other failure gets none.
  */
 export function stallRerunsOf(exitCode: number, text: string): number {
+    // The end of a row for its deaths (row-death.ts endStepDeath) quotes the step, which can name a silence too.
+    if (/^\[run-module\] Stage failed: died in /m.test(text)) return 0;
     if (isServerStall(exitCode, text) || isDroppedSession(exitCode, text) || isSessionStand(exitCode, text)) return STALL_RERUNS;
     return isNoProgress(exitCode, text) ? 1 : 0;
 }
