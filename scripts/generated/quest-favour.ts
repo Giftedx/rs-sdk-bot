@@ -522,7 +522,7 @@ try {
             await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
             if (fav() === FAVOUR.vane) await q.step('search the vane', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneSearched, 8);
             if (fav() === FAVOUR.vaneSearched) await q.step('hit the vane', () => q.useOnLoc(ITEM.hammer, vaneLoc()), () => fav() >= FAVOUR.vaneLoosened, 8);
-            for (let k = 0; k < 3 && 28 - q.inv().length < 3; k++) await q.overflow.makeRoom('vane parts');
+            await q.overflow.makeRoom('vane parts', 3);
             await q.step('take the vane parts', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneParts, 8);
         }
         const broken = () => vanePartsLeft(multi()).filter(part => held(part.broken) > 0);
