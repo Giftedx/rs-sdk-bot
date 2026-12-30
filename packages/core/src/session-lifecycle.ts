@@ -214,6 +214,16 @@ export function cutReason(r: Pick<AttemptReceipt, 'events'>): string | null {
     return end > 0 && cut > end && r.events[cut]!.detail === r.events[end]!.detail ? r.events[cut]!.detail ?? null : null;
 }
 
+/**
+ * The time at which the latest session of the account lost its connection, or null when its latest attempt is anything
+ * else: a logout, a session that was told to stop (cutReason), an open session or a failed login.
+ */
+export function droppedSessionAt(account: string, server: string, opts: { root?: string; base?: string } = {}): number | null {
+    const latest = readLatestAttemptReceipt(account, server, opts)?.receipt;
+    if (!latest || cutReason(latest) !== 'disconnected') return null;
+    return latest.events.find(e => e.kind === 'ended')!.at;
+}
+
 // The read contract for admission and repair. Only `confirmed` permits a release step. A `held` session starts again
 // through the authenticated recovery path (session-recovery-permit.ts) or the dead pre-connect rule of session-admission.ts.
 export type LogoutProof =

@@ -74,6 +74,39 @@ describe('runStageModule', () => {
             else process.env.OWN_KILL_LOOT_GUARD = guard;
         }
     });
+    test('after a lost connection a login waits for the release gate and the claim, but not after a death', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'run-module-drop-'));
+        const account = `RunModDrop${Date.now().toString(36)}`;
+        writeFileSync(join(dir, 'stage.ts'), [
+            'export async function run(ctx: { openBot: (name: string) => Promise<unknown> }) {',
+            `    await ctx.openBot(${JSON.stringify(account)});`,
+            '}',
+        ].join('\n'));
+        const texts = ['no worker progress: release peer state unknown; verify offline before rollout', 'fleet swarm claim authority unavailable or changed: Could not resolve host: github.com'];
+        let tries = 0, seconds = 0;
+        openHooks.set(account.toLowerCase(), async () => {
+            if (seconds < 120) throw new Error(texts[tries++ % 2]);
+            return { name: account, onTick: () => () => {} } as unknown as Session;
+        });
+        const run = () => runStageModule({
+            args: ['--script', join(dir, 'stage.ts'), '--account', account],
+            keepSessionOpen: true, skipProcessHooks: true, abortFlagPath: join(dir, 'graceful-abort.flag'), onLine: () => {},
+            drop: () => ({ droppedAt: () => 0, answers: async () => true, stopped: () => null, now: () => seconds * 1000, sleep: async ms => { seconds += ms / 1000; } }),
+        });
+        const env = { OWN_KILL_LOOT_GUARD: process.env.OWN_KILL_LOOT_GUARD, IRONMAN_ROW_DEATH: process.env.IRONMAN_ROW_DEATH };
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        try {
+            process.env.IRONMAN_ROW_DEATH = 'the step that died';
+            await expect(run()).rejects.toThrow('release peer state unknown');
+            expect([tries, seconds]).toEqual([1, 0]);
+            delete process.env.IRONMAN_ROW_DEATH;
+            expect((await run()).ok).toBe(true);
+            expect(seconds).toBe(120);
+        } finally {
+            openHooks.delete(account.toLowerCase());
+            for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        }
+    });
     test('reports a session it opens to onSession before the stage returns', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
         const account = `RunModTest${Date.now().toString(36)}`;

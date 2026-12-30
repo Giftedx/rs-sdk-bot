@@ -6,12 +6,12 @@ import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, ty
 import { ironmanShopLedgerPath, writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { IRONMAN_RUN_ACCOUNT_ENV, retryRepeatMark } from '../../packages/core/src/ironman-accounts';
-import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
+import { droppedSessionAt, readLogoutProof } from '../../packages/core/src/session-lifecycle';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
-import { ledgerOf, setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
+import { ledgerOf, releaseCheckPauseMs, setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
 import { EMPTY_LEDGER_READING, readLedger, stageLedgerLine } from '../../packages/core/src/ledger';
 import { writeAtomicFile } from '../../packages/core/src/atomic-file';
 import { createBufferedLogWriter } from '../../packages/core/src/host';
@@ -936,12 +936,14 @@ async function main(): Promise<void> {
                     await assertLiveWorkerReleaseAsync(LIVE_SERVER, releaseCheckEnv(process.env, release));
                     break;
                 } catch (e) {
-                    if (attempt >= 6 || !String(e).includes('release peer state unknown')) {
+                    const droppedAt = carriedSession ? null : droppedSessionAt(account, ironServer ?? LIVE_SERVER);
+                    const wait = String(e).includes('release peer state unknown') ? releaseCheckPauseMs(attempt, droppedAt, Date.now()) : null;
+                    if (wait === null || (attempt >= 6 && liveHold(account, altOf(stage)))) {
                         await settleCarried(false, `release check failed before ${stage.id}`);
                         throw e;
                     }
-                    console.log(`[live-runner] Transient peer-state lag before ${stage.id} (attempt ${attempt}/6); retrying in 10s...`);
-                    await Bun.sleep(10_000);
+                    console.log(`[live-runner] Transient peer-state lag before ${stage.id} (attempt ${attempt}); retrying in ${wait / 1000}s...`);
+                    await Bun.sleep(wait);
                 }
             }
             initialRelease ??= release;
