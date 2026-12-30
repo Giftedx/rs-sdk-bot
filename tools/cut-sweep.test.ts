@@ -130,6 +130,13 @@ describe('a finished cut', () => {
         expect(r).toMatchObject({ ok: false, step: 'the check of the saves', line: 'preset not loaded: START 3244 3244 0, preset 3247 3245 0' });
     });
 
+    test('a row that ended ok after a death names the death: the bench fails each row with one', () => {
+        const log = 'DEATH at=2723,9119,0 wild=0 hp=6/75 by=Skeleton#1471\nRESULT ok live scripts/ironman-live-run/plan-row-live.ts complete\n';
+        const audit = 'AUDIT_STAGE {"seed":7,"i":18,"id":"monkey-madness","ok":false,"ticks":null,"result":"RESULT ok live scripts/ironman-live-run/plan-row-live.ts complete"}';
+        expect(readCut(cut, 7, audit, log, 9_000)).toMatchObject({ ok: false, step: 'a death, after which the row finished', line: 'DEATH at=2723,9119,0 wild=0 hp=6/75 by=Skeleton#1471' });
+        expect(readCut(cut, 7, audit, log.replace(/^DEATH.*\n/, ''), 9_000).step).toBe('a check of the bench');
+    });
+
     test('a row that ends before its cut is cut again at the same share of its real length', () => {
         const drop: Cut = { row: 'fire-talisman', at: 50, tick: 1_105, tasks: 0, uncut: 2_210 };
         expect(recut(drop, 'x\nRESULT fail row cut: the first entry ended with code 0 at tick 292, before its cut at 1105\n')).toEqual({ ...drop, tick: 146, uncut: 292 });

@@ -178,6 +178,12 @@ export function troubleOf(log: string): string {
     return [...deaths, ...(failed ? [`failed steps ${failed}`] : []), ...(again ? [`again ${again}`] : []), ...(low.length ? [`hpMin ${Math.min(...low)}`] : [])].join(', ');
 }
 
+function completeFailure(out: string, log: string, result?: string | null): { step: string; line: string } {
+    const save = /^ROUTE_CHAIN_SAVE_CHECK_FAIL .*$/m.exec(out)?.[0], death = /^(?:CUT1\| )?DEATH at=.*$/m.exec(log)?.[0];
+    if (save || result && !result.startsWith('RESULT ok')) return { step: 'the check of the saves', line: clip(save ?? result!, 320) };
+    return { step: death ? 'a death, after which the row finished' : 'a check of the bench', line: clip(death ?? result ?? 'no result', 320) };
+}
+
 /** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
 export function readCut(cut: Cut, seed: number, out: string, log: string | null, wallMs: number): CutResult {
     const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), played = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null; result?: string | null } : null;
@@ -186,9 +192,10 @@ export function readCut(cut: Cut, seed: number, out: string, log: string | null,
     const tries = log && /^ROW_TRIES (\{.*\})\r?$/m.exec(log), dangers = log && /^ROW_DANGER (\[.*\])\r?$/m.exec(log);
     // The live records do not count the ticks that a character stood with no client.
     const tried = tries ? JSON.parse(tries[1]!) as RowTries : null, stood = tried?.stops.reduce((n, s) => n + (s.stood ?? 0), 0) ?? 0;
-    // The row ended ok and the check of its start or its end save failed: no step of the row has the cause.
+    // The row ended ok and the bench still counts it as failed: no step of the row has the cause. The bench fails each row with
+    // a death (ironman-plan-route.ts), and a row whose start or end save is not the expected one.
     const complete = !!log && /^RESULT ok live \S+ complete\r?$/m.test(log);
-    const fail = row?.ok ? { step: null, line: null } : complete ? { step: 'the check of the saves', line: clip(/^ROUTE_CHAIN_SAVE_CHECK_FAIL .*$/m.exec(out)?.[0] ?? played?.result ?? 'no result', 320) } : cutFailure(log ?? out);
+    const fail = row?.ok ? { step: null, line: null } : complete ? completeFailure(out, log, played?.result) : cutFailure(log ?? out);
     return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok && row.ticks !== null ? row.ticks - stood : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...(tried ? { tries: tried } : {}), ...(dangers ? { dangers: JSON.parse(dangers[1]!) as Danger[] } : {}), ...fail, ...(log ? { trouble: troubleOf(log) } : {}), wallMs };
 }
 
