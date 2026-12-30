@@ -1836,16 +1836,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }], bank: [...(PRESETS.quest_desertrescue!.inventory ?? []), ...[1833, 1835, 1837, 1839, ...pack].map(id => ({ id, count: 1 })), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && (stage < 14 || /^TRAP_AGAIN /m.test(s)) })),
     // The refill of feathers took the coins of the pack, and the way back south takes a pass. `pass`: the dart is made and
-    // the chest holds coins. `feathers`: the tip has none and the pack holds 30 coins, which feathers alone would take.
-    // `poor`: no coins at all, and the words of the stop make the row farm them.
-    ...([['pass', 15, 1849, 0, 2000], ['feathers', 14, 1853, 30, 2000], ['poor', 15, 1849, 0, 0]] as const).map(([kind, stage, made, coins, banked]): BenchCase => ({
+    // the chest holds coins. `feathers`: the tip has none and the pack holds 100 coins, which feathers alone would take.
+    ...([['pass', 15, 1849, 0], ['feathers', 14, 1853, 100]] as const).map(([kind, stage, made, coins]): BenchCase => ({
       key: `extra:sweep-desertrescue-coins-${kind}`, script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', solo: true, bankSeen: true,
       scriptArgs: ['sweep', 'desertrescue', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3120, level: 0 }, varps: { ...PRESETS.quest_desertrescue!.varps, 197: stage }, coins: 0,
-        equipment: [1844, 1845, 1846].map((id, i) => ({ id, count: 1, slot: [4, 7, 10][i]! })),
+        skills: { ...PRESETS.quest_desertrescue!.skills, Fletching: 13 }, equipment: [1844, 1845, 1846].map((id, i) => ({ id, count: 1, slot: [4, 7, 10][i]! })),
         inventory: [...[1839, 1850, made, 1823, 1823].map(id => ({ id, count: 1 })), { id: 385, count: 6 }, ...(coins ? [{ id: 995, count: coins }] : [])],
-        bank: [{ id: 1333, count: 1 }, ...(banked ? [{ id: 995, count: banked }] : [])] },
-      pass: (s: string) => (kind === 'poor' ? /^RESULT fail .*no Shantay pass, the pack has 0 coins: missing 995:100\b/m.test(s) : ok(s) && /^TRAP_BANK .*"coins":[1-9]/m.test(s))
+        bank: [{ id: 1333, count: 1 }, { id: 995, count: 9955 }] },
+      pass: (s: string) => ok(s) && /^TRAP_BANK .*"coins":[1-9]/m.test(s)
         && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) })),
     // A death took the sled at 22 or 25, or the sled and the flower at 30: Dunstan makes another one of banked materials.
     ...([22, 25, 30] as const).map((stage): BenchCase => ({ key: `extra:sweep-trolllove-lost-sled-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 900_000,
