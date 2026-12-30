@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798673734543,
+ "at": 1798674355454,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -329,12 +329,12 @@
     "15500"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798673423",
+    "FLEET_RUN_ID": "specialist-haggismelee-1798674317",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: duel tank 0",
    "role": "specialist-tank"
@@ -348,12 +348,12 @@
     "15500"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798673423",
+    "FLEET_RUN_ID": "specialist-haggismelee-1798674317",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: duel tank 1",
    "role": "specialist-tank"
@@ -379,6 +379,23 @@
    "repeat": false,
    "goal": "kit holder for the Haggis specialist runs",
    "role": "reserved"
+  },
+  {
+   "account": "Woodenstaff",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismelee",
+    "--kit=attack-pvp-scim"
+   ],
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggismelee-1798674317",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Hitpoints specialist haggismelee: hand over the attack-pvp-scim kit",
+   "role": "specialist-supplier"
   }
  ],
  "army": [
