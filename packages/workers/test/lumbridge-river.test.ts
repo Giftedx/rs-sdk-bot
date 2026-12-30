@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bettyRuneCoins, gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
+import { BETTY_KEEP_COINS, bettyRuneCoins, bettyRunesFor, gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
 import { planFireTile } from '../src/gather/river-fire';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
@@ -308,7 +308,7 @@ describe('Gerrant', () => {
     });
 
     test('a kit-only run buys the runes that the next rows lack at Betty, on the way from Gerrant', async () => {
-        const w = atShop({ coins: 5_000 });
+        const w = atShop({ coins: 8_000 });
         const { line, ticks } = await w.login('kit', undefined, { FISH_KIT_RUNES: '556:137,554:16' });
         expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect([w.held(556), w.held(554), w.held(314)]).toEqual([137, 16, WANT]);
@@ -316,13 +316,36 @@ describe('Gerrant', () => {
         expect(w.walks).toEqual(['3014,3224', '3013,3258']);
     });
 
-    test.each([['a short purse', { coins: 4_600 }], ['an empty shelf', { runes: 40 }]])('%s at Betty buys what it can and does not stop the row', async (_, world) => {
-        const w = atShop(world);
+    test('an empty shelf at Betty gives what it has and does not stop the row', async () => {
+        const w = atShop({ runes: 40 });
         const { line, ticks } = await w.login('kit', undefined, { FISH_KIT_RUNES: '556:137' });
         expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(w.held(556)).toBeGreaterThan(20);
         expect(w.held(556)).toBeLessThan(137);
         expect(ticks).toBeLessThan(40);
+    });
+
+    test('a short purse keeps the coins of the next rows, buys what the rest pays, and does not stop the row', async () => {
+        const gerrant = atShop({ coins: 20_000 });
+        await gerrant.login();
+        const kit = 20_000 - gerrant.held(995);
+        const some = atShop({ coins: kit + BETTY_KEEP_COINS + 300 });
+        expect((await some.login('kit', undefined, { FISH_KIT_RUNES: '556:137' })).line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(some.held(556)).toBeGreaterThan(20);
+        expect(some.held(556)).toBeLessThan(137);
+        expect(some.held(995)).toBeGreaterThanOrEqual(BETTY_KEEP_COINS);
+        // With no coins to spare the row goes the old way: no walk to Betty.
+        const none = atShop({ coins: kit + BETTY_KEEP_COINS });
+        expect((await none.login('kit', undefined, { FISH_KIT_RUNES: '556:137' })).line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect([none.held(556), none.held(995)]).toEqual([0, BETTY_KEEP_COINS]);
+        expect(none.walks).toEqual(['3014,3224']);
+    });
+
+    test('the runes that a purse pays follow the price of the shelf', () => {
+        expect(bettyRunesFor(137, 3288, 150)).toBe(137);
+        expect(bettyRunesFor(137, 1200, 150)).toBe(50);
+        expect(bettyRunesFor(137, 1200, 1000)).toBe(137);
+        expect(bettyRunesFor(137, 0, 1000)).toBe(0);
     });
 
     test.each([300, 1, 0])('a shelf of %i feathers is bought out, and the run waits logged out for the rest', async feathers => {

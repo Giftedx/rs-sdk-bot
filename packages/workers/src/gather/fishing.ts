@@ -5409,6 +5409,14 @@ export function parseKitAlso(text: string | undefined): number[] {
 const BETTY_SHOP = { x: 3013, z: 3258, level: 0 };
 /** Coins for `count` of one element rune at Betty (port_sarim.inv magicshop) at the price of a low shelf, because other players keep hers low. */
 export const bettyRuneCoins = (count: number): number => count * shopUnitPrice(4, 1000, 10, 0, 1000);
+/** The coins that Betty leaves: the rows up to Monkey Madness spent 1,326 of them in practice, and Monkey Madness farms its own. */
+export const BETTY_KEEP_COINS = 1_500;
+/** How many of `count` runes `coins` pay on a shelf of `shelf`. */
+export function bettyRunesFor(count: number, coins: number, shelf: number): number {
+    let n = 0, left = coins;
+    while (n < count && (left -= shopUnitPrice(4, 1000, 10, Math.max(0, shelf - n), 1000)) >= 0) n++;
+    return n;
+}
 /** `FISH_KIT_ONLY=3109/3167`: the tile that the run goes to after it has the kit. */
 export function parseKitOnly(text: string | undefined): { x: number; z: number; level: number } | undefined {
     if (text === undefined) return undefined;
@@ -5598,18 +5606,23 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const runesFromBetty = async () => {
         const { burstShopBuy } = await import('./foraging');
         const { openShopNpc } = await import('../bank-artisan/amulet-trip');
-        const want = kitRunes.map(r => ({ ...r, to: held(r.id) + r.count })), coins = held(COINS), from = s.tick();
+        const want = kitRunes.map(r => ({ ...r, to: held(r.id) + r.count })), coins = held(COINS), from = s.tick(), purse = () => held(COINS) - BETTY_KEEP_COINS;
         let why = '';
-        try {
+        // Too few coins for ten runes of a low shelf pay no walk. The next rows then walk where they have no cast.
+        if (purse() < bettyRuneCoins(10)) why = 'coins';
+        else try {
             await walkTo(BETTY_SHOP, 'Betty');
             await openShopNpc(s, /^betty$/i, 'rune');
             // One rune comes back each 10 ticks, so the last one on the shelf is no reason to stand here.
-            for (const r of want) await burstShopBuy(s, LUNDAIL_RUNES[r.id]!, r.to, over, shown => shown <= 1);
+            for (const r of want) {
+                const shelf = (s.sdk.getState()?.shop?.shopItems ?? []).find(i => i.id === r.id)?.count ?? 0;
+                await burstShopBuy(s, LUNDAIL_RUNES[r.id]!, r.to - r.count + bettyRunesFor(r.count, purse(), shelf), over, shown => shown <= 1);
+            }
         } catch (e) { why = e instanceof Error ? e.message : String(e); }
         const short = Object.fromEntries(want.filter(r => held(r.id) < r.to).map(r => [r.id, r.to - held(r.id)]));
         const row = (s.sdk.getState()?.shop?.shopItems ?? []).find(i => short[i.id]);
         const end = why || (Object.keys(short).length ? (row && row.count > 1 ? 'coins' : 'shelf') : undefined);
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (s.tick() > from) await s.direct({ type: 'closeModal', reason: 'SDK' });
         console.log(`RIVER_KIT_RUNES ${JSON.stringify({ want: Object.fromEntries(kitRunes.map(r => [r.id, r.count])), short, spent: coins - held(COINS), coins: held(COINS), ticks: s.tick() - from, end })}`);
     };
 
