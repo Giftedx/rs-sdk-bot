@@ -376,7 +376,7 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
                     kit, spec: specAll(defaultSpec(kit)), freeze: freezeNow() !== null ? 'flee' : false, predictPrayer: true, snapPrayer: true, eatAt: Math.ceil((me()?.maxHp ?? 99) * cfg.eatAt / 100), exitOnDanger: true,
                     escapeAt: Math.ceil((me()?.maxHp ?? 99) * cfg.fleeAt / 100), damageSpell, ...(canCastCharge(magic, sdk.getInventory(), damageSpell) ? { charge: true } : {}),
                     escapeOutnumbered: 2, allies: [...friends],
-                    cap: 120, maxWild: cfg.maxWild, maxDistance: 15, ...cfg.fight, stop: () => stopped() || !going(),
+                    cap: 120, maxWild: cfg.maxWild, maxDistance: 15, ...cfg.fight, ...cfg.fightFor?.(name), stop: () => stopped() || !going(),
                     log: line => emit({ e: "fight", line }),
                 });
                 emit({ e: "fight-end", target: name, outcome: fight.outcome, ticks: fight.ticks, dealt: fight.dealt, taken: fight.taken, eaten: fight.eaten });

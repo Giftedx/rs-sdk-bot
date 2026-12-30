@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
 import { KITS } from '../../packages/planner/src/pk-kits';
+import { ARMY_TARGET_KIT, armyPlanKits } from '../../packages/core/src/pk-kits/kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
 import { run1Fidelity } from './pk-gang-run1';
@@ -540,6 +541,15 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-3v5-army-coins-stand-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=attacker-fight', 'SPAR_B=attacker-fight'], 5),
     teamCase('extra:team-5v3-army-coins-x3', 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x: 3150, z: 3560 }, 5, ['SPAR_A=champion', 'SPAR_B=champion'], 3),
     teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
+    // The army worker itself (scripts/pk-army.ts), five members against three that defend themselves and leave a larger team, by ARMY_PLAN.
+    ...(['off', 'holds', 'auto'] as const).flatMap(plan => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).map(([land, x, z, wild]): BenchCase => {
+      const kits = armyPlanKits(5).map(k => (plan === 'auto' ? k : ARMY_TARGET_KIT)), at = (i: number) => ({ x: x + 2 - (i % 2), z: z + (i >> 1) - 1 });
+      return { key: `extra:army-plan-${land}-${plan}`, engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', `MAX_MINUTES=${land === 'multi' ? 0.5 : 0.8}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`],
+        pass: s => /ROUTE_RESULT \w+ PK army: \d+ kills/.test(s), output: /PK army: (\d+) kills/,
+        presetConfig: kitFixture(kits[0]!, at(0).x, at(0).z),
+        companions: ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < 4 ? kitFixture(kits[i + 1]!, at(i + 1).x, at(i + 1).z) : kitFixture('late-whip-dagger', x - 1, z + i - 5) })) };
+    })),
     // The same in the single-way pocket of the rune rocks (Wilderness level 46: no glory and no teleport), where one player at a time can hit an
     // enemy. `single`: the three fight, and run south at 60 HP or less with no food left. `singlerun`: they run south from the first tick.
     ...([['none', 0, false], ['holds', 0, true], ['both3', 3, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => (['single', 'singlerun'] as const).flatMap(land => {

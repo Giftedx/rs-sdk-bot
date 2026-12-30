@@ -14,6 +14,11 @@ export const KITS: Readonly<Record<string, KitSpec>> = {
 // The kit that the maxed members of the PK army work toward: the best late kit for its
 // coins (research/pvp-fight-loop.md, findings 93 and 100).
 export const ARMY_TARGET_KIT = 'late-whip-dagger-rune-boots';
+// The kits of an army that keeps enemies which leave (ARMY_PLAN=auto of scripts/pk-army.ts, finding 102): three members carry
+// Tele Block runes and the others wear the target kit. `bun tools/gear.ts kit` prints the price of a kit.
+export const ARMY_PLAN_KITS = { casters: 3, caster: 'late-whip-dagger-rune-boots-block', member: ARMY_TARGET_KIT } as const;
+/** The kit of each member, casters first. */
+export const armyPlanKits = (members: number): string[] => Array.from({ length: members }, (_, i) => i < ARMY_PLAN_KITS.casters ? ARMY_PLAN_KITS.caster : ARMY_PLAN_KITS.member);
 
 export function kitOf(name: string): KitSpec {
     const k = KITS[name];
@@ -48,4 +53,15 @@ export function kitItems(name: string) {
 export function kitCost(name: string): number {
     const { equipment, inventory } = kitItems(name);
     return [...equipment, ...inventory].reduce((n, i) => n + costOf(i.id) * i.count, 0);
+}
+
+// The coins for a kit at the market's asks, and the items that nobody sells.
+export function kitAsk(name: string, asks: Readonly<Record<number, { ask: number | null } | undefined>>): { coins: number; noAsk: number[] } {
+    const { equipment, inventory } = kitItems(name), noAsk: number[] = [];
+    let coins = 0;
+    for (const { id, count } of [...equipment, ...inventory]) {
+        const ask = asks[id]?.ask;
+        if (ask) coins += ask * count; else if (!noAsk.includes(id)) noAsk.push(id);
+    }
+    return { coins, noAsk };
 }

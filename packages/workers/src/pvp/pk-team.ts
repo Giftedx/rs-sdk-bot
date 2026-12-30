@@ -226,7 +226,25 @@ export const ONE_WAIT = 10;
 export const BLOCK_WAIT = 20;
 /** A meeting counts when each side attacked. A side that only runs (`flee`) makes no attack. */
 export const bothFought = (attacks: { a: number; b: number }, flee: { a?: boolean; b?: boolean }): boolean => (attacks.a > 0 || flee.a === true) && (attacks.b > 0 || flee.b === true);
+/** How a worker chooses its plan: `off` none; `auto` the best plan of the land; `holds` only shared holds, which cost no member. */
+export type TeamPlanMode = 'off' | 'auto' | 'holds';
+/** The plan for a fight in multi-way or single-way land (research/pvp-fight-loop.md, findings 102 and 103). In single-way land one member
+ *  at a time can hit an enemy, and each plan costs members or kills there. */
+export function teamPlanFor(mode: TeamPlanMode, multi: boolean): TeamPlan {
+    if (mode === 'off' || !multi) return {};
+    return mode === 'holds' ? { holds: true } : { holds: true, blockers: 3, one: true };
+}
 export type BlockShare = NonNullable<FightOptions['teleBlockShare']>;
+export type FreezeShare = NonNullable<FightOptions['freezeShare']>;
+/** One freeze clock and one Tele Block clock for each enemy of a group, by name. */
+export function createTeamShares(clock: () => number) {
+    const freezes = new Map<string, FreezeShare>(), blocks = new Map<string, BlockShare>();
+    const of = <V>(map: Map<string, V>, name: string, make: () => V): V => { const key = name.toLowerCase(); let v = map.get(key); if (!v) map.set(key, v = make()); return v; };
+    const freeze = (name: string) => of(freezes, name, () => ({ clock, until: -1, stagger: 2 }));
+    const block = (name: string) => of(blocks, name, () => ({ clock, until: -1 }));
+    // A cast sets the block clock 3 ticks on, so more than that is a block that holds.
+    return { freeze, block, isBlocked: (name: string) => block(name).until > clock() + 3 };
+}
 
 /** The enemies that a member may attack under a plan with blockers. An empty list is a wait. */
 export function blockPool<X>(live: readonly X[], o: { blocker: boolean; member: number; blocked: (x: X) => boolean; claimed: (x: X) => boolean; age: number }): readonly X[] {
@@ -370,8 +388,7 @@ export async function team(a: readonly Session[], b: readonly Session[], options
         const teamFocus = mine.length >= 4 ? createTeamFocus() : undefined;
         const foeNames = new Set(foes.map(f => f.name.toLowerCase()));
         const plan = plans[key] ?? {}, clock = () => mine[0]!.tick();
-        const freezes = new Map(foes.map(f => [f, { clock, until: -1, stagger: 2 }] as const)), blocks = new Map<Session, BlockShare>(foes.map(f => [f, { clock, until: -1 }]));
-        const isBlocked = (f: Session) => blocks.get(f)!.until > clock() + 3, claims = new Map<number, Session>();
+        const shares = createTeamShares(clock), isBlocked = (f: Session) => shares.isBlocked(f.name), claims = new Map<number, Session>();
         let one: Session | undefined, oneSince = 0;
         return mine.map(async (s, member) => {
         const options = typeof sideOptions === 'function' ? sideOptions(member) : sideOptions;
@@ -508,8 +525,8 @@ export async function team(a: readonly Session[], b: readonly Session[], options
             const blockDone = () => blocking && isBlocked(pick.f);
             const r = await fightPlayer(s, pick.f.name, {
                 ...options,
-                ...(plan.holds ? { freezeShare: freezes.get(pick.f)! } : {}),
-                ...(blocker ? { teleBlock: true, teleBlockShare: blocks.get(pick.f)! } : plan.blockers ? { teleBlockShare: blocks.get(pick.f)! } : {}),
+                ...(plan.holds ? { freezeShare: shares.freeze(pick.f.name) } : {}),
+                ...(blocker ? { teleBlock: true, teleBlockShare: shares.block(pick.f.name) } : plan.blockers ? { teleBlockShare: shares.block(pick.f.name) } : {}),
                 ...(skullGuard ? {
                     provokedBy: (name: string) => skullGuard.canAttackSafely(name, s.tick()) && !(sideDagger?.held(name, s.tick()) ?? false),
                     onUnexpectedSkull: () => { skulledSet[key].add(s.name.toLowerCase()); },

@@ -9,6 +9,9 @@
 // each follower's fights.
 // With two or more followers on the dragon spear the army opens with the spear lock (ARMY_PROFILE army-alpha,
 // OPEN_TOGETHER=1, OPEN_RANGE=1; research/pvp-fight-loop.md finding 67) unless those settings are given.
+// ARMY_PLAN=auto keeps enemies that leave (findings 102 and 103): on a target in multi-way land the army shares its holds,
+// three members that carry Tele Block runes cast it first, and all stay on one target; in single-way land there is no plan.
+// ARMY_PLAN=holds only shares the holds, for an army that must not lose members. The default is off. Kits: ARMY_PLAN_KITS.
 import { isStopFilePresent } from '../stop';
 import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
@@ -19,6 +22,33 @@ import { attackable, bestFood, defaultSpec, defaultStunSpec, fightPlayer, isMult
 import { escapeStep, hasVarrockTeleport, kitFrom, pickScoutTargetForSquad, readScoutIntel, wearGlory, type Cfg, type ScoutIntel } from './wild-rules';
 import { huntOnce } from './roam';
 import { PROFILES, sparOptions } from './pk-spar';
+import { createTeamShares, ONE_WAIT, teamPlanFor, type TeamPlanMode } from './pk-team';
+
+/** A member that can cast Tele Block: Magic 85 and a law, a chaos and a death rune. */
+export const canTeleBlock = (magic: number, inventory: readonly { id: number }[]): boolean => magic >= 85 && [563, 562, 560].every(id => inventory.some(i => i.id === id));
+
+/** The fight options that the army's plan adds for one member on one target. `multiAt` gives the land of the target, or null while no
+ *  member sees it. With a plan off it returns nothing, so the army fights by its other settings. */
+export function createArmyPlan(o: { mode: TeamPlanMode; clock: () => number; casters: readonly string[]; multiAt: (target: string) => boolean | null }) {
+    const shares = createTeamShares(o.clock), since = new Map<string, number>();
+    const planAt = (target: string) => teamPlanFor(o.mode, o.multiAt(target) ?? false);
+    return {
+        one: (target: string) => planAt(target).one === true,
+        optionsFor(member: string, target: string): Partial<FightOptions> {
+            if (o.mode === 'off') return {};
+            const plan = planAt(target), key = target.toLowerCase(), casters = o.casters.slice(0, plan.blockers ?? 0);
+            if (!since.has(key)) since.set(key, o.clock());
+            const began = since.get(key)!, caster = casters.includes(member);
+            return {
+                freezeShare: plan.holds ? shares.freeze(target) : undefined,
+                ...(casters.length ? { teleBlock: caster, teleBlockShare: shares.block(target) } : {}),
+                // An enemy that two players hit leaves by its glory, so the others wait for the block.
+                ...(casters.length && !caster ? { holdFire: () => !shares.isBlocked(target) && o.clock() - began < ONE_WAIT } : {}),
+            };
+        },
+    };
+}
+export type ArmyPlan = ReturnType<typeof createArmyPlan>;
 
 export type FollowerStats = { name: string; fights: number; kills: number; died: boolean; escaped: boolean; attacks: number };
 const GLORY = /^amulet of glory\([1-4]\)$/i;
@@ -98,7 +128,7 @@ export function armyFocusTarget<P extends { name: string; x: number; z: number; 
 
 // One follower: keep with the leader, fight its target, leave when the army leaves.
 export async function follow(s: Session, leader: Session, shared: { target: string | null; over: boolean; killed: Set<string> }, allies: readonly string[],
-    options: FightOptions, followTiles: number, stopped: () => boolean, emit: (e: object) => void): Promise<FollowerStats> {
+    options: FightOptions, followTiles: number, stopped: () => boolean, emit: (e: object) => void, plan?: ArmyPlan): Promise<FollowerStats> {
     const stats: FollowerStats = { name: s.name, fights: 0, kills: 0, died: false, escaped: false, attacks: 0 };
     const walker = await sessionWalker(s);
     const me = () => s.sdk.getState()?.player;
@@ -130,9 +160,11 @@ export async function follow(s: Session, leader: Session, shared: { target: stri
         const seen = focus ?? (target ? view.find(x => x.name.toLowerCase() === target.toLowerCase()) : undefined);
         if (target && seen && seen.distance <= 15) {
             stats.fights++;
-            const r = await fightPlayer(s, target, { ...options, allies, stop: () => {
+            const planned = plan?.optionsFor(s.name, target) ?? {}, holdFire = options.holdFire && planned.holdFire ? () => options.holdFire!() || planned.holdFire!() : planned.holdFire ?? options.holdFire;
+            const r = await fightPlayer(s, target, { ...options, ...planned, ...(holdFire ? { holdFire } : {}), allies, stop: () => {
                 if (stopped() || shared.over) return true;
                 if (shared.target === null || shared.target.toLowerCase() === target.toLowerCase()) return false;
+                if (plan?.one(shared.target)) return true;
                 const q = me();
                 return !!q && !isMulti(q.worldX, q.worldZ);
             },
@@ -290,6 +322,25 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     const stagger = arg(args, 'FREEZE_STAGGER', '') ? Number(arg(args, 'FREEZE_STAGGER', '')) : undefined;
     const freezeShare = arg(args, 'FREEZE_SHARE', '1') === '1' ? { clock: () => leader!.tick(), until: -1, ...(stagger !== undefined ? { stagger } : {}) } : undefined;
     if (freezeShare) cfg.fight = { ...cfg.fight, freezeShare, allies: followers.map(f => f.name.toLowerCase()) };
+    const planMode = arg(args, 'ARMY_PLAN', 'off') as TeamPlanMode;
+    if (!['off', 'auto', 'holds'].includes(planMode)) throw new Error(`ARMY_PLAN must be off, auto or holds, got ${planMode}`);
+    const landOf = new Map<string, boolean>();
+    const plan = planMode === 'off' ? undefined : createArmyPlan({ mode: planMode, clock: () => leader!.tick(),
+        casters: sessions.filter(s => canTeleBlock(s.sdk.getSkill('Magic')?.level ?? 1, s.sdk.getInventory())).map(s => s.name),
+        // The last land that a member saw the target in: a target out of view keeps its plan.
+        multiAt: t => {
+            const key = t.toLowerCase();
+            for (const s of sessions) {
+                const seen = s.sdk.getState()?.nearbyPlayers.find(p => p.name.toLowerCase() === key);
+                if (seen) { landOf.set(key, isMulti(seen.x, seen.z)); break; }
+            }
+            return landOf.get(key) ?? null;
+        } });
+    if (plan) cfg.fightFor = target => {
+        const planned = plan.optionsFor(leader!.name, target);
+        const own = cfg.fight?.holdFire;
+        return own && planned.holdFire ? { ...planned, holdFire: () => own() || planned.holdFire!() } : planned;
+    };
     const volleys = new Map<string, VolleyState>();
     const volley = arg(args, 'VOLLEY', '0') === '1' ? { state: (t: string) => volleys.get(t) ?? (volleys.set(t, newVolley()), volleys.get(t)!),
         members: sessions.length, window: Number(arg(args, 'VOLLEY_TICKS', '8')), clock: () => leader!.tick() } : undefined;
@@ -328,7 +379,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
         };
     };
     let result: Awaited<ReturnType<typeof huntOnce>> | undefined, failure: string | undefined;
-    const runs = followers.map(f => follow(f, leader!, shared, army.filter(n => n !== f.name.toLowerCase()), options(f), followTiles, stop, emit));
+    const runs = followers.map(f => follow(f, leader!, shared, army.filter(n => n !== f.name.toLowerCase()), options(f), followTiles, stop, emit, plan));
     try { result = await huntOnce(leader!, cfg, stop, leaderEmit); }
     catch (error) { failure = String(error); }
     shared.over = true;
