@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
-import { ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
 import { priceAge } from '../src/ironman-cli';
 import { optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, newerRuns, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
@@ -60,13 +60,16 @@ test('a new whole route replaces the prices and the single rows that are older',
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]))).toThrow(/no seed/);
 });
 
-test('more random starts never end above one, and the late quests of the next order raise the Quest Point target', () => {
+test('more random starts never end above one, and the points of the late quests stand apart from the target', () => {
     const next = loadIronmanNextOrder()!, rows = pricedIronmanRows(next, loadIronmanNextCuts());
     const search = (options: object) => optimizeIronmanSchedule(rows, noRanks, 'realistic', [next], undefined, options);
     const log: number[] = [], one = search({ kicks: 4 }), many = search({ kicks: 4, starts: 2, kickSeeds: [12345, 7], slack: 5_000, kickLog: (_: number, __: number, ___: number, sum: number) => log.push(sum) });
     expect(many.boardTickSum).toBeLessThanOrEqual(one.boardTickSum);
     expect(log.length).toBeGreaterThanOrEqual(2);
-    expect(ironmanTarget(new Map(rows.map(row => [row.id, row]))).maxQp).toBe(147 + lateQuestPoints(loadIronmanNextCuts()));
+    // The points of the late quests stand apart: the target stays, and a double count of a planner quest is still refused.
+    expect(ironmanTarget(new Map(rows.map(row => [row.id, row]))).maxQp).toBe(SCORED_QUEST_POINTS);
+    expect(rows.reduce((sum, row) => sum + (row.extraQp ?? 0), 0)).toBe(lateQuestPoints(loadIronmanNextCuts()));
+    expect(() => validateIronmanActivities(rows.map(row => row.id === 'waterfall' ? { ...row, qp: row.qp! + 1 } : row), 'double')).toThrow(/148 does not equal 147/);
 });
 
 test('a newer price needs its cut, and the high seed costs more than the mean', () => {

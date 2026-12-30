@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { questPointTarget } from '../../packages/planner/src/ironman-schedule';
 import { BOARD_COUNT, formatStageTable, openBoards, parseStageFile, stageTable, XP_99 } from './stage-table';
 import hiscores from '../../packages/planner/src/public-hiscores.json';
 
@@ -81,10 +80,6 @@ describe('stage table', () => {
         expect(openBoards({ skills: maxed, qp: 146 })).toBe(1);
         expect(openBoards({ skills: maxed, qp: 147 })).toBe(0);
         expect(openBoards({ skills: maxed, qp: 145 }, 145)).toBe(0);
-        // A run with late quests needs their points too.
-        expect(openBoards({ skills: maxed, qp: 147 }, undefined, true, questPointTarget('$next'))).toBe(1);
-        expect(openBoards({ skills: maxed, qp: questPointTarget('$next') }, undefined, true, questPointTarget('$next'))).toBe(0);
-        expect(questPointTarget('Haggisnt')).toBe(147);
         const at = '2026-12-09T11:00:00.000Z';
         const row = (id: string, levels: Record<string, number>) => [
             header(at, id), 'START 1 2 0',

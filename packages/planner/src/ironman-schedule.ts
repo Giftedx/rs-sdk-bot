@@ -29,14 +29,18 @@ function publicSkillFor(row: string): keyof typeof publicTraining {
 }
 const publicBoards: readonly BoardId[] = [...publicSkills, 'overall', 'questpoints'];
 const historical = { skills: SKILLS, boards: CLOCKED_BOARDS, maxQp: MAX_QP };
-const expanded = { skills: publicSkills, boards: publicBoards, maxQp: publicHiscores.maxQuestPoints };
+/**
+ * The Quest Points at which our score closes the board. WeeHaggis ended with all 147 points of its game version, and the
+ * score of a later run stays comparable only at the same target. The points of LATE_QUESTS stand apart from the score.
+ * The public board does not stop there: it ranks by points first, and each new point sets its time again (LoginServer.ts
+ * updateQuestHiscore).
+ */
+export const SCORED_QUEST_POINTS = 147;
+const expanded = { skills: publicSkills, boards: publicBoards, maxQp: SCORED_QUEST_POINTS };
 
 // A snapshot changes rank projections only. The rows decide which clocks actually run.
 export function ironmanTarget(byId: ReadonlyMap<string, IronmanActivity>) {
-    const target = byId.has(publicTraining.slayer) ? expanded : historical;
-    let extra = 0;
-    for (const row of byId.values()) extra += row.extraQp ?? 0;
-    return extra ? { ...target, maxQp: target.maxQp + extra } : target;
+    return byId.has(publicTraining.slayer) ? expanded : historical;
 }
 
 // Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
@@ -136,7 +140,7 @@ export interface IronmanActivity {
     /** Where the step leaves the account, when that is not `place`: the next step's travel starts here. */
     endPlace?: string;
     qp?: number;
-    /** The part of `qp` from quests that no planner row has (LATE_QUESTS). The target of the Quest Points board grows by it. */
+    /** The part of `qp` above SCORED_QUEST_POINTS, from quests that no planner row has (LATE_QUESTS). */
     extraQp?: number;
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
@@ -694,8 +698,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         const train = byId.get(publicTraining.slayer)!.train;
         if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || (byId.get('qp-fenkenstrain')!.qp ?? 0) < 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
     }
-    if (totalQp !== maxQp) {
-        throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
+    const above = [...byId.values()].reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
+    if (totalQp - above !== maxQp) {
+        throw new Error(`Ironman quest QP sum ${totalQp - above} does not equal ${maxQp}`);
     }
 }
 
@@ -1694,8 +1699,6 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
-/** The Quest Points at which a run of `account` closes the board: all points of the planner rows, and those of the late quests in its cuts. */
-export const questPointTarget = (account: string | undefined): number => publicHiscores.maxQuestPoints + lateQuestPoints(loadIronmanAccountCuts(account));
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
