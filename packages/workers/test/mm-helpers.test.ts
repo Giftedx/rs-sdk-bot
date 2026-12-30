@@ -465,10 +465,17 @@ describe('Monkey Madness pure helpers', () => {
         expect(waiterTrading(true, {worldX:2757,worldZ:2770,level:0})).toBe(false);
     });
     test('reserved Tutab money cannot disguise a food shortage at the Grand Tree', () => {
-        expect(atollRestock(true, 12, 75, 0, 2124, 2000)).toEqual({minimum:7, target:8, withdraw:1572});
-        expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, target:5, withdraw:848});
+        expect(atollRestock(true, 12, 75, 0, 2124, 2000)).toEqual({minimum:7, wanted:7, target:8, withdraw:1572});
+        expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, wanted:4, target:5, withdraw:848});
         expect(atollRestock(true, 15, 75, 6, 2000, 2000).withdraw).toBe(0);
         expect(atollRestock(false, 32, 75, 7, 2124, 2000).withdraw).toBe(2676);
+    });
+    test('the return before the second tunnel walk fills the pack at the bank it passes, and only a real shortage ends it', () => {
+        // Practice seed 32 passed the bank with 12 meals and came out of the tunnel with none.
+        expect(atollRestock(false, 50, 75, 12, 5000, 2000, true)).toEqual({ minimum: 8, wanted: 15, target: 18, withdraw: 0 });
+        expect(atollRestock(false, 50, 75, 12, 5000, 2000)).toMatchObject({ minimum: 8, wanted: 8, target: 15 });
+        // The monkey leg after it keeps its own small count.
+        expect(atollRestock(true, 39, 75, 5, 5000, 2000, true)).toMatchObject({ minimum: 4, wanted: 4, target: 5 });
     });
     test('a return crossing takes the banked meals before the waiter\'s, the best first', () => {
         const bank = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
