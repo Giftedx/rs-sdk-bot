@@ -80,7 +80,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { arenaLocked, arenaLockedNow, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -571,6 +571,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     // A step that needs coins is an extra trip, and nobody knows the coins or the quests here.
     if (!view) return { run: step.needsCoins === undefined, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
+    if (doneQuest && leavesFallsAfterQuest(sweepQuestName(step.text) ?? '', true, view.pos)) return { run: true, why: `${doneQuest} complete, and the account stands inside the falls` };
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
     const open = step.needsQuests?.filter(q => !view.completeQuests.has(q.toLowerCase())) ?? [];
     if (open.length) return { run: false, why: `needs ${open.join(', ')}` };

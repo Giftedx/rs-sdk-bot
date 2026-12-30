@@ -47,6 +47,15 @@ const splashPlanFor66 = () => {
 };
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
 
+
+test('the Waterfall step runs again after the quest while the account stands inside the falls', () => {
+    const step = { text: 'scripts/aio-quester.ts sweep waterfall', quest: 'Waterfall Quest' };
+    const at = (x: number, z: number) => view({ completeQuests: new Set(['waterfall quest']), pos: { x, z, level: 0 } });
+    expect(stepDecision(step, at(2566, 9901)).run).toBe(true);
+    expect(stepDecision(step, at(2527, 3413)).run).toBe(false);
+    expect(stepDecision({ ...step, text: 'scripts/aio-logistics.ts walk-to 2523 3495 0' }, at(2566, 9901)).run).toBe(false);
+});
+
 test('the Slayer row makes the laws that its tasks and the last quests lack in one batch', async () => {
     const { slayerLawStep } = await import('./plan-row-live');
     const spec = planRowInfo(planStageForRow('slayer-99')!.id)!.spec as { steps: RowStep[] };
