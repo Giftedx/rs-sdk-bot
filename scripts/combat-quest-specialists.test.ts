@@ -686,6 +686,25 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(() => resolveSwingPlace('arena')).toThrow('SWING_PLACE');
     });
 
+    test('the walk from the ring landing to the duel chest needs no planner', async () => {
+        const { DUEL_MEET, DUEL_RING_LAND, DUEL_RING_WALK } = await import('./combat-quest-specialists');
+        const { expandPath } = await import('../packages/core/src/walk');
+        const { findLongPath, getDoorAt } = await import('../vendor/rs-sdk/sdk/pathfinding');
+        const steps = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+            const way = findLongPath(0, a.x, a.z, b.x, b.z);
+            expect(way.at(-1)).toMatchObject({ x: b.x, z: b.z });
+            const tiles = expandPath(a, way);
+            expect(tiles.filter(q => getDoorAt(0, q.x, q.z))).toEqual([]);
+            return tiles.length;
+        };
+        for (const [dx, dz] of [[0, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]] as const) {
+            const start = { x: DUEL_RING_LAND.x + dx, z: DUEL_RING_LAND.z + dz };
+            let at = start, walked = 0;
+            for (const p of DUEL_RING_WALK) { walked += steps(at, p); at = p; }
+            expect(walked).toBeLessThanOrEqual(steps(start, DUEL_MEET) + 6);
+        }
+    });
+
     test('the specialist challenges a tank that asked, and never a stranger', async () => {
         const { pickDuelTank, strengthDoses } = await import('./combat-quest-specialists');
         const view = [{ name: 'Stranger' }, { name: 'Tank A' }, { name: 'Tank B' }];

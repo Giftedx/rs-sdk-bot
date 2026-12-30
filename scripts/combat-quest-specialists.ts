@@ -1375,6 +1375,10 @@ export function resolveSwingPlace(raw = process.env.SWING_PLACE): SwingPlace {
 /** Landing tile of the ring of dueling, and the tile between the bank chest and the place where a duel ends. */
 export const DUEL_RING_LAND = { x: 3315, z: 3235, level: 0 } as const;
 export const DUEL_MEET = { x: 3376, z: 3269, level: 0 } as const;
+/** The walk from the landing of the ring to DUEL_MEET has no door, so it needs no planner: a first plan holds the tick for about 0.7 s. */
+export const DUEL_RING_WALK = [
+    { x: 3324, z: 3250, tol: 2 }, { x: 3328, z: 3265, tol: 2 }, { x: 3350, z: 3265, tol: 2 }, { x: DUEL_MEET.x, z: DUEL_MEET.z, tol: 0 },
+] as const;
 /** The tanks wait on another tile: two players on one tile cannot challenge each other. */
 export const DUEL_TANK_SPOT = { x: 3378, z: 3268, level: 0 } as const;
 
@@ -1450,6 +1454,11 @@ async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
             await waitUntil(s, () => s.sdk.getInventory().some(isRing) || stop(), { timeoutTicks: 6 });
         }
         if (s.sdk.getInventory().some(isRing)) await rubRingOfDueling(s, /duel arena/i, DUEL_RING_LAND, stop);
+    }
+    const landed = posOf(s);
+    if (landed && landed.level === 0 && d8({ x: landed.worldX, z: landed.worldZ }, DUEL_RING_LAND) <= 2) {
+        const walked = await walkPath(await sessionWalker(s), DUEL_RING_WALK.map(q => ({ ...q })), { maxTicks: 120, stop });
+        if (walked.ok && inDuelLobby(posOf(s))) return;
     }
     const r = await goTo(s, await getWorld(), { ...DUEL_MEET }, accountOf(s), { planBudgetMs: 60_000, legTimeoutTicks: 240 });
     if (!r.ok && !inDuelLobby(posOf(s))) throw Error(`walk to the Duel Arena failed: ${r.detail}`);
