@@ -607,8 +607,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_MELEE_ENV,
         suppliers: () => duelSuppliers('duel-hitpoints'),
         defaultSeed: 7,
-        planTicks: 14450,
-        planSource: 'hosted-bench extra:specialist-duel-hitpoints 14529/14377/14434t, Strength 4392/4350/4243t on the way (<=15532t vs #1 15849t)',
+        planTicks: 12500,
+        planSource: 'hosted-bench extra:specialist-duel-hitpoints 12418/12478/12625t, Strength 3888/3838/3772t on the way (<=15532t vs #1 15849t)',
         targetCap: 15532,
     },
     {
@@ -618,8 +618,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_DEFENCE_ENV,
         suppliers: () => duelSuppliers('duel-defence'),
         defaultSeed: 7,
-        planTicks: 6430,
-        planSource: 'hosted-bench extra:specialist-duel-defence 6397/6465/6419t (<=6855t vs #1 6995t)',
+        planTicks: 5720,
+        planSource: 'hosted-bench extra:specialist-duel-defence 5713/5695/5749t (<=6855t vs #1 6995t)',
         targetCap: 6855,
     },
 ];
