@@ -335,11 +335,9 @@ test('an account that owns the cast runes of Horror from the Deep buys none', ()
     expect(horrorFloor({ ...HORROR_RUNES, 562: 50 })).toBe(horrorFloor({ ...HORROR_RUNES, 565: 40 }));
 });
 
-test('the floor of Horror from the Deep counts the dearer cast rune that the sweep can buy', () => {
-    // From Magic 66 the sweep orders 50 chaos runes (value 15) from the guild shelf, and 80 mind runes (value 3) when it is short.
-    const owned = horrorFloor({ ...HORROR_RUNES, 562: 50 }), owned65 = horrorFloor({ ...HORROR_RUNES, 562: 50 }, MAGIC_65);
-    expect(horrorFloor(HORROR_RUNES) - owned).toBe(50 * 15 * LOW_SHELF_PRICE);
-    expect(horrorFloor(HORROR_RUNES, MAGIC_65) - owned65).toBe(80 * 3 * LOW_SHELF_PRICE);
+test('the floor of Horror from the Deep prices the mind runes, also when the sweep can order chaos runes', () => {
+    for (const magic of [MAGIC_65, MAGIC_99])
+        expect(horrorFloor(HORROR_RUNES, magic) - horrorFloor({ ...HORROR_RUNES, 562: 50 }, magic)).toBe(80 * 3 * LOW_SHELF_PRICE);
 });
 
 test('an owned elemental staff takes its runes off the floor of Horror from the Deep', () => {

@@ -25,26 +25,25 @@ const COINS_ID = 995;
 /**
  * The price of a rune against its value on the shelves that Horror from the Deep buys from. A shelf that other players
  * bought from sells at up to 6 times the value (sweep-travel.ts mostShopPrice). In ten plays of qp-mid-late on such
- * shelves (run 52723361446), the whole order cost 3.3 to 5.0 times its value.
+ * shelves (run 52723361446), the whole order cost 3.3 to 5.0 times its value. The floor prices the 80 mind runes at 1,200
+ * coins and not the 50 chaos runes at 3,750: from the full guild shelf, where three of the ten plays bought them, those cost
+ * about 920. That shelf held fewer than 700 of its 1,000 at 7 of 32 live looks. The row then farms again, which costs less
+ * than 2,550 more coins in each run.
  */
 export const LOW_SHELF_PRICE = 5;
 
 /**
- * The runes that Horror from the Deep takes at the bank (sweep.ts resolveHorrorCastRunes) in place of `need`, less those
- * that an owned staff stands in for. From Magic 66 the sweep orders chaos runes, and it buys mind runes when the shelf is
- * short of them: the dearer order counts. Null when the account owns its cast rune, because the sweep then keeps it.
+ * The runes that Horror from the Deep takes at the bank (sweep.ts resolveHorrorCastRunes) in place of `need`, with the mind
+ * runes that its sweep buys on a shelf without chaos runes, less those that an owned staff stands in for. Null when the
+ * account owns its cast rune, because the sweep then keeps it.
  */
 function horrorRunes(need: ReadonlyMap<number, number>, owned: (id: number) => number, level: (skill: string) => number): Map<number, number> | null {
     const runes = new Map([...need].filter(([id]) => isRune(id)));
     const held = Array.from({ length: 13 }, (_, i) => ({ id: 554 + i, count: owned(554 + i) }));
-    const orders = [{}, { chaosBuyable: false }].map(shelf => {
-        const taken = resolveHorrorCastRunes(runes, held, level('Magic'), { liveServer: true, ...shelf });
-        const staff = staffMetRunes('horror', taken, owned, id => staffWieldable(id, level));
-        const order = new Map([...taken].map(([id, count]) => [id, staff.has(id) ? physicalStaffRuneCount('horror', id) : count]));
-        return { order, coins: [...order].reduce((n, [id, count]) => n + Math.max(0, count - owned(id)) * Math.max(1, catalogItem(id)?.cost ?? 1), 0) };
-    });
-    const { order } = orders.reduce((a, b) => (b.coins > a.coins ? b : a));
-    return order.has(558) || order.has(562) ? order : null;
+    const taken = resolveHorrorCastRunes(runes, held, level('Magic'), { liveServer: true, chaosBuyable: false });
+    if (!taken.has(558) && !taken.has(562)) return null;
+    const staff = staffMetRunes('horror', taken, owned, id => staffWieldable(id, level));
+    return new Map([...taken].map(([id, count]) => [id, staff.has(id) ? physicalStaffRuneCount('horror', id) : count]));
 }
 
 export interface StageSupplyItem {
