@@ -3,6 +3,7 @@
 // Usage: bun scripts/measure/soft-target.ts <bot> <site> [TICKS=1500] [PICK=<least arrows of a pile to pick up>]
 import { finish, openBot } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
+import { ensureRangedRapidStyle } from '../../packages/workers/src/combat/ranged-dragons';
 import { HOBGOBLIN_HITPOINTS, HOBGOBLIN_SITES, runIkovGatherCombat } from '../route/frem-ikov-misc-prep';
 
 const IRON_ARROW = 884;
@@ -12,6 +13,8 @@ const SITES: Record<string, { spot: { x: number; z: number }; box: readonly [num
     terrorbird: { spot: { x: 2380, z: 3436 }, box: [2368, 3422, 2390, 3447], hp: { 136: 34 } },
     ghoul: { spot: { x: 3416, z: 3511 }, box: [3404, 3502, 3428, 3525], hp: { 1218: 50 } },
     'moss-giant': { spot: { x: 2555, z: 3405 }, box: [2543, 3395, 2563, 3416], hp: { 112: 60 } },
+    'falador-guard': { spot: { x: 2961, z: 3386 }, box: [2946, 3375, 2972, 3402], hp: { 9: 22 } },
+    'ardougne-guard': { spot: { x: 2660, z: 3306 }, box: [2645, 3295, 2672, 3322], hp: { 32: 22 } },
     'hill-giant': { spot: { x: 3113, z: 9831 }, box: [3094, 9822, 3127, 9855], hp: { 117: 35 } },
 };
 const [bot, name = '', ...args] = process.argv.slice(2);
@@ -24,6 +27,8 @@ if (!bot || !site || !Number.isSafeInteger(TICKS) || TICKS < 1 || !Number.isSafe
 }
 const s = await openBot(bot);
 try {
+    // Rapid shoots every 3 ticks and Accurate every 4 (player_ranged.rs2), for the same XP a hitpoint.
+    if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
     const xp = () => s.sdk.getSkillXp('Ranged') ?? 0;
     const arrows = () => countById(s.sdk.getInventory(), IRON_ARROW) + countById(s.sdk.getEquipment(), IRON_ARROW);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
