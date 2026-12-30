@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildGodSpellKit, combatLevel, compareDragonSpecs, GOD_LOADOUTS, godCapeStaffConflict, itemId, kitCost, kitItems, kitOptions, kitRoute, KITS, kitSkills, levelsBeforeRoute, overBuild, QUEST_CHAIN, kitSwitches, kitVarps, trained } from '../packages/planner/src/pk-kits';
+import { ARMY_PLAN_KITS, ARMY_TARGET_KIT, armyPlanKits, kitAsk } from '../packages/core/src/pk-kits/kits';
 import { KNOBS, readNets, stats, verdict } from './measure/pk-spar-climb';
 import { matrix, readList } from './measure/pk-spar-matrix';
 import { mayRun } from './measure/pk-spar-wait';
@@ -261,4 +262,12 @@ test('GOD_LOADOUTS, godCapeStaffConflict, buildGodSpellKit, and compareDragonSpe
         itemId: 1377, kind: 'warcry_buff', energyCost: 1000, warcryStrengthBoost: 19,
         warcryDrains: { attack: 9, defence: 9, ranged: 9, magic: 9 },
     });
+});
+
+test('the army plan has three casters with Tele Block runes, and a kit price names what has no ask', () => {
+    expect(armyPlanKits(5)).toEqual([...Array(3).fill(ARMY_PLAN_KITS.caster), ARMY_TARGET_KIT, ARMY_TARGET_KIT]);
+    for (const kit of armyPlanKits(5)) expect(['lawrune', 'chaosrune', 'deathrune'].every(r => kitItems(kit).inventory.some(i => i.id === itemId(r)))).toBe(kit === ARMY_PLAN_KITS.caster);
+    const ids = [...kitItems(ARMY_PLAN_KITS.caster).equipment, ...kitItems(ARMY_PLAN_KITS.caster).inventory], whip = itemId('abyssal_whip');
+    const asks = Object.fromEntries(ids.map(i => [i.id, { ask: i.id === whip ? null : 2 }]));
+    expect(kitAsk(ARMY_PLAN_KITS.caster, asks)).toEqual({ coins: 2 * ids.filter(i => i.id !== whip).reduce((n, i) => n + i.count, 0), noAsk: [whip] });
 });

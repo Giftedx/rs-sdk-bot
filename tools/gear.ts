@@ -12,8 +12,11 @@
 //        other item by its five defence bonuses. --levels and --quests drop what the account cannot wear (default: all
 //        99, every quest), and staff-only items are left out; --all keeps them
 //   bun tools/gear.ts compare <a> <b ...>               the bonuses side by side
-//   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a packages/planner/src/pk-kits.ts kit's worn items
+//   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a packages/planner/src/pk-kits.ts kit's worn items, and
+//                                                       the price of the kit at the asks of .practice/market-all.json, when it is there
 // A name of several words needs no quotes. A name that nobody knows ends with exit code 2 and the nearest names.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { oneName, Refusal, runTool, toolArgs, unknownName } from '../packages/core/src/known-name';
 import { typedPattern } from '../packages/core/src/word-search';
 import type { Bonus, Gear, Skill } from '../packages/knowledge/src/gear';
@@ -111,9 +114,12 @@ export async function gearLines(argv: readonly string[]): Promise<string[]> {
     }
     const { kitItems, KITS } = await import('../packages/planner/src/pk-kits'), kits = Object.keys(KITS);
     if (!words.length) throw new Refusal(`Give a kit: ${kits.join(', ')}`);
+    const { kitAsk } = await import('../packages/core/src/pk-kits/kits'), { MARKET_FILE } = await import('../packages/core/src/market-cache');
+    const file = join(import.meta.dir, '..', MARKET_FILE), market = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).items : null;
+    const priceText = (kit: string) => { if (!market) return ''; const { coins, noAsk } = kitAsk(kit, market); return `\n  ask ${coins} coins${noAsk.length ? `, no ask for ${noAsk.join(' ')}` : ''}`; };
     return words.map(word => {
         const kit = oneName('kit', [word], kits)!, worn = kitItems(kit).equipment.flatMap(e => gear.find(g => g.id === e.id) ?? []);
-        return `${kit}: ${worn.map(g => g.debugname).join(' ')}\n  ${short(sumBonuses(worn))}`;
+        return `${kit}: ${worn.map(g => g.debugname).join(' ')}\n  ${short(sumBonuses(worn))}${priceText(kit)}`;
     });
 }
 

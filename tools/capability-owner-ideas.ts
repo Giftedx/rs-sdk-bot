@@ -2801,7 +2801,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "all of this must be detailed individual control but also always acting in a hivemind swarm unit to work together perfectly each always maximising the actions it takes each tick", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["team PK coordination: same-tick specs, opening order, hivemind", "combat-pvp"],
         scope: "Every multi-account PK fight: squad, army, team.",
-        served: "Squad: `packages/workers/src/pvp/squad.ts` (shared fire timing), `packages/workers/src/pvp/pk-team.ts`, `packages/workers/src/pvp/pk-army.ts` (leader and followers; specials held so the army lands together, newVolley).",
+        served: "Squad: `packages/workers/src/pvp/squad.ts` (shared fire timing), `packages/workers/src/pvp/pk-team.ts`, `packages/workers/src/pvp/pk-army.ts` (leader and followers; specials held so the army lands together, newVolley; `ARMY_PLAN=auto` takes shared holds and three Tele Blocks on one target in multi-way land, finding 105).",
         modules: ["packages/workers/src/pvp/squad.ts", "packages/workers/src/pvp/pk-team.ts", "packages/workers/src/pvp/pk-army.ts"],
         places: [
             { place: "no live squad or army job in swarm.json", kind: "account", files: ["swarm.json"], via: ["packages/workers/src/pvp/squad.ts", "packages/workers/src/pvp/pk-team.ts", "packages/workers/src/pvp/pk-army.ts"] },

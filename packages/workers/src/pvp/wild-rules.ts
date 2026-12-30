@@ -340,19 +340,21 @@ export function hasVarrockTeleport(magic: number, inventory: readonly { name: st
 }
 
 // In multi-way combat, PILE_SIZE or more attackable strangers within 8 tiles can focus and stack out a solo roamer.
+// Each member of `army` within 8 tiles stands against one more of them (the same count as escapeOutnumbered in the fight loop).
 export function multiPileThreat(me: { x: number; z: number; combat: number }, nearby: readonly { name: string; x?: number; z?: number; combatLevel: number; distance: number }[],
-    friends: ReadonlySet<string>, multiAt: (x: number, z: number) => boolean = isMulti, pileSize = PILE_SIZE): string | null {
+    friends: ReadonlySet<string>, multiAt: (x: number, z: number) => boolean = isMulti, pileSize = PILE_SIZE, army?: ReadonlySet<string>): string | null {
     if (wildLevel(me.x, me.z) === 0 || !multiAt(me.x, me.z)) return null;
-    let count = 0;
+    let count = 0, members = 0;
     const sample: string[] = [];
     for (let i = 0; i < nearby.length; i++) {
         const p = nearby[i]!;
+        if (p.distance <= 8 && army?.has(p.name.toLowerCase())) members++;
         if (p.distance <= 8 && !friends.has(p.name.toLowerCase()) && canAttack(me, { x: p.x ?? me.x, z: p.z ?? me.z, combatLevel: p.combatLevel })) {
             count++;
             if (sample.length < 3) sample.push(p.name);
         }
     }
-    return count >= pileSize ? `multi pile: ${count} attackable enemies (${sample.join(', ')}) within 8 tiles` : null;
+    return count - members >= pileSize ? `multi pile: ${count} attackable enemies (${sample.join(', ')}) within 8 tiles` : null;
 }
 
 // Where to run to meet a moving target: the first tick t at which we (2 tiles per tick running) can stand on its
@@ -460,6 +462,12 @@ export async function wearGlory(s: Session): Promise<void> {
 export type Cfg = { maxMs: number; maxWild: number; eatAt: number; fleeAt: number; spell: string; ranged?: RegExp; loot: boolean; freeze: boolean; friends?: readonly string[];
     // Fight options added to each fight of the hunt (the army's allies and shared freeze, scripts/pk-army.ts).
     fight?: Partial<FightOptions>;
+    // Options for the fight with one target, over `fight` (the army's plan for the land of that target).
+    fightFor?: (target: string) => Partial<FightOptions>;
+    // The enemy that the army fights now: the hunter takes it before any other and does not switch from it. Null leaves the choice to the hunter.
+    focus?: () => string | null;
+    // The members of an army (lower case) that stand with this hunter: a group no larger than the army near it is no pile.
+    army?: ReadonlySet<string>;
     // The threat radar (scripts/pk-threat.ts, the THREAT=1 argument): a protect prayer for the style of a threat, the armour swap of the pack, and an escape
     // when a player outclasses us or a team comes. threatAct false only logs and records.
     threat?: boolean; threatAct?: boolean;

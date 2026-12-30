@@ -14,10 +14,11 @@
 // is logged as `HUNT seen` when first seen and whenever its verdict changes. openBot refuses a non-local server without DEMO_OK=1.
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
+import { teleportRefused } from '../../../core/src/game-messages';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { pvpDeathRefusal, recordPvpDeath } from '../../../core/src/pvp-deaths';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
 import { assessZeroRiskKit, attackable, bestFood, rewearStart, castableFreeze, createNeverSkullGuard, defaultSpec, fightPlayer, getObjNames as objNames, isMulti, itemCostOf, ITEMS, localPlayerSlot, neverSkullOf, nextTick, observePlayer, observeProvocations, packGain, postLootBankDue, recordKillLoot, SPELLS, wildernessLevel, type FightOptions, type FightResult, type Kit, type Style } from './fight';
 import { armourDefence } from './pk-read';
 import { accountServerBeforeLogin, assessWildernessThreat, connectRadar, hasVarrockTeleport, itemCost, planWildernessEscape, Radar, slashWebThrough, wildernessCombatMargin, wildernessDepth } from './wild-rules';
@@ -111,6 +112,8 @@ export async function hunt(s: Session, o: HuntOptions) {
     const far = () => { const p = s.sdk.getState()?.player; return !p || Math.max(Math.abs(p.worldX - EDGEVILLE_BANK.x), Math.abs(p.worldZ - EDGEVILLE_BANK.z)) > 60; };
     const exitWilderness = async (why: string): Promise<'out' | 'died' | 'failed'> => {
         const position = () => { const p = s.sdk.getState()?.player; return p ? `${p.worldX},${p.worldZ}` : ''; };
+        let start: { x: number; z: number } | undefined;
+        const since = s.tick(), blocked = () => teleportRefused(s.sdk.getState()?.gameMessages, since);
         for (let step = 0; step < 30 && !over(); step++) {
             const p = s.sdk.getState()?.player;
             if (!p) break;
@@ -122,21 +125,23 @@ export async function hunt(s: Session, o: HuntOptions) {
             const teleSpell = o.teleSpell ?? (hasVarrockTeleport(magicLv, s.sdk.getInventory(), s.sdk.getEquipment()) ? SPELLS.varrockTeleport : undefined);
             const plan = wild === 0
                 ? (glory ? { kind: 'glory' as const } : teleSpell !== undefined ? { kind: 'teleport' as const } : { kind: 'out' as const })
-                : planWildernessEscape({ x: p.worldX, z: p.worldZ }, { glory: !!glory, teleport: teleSpell !== undefined });
+                : planWildernessEscape({ x: p.worldX, z: p.worldZ }, { glory: !!glory && !blocked(), teleport: teleSpell !== undefined && !blocked() });
             if (plan.kind === 'glory' && glory) {
                 const op = glory.optionsWithIndex.find(x => /^Rub$/i.test(x.text));
                 if (op) await s.sdk.sendUseItem(glory.slot, op.opIndex);
-                for (let t = 0; t < 20 && far() && !over(); t++) {
+                for (let t = 0; t < 20 && far() && !blocked() && !over(); t++) {
                     await nextTick(s);
                     if (s.sdk.getState()?.dialog?.isOpen) await s.sdk.clickDialogByText(/^Edgeville/i);
                 }
                 if (!far()) return 'out';
+                if (blocked()) continue;
                 return 'failed';
             }
             if (plan.kind === 'teleport' && teleSpell !== undefined) {
                 const from = position();
                 await s.sdk.sendClickComponent(teleSpell);
-                for (let t = 0; t < 12 && position() === from && !over(); t++) await nextTick(s);
+                for (let t = 0; t < 12 && position() === from && !blocked() && !over(); t++) await nextTick(s);
+                if (blocked()) continue;
                 if (position() !== from) {
                     const walked = await walk(s, EDGEVILLE_BANK, over, 600);
                     return walked.ok ? 'out' : 'failed';
@@ -158,7 +163,7 @@ export async function hunt(s: Session, o: HuntOptions) {
             }
             if (wild > 0) {
                 log(`HUNT ${why} walking south from level ${wild}`);
-                await walk(s, { x: p.worldX, z: Math.max(3518, p.worldZ - 24) }, over, 80);
+                await walk(s, wildEscapeGoal(start ??= { x: p.worldX, z: p.worldZ }, blocked() ? 0 : glory ? 30 : teleSpell !== undefined ? 20 : 0), over, 40);
                 continue;
             }
             return 'failed';
