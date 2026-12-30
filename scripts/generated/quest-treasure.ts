@@ -399,7 +399,11 @@ try {
     const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }): Promise<void> => {
         const mealsHeld = () => q.inv().filter((i: any) => q.food.includes(i.id) && !SWEETS.includes(i.id)).length;
         const short = (t: Take) => Math.max(0, t.count - heldOf(t.ids) - (t.note ? held(t.note) : 0) - (t.ids.some(wears) ? 1 : 0));
-        if (takes.every(t => !short(t)) && mealsHeld() >= Math.min(meals, 4)) return;
+        if (takes.every(t => !short(t)) && mealsHeld() >= Math.min(meals, 4)) {
+            // A rest for Magic makes its meal trip without a load behind it, and the retreat must work again from here.
+            q.planLowHp(false);
+            return;
+        }
         if (where && inKharidDesert(where) !== south() && !south()) await q.travel(`${label} bank`, { ...where, tol: 3 });
         await shut();
         bank = await openBankChecked(p, label, where);
