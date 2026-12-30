@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
 import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
@@ -7,6 +7,10 @@ import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankP
 import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
+
+// A drained mark ends at a time of the real clock. The clock stands still here, so a slow machine takes no tick off a wait.
+beforeEach(() => { setSystemTime(new Date(1_700_000_000_000)); });
+afterEach(() => { setSystemTime(); });
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 const TINDERBOX = 590, CANDLE = 36, LIT_CANDLE = 33;
@@ -445,7 +449,7 @@ test('buyFromShops walks to no seller when every death-rune seller is marked dra
     const shops = deathRuneShops({ 583: 0, 461: 0, 553: 0 });
     try {
         const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
-        expect(err).toMatch(/^bought 0 of 9 Death rune: all 3 sellers drained wait_offline=(1499|1500)$/);
+        expect(err).toBe('bought 0 of 9 Death rune: all 3 sellers drained wait_offline=1500');
         expect(shops.opened).toEqual([]);
     } finally {
         shops.stop();
@@ -789,7 +793,7 @@ test('buyFromShops asks for the drained wait when the only unmarked seller is on
     const shops = deathRuneShops({ 583: 0, 461: 50, 553: 0 }, 50);
     try {
         const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
-        expect(err).toMatch(/^bought 0 of 9 Death rune: all 2 sellers drained wait_offline=(1499|1500)$/);
+        expect(err).toBe('bought 0 of 9 Death rune: all 2 sellers drained wait_offline=1500');
         expect(shops.opened).toEqual([]);
     } finally {
         shops.stop();
@@ -845,7 +849,7 @@ test('a requeued buy keeps the near seller that ran out and asks for the restock
             { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: jatix },
         ]);
         // Jatix restocks a vial each 100 ticks (taverly.inv): the mark ends 10 ticks after that restock.
-        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(109|110)$/);
+        expect(err).toBe('bought 0 of 1 Vial: all 1 sellers drained wait_offline=110');
         expect(inv.find(x => x.id === 233)?.count).toBe(1);
     } finally {
         clearInterval(timer);
@@ -914,7 +918,7 @@ function liveEmptyShelf(id: number, npcId: number, tile: { x: number; z: number;
     let tick = 0, open = false, restockAt = -1, openedAt = -1, buys = 0;
     const listeners = new Set<() => void>();
     const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
-    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[id] = 1; for (const fn of [...listeners]) fn(); }, 1);
+    const timer = setInterval(() => { if (!listeners.size) return; tick++; if (tick === restockAt) stock[id] = 1; for (const fn of [...listeners]) fn(); }, 1);
     const s: any = {
         tick: () => tick,
         onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -1070,7 +1074,7 @@ test('a live requeued buy whose near seller read empty and whose mark ended asks
             ] },
             { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: JATIX },
         ], false, undefined, undefined, undefined, () => false);
-        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(109|110)$/);
+        expect(err).toBe('bought 0 of 1 Vial: all 1 sellers drained wait_offline=110');
         expect(shop.inv.find(x => x.id === 233)?.count).toBe(1);
     } finally {
         shop.stop();
