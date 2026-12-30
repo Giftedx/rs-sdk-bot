@@ -201,11 +201,21 @@ describe('ranged-dragons helpers', () => {
         expect(campMinArrows(CAMP_KILL_ARROWS, undefined)).toBe(30);
         expect(campMinArrows(CAMP_KILL_ARROWS, 50_000)).toBe(30);
     });
+
+    test('after a refill the arrows in hand start the last kills, because the shelf is short', () => {
+        // Route seed 8: 81 arrows for the last 49,100 XP waited for three more refills, which bought 10, 5 and 0 arrows.
+        expect(campMinArrows(100, 49_100, true)).toBe(75);
+        expect(campMinArrows(100, 49_100)).toBe(100);
+        expect(campMinArrows(100, 20_000)).toBe(40);
+        expect(campMinArrows(100, 20_000, true)).toBe(CAMP_KILL_ARROWS);
+        expect(campMinArrows(100, 100_000, true)).toBe(100);
+        expect(campMinArrows(CAMP_KILL_ARROWS, 5_000, true)).toBe(CAMP_KILL_ARROWS);
+    });
     test('campMinArrows lowers the floor for the final 1-2 kills while preserving minArrows for full trips and bone goals', () => {
         expect(campMinArrows(100, undefined)).toBe(100);
         expect(campMinArrows(100, 3_000)).toBe(30);
-        expect(campMinArrows(100, 14_000)).toBe(60);
-        expect(campMinArrows(100, 30_000)).toBe(90);
+        expect(campMinArrows(100, 14_000)).toBe(40);
+        expect(campMinArrows(100, 30_000)).toBe(60);
         expect(campMinArrows(100, 50_000)).toBe(100);
         expect(campMinArrows(100, 0)).toBe(100);
     });
