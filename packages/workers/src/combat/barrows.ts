@@ -416,13 +416,19 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         const p = me();
         return p && p.level === 0 ? tunnelNode({ x: p.worldX, z: p.worldZ }) : null;
     };
+    let lost = 0;
     /** Go through the door between two nodes. Each opened door can bring a brother or a monster. */
     const throughDoor = async (from: TunnelNode, to: TunnelNode) => {
         const door = locAt(doorTiles(from, to), /open/i);
         if (!door) {
-            await waitTicks(s, 1);
+            // The outer passages are longer than the view. Each leaf lies on the passage side of its door.
+            const leaf = doorTiles(from, to)[0]!;
+            const at = s.tick();
+            const r = await walkPath(await sessionWalker(sess), [{ ...leaf, tol: 2 }], { maxTicks: 60, stop: () => over() || attackers(BROTHER_NPCS).length > 0 || !!locAt(doorTiles(from, to), /open/i) });
+            if (!r.ok && s.tick() - at <= 1 && ++lost > 20) throw Error(`barrows: no way to the door ${leaf.x},${leaf.z}: ${r.detail}`);
             return false;
         }
+        lost = 0;
         await useLoc(door, /open/i);
         const puzzle = () => (st()?.interface?.isOpen ? puzzleAnswer(st()!.interface!.options) : null);
         await waitUntil(s, () => node() !== from || puzzle() !== null || attackers(BROTHER_NPCS).length > 0 || !alive(), { timeoutTicks: 40 });
