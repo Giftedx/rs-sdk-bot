@@ -2073,7 +2073,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // from the same bank: the difference is the kit's cost on the row. The third buys the thread of the whole route.
     ...([['thread-buy', threadOrder(CURSE_KIT_THREAD + 1), 3], ['thread-dig-kit-buy', threadAndDigKitOrder(CURSE_KIT_THREAD + 1), 9], ['all-thread-dig-kit-buy', threadAndDigKitOrder(ALL_THREAD), 14]] as const).map(([tag, step, bought]) => ({
       key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
-      scriptArgs: [step.text],
+      // The shop worker attaches no shop guard outside the live runner, so the case names the rule without the packet gate.
+      scriptArgs: [step.text.replace(' -- ', ' IRONMAN_LIVE_STAGE=1 -- ')],
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && new RegExp(`boughtTotal=${bought} `).test(s) }) as BenchCase),
     // The same visit from the palace, where Shield of Arrav ends, with and without Lowe's arrows on the way (plan-stages.ts
