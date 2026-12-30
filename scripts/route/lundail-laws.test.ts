@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLines, lundailLawLook, lundailLawWait, lundailThinWait, lundailWaited, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLines, lundailLawLook, lundailLawWait, lundailThinWait, lundailMayGoOn, lundailMayStart, lundailWaited, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -686,6 +686,19 @@ test('a hunter closes the way when he reaches a point of it before the account h
     // What he can reach only behind the account counts for nothing.
     const behind = [{ x: 3240, z: 3900 }];
     expect([lundailWayOpen({ x: 3092, z: 3957 }, true, behind), lundailWayOpen({ x: 3092, z: 3957 }, false, behind)]).toEqual([true, false]);
+});
+
+test('a hunter who does not come closes no way, and a trip on its way goes on until the logout needs the ticks', () => {
+    const lever = { x: 3154, z: 3924 }, on = { x: 3125, z: 3954 };
+    // 100 tiles south of the way. The race alone holds the trip for both.
+    const leaves = { x: 3125, z: 3854, vx: 1, vz: -2 }, comes = { ...leaves, vx: 0, vz: 2 };
+    expect([leaves, comes].map((h) => lundailWayOpen(on, true, [h]))).toEqual([false, false]);
+    expect([leaves, comes].map((h) => lundailMayStart(on, true, [h]))).toEqual([true, false]);
+    expect(lundailMayStart(lever, true, [{ x: 3000, z: 3940 }])).toBe(false);
+    // On the way the same hunter at 100 tiles stops nothing, and at 40 tiles he ends it.
+    expect([comes, { ...comes, z: 3914 }].map((h) => lundailMayGoOn(on, true, [{ ...h, age: 10 }]))).toEqual([true, false]);
+    // At a web the trip may be held, so it stops for a hunter at 55 tiles there and not between the webs.
+    expect([{ x: 3096, z: 3957 }, { x: 3115, z: 3957 }].map((at) => lundailMayGoOn(at, true, [{ x: at.x, z: 3902, age: 10 }]))).toEqual([false, true]);
 });
 
 test('a hunter near the way holds the trip in the cellar, where nobody can attack', async () => {

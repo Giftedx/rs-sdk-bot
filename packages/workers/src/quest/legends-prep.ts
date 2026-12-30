@@ -26,7 +26,7 @@ import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
 import { inShiloVillage } from '../../../core/src/trip';
 import { withWalkHold } from '../../../core/src/walk-leg';
-import { combatToken, RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
+import { combatToken, HUNTER_REACH, hunterComes, hunterTooNear, RESOURCE_SITES, siteToken, tileGap, type Mover, type ResourceSite } from '../../../core/src/site-census';
 import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -891,27 +891,38 @@ export const wildHunterError = (players: readonly string[], combat?: number): st
 /** The way between the two levers, from the east to Lundail's hut, with the ticks that the obstacle at each point takes:
  *  a web breaks on half of the cuts, and a lever moves the player 7 ticks after the click. */
 const LUNDAIL_WAY = [{ x: 3154, z: 3924, ticks: 8 }, { x: 3158, z: 3951, ticks: 8 }, { x: 3129, z: 3957, ticks: 0 }, { x: 3096, z: 3957, ticks: 14 }, { x: 3090, z: 3956, ticks: 8 }] as const;
-/** The tiles from which a spell or an arrow reaches the player. */
-const HUNTER_REACH = 10;
 /** The ticks that the account must be ahead: a feed frame is up to 10 ticks old. */
 const HUNTER_MARGIN = 15;
-const wayGap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+/** The points of the way that are still before an account at `at`. */
+function lundailWayLeft(at: { x: number; z: number }, inward: boolean): (typeof LUNDAIL_WAY)[number][] {
+    // The way goes north to the first web and then west.
+    const south = at.x > 3150 && at.z < 3951;
+    const way = LUNDAIL_WAY.filter((p, i) => (inward ? i > 0 && (i === 1 ? south : p.x < at.x) : i === 0 || (i === 1 ? !south : p.x > at.x)));
+    return inward ? way : way.reverse();
+}
 /**
  * Does the account at `at` reach the lever at the end of its way before each of `hunters` can attack it at a point of that
  * way? Both run 2 tiles a tick. A trip that goes on saves the relog and the second look at the way.
  */
 export function lundailWayOpen(at: { x: number; z: number }, inward: boolean, hunters: readonly { x: number; z: number }[]): boolean {
-    // The way goes north to the first web and then west.
-    const south = at.x > 3150 && at.z < 3951;
-    const way = LUNDAIL_WAY.filter((p, i) => (inward ? i > 0 && (i === 1 ? south : p.x < at.x) : i === 0 || (i === 1 ? !south : p.x > at.x)));
-    if (!inward) way.reverse();
+    const way = lundailWayLeft(at, inward);
     let here: { x: number; z: number } = at, ticks = 0;
     return [{ ...at, ticks: 0 }, ...way].every((p) => {
-        ticks += wayGap(here, p) / 2 + p.ticks;
+        ticks += tileGap(here, p) / 2 + p.ticks;
         here = p;
-        return hunters.every((h) => (wayGap(h, p) - HUNTER_REACH) / 2 > ticks + HUNTER_MARGIN);
+        return hunters.every((h) => (tileGap(h, p) - HUNTER_REACH) / 2 > ticks + HUNTER_MARGIN);
     });
 }
+/** Can a trip start on its way at `at`? Each hunter loses the race to the lever, or he does not come (hunterComes). */
+export const lundailMayStart = (at: { x: number; z: number }, inward: boolean, hunters: readonly Mover[]): boolean =>
+    hunters.every((h) => lundailWayOpen(at, inward, [h]) || !hunterComes(h, [at, ...lundailWayLeft(at, inward)]));
+/** The ticks that a web or a lever can hold the account. */
+const WAY_HOLD_TICKS = 8;
+/** Can a trip on its way at `at` go one tick more? Each hunter loses the race, or the logout is still done before his first hit.
+ *  `age` is the age of the hunter's tile in ticks. */
+export const lundailMayGoOn = (at: { x: number; z: number }, inward: boolean, hunters: readonly (Mover & { age: number })[]): boolean =>
+    hunters.every((h) => lundailWayOpen(at, inward, [h])
+        || !hunterTooNear(h, at, h.age, LUNDAIL_WAY.some((p) => p.ticks && tileGap(p, at) <= 4) ? WAY_HOLD_TICKS : 0));
 /** What a trip knows about the players who can attack it. */
 export interface LundailGuard {
     /** The way that the trip walks now: to the cellar, or back to Ardougne. */

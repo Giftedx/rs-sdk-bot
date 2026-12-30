@@ -9,7 +9,7 @@ import { loadOwners } from './fleet';
 import type { SpotRecord } from './gather';
 import { followWorldRoster, readWorldRoster, type RosterRow } from './roster-feed';
 import { holdForSpot, isSpotSite, readSpotRecord, spotSitePath, type SpotHoldResult } from './spot-hold';
-import { isLiveWorld, LIVE_SERVER } from './websocket-proxy';
+import { isLiveWorld, LIVE_SERVER, LIVE_TICK_MS } from './websocket-proxy';
 
 export { readWorldRoster, type RosterRow };
 
@@ -115,6 +115,41 @@ export function cheapestSite<K extends string>(ticks: Readonly<Record<K, number>
     return best;
 }
 
+/** A player on the feed. `vx` and `vz` are his tiles a tick between two looks; without them his heading is not known. */
+export interface Mover { readonly x: number; readonly z: number; readonly vx?: number; readonly vz?: number }
+type Tile = { readonly x: number; readonly z: number };
+export const tileGap = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+/** The tiles from which a spell or an arrow reaches the player. */
+export const HUNTER_REACH = 10;
+/** A hunter this near counts whatever his heading is: he turns in one tick and needs 40 ticks for these tiles. */
+const HUNTER_TURNS_WITHIN = 90;
+/** A hunter this near counts while he comes nearer. */
+const HUNTER_COMES_WITHIN = 130;
+/** Is `h` a danger for an account that starts on `way` now? One who stands, fights or runs away at a distance is not. */
+export function hunterComes(h: Mover, way: readonly Tile[]): boolean {
+    const near = (at: Tile) => Math.min(...way.map(p => tileGap(at, p))), now = near(h);
+    if (now <= HUNTER_TURNS_WITHIN || now > HUNTER_COMES_WITHIN) return now <= HUNTER_TURNS_WITHIN;
+    if (h.vx === undefined || h.vz === undefined) return true;
+    // Half a tile a tick nearer, over the 10 ticks of one feed frame.
+    return near({ x: h.x + 10 * h.vx, z: h.z + 10 * h.vz }) < now - 5;
+}
+/** The ticks for the click on the logout, its answer and one late frame of the game. */
+const HUNTER_LOGOUT_TICKS = 8;
+/** Can `h` hit an account at `at` before its logout is done? `age` is the age of his tile in ticks, and `busy` the ticks that an
+ *  obstacle can hold the account. Both sides of the gap close at most 2 tiles a tick for him; the account is seen again each tick. */
+export const hunterTooNear = (h: Mover, at: Tile, age: number, busy = 0): boolean =>
+    tileGap(h, at) <= HUNTER_REACH + 2 * (age + HUNTER_LOGOUT_TICKS + busy);
+/** The ends of the way between the levers of the Wilderness course (workers/src/quest/legends-prep.ts onLundailWay). */
+const LUNDAIL_WAY_ENDS: readonly Tile[] = [{ x: 3158, z: 3951 }, { x: 3090, z: 3956 }];
+/** The way that a stopped Lundail trip has before it, from the ` at=x,z,level` of its result, or undefined for another place. */
+export function lundailWayOf(result: string): readonly Tile[] | undefined {
+    const m = result.match(/\sat=(\d+),(\d+),0(?=\s|$)/), x = Number(m?.[1]), z = Number(m?.[2]);
+    return m && x >= 3085 && x <= 3165 && z >= 3915 && z <= 3965 ? [{ x, z }, ...LUNDAIL_WAY_ENDS] : undefined;
+}
+/** The looks at the hunters of a way: this many in a row with none who comes, this far apart. Two looks give a heading. */
+const WAY_LOOKS = 3;
+const WAY_LOOK_MS = 15_000;
+
 /** The longest logged-out wait for a camped site to clear. After it the rerun logs in as before. */
 export const SITE_GATE_MAX_MS = 30 * 60_000;
 /**
@@ -139,7 +174,7 @@ export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> =
 export const SITE_CLEARED_ENV = 'SITE_CLEARED';
 
 export type SiteGateEnd = 'clear' | 'timeout' | 'feed-error' | 'stopped';
-export type SiteGateResult = { end: SiteGateEnd; samples: number; waitedMs: number; others: string[]; error?: string };
+export type SiteGateResult = { end: SiteGateEnd; samples: number; waitedMs: number; others: string[]; error?: string; /** The players of the box at the last look, with tile and tiles a tick, when a `way` was watched. */ seen?: string[] };
 
 export interface SiteGateOptions {
     site: ResourceSite;
@@ -149,6 +184,8 @@ export interface SiteGateOptions {
     read?: () => Promise<RosterRow[]>;
     /** Waits `ms` logged out; it returns early when `stop` is true. */
     sleep: (ms: number) => Promise<void>;
+    /** Only a player who comes to this way holds the login (hunterComes), not each one in the box of the site. */
+    way?: readonly { readonly x: number; readonly z: number }[];
     now?: () => number;
     maxMs?: number;
     intervalMs?: number;
@@ -166,14 +203,28 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
     const now = o.now ?? Date.now;
     const killers = KILLER_SITES.has(o.site), maxErrors = killers ? KILLER_FEED_ERRORS : 1;
     const maxMs = o.maxMs ?? (killers ? KILLER_GATE_MAX_MS : SITE_GATE_MAX_MS);
-    const intervalMs = Math.max(1, o.intervalMs ?? SITE_GATE_INTERVAL_MS);
+    const intervalMs = Math.max(1, o.intervalMs ?? (o.way ? WAY_LOOK_MS : SITE_GATE_INTERVAL_MS));
+    const looks = o.way ? WAY_LOOKS : SITE_CLEAR_LOOKS[o.site] ?? 1;
     const start = now();
+    let before = new Map<string, { x: number; z: number; at: number }>(), seen: string[] | undefined;
+    /** The players of `names` who come to the way, by their tiles now and at the look before. */
+    const comers = (rows: readonly RosterRow[], names: readonly string[], way: readonly Tile[]): string[] => {
+        const at = now(), movers = new Map(rows.map(([, name, x, z]): [string, Mover] => {
+            const old = before.get(name), ticks = old ? (at - old.at) / LIVE_TICK_MS : 0;
+            return [String(name), ticks > 0 && ticks <= 60 ? { x, z, vx: (x - old!.x) / ticks, vz: (z - old!.z) / ticks } : { x, z }];
+        }));
+        before = new Map(rows.map(([, name, x, z]) => [String(name), { x, z, at }]));
+        seen = names.map(n => { const m = movers.get(n)!; return `${n} ${m.x},${m.z}${m.vx === undefined ? '' : ` ${m.vx.toFixed(1)},${m.vz!.toFixed(1)}`}`; });
+        return names.filter(n => hunterComes(movers.get(n)!, way));
+    };
     let samples = 0;
     let others: string[] = [], empty = 0, errors = 0;
     for (;;) {
         if (o.stop?.()) return { end: 'stopped', samples, waitedMs: now() - start, others };
         try {
-            others = playersIn(await read(), siteBox(o.site, o.combat), o.exclude);
+            const rows = await read();
+            others = playersIn(rows, siteBox(o.site, o.combat), o.exclude);
+            if (o.way) others = comers(rows, others, o.way);
             errors = 0;
         } catch (e) {
             // An unread site is not an empty one.
@@ -186,8 +237,9 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
         }
         samples++;
         empty = others.length > (siteBox(o.site).room ?? 0) ? 0 : empty + 1;
-        if (empty >= (SITE_CLEAR_LOOKS[o.site] ?? 1)) return { end: 'clear', samples, waitedMs: now() - start, others };
-        if (now() - start + intervalMs > maxMs) return { end: 'timeout', samples, waitedMs: now() - start, others };
+        const told = seen ? { seen } : {};
+        if (empty >= looks) return { end: 'clear', samples, waitedMs: now() - start, others, ...told };
+        if (now() - start + intervalMs > maxMs) return { end: 'timeout', samples, waitedMs: now() - start, others, ...told };
         await o.sleep(intervalMs);
     }
 }
@@ -256,8 +308,9 @@ export async function gateRerunLogin(o: {
         ...(o.sides ? { sides: o.sides } : {}),
         ...(o.readSpot ? { spotter: () => o.readSpot!(now())?.by } : {}),
     });
+    const way = site === 'wild-course' ? lundailWayOf(o.result) : undefined;
     const gate = await waitSiteClear({
-        site, exclude, sleep: o.sleep, combat: parseCombatToken(o.result),
+        site, exclude, sleep: o.sleep, combat: parseCombatToken(o.result), ...(way ? { way } : {}),
         ...(o.stop ? { stop: o.stop } : {}), ...(o.read ? { read: o.read } : {}), ...(o.now ? { now: o.now } : {}),
     });
     if (gate.end === 'stopped' || !isSpotSite(site)) return { site, ...gate };
