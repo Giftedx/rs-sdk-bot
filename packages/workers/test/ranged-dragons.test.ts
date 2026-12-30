@@ -524,6 +524,15 @@ describe('ranged-dragons camp idle', () => {
         expect(selectCampTarget([fresh, left], profile, 1)?.index).toBe(1416);
     });
 
+    test('a run that starts between the gate and the safespot with its kit walks on to the safespot', () => {
+        const inv = [{ id: ANTIDRAGON_SHIELD_ID, count: 1 }, { id: 373, count: 1 }];
+        const eq = [{ id: MAGIC_SHORTBOW_ID, count: 1, slot: 3 }, { id: 884, count: 400, slot: 13 }];
+        const from = (worldX: number, worldZ: number) => campResumeArrow({ arrow: 'iron_arrow', minArrows: 100 }, { worldX, worldZ, level: 0 }, inv, eq, 99);
+        for (const [x, z] of [[2904, 9803], [2923, 9803], [2913, 9803], [2904, 9808]] as const) expect(from(x, z)).toMatchObject({ id: 884, count: 400 });
+        // Before the gate, on the way from the ladder, and at the bank.
+        for (const [x, z] of [[2924, 9803], [2889, 9831], [2885, 9797], [2945, 3368]] as const) expect(from(x, z)).toBeUndefined();
+    });
+
     test('a run that starts on the safespot with its kit resumes there', () => {
         const at = { worldX: 2904, worldZ: 9808, level: 0 };
         const inv = [{ id: ANTIDRAGON_SHIELD_ID, count: 1 }, { id: DUSTY_KEY_ID, count: 1 }, { id: 373, count: 1 }];

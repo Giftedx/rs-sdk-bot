@@ -24,7 +24,7 @@ import { TBWT_SPEARS } from '../quest/sweep-plan';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
-import { BLACK_ARROWS, TRIP_HOMES, blueTripResumes, combatTrip, homeTeleport, type CombatKit, type TripHome } from './trip-kit';
+import { BLACK_ARROWS, TRIP_HOMES, combatTrip, homeTeleport, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
@@ -1872,7 +1872,11 @@ export async function campBlueDragonKills(
     };
 }
 
-// The arrows a run can shoot from where it stands: on the multi-combat safespot with the bow, the shield, a quiver of
+/** The ground of the blue dragons from the inside of the key gate (2923,9803) to the safespot, as the trip walks it. */
+export const inBlueDragonRoom = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 0 && p.worldX >= 2901 && p.worldX <= 2923 && p.worldZ >= 9800 && p.worldZ <= 9811;
+
+// The arrows a run can shoot from where it stands: on the multi-combat safespot or on the way there from the gate, with the bow, the shield, a quiver of
 // at least MIN_ARROWS of the chosen arrow, room for loot and HP or food for the camp. Undefined sends the run to the bank.
 export function campResumeArrow(
     o: Pick<RangedDragonsOptions, 'arrow' | 'minArrows'>,
@@ -1881,7 +1885,7 @@ export function campResumeArrow(
     eq: readonly { id: number; count: number; slot: number }[],
     hp: number,
 ): { id: number; name: BlueArrowName; count: number } | undefined {
-    if (!p || !blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, p)) return undefined;
+    if (!p || !inBlueDragonRoom(p)) return undefined;
     const has = (id: number) => countById(inv, id) + countById(eq, id) > 0;
     if (!has(MAGIC_SHORTBOW_ID) || !has(ANTIDRAGON_SHIELD_ID) || inv.length > 26) return undefined;
     if (hp < CAMP_EAT_TO_HP && !inv.some(i => BLUE_DRAGON_FOOD_ID_SET.has(i.id))) return undefined;
@@ -1962,7 +1966,8 @@ export async function runRangedDragons(
     };
 
     // A rerun that logs in on the safespot with the kit carried shoots at once: the first trip banks on its way out.
-    const resume = currentXp() < targetXp ? campResumeArrow(opts, s.sdk.getState()?.player, s.sdk.getInventory(), s.sdk.getEquipment(), s.sdk.getSkill('Hitpoints')?.level ?? 0) : undefined;
+    const carried = currentXp() < targetXp ? campResumeArrow(opts, s.sdk.getState()?.player, s.sdk.getInventory(), s.sdk.getEquipment(), s.sdk.getSkill('Hitpoints')?.level ?? 0) : undefined;
+    const resume = carried && await returnToCampSafe(s, BLUE_DRAGON_MULTI_SAFE, stop) ? carried : undefined;
     let stock: StockMap = combineStock([], s.sdk.getInventory(), s.sdk.getEquipment());
     if (resume) console.log('RANGED_DRAGONS_RESUME ' + JSON.stringify({ arrow: resume.name, arrows: resume.count }));
     else {

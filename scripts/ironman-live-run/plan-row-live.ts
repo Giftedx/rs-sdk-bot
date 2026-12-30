@@ -84,10 +84,9 @@ import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/wor
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
-import { BLUE_DRAGON_MULTI_SAFE, campArrowsAtArmourVisit } from '../../packages/workers/src/combat/ranged-dragons';
+import { campArrowsAtArmourVisit, inBlueDragonRoom } from '../../packages/workers/src/combat/ranged-dragons';
 import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
-import { blueTripResumes } from '../../packages/workers/src/combat/trip-kit';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
@@ -577,7 +576,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
         // A dropped session at the camp goes on from its safespot (campResumeArrow). The way to Lowe and back takes about
         // 450 ticks, and a refill of the camp 106 to 547 only if the arrows run out.
-        if (owned >= CAMP_START_ARROWS && view.pos && blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, { worldX: view.pos.x, worldZ: view.pos.z, level: view.pos.level })) {
+        if (owned >= CAMP_START_ARROWS && view.pos && inBlueDragonRoom({ worldX: view.pos.x, worldZ: view.pos.z, level: view.pos.level })) {
             return { run: false, why: `at the camp with ${owned} arrows` };
         }
         const goal = campArrowGoal(view.skills.Ranged ?? 0, parseStep(step.text).env.CAMP_BONES === '0' ? 0 : prayerBonesShort(view));
