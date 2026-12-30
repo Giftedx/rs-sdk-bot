@@ -2549,6 +2549,14 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...Array.from({ length: 8 }, () => [329, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && s.includes('exit=logout')
         && !/MILESTONE (start|katrine|grubor|misc key|grip keys) /.test(s) },
+    // A death at %heroquest 11 before Grip's keys: the main comes by ship and goes in by Garv's door for the second time.
+    { key: 'extra:hero-resume-mansion-died', notSolo: 'the partner stands in the side room of the mansion', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
+      presetConfig: { ...PRESETS.quest_hero!, position: { x: 2662, z: 3284, level: 0 }, coins: 400, varps: { ...PRESETS.quest_hero!.varps, 188: 11 },
+        equipment: [[1165, 0], [1125, 4], [1077, 7], [1580, 9]].map(([id, slot]) => ({ id: id!, count: 1, slot: slot! })),
+        inventory: [[307, 1], [313, 25], [97, 1], [1511, 1], [590, 1], [563, 8], [556, 44], [554, 11], [555, 9],
+          ...Array.from({ length: 7 }, () => [329, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && /plan=gripKill/.test(s) && /^MILESTONE grip keys /m.test(s) },
     // A partner left in the side room without its kit and without a law rune walks out the Phoenix way (side door, panel,
     // kitchen door: quest-hero.ts leaveKaramja), takes the customs ship with the coins of its pack (live Mightyrod held
     // 270), banks and stages again.
