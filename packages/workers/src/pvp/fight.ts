@@ -22,7 +22,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { tickWaits } from '../../../core/src/tick-stream';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
-import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
+import { armourDefence, GuardHedge, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
 import { Spells } from '../../../../vendor/rs-sdk/sdk/spells';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
@@ -406,6 +406,11 @@ export const HOLD_IMPACT: readonly number[] = [179, 180, 181], SPLASH_IMPACT = 8
 export const STUNNED_SHOVE_SPOTANIM = 254;
 // The hold spell of each impact graphic (magic_combat_spells.dbrow spotanim_target): its freeze_time sets the hold.
 export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind };
+/** Whether the player at `index` starts an attack animation on the tick that the client shows now. */
+export function startsAttack(client: unknown, index: number, isAttack: (anim: number) => boolean = isCombatAttackAnim): boolean {
+    const p = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[index];
+    return !!p && (p.primaryAnim ?? -1) >= 0 && (p.primaryAnimCycle ?? 0) === 0 && (p.primaryAnimFrame ?? 0) === 0 && isAttack(p.primaryAnim!);
+}
 export function observePlayer(client: unknown, index: number): Observed | null {
     const p = (client as { players?: ({ headicons?: number; appearance?: ArrayLike<number>; health?: number; totalHealth?: number; spotanimId?: number } | null)[] } | undefined)?.players?.[index];
     if (!p) return null;
@@ -1066,6 +1071,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     let target: NearbyPlayer | undefined, rubbed = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
     const predictor = new StylePredictor();
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
+    // guardRead: the opponent's last attack, what each rule said before it, and the choice that stands until the next one.
+    let oppAttackAt = -1, guardPick: Style | null = null, guardAdvice: Record<string, Style> | null = null;
+    const hedge = new GuardHedge();
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
     // case (hunt, roam, army) repeats on its seed; a live run keeps Math.random.
     const benchSeed = o.mixSeed === undefined && process.env.BENCH_SEED !== undefined
@@ -1491,8 +1499,12 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             const shown = weaponStyle(seen.worn[3]);
             predictor.observe(shown);
             if (shown !== oppStyle) { oppStyle = shown; oppChangedAt = now; }
+            if (o.guardRead && startsAttack(s.client, target!.index)) {
+                if (guardAdvice) hedge.score(guardAdvice, shown);
+                oppAttackAt = now; guardPick = null; guardAdvice = null;
+            }
         }
-        const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
+        const oppDue = (o.guardRead && oppAttackAt >= 0 ? oppAttackAt : oppChangedAt) + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
         let countered: Style | null = null;
         if (o.counterRead && shownGuard && predictor.seen().size === 2) {
@@ -1503,7 +1515,13 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             }
             if (otherCount === 1) countered = otherStyle;
         }
-        const predicted = o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
+        const guardDue = !!o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1));
+        if (o.guardRead && guardDue && !guardPick && oppStyle) {
+            const next = predictor.predict();
+            guardAdvice = { held: oppStyle, order: next ?? oppStyle, ...(countered && shownGuard ? { turn: countered, stay: shownGuard } : {}) };
+            guardPick = o.guardRead === 'hedge' ? hedge.pick(guardAdvice, rand) : countered ?? next;
+        }
+        const predicted = !guardDue ? null : o.guardRead ? guardPick : countered ?? predictor.predict();
         const pluralityStyle = (list: readonly NearbyPlayer[]) => {
             const n = new Map<Style, number>();
             for (const p of list) { const w = observePlayer(s.client, p.index); const st = weaponStyle(w?.worn[3]); n.set(st, (n.get(st) ?? 0) + 1); }

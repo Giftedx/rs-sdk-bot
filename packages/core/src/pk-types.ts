@@ -67,6 +67,12 @@ export type FightOptions = {
     // counterRead: with predictPrayer, against an opponent that has shown two styles, predict the style our overhead
     // does not show now (see the loop). Off by default.
     counterRead?: boolean;
+    // guardRead: with predictPrayer, choose the style to pray against once for each attack of the opponent, snapLead
+    // ticks before the attack is due (from its last attack animation), and keep it until the attack comes. Unset, the
+    // choice is made again on every tick of that window, and with counterRead it then turns each tick: the style our
+    // overhead does not show is another one after each switch. 'latch' keeps the choice of the rules above; 'hedge'
+    // learns in the fight which rule reads this opponent (GuardHedge in pk-read.ts).
+    guardRead?: 'latch' | 'hedge';
     // adaptStyles: learn from the overhead each attack met whether to attack with a style the opponent's overhead does
     // not show or with the one it shows (see the loop). Off by default.
     adaptStyles?: boolean;

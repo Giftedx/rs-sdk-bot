@@ -64,6 +64,27 @@ export class StylePredictor {
     seen(): Set<Style> { return new Set([...(this.last ? [this.last] : []), ...this.counts.keys()]); }
 }
 
+/**
+ * Chooses the style to pray against from several rules at once. After each attack of the opponent every rule is scored
+ * on the style that came, so a rule that reads this opponent takes the weight, and against one that reads us back the
+ * choice stays a mixed one. The pick is random by weight: a fixed pick is what such an opponent learns.
+ */
+export class GuardHedge {
+    private weight = new Map<string, number>();
+    pick(advice: Readonly<Record<string, Style>>, rand: () => number): Style {
+        const rules = Object.entries(advice), total = rules.reduce((sum, [rule]) => sum + (this.weight.get(rule) ?? 1), 0);
+        let left = rand() * total;
+        for (const [rule, style] of rules) if ((left -= this.weight.get(rule) ?? 1) < 0) return style;
+        return rules.at(-1)![1];
+    }
+    score(advice: Readonly<Record<string, Style>>, came: Style): void {
+        const next = Object.entries(advice).map(([rule, style]) => [rule, (this.weight.get(rule) ?? 1) * (style === came ? 1 : 0.7)] as const);
+        const mean = next.reduce((sum, [, w]) => sum + w, 0) / next.length;
+        // A share of the mean keeps every rule alive for an opponent that changes its way during the fight.
+        for (const [rule, w] of next) this.weight.set(rule, 0.95 * w / mean + 0.05);
+    }
+}
+
 export type StyleArm = 'avoid' | 'into';
 
 /** Tracks decayed guarded rates across `avoid` vs `into` attack selection policies. */
