@@ -558,7 +558,11 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (seenSplats?.splats.length && !poisonOnly) lastHitTick = now;
         if (lastHp !== undefined && h.hp < lastHp) {
             if (poisonOnly) lastPoisonTick = now;
-            else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
+            else {
+                drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now;
+                // A boost that ends takes 1 point with no splat, and no attacker did that.
+                if (seenSplats?.splats.length || lastHp - h.hp > 1 || lastHp <= h.max) lastHitTick = now;
+            }
         }
         lastHp = h.hp;
         while (drops.length && now - drops[0]!.tick > HIT_WINDOW) drops.shift();
@@ -833,7 +837,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,
-        attackerHitAt: () => stopped || !readsSplats ? undefined : Math.max(lastHitTick, lastDropTick),
+        attackerHitAt: () => stopped || !readsSplats ? undefined : lastHitTick,
         stop,
     };
     activeFloors.add(handle);

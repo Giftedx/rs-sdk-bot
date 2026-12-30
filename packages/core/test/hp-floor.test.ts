@@ -1139,6 +1139,11 @@ test('the floor gives the last hit of an attacker, and poison leaves it as it is
     expect(floor.attackerHitAt()).toBe(6);
     f.advance(4); splat(0, 0); f.advance();
     expect(floor.attackerHitAt()).toBe(21);
+    // A boost that ends takes 1 point with no splat. A larger fall with no splat still counts as a hit.
+    f.w.hp = 105; f.advance(3); f.hit(1); f.advance();
+    expect(floor.attackerHitAt()).toBe(21);
+    f.hit(2); f.advance();
+    expect(floor.attackerHitAt()).toBe(26);
     floor.stop();
     expect(floor.attackerHitAt()).toBeUndefined();
 });
