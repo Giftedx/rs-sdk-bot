@@ -215,3 +215,11 @@ export async function takeTreusRewardKey<K>(opts: {
     }
     return opts.hasKey();
 }
+
+/**
+ * Whether Protect from Missiles stays on for the whole time in the Treus room: a pickaxe then hits up to 10, not 15
+ * (hauntedmine_boss_ghost.rs2). No attack reaches `home`, so the prayer rests there. A steady protection takes one
+ * prayer point in 5 ticks.
+ */
+export const treusSteadyPrayer = (at: { x: number; z: number }, home: { x: number; z: number }, points: number): boolean =>
+    points > 0 && at.x < 2799 && (at.x !== home.x || at.z !== home.z);
