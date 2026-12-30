@@ -131,6 +131,8 @@ const CHEST_JUNK = [179, 229, 1831];
 const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];
 const WATERSKINS = [1823, 1825, 1827, 1829];
 const CHOCOLATE_SLICE = 1901;
+/** The goods of Eblis that the script finds on its way. */
+const BESIDE_THE_WAY: readonly number[] = [ITEM.bones, ITEM.charcoal, ITEM.ashes];
 const SWEETS = [ITEM.applePie, 2335, ITEM.cake, 1893, 1895, ITEM.chocolateCake, 1899, 1901, 1973, 2325, 2333, 1955, 1963, 2108];
 const MASKS = [ITEM.gasMask, ITEM.faceMask];
 
@@ -409,6 +411,8 @@ try {
         }
         if (where && inKharidDesert(where) !== south() && !south()) await q.travel(`${label} bank`, { ...where, tol: 3 });
         await shut();
+        // A meal trip ends in Catherby, and the walk of a bank stop has no way over the Salve.
+        if (where && isMorytaniaTile(where) && !isMorytaniaTile({ x: x(), z: z(), level: q.lvl() })) await go(`${label} bank`, { ...where, tol: 4 });
         bank = await openBankChecked(p, label, where);
         const stock = (id: number) => bank?.[id] ?? 0;
         // Bad luck at the chest of Laheeb can eat the whole stock, and no part with a fight or a trap starts without a meal.
@@ -638,6 +642,9 @@ try {
             await load('desert start', desertKit(), 4, SHANTAY_BANK);
             // The dagger killed no ice troll in 120 ticks, and nobody measured it on Damis. Before the first talk a stop costs nothing, and the goods steps run again.
             if (!runesLast(state(), owned(ITEM.deathRune), owned(FIRE_BOLT.key))) await q.fail(`the runes do not last: ${owned(ITEM.deathRune)} death, ${owned(FIRE_BOLT.key)} chaos`);
+            // The rune store has no blood rune on 9 of 21 live looks (live-shelves.json magicguildshop), and no step buys one inside the quest.
+            const lack = ingredientsLeft(state()).filter(n => !BESIDE_THE_WAY.includes(n.id) && owned(n.id) + owned(n.cert) < n.count);
+            if (lack.length) await q.fail(`the goods of Eblis lack ${lack.map(n => `${itemName(n.id) ?? n.id} x${n.count - owned(n.id) - owned(n.cert)}`).join(', ')}`);
             return talk('archaeologist', NPC.archaeologist, ARCHAEOLOGIST, [/^Do you have any quests/i, /^Yes, I'll help you/i], () => state().stage >= TREASURE.etchings);
         }
         if (s.stage < TREASURE.translation) {
