@@ -128,11 +128,13 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
     return missing;
 }
 
-// The tomb takes 9 to 11 points. The East Ardougne altar is on the way to it, and from the tomb it is a trip of its own.
-// So the points of the tomb and of the crate trip come from the stop before the tomb. In the falls three spider attacks and
-// the steady prayer of the crate trip leave 4 of 47 points and 2 of 34, and the crossing prays again in both cases.
+// The East Ardougne altar is on the way to the tomb, and from the tomb it is a trip of its own (about 140 ticks more). So
+// the points of the tomb and of the crate trip come from the stop before the tomb. The tomb takes about 15 of 47. In the
+// falls three spider attacks halve the rest, and the crossing prays again with 47 points at the start as with 32.
 export const WATERFALL_TOMB_PRAYER = 43;
-export const WATERFALL_FALLS_PRAYER = 32;
+export const WATERFALL_FALLS_PRAYER = 28;
+/** The points of about 75 ticks with Protect from Melee, a fifth of a point each, and a reserve. */
+const TOMB_STEADY_PRAYER = 20;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
@@ -1097,6 +1099,8 @@ try {
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
         const tombFrom = T();
+        // Steady through the tomb: a pulse is off between the attacks, and two moss giants together hit 10 of 10 Hitpoints.
+        const tombCover = canPfm() && prayerPoints() >= TOMB_STEADY_PRAYER && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
         hpFloorOf(s)?.configure({ plannedLowHp: () => tombGoesOn(st(), hasPlainFood(inv())) });
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
@@ -1120,6 +1124,7 @@ try {
         await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
+        tombCover?.release();
         console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
