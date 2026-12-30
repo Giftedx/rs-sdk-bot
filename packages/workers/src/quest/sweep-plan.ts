@@ -3019,9 +3019,9 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
 // rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
 // buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
-// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+// pickaxe in the bank). With no usable pickaxe owned, a bronze one takes the place.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
-    withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
+    withOwnedTool(base, [...owned, { id: 1265, count: 1 }], mining, PICKAXE_LEVEL);
 // Lost City drops only the bronze axe after Shamus. A substitute stays in
 // the pack and the monk refuses passage. Source a bronze axe when short.
 export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>

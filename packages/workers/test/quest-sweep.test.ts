@@ -3714,9 +3714,9 @@ test("an owned pickaxe takes the preset rune pickaxe's place when the Mining lev
  expect([...withOwnedPickaxe(base,[{id:1265,count:1}],15)]).toEqual([[2325,1],[2351,2],[1265,1]]);
  // The best usable one wins; a rune pickaxe at Mining 20 is not usable, the steel one is.
  expect(withOwnedPickaxe(base,[{id:1265,count:1},{id:1269,count:1},{id:1271,count:1}],20).has(1269)).toBe(true);
- // The preset's own pickaxe owned, or no pickaxe owned: the preset stays.
+ // The preset's own pickaxe owned: it stays. A death took the only pickaxe: a bronze one, not a rune one for 96,000 coins.
  expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
- expect([...withOwnedPickaxe(base,[],50)]).toEqual([...base]);
+ expect([...withOwnedPickaxe(base,[],50)]).toEqual([[2325,1],[2351,2],[1265,1]]);
 });
 
 test('a rolled quest step packs the tries for its level: the Tourist Trap dart feathers', async () => {
