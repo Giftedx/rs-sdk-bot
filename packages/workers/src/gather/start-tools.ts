@@ -1,5 +1,6 @@
 // The tools of the start kit that a death can take (strict-start.ts prints the kit), and the way to a new one: the nearest
-// ground spawn or shop, on the account's own coins. A row that finds no such tool in the pack and the bank calls replaceTool.
+// ground spawn or shop, on the account's own coins. A row that passes a source on its way calls replaceTool itself. For each
+// other stop, the row runner reads the tool with lostTool, plays scripts/route/start-tool.ts and then the step again.
 import { accountOf, getWorld } from '../../../core/src/bot';
 import { gatherItems, openTiles } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -10,15 +11,24 @@ import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { MINING_PICKAXES_DESC, WOODCUTTING_AXES_DESC } from './tools';
 
-/** `ids`: every item that does the job, best first. `replace`: the cheapest one, with its name in the shop index. */
+/**
+ * `ids`: every item that does the job, best first. `replace`: the cheapest one, with its name in the shop index. `stop`: the
+ * words of a row script that ends because the account has none.
+ */
 export const START_TOOLS = {
-    pickaxe: { ids: MINING_PICKAXES_DESC, replace: 1265, item: 'bronze_pickaxe' },
-    axe: { ids: WOODCUTTING_AXES_DESC, replace: 1351, item: 'bronze_axe' },
-    tinderbox: { ids: [590], replace: 590, item: 'tinderbox' },
-    hammer: { ids: [2347], replace: 2347, item: 'hammer' },
-    knife: { ids: [946], replace: 946, item: 'knife' },
-} as const satisfies Record<string, { ids: readonly number[]; replace: number; item: string }>;
+    pickaxe: { ids: MINING_PICKAXES_DESC, replace: 1265, item: 'bronze_pickaxe', stop: /\b(?:no|missing) (?:usable |eligible owned native )?pickaxe\b/i },
+    axe: { ids: WOODCUTTING_AXES_DESC, replace: 1351, item: 'bronze_axe', stop: /\bno (?:(?:owned )?woodcutting |bronze )?axe\b/i },
+    tinderbox: { ids: [590], replace: 590, item: 'tinderbox', stop: /\b(?:no|an owned|needs a) tinderbox\b|\btinderbox (?:unaffordable|shop observed empty)\b/i },
+    hammer: { ids: [2347], replace: 2347, item: 'hammer', stop: /\bno hammer in (?:the )?(?:pack|bank)\b/i },
+    knife: { ids: [946], replace: 946, item: 'knife', stop: /\bno (?:slash weapon or )?knife\b(?! reset)|\bneeds (?:a )?knife and\b/i },
+    bucket: { ids: [1925], replace: 1925, item: 'bucket_empty', stop: /\bno bucket for\b/i },
+} as const satisfies Record<string, { ids: readonly number[]; replace: number; item: string; stop: RegExp }>;
 export type StartTool = keyof typeof START_TOOLS;
+export const isStartTool = (name: string | undefined): name is StartTool => name !== undefined && Object.hasOwn(START_TOOLS, name);
+
+/** The tool that a failed step names as missing, or undefined for a stop with another cause. */
+export const lostTool = (result: string): StartTool | undefined =>
+    /^RESULT ok\b/.test(result) ? undefined : (Object.keys(START_TOOLS) as StartTool[]).find(t => START_TOOLS[t].stop.test(result));
 
 /** Coins that pay each tool in each shop. The caller takes them from the bank: with none, only a spawn is left. */
 export const TOOL_COINS = 30;
