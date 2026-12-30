@@ -104,6 +104,25 @@ test('a cast that delays the player costs the walk no tick and sees no click bef
     for (const c of casts) expect(w.inputs.filter(i => i.tick >= c.tick && i.tick < c.tick + 5)).toEqual([]);
 });
 
+test('open ground, where the client search ends 10 steps away, still gives a cast its 12 tiles', async () => {
+    const w = road(), probes: (number | undefined)[] = [];
+    // canReachLocal looks at 400 tiles unless the caller asks for more: a square of 10 steps in the open.
+    w.deps.reach = (to, opts) => { probes.push(opts?.maxTiles); return Math.abs(to.x - w.at()) <= (Math.sqrt(opts?.maxTiles ?? 400) - 1) / 2; };
+    let casts = 0;
+    w.deps.weave = left => { if (left < 6) return 0; casts++; return 5; };
+    const r = await run(w, 3200);
+    expect(r.ok).toBe(true);
+    expect(casts).toBeGreaterThanOrEqual(10);
+    expect(r.clicks).toBeLessThan(30);
+    // A walk with no cast keeps the cheap search.
+    probes.length = 0;
+    w.deps.weave = undefined;
+    const plain = road();
+    plain.deps.reach = (_to, opts) => { probes.push(opts?.maxTiles); return true; };
+    await run(plain, 3200);
+    expect(new Set(probes)).toEqual(new Set([undefined]));
+});
+
 test('no cast starts beside a hunter, in a fight, in the Wilderness, on tiles that cost Hitpoints or before a shut door', async () => {
     for (const block of [
         (d: PathDeps) => { d.hunters = () => [{ x: 3040, z: 3230, r: 3 }]; },

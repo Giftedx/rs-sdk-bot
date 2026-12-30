@@ -43,7 +43,7 @@ export interface PathDeps {
     // Eats one piece of pack food (sessionWalker: bot.eatFood), for a walk that must eat before its first step.
     eat?(): Promise<unknown>;
     // Whether the client can walk from the bot's tile to `to` in its loaded scene (reach.ts); null when unknown.
-    reach?(to: { x: number; z: number; level: number }, opts?: { adjacentOk?: boolean }): boolean | null;
+    reach?(to: { x: number; z: number; level: number }, opts?: { adjacentOk?: boolean; maxTiles?: number }): boolean | null;
     // A paid crossing at this door tile (travel.ts fareCrossings): its Open starts a dialogue that takes the fare.
     // With `dialog` and `answer` the walk answers its choices; `coins` is the pack's coins, null when unknown.
     fare?(level: number, loc: PathTile): { coins: number; choices: readonly string[]; label: string; waived?: boolean } | null;
@@ -98,6 +98,9 @@ function freeTiles(from: PathTile, tiles: readonly PathTile[], idx: number, end:
 }
 // The tiles left of the last click at which a weaving walk clicks again, so that the next cast has a full route.
 const WEAVE_RECLICK = 12;
+// The tiles that the client search looks at for a click of a weaving walk: each tile within the default 20 steps. The
+// default of 400 (reach.ts) ends 10 steps away on open ground, and a cast needs 12 tiles after the first step.
+const WEAVE_REACH = 41 * 41;
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const tileKey = (x: number, z: number) => (x + 131072) * 262144 + (z + 131072);
 // Open chests and cupboards are not route edges. Legacy path adapters omit names;
@@ -333,7 +336,8 @@ function selectClickIndex(
         else if (!inside && held < HOLD && !squares.some(holdsGoal)) return -1;
     }
     if (!deps.reach) return top;
-    for (let i = top; i > Math.max(0, idx); i--) if (deps.reach({ ...tiles[i]!, level }) !== false) return i;
+    const probe = deps.weave ? { maxTiles: WEAVE_REACH } : undefined;
+    for (let i = top; i > Math.max(0, idx); i--) if (deps.reach({ ...tiles[i]!, level }, probe) !== false) return i;
     return top;
 }
 
