@@ -1557,6 +1557,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_ikov!, position: { x: 2654, z: 9767, level: 0 }, varps: { ...PRESETS.quest_ikov!.varps, 26: 10 },
         equipment: [...(PRESETS.quest_ikov!.equipment ?? []), { id: 86, count: 1, slot: 2 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10,.*"inPlace":true/m.test(s) && /^MILESTONE 100 /m.test(s) } as BenchCase,
+    // A death took the pendant of Armadyl: the guardian in the temple gives another.
+    { key: 'extra:sweep-ikov-lost-pendant', script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_ikov!, position: { x: 2618, z: 3332, level: 0 }, inventory: [], varps: { ...PRESETS.quest_ikov!.varps, 26: 70 }, bank: PRESETS.quest_ikov!.inventory ?? [] },
+      pass: s => ok(s) && /^IKOV_PENDANT_AGAIN/m.test(s) },
     ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
       ['resume-s10-spawn', [{ id: 590, count: 1 }], /^QUEST_SWEEP_GATHER .*"item":33,"how":"spawn"/m, /^QUEST_SWEEP_LIGHT /m]] as const).map(([mode, banked, has, hasNot]) =>
       ({ key: `extra:sweep-ikov-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
