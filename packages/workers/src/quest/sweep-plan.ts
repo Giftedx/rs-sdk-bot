@@ -1285,6 +1285,12 @@ export function ikovExcessMeals(
 export const shopCoinTake = (shopCoins: number, packCoins: number, plannedCoins: number, questCoins: number) =>
     Math.max(0, shopCoins - Math.max(0, packCoins + plannedCoins - questCoins));
 
+/**
+ * The coins that a sweep asks for when it stops short of them. With no shop to pay it goes on from the fares of the trip,
+ * so it asks for no more: 60 coins are 20 Men and 120 are 40.
+ */
+export const shortCoins = (take: number, floorTake: number, buys: number) => (buys ? take : Math.min(take, floorTake));
+
 export function bareDeposits(
     quest: string,
     pack: readonly Item[],

@@ -196,6 +196,7 @@ import {
     stageQuestTeleRunes,
     sellersByTravel,
     shopCoinTake,
+    shortCoins,
     shopPlan,
     slotNeed,
     slotsFor,
@@ -2762,7 +2763,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const bankCoins = countItems(rows(), COINS);
                     await s.bot.closeBank();
                     return fail(
-                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${bankCoins}, planned ${plannedCoins}, shop ${shop.coins})` +
+                        `missing ${COINS}:${shortCoins(take, floorTake, shop.buys.length + (heckelDust ? 1 : 0))} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${bankCoins}, planned ${plannedCoins}, shop ${shop.coins})` +
                             (shop.buys.some((b) => wornKit.wear.some((i) => i.required && i.id === b.id)) ? ' (required worn kit unavailable)' : ''),
                     );
                 }
