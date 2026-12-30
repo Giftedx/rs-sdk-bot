@@ -1918,6 +1918,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
         }),
     },
+    'roving-elves': {
+        'fishing-contest': spec => ({
+            ...spec, steps: [...spec.steps, quester('roving', 'Roving Elves')],
+            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it`,
+        }),
+    },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */

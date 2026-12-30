@@ -50,7 +50,7 @@ const RELOG_MAX = 6;
 const RELOG_WORTH = 15;
 
 /** `tick0` is the tick of the run at which the session opened, and `phase` what the run knows of the elves. */
-interface Leg { session?: Session; stage?: number; relogs: number; tick0: number; phase: ElfPhase }
+interface Leg { session?: Session; stage?: number; relogs: number; tick0: number; /** Logged-in ticks of the sessions before this one. */ played: number; phase: ElfPhase }
 /** Ends a leg: the next one goes on with the new session. */
 class Relogged extends Error { constructor(readonly leg: Leg) { super('relogged'); } }
 
@@ -196,7 +196,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                     const out = now();
                     await shut();
                     const session = await relogSession(q.s, { beforeLogin: () => clock.wait(Math.max(0, wait - clock.elapsed() - clock.dialTicks)) });
-                    throw new Relogged({ session, stage, relogs: leg.relogs + 1, tick0: out + clock.elapsed(), phase: leg.phase });
+                    throw new Relogged({ session, stage, relogs: leg.relogs + 1, tick0: out + clock.elapsed(), played: leg.played + out - leg.tick0, phase: leg.phase });
                 }
                 const t0 = q.T();
                 await q.waitUntil(here, Math.max(RELOG_WORTH, wait + 5));
@@ -371,7 +371,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         }
         // The next row cannot walk out of Isafdar.
         if (place() !== 'outside') await toArdougne('leave Isafdar');
-        await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} strength=${gained}`);
+        await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} played=${leg.played + q.T()} strength=${gained}`);
         return null;
     } catch (error) {
         if (error instanceof Relogged) return error.leg;
@@ -384,4 +384,4 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
 /** Online ticks that a session with no logged-out wait spends at the camp. */
 const CAMP_WAIT = 1040;
 
-for (let leg: Leg | null = { relogs: 0, tick0: 0, phase: new ElfPhase() }; leg;) leg = await runLeg(leg);
+for (let leg: Leg | null = { relogs: 0, tick0: 0, played: 0, phase: new ElfPhase() }; leg;) leg = await runLeg(leg);

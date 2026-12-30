@@ -1678,6 +1678,8 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
+/** Roving Elves from the castle of Ardougne, or from Varrock, to its reward: ROVING_NUM. */
+const ROVING_TICKS = 1_320, ROVING_XP = 250_000;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1687,6 +1689,9 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+/** A quest that no planner row has, played at the end of this row. */
+const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
+    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp }));
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1820,6 +1825,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // Roving Elves needs Regicide, which stands behind Strength 99, so its XP moves no board. One point moves the Quest Points board.
+    'roving-elves': { rows: { 'fishing-contest': addQuest(1, ROVING_TICKS, { strength: ROVING_XP }) } },
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
