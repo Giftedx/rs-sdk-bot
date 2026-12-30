@@ -762,6 +762,9 @@ export function isMulti(x: number, z: number, root = REPO_ROOT): boolean {
     return multi.has(packZoneKey(x >> 3, z >> 3));
 }
 
+/** The glory asks for its destination. Until the answer is sent, a prayer click, a meal or a potion closes the choice on the server. */
+export const gloryChoiceOpen = (st: { dialog?: { isOpen?: boolean; options?: readonly { text: string }[] } } | null | undefined): boolean =>
+    !!st?.dialog?.isOpen && (st.dialog.options ?? []).some(q => /^Edgeville/i.test(q.text));
 export const wildernessLevel = (z: number) => (z >= 9920 ? Math.floor((z - 9920) / 8) + 1 : z >= 3520 ? Math.floor((z - 3520) / 8) + 1 : 0);
 // Both players must stand in the Wilderness and the combat gap must fit inside the shallower player's level.
 export function attackable(me: { z: number; combatLevel: number }, other: { z: number; combatLevel: number }): boolean {
@@ -1486,7 +1489,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const escaping = escapeNow(inv);
         // The answer to the glory goes out first and alone in its tick: each prayer click, meal and potion closes the choice on the server
         // (if_close, clearPendingAction), and the account then stays where it is.
-        const gloryAsks = !!state.dialog?.isOpen && state.dialog.options.some(q => /^Edgeville/i.test(q.text));
+        const gloryAsks = gloryChoiceOpen(state);
         if (gloryAsks && escaping && !ateFreeFood && wildernessLevel(at.z) <= 30 && now >= delayedUntil && sentEvents < 5) {
             void sdk.clickDialogByText(/^Edgeville/i);
             sentEvents++;

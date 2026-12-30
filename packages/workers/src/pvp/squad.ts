@@ -39,7 +39,7 @@ import { RETALIATE_OFF } from '../../../core/src/combat-end';
 import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { bindActionScope } from '../../../core/src/action-scope';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { assessZeroRiskKit, attackable, bestFood, carriedPoison, createNeverSkullGuard, defaultSpec, defaultStunSpec, emitKillReceipt, ENEMY_WEAPON_IDS, escapeCastable, extractKillVictim, fightPlayer, getObjNames, isDying, isMulti, itemCostOf, ITEMS, localPlayerSlot, neverSkullOf, newVolley, nextTick, noteGround, noteHeads, observePlayer, observeProvocations, ownSkull, poisonSplat, postLootBankDue, PRAYER, recordKillGround, recordKillLoot, rewearStart, STUNNED_SHOVE_SPOTANIM, summarizeWeaponLoot, wildernessLevel, weaponStyle, type FightOptions, type VolleyState } from './fight';
+import { assessZeroRiskKit, attackable, bestFood, carriedPoison, createNeverSkullGuard, defaultSpec, defaultStunSpec, emitKillReceipt, ENEMY_WEAPON_IDS, escapeCastable, extractKillVictim, fightPlayer, gloryChoiceOpen, getObjNames, isDying, isMulti, itemCostOf, ITEMS, localPlayerSlot, neverSkullOf, newVolley, nextTick, noteGround, noteHeads, observePlayer, observeProvocations, ownSkull, poisonSplat, postLootBankDue, PRAYER, recordKillGround, recordKillLoot, rewearStart, STUNNED_SHOVE_SPOTANIM, summarizeWeaponLoot, wildernessLevel, weaponStyle, type FightOptions, type VolleyState } from './fight';
 import { bankTrip, MIN_TRIP_ARROWS, packOf, pickUp, PICKUP_ITEMS } from './pk-gang';
 import { maxOverkillAttackers } from './pk-team';
 import { killFeed, settleKillFeed } from './pk-kill-feed';
@@ -391,7 +391,7 @@ export function createWildSurvival(
             }
         }
         const prayers = st.prayers;
-        if (prayers && prayers.prayerPoints > 0) {
+        if (prayers && prayers.prayerPoints > 0 && !gloryChoiceOpen(st)) {
             const style = opts.protect?.() ?? (now - hitAt <= 8 ? hitStyle : null);
             if (style && protectNow(style, now)) acted = true;
             const active = prayers.activePrayers ?? [];
