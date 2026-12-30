@@ -2954,8 +2954,10 @@ export function bankedStage(resume: QuestResume, stage: number, login: ItemCount
         const count = (id: number) => (id === more || held.includes(id) ? either(id) : login(id));
         return { spent: resume.spent?.(stage, count, varp) ?? [], extra: resume.extra?.(stage, count) ?? [] };
     };
-    // An item can count only beside another one (the chisel of Shilo Village), so the search ends when it finds no more.
-    for (let id: number | undefined; (id = [...banked.keys()].find((b) => !held.includes(b) && JSON.stringify(asks(b)) !== JSON.stringify(asks()))) !== undefined;) held.push(id);
+    // A material that a stage counts is no quest item: at the Dig Site a rope in the pack tells that the other one is tied.
+    const quest = (id: number) => { const now = asks(), rows = asks(id); return JSON.stringify(rows) !== JSON.stringify(now) && rows.spent.includes(id) === now.spent.includes(id); };
+    // An item can count only beside another one (the bone key of Shilo Village), so the search ends when it finds no more.
+    for (let id: number | undefined; (id = [...banked.keys()].find((b) => !held.includes(b) && quest(b))) !== undefined;) held.push(id);
     return { ...asks(), held };
 }
 

@@ -35,11 +35,16 @@ test('an item in the bank gives the same materials as in the pack, and the bank 
             const pack = carried(s, has(id));
             if (JSON.stringify(pack) === none) continue;
             const { spent, held, extra } = bankedStage(s.resume, s.stage, NONE, bank(id), () => 0);
-            expect({ ...s, id, spent, extra, taken: held.includes(id) }).toEqual({ ...s, id, ...pack, taken: true });
+            // A rope in the pack tells the Dig Site that the other one is tied. A banked rope tells nothing.
+            const material = pack.spent.includes(id) && !carried(s, NONE).spent.includes(id);
+            if (material) expect([s.quest, id]).toEqual(['dig', 954]);
+            expect({ ...s, id, spent, extra, taken: held.includes(id) }).toEqual({ ...s, id, ...(material ? carried(s, NONE) : pack), taken: !material });
         }
         // All of them at once: some count only beside another one, such as the two pieces of jewellery of Family Crest.
-        const { spent, extra } = bankedStage(s.resume, s.stage, NONE, bank(...items), () => 0);
+        const { spent, held, extra } = bankedStage(s.resume, s.stage, NONE, bank(...items), () => 0);
         expect({ ...s, spent, extra }).toEqual({ ...s, ...carried(s, () => 1) });
+        // A stack in `held` leaves the bank whole, so no coins and no runes may stand there.
+        expect({ ...s, stacks: held.filter((id) => id === 995 || (id >= 554 && id <= 566)) }).toEqual({ ...s, stacks: [] });
     }
 });
 
