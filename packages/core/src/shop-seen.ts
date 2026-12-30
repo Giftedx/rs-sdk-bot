@@ -2,15 +2,18 @@
 // players on the world, so the record of past opens gives the chance that a shop has an item when an account gets
 // there. A plan uses that chance to decide whether a shop visit pays (shouldLookInShop); with no record it plans the
 // item as if the shelf is empty.
-// The open.ts tick hook prints `SHOP_SEEN {...}` and appends the same record to <sim|live>/shop-seen/<shop>.jsonl.
+// The open.ts tick hook prints `SHOP_SEEN {...}` and appends the same record to <sim|live>/shop-seen/<shop>.jsonl, and in a
+// practice chain to sim/shop-seen/worlds/<login>/<shop>.jsonl.
 // A file over SHOP_SEEN_MAX_BYTES keeps its newest SHOP_SEEN_KEEP_LINES lines.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isLocalServer } from './localserver';
 import { liveRoot, repoRoot, simBotsDir, simRoot } from './practice-paths';
 import { relogTicksPerBoard } from './relog-cost';
+import { shelfClock, shelfWorlds, type ShelfWorld } from './shop-memory';
 
 export type ShopSeenItem = { readonly id: number; readonly name: string; readonly count: number };
+/** `at` is the shelf clock (shop-memory.ts shelfClock): each age of a look compares it with that clock. */
 export type ShopSeen = { readonly at: number; readonly tick: number; readonly bot: string; readonly shop: string; readonly items: readonly ShopSeenItem[] };
 type ShopView = { isOpen?: boolean; title?: string; shopItems?: readonly { id: number; name: string; count: number }[] } | null | undefined;
 
@@ -29,7 +32,7 @@ export const shopSeenDir = (server: string, base = repoRoot): string =>
  * after it closes or another shop opens. The open interface can arrive a tick before its items, so a shelf with no
  * items waits for the next tick.
  */
-export function shopSeenWatcher(bot: string, now: () => number = Date.now) {
+export function shopSeenWatcher(bot: string, now: () => number = shelfClock) {
     let open: string | null = null;
     return (shop: ShopView, tick: number): ShopSeen | null => {
         const title = shop?.isOpen ? (shop.title ?? '') : null;
@@ -109,9 +112,28 @@ export function emptyShelfOf(bot: string, text: string, since: number): ShortShe
     return null;
 }
 
+/**
+ * The folders of the looks that a reader of `server` takes, the one that a new look goes to last. A practice chain plays a
+ * world of its own, so each login of it has a folder, and no other chain on this host reads it or cuts its files short.
+ */
+function lookFolders(server: string, base: string): { dir: string; until: number }[] {
+    const dir = shopSeenDir(server, base), worlds: readonly ShelfWorld[] | undefined = isLocalServer(server) ? shelfWorlds() : undefined;
+    return worlds?.map(w => ({ dir: join(dir, 'worlds', w.id), until: w.until })) ?? [{ dir, until: Infinity }];
+}
+
+/** The looks of a practice login have no reader after this time. */
+const WORLD_KEEP_MS = 7 * 24 * 3_600_000;
+function dropOldWorlds(worlds: string): void {
+    for (const id of readdirSync(worlds)) {
+        const dir = join(worlds, id);
+        try { if (statSync(dir).mtimeMs < Date.now() - WORLD_KEEP_MS) rmSync(dir, { recursive: true, force: true }); } catch { /* another process took it */ }
+    }
+}
+
 export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): void {
-    const dir = shopSeenDir(server, base);
+    const { dir } = lookFolders(server, base).at(-1)!, first = !existsSync(dir);
     mkdirSync(dir, { recursive: true });
+    if (first && dir !== shopSeenDir(server, base)) dropOldWorlds(join(dir, '..'));
     const file = join(dir, `${rec.shop}.jsonl`);
     appendFileSync(file, `${JSON.stringify(rec)}\n`);
     if (statSync(file).size > SHOP_SEEN_MAX_BYTES) {
@@ -121,7 +143,10 @@ export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): 
 }
 
 export function readShopSeen(server: string, shop: string, base = repoRoot): ShopSeen[] {
-    const file = join(shopSeenDir(server, base), `${shopSlug(shop)}.jsonl`);
+    return lookFolders(server, base).flatMap(({ dir, until }) => readLooks(join(dir, `${shopSlug(shop)}.jsonl`)).filter(r => r.at <= until));
+}
+
+function readLooks(file: string): ShopSeen[] {
     if (!existsSync(file)) return [];
     const out: ShopSeen[] = [];
     for (const line of readFileSync(file, 'utf8').split('\n')) {
@@ -186,7 +211,7 @@ export function shelfNow(seen: readonly ShopSeen[], itemId: number, o: { stock: 
     const last = seen.reduce<ShopSeen | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
     if (!last) return null;
     const count = last.items.find(i => i.id === itemId)?.count ?? 0;
-    const now = o.now ?? Date.now(), tickMs = o.tickMs ?? LIVE_TICK_MS;
+    const now = o.now ?? shelfClock(), tickMs = o.tickMs ?? LIVE_TICK_MS;
     const refills = Math.floor(Math.max(0, now - last.at) / tickMs / o.refillTicks);
     return Math.min(o.stock, count + (refills || Number(refilledSince(seen, itemId, last.at, now, o.refillTicks * tickMs))));
 }
@@ -204,7 +229,7 @@ export const SHOP_OPEN_TICKS = 3;
 export const SHOP_SEEN_RECENT_OPENS = 30;
 
 /** stockChance over the window, or over the last SHOP_SEEN_RECENT_OPENS opens when the window holds too few. */
-export function recentStockChance(seen: readonly ShopSeen[], itemId: number, now = Date.now(), windowMs = SHOP_SEEN_WINDOW_MS): { chance: number; opens: number } {
+export function recentStockChance(seen: readonly ShopSeen[], itemId: number, now = shelfClock(), windowMs = SHOP_SEEN_WINDOW_MS): { chance: number; opens: number } {
     const inWindow = stockChance(seen, itemId, now - windowMs);
     if (inWindow.opens >= SHOP_SEEN_MIN_OPENS) return inWindow;
     return stockChance([...seen].filter(r => r.at <= now).sort((a, b) => a.at - b.at).slice(-SHOP_SEEN_RECENT_OPENS), itemId);
@@ -244,7 +269,7 @@ export function shopStockChanceFor(
     itemId: number,
     opts?: { now?: number; windowMs?: number; minOpens?: number; base?: string },
 ): { chance: number; opens: number; knownEmpty: boolean } {
-    const now = opts?.now ?? Date.now();
+    const now = opts?.now ?? shelfClock();
     const windowMs = opts?.windowMs ?? SHOP_SEEN_WINDOW_MS;
     const minOpens = opts?.minOpens ?? SHOP_SEEN_MIN_OPENS;
     const seen = readShopSeenFor(account, shop, opts?.base);

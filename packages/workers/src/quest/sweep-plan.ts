@@ -7,6 +7,7 @@ import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/da
 import { ARROWS, BOWS, BUCKET, BURN_SOURCES, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, rangedKit, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
+import { shelfClock } from '../../../core/src/shop-memory';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, landmass, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
@@ -2930,20 +2931,20 @@ export const gatherSeller = (
             }
           : seller;
 // Whether the account's recent opens of `title` (SHOP_SEEN_MIN_OPENS or more) never listed the item in stock.
-export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
+export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = shelfClock(), base?: string): boolean {
     if (!title) return false;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance <= 0;
 }
 // The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
-export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+export function shopStockChance(account: string, title: string | undefined, id: number, now = shelfClock(), base?: string): number {
     if (!title) return 0;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
 }
 // The live stock chance of `title` for the seller ranking (sellersByTravel): 1 with too few opens on record, as a shop
 // that no account has opened is taken at its config stock.
-export function sellerStockChance(account: string | undefined, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+export function sellerStockChance(account: string | undefined, title: string | undefined, id: number, now = shelfClock(), base?: string): number {
     if (!account || !title) return 1;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 1;
@@ -2952,7 +2953,7 @@ export function sellerStockChance(account: string | undefined, title: string | u
 // window) lists the item in stock on fewer than CAMPED_SHELF_CHANCE of the opens. Live shop-seen: Jatix's vial on 3 of
 // 24 opens and Aemad's vial of water on 2 of 22; Jiminua's vial on 6 of 6.
 export const CAMPED_SHELF_CHANCE = 0.25;
-export function shelfCamped(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
+export function shelfCamped(account: string, title: string | undefined, id: number, now = shelfClock(), base?: string): boolean {
     if (!title) return false;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance < CAMPED_SHELF_CHANCE;
@@ -2970,7 +2971,7 @@ export function shelfShortSinceSeen(
     id: number,
     want: number,
     restockTicks: number | null | undefined,
-    now = Date.now(),
+    now = shelfClock(),
     base?: string,
 ): boolean {
     if (!title || !restockTicks || restockTicks <= 0) return false;
@@ -2987,7 +2988,7 @@ export function shelfShortSinceSeen(
  * both showed none, with no unit seen between them. The stock chance of the last hours stays high after a full shelf
  * empties. Live HaggisBTW plan-52 read 0 laws at the Magic Guild on each of 7 opens in 4 hours, and its chance was above 0.
  */
-export function shelfTaken(account: string, title: string | undefined, id: number, restockTicks: number, now = Date.now(), base?: string): boolean {
+export function shelfTaken(account: string, title: string | undefined, id: number, restockTicks: number, now = shelfClock(), base?: string): boolean {
     if (!title) return false;
     const seen = readShopSeenFor(account, title, base).filter((r) => r.at <= now && now - r.at < SHOP_SEEN_WINDOW_MS).sort((a, b) => b.at - a.at);
     const last = seen[0];

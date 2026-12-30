@@ -26,6 +26,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
+import type { PracticeShops } from '../../packages/core/src/shop-memory';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import type { AttackRun } from '../../packages/practice/src/live-attack';
 import { abortFlagPath } from '../ironman-live-run/live-flags';
@@ -102,7 +103,7 @@ async function eachLine(stream: ReadableStream<Uint8Array>, take: (line: string)
     if (rest) take(rest);
 }
 
-type Handoff = { ticks: number; raised: boolean; shops: Record<string, number>; /** The Hitpoints at each tick of the entry, and the combat levels beside the character. */ hp: number[]; near: number[]; tile: number[] | null };
+type Handoff = { ticks: number; raised: boolean; shops: PracticeShops; /** The Hitpoints at each tick of the entry, and the combat levels beside the character. */ hp: number[]; near: number[]; tile: number[] | null };
 
 /** The time a crashed character stood alone: its logged-in ticks, its tile at the crash, its Hitpoints then and at the end, and the lowest. */
 export interface CutCrash { stood: number; from: number[]; hp: [number, number]; low: number | null }

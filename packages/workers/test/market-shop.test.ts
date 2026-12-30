@@ -1,3 +1,4 @@
+import { shopUnitPrice as knowledgeUnitPrice } from '../../knowledge/src/item-sources';
 import { describe, expect, test } from 'bun:test';
 import { supervise } from '../../practice/src/supervise';
 import type { Session } from '../../core/src/inprocess';
@@ -44,6 +45,7 @@ import {
     shopTargetsMet,
     shopTripProfile,
     shopTripStop,
+    mostShopPrice,
     shopUnitPrice,
     stockWaitStatus,
     swordQuote,
@@ -580,6 +582,11 @@ describe('the content price of one shop unit', () => {
         expect(shopUnitPrice(1000, 1000, 20, 30, 10)).toBe(600);
         expect(shopUnitPrice(1000, 1000, 20, 500, 10)).toBe(100);
         expect(shopUnitPrice(1000, 1000, 20, 1, -1)).toBe(980);
+        // A shop takes at most 6 times the value: a law rune 240 coins, a chaos rune 90 and a water rune 24.
+        expect([40, 15, 4, 0].map(mostShopPrice)).toEqual([240, 90, 24, 1]);
+        expect(shopUnitPrice(40, 1000, 10, 0, 1000)).toBe(mostShopPrice(40));
+        // The item sources of the knowledge build price a unit with the same function.
+        expect(knowledgeUnitPrice).toBe(shopUnitPrice);
         expect(shopUnitPrice(1, 1000, 10, 1, 10)).toBe(1);
     });
 });

@@ -154,6 +154,13 @@ export function onCourse(c: Course | 'brimhaven', p: Pos): boolean {
         && p.worldZ <= z + h;
 }
 
+/**
+ * The ground between the log and the rocks of the Wilderness course, and the log, which ends there. Its skeletons
+ * (m46_61.jm2 npc 92) attack, and the server takes no logout for 16 ticks after a hit. No monster crosses an obstacle.
+ */
+export const bySkeletons = (p: Pos): boolean => p.level === 0 && p.worldZ >= 3936 && p.worldZ <= 3950
+    && p.worldX >= 2985 && (p.worldX <= 2997 || (p.worldZ === 3945 && p.worldX <= 3001));
+
 // Read the next reachable obstacle from the actual landing tile, including saves after a fall.
 // Transient obstacle tiles never count as a completed action; runAgility waits for effects.
 export function resumeStep(c: Course, p: Pos): number {

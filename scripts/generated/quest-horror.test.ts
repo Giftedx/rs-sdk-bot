@@ -43,6 +43,14 @@ test('a planned stop waits for the end of the fight below the lighthouse', () =>
     expect(src.split('await q.holdStop({ closed: true })').length - 1).toBe(2);
 });
 
+test('a planned stop does not fall between the unlocked door and the lighthouse', () => {
+    // The door takes the key, and Gunnjorn gives no second one: a login outside with the door unlocked stops the quest.
+    const src = readFileSync('scripts/generated/quest-horror.ts', 'utf8');
+    const order = ['doorway = await q.holdStop({ calm: true })', "q.step('unlock door'", "q.step('enter lighthouse'", 'doorway.release()', 'q.milestone(2)'].map(part => src.indexOf(part));
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(0);
+});
+
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
     const st = { tick: 9440 };
