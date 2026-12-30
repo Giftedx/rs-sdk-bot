@@ -83,7 +83,7 @@ import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContest
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, BOW_STRING_STEP, CURSE_KIT_THREAD, CUT_MAGIC_BOW_STEP, FIRE_MELEE_WEAPON_STEP, MAGIC_LOG_STEP, CURSE_TALISMAN_STEPS, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
+import { PERSON_STEPS_ENV, personSteps, type PersonSteps, resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { inLegendsJungle, legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -105,7 +105,7 @@ import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf'
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { isServerStall, XP_99 } from './stage-receipt';
-import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
+import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision, type ProvisionReceipt } from './provision-receipt';
 import { stageSupply } from './stage-supply';
 
 /** The account as its status file last saw it. */
@@ -2633,6 +2633,39 @@ export interface PlanRowRunResult {
 /** Ends the feed watch of the runite rocks (runite-feed.ts), or null when none runs. */
 let endRuniteFeed: (() => void) | null = null;
 
+/** Whether the account has the good of a step that a person asked for. */
+export const personGoodHeld = (step: RowStep, view: AccountView | null): boolean => step.needsFreeSlots !== undefined
+    ? view?.packUsed !== undefined && 28 - view.packUsed >= step.needsFreeSlots
+    : countOwned(step, view) >= (step.skipIfOwnedMin ?? 1);
+
+/**
+ * Plays the steps that a person asked for before this row (plan-stages.ts personSteps). A step plays only while its good and the
+ * goods of the steps after it are missing, so a new start goes on where a stop ended them. The record of the row keeps the
+ * setting once the last good is there: a quest that takes the good gets no second one. True when the setting names this stage.
+ */
+export async function playPersonSteps(o: {
+    asked: PersonSteps | null; stage: string; view: () => AccountView | null; provision: ProvisionReceipt;
+    save: () => void; line: (text: string) => void; play: (step: RowStep) => Promise<void>;
+}): Promise<boolean> {
+    if (!o.asked || o.asked.stage !== o.stage) return false;
+    const { setting, steps } = o.asked, key = `${PERSON_STEPS_ENV} ${setting}`, last = steps.at(-1)!;
+    const say = (what: string, more: object) => o.line(`${what} ${JSON.stringify({ stage: o.stage, asked: 'by a person', ...more })}`);
+    if (o.provision.steps[key]) { say(PERSON_STEPS_ENV, { run: false, why: `played before, at ${o.provision.steps[key]!.at}` }); return true; }
+    for (const [i, step] of steps.entries()) {
+        const held = steps.slice(i).find(s => personGoodHeld(s, o.view()));
+        say(PERSON_STEPS_ENV, { step: step.text, run: !held, ...(held ? { why: 'the good of this step or of a later one is there' } : {}) });
+        if (!held) await o.play(step);
+    }
+    if (!personGoodHeld(last, o.view())) {
+        const good = last.needsFreeSlots === undefined ? `${last.skipIfOwnedIds}:${last.skipIfOwnedMin}` : `free:${last.needsFreeSlots}`;
+        throw new Error(`PLAN_ROW_STEP_FAILED ${o.stage}: ${last.text}: RESULT fail ${good} still missing after the steps of a person`);
+    }
+    o.provision.steps[key] = { held: {}, at: new Date().toISOString() };
+    o.save();
+    say(`${PERSON_STEPS_ENV}_DONE`, { steps: steps.length });
+    return true;
+}
+
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
     try {
         return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths), deathBefore(process.env[ROW_DEATH_ENV]));
@@ -3151,6 +3184,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         emit(`PLAN_ROW_UNCLEAN_END ${JSON.stringify({ stage: stage.id, login: opens })}`);
         if (opens) await openAndRead();
     }
+    await playPersonSteps({ asked: personSteps(process.env[PERSON_STEPS_ENV]), stage: stage.id, view: observedView, provision,
+        save: () => saveProvision(provisionPath, provision), line: emit, play: async step => { await runStep(step.text, step); } });
     let curView = observedView();
     // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
     const order = planStages().map(s => String(s.args?.[1] ?? ''));

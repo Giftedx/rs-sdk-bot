@@ -20,6 +20,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { type TickSource, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../../core/src/wait-offline';
+import { splatReader } from '../../../core/src/own-hitsplats';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
@@ -1231,13 +1232,20 @@ export function oreDamageEvidence(st: any, before: number, after: number, tick: 
     };
 }
 
-export function watchOreDamage(s: Session, onDamage: (e: NonNullable<ReturnType<typeof oreDamageEvidence>>) => void) {
+/** Reports the first damage. With `poisonOk` (HURT_START=1) a poison hit above half of the Hitpoints is none: no walk ends it. */
+export function watchOreDamage(s: Session, onDamage: (e: NonNullable<ReturnType<typeof oreDamageEvidence>>) => void, poisonOk = false) {
+    const splats = poisonOk ? splatReader() : undefined;
     let previous = s.sdk.getSkill('Hitpoints')?.level ?? 0;
     let seen = false;
     return s.onTick(() => {
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
         const e = oreDamageEvidence(s.sdk.getState(), previous, hp, s.tick());
         if (hp > 0) previous = hp;
+        const poison = splats?.fresh(s.client)?.poisonOnly && hp * 2 >= (s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp);
+        if (e && poison) {
+            console.log(`ORE_POISON ${e.hpBefore}->${e.hpAfter} at tick ${e.tick}`);
+            return;
+        }
         if (e && !seen) {
             seen = true;
             onDamage(e);
@@ -1307,6 +1315,11 @@ export async function retreatOre(
     }
 }
 
+/** Whether a hurt account banks its load and stops before the first rock. With `allowed` (HURT_START=1) half of the Hitpoints are enough for an empty pack. */
+export function hurtStartStops(o: { hp: number; maxHp: number; ore: number; allowed: boolean }): boolean {
+    return o.hp < o.maxHp && !(o.allowed && o.ore === 0 && o.hp * 2 >= o.maxHp);
+}
+
 async function runOreGathererSession(
     s: Session,
     cfg: NormalizedGatherConfig,
@@ -1331,7 +1344,7 @@ async function runOreGathererSession(
     const offDamage = watchOreDamage(s, e => {
         damage = e;
         console.log('ORE_DAMAGE ' + JSON.stringify(e));
-    });
+    }, resolveSetting(cfg, 'HURT_START') === '1');
     let safetyStarted = false;
     let cleanup: ((reason: string) => Promise<GatherOutcome>) | undefined;
     let off = () => {};
@@ -1514,7 +1527,8 @@ async function runOreGathererSession(
             return `pick=${worn?.id ?? selectActiveOrePickaxe(s).current?.item.id ?? 0} pickWorn=${!!worn}`;
         };
         const maxTrips = cfg.target?.trips ?? Number(resolveSetting(cfg, 'MAX_TRIPS') ?? Infinity);
-        if (damage || stopState() || hp() < (s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp()) || maxTrips === 0) {
+        const hurt = hurtStartStops({ hp: hp(), maxHp: s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp(), ore: initialOre, allowed: resolveSetting(cfg, 'HURT_START') === '1' });
+        if (damage || stopState() || hurt || maxTrips === 0) {
             return safetyExit(damage ? 'damage' : stopState() || 'owned-load recovery');
         }
         if (PROFILE === 'mixed') {
