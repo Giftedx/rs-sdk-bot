@@ -421,13 +421,22 @@ export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
 // Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
 // anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
 // their WORN_KIT names.
-// In The Fremennik Trials the weapon is for the Draugen (armedStage): bare hands took 121 to 210 ticks.
-export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
+export const ARMED_QUESTS: ReadonlySet<string> = new Set([
+    'dragon', 'ball', 'desertrescue',
+    // The hand still holds the tool or the staff of an earlier quest at the start of these.
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+    // For the Draugen of The Fremennik Trials (armedStage): bare hands took 121 to 210 ticks.
+    'viking',
+]);
 /** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
 export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
 
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
-    if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
+    if (ARMED_QUESTS.has(quest)) {
+        gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+        const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+        return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
+    }
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
     return weapon ? [{ id: weapon, required: true }] : [];
 }
