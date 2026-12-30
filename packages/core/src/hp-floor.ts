@@ -191,6 +191,12 @@ export const ELVARG_GATE = { x: 2847, z: 9636 } as const;
 const CRANDOR_ROPE = { x: 2833, z: 9657, id: 2610 } as const;
 // Shared with the random-event flee guard. Both guards must agree when to yield the fight.
 export const FLEE_HP = 0.3;
+/**
+ * The floor in the lair with no food. On foot it allows the approach from the far wall, the gate delay and another breath
+ * after crossing. A teleport lands in 3 ticks and took 3 Hitpoints (hosted run 52699455071 seed 12): 35 keeps three hits
+ * of 10, one of them for a cast that the server drops, and stays above the retreat line of a quest (quest-lib.ts RETREAT_AT).
+ */
+export const LAIR_FLOOR = 60, LAIR_TELEPORT_FLOOR = 35;
 const insideLair = (p: Tile) => p.level === 0 && p.x >= ELVARG_GATE.x && p.x <= 2863 && p.z >= 9628 && p.z <= 9646;
 
 type Tile = { x: number; z: number; level: number };
@@ -649,8 +655,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         curMaxHit = Math.max(biggest, estimate);
         const elvarg = insideLair(me) && att.npcs.find((n: any) => n.id === 742);
         const lair = !!elvarg;
-        // Allow the approach from the far wall, gate delay and another breath after crossing.
-        curFloor = Math.max(floorLine(curMaxHit), lair && !food ? 60 : 0);
+        curFloor = Math.max(floorLine(curMaxHit), lair && !food ? (teleportFor(st, me, false) ? LAIR_TELEPORT_FLOOR : LAIR_FLOOR) : 0);
         // Poison still lets the floor eat; only an attacker's hit starts an escape (hitLanded below).
         const attacked = now - lastDropTick <= ATTACK_TICKS || now - lastPoisonTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
 

@@ -210,7 +210,8 @@ export const IRON_ARROW_GOAL = 750;
 /** Steel nails and warhammers that rows after smith-superheat-shop-99 use: 8 nails for Horror from the Deep (steel-nails.ts 8),
  *  30 nails and a warhammer for In Search of the Myreque (morytania-prep.ts). Both steps skip their trip for banked goods. */
 export const LATER_STEEL_KIT = '38,1';
-const STEEL_NAILS = 1539, HORROR_NAILS = 8;
+export const STEEL_NAILS = 1539;
+const HORROR_NAILS = 8;
 // The bow hunt for the 20 limpwurt roots of qp-frem-ikov-misc fires about 7 arrows a kill and gives 3,290 Ranged XP
 // (live NotHaggis: 420 arrows, 190,700 XP, 58 kills), at the kill speed of the sword. Below 50 arrows it goes back to
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
