@@ -1402,6 +1402,7 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
 
 test('hunt immediately cures unexpected poison via inventory antipoison dose', async () => {
     let tick = 0, xp = 0, potId = 177;
+    const listeners = new Set<() => void>();
     const used: { slot: number; op: number }[] = [];
     const pages = [
         { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
@@ -1411,11 +1412,17 @@ test('hunt immediately cures unexpected poison via inventory antipoison dose', a
     const goblin = { index: 17, id: 100, name: 'Goblin', hp: 50, maxHp: 50, x: 2954, z: 3500, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
     const session = {
         tick: () => tick,
+        // One clock for all listeners.
         onTick(cb: () => void) {
-            let active = true;
-            const step = () => { if (!active) return; tick++; cb(); if (active) queueMicrotask(step); };
-            queueMicrotask(step);
-            return () => { active = false; };
+            if (!listeners.size) queueMicrotask(function step() {
+                if (!listeners.size) return;
+                tick++;
+                for (const f of [...listeners]) f();
+                queueMicrotask(step);
+            });
+            const own = () => cb();
+            listeners.add(own);
+            return () => { listeners.delete(own); };
         },
         direct: async () => ({ success: true }),
         sdk: {
