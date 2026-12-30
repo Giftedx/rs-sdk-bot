@@ -1,5 +1,6 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
 import { healthFell } from '../../../core/src/hp-floor';
+import { eatBeforeWalk } from '../../../core/src/walk/harm';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
 import { tileKnownBlocked } from '../../../core/src/world';
@@ -346,10 +347,23 @@ const fishCount = (s: BotWorldState, method: FishMethod) =>
     FISH_PROFILES[method].products.reduce((n, id) => n + stateItemCount(s, id), 0);
 const fishingStateXp = (s: BotWorldState) => s.skills.find(k => k.name === 'Fishing')?.experience ?? 0;
 const fishingStateHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
-/** Lost Hitpoints stop a staged catch. From level 40, poison and small hits cost less than a new start, so the catch goes on above 60%. */
-export function fishingHurt(hp: number, before: number, base: number): boolean {
-    return hp < before && (base < 40 || hp < 0.6 * base);
+/** Below this part of the Hitpoints a staged catch eats, and an attacker ends it. */
+const FISHING_FLOOR = 0.6;
+/** An attacker who has just turned away still counts for this many ticks. */
+const ATTACK_MEMORY = 5;
+/** The largest poison hit of a monster: poison.rs2 deals (severity + 4) / 5, and the spider's severity of 27 is the highest. */
+const POISON_HIT = 6;
+/**
+ * Lost Hitpoints stop a staged catch below 60%, and below level 40 at once. `quiet`: nobody attacks the account. Then
+ * only a larger loss in one look than poison deals, or Hitpoints that the next poison hit can take, stop it.
+ */
+export function fishingHurt(hp: number, before: number, base: number, quiet?: { loss: number }): boolean {
+    if (hp >= before || (base >= 40 && hp >= FISHING_FLOOR * base)) return false;
+    return !quiet || quiet.loss > POISON_HIT || hp <= POISON_HIT;
 }
+const edible = (i: { optionsWithIndex?: readonly { text: string }[] }) => i.optionsWithIndex?.some(o => /^eat$/i.test(o.text)) === true;
+// An eaten pie leaves its dish.
+const PIE_DISH = 2313;
 
 const protectedKit = (s: BotWorldState, method: FishMethod) => {
     const p = FISH_PROFILES[method];
@@ -362,7 +376,7 @@ const protectedKit = (s: BotWorldState, method: FishMethod) => {
     return JSON.stringify(
         [
             ...s.inventory
-                .filter(i => !allow.has(i.id))
+                .filter(i => !allow.has(i.id) && !edible(i) && i.id !== PIE_DISH)
                 .reduce((m, i) => m.set(i.id, (m.get(i.id) ?? 0) + i.count), new Map<number, number>()),
         ].sort((a, b) => a[0] - b[0]),
     );
@@ -394,6 +408,10 @@ export interface FishDriver {
     stand?: (spot: NearbyNpc) => Promise<boolean>;
     approachTile?: (spot: NearbyNpc) => { x: number; z: number; steps: number; runOn: boolean } | null;
     closeDialog?: () => Promise<unknown>;
+    /** An NPC or a player attacks the account. Without this, each loss of Hitpoints counts as an attack. */
+    attacked?: () => boolean;
+    /** Eats pack food until the Hitpoints are above the line. False without food. */
+    eat?: (line: number) => Promise<boolean>;
 }
 
 export function karambwanLoadEffect(before: BotWorldState, after: BotWorldState) {
@@ -436,6 +454,7 @@ async function knifeFishing(
     state: () => BotWorldState,
     initial: BotWorldState,
     start: number,
+    feed: () => Promise<boolean>,
 ) {
     const reset = FISH_KNIFE_RESET[o.method];
     const k = o.knife!;
@@ -479,6 +498,7 @@ async function knifeFishing(
     ) {
         let s = state();
         if (d.tick() - progress >= o.progressTicks) throw Error('fishing no progress');
+        if (await feed()) continue;
         if (profile.bait && stateItemCount(s, profile.bait) < 1) throw Error('fishing bait exhausted');
         const keepLog = protectedLogSlot(s.inventory, true);
         const dropLimit = reset === 'same' ? 1 : USER_EVENT_CAP - 1;
@@ -594,6 +614,13 @@ export function createFishingDriver(s: Session, stopped: () => boolean, blocked:
         wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
         step: () => waitTicks(s, 1),
         closeDialog: () => s.direct({ type: 'closeModal', reason: 'SDK' }),
+        attacked: () => {
+            const st = s.sdk.getState(), slot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
+            if (!st?.player || slot === undefined || !Number.isSafeInteger(slot) || slot < 0) return true;
+            return (st.nearbyNpcs ?? []).some(n => n.targetIndex === 32768 + slot && n.optionsWithIndex?.some(o => /^attack$/i.test(o.text)))
+                || (st.nearbyPlayers ?? []).some(p => p.combatTargetType === 'player' && p.combatTargetIndex === slot);
+        },
+        eat: async line => (s.sdk.getState()?.inventory ?? []).some(edible) && eatBeforeWalk(s as unknown as Parameters<typeof eatBeforeWalk>[0], line, stopped),
         send: async acts => {
             await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
         },
@@ -661,16 +688,23 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
     const initialXp = fishingStateXp(initial);
     let netRawXp = 0;
     const netByproducts: Record<number, number> = {};
+    let seenHp = originalHp, attackedAt = -Infinity;
+    const quiet = () => {
+        if (!d.attacked || d.attacked()) attackedAt = d.tick();
+        return d.tick() - attackedAt > ATTACK_MEMORY;
+    };
     const state = () => {
         const s = d.state();
         if (!s?.player) throw Error('fishing session ended');
         if (d.stopped()) throw Error('fishing stopped');
         if (d.tick() - start >= o.cap) throw Error('fishing tick cap');
+        const hpNow = fishingStateHp(s), loss = seenHp - hpNow;
+        seenHp = hpNow;
         if (
             s.player.level !== originalPlane ||
             s.player.lifeId !== originalLife ||
             (s.player.respawnCount ?? 0) !== originalRespawns ||
-            fishingHurt(fishingStateHp(s), originalHp, baseHp) ||
+            fishingHurt(hpNow, originalHp, baseHp, quiet() ? { loss } : undefined) ||
             s.player.isDead
         ) {
             throw Error('fishing health or plane changed');
@@ -678,10 +712,19 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
         if (protectedKit(s, o.method) !== originalKit) throw Error('fishing protected assets changed');
         return s;
     };
-    if (o.knife) return knifeFishing(d, o, state, initial, start);
+    // One refused meal ends the eating: the pack has no food that lands.
+    let hungry = d.eat !== undefined;
+    const feed = async () => {
+        const line = Math.floor(FISHING_FLOOR * baseHp);
+        if (!hungry || fishingStateHp(state()) > line || !quiet()) return false;
+        hungry = await d.eat!(line);
+        return hungry;
+    };
+    if (o.knife) return knifeFishing(d, o, state, initial, start, feed);
     while (last - base < o.amount) {
         let s = state();
         if (d.tick() - progress >= o.progressTicks) throw Error('fishing no progress');
+        if (await feed()) { active = undefined; continue; }
         if (s.dialog?.isOpen || s.modalOpen) {
             active = undefined;
             const dialogTick = d.tick();
