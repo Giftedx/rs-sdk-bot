@@ -1181,15 +1181,17 @@ export const FIGHT_TRIES = 2;
  * the flee guard took the account to a safe place, and the quest goes on from its journal. `escaping` is a floor that
  * still holds the login: the step then ends with any text, for example a walk that the floor refused. A Treus fight that
  * runs out of meals ends outside the boss room, or in Varrock after the flee guard. Its `prep` walks out of the mine and
- * fishes what the fight needs. A death is no such end: its login is over.
+ * fishes what the fight needs. A death is no such end: its login is over. A walk that fled goes on from where it stands:
+ * `feed` false leaves out the meals of a fight.
  */
-export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null } | null {
-    if (tries >= FIGHT_TRIES || !text.startsWith('scripts/aio-quester.ts') || /\bdied\b(?!=false)/.test(result)) return null;
+export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean } | null {
+    const walk = text.startsWith('scripts/aio-logistics.ts walk-to');
+    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || /\bdied\b(?!=false)/.test(result)) return null;
     const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
-    return fled ? { prep: null } : null;
+    return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
 /**
@@ -2612,7 +2614,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id))) activeSession = null;
             } else await dropEndedLogin();
             if (retry.prep) await runStep(retry.prep);
-            await feedForFight();
+            const meals = retry.feed === false ? healStep(view()) : null;
+            if (meals) await runStep(meals);
+            if (retry.feed !== false) await feedForFight();
             return runStep(text, step, repaired, attempt);
         }
         const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
