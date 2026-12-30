@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { ironmanOfSave, parsePracticeSave, parseSaveMeta, saveClock, withIronmanBlock } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { parseStatusView } from '../ironman-live-run/plan-row-live';
-import { decodeGoods, encodeGoods, goodsId, goodsOf, goodsOfSave, goodsStatusRow, questsOfSave, withGoods, type GoodsStatus } from './live-goods';
+import { decodeGoods, encodeGoods, goodsId, goodsOf, goodsOfSave, goodsStatusRow, goodsWithout, questsOfSave, withGoods, type GoodsStatus, type LiveGoods } from './live-goods';
 
 const status = (): GoodsStatus => ({
   skills: Array.from({ length: 21 }, (_, i) => ({ currentLevel: i === 3 ? 10 : 1, xp: i === 3 ? 1154 : 0 })),
@@ -82,4 +82,10 @@ test('the complete quests of a save come from a varp, from the bits of one, and 
   // Plague City ends at 29 and its scroll makes 30, The Golem has 5 bits and other state above them, Horror from the Deep 11.
   expect(questsOfSave(createSaveData({ varps: { 165: 30, 437: 10 | 1 << 18, 351: 10 | 3 << 11 } })).sort()).toEqual(['Horror from the Deep', 'Plague City', 'The Golem']);
   expect(questsOfSave(createSaveData({ varps: { 165: 28, 437: 9 | 1 << 18, 351: 9 | 3 << 11 } }))).toEqual([]);
+});
+
+test('goods without some items keep the slots of the pack and close the gaps of the bank', () => {
+  const goods: LiveGoods = { skills: [], pack: [[0, 995, 10], [3, 2963, 1]], worn: [[3, 1291, 1]], bank: [[0, 1458, 1], [1, 379, 9]] };
+  expect(goodsWithout(goods, new Set([2963, 1458]))).toEqual({ ...goods, pack: [[0, 995, 10]], bank: [[0, 379, 9]] });
+  expect(goodsWithout(goods, new Set([1]))).toBeNull();
 });

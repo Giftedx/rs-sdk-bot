@@ -40,6 +40,20 @@ export function goodsOfSave(raw: Uint8Array): LiveGoods | null {
   return bank!.length ? checkGoods({ skills: save.skills.map(s => [s.level, s.xp]), pack: pack!, worn: worn!, bank: bank! }) : null;
 }
 
+/** Each item that the account owns in the pack, worn and in the bank, with its count. `held` leaves out the bank. */
+export function ownedOfSave(raw: Uint8Array, held = false): Map<number, number> {
+  const { inventories } = parsePracticeSave(raw), owned = new Map<number, number>();
+  for (const [name, id] of CONTAINERS) if (!held || name !== 'bank') for (const i of inventories[id] ?? []) owned.set(i.id, (owned.get(i.id) ?? 0) + i.count);
+  return owned;
+}
+
+/** These goods without the items of `ids`, for a row after a loss. Null when none of them is there. */
+export function goodsWithout(goods: LiveGoods, ids: ReadonlySet<number>): LiveGoods | null {
+  const keep = (items: Item[]) => items.filter(([, id]) => !ids.has(id));
+  const pack = keep(goods.pack), worn = keep(goods.worn), bank = keep(goods.bank).map(([, id, count], slot): Item => [slot, id, count]);
+  return pack.length + worn.length + bank.length === goods.pack.length + goods.worn.length + goods.bank.length ? null : { ...goods, pack, worn, bank };
+}
+
 let questFields: { name: string; complete: number; varp: number; from: number; size: number }[] | undefined;
 /** Where the server keeps the state of each quest: a varp of its own (pack/varp.pack), or some bits of one (*.varbit). */
 function questFieldsOf() {

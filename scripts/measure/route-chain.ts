@@ -982,6 +982,14 @@ export function assertProbeSpan(route: Route, from: string, to: string) {
     throw Error('Probe range must cover consecutive rows within one Ironman session');
 }
 
+/** The save at the end of row `id` in a traced rehearsal: the start of the next row, or the last end save. */
+export function rowEnd(dir: string, seed: number, id: string): string {
+  const stages = chainRoute(ROUTES['ironman-plan-stages']!, {}, { IRONMAN_AUDIT_SAVES: '1' }).segments.map(s => s.id), next = stages[stages.indexOf(id) + 1];
+  if (next) return probeStart(dir, seed, next);
+  const last = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).rows.at(-1) as { i: number; id: string };
+  return join(dir, `${String(last.i).padStart(2, '0')}-${last.id}.sav`);
+}
+
 // A probe starts from one verified save, even from an interrupted rehearsal. It never contributes a chain row.
 export function probeStart(dir: string, seed: number, id: string): string {
   const base = ROUTES['ironman-plan-stages']!;
@@ -1279,7 +1287,7 @@ if (import.meta.main) {
   const [probeFrom, probeTo] = probe?.split('..') ?? [];
   const startSave = value('--start-save');
   if (startSave && (!probeFrom || probeTo)) throw Error('--start-save needs --probe <stage>');
-  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutLive = value('--cut-live'), goods = value('--goods');
+  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutDie = has('--cut-die'), cutLive = value('--cut-live'), goods = value('--goods');
   const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED));
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
@@ -1294,13 +1302,14 @@ if (import.meta.main) {
       process.env.PRACTICE_CUT_TICK = cutTick;
       process.env.PRACTICE_CUT_TASKS = cutTasks ?? '';
       process.env.PRACTICE_CUT_CRASH = cutCrash ? '1' : '';
-    } else if (cutCrash) throw Error('--cut-crash needs --cut-tick <n>');
+      process.env.PRACTICE_CUT_DIE = cutDie ? '1' : '';
+    } else if (cutCrash || cutDie) throw Error('--cut-crash and --cut-die need --cut-tick <n>');
     if (cutLive) {
       if (probeTo || cutTick || !/^\w{1,12}(?:@\d{1,3})?$/.test(cutLive)) throw Error('Live tries need one stage and no --cut-tick: --probe <stage> --cut-live <live account>[@<percent>]');
       process.env.PRACTICE_CUT_LIVE = cutLive;
     }
     pinProbeSettings(sets, !!probeTo);
-  } else if (cutTick || cutTasks || cutCrash || cutLive || goods) throw Error('--cut-tick, --cut-live and --goods need --probe <stage>');
+  } else if (cutTick || cutTasks || cutCrash || cutDie || cutLive || goods) throw Error('--cut-tick, --cut-live and --goods need --probe <stage>');
   if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
