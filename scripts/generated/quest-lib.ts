@@ -776,7 +776,7 @@ const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
     return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
 };
 
-export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean|string; cap?: number; eatAt?: number | ((maxHp: number) => number); food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean|string; cap?: number; eatAt?: number | ((maxHp: number) => number); largestMeal?: () => boolean; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -1015,7 +1015,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         else if (sustainAteAt === at) sustainAteAt = -100;
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
-    }},{food:FOOD,eatAt:(max:number)=>Math.max(feedLine,typeof EAT_AT==='function'?EAT_AT(max):EAT_AT),reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
+    }},{food:FOOD,eatAt:(max:number)=>Math.max(feedLine,typeof EAT_AT==='function'?EAT_AT(max):EAT_AT),reserved:()=>reservedNow(),largest:opts.largestMeal,inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
     // A give into a full pack drops the rest on the player's tile; talk() and step() take it back (overflow-pickup.ts).
     const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow() });
     let lastHp = hp();

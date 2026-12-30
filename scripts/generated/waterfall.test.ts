@@ -341,6 +341,16 @@ test('the crossing restores prayer at the altar at both door checks, and a stage
 
 // Hosted run 50663362398 s7: Almera stepped into the (2520,3498) alcove behind Chair (2520,3497) on the tick OpNpc
 // landed, stranding naive pathing diagonally at (2521,3497) until talkTo timed out with "Dialog did not open".
+test('the way from the crate to the double door turns back where the points fall below the reserve', () => {
+    // The last spider stands beside the ledge exit (hosted run 52703534135: 11 points, then 6 at 2576,9875). The door is
+    // 12 tiles past it, and the run there and back took 12 ticks in 51 of 60 starts.
+    const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    const dash = src.slice(src.indexOf('const dash = async'), src.indexOf('const walkMazeLeg'));
+    expect(dash.indexOf('if (stop?.()) return;')).toBeGreaterThan(0);
+    expect(dash.indexOf('if (stop?.()) return;')).toBeLessThan(dash.indexOf("type: 'walkTo'"));
+    expect(src).toContain("await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);");
+});
+
 test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
     let talkCalls = 0, reapproachCalls = 0, open = false;
     const retryOk = await talkToAlmera({

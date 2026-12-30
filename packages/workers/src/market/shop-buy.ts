@@ -690,6 +690,7 @@ export async function runShopBuy(
     const PROFILE = resolveShopProfile(profileKey);
     if (!PROFILE) throw new Error(`unknown shop profile: ${profileKey}`);
     const conf = { ...PROFILE, items: selectItems(PROFILE.items, cfg.items) };
+    let second = cfg.second ? selectItems(PROFILE.items, cfg.second) : [];
     const priceRules = shopRules(conf.npc, conf.npcSpot);
     if (!conf.items.length) throw new Error(`ITEMS=${cfg.items} matches no ${profileKey} item`);
 
@@ -750,7 +751,7 @@ export async function runShopBuy(
     const stock = statusBankStock(ownStatusRow(s.name), conf.items);
 
     const blindTargets = BLIND_BUY ? conf.items.filter(t => t.shelf !== undefined) : [];
-    const planTargets = conf.items.filter(t => !blindTargets.includes(t));
+    let planTargets = conf.items.filter(t => !blindTargets.includes(t));
     let blindRequests = 0;
     let blindSent: number[] = [];
     let blindBase: { coins: number; held: number; unit: number } | null = null;
@@ -1319,6 +1320,13 @@ export async function runShopBuy(
 
             if (shop?.isOpen && shop.shopItems) {
                 reportShelf(shop.shopItems);
+                // From here on the order is the second choice.
+                const onShelf = (targets: typeof second) => shop.shopItems.some(i => i.count > 0 && targets.some(t => t.re.test(i.name)));
+                if (second.length && !onShelf(planTargets) && onShelf(second)) {
+                    console.log(`SHOP_SECOND ${JSON.stringify({ first: cfg.items, second: cfg.second })}`);
+                    conf.items = planTargets = second;
+                    second = [];
+                }
                 const purchases = planShopPurchases(
                     planTargets,
                     shop.shopItems,

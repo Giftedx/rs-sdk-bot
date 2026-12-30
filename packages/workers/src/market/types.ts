@@ -327,6 +327,8 @@ export type ShopBuyConfig = {
     readonly cap?: number;
     readonly bankAt?: number;
     readonly items?: string;
+    /** SECOND=: the item to buy in place of `items` when the shelf has none of them and has this one. */
+    readonly second?: string;
     readonly stockTarget?: number;
     readonly maxItems?: number;
     readonly maxSpend?: number;
