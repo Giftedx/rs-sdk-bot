@@ -1954,7 +1954,7 @@ export function vikingJournalStage(body: string): number | undefined {
     if (/I don't have any votes yet/i.test(text)) return 0;
     if (/I have\s+one vote so far/i.test(text) && navigator) return merchantOpen ? 2 : 1;
     if (/I have\s+two votes so far/i.test(text) && navigator && merchant) return 3;
-    if (/I have\s+two votes so far/i.test(text) && navigator && won('Hunter') && merchantOpen) return 2;
+    if (/I have\s+two votes so far/i.test(text) && navigator && /I now have the Hunter's vote at the council/i.test(text) && merchantOpen) return 2;
     return undefined;
 }
 
