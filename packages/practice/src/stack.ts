@@ -9,6 +9,7 @@ import { isReady, type Service } from './ready';
 import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
 import { CROWD_ENV, crowdOn, ENGINE_CROWD_ENV } from './live-crowd';
 import { ENGINE_LATE_ENV, LATE_ENV, lateShare } from './late-clicks';
+import { DOORS_ENV, doorOdds, ENGINE_DOORS_ENV } from './live-doors';
 import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
 
 export interface Stack {
@@ -60,6 +61,7 @@ export function engineCommand(
     shelves: string | undefined = process.env[SHELVES_ENV],
     crowd: string | undefined = process.env[CROWD_ENV],
     late: string | undefined = process.env[LATE_ENV],
+    doors: string | undefined = process.env[DOORS_ENV],
 ): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
@@ -106,6 +108,11 @@ export function engineCommand(
         timers.push('--preload', LATE_CLICKS);
         env[ENGINE_LATE_ENV] = String(lateShare(late));
     }
+    // SIM_LIVE_DOORS=1: other players open and close the doors in view, as on the live server (live-doors.ts).
+    if (opts.lockstep && doors && doorOdds(doors)) {
+        timers.push('--preload', LIVE_DOORS);
+        env[ENGINE_DOORS_ENV] = doors;
+    }
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
@@ -117,6 +124,7 @@ const DROP_ACTIONS = resolve(import.meta.dir, 'drop-actions.ts');
 const LIVE_SHELVES = resolve(import.meta.dir, 'live-shelves.ts');
 const LIVE_CROWD = resolve(import.meta.dir, 'live-crowd.ts');
 const LATE_CLICKS = resolve(import.meta.dir, 'late-clicks.ts');
+const LIVE_DOORS = resolve(import.meta.dir, 'live-doors.ts');
 
 const DEFAULT_PORTS = { engine: 8888, gateway: 7780 };
 
