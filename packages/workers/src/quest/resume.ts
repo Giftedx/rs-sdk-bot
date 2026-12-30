@@ -252,6 +252,8 @@ export type ArenaPlace = 'floor' | 'cells' | 'inside';
 export function arenaPlace(p?: { x: number; z: number; level: number } | null): ArenaPlace | undefined {
     if (!p || p.level !== 0) return undefined;
     const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    // The zone of the server holds 2606,3151 too, but the arena door at 2606,3152 shuts that tile out (fightarena_door2).
+    if (p.x === 2606 && p.z === 3151) return 'inside';
     if (within(2581, 2606, 3151, 3171)) return 'floor';
     if (within(2586, 2604, 3139, 3144)) return 'cells';
     if (within(2585, 2606, 3139, 3144) || within(2607, 2620, 3139, 3167) || within(2614, 2620, 3168, 3171)) return 'inside';

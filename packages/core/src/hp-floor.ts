@@ -649,7 +649,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // Ape Atoll knock the player out and carry it to the jail (aa_monkey_guard.rs2 aa_guard_knockout): three dropped
         // eats there ended Monkey Madness with 7 meals in the pack (hosted run 52313530465 seed 10).
         if (jumped) refusedStreak = 0;
-        if (cfg.plannedLowHp?.()) return;
+        if (cfg.plannedLowHp?.()) {
+            // The worker plans this fight at low Hitpoints. An escape from before its plan, as in the first ticks of a login,
+            // would refuse each attack of the worker.
+            if (escape && !escape.stopSent) {
+                log(`HP_FLOOR planned hp=${h.hp}/${h.max} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
+                escape = null;
+                escapeCover?.release();
+                escapeCover = undefined;
+            }
+            return;
+        }
 
         // The eat: at or under the floor while damage arrives, with no eat of the session in the last EAT_TICKS ticks.
         if (h.hp <= curFloor && attacked && !pendingEat && now - consumedAt >= EAT_TICKS) {
