@@ -224,6 +224,8 @@ export function maxOverkillAttackers(hpFrac: number): number {
 export type TeamPlan = { holds?: boolean; blockers?: number; one?: boolean };
 export const ONE_WAIT = 10;
 export const BLOCK_WAIT = 20;
+/** A meeting counts when each side attacked. A side that only runs (`flee`) makes no attack. */
+export const bothFought = (attacks: { a: number; b: number }, flee: { a?: boolean; b?: boolean }): boolean => (attacks.a > 0 || flee.a === true) && (attacks.b > 0 || flee.b === true);
 export type BlockShare = NonNullable<FightOptions['teleBlockShare']>;
 
 /** The enemies that a member may attack under a plan with blockers. An empty list is a wait. */
@@ -652,7 +654,7 @@ export async function runPkTeamCli(
     const allPicked: Record<string, number> = {};
     for (const r of results) for (const [id, n] of Object.entries(r.picked ?? {})) allPicked[id] = (allPicked[id] ?? 0) + n;
     const weaponSummary = summarizeWeaponLoot(allPicked, id => getObjNames().get(id));
-    const ok = halted === undefined && results.every(r => r.attacks.a > 0 && r.attacks.b > 0) && (!neverSkullA || totalSkulledA === 0);
+    const ok = halted === undefined && results.every(r => bothFought(r.attacks, { a: options(false, 0)(0).flee, b: options(true, 0)(0).flee })) && (!neverSkullA || totalSkulledA === 0);
     await finish(groups.flat(), ok, `team groups=${results.length} size=${size} wins=${wins} losses=${losses} draws=${results.length - wins - losses} ticks=${Math.max(0, ...results.map(r => r.ticks))} a=${nameA} b=${nameB} `
         + `standing=${results.map(r => `${r.standing.a}-${r.standing.b}`).join(',')} diedA=${results.reduce((n, r) => n + r.died.a, 0)} diedB=${results.reduce((n, r) => n + r.died.b, 0)} takenA=${results.reduce((n, r) => n + r.taken.a, 0)} picked=${results.reduce((n, r) => n + Object.values(r.picked ?? {}).reduce((x, c) => x + c, 0), 0)}${env.SPAR_PICKUP === '1' ? ` weapons=${weaponSummary.totalWeapons}` : ''} skulledA=${totalSkulledA}${halted ? ` halted=${halted}` : ''}`);
     return ok ? 0 : 1;

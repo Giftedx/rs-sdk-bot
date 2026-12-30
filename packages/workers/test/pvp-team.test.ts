@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BAIT_3PLUS1_OPTIONS, BAIT_3PLUS1_SWITCHES, BLOCK_WAIT, blockPool, buildTeamSideOptions, combatPickupWeapons, createTeamFocus, cureAfterEscape, driftedFromHome, pickEnemy, preferUnheldTargets, resolveTeamKit, shouldHaltTeamOnStop, shouldStopOnDying, shouldStopUnseen, team, teamWinner } from '../src/pvp/pk-team';
+import { BAIT_3PLUS1_OPTIONS, BAIT_3PLUS1_SWITCHES, BLOCK_WAIT, blockPool, bothFought, buildTeamSideOptions, combatPickupWeapons, createTeamFocus, cureAfterEscape, driftedFromHome, pickEnemy, preferUnheldTargets, resolveTeamKit, shouldHaltTeamOnStop, shouldStopOnDying, shouldStopUnseen, team, teamWinner } from '../src/pvp/pk-team';
 import { assessZeroRiskKit, getObjNames, itemCostOf, RING_OF_RECOIL_ID } from '../src/pvp/fight';
 import { bait3Plus1Fixture, benchCases, GANG_STACK, teamBait3Plus1Pass } from '../../../scripts/measure/aio-bench-cases';
 
@@ -566,4 +566,11 @@ test('blockPool: each blocker takes its own enemy without a block, and the other
     // With each enemy blocked or claimed, a blocker fights like the others.
     expect(pool({ blocker: true, member: 0, blocked: ['x'], claimed: ['y', 'z'] })).toEqual(['x']);
     expect(pool({ blocker: true, member: 0, claimed: live })).toEqual(live);
+});
+
+test('bothFought: a side without an attack fails the meeting, unless it only runs', () => {
+    expect(bothFought({ a: 5, b: 3 }, {})).toBe(true);
+    expect(bothFought({ a: 5, b: 0 }, {})).toBe(false);
+    expect(bothFought({ a: 5, b: 0 }, { b: true })).toBe(true);
+    expect(bothFought({ a: 0, b: 0 }, { b: true })).toBe(false);
 });

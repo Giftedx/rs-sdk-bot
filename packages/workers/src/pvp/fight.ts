@@ -22,7 +22,7 @@ import { believedPrayers, holdSessionPrayer, intendToggle, type PrayerIntent } f
 import { questFlags } from '../../../core/src/quest-status';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { tickWaits } from '../../../core/src/tick-stream';
-import { expandPath } from '../../../core/src/walk/path';
+import { expandPath } from '../../../core/src/walk';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
 import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
