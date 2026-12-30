@@ -30,6 +30,14 @@ test('a second death comes its ticks after the first one, once', () => {
     expect(() => armDeath('aiob_4', 10, { again: 0 })).toThrow('invalid death');
 });
 
+test('the dropped goods of a death are taken for a while, and only when asked', () => {
+    const cleared: number[] = [];
+    armDeath('aiob_3', 10, { gone: true });
+    armDeath('aiob_2', 10);
+    for (const at of [9, 10, 11, 50, 51]) deathTick([player('aiob_3', at), player('aiob_2', at)], () => {}, undefined, undefined, (p, tile) => { expect([p.username, ...tile]).toEqual(['aiob_3', 3200, 3201, 1]); cleared.push(p.playtime); });
+    expect(cleared).toEqual([11, 50]);
+});
+
 test('another player kills the account at its first tick in the Wilderness', () => {
     const struck: number[] = [], killed: number[] = [];
     armDeath('aiob_5', 10, { player: true });
