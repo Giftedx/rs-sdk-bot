@@ -8,13 +8,14 @@ import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-l
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepShort, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, LAW_TOPUP_STEP, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
+import { mostShopPrice } from '../../packages/workers/src/quest/sweep-travel';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questResumable } from '../../packages/workers/src/quest/resume';
@@ -1213,5 +1214,28 @@ describe('the cuts of an account order', () => {
             expect(planStages().length).toBe(79);
             expect(planStages().at(-1)!.outputs.qpAtLeast).toBe(147);
         });
+    });
+});
+
+describe('the coins and goods of a step', () => {
+    const view = (counts: [number, number][]) => ({ bankObserved: true, ownedCounts: new Map(counts) }) as unknown as AccountView;
+
+    test('the law visit before Lost City leaves the coins of a rune at the highest price', () => {
+        const keep = Number(/ KEEP_COINS=(\d+) /.exec(LAW_TOPUP_STEP.text)?.[1]);
+        // Seed 48 of run 52720899607 left the Guild with 12 coins, and Betty asked 24 for the earth rune of the teleport.
+        expect(keep).toBeGreaterThanOrEqual(4 * mostShopPrice(4));
+        expect(keep).toBeLessThan(240);
+    });
+
+    test('each step that ends below its count is reported', () => {
+        const laws = { text: 'scripts/route/guild-runes.ts LAWS=22', skipIfOwnedIds: [563], skipIfOwnedMin: 12 };
+        expect(stepShort(laws, view([[563, 5]]))).toEqual({ have: 5, of: 12 });
+        expect(stepShort(laws, view([[563, 12]]))).toBeNull();
+        expect(stepShort({ text: laws.text, skipIfOwnedIds: [563] }, view([]))).toBeNull();
+        // No bank read is no count. Airs that cover the laws are enough.
+        expect(stepShort(laws, { ...view([[563, 5]]), bankObserved: false } as AccountView)).toBeNull();
+        const airs = { text: 'x', skipIfOwnedIds: [556], skipIfOwnedMin: 50, skipIfOwnedCovers: { id: 563, spare: 2 } };
+        expect(stepShort(airs, view([[556, 9], [563, 10]]))).toBeNull();
+        expect(stepShort(airs, view([[556, 9], [563, 30]]))).toEqual({ have: 9, of: 50 });
     });
 });

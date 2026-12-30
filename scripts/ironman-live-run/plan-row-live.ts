@@ -626,6 +626,13 @@ export function kitRunesStep(step: RowStep, view: AccountView | null): RowStep {
 
 /** The units of a step's items that the account owns. */
 export const countOwned = (step: RowStep, view: AccountView | null): number => (step.skipIfOwnedIds ?? []).reduce((n, id) => n + (view?.ownedCounts?.get(id) ?? 0), 0);
+/** What a step that has run still lacks of its count (skipIfOwnedMin), or null. Null also with no bank read, and when skipIfOwnedCovers holds. */
+export function stepShort(step: RowStep, view: AccountView | null): { have: number; of: number } | null {
+    if (step.skipIfOwnedMin === undefined || !view?.bankObserved || !view.ownedCounts) return null;
+    const have = countOwned(step, view), covers = step.skipIfOwnedCovers;
+    if (covers && have >= (view.ownedCounts.get(covers.id) ?? 0) - covers.spare) return null;
+    return have < step.skipIfOwnedMin ? { have, of: step.skipIfOwnedMin } : null;
+}
 /** What Eblis still wants, from the varps of a login. */
 export function eblisWants(word: (varp: number) => number | undefined): ReadonlyMap<number, number> | undefined {
     const [main, a, b] = [word(TREASURE_VARPS.main), word(TREASURE_VARPS.bits), word(TREASURE_VARPS.bits2)];
@@ -2842,8 +2849,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_EBLIS_WANTS ${JSON.stringify({ stage: stage.id, left: [...(observedView()?.eblisWants ?? [])] })}`);
         return true;
     };
-    /** Plays a needsAll step again while each run adds some, and ends the row at a run that adds none. */
+    /** Plays a needsAll step again while each run adds some, and ends the row at a run that adds none. Any other step that ends short is reported. */
     const finishCount = async (i: number, before: AccountView | null): Promise<void> => {
+        if (!rowSteps[i]!.needsAll && rowSteps[i]!.skipIfOwnedMin !== undefined) {
+            const { step, stepView } = decideStep(i), short = stepShort(step, stepView);
+            if (short) emit(`PLAN_ROW_STEP_SHORT ${JSON.stringify({ stage: stage.id, step: step.text, ...short })}`);
+        }
         for (let had = countOwned(rowSteps[i]!, before); rowSteps[i]!.needsAll && activeSession && !activeEnded;) {
             const next = decideStep(i), have = countOwned(next.step, next.stepView);
             if (!next.run || !next.stepView?.bankObserved) return;
