@@ -2363,6 +2363,8 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
     /** The tile beside the coffin, and an action at the open chest after the first amulet. */
     coffinStand?: Point;
     atChest?: (search: () => Promise<unknown>) => Promise<unknown>;
+    /** Goes most of the way to the chest, the coffin or the ladder before the plain walk. */
+    before?: (to: 'chest' | 'coffin' | 'ladder') => Promise<unknown>;
 }): Promise<void> {
     const { stepAct, walkFast, climb, pfm } = h;
     const has = (id: number) => countById(s.sdk.getInventory(), id) > 0;
@@ -2375,6 +2377,7 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         const pebble = s.sdk.getInventory().find(i => i.id === TOMB.pebble);
         if (pebble) await s.sdk.sendUseItemOnLoc(pebble.slot, TOMB.stone.x, TOMB.stone.z, TOMB.stone.id);
     }, inTomb, 10, 11);
+    await h.before?.('chest');
     await walkFast([{ x: 2532, z: 9844, tol: 2 }], 30, 'to tomb chest', pfm);
     await stepAct('tomb chest', async () => {
         pfm();
@@ -2387,6 +2390,7 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         if (open) await click(open, /search/i);
     }, () => has(TOMB.amulet), 8, 5);
     await h.atChest?.(async () => { const open = chest(TOMB.chestOpen); if (open) await click(open, /search/i); });
+    await h.before?.('coffin');
     await walkFast([h.coffinStand ?? { x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', pfm);
     await stepAct('tomb coffin', async () => {
         pfm();
@@ -2394,6 +2398,7 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         if (coffin) await click(coffin, /search/i);
         else await s.sdk.sendInteractLoc(TOMB.coffin.x, TOMB.coffin.z, TOMB.coffin.id, 1);
     }, () => has(TOMB.urn), 12, 4);
+    await h.before?.('ladder');
     await walkFast([{ x: 2555, z: 9844, tol: 1 }], 45, 'to tomb ladder', pfm);
     await climb('tomb up', 2556, 9844, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
 }

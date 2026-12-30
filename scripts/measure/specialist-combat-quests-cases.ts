@@ -52,7 +52,8 @@ import {
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
-import { takeSpareAmulet, TOMB_COFFIN_STAND } from '../generated/waterfall';
+import { tombShield } from '../generated/tomb-shield';
+import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND } from '../generated/waterfall';
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -331,8 +332,8 @@ const TOMB_VISIT_CASE: BenchCase = {
     timeoutMs: 600_000,
     pass: s => ok(s) && loggedOutOnce(s),
 };
-/** The visit of the strict route: two amulets from the chest, and the coffin from the far side or from the near side. */
-const STRICT_TOMB_CASES: BenchCase[] = (['far', 'near'] as const).map(side => ({ ...TOMB_VISIT_CASE, key: `extra:tomb-visits-strict-${side}`, scriptArgs: ['tomb-visits', side] }));
+/** The visit of the strict route: two amulets from the chest, and the coffin from the far side, from the near side, or with waits for a skeleton. */
+const STRICT_TOMB_CASES: BenchCase[] = (['far', 'near', 'shield'] as const).map(side => ({ ...TOMB_VISIT_CASE, key: `extra:tomb-visits-strict-${side}`, scriptArgs: ['tomb-visits', side] }));
 
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
@@ -520,7 +521,7 @@ async function runTombVisits(bot: string, side?: string): Promise<void> {
             if (p.spotanimId === 339 && lastSpot !== 339) attacks++;
             lastSpot = p.spotanimId;
             const guards = s.sdk.getNearbyNpcs().filter(n => n.id === 1681).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}/${n.animId ?? -1}`);
-            console.log(`TOMB ${visits} ${s.tick()} ${p.worldX},${p.worldZ} hp=${hp} spot=${p.spotanimId} run=${p.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
+            console.log(`TOMB ${visits} ${s.tick()} ${p.worldX},${p.worldZ} hp=${hp} spot=${p.spotanimId} blow=${(s.sdk.getState()?.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').at(-1)?.tick ?? -1} run=${p.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
         }
         if (lastHp - hp >= 10) deadly++;
         if (hp < lastHp) { hits++; damage += lastHp - hp; lowest = Math.min(lowest, hp); }
@@ -530,8 +531,10 @@ async function runTombVisits(bot: string, side?: string): Promise<void> {
         while (s.tick() < TOMB_VISIT_TICKS) {
             await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
             const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0, before = points();
+            const shield = side === 'shield' ? await tombShield(s, stop) : null;
             await visitGlarialTomb(s, stop, {
-                ...(side ? { coffinStand: { ...(side === 'near' ? TOMB_COFFIN_STAND : { x: 2542, z: 9810 }), tol: 0 }, atChest: (search: () => Promise<unknown>) => takeSpareAmulet(s, search, stop) } : {}),
+                ...(shield ? { before: (to: 'chest' | 'coffin' | 'ladder') => shield.walk({ chest: TOMB_CHEST_STAND, coffin: TOMB_COFFIN_STAND, ladder: TOMB_LADDER_STAND }[to]) } : {}),
+                ...(side ? { coffinStand: { ...(side !== 'far' ? TOMB_COFFIN_STAND : { x: 2542, z: 9810 }), tol: 0 }, atChest: (search: () => Promise<unknown>) => takeSpareAmulet(s, search, stop) } : {}),
                 stepAct, pfm: () => pfm(true),
                 walkFast: (pts, max, label) => walkWaypoints(s, pts, max, stop, label, { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra: () => pfm(true) }),
                 climb: (label, x, z, dir, done) => stepAct(label, async () => {
@@ -539,6 +542,7 @@ async function runTombVisits(bot: string, side?: string): Promise<void> {
                     if (l) await s.sdk.sendInteractLoc(l.x, l.z, l.id, l.optionsWithIndex.find(o => dir.test(o.text))!.opIndex);
                 }, done, 10, 4),
             });
+            if (shield) console.log(`TOMB_WAITED ${visits} ${shield.waited()}`);
             visits++;
             // A dose of prayer potion in the visit hides its price.
             if (points() <= before) { spent += before - points(); most = Math.max(most, before - points()); }

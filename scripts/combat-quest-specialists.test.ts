@@ -333,6 +333,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:tomb-visits',
             'extra:tomb-visits-strict-far',
             'extra:tomb-visits-strict-near',
+            'extra:tomb-visits-strict-shield',
             'extra:specialist-swings-def1',
             'extra:specialist-swings-def40',
             'extra:specialist-swings-killer',
