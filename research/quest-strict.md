@@ -101,6 +101,9 @@ altar trip of the second door check is proved by the source test only.
 
 ## legends-quest: a stop at the rune wall
 
+**Claim:** the druids of the preparation can spend the mind rune of the wall, because the quest attack casts a strike when
+the pack holds its runes. The runes that `keepForQuest` names are no ammunition for it. **Conditions:** the run buys the wall
+runes at the Magic Guild and holds 3 or more fire runes. **Evidence:** `extra:legends-wall-runes-bought`.
 **Claim:** a Legends run that stops in the Kharazi trial cave before the Book of Binding resumes at the rune wall in
 1273-1297 ticks to the end of segment B when the bank holds the 2 wall laws, and in 1644-1792 ticks when it holds none
 (the Lundail trip). **Conditions:** bench cases `extra:legends-wall-resume` and `extra:legends-wall-resume-laws` start at
