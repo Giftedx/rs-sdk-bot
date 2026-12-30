@@ -142,6 +142,29 @@ describe('NotHaggis with both runite rocks held', () => {
         // A short row behind the row that needs the axe does not go first.
         expect(waitsOutCrowd([row, 'legends-quest', 'short'], 0, 2, ticks)).toBe(true);
         expect(waitsOutCrowd([row, 'unpriced'], 0, 1, ticks)).toBe(true);
+        // A long row that stands before Legends does not move Legends.
+        expect(waitsOutCrowd([row, 'long', 'legends-quest'], 0, 1, ticks)).toBe(false);
+    });
+
+    test('with players at the rocks the next account plays the Morytania quests first, and the axe waits right before Legends', () => {
+        const saved = process.env.IRONMAN_PLAN_ACCOUNT;
+        try {
+            usePlanAccount('NextSafe');
+            const stages = planStages(), rowOf = (id: string) => id.replace(/^plan-\d+-/, '');
+            const plan = stages.slice(stages.findIndex(s => s.id.endsWith('-rune-axe')));
+            const order = plan.slice(1).map(s => rowOf(s.id));
+            let i = 0;
+            for (let d = rowDeferral(plan, i, stages); d; d = rowDeferral(plan, ++i, stages)) {
+                const [next] = plan.splice(d.target, 1);
+                plan.splice(i, 0, next!);
+            }
+            // Each other row keeps its place.
+            order.splice(order.indexOf('legends-quest'), 0, 'rune-axe');
+            expect(plan.map(s => rowOf(s.id))).toEqual(order);
+            expect(rowOf(plan[i - 1]!.id)).toBe('qp-morytania-chain');
+        } finally {
+            if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
+        }
     });
 
     test('a plan cut before the hold row plays the axe, and Legends does not play without it', () => {

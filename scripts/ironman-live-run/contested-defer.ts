@@ -66,11 +66,14 @@ export const DEFER_MAX_TICKS = 10_000;
  * Slayer in four live runs, and Prayer and Quest Points closed 110,000 ticks late. Before its HOLD_ROWS place a row still
  * defers past every row. The row also waits when `target` stands behind a row that HARD_REQUIRES gives it: that row (Legends'
  * Quest closes Prayer for HaggisNew) then waits for the ore and for `target` too, 21,700 board ticks for the Herblore wall.
+ * A long `target` that stands before the first such row goes first: that row keeps its place, and the crowd has the time of
+ * `target` to leave (the Morytania quests before Legends' Quest).
  */
 export function waitsOutCrowd(rows: readonly string[], at: number, target: number, ticks: (row: string) => number | undefined): boolean {
     const hold = HOLD_ROWS.find(h => h.row === rows[at]);
     if (hold && rows.indexOf(hold.until, at + 1) >= target) return false;
-    if (rows.slice(at + 1, target).some(r => HARD_REQUIRES[r]?.includes(rows[at]!))) return true;
+    const user = rows.findIndex((r, i) => i > at && HARD_REQUIRES[r]?.includes(rows[at]!));
+    if (user >= 0) return user < target;
     return (ticks(rows[target]!) ?? Infinity) >= DEFER_MAX_TICKS;
 }
 
