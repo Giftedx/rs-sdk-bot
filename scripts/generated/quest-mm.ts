@@ -852,7 +852,10 @@ try {
         const wantCasts = mmCastsLeft(FROM);
         const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const haveCasts = Math.max(mmVarrockCasts(held), magicLevel >= 31 ? mmLumbridgeCasts(held) : 0);
-        const castsShort = haveCasts < wantCasts, lawsShort = leg.from === undefined && FROM < 120 && !travelLaws && Number(process.env.MM_LAWS ?? 0) > held(563);
+        const castsShort = haveCasts < wantCasts;
+        // `food` is the stop before a second demon fight: Tutab is behind it. A leg that relogged has its order.
+        const planLaws = !food && leg.from === undefined;
+        const lawsShort = planLaws && FROM < 120 && !travelLaws && Number(process.env.MM_LAWS ?? 0) > held(563);
         if (!needs.length && !castsShort && !lawsShort && meals() >= Math.min(food, 2)) return;
         await walk('to the resume bank', [{ ...bank, tol: 3 }]);
         const o = await q.s.bot.openBank();
@@ -870,8 +873,8 @@ try {
         const batch = [...needs, ...MM_QUEST_ITEMS.filter(id => !held(id))].filter(id => banked(id) > 0).map(id => ({ id, amount: 1 }))
             .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge), atollBankMeals(food - meals(), banked));
         const coinsNeed = (!food && meals() < 8 ? MEAL_COINS : 0) + gliderToll;
-        resumeLaws(totalHave, coinsNeed);
-        const coins = Math.min(banked(995), Math.max(0, coinsNeed + travelCoins - q.cnt(995)));
+        if (planLaws) resumeLaws(totalHave, gliderToll);
+        const coins = Math.min(banked(995), Math.max(0, coinsNeed + (planLaws ? travelCoins : 0) - q.cnt(995)));
         if (coins > 0) batch.push({ id: 995, amount: coins });
         if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         await q.s.bot.closeBank();
@@ -883,7 +886,7 @@ try {
         if (place() !== 'mainland') return;
         const church = async (): Promise<void> => {
             const p = q.pos(), altar = p && mmResumeAltar(q.st()?.prayers?.prayerPoints ?? 0, FROM, { x: p.worldX, z: p.worldZ });
-            if (altar && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, altar, Infinity, walk);
+            if (altar && label === 'resume' && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, altar, Infinity, walk);
         };
         await church();
         if (Math.min(away(VARROCK_TREE), away(VILLAGE_TREE)) > 150 && q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele(label);

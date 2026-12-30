@@ -1417,6 +1417,12 @@ describe('the laws of a resumed quest', () => {
         expect(at({ coins: 35 })).toEqual({ laws: 0, coins: 0 });
         expect(at({ owned: 107 })).toEqual({ laws: 0, coins: 0 });
     });
+    test('the bank stop before a second demon fight takes no coins for laws', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8').replaceAll('\r', '');
+        const from = src.indexOf('const resumeBank = async'), bank = src.slice(from, src.indexOf('\n    };', from));
+        expect(bank).toContain('const planLaws = !food && leg.from === undefined;');
+        for (const use of ['lawsShort = planLaws &&', 'if (planLaws) resumeLaws(', '(planLaws ? travelCoins : 0)']) expect(bank).toContain(use);
+    });
     test('the meals that the crossing still lacks come first', () => {
         expect(at({ meals: 0 }).laws).toBeLessThan(at().laws);
         expect(at({ meals: 0 }).coins).toBeLessThanOrEqual(7_117 - 2_800);
