@@ -3173,6 +3173,25 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
       pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
+    // A stop at the Reveller, with his quest items banked: %viking_bits 348 holds the strange object in the pipe (bit 0) and
+    // the swapped keg (bit 2), and the server sends neither. A second keg of beer is refused while the bank holds one.
+    ...([
+      ['pipe', 0b001, [3690, 3712], true], ['keg', 0b001, [3690, 3711, 3712], true], ['swapped', 0b101, [3690, 3711], true],
+      ['caught', 0, [3690, 3712], false],
+    ] as const).map(([at, bits, banked, won]) => ({
+      key: `extra:sweep-viking-reveller-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_viking_manni!, varps: { ...PRESETS.quest_viking_manni!.varps, 348: PRESETS.quest_viking_manni!.varps![348]! | bits },
+        inventory: (PRESETS.quest_viking_manni!.inventory ?? []).filter(i => ![3690, 3712, 3713].includes(i.id)), bank: [{ id: 995, count: 12_000 }, ...banked.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && s.includes(`VIKING_CONTEST_FIRST {"won":${won},`) && s.includes('VIKING_EAST_AGAIN ') === !won } as BenchCase)),
+    // Stops around Peer's house (%viking_bits 18: 1 the riddle set, 2 solved): before his door, and upstairs with the herring
+    // that the range cooked beside the red goop.
+    ...([
+      ['door', { x: 2635, z: 3668, level: 0 }, 0, [590, 946, 1359]], ['herring', { x: 2630, z: 3664, level: 2 }, 2, [347, 3746]],
+    ] as const).map(([at, position, peer, pack]) => ({
+      key: `extra:sweep-viking-peer-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_viking_peer!, position, varps: { ...PRESETS.quest_viking_peer!.varps, 348: PRESETS.quest_viking_peer!.varps![348]! | (peer << 18) },
+        inventory: pack.map(id => ({ id, count: 1 })), bank: [{ id: 995, count: 12_000 }, { id: 3689, count: 1 }] },
+      pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SHOP_PLAN .*"buys":\[\{/m.test(s) } as BenchCase)),
     // The key of Gunnjorn is in the bank. -banked: the west half of the bridge stands, and a new kit lies in the bank.
     // -stands: both halves stand, and the pack holds a plank too many.
     ...([['banked', 1, [], [{ id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }], /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m],
