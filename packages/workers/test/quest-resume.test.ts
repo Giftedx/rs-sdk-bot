@@ -851,6 +851,8 @@ describe('tbwt resume', () => {
         expect([0, 3, 4].map(tbwtFrom)).toEqual([0, 3, 4]);
         expect([-1, 6, TBWT_COMPLETE].map(tbwtFrom)).toEqual([undefined, undefined, undefined]);
         expect(tbwtSpent(3)).toEqual([]);
+        expect(tbwtHeld(3, () => 5)).toContain(3150);
+        expect(tbwtHeld(3, () => 20)).toEqual(tbwtHeld(3).filter(id => id !== 3150));
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
         expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });

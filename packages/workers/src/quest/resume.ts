@@ -1721,12 +1721,13 @@ export function tbwtLateTools(from: number, held: (id: number) => number): reado
 // The quest items that the late steps give, from the bank when the pack does not hold them: banana rum (3164), the
 // seaweed sandwich (3168), the marinated bones (3130) or the pasted bones (3128) that the village fire marinates, the
 // karambwan vessel (3157) that Tinsay trades for the manual (3161).
-export function tbwtHeld(stage: number): readonly number[] {
+export function tbwtHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     switch (stage) {
         // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
         // An early part that ran out of bait leaves two empty vessels: Tiadeche and Tinsay each take one.
         // The rest is what the village fire makes of the kit, and the monkey corpse.
-        case 3: return [3142, 3159, 3157, 3157, 3150, 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
+        // The 20 that Lubufu has not taken yet leave no room for the kit: the bank keeps them, and the script catches more.
+        case 3: return [3142, 3159, 3157, 3157, ...(held(3150) > 5 ? [] : [3150]), 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
         case TBWT_MID.tamayuHunt: return [3032, 3166, 3164, 3130, 3128, 3157, ...TBWT_KP_SPEARS];
         case TBWT_MID.tiadeche:
         case TBWT_MID.tiadecheVessel:
