@@ -2,6 +2,8 @@
 // left. The server transmits %onesmallfavour (varp 416) and %onesmallfavourmulti (417), so the numbers come from the
 // client and a new login resumes from them.
 
+import { usablePickaxe } from '../gather/tools';
+
 export const FAVOUR_VARP = 416;
 export const FAVOUR_MULTI_VARP = 417;
 export const FAVOUR_COMPLETE = 285;
@@ -135,6 +137,14 @@ export function fightNeeds(o: FightState): { pray: boolean; heal: number } {
     return { pray: o.points < Math.min(o.level, FIGHT_POINTS), heal: Math.max(0, want - o.heal) };
 }
 
+/** The pickaxes to take from the bank. The ore of the steel bars needs one that the Mining level can use. The Slagilith only asks
+ *  for one in hand (favour_petra.rs2), so there the Attack level counts. */
+export function pickaxeTakes(o: { held: (id: number) => number; stock: (id: number) => number; mine: boolean; fight: boolean; mining: number; attack: number }): number[] {
+    const tool = o.mine && usablePickaxe(o.held, { mining: o.mining }) === undefined ? usablePickaxe(o.stock, { mining: o.mining }) : undefined;
+    const owned = (id: number) => o.held(id) + Number(id === tool);
+    const weapon = o.fight && usablePickaxe(owned, { attack: o.attack }) === undefined ? usablePickaxe(o.stock, { attack: o.attack }) : undefined;
+    return [tool, weapon].filter(id => id !== undefined);
+}
 /** Leaves the fight one hit before quest-lib retreats at a quarter of the hitpoints: with no prayer and no meal it is lost. */
 export const fightLost = (o: Pick<FightState, 'points' | 'hp' | 'maxHp' | 'heal'>): boolean =>
     o.points <= 0 && o.heal <= 0 && o.hp <= Math.ceil(o.maxHp * 0.25) + SLAGILITH_MAX_HIT;

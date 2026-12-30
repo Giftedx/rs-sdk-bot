@@ -63,7 +63,6 @@ import {
     legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
-    LEGENDS_FINAL_HEAL,
     obliShiloBuySpecs,
     planObliShiloNeed,
     shouldWatchtowerToYanille,
@@ -2771,7 +2770,7 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     await closeBankChecked(q);
     await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
     if (!summonPrayer(q, 'final').covered) {
-        await rechargeAtAltar(q, { reserveSegELaw: true, heal: LEGENDS_FINAL_HEAL });
+        await rechargeAtAltar(q, { reserveSegELaw: true });
         return;
     }
     await exitShiloVillage(q);
@@ -2844,7 +2843,7 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
 
 async function rechargeAtAltar(
     q: QuestPrepHandle,
-    opts: { toBelt?: boolean; returnToBrimhaven?: boolean; waterReserve?: number; reserveSegELaw?: boolean; heal?: number } = {},
+    opts: { toBelt?: boolean; returnToBrimhaven?: boolean; waterReserve?: number; reserveSegELaw?: boolean } = {},
 ): Promise<void> {
     const landed = await leaveKaramjaForAltar(q, opts);
     const useArdyAltar = landed === 'ardougne'
@@ -2861,8 +2860,6 @@ async function rechargeAtAltar(
         if (altar) await q.opLoc(altar, 1);
         await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= basePrayer, 8);
     }
-    // The stall is on the way from the Ardougne church to the quay.
-    if (useArdyAltar && opts.heal) await stealMeals(q, opts.heal);
     await q.travel('to barnaby post altar', { x: 2681, z: 3275, tol: 3 });
     await talkChoiceUntil(q, 'barnaby return', 381, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), 80);
     for (let i = 0; i < 8 && q.lvl() !== 0; i++) {

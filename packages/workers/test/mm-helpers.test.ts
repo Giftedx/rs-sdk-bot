@@ -14,6 +14,9 @@ import {
     gardenEntryHp,
     atollEatAt,
     atollPrayer,
+    MM_SKELETON_POINTS,
+    pastSkeletons,
+    tunnelPrayer,
     gardenCrossingReady,
     gardenWalkPrayer,
     gardenGuardThreat,
@@ -1072,4 +1075,18 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }, { id: 1387, optionsWithIndex: wield }, { id: 1329, optionsWithIndex: wield }])).toBe(1329);
         expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }])).toBeUndefined();
     });
+});
+
+test('the tunnel keeps the last prayer points for the skeletons', () => {
+    const at = { worldX: 2780, worldZ: 9118 };
+    const npc = (name: string, dx: number) => ({ name, x: at.worldX + dx, z: at.worldZ });
+    const zombie = [npc('Monkey Zombie', 2)], skeleton = [npc('Skeleton', 6), npc('Monkey Zombie', 2)];
+    expect(tunnelPrayer(at, zombie, MM_SKELETON_POINTS + 1, true)).toBe('on');
+    expect(tunnelPrayer(at, zombie, MM_SKELETON_POINTS, true)).toBe('save');
+    expect(tunnelPrayer(at, [], MM_SKELETON_POINTS, true)).toBe('save');
+    expect(tunnelPrayer(at, skeleton, 3, true)).toBe('on');
+    // Behind the skeletons the zombies get the rest.
+    expect(tunnelPrayer(at, zombie, 3, false)).toBe('on');
+    expect(tunnelPrayer(at, [npc('Monkey Zombie', 6)], 3, false)).toBe('free');
+    expect([2764, 2736, 2704, 2700].map(worldX => pastSkeletons({ worldX }))).toEqual([false, false, false, true]);
 });
