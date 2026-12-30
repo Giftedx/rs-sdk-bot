@@ -2622,6 +2622,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { ...PRESETS.quest_hero!.skills, Hitpoints: 99, Magic: 95, Agility: 78 }, current: { Hitpoints: 1 },
         bank: [[995, 23124], [554, 70], [555, 100], [556, 200], [557, 15], [558, 1], [560, 24], [563, 107], [564, 14], [847, 261], [1387, 1], [329, 16], [333, 14]].map(([id, count]) => ({ id: id!, count: count! })),
       } },
+    // The same with no food in the bank, for the entry after the death: the row eats cabbages at Fred's farm (plan-row-live.ts cabbageSteps).
+    // Run it with --set IRONMAN_ROW_DEATH=lundail-laws, the note that the runner hands on (repeat-failure.ts ROW_DEATH_ENV).
+    { key: 'extra:row-after-pvp-death-no-food', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'],
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && /RESULT ok eat-to-full hp 2\d of 25/.test(s) && !/^DEATH at|WARN retreat|PLAN_ROW_NO_MEALS/m.test(s),
+      presetConfig: {
+        ...PRESETS.quest_hero!, varps: PRESETS.quest_legends!.varps, position: { x: 3221, z: 3218, level: 0 }, coins: 0, equipment: [], inventory: [{ id: 1329, count: 1 }, { id: 1580, count: 1 }],
+        skills: { ...PRESETS.quest_hero!.skills, Hitpoints: 99, Magic: 95, Agility: 78 }, current: { Hitpoints: 1 },
+        bank: [[995, 23124], [554, 70], [555, 100], [556, 200], [557, 15], [558, 1], [560, 24], [563, 107], [564, 14], [847, 261], [1387, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+      } },
+    // The food of an account of the first rows after a death by a player: level 3, no coin, 1 of 10 Hitpoints.
+    { key: 'extra:cabbages-after-death', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', solo: true, scriptArgs: ['foraging', 'spawn', '1965', '9', 'HOLD=1', 'TICKS=600'],
+      presetConfig: { ...PRESETS.fresh_lumbridge!, position: { x: 3221, z: 3218, level: 0 }, coins: 0, equipment: [], inventory: [], bank: [], current: { Hitpoints: 1 } },
+      pass: s => ok(s) && !/^DEATH at/m.test(s) },
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('helperPrep=preset') && s.includes('helperDone=true') },
