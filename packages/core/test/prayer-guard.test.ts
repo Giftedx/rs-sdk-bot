@@ -2214,13 +2214,13 @@ test('guard records a protectable hit once with its event tick, observed tile an
 
 test('a hit that the guard let through on purpose is spared, and each other hit of the same attacker is protectable', () => {
     // Cow 81 hits 5 of the 99 Hitpoints at most: under a tenth. With a max hit of 10 the guard prays, so a hit is a miss.
-    const reasonOf = (maxHit: number, attacksFrom: number, points = 50) => {
+    const reasonOf = (maxHit: number, attacksFrom: number, points = 50, damage = 3) => {
         const lines: string[] = [], { w, s, advance } = world({ points });
         w.hp = 99;
         const guard = startPrayerGuard(s, { log: line => lines.push(line), npcThreats: new Map([[81, { maxHit }]]) as any });
         for (let i = 1; i <= 6; i++) {
             w.npcs = [{ ...cow(i < attacksFrom ? -1 : 32768 + 7), name: 'Cow', distance: 1 }];
-            if (i === 6) w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 3, sourceIndex: -1 }];
+            if (i === 6) w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage, sourceIndex: -1 }];
             advance(1);
         }
         advance(2);
@@ -2234,6 +2234,8 @@ test('a hit that the guard let through on purpose is spared, and each other hit 
     expect(reasonOf(5, 6)).toEqual(['protectable', 3, 0]);
     expect(reasonOf(10, 6)).toEqual(['protectable', 3, 0]);
     expect(reasonOf(12, 1, 12)).toEqual(['few-points', 3, 0]);
+    // The hit was higher than the guard expected.
+    expect(reasonOf(5, 1, 50, 6)).toEqual(['protectable', 6, 0]);
 });
 
 test('the first hit of a hunter that had not chosen the player is a first-hit, and still counts as protectable damage', () => {

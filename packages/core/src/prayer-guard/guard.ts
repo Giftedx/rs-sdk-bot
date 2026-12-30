@@ -117,7 +117,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const heldPrayers = new Set<number>();
     // What the guard saw and chose on the tick before a hit, for the PRAYER_DAMAGE line.
     let before: Record<string, unknown> | null = null, toggledAt = -1, toggled: number[] = [], sparedTaken = 0;
-    let letThrough: { at: number; npc: number; reason: 'spared' | 'first-hit' | 'few-points' } | undefined;
+    // `top` is the highest hit that the guard expected, and `off` is true when no protection was on yet.
+    let letThrough: { at: number; npc: number; reason: 'spared' | 'first-hit' | 'few-points'; top: number; off: boolean } | undefined;
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -642,7 +643,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                             : worn === needed ? 'worn' : believed === needed ? 'intent'
                             : protectsNow ? 'other-threat' : inFlightFromProtected ? 'in-flight' : unseen ? 'unseen'
                             // The guard let this hit of this attacker through on the tick that could still stop it.
-                            : by !== undefined && letThrough && letThrough.npc === by.index && letThrough.at === e.tick - 1 ? letThrough.reason : 'protectable';
+                            : by !== undefined && letThrough && letThrough.npc === by.index && letThrough.at === e.tick - 1
+                                && (letThrough.reason !== 'spared' || (e.damage <= letThrough.top && letThrough.off)) ? letThrough.reason : 'protectable';
                         const missed = reason === 'protectable' || reason === 'first-hit' || reason === 'few-points';
                         if (missed) protectableTaken += e.damage;
                         if (reason === 'spared') sparedTaken += e.damage;
@@ -803,7 +805,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (scope?.steady) threatNow = true;
             wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined, reserve !== null);
             const through = letsThrough(st, prayers, effectiveThreat, forced !== undefined);
-            if (through) letThrough = { at: now, npc: threat.npc.index, reason: through };
+            if (through) letThrough = { at: now, npc: threat.npc.index, reason: through, top: threat.incoming ?? 0, off: wornNow < 0 };
         }
         betweenHits = false;
         chased = null;
