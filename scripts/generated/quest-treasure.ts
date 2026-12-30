@@ -885,8 +885,11 @@ try {
             if (!onIsland()) {
                 await garlic();
                 bank = await openBankChecked(p, 'Entrana', DRAYNOR_BANK);
+                const holy = new Set([...POT_IDS, ITEM.garlic, ITEM.garlicPowder, ITEM.spice, ITEM.pestle, ITEM.coins, ...RUNES, ...q.food]);
+                // Room first: a full pack keeps the last piece of armour worn, and the monk refuses it.
+                await depositAllExcept(p, holy);
                 await unequipAll(p);
-                await depositAllExcept(p, new Set([...POT_IDS, ITEM.garlic, ITEM.garlicPowder, ITEM.spice, ITEM.pestle, ITEM.coins, ...RUNES, ...q.food]));
+                await depositAllExcept(p, holy);
                 bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
                 await walkFromBank(q.s, () => go('Entrana dock', { x: 3047, z: 3236, tol: 2 }));
                 await questSail(q as any)('Entrana monk', /^monk of entrana$/i, [/ready to go/i], { x: 3047, z: 3235 }, { x: 2834, z: 3331 });
