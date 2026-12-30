@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailLawLook, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -715,6 +715,33 @@ test('a shelf that leaves fewer laws than LAWS_MIN asks for a logged-out wait in
     expect(parseLawsMin(undefined)).toBeUndefined();
     expect(parseLawsMin('15')).toBe(15);
     expect(() => parseLawsMin('-1')).toThrow('LAWS_MIN');
+});
+
+test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, until its laws pay from the coins', () => {
+    const look = (key: string, o: { owned?: number; shelf: number; coins?: number; min?: number; maxTicks?: number }) =>
+        lundailLawLook(key, { owned: 0, coins: 34_000, min: 119, maxTicks: 108_000, ...o });
+    // Hosted run 52738254054 found 28 laws: the row then took 408 ticks to Tutab and 287 to the Magic Guild.
+    expect(look('Low', { shelf: 28 })).toBe(9_000);
+    expect(look('Low', { shelf: 58 })).toBe(9_000);
+    expect(look('Low', { shelf: 88 })).toBe(9_000);
+    expect(look('Low', { shelf: 118 })).toBe(300);
+    expect(look('Low', { shelf: 119 })).toBe(0);
+    // Laws of the bank count, and a shelf that holds the rest needs no look.
+    expect(look('Half', { owned: 77, shelf: 42 })).toBe(0);
+    expect(look('Half', { owned: 77, shelf: 28 })).toBe(14 * 300);
+    // 119 laws from a shelf of 119 cost 27,761 coins. A fuller shelf sells them for the coins at hand.
+    expect(lundailShelfCost(563, 119, 119)).toBe(27_761);
+    const wait = look('Poor', { shelf: 119, coins: 26_000 }), full = 119 + wait / 300;
+    expect(wait).toBeGreaterThan(0);
+    expect(lundailShelfCost(563, 119, full)).toBeLessThanOrEqual(26_000);
+    expect(lundailShelfCost(563, 119, full - 1)).toBeGreaterThan(26_000);
+    // No shelf sells them for these coins, and a trip with no minimum or no wait takes what the shelf holds.
+    expect(look('Broke', { shelf: 28, coins: 5_000 })).toBe(0);
+    expect(look('Free', { shelf: 28, min: undefined })).toBe(0);
+    expect(look('Now', { shelf: 28, maxTicks: 0 })).toBe(0);
+    // Another player buys the restock: the row goes on to the next shop.
+    expect(look('Camped', { shelf: 28 })).toBe(9_000);
+    expect(look('Camped', { shelf: 30 })).toBe(0);
 });
 
 test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {

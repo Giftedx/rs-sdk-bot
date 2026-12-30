@@ -4,6 +4,7 @@ import { journalText } from '../../../core/src/quest-journal';
 import { foodTotalHeal } from '../../../core/src/sustain';
 import { mealIdsBySlot } from '../../../core/src/meals';
 import { relogTicksPerBoard } from '../../../core/src/relog-cost';
+import { mostShopPrice } from '../../../knowledge/src/catalog-shops';
 import { SAFE_ALTARS, type Altar } from '../logistics/preflight';
 import { nearestAltar } from '../logistics/recover';
 import { LUMBRIDGE_CHURCH, VARROCK_CHURCH } from './helpers';
@@ -359,11 +360,16 @@ export const waitsForScimitar = (line: { id: number; count: number }, got: numbe
     line.id === DRAGON_SCIMITAR && got < line.count && waits < most;
 /** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
 export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
-/** The most units that the shelf and the coins allow. Each unit sold adds 1% of the base cost to the price, rounded up here. */
+const TUTAB_SHELF = 1_000;
+/**
+ * The most units that the shelf and the coins allow. A rune costs 1% of its base cost more for each unit below the full shelf, rounded
+ * up here, and at most mostShopPrice. The shop view shows the base cost of a rune on each shelf.
+ */
 export function tutabAffordable(id: number, want: number, shelf: number, price: number, coins: number): number {
+    const base = TUTAB_RUNES[id];
     let n = 0;
     for (let left = coins; n < Math.min(want, shelf); n++) {
-        left -= price + Math.ceil(n * (TUTAB_RUNES[id] ?? 40) / 100);
+        left -= base === undefined ? price : Math.min(mostShopPrice(base), base + Math.ceil((TUTAB_SHELF - shelf + n) * base / 100));
         if (left < 0 || price <= 0) break;
     }
     return n;
@@ -382,7 +388,7 @@ export const tutabCoins = (id: number, units: number): number => {
  */
 export function tutabLawPlan(o: { want: number; owned: number; casts: number; coins: number; meals: number }): { laws: number; coins: number } {
     const short = o.want > 0 ? Math.max(0, o.want - Math.max(0, o.owned - o.casts)) : 0;
-    const laws = tutabAffordable(563, short, 1_000, TUTAB_RUNES[563]!, o.coins - o.meals);
+    const laws = tutabAffordable(563, short, TUTAB_SHELF, TUTAB_RUNES[563]!, o.coins - o.meals);
     return { laws, coins: tutabCoins(563, laws) };
 }
 /** The laws of that plan as an order: a pack with no law needs one slot above the reserve. */

@@ -2115,6 +2115,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // A thin nature shelf ends the alchs of the row early: with 77 natures of 250, Magic closed 58,000 ticks later (hosted run
     // 52670623080, seed 14). No board counts the logged-out ticks.
+    // The laws wait in the same cellar: with fewer than the skip count of the Tutab step, the row takes 408 ticks to Tutab and 287 to the
+    // Magic Guild (hosted run 52738254054, seed 48). withLawsMin sets the count after the other cuts.
     'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
     // The knight farm waits logged out for a thin bakery shelf, up to three looks, before it steals at the stall, and
     // thieve-knights starts at the knights, where knight-coins ends, with no bank trip.
@@ -2354,6 +2356,12 @@ function stepSetting(spec: StepRow, script: string, setting: string): StepRow {
     return { ...spec, steps: spec.steps.map(s => (s.text.includes(script) && !s.text.includes(setting) ? { ...s, text: `${s.text} ${setting}` } : s)) };
 }
 
+/** The Lundail trip leaves with the laws that skip the Tutab trip. */
+function withLawsMin(spec: StepRow): StepRow {
+    const min = spec.steps.find(s => s.text.startsWith('scripts/route/tutab-runes.ts'))?.skipIfOwnedMin;
+    return min === undefined ? spec : stepSetting(spec, 'lundail-laws.ts', `LAWS_MIN=${min}`);
+}
+
 /** The quests that the cuts of an order move past Legends' Quest. The rows before it wait for a level 99, so the XP of these comes too late to count. */
 export function lateQuests(order: readonly string[], cuts: readonly string[]): string[] {
     const legends = order.indexOf('legends-quest'), tables = questMoves(order);
@@ -2454,6 +2462,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     }
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
+    if (row === 'magic-alch-lundail' && cuts.includes('nature-wait')) spec = withLawsMin(spec);
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }
