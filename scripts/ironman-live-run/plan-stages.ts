@@ -180,6 +180,10 @@ export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_ar
  * Karamja for one: 746 ticks live (WeeHaggis), against 224 to 322 with the vial (run 51855714391).
  */
 export const SHILO_VIALS = 3;
+/** The empty vial of the Digsite Quest from Entrana, for an account that owns no vial, full or empty, and stands near Port
+ *  Sarim. It runs without a skip here, because a stopped trip can end on the island, which the walker cannot leave. */
+export const ENTRANA_VIAL_STEP: RowStep = { text: 'scripts/route/entrana-vial.ts', quest: 'Digsite Quest', skipIfStarted: 'Digsite Quest' };
+
 export const SHILO_VIAL_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Vial.of.water$ STOCK_TARGET=${SHILO_VIALS} STOP_AT_TARGET=1 MAX_ITEMS=${SHILO_VIALS} MAX_SPEND=60 FLOAT=60 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy obli 600`,
     skipIfQuest: 'Watch Tower', skipIfOwnedIds: [227], skipIfOwnedMin: SHILO_VIALS, needsCoins: 60,
@@ -1106,6 +1110,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             // Digsite drops other items when the pack fills. Al Kharid is on the walk north from the desert.
             { text: 'scripts/aio-logistics.ts bank-all 3269 3167 0', quest: 'Digsite Quest', needsFreeSlots: 0, needsPackClearOf: [2347, BALL_OF_WOOL] },
+            ENTRANA_VIAL_STEP,
             sweep('dig', 'Digsite Quest', PASSING_STOPS),
         ],
         evidence: 'research/quest-points-board.md Digsite; redberry stop extra:dig-to-varrock-redberries against extra:dig-to-varrock-plain',

@@ -2108,7 +2108,7 @@ test('an item gather step skips when every quest that uses the item is complete,
 });
 
 test('bank the Tourist Trap hammer and MM wool before the Digsite junk drops, only when carried', () => {
-    const [bank, dig] = (PLAN_ROWS['dig-site'] as { steps: RowStep[] }).steps;
+    const [bank, , dig] = (PLAN_ROWS['dig-site'] as { steps: RowStep[] }).steps;
     expect(bank!.text).toContain('bank-all 3269 3167');
     expect(dig!.quest).toBe('Digsite Quest');
     for (const id of [2347, BALL_OF_WOOL]) {

@@ -151,14 +151,14 @@ type Handle = Pick<QuestPrepHandle, 's' | 'st' | 'cnt' | 'inv' | 'useOnLoc'> & {
     waitUntil: (done: () => boolean, ticks: number) => Promise<unknown>;
 };
 /** What a stop that only takes or buys needs. A route script has a session and no quest handle: routeHandle. */
-type StopHandle = Omit<Handle, 'useOnLoc'>;
+export type StopHandle = Omit<Handle, 'useOnLoc'>;
 export const routeHandle = (s: Session): StopHandle => ({
     s, st: () => s.sdk.getState(), cnt: id => countById(s.sdk.getInventory(), id), inv: () => s.sdk.getInventory(), T: () => s.tick(),
     waitUntil: (done, ticks) => waitUntil(s, done, { timeoutTicks: ticks }),
 });
 const flagsOf = (q: StopHandle): Flags => questFlags((q.s as any).client);
 const bankOf = (q: StopHandle): readonly { id: number; count: number }[] => q.s.bankView?.() ?? [];
-const owned = (q: StopHandle, id: number): number =>
+export const owned = (q: StopHandle, id: number): number =>
     q.cnt(id) + countById(bankOf(q), id) + countById(((q.st()?.equipment ?? []) as { id: number; count?: number }[]).map(e => ({ id: e.id, count: e.count ?? 1 })), id);
 const freeSlots = (q: StopHandle): number => 28 - q.inv().length;
 
@@ -213,7 +213,7 @@ export const ENTRANA_VIAL_STAND: Tile = { x: 2808, z: 3342, level: 0 };
 const VIAL_USES: readonly Use[] = [{ quest: 'Digsite Quest', count: 1 }, { quest: "Hero's Quest", count: 1 }];
 /** The vials to take there: one for the Digsite Quest and one for Heroes' Quest, less those that the account owns, full or empty. */
 export const entranaVialsShort = (flags: Flags, owned: number): number => passingShort(flags, owned, VIAL_USES);
-async function entranaVialStop(q: Handle): Promise<void> {
+export async function entranaVialStop(q: StopHandle): Promise<void> {
     const count = Math.min(entranaVialsShort(flagsOf(q), owned(q, VIAL) + owned(q, VIAL_OF_WATER)), freeSlots(q));
     if (count > 0) await logged('entrana-vial', q, VIAL, () => takeSpawns(q, VIAL, ENTRANA_VIALS, { count, needed: 1, wait: 3, table: ENTRANA_VIAL_STAND }));
 }
