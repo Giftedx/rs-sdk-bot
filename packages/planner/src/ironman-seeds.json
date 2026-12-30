@@ -1142,6 +1142,7 @@
       "late-casts",
       "nature-wait",
       "troll-meals",
+      "horror-meals",
       "slayer-scimitar",
       "karamja-visit"
     ],
@@ -1189,8 +1190,7 @@
       "the-feud",
       "the-golem",
       "roving-elves",
-      "karamja-visit",
-      "sarim-shops"
+      "karamja-visit"
     ],
     "NextSafe": [
       "camp-99",
@@ -1222,6 +1222,7 @@
       "late-casts",
       "nature-wait",
       "troll-meals",
+      "horror-meals",
       "slayer-scimitar"
     ],
     "NextQuests": [
@@ -1251,6 +1252,7 @@
       "late-casts",
       "nature-wait",
       "troll-meals",
+      "horror-meals",
       "slayer-scimitar"
     ]
   },

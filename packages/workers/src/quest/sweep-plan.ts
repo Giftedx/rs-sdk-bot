@@ -21,6 +21,7 @@ import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
+import { spellLevel } from './teleport-runes';
 import { antipoisonRequired } from './scorpion-poison';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
@@ -52,6 +53,8 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...p,
         position: { x: p.position.x, z: p.position.z, level: p.position.level ?? 0 },
         ...(inventory ? { inventory } : {}),
+        // Juliet starts the quest and gives the message (juliet.rs2), so the way from the bank ends at her door, not at Romeo.
+        ...(quest === 'rj' ? { position: { x: 3161, z: 3441, level: 0 } } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
         // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
         // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order. One rope:
@@ -123,6 +126,19 @@ export function scorpionBarcrawlNeeds(
 export const GRAND_TREE_CASTS = 2;
 
 /**
+ * Quests that cast one teleport more than once, with the casts that save ticks: Gertrude's Cat to the boys and back,
+ * Romeo & Juliet out of Juliet's room twice and from the church, Fishing Contest to the wood and to the dwarf. The script
+ * keeps the set of its last cast (quest-lib keepForQuest), so a pack with one set casts on the longest leg.
+ * Practice, with 30 laws and with one: extra:sweep-rj-laws-30, extra:sweep-rj-laws-1, extra:sweep-fluffs-laws-30,
+ * extra:sweep-fluffs-laws-1, extra:sweep-fishingcompo-laws-30, extra:sweep-fishingcompo-laws-1.
+ */
+export const REPEAT_CASTS: Readonly<Record<string, { comp: string; casts: number }>> = {
+    fluffs: { comp: 'magic:varrock_teleport', casts: 2 },
+    rj: { comp: 'magic:varrock_teleport', casts: 3 },
+    fishingcompo: { comp: 'magic:camelot_teleport', casts: 2 },
+};
+
+/**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
  * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress, Fremennik Trials
  * Lalli -> Poison Salesman Camelot leg), bounded by
@@ -138,7 +154,8 @@ export function stageQuestTeleRunes(
     food?: Map<number, number>,
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
-    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
+    const repeat = REPEAT_CASTS[quest];
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && !repeat && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -149,6 +166,22 @@ export function stageQuestTeleRunes(
     };
     const haveLaws = base.get(563) ?? 0;
     const extraLaws = Math.max(0, spendableLaws - haveLaws);
+
+    if (repeat) {
+        // Owned runes only, so no shop trip is made for a cast: with none, the preset's one optional set stays in `food`.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
+        const set = [...castRunes([repeat.comp])];
+        const casts = magicLevel < (spellLevel(repeat.comp) ?? 99) ? 0
+            : Math.min(repeat.casts, extraLaws, ...set.map(([id, n]) => Math.floor(owned(id) / n)));
+        if (casts > 0) add(set.map(([id, n]): [number, number] => [id, n * casts]));
+        return;
+    }
+
+    if (quest === 'grail') {
+        // Lumbridge Teleport lands nearer to the gate of Draynor Manor than Falador Teleport. It takes one owned earth rune.
+        if (magicLevel >= (spellLevel('magic:lumbridge_teleport') ?? 99) && countItems(stock?.pack ?? [], 557) + countItems(stock?.bank ?? [], 557) > 0) add([[557, 1]]);
+        return;
+    }
 
     if (quest === 'fenk') {
         if (!stock || !base.has(2355)) return;
@@ -196,9 +229,7 @@ export function stageQuestTeleRunes(
         if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
-    if (quest === 'fluffs' && magicLevel >= 25 && extraLaws >= 1) {
-        add([[563, 1], [556, 3], [554, 1]]);
-    } else if (quest === 'hunt') {
+    if (quest === 'hunt') {
         if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [554, 1], [555, 1]]);
         else if (magicLevel >= 25 && extraLaws >= 1) add([[563, 1], [556, 3], [554, 1]]);
     } else if (quest === 'murder' && magicLevel >= 45 && extraLaws >= 1) {
@@ -531,7 +562,8 @@ export function missingAfterGather(need: ReadonlyMap<number, number>, pack: read
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
-export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
+// Fish, cake and bread first. The meat pizza, the chocolate cake and the meat pie (with the stages after a bite) are last.
+export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309, 2293, 2295, 1897, 1899, 1901, 2327, 2331];
 const MEAL_SET = new Set(MEALS);
 
 export function mealPlan(
@@ -895,6 +927,9 @@ function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number>
     return total;
 }
 
+/** The meals beside the heal of the plan, when the account owns them. A fall from the ledge took 32 Hitpoints after 86 of the
+ *  undead, and the account left at 25 with no meal (hosted run 52670562783 seed 8). */
+const SHILO_SPARE_MEALS = 2;
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -908,11 +943,12 @@ export function zombiequeenMealCap(
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
     const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
     if (!mealEntries.length) return breadCap;
+    const owned = (cap: number) => Math.min(cap, MEALS.reduce((n, id) => n + Math.max(0, countItems(pack, id) + countItems(bank, id) - countItems(questWithdraw, id) - (need.get(id) ?? 0)), 0));
     for (let cap = minMeals; cap <= breadCap; cap++) {
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
         const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return cap;
+        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS)));
     }
     return breadCap;
 }
@@ -2962,6 +2998,21 @@ export function withOwnedWeapon(
     return out;
 }
 
+/** The weapons of Holy Grail: Excalibur, then the scimitars that quest-grail.ts wields. No weapon goes to Entrana. */
+export const GRAIL_WEAPONS = [35, 1333, 1331, 1329] as const;
+/**
+ * The weapons that Holy Grail leaves in the bank from its first step. The script casts Camelot Teleport on Entrana and
+ * takes them at the Seers bank, on the way to Galahad. The other way drops them on the Port Sarim dock, where another
+ * player can take the scimitar, and goes back there by ship. Empty when the account cannot cast each teleport of the quest.
+ */
+export function grailBankWeapons(quest: string, resumed: boolean, magic: number, kit: ReadonlyMap<number, number>, owned: (id: number) => number): number[] {
+    const casts = QUEST_TELEPORT_WALKS.grail!;
+    if (quest !== 'grail' || resumed || magic < casts.magic || owned(35) === 0) return [];
+    // Falador three times with one water rune each, Camelot five air runes.
+    if ((kit.get(563) ?? 0) < casts.law || owned(563) < casts.law || owned(556) < 29 || owned(555) < 3) return [];
+    return GRAIL_WEAPONS.filter(id => owned(id) > 0);
+}
+
 // Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
 // instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
 // open bank (beyond questWithdraw), and spend each owned copy at most once.
@@ -3440,12 +3491,17 @@ export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227,
  * showed 0 vials of water on 74 of 85 live opens, and that prep then fetched one through Taverley and Karamja: 759, 1,156
  * and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) against 243 with the vial. `atLeast: 0` keeps an empty shelf
  * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
+ *
+ * `merlinWaits`: Merlin's Crystal is not started. The same shelf holds 10 breads, and that quest gives one to the beggar.
+ * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then takes one from a cellar below Ardougne.
+ * Bench: extra:jungle-shilo-loaf buys it, and extra:sweep-merlin-camelot-laws-8-loaf plays the quest with it
+ * (extra:sweep-merlin-camelot-laws-8 without it).
  */
-export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number }): { buys: Buy[]; extraCoins: number } {
+export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number; merlinWaits?: boolean }): { buys: Buy[]; extraCoins: number } {
     const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
     const out: Buy[] = [];
     let slots = o.freeSlots, extraCoins = 0;
-    for (const v of stop ? LATER_VIALS : []) {
+    for (const v of stop ? [...LATER_VIALS, ...(o.merlinWaits ? [{ id: BREAD, count: 1 }] : [])] : []) {
         const it = catalogItem(v.id);
         const count = Math.min(slots, v.count - countItems(o.pack, v.id) - countItems(o.bank, v.id));
         if (!it || count <= 0 || o.buys.some((b) => b.id === v.id)) continue;

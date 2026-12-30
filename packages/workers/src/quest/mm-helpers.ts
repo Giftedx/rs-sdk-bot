@@ -256,6 +256,16 @@ export function atollRestock(transformed: boolean, hp: number, maxHp: number, me
     };
 }
 
+/** The banked meals for `want` slots, the best first. A crossing with no coins left eats these. */
+export function atollBankMeals(want: number, have: (id: number) => number): { id: number; amount: number }[] {
+    let left = Math.max(0, want);
+    return MM_BANK_FOODS.flatMap(({ id }) => {
+        const amount = Math.min(left, have(id));
+        left -= amount;
+        return amount > 0 ? [{ id, amount }] : [];
+    });
+}
+
 const ATOLL_MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
 /**
  * The protection for the NPCs near a human on the atoll: 14 Melee, 13 Missiles, or null. A melee NPC within 2 tiles comes

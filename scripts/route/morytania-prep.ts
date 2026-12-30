@@ -101,7 +101,7 @@ const TARGET_DECENT_MEALS = 40;
  * on its own (treusSharkShortfall). Priest in Peril, Nature Spirit, Shades of Mort'ton and In Search of the Myreque ate
  * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
  */
-const SPARE_MEALS = 5;
+const SPARE_MEALS = 2;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -1352,7 +1352,8 @@ export function planMorytaniaPrep(
     const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
     const logsToChop = needKnifeLog + extraMorttonLogs;
 
-    const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
+    // The spare meals of an account that fishes sharks are every meal that the sweep stages, trout and cakes too (MEALS).
+    const decentMeals = (canSupplySharks ? MEALS : QUEST_MEAL_IDS).reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
     const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;

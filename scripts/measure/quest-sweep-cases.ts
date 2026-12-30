@@ -809,9 +809,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s)
         && !/^QUEST_PASSING_STOP .*"stop":"hudo".*"why"/m.test(s)
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) }) as BenchCase),
-    // The bank of the lost Dagannoth Mother fight (hosted run 52306197517 seed 7): 3 salmon, so the tour buys 5 fish at
-    // Alfonse. The bank holds the kit of Horror from the Deep, which filled the pack before the shop (52313524594 seed 9). -meals-owned: 8 salmon, and the tour leaves him out.
-    ...([['short', 3], ['owned', 8]] as const).map(([name, salmon]) => ({ key: `extra:sweep-scorpion-meals-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+    // The bank of the lost Dagannoth Mother fight (hosted run 52306197517 seed 7): 3 salmon, so the tour buys 6 fish at
+    // Alfonse. The bank holds the kit of Horror from the Deep, which filled the pack before the shop (52313524594 seed 9). -meals-owned: 12 salmon, and the tour leaves him out.
+    ...([['short', 3], ['owned', 12]] as const).map(([name, salmon]) => ({ key: `extra:sweep-scorpion-meals-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
       scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=horror', 'QUEST_PASSING_STOPS=1'],
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
         skills: { ...PRESETS.quest_scorpion!.skills, Hitpoints: 99, Defence: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 99 },
@@ -1196,7 +1196,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-grail-passing-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'grail', ...STRICT_SWEEP_CASE_ENV, ...(mode === 'stops' ? ['QUEST_PASSING_STOPS=1'] : [])],
       presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 500, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0, 131: 0, 188: 0 },
-        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 329, count: 200 }, { id: 1925, count: 10 }] },
+        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 557, count: 4 }, { id: 329, count: 200 }, { id: 1925, count: 10 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && (mode === 'stops'
         ? /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"entrana-vial","item":229,"took":2/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"outpost-planks","item":960,"took":[34]/m.test(s)
         : !/^QUEST_PASSING_STOP /m.test(s)) } as BenchCase)),
@@ -1375,7 +1375,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE [1-3] /m.test(s) },
     { key: 'extra:sweep-dragon-resume-s22', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
-        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }] },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }, { id: 379, count: 1 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
@@ -1840,6 +1840,27 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229].includes(i.id)),
           { id: 329, count: 40 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=3 failed=0/.test(s) && /boughtTotal=3 /.test(s) },
+    // Fish for the falls and no spade (live Haggisnt): the sweep needs no bread, and the stop at Jiminua takes the loaf of
+    // Merlin's Crystal. The Shilo sweep must leave it: extra:sweep-merlin-camelot-laws-8-loaf starts with it.
+    { key: 'extra:jungle-shilo-loaf', script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+      scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen QUEST_LATER_VIALS=1', 'scripts/aio-quester.ts sweep zombiequeen'],
+      presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
+        skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 }, varps: { ...PRESETS.quest_junglepotion!.varps, 14: 0 },
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229, 952].includes(i.id)),
+          { id: 329, count: 26 }, { id: 333, count: 14 }, { id: 995, count: 500 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":2309,[^}]*"count":1,/.test(s) },
+    // The Merlin row of live Haggisnt: from the Camelot teleport of Dragon Slayer with 8 laws, with and without the loaf.
+    // Cases extra:sweep-merlin-camelot-laws-8 and extra:sweep-merlin-camelot-laws-8-loaf.
+    ...[false, true].map(loaf => ({
+      key: `extra:sweep-merlin-camelot-laws-8${loaf ? '-loaf' : ''}`, script: 'scripts/aio-quester.ts', preset: 'quest_merlin', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'merlin', 'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1'],
+      presetConfig: { position: { x: 2757, z: 3477, level: 0 }, varps: PRESETS.quest_merlin!.varps, inventory: [], coins: 0, equipment: [],
+        skills: { ...PRESETS.quest_merlin!.skills, Magic: 58, Prayer: 43, Agility: 52, Ranged: 1, Crafting: 40, Smithing: 75, Herblore: 34, Runecraft: 1 },
+        bank: [{ id: 563, count: 8 }, { id: 556, count: 163 }, { id: 555, count: 23 }, { id: 554, count: 41 }, { id: 557, count: 7 }, { id: 995, count: 2964 },
+          { id: 1925, count: 11 }, { id: 590, count: 1 }, { id: 329, count: 26 }, { id: 333, count: 14 }, { id: 1329, count: 1 }, ...(loaf ? [{ id: 2309, count: 1 }] : [])] },
+      pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && /^QUEST_SWEEP_(BUY|GATHER) \{"item":2309,/m.test(s) !== loaf,
+      output: /^MILESTONE quest-sweep merlin staged at .*"ticks":(\d+)/m,
+    }) as BenchCase),
     // Post-MM HardRockCafe state at Grand Tree lvl 1 with bronze wire, torch + tinderbox, rope and salmon banked, plus real
     // MM leftovers and coins in the pack: skips bronze-wire.ts, takes Spirit Tree (no Stronghold Gate), deposits MM
     // leftovers, lights torch_lit (594), kills chickens before buying spade/chisel/3x227/1x229 at Jiminua from pack coins, skips Obli.
@@ -2361,6 +2382,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:arrav-ironman', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1', 'IRONMAN_ELIGIBLE=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('MILESTONE trade') && s.includes('HELPER_SETTLE LOGOUT logged-out') && s.includes('helper=left helperDone=false') },
+    // The row from the Varrock west bank: the runes of one Varrock Teleport are in the bank (packCupboardCast).
+    { key: 'extra:arrav-ironman-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_arrav', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-free-early'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, coins: 0, inventory: [{ id: 1351, count: 1 }],
+        bank: [[995, 21_593], [563, 60], [556, 60], [554, 10]].map(([id, count]) => ({ id: id!, count: count! })) },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) },
     { key: 'extra:arrav-ironman-resume', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: 3 },
         bank: [763, 765].map(id => ({ id, count: 1 })) },
@@ -2456,7 +2484,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2615, z: 3332, level: 0 }, coins: 15060,
         inventory: [], bank: [{ id: 333, count: 288 }, { id: 2351, count: 5 }] },
-      pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && /^QUEST_SWEEP_GATE .*"ok":true/m.test(s)
+      pass: s => ok(s) && /^MILESTONE 100 /m.test(s)
+          // Bought in the Stronghold and staged at Denulth: the account found its way out, by the gate or by a transport.
+          && /^MILESTONE quest-sweep death staged at \{"x":2896,"z":3529,"level":0,/m.test(s) && !/^QUEST_SWEEP_GATE .*"ok":false/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":2028,.*"after":1,/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":2309,.*"after":10,/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":1905,.*"after":1,/m.test(s) },
@@ -2819,6 +2849,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, equipment: [], bank: [{ id: 1333, count: 1 }],
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
+    // The quests that cast one teleport more than once (sweep-plan.ts REPEAT_CASTS), from a bank with 30 laws or only one.
+    ...([['rj', 3185, 3436], ['fluffs', 3185, 3436], ['fishingcompo', 2946, 3368]] as const).flatMap(([quest, x, z]) => ([30, 1] as const).map((laws): BenchCase => {
+      const { inventory = [], coins = 0, ...preset } = PRESETS[`quest_${quest}`]!, runes: readonly number[] = [563, 556, 554, 555];
+      return { key: `extra:sweep-${quest}-laws-${laws}`, script: 'scripts/aio-quester.ts', preset: `quest_${quest}`, scriptArgs: ['sweep', quest], timeoutMs: 600_000,
+        presetConfig: { ...preset, position: { x, z, level: 0 }, coins: 0, inventory: [], bank: [...inventory.filter(i => !runes.includes(i.id)), { id: 563, count: laws }, { id: 556, count: 200 },
+          { id: 554, count: 40 }, { id: 555, count: 40 }, { id: 995, count: coins + 1000 }, { id: 329, count: 40 }] },
+        pass: s => ok(s) && /^MILESTONE (6|100) /m.test(s) };
+    })),
+    // A restart of Fishing Contest at each stage inside the contest (varps 11 to 13: the journal, the fee and the catches, the
+    // garlic in the pipe): at 2 in Camelot with the kit in the pack, at 3 in Camelot with the carp caught, and at 3 beside the
+    // pipes with the whole kit in the bank, where the run leaves by the gate and enters again.
+    ...([['2', 2, 1, 0, [27, 307, 313, 313, 25, 1550]], ['3', 3, 2, 1, [27, 307, 313, 313, 338]], ['3-no-kit', 3, 1, 1, []]] as const).map(([name, journal, comp, garlic, pack]): BenchCase => {
+      const { inventory = [], ...preset } = PRESETS.quest_fishingcompo!, inside = pack.length === 0;
+      return { key: `extra:fishing-contest-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fishingcompo', scriptArgs: ['sweep', 'fishingcompo'], timeoutMs: 600_000,
+        presetConfig: { ...preset, position: inside ? { x: 2638, z: 3446, level: 0 } : { x: 2757, z: 3478, level: 0 }, varps: { ...preset.varps, 11: journal, 12: comp, 13: garlic }, coins: 0,
+          inventory: pack.map(id => ({ id, count: 1 })), bank: [...inventory.filter(i => i.id !== 563 && i.id !== 556), ...(inside ? [{ id: 27, count: 1 }] : []), { id: 563, count: 8 }, { id: 556, count: 200 }, { id: 995, count: 1000 }, { id: 329, count: 40 }] },
+        pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${inside ? 1 : journal},`, 'm').test(s) };
+    }),
     ...FAVOUR_CASES,
     ...ROVING_CASES,
     ...DESERT_QUEST_CASES,

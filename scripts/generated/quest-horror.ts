@@ -75,7 +75,10 @@ const MOTHER_SPELLS: Record<number, readonly { comp: string; level: number; rune
 const PROTECT_MISSILES = 13;
 
 const STAGES = ['start', 'key', 'in', 'cave', 'fight', 'mother'] as const;
-const q = await openQuest({ cap: 6000, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+// The line of the eater. It goes up before Jossik calls the daughter, because no step before the Mother's death leaves the cave.
+const EAT_AT = 50, FIGHT_START_HP = 75;
+let eatLine = EAT_AT;
+const q = await openQuest({ cap: 6000, eatAt: () => eatLine, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
 const FROM = q.stageName('HD_FROM', STAGES);
 const from = (s: (typeof STAGES)[number]) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
@@ -257,6 +260,15 @@ try {
         // 8. Jossik's talk at 4 ends by calling a junior Dagannoth (horror_lighthousekeeper.rs2:1-18, 258-301); its death
         // sets 5 and calls the mother (horror_dagannoth.rs2:15-36, 230-256).
         const npcId = (ids: number[]) => (q.st()?.nearbyNpcs ?? []).find((n: any) => ids.includes(n.id));
+        const eatForFight = async () => {
+            const goal = Math.min(FIGHT_START_HP, q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? FIGHT_START_HP);
+            const from = q.hp(), at = q.T(), full = () => q.hp() >= goal || !q.meal();
+            if (full()) return;
+            eatLine = goal - 1;
+            await q.waitUntil(full, 40);
+            eatLine = EAT_AT;
+            console.log(`HORROR_FEED ${JSON.stringify({ hp: from, to: q.hp(), food: !!q.meal(), ticks: q.T() - at })}`);
+        };
         let motherProt: { release(): void } | null = null;
         let motherProtIdx = -1, steady = false;
         const releaseMotherProt = () => {
@@ -277,6 +289,7 @@ try {
         try {
             const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
             if (FROM !== 'mother') {
+                await eatForFight();
                 setMotherProt(14);
                 await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
                 await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
@@ -325,6 +338,7 @@ try {
             } else {
                 setMotherProt(13, true);
                 if (!npcId(MOTHER)) {
+                    await eatForFight();
                     await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/one of its babies|not the creature/i) || !!npcId(MOTHER), JOSSIK, 80);
                     await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
                 }

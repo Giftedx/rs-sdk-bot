@@ -19,18 +19,18 @@ export const WINDOW_CANONICAL_FILES: ReadonlyArray<string> = [
 ];
 
 // The most inline item-count sums (a `reduce` that adds the `count` of each row) that each area of non-test code
-// may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums.
+// may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums. A sum that
+// multiplies each count by a price or a weight gives coins or points, not an item count, so it is not one of these.
 export const INLINE_COUNT_SUM_RATCHET: Readonly<Record<string, number>> = {
     'scripts': 5,
     'packages/practice': 2,
-    'packages/workers': 1,
     'packages/dashboard': 8,
-    'tools': 5,
+    'tools': 4,
     'packages/fleet': 2,
     'packages/knowledge': 1,
     'packages/planner': 1,
 };
-export const INLINE_COUNT_SUM_RE = /\.reduce\(\s*\(\s*(\w+)\s*(?::[^,()]+)?,\s*(\w+)\s*(?::[^()]+)?\)\s*=>\s*[^;]{0,80}?\b\1\s*\+\s*\(?\s*\2\??\.count\b/g;
+export const INLINE_COUNT_SUM_RE = /\.reduce\(\s*\(\s*(\w+)\s*(?::[^,()]+)?,\s*(\w+)\s*(?::[^()]+)?\)\s*=>\s*[^;]{0,80}?\b\1\s*\+\s*\(?\s*\2\??\.count\b(?!(?:\s*(?:\?\?|-)\s*[\w.()[\]!?]+?\s*\))?\s*\*)/g;
 const countSumArea = (rel: string) => (rel.startsWith('packages/') ? rel.split('/').slice(0, 2).join('/') : rel.split('/')[0]!);
 
 export const ROUTE_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {

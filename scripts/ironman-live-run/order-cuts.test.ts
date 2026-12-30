@@ -64,7 +64,7 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
     });
 
-    // Haggisnt plays these rows on the live server. The cuts karamja-visit and sarim-shops change qp-mid-late alone.
+    // Haggisnt plays these rows on the live server. The cut karamja-visit changes qp-mid-late alone.
     const HAGGISNT_ROWS: Record<string, string> = {
         'curse-kit': '8712394ef72b',
         'dwarf-cannon': 'a10e1366d367',
@@ -74,7 +74,7 @@ describe('the cuts of an account order', () => {
         'qp-early-late': 'b59b807a247f',
         'qp-fenkenstrain': '6874c1ff7906',
         'qp-free-late': 'decccc8ccc32',
-        'qp-mid-late': 'c2aa1107d7bb',
+        'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
         'sheep-shearer': '63bef9c34794',
         'slayer-99': '1b2ae9623866',
@@ -441,6 +441,16 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanNextCuts()).toContain('troll-meals');
     });
 
+    test('horror-meals looks at the Hitpoints between Scorpion Catcher and Horror from the Deep', () => {
+        const steps = (own: string[]) => (planRowSpec('qp-mid-late', NEXT, own) as { steps: RowStep[] }).steps.map(s => s.text);
+        const late = ['horror-scorpion-late'], fed = steps([...late, 'horror-meals']), at = fed.indexOf('scripts/route/stall-cakes.ts 6 hurt');
+        expect(fed.filter((_, i) => i !== at)).toEqual(steps(late));
+        expect(fed[at + 1]).toContain(' sweep horror');
+        // An order with Horror from the Deep in an earlier row keeps the row.
+        expect(steps(['horror-meals'])).toEqual(steps([]));
+        expect(loadIronmanNextCuts()).toContain('horror-meals');
+    });
+
     test('quest-again gives a quest that can go on from its journal a second try, and then the row stops', () => {
         const sweep = (own: string[]) => (planRowSpec('waterfall', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes(' sweep waterfall '))!;
         const again = sweep(['first-quests-carry', 'quest-again']);
@@ -751,7 +761,7 @@ describe('the cuts of an account order', () => {
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar']);
             }
         });
 

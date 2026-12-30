@@ -12,7 +12,11 @@ export const POISON_MEAL_HP = 30;
 
 /** The part of the hitpoints level that an account eats to when the kit of the quest leaves too few slots for its meals. */
 export const NO_SLOT_HP = 0.9;
-const CAKE = 1891, SALMON_HP = 9;
+const SALMON_HP = 9;
+/** The meals of the check with their Hitpoints over all bites. Pie, pizza and chocolate cake go first: no worker takes them. */
+export const ENTRY_MEALS: readonly (readonly [number, number])[] = [[2327, 12], [1897, 15], [2293, 16], ...STAGING_FOODS, [1891, 12]];
+/** The Hitpoints that the meals of these rows heal. */
+export const mealHp = (rows: readonly Item[]): number => ENTRY_MEALS.reduce((sum, [id, heal]) => sum + countById(rows, id) * heal, 0);
 
 /** The pack slots that a bank pass leaves for meals: the slots free now and after the deposits, less those of the kit. */
 export function mealSlots(o: { pack: readonly Item[]; deposits: readonly Item[]; required: number }): number {
@@ -34,9 +38,9 @@ export function eatFirst(o: { quest: string; hp: number; maxHp: number; slots: n
     return room || NO_FIGHT_QUESTS.has(o.quest) || o.hp >= Math.ceil(o.maxHp * o.below) ? null : Math.ceil(o.maxHp * NO_SLOT_HP);
 }
 
-/** The meals of the bank for that eat, cake last. */
+/** The meals of the bank for that eat, in the order of ENTRY_MEALS. */
 export const firstMeals = (bank: readonly Item[], hp: number, goal: number, free: number): Item[] =>
-    stagingFoodPlan(bank, hp, goal, free, [...STAGING_FOODS, [CAKE, 12]]).map(({ id, n }) => ({ id, count: n }));
+    stagingFoodPlan(bank, hp, goal, free, ENTRY_MEALS).map(({ id, n }) => ({ id, count: n }));
 
 export type EntryCheck = {
     /** The hitpoints to eat to on the way to the start, or null when the account has them. */
@@ -50,16 +54,16 @@ export type EntryCheck = {
 export function entryCheck(o: { quest: string; hp: number; maxHp: number; poisoned: boolean; pack: readonly Item[]; bank: readonly Item[] | null; free: number }): EntryCheck {
     const want = Math.ceil(o.maxHp * ENTRY_HP);
     if (NO_FIGHT_QUESTS.has(o.quest) || (o.hp >= want && !o.poisoned)) return { eatTo: null, take: [], bankTrip: false };
-    const held = STAGING_FOODS.reduce((sum, [id, heal]) => sum + countById(o.pack, id) * heal, 0);
+    const held = mealHp(o.pack);
     const doseOf = (rows: readonly Item[]) => ANTIPOISON_IDS.find((id) => countById(rows, id) > 0);
     const packDose = doseOf(o.pack);
     const dose = o.poisoned && packDose === undefined && o.free > 0 ? doseOf(o.bank ?? []) : undefined;
     const bare = o.poisoned && packDose === undefined && dose === undefined;
     const goal = want + (bare ? POISON_MEAL_HP : 0);
-    const meals = stagingFoodPlan(o.bank ?? [], o.hp + held, goal, o.free - (dose === undefined ? 0 : 1)).map(({ id, n }) => ({ id, count: n }));
+    const meals = stagingFoodPlan(o.bank ?? [], o.hp + held, goal, o.free - (dose === undefined ? 0 : 1), ENTRY_MEALS).map(({ id, n }) => ({ id, count: n }));
     return {
         eatTo: o.hp < want ? want : null,
         take: [...meals, ...(dose === undefined ? [] : [{ id: dose, count: 1 }])],
-        bankTrip: o.hp + held < want && (o.hp <= eatAtFor(o.maxHp) || o.poisoned) && (o.bank === null || STAGING_FOODS.some(([id]) => countById(o.bank!, id) > 0)),
+        bankTrip: o.hp + held < want && (o.hp <= eatAtFor(o.maxHp) || o.poisoned) && (o.bank === null || mealHp(o.bank) > 0),
     };
 }

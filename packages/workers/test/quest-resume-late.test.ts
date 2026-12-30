@@ -230,12 +230,22 @@ describe('fishing contest resume', () => {
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 25]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 338]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25, 1550]))).toEqual({ ...inPlace, from: 2 });
-        // Without the worm and the carp the contest cannot be won, and outside the fence Morris stands in the way.
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25])).kind).toBe('refuse');
+        // Behind the gate and not entered: the fee, the worm, the rod and the garlic are all that the contest asks for.
+        const entered = { here: { x: 2642, z: 3442, level: 0 }, held: (id: number) => (id === 995 ? 5 : [307, 313, 25, 1550].includes(id) ? 1 : 0) };
+        expect(resumeStart(fc, 'Fishing Contest', 1, entered)).toEqual({ ...inPlace, from: 1 });
+        expect(resumeStart(fc, 'Fishing Contest', 1, at(2642, 3442, [307, 313, 25, 1550]))).toMatchObject({ kind: 'resume', from: 1, held: [27, 25] });
+    });
+    test('a stop outside the contest, or in it without the kit, goes back in through the gate', () => {
+        const fc = QUEST_RESUME.fishingcompo!;
+        const at = (x: number, z: number, ids: readonly number[]) => ({ here: { x, z, level: 0 }, held: (id: number) => (ids.includes(id) ? 1 : 0) });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 25], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 338]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 338], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(3222, 3218, []))).toEqual({ kind: 'resume', from: 2, spent: [995], held: [27], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25]))).toMatchObject({ kind: 'resume', from: 2 });
+        // With the worm or the carp the run goes to the gate, without them to the loose railing.
+        expect([25, 338, 0].map(id => fc.start!(3, n => (n === id ? 1 : 0)))).toEqual([{ x: 2645, z: 3459, level: 0 }, { x: 2645, z: 3459, level: 0 }, { x: 2660, z: 3505, level: 0 }]);
         const src = readFileSync('scripts/generated/quest-fishingcompo.ts', 'utf8');
-        const order = ["if (FROM < 2 && !q.has(ITEM.worm)) {", "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
+        const order = ['if (FROM < 4 && !inside() && !bait()) {', "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
         expect(order.map((text) => src.lastIndexOf(text)).every((at, i, all) => at > 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
     });
     test('a stage item that the way to the bank used makes the sweep read the journal again', () => {
@@ -249,7 +259,7 @@ describe('fishing contest resume', () => {
         expect(moved).toBeGreaterThan(0);
         expect(start).toBeGreaterThan(moved);
     });
-    test('each %fishingcompo journal names its stage; 2 and 3 have no start outside the contest', () => {
+    test('each %fishingcompo journal names its stage, and each started stage has a way on', () => {
         const pre = journal(F, '@str@The Dwarves will let me');
         expect(fishingcompoJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(fishingcompoJournalStage(pre + journal(F, 'Fishing Contest Pass@dbl@'))).toBe(1);
@@ -257,7 +267,7 @@ describe('fishing contest resume', () => {
         expect(fishingcompoJournalStage(pre + journal(F, 'next to the pipes'))).toBe(3);
         expect(fishingcompoJournalStage(pre + journal(F, '@str@I easily won', 'I should take the @dre@Trophy'))).toBe(4);
         expect(fishingcompoJournalStage(journal(F, 'I scared away a vampire', 'QUEST COMPLETE!'))).toBe(5);
-        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, undefined, undefined, 4]);
+        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, 2, 3, 4]);
         const fc = QUEST_RESUME.fishingcompo!;
         expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
         // At 1 the run goes on outside the loose railing of McGrubor's Wood, with the worm that it dug.
