@@ -291,14 +291,14 @@ try {
     const readTattered = async () => {
         if (tatteredRead || !q.has(ITEM.tattered)) return;
         let yes = false;
-        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 15, 3, () => { yes = true; });
+        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 5, 8, () => { yes = true; });
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         tatteredRead = true;
     };
     const readCrumpled = async () => {
         if (crumpledRead || !q.has(ITEM.crumpled)) return;
         let yes = false;
-        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 15, 3, () => { yes = true; });
+        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 5, 8, () => { yes = true; });
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         crumpledRead = true;
     };
@@ -370,8 +370,13 @@ try {
         }
         q.milestone(8);
     }
-    await readTattered();
-    await readCrumpled();
+    // The game drops a click on an item while the river carries the player, and beside a closeModal in the same tick.
+    if ((!tatteredRead && q.has(ITEM.tattered)) || (!crumpledRead && q.has(ITEM.crumpled))) {
+        await q.waitUntil(() => !(q.st()?.player as { delayed?: boolean } | undefined)?.delayed, 10);
+        await readTattered();
+        await q.waitTicks(1);
+        await readCrumpled();
+    }
     const beadsMade = () => q.has(ITEM.dbeads) || worn(ITEM.dbeads);
     const pommel = () => q.has(ITEM.pommel) || q.has(ITEM.ibeads) || beadsMade();
     const corpse = () => q.has(ITEM.corpse);
