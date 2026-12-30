@@ -2182,7 +2182,18 @@ const VIKING_START: Readonly<Record<number, { x: number; z: number; level: numbe
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
-export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
+/** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
+    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
+});
+export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
+    if (stage < 4) return [];
+    const lost = count && vikingLost(stage, count);
+    if (lost?.lyre) return [];
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+}
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
 /**

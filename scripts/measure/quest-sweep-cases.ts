@@ -3100,6 +3100,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     ] as const).map(([at, presetConfig, stage, steps]) => ({
       key: `extra:sweep-viking-resume-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig, pass: (s: string) => ok(s) && s.includes(`QUEST_SWEEP_RESUME {"quest":"viking","stage":${stage},`) && s.includes('VIKING_RESUME ') && steps(s) } as BenchCase)),
+    // A death took the quest items: the rock, the lyre and the talisman before Lalli's stew, the keg and the strange object
+    // before Manni, and the lyre before the longhall.
+    ...([
+      ['east2', { ...PRESETS.quest_viking_east2!, varps: { ...PRESETS.quest_viking_east2!.varps, 348: PRESETS.quest_viking_east2!.varps![348]! | (15 << 27) } }, [3695, 3688, 3697], /^STEP askeladden rock again \d/m],
+      ['manni', PRESETS.quest_viking_manni!, [3712, 3713], /^VIKING_EAST_AGAIN .*"lyre":false,"keg":true,"cracker":true/m],
+      // The lyre needs a raw shark again. Rufus sells it in Canifis: the order plays Priest in Peril (%priestperil 302) first.
+      ['olaf', { ...PRESETS.quest_viking_olaf!, varps: { ...PRESETS.quest_viking_olaf!.varps, 302: 61 } }, [3690], /^VIKING_EAST_AGAIN .*"lyre":true/m],
+    ] as const).map(([at, preset, lost, seen]) => ({
+      key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
+      pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299

@@ -7,7 +7,7 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -484,4 +484,15 @@ test('a Scorpion Catcher resume without any cage goes to Thormac, and a banked c
     expect(r.held!(1, none)).toEqual([456]);
     expect(r.start!(2, none, undefined as never)).toEqual(SCORPION_SEERS);
     expect(r.start!(2, has(456), undefined as never)).toEqual(SCORPION_OUTPOST_WEST);
+});
+
+test('a Fremennik Trials resume keeps the goods for what a death took', () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0), all = [995, 1917, 1965, 1942, 1957, 383];
+    expect(vikingSpent(5, has(3690, 3712, 3713))).toEqual(all);
+    expect(vikingSpent(5, has(3712, 3713))).toEqual([]);
+    expect(vikingSpent(5, has(3690, 3712))).toEqual([1965, 1942, 1957, 383]);
+    expect(vikingSpent(6, has(3690))).toEqual(all);
+    expect(vikingSpent(6, has())).toEqual([]);
+    expect(vikingSpent(7, has())).toEqual(all);
+    expect(vikingLost(5, has(3690, 3712, 3714))).toEqual({ lyre: false, keg: false, cracker: false });
 });
