@@ -82,7 +82,11 @@ import {
     mmStatueFirst,
     MM_CHILD_LENDS,
     MM_GATE_POINTS,
+    demonOpeningPrayer,
+    demonRetreat,
     demonStopHolds,
+    mmSigilLost,
+    MM_SIGIL_POINTS,
     mmFillPoints,
     mmReturnAltar,
     mmSigilAltar,
@@ -1156,7 +1160,7 @@ describe('a stopped Monkey Madness goes on', () => {
             };
             return { io, calls };
         };
-        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [10, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [22, 4, []]] as const) {
+        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [12, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [30, 4, []]] as const) {
             const e = entry(points, doses);
             expect(await mmFillPoints(e.io)).toBe(true);
             expect(e.calls).toEqual([...calls]);
@@ -1183,6 +1187,44 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(order).toEqual(order.toSorted((a, b) => a - b));
     });
 
+    test('a resume with no sigil gets another one from Waymottin before the battle', () => {
+        const none = () => 0;
+        // A death in the arena: the resume starts in Lumbridge at milestone 120 with an empty slot where the sigil was.
+        expect(mmSigilLost(120, none, 'mainland')).toBe(true);
+        expect(mmSigilLost(120, none, 'dungeon')).toBe(true);
+        expect(mmSigilLost(120, id => id === 4035 ? 1 : 0, 'mainland')).toBe(false);
+        // In the arena the worn sigil has done its work, and before 120 Garkor still has to give the first one.
+        expect(mmSigilLost(120, none, 'battle')).toBe(false);
+        for (const from of [115, 118, 140]) expect(mmSigilLost(from, none, 'mainland')).toBe(false);
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+        const order = ['if (mmSigilLost(', "talk1('waymottin'", 'offFlick();\n    console.log(`NOTE atoll done', "q.step('wear sigil'"].map(part => src.replaceAll('\r', '').indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+    });
+
+    test('the kite leaves the arena before a wave without protection can take the account below 20 Hitpoints', () => {
+        const at = (points: number, hp: number, canTeleport = true) => demonRetreat({ points, hp, canTeleport });
+        // Hosted run 52754094801, seed 41: 45 Hitpoints when the points ended, and four waves took 43 of them.
+        expect(at(1, 45)).toBe(true);
+        expect(at(0, 75)).toBe(true);
+        expect(at(1, 51)).toBe(false);
+        expect(at(2, 30)).toBe(false);
+        expect(at(0, 30, false)).toBe(false);
+        // 1 point for each 10 ticks with Strength, then 1 for each 20: the longest stored fight had 497 ticks.
+        expect((MM_SIGIL_POINTS - KITE_STRENGTH_POINTS) * 10 + KITE_STRENGTH_POINTS * 20).toBeGreaterThanOrEqual(460);
+    });
+
+    test('Protect from Magic goes on at the page of Garkor, before the demon shows', () => {
+        const ask = (o: Partial<Parameters<typeof demonOpeningPrayer>[0]>) => demonOpeningPrayer({ tick: 1405, readyAt: undefined, visible: false, on: false, points: 27, askedAt: -9, ...o });
+        expect(ask({})).toBe(false);
+        // Hosted run 52754094801, seed 41: the page at 1405, the demon at 1406, its first cast at 1407.
+        expect(ask({ readyAt: 1405 })).toBe(true);
+        expect(ask({ tick: 1406, readyAt: 1405, visible: true, askedAt: 1405 })).toBe(false);
+        expect(ask({ tick: 1407, readyAt: 1405, visible: true, askedAt: 1405 })).toBe(true);
+        expect(ask({ visible: true, on: true })).toBe(false);
+        expect(ask({ visible: true, points: 0 })).toBe(false);
+    });
+
     test('a planned stop waits for the end of the demon fight and for the way out of its arena', () => {
         const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
         const order = ['await fillForDemon()', 'demonStop = await q.holdStop({ calm: true })', "q.step('wear sigil'", 'await kiteDemon(demon)', 'demonDown = true'].map(part => src.indexOf(part));
@@ -1205,7 +1247,7 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmReturnAltar(MM_GATE_POINTS, 'gate', true)).toBeNull();
         expect(mmReturnAltar(26, 'tunnel', true)).toEqual(lumbridge);
         expect(mmReturnAltar(4, 'demon', true)).toEqual(lumbridge);
-        expect(mmReturnAltar(26, 'demon', true)).toBeNull();
+        expect(mmReturnAltar(MM_SIGIL_POINTS, 'demon', true)).toBeNull();
         // The church of Varrock is out of the way, and the Gorilla Statue serves the tunnel and the demon.
         expect(mmReturnAltar(4, 'tunnel', false)).toBeNull();
         expect(mmReturnAltar(4, 'demon', false)).toBeNull();
