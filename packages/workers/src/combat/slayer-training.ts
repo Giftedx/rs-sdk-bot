@@ -1204,6 +1204,14 @@ async function openWaterfallDoubleDoor(s: Session, stop: () => boolean) {
     }
 }
 
+/** Ends beside the raft. goTo calls a stop two tiles short an arrival: for an account from the east that is 2513,3494, in front of the
+ *  double gate that hides the raft. The local walk opens that gate and throws when it ends short. Cases extra:slayer-raft-gate-east
+ *  and extra:slayer-raft-gate-west. */
+export async function walkToRaft(walk: Walk, finish: Walk): Promise<void> {
+    await walk(WF_RAFT_STAND, 1);
+    await finish(WF_RAFT_STAND, 1);
+}
+
 async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
     const useRopeOn = async (loc: { id: number; x: number; z: number }, arrived: () => boolean, label: string, started?: () => boolean) => {
@@ -1229,7 +1237,7 @@ async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
     };
     if (!inWaterfallDungeon(p())) {
         if (!onWaterfallLedge(p()) && !onWaterfallIsland(p())) {
-            await walk(WF_RAFT_STAND, 1);
+            await walkToRaft(walk, (to, radius) => walkLocal(s, to, radius, stop, 30));
             await clickLoc(WF_RAFT, () => onWaterfallIsland(p()), 'raft');
             // quest_waterfall.rs2 runs two p_delay(2) calls after p_teleport(2512,3481).
             await waitTicks(s, 5);

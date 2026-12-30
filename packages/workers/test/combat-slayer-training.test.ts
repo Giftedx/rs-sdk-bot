@@ -2030,3 +2030,55 @@ test('the protection stays on when the food is out and the Hitpoints are below 6
     expect(slayerHpCareful({ hp: 51, maxHp: 85 }, [])).toBe(false);
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [{ id: 329, count: 1 }])).toBe(false);
 });
+
+import { walkPath, type PathDeps } from '../../core/src/walk';
+import { walkToRaft } from '../src/combat/slayer-training';
+
+// The double gate at 2513,3494 stands between an account from the east and the raft. The fake account steps one tile a tick, and
+// `shutAgain` times another player shuts the gate as it opens.
+async function raftWalk(from: number, shutAgain = 0, jammed = false) {
+    let x = from, goal = from, open = false, opening = false, shut = shutAgain, opens = 0;
+    const listeners = new Set<() => void>();
+    const gate = { x: 2513, z: 3494, id: 1551, name: 'Gate', optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
+    const deps: PathDeps = {
+        pos: () => ({ x, z: 3494, level: 0 }),
+        onTick: cb => { listeners.add(cb); return () => listeners.delete(cb); },
+        walk: to => { goal = to; opening = false; },
+        interactLoc: () => { goal = 2513; opening = true; },
+        locs: () => (open ? [] : [gate]),
+        plan: (_l, _f, to) => [{ x: to.x, z: to.z }],
+    };
+    const step = () => {
+        const next = x + Math.sign(goal - x);
+        if (open || next > 2512 === x > 2512) x = next;
+        if (opening && x === 2513 && !jammed) {
+            opens++; opening = false;
+            if (shut > 0) shut--; else open = true;
+        }
+        for (const l of [...listeners]) l();
+    };
+    const walk = (tol: number) => async (to: { x: number; z: number }) => {
+        const r = await walkPath(deps, [{ x: to.x, z: to.z, tol }], { maxTicks: 60 });
+        if (!r.ok) throw Error('walk ended short at ' + x);
+    };
+    let done: string | undefined;
+    // goTo ends a leg within two tiles of its goal (legs.ts).
+    void walkToRaft(walk(2), walk(1)).then(() => { done = 'ok'; }, e => { done = String(e); });
+    for (let i = 0; i < 400 && !done; i++) { await new Promise(r => setTimeout(r, 0)); step(); }
+    return { done, x, opens };
+}
+
+test('the walk to the raft opens the gate that hides it', async () => {
+    expect(await raftWalk(2528)).toEqual({ done: 'ok', x: 2511, opens: 1 });
+    expect(await raftWalk(2511)).toEqual({ done: 'ok', x: 2511, opens: 0 });
+});
+
+test('the walk to the raft opens the gate again when another player shuts it', async () => {
+    const r = await raftWalk(2528, 1);
+    expect(r.done).toBe('ok');
+    expect(r.opens).toBe(2);
+});
+
+test('a gate that stays shut stops the walk to the raft with an error', async () => {
+    expect((await raftWalk(2528, 0, true)).done).toContain('walk ended short at 2513');
+});
