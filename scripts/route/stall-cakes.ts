@@ -8,6 +8,7 @@ import { getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { leaveCombat } from '../../packages/core/src/combat-end';
+import { eatBeforeWalk } from '../../packages/core/src/walk/harm';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import type { Session } from '../../packages/core/src/inprocess';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
@@ -63,7 +64,7 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
     return true;
 }
 
-export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat }) {
+export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk }) {
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {
@@ -71,6 +72,7 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
         throw Error(`Thieving ${thieving} is below ${STALL_THIEVING} for the baker's stall`);
     }
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
+    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const start = s.tick(), deadline = start + cap;
     let stolen = 0, refused = 0, fights = 0;
     for (;;) {
@@ -78,7 +80,10 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
             done: () => cakes(s) >= want,
             deadline,
             keep: id => CAKES.includes(id),
-            hpLow: () => (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= floor,
+            // The knight farm in front of this step can end at half the Hitpoints. The thief eats what he steals, so only
+            // an empty pack at a quarter stops him.
+            hpLow: () => hp() <= floor && (cakes(s) > 0 || hp() <= floor / 2),
+            eat: () => deps.eat(s, floor),
             walkTo: t => walk(s, t, "baker's stall tucked tile"),
         });
         stolen += r.stolen;
