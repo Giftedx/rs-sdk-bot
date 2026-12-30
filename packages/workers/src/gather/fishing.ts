@@ -5407,8 +5407,8 @@ export function parseKitAlso(text: string | undefined): number[] {
 }
 /** Betty in Port Sarim, about 34 tiles from Gerrant. */
 const BETTY_SHOP = { x: 3013, z: 3258, level: 0 };
-/** Coins for `count` of one element rune on Betty's full shelf of 1,000 (port_sarim.inv magicshop, shop_delta 10). */
-export const bettyRuneCoins = (count: number): number => Array.from({ length: count }, (_, k) => shopUnitPrice(4, 1000, 10, 1000 - k, 1000)).reduce((a, b) => a + b, 0);
+/** Coins for `count` of one element rune at Betty (port_sarim.inv magicshop) at the price of a low shelf, because other players keep hers low. */
+export const bettyRuneCoins = (count: number): number => count * shopUnitPrice(4, 1000, 10, 0, 1000);
 /** `FISH_KIT_ONLY=3109/3167`: the tile that the run goes to after it has the kit. */
 export function parseKitOnly(text: string | undefined): { x: number; z: number; level: number } | undefined {
     if (text === undefined) return undefined;

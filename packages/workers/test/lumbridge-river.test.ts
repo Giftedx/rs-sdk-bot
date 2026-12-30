@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
+import { bettyRuneCoins, gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
 import { planFireTile } from '../src/gather/river-fire';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
@@ -302,6 +302,11 @@ describe('Gerrant', () => {
     });
 
     // Lundail's shelf held 62 airs in hosted run 52701808460, seed 25: the next rows then walked the way of each teleport.
+    test('the coins for the runes of Betty pay the price of her low shelf', () => {
+        // Her shelf held 150 of 1,000, and 137 air runes cost 3,288 coins.
+        expect(bettyRuneCoins(137)).toBeGreaterThanOrEqual(3288);
+    });
+
     test('a kit-only run buys the runes that the next rows lack at Betty, on the way from Gerrant', async () => {
         const w = atShop({ coins: 5_000 });
         const { line, ticks } = await w.login('kit', undefined, { FISH_KIT_RUNES: '556:137,554:16' });
