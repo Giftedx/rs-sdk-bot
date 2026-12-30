@@ -1487,6 +1487,8 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
         const wantKit = kitSlots > 0 && s.tick() - lastHandover >= DUEL_REFILL_TICKS;
         if (wantKit ? !holdsKit() : food() < 24) {
             const out = s.tick();
+            // A loser can land out of reach of the chest.
+            await moveToTile(s, DUEL_MEET, 5, o.stop, 'duel arena chest');
             const opened = await openBankOrChest(s as unknown as Parameters<typeof openBankOrChest>[0], 20);
             if (!opened.success) { console.log(`DUEL_BANK ${opened.message ?? 'not open'}`); await waitTicks(s, 1); continue; }
             await depositIds(s, [...new Set(s.sdk.getInventory().map(i => i.id).filter(id => !foods.includes(id)))], o.stop);
@@ -1581,6 +1583,7 @@ export async function runWildyPvpSwings(
     const takeKit = async (): Promise<boolean> => {
         if (!tradeAsked(s, opts.supplierName)) return false;
         const at = s.tick();
+        console.log(`SWING_HANDOVER_ASKED tick=${at - start}`);
         try {
             const drops = handoverDrops(s.sdk.getInventory(), kitSlotTotal(potionKit));
             for (const slot of drops) void s.direct({ type: 'dropItem', slot, reason: 'SDK' });
