@@ -73,13 +73,14 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
+import { QUEST_WEAPON_CHOICES } from '../../packages/workers/src/quest/sweep-plan';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { deathAtLogin, afterStepDeath, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
 import { ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, BOW_STRING_STEP, CURSE_KIT_THREAD, CUT_MAGIC_BOW_STEP, FIRE_MELEE_WEAPON_STEP, MAGIC_LOG_STEP, CURSE_TALISMAN_STEPS, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
@@ -1343,6 +1344,22 @@ export function deathSupplySteps(step: RowStep | null, result: string, steps: re
     const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
     return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
+/**
+ * The steps that give the dragon camp a Magic shortbow again after deaths took the bow and the last string, or none
+ * (ranged-dragons.ts ensureMagicShortbowOwned). Each makes only what is missing. The rows cut a new bow themselves, but the
+ * strings come from the flax row alone. No level leaves a step out: the Watch Tower needs the bow at Ranged 99.
+ */
+export const lostBowSteps = (text: string, result: string): RowStep[] =>
+    text.startsWith('scripts/route/ranged-dragons.ts ') && /\bmissing magic_shortbow \(861\) or unstrung_magic_shortbow \+ bow_string\b/.test(result)
+        ? [...[MAGIC_LOG_STEP, CUT_MAGIC_BOW_STEP].map(({ text, skipIfOwnedIds }) => ({ text, skipIfOwnedIds })), BOW_STRING_STEP] : [];
+/**
+ * The step that buys the scimitar of Zeke for a Holy Grail sweep that lost every weapon it takes, or none (sweep-plan.ts
+ * QUEST_WEAPON_CHOICES: the sweep then asks for the rune scimitar, which no shop of an Iron Man sells). Other weapons do
+ * not count there, so the step has the list of the sweep and not its own.
+ */
+export const lostWeaponSteps = (text: string, result: string): RowStep[] =>
+    sweepQuestName(text) === 'grail' && /\bmissing (?:\d+:\d+,\s*)*1333:\d/.test(result)
+        ? [{ text: FIRE_MELEE_WEAPON_STEP.text, skipIfOwnedIds: [...QUEST_WEAPON_CHOICES.grail!, 1333] }] : [];
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
 const IRON_BAR = 2351;
 /**
@@ -1366,11 +1383,16 @@ export function lostSickleSteps(text: string, result: string, steps: readonly Ro
     return [steps.find(s => /^scripts\/route\/morytania-prep\.ts(?: fenk)?$/.test(s.text)) ?? { text: 'scripts/route/morytania-prep.ts' }];
 }
 /**
- * The step that gives the Runecraft loop its body talisman again after a death took it (rc-body-loop.ts takeKit), or none: no
- * shop or spawn has one. The row buys the runes itself, because a death starts it again from its first step.
+ * The step that gives the Runecraft loop (rc-body-loop.ts takeKit) or a Curse row (runecraft/altars.ts chooseRuneAltar) its
+ * talisman again after a death took it, or none: no shop or spawn has one. The row buys the runes itself, because a death
+ * starts it again from its first step. Bench cases extra:row-curse-lost-water-talisman and extra:row-curse-lost-body-talisman.
  */
-export const lostTalismanSteps = (text: string, result: string): RowStep[] =>
-    text.startsWith('scripts/route/rc-body-loop.ts 99 ') && /\bthe bank has no (?:pickaxe, |talisman 1438, )*talisman 1446\b/.test(result) ? [BODY_TALISMAN_STEP] : [];
+export function lostTalismanSteps(text: string, result: string): RowStep[] {
+    if (text.startsWith('scripts/route/rc-body-loop.ts 99 ') && /\bthe bank has no (?:pickaxe, |talisman 1438, )*talisman 1446\b/.test(result)) return [BODY_TALISMAN_STEP];
+    const id = text.startsWith('scripts/aio-skiller.ts magic own-curse ') && /\bnext acquisition: \w+ talisman(\d+) required for requested altar\b/.exec(result)?.[1];
+    const step = id && CURSE_TALISMAN_STEPS[id];
+    return step ? [step] : [];
+}
 /**
  * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
  * quest without one fails the same way on each try. Before the quest starts, the empty bank is enough. After a start the
@@ -2984,7 +3006,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             await runStep(farm, null, COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostSickleSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result)];
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostSickleSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result), ...lostBowSteps(text, result), ...lostWeaponSteps(text, result)];
         if (nails.length) {
             nailTries++;
             emit(`PLAN_ROW_GOODS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);

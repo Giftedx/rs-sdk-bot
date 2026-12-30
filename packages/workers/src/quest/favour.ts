@@ -34,6 +34,25 @@ const I = FAVOUR_ITEM;
 
 export type Counts = (id: number) => number;
 
+/** What Horvik takes for each lost chicken cage (favour_horvik.rs2). */
+export const CAGE_COINS = 100;
+/** What Phantuwti takes for one, two and three lost parts of the weather vane (favour_vane.rs2). */
+export const SPARE_PART_COINS: readonly number[] = [335, 670, 1000];
+
+/** The coins that a bank stop takes: with fewer than 1,500 in the pack, up to 5,000. That pays each price of the quest. */
+export const coinTake = (held: number, stock: number): number => held < 1500 ? Math.min(stock, 5000) : 0;
+
+/**
+ * Where the coins for a lost item come from: the bank when it is known to hold enough, else the knights of Ardougne. An account
+ * that cannot pick a knight tries a bank that it did not open yet. Null when the pack pays.
+ */
+export function coinSource(o: { held: number; price: number; bank: number | undefined; knights: boolean }): 'bank' | 'knights' | 'missing' | null {
+    if (o.held >= o.price) return null;
+    if (o.bank !== undefined && o.bank + o.held >= o.price) return 'bank';
+    if (o.knights) return 'knights';
+    return o.bank === undefined ? 'bank' : 'missing';
+}
+
 const bit = (word: number, n: number): boolean => ((word >>> n) & 1) === 1;
 
 export interface LandingLight { index: number; x: number; z: number; uncut: number; cut: number; searched: boolean }
@@ -112,6 +131,8 @@ export function favourKit(stage: number, multi: number, held: Counts): KitNeed[]
     if (left.length) add('hammer', [I.hammer], 1);
     if (stage < FAVOUR.backHorvik && held(I.airtightPot) === 0) add('pot', [I.pot], 1);
     if (stage < FAVOUR.backSeth) add('cages', [I.pigeonCage, I.pigeons], 5);
+    // Horvik gives a lost chicken cage again for a pigeon cage and CAGE_COINS.
+    if (stage === FAVOUR.backSeth) add('cages', [I.pigeonCage, I.pigeons], 5 - held(I.chickenCage));
     return needs;
 }
 
