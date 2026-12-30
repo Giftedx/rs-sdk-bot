@@ -5,7 +5,6 @@ import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
-import { parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
@@ -313,25 +312,6 @@ describe('the cuts of an account order', () => {
         expect(laws('qp-free-late', [])).toEqual([QUESTS_FIRST_LAWS, 44]);
         expect(QUESTS_FIRST_LAWS - RUNECRAFT_LAWS).toBeGreaterThanOrEqual(41);
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
-    });
-
-    test('late-lundail takes the runes of the last quests from Lundail: the live Magic Guild sells no laws', () => {
-        const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'late-lundail');
-        const steps = (own: string[]) => (planRowSpec('dwarf-cannon', NEXT, own) as { steps: RowStep[] }).steps;
-        const guild = steps(cuts).find(s => s.text.includes('guild-runes.ts'))!, own = steps([...cuts, 'late-lundail']);
-        expect(own.some(s => s.text.includes('guild-runes.ts'))).toBe(false);
-        const at = own.findIndex(s => s.text.includes('lundail-laws.ts')), trip = parseStep(own[at]!.text), was = guildRunesOrder(parseStep(guild.text).env);
-        // The same runes, the same reason to go, and the pack that the visit left for Dwarf Cannon.
-        expect({ laws: Number(trip.args[0]), held: parseRunesHeld(trip.env.RUNES_HELD) }).toEqual({ laws: was.laws, held: was.held });
-        expect(own[at]).toMatchObject({ skipIfOwnedIds: guild.skipIfOwnedIds, skipIfOwnedMin: guild.skipIfOwnedMin, casts: guild.casts });
-        expect(trip.env.PACK_KEEP).toBe(parseStep(guild.text).env.CARRY);
-        expect(trip.env.LAWS_MIN).toBe(String(guild.skipIfOwnedMin));
-        // The trip buys no law without 100 coins for each. The knights stand between the bank and the lever.
-        const runs = (i: number, laws: number, coins: number) => stepDecision(own[i]!, view({ Magic: xpForLevel(99), Thieving: xpForLevel(99) }, [[563, laws], [556, 160], [555, 40], [557, 40], [554, 40]], coins)).run;
-        expect(own[at - 1]!.text).toContain('thieving knights');
-        expect([runs(at - 1, 20, 900), runs(at, 20, 900)]).toEqual([true, true]);
-        expect([runs(at - 1, 20, 5_000), runs(at, 20, 5_000)]).toEqual([false, true]);
-        expect([runs(at - 1, 48, 900), runs(at, 48, 900)]).toEqual([false, false]);
     });
 
     test('late-casts keeps the Magic Guild visit when the teleports lack another rune than laws', () => {
@@ -756,7 +736,7 @@ describe('the cuts of an account order', () => {
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'late-lundail', 'troll-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
             }
         });
 
