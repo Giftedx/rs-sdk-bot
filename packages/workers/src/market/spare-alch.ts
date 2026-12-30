@@ -384,7 +384,7 @@ export function guildMissingCoins(lines: readonly { id: number; short: number; g
 }
 
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
-const LAW_REFILL_TICKS = 300;
+export const LAW_REFILL_TICKS = 300;
 /** The looks without laws in a row that show a camped shelf. */
 const CAMPED_LOOKS = 5;
 /**
