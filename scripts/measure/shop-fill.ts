@@ -4,8 +4,9 @@
 // Usage: bun scripts/measure/shop-fill.ts <bot> <seller> <alone|watched|fill|unguarded>
 //   alone: the seller never logs in. watched: it stands there. fill: it sells 200 law runes from the tick of the buy.
 //   unguarded: as fill, with no guard on the account.
-// `saved` is the most the server can count: the price at default stock of the units bought less the coins paid.
+// `counted` and `ironman` are the saving and the status that the server holds for the account (/api/ironman).
 import { countById } from '../../packages/core/src/inventory-count';
+import { accountServer, fetchIronmanStatus, ironmanStatusUrl } from '../../packages/core/src/ironman-status';
 
 const [bot, sellerName, mode] = process.argv.slice(2);
 if (!bot || !sellerName || !/^(alone|watched|fill|unguarded)$/.test(mode ?? '')) {
@@ -16,7 +17,7 @@ process.env.STALL_TICKS = '0';
 const { openBot } = await import('../../packages/core/src/bot');
 const { waitTicks, waitUntil } = await import('../../packages/core/src/ticks');
 const { attachIronmanShopGuard } = await import('../../packages/workers/src/market/ironman-shop-guard');
-const LAW = 563, COINS = 995, WANT = 94, NORMAL = 40;
+const LAW = 563, COINS = 995, WANT = 94;
 type Bot = Awaited<ReturnType<typeof openBot>>;
 const held = (s: Bot, id: number) => countById(s.sdk.getInventory(), id);
 const open = async (s: Bot) => {
@@ -44,9 +45,11 @@ const reply = await s.bot.buyFromShop(/^law rune$/i, WANT);
 const ticks = s.tick() - start, got = held(s, LAW), paid = coins - held(s, COINS);
 selling = false;
 await sold;
-const saved = got * NORMAL - paid;
-const ok = mode === 'fill' ? saved <= 1000 : mode === 'unguarded' ? saved > 1000 : got === WANT;
-console.log(`RESULT ${ok ? 'ok' : 'fail'} shop-fill mode=${mode} bought=${got} paid=${paid} saved=${saved} ticks=${ticks} players=${s.sdk.getState()?.nearbyPlayers.length} reply=${JSON.stringify(reply?.message)}`);
+const server = accountServer(bot);
+const status = server ? await fetchIronmanStatus(ironmanStatusUrl(server, bot)) : null;
+const kept = status?.ironman === true;
+const ok = !!status && (mode === 'unguarded' ? !kept : kept && (mode === 'fill' || got === WANT));
+console.log(`RESULT ${ok ? 'ok' : 'fail'} shop-fill mode=${mode} bought=${got} paid=${paid} counted=${status?.shopAdvantageGp ?? 'unknown'} ironman=${status ? kept : 'unknown'} reason=${status?.reason ?? '-'} ticks=${ticks} players=${s.sdk.getState()?.nearbyPlayers.length} reply=${JSON.stringify(reply?.message)}`);
 await s.close().catch(() => {});
 await seller?.close().catch(() => {});
 process.exit(ok ? 0 : 1);
