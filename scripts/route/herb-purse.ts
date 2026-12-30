@@ -5,6 +5,7 @@
 // Needs: Druidic Ritual, Jungle Potion at the Rogue's Purse stage or complete, Herblore 3, 60 coins, two free pack slots.
 // Usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk]
 import { finish, openBot } from '../../packages/core/src/bot';
+import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -29,7 +30,6 @@ const BOAT_COINS = 2 * KARAMJA_SHIP_FARE;
 const EXITS: Readonly<Record<string, readonly BankTownTeleport[]>> = { varrock: ['varrock', 'falador'], falador: ['falador', 'varrock'], walk: [] };
 /** pothole_cave_entrance: Search opens the dialogue that jumps into the cave (quest_junglepotion.rs2). */
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };
-const FOOD = [385, 373, 379, 361, 365, 329, 333] as const;
 /** Food for a player that the jogres attack on the way through the cave. */
 const LOW_COMBAT_FOOD = 10;
 /** Ways to the wall in one run: a death, a teleport out of the cave or a full pack takes another. */
@@ -75,7 +75,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
     const why = await refusal(s);
     if (why) return end(false, why);
 
-    const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, burst: true, food: [...FOOD] });
+    const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, burst: true, food: [...mealIds()] });
     const prep = prepHandle(q);
     const pack = () => s.sdk.getInventory();
     const inCave = () => inPurseCave(q.pos());
@@ -101,7 +101,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
             const owned = bankCounts(s), held = countById(pack(), COINS), exit = exitPlan(owned);
             banked = true;
             if (held + (owned[COINS] ?? 0) < BOAT_COINS) await q.fail(`${BOAT_COINS} coins needed for the boat, the account has ${held + (owned[COINS] ?? 0)}`);
-            const food = combat > JOGRE_IGNORES_ABOVE && !wantFood ? undefined : FOOD.find(id => (owned[id] ?? 0) > 0);
+            const food = combat > JOGRE_IGNORES_ABOVE && !wantFood ? undefined : mealIds().find(id => (owned[id] ?? 0) > 0);
             if (wantFood && food === undefined) await q.fail(`the cave needs food at ${s.sdk.getSkill('Hitpoints')?.level} Hitpoints, the bank holds none`);
             await withdrawIdsChecked(prep, [
                 { id: COINS, amount: Math.max(0, BOAT_COINS - held) },

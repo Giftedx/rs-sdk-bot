@@ -936,7 +936,7 @@ test('the pinned vendor file rewrites without a miss, so live logins pass', () =
     expect(() => assertVendorRewritesApplied(true)).not.toThrow();
 }));
 
-for (const source of ['private', 'public', 'merge', 'contested merge', 'reload', 'bystander'] as const) {
+for (const source of ['private', 'reveal tick', 'public', 'merge', 'reveal tick merge', 'contested merge', 'reload', 'bystander'] as const) {
     test(`fired arrows on a shared tile: ${source} goes through the zone decoder and pickup gate`, async () => {
         installHeadlessClientSlim();
         await import(vendor('server/webclient/src/lite/dom-shim.ts'));
@@ -989,7 +989,11 @@ for (const source of ['private', 'public', 'merge', 'contested merge', 'reload',
             send(ServerProt.OBJ_ADD, ...pile, 0, 6);
         } else {
             for (let t = 110; t <= 200; t += 10) step(t);
+            // An own arrow that lands on the reveal tick: the reveal names the new count and arrives before the count change.
+            const before = source.startsWith('reveal tick') ? 17 : 18;
+            if (before === 17) send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 17);
             send(ServerProt.UPDATE_ZONE_PARTIAL_ENCLOSED, 0, 0, ServerProt.OBJ_REVEAL, ...pile, 0, 18, 0, client.selfSlot);
+            if (before === 17) send(ServerProt.OBJ_COUNT, ...pile, 0, 17, 0, 18);
             if (source === 'contested merge') {
                 state.nearbyPlayers = [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 7 }];
                 step(204);
@@ -999,13 +1003,14 @@ for (const source of ['private', 'public', 'merge', 'contested merge', 'reload',
             }
             if (source === 'bystander') state.nearbyPlayers = [{ name: 'Rival', worldX: arrow.x, worldZ: arrow.z }];
             if (source === 'private' || source === 'bystander') send(ServerProt.OBJ_ADD, ...pile, 0, 6);
-            else send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 24);
+            else if (source !== 'reveal tick') send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 24);
         }
         step(source === 'public' || source === 'reload' ? 107 : 205);
-        expect(state.groundItems.map((p: any) => p.count)).toEqual(source.endsWith('merge') ? [24] : [18, 6]);
+        expect(state.groundItems.map((p: any) => p.count)).toEqual(source.endsWith('merge') ? [24] : source === 'reveal tick' ? [18] : [18, 6]);
         const result = await session.direct({ type: 'pickupItem', x: arrow.x, z: arrow.z, itemId: arrow.id });
-        expect(written).toEqual(source === 'private' ? [ClientProt.OPOBJ3] : []);
-        expect(result.success).toBe(source === 'private');
+        const taken = source === 'private' || source === 'reveal tick';
+        expect(written).toEqual(taken ? [ClientProt.OPOBJ3] : []);
+        expect(result.success).toBe(taken);
         stop();
     });
 }

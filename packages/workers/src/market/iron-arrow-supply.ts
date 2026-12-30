@@ -59,9 +59,13 @@ export function loweArrowsFor(coins: number, shelf: number = LOWE_IRON_ARROWS.ba
 
 /** The coins that Lowe does not get: Plague City after the dragons costs 374, and live runs stole 218 to 365 coins for it. */
 export const COINS_AFTER_ARROWS = 400;
-/** The coins to keep from an arrow buy, once the coins also pay for the `need` arrows from a full shelf. */
-export const coinsKeptFromLowe = (coins: number, need: number): number =>
-    coins - loweArrowCost(need) > COINS_AFTER_ARROWS ? COINS_AFTER_ARROWS : 0;
+/** The dearest candle of the Candle Shop: the next row buys one for the Temple of Ikov before it earns a coin. */
+export const CANDLE_COINS = 4;
+/** The coins to keep from an arrow buy, once the coins also pay for the `need` arrows from a full shelf: a candle at the least. */
+export function coinsKeptFromLowe(coins: number, need: number): number {
+    const spare = coins - loweArrowCost(need);
+    return spare > COINS_AFTER_ARROWS ? COINS_AFTER_ARROWS : Math.max(0, Math.min(spare, CANDLE_COINS));
+}
 
 /** Logged-out waits for Lowe's shelf before the row makes the arrows still short. One wait gives up to 200 arrows. */
 export const LOWE_WAITS = 5;

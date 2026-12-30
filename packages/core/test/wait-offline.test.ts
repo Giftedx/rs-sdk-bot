@@ -13,6 +13,8 @@ import {
     shouldWaitOffline,
     waitOfflineText,
     nextWait,
+    growingWait,
+    shelfWaitText,
     clearWaits,
 } from '../src/wait-offline';
 import { OFFLINE_WAIT_LINE_MS, sleepOffline, withWaitLines } from '../../../scripts/ironman-live-run/plan-row-live';
@@ -182,4 +184,18 @@ test('a long logged-out wait prints lines, so the supervisor does not end it, an
     await expect(withWaitLines(ms => lines.push(ms), async () => { throw Error('abort'); }, 20)).rejects.toThrow('abort');
     await Bun.sleep(60);
     expect(lines.length).toBe(seen);
+});
+
+test('each wait for a shelf is twice as long as the last, up to 30 minutes', () => {
+    const waits = (restock: number) => [1, 2, 3, 4, 5, 6].map(n => growingWait(restock, n));
+    expect(waits(10)).toEqual([10, 20, 40, 80, 160, 320]);
+    expect(waits(150)).toEqual([150, 300, 600, 1_200, 2_400, 4_500]);
+    expect(offlineWaitMs(growingWait(300, 40))).toBe(30 * 60_000);
+    // Units that need longer than the cap keep their own restock time.
+    expect(waits(6_000)).toEqual(Array(6).fill(6_000));
+});
+
+test('the waits of a step for one shelf grow in the same way', () => {
+    const o = { missing: 1, every: 150 };
+    expect([1, 2, 3, 4].map(() => shelfWaitText('grow', o, 3))).toEqual(['wait_restock=152 look=1/3', 'wait_restock=304 look=2/3', 'wait_restock=608 look=3/3', null]);
 });

@@ -5,6 +5,7 @@ import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { waitUntil } from '../../../core/src/ticks';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
+export { OWN_NPCS, ownNpc, type OwnNpcRule, type SeenNpc } from './own-npc';
 
 /** The Lumbridge knife (maps/m50_50.jm2). Its house is about 38 tiles off each road that passes it. */
 export const LUMBRIDGE_KNIFE = { x: 3224, z: 3202, id: 946 };
@@ -209,7 +210,11 @@ type ContestWalkIO = {
     opLoc: (loc: any, opIndex?: number) => Promise<unknown>;
     step: (label: string, fn: () => Promise<unknown>, ok: () => boolean, tries?: number, wait?: number) => Promise<void>;
     walk: (label: string, points: PathPoint[]) => Promise<void>;
+    spareCast?: (label: string, comp: string, landing: { x: number; z: number }, dest: { x: number; z: number }) => Promise<boolean>;
 };
+
+/** Camelot Teleport and its landing: the two long legs of Fishing Contest. */
+export const CAMELOT_CAST = { comp: 'magic:camelot_teleport', x: 2757, z: 3478 } as const;
 
 // quest_fishingcompo.rs2:22-35 moves a winner from the west gate tile to its east neighbour.
 // A walk planner cannot perform this controlled crossing. The return stays east of McGrubor's gate.
@@ -226,12 +231,14 @@ export async function returnFishingContestTrophy(q: ContestWalkIO): Promise<void
         8,
         4,
     );
+    const dwarf = { x: 2820, z: 3487, tol: 2 };
+    if (await q.spareCast?.('camelot teleport dwarf', CAMELOT_CAST.comp, CAMELOT_CAST, dwarf)) return q.walk('trophy to west dwarf', [dwarf]);
     await q.walk('trophy to west dwarf', [
         { x: 2645, z: 3459, tol: 2 },
         { x: 2666, z: 3462, tol: 2 },
         { x: 2679, z: 3472, tol: 2 },
         { x: 2731, z: 3484, tol: 3 },
-        { x: 2820, z: 3487, tol: 2 },
+        dwarf,
     ]);
 }
 

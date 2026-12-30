@@ -163,6 +163,8 @@ test('a late quest adds its points and itself to the end of the run only where t
   const cuts = ['camp-99', ...Object.keys(LATE_QUESTS)];
   const late = questTarget(true, cuts);
   expect(late).toEqual({ qp: plain.qp + lateQuestPoints(cuts), count: plain.count + Object.keys(LATE_QUESTS).length });
+  // One Small Favour in the Runecraft row gives 2 points.
+  expect(questTarget(true, ['favour-runecraft'])).toEqual({ qp: plain.qp + 2, count: plain.count + 1 });
 
   const levels = Array<number>(21).fill(7);
   levels[19] = 0;
@@ -203,7 +205,15 @@ test('the Quest Points board closes at the routed points, and the late points st
   expect(split.relogAccounting!.questTransition!.playtime).toBe(20);
   expect(split.relogAccounting!.questPublication.relogs).toBe(1);
 
-  // The stamp keeps the last change only: with the late quests in the same stage the board has a range and no exact tick.
+  // With the late quests in the same stage, the change that reached the routed points closes the board.
+  const exact = scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [
+    stamp(144, 145, 10, 0), stamp(145, board.qp, 25, 1), stamp(board.qp, late.qp - 1, 35, 1)] } }], cuts);
+  expect(exact.score).toBe(base + 25);
+  expect(exact.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+  for (const wrong of [stamp(145, board.qp, 15, 1), stamp(145, board.qp, 46, 1), stamp(145, board.qp, 25, 2)]) {
+    expect(() => scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [wrong] } }], cuts)).toThrow(/QP/);
+  }
+  // An old trace keeps the last change only, so the board has a range and no exact tick.
   const joined = scoreBoards(clocks, [first, last], cuts);
   expect(joined.score).toBeNull();
   expect(joined.questRange).toEqual([16, 44]);

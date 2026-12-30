@@ -17,7 +17,9 @@ import {
     MM_SKELETON_POINTS,
     pastSkeletons,
     tunnelPrayer,
+    gardenCrossingHp,
     gardenCrossingReady,
+    nearestPest,
     gardenWalkPrayer,
     gardenGuardThreat,
     GARDEN_BEND,
@@ -68,7 +70,11 @@ import {
     mmTeleportRunes,
     templeBoxTicks,
     templeMove,
+    templeStepMealAt,
     mmPlace,
+    onTempleRoof,
+    dungeonStops as mmDungeonStops,
+    dungeonStopsFrom,
     mmStatueFirst,
     MM_CHILD_LENDS,
     MM_GATE_POINTS,
@@ -79,6 +85,7 @@ import {
     mmResumeFrom,
     mmResumeKit,
     mmLostBones,
+    zooknockHasIt,
     mmCastsLeft,
     mmPackWeapon,
     restockTripFits,
@@ -86,11 +93,14 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
+    tutabLawPlan,
+    tutabLawOrder,
+    atollBankMeals,
     atollRestock,
     battleGuideApproach,
     waiterTrading,
     tutabTravelOrder,
-    tutabBananas,
+    tutabBananas, pageCutWatch
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
@@ -460,10 +470,36 @@ describe('Monkey Madness pure helpers', () => {
         expect(atollRestock(true, 15, 75, 6, 2000, 2000).withdraw).toBe(0);
         expect(atollRestock(false, 32, 75, 7, 2124, 2000).withdraw).toBe(2676);
     });
+    test('a return crossing takes the banked meals before the waiter\'s, the best first', () => {
+        const bank = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+        // The bank of the row after its first two crossings: 95 coins, 5 cakes and 13 salmon.
+        expect(atollBankMeals(9, bank({ 329: 13, 1891: 5 }))).toEqual([{ id: 1891, amount: 5 }, { id: 329, amount: 4 }]);
+        expect(atollBankMeals(9, bank({ 329: 3 }))).toEqual([{ id: 329, amount: 3 }]);
+        expect(atollBankMeals(0, bank({ 329: 13 }))).toEqual([]);
+        expect(atollBankMeals(-2, bank({ 329: 13 }))).toEqual([]);
+    });
     test('only spare cash above the meal and Dragon Slayer budgets funds travel', () => {
         expect(tutabTravelBudget(2000, 19000)).toBe(2000);
         expect(tutabTravelBudget(2000, 18999)).toBe(0);
         expect(tutabTravelBudget(2000, 0)).toBe(0);
+    });
+
+    test('MM_LAWS buys the laws that the later rows are short of, and no more than the coins above the meals allow', () => {
+        // Live Haggisnt came to the quest with 8 laws, because the shelf of Lundail held 19, and bought none here.
+        expect(tutabLawPlan({ want: 60, owned: 8, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 55, coins: 2_816 });
+        // Half the coins buy more than half the laws: the price rises with each unit.
+        const short = tutabLawPlan({ want: 60, owned: 8, casts: 3, coins: 3_408, meals: 2_000 });
+        expect(short.laws).toBeGreaterThan(28);
+        expect(short.coins).toBeLessThanOrEqual(1_408);
+        expect(tutabLawPlan({ want: 60, owned: 82, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+        expect(tutabLawPlan({ want: 60, owned: 0, casts: 3, coins: 1_900, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+        expect(tutabLawPlan({ want: 0, owned: 0, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+    });
+    test('the law order needs one slot above the reserve, and none with a law in the pack', () => {
+        expect(tutabLawOrder(7, 0, 55)).toEqual([{ id: 563, count: 55 }]);
+        expect(tutabLawOrder(6, 0, 55)).toEqual([]);
+        expect(tutabLawOrder(2, 4, 55)).toEqual([{ id: 563, count: 55 }]);
+        expect(tutabLawOrder(20, 4, 0)).toEqual([]);
     });
 
     test('use surplus bananas on the zoo walk only for HP and missing Tutab slots', () => {
@@ -985,6 +1021,29 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmLostBones(107, struck, none)).toBe(false);
     });
 
+    // The scroll shows 50 lines, and with the jail lines the bones are past them: 24 resumes at 107 read "not given" and
+    // fetched new bones, which Zooknock refused.
+    test('a journal that ends before the bones line asks for no new bones after the first spell', () => {
+        const cut = mmJournal(body(...collecting) + '|@str@ - A gold bar.')!;
+        const has = (id: number) => (i: number) => i === id ? 1 : 0;
+        expect(cut.bonesGiven).toBeUndefined();
+        expect([4007, 4021, 4022].map(id => mmLostBones(107, cut, has(id)))).toEqual([false, false, false]);
+        expect(mmLostBones(90, cut, () => 0)).toBe(true);
+        expect(mmLostBones(107, mmJournal(body(...collecting) + '|@dre@ - Some kind of monkey remains.')!, has(4021))).toBe(true);
+    });
+
+    test('Zooknock keeps the bones that he has and leaves the spare ones in the pack', () => {
+        expect(zooknockHasIt({ text: 'You have already given me some monkey', allComponents: [{ text: 'remains. Would you like me to use these instead?' }] })).toBe(true);
+        expect(zooknockHasIt({ text: '', allComponents: [{ text: 'You have already given me a gold bar.' }] })).toBe(true);
+        expect(zooknockHasIt({ text: 'You hand Zooknock the monkey remains.' })).toBe(false);
+        expect(zooknockHasIt(null)).toBe(false);
+    });
+
+    test('a resume with the enchanted bar and no mould goes back to the mould crate', () => {
+        const j = mmJournal(body(...collecting))!, from = (...ids: number[]) => mmResumeFrom(j, id => ids.includes(id) ? 1 : 0, 'mainland');
+        expect([from(4007), from(4007, 4020), from(4022), from(4021)]).toEqual([80, 100, 100, 107]);
+    });
+
     test('the place decides the way back', () => {
         const place = (x: number, z: number, level = 0) => mmPlace({ x, z, level });
         expect(place(3211, 3425)).toBe('mainland');
@@ -1069,4 +1128,79 @@ test('the tunnel keeps the last prayer points for the skeletons', () => {
     expect(tunnelPrayer(at, zombie, 3, false)).toBe('on');
     expect(tunnelPrayer(at, [npc('Monkey Zombie', 6)], 3, false)).toBe('free');
     expect([2764, 2736, 2704, 2700].map(worldX => pastSkeletons({ worldX }))).toEqual([false, false, false, true]);
+});
+
+test('a step out of the temple goes before a meal, unless the next hit can kill', () => {
+    // The landing of run 52670562783 seed 10: three guards, 34 of 75 Hitpoints and no prayer on yet, so one tick of hits can kill.
+    expect(templeStepMealAt(false, 3)).toBe(42);
+    expect(templeStepMealAt(false, 0)).toBe(14);
+    // Behind the prayer only a late hit lands.
+    expect(templeStepMealAt(true, 3)).toBe(14);
+});
+
+test('the roof of the temple is its own place on level 1', () => {
+    // A lost connection at 2806,2785,1 entered the row again in the village. The walk there ended at 2785,2794,1 with no way down.
+    for (const [x, z] of [[2806, 2785], [2785, 2794], [2794, 2774]] as const) expect(onTempleRoof({ x, z, level: 1 })).toBe(true);
+    expect(onTempleRoof({ x: 2806, z: 2785, level: 0 })).toBe(false);
+    // The top of the ladder of the bridge.
+    expect(onTempleRoof({ x: 2803, z: 2734, level: 1 })).toBe(false);
+});
+
+test('a session that starts inside the dungeon goes on along the corridor', () => {
+    // Steps along the corridor itself, by the place of the nearest stop: a straight line would cut through the walls.
+    const alongOf = (dir: 'inward' | 'outward') => {
+        const stops = mmDungeonStops(dir), at = [0];
+        for (let i = 1; i < stops.length; i++) at.push(at[i - 1]! + Math.max(Math.abs(stops[i]!.x - stops[i - 1]!.x), Math.abs(stops[i]!.z - stops[i - 1]!.z)));
+        const along = (p: { x: number; z: number }) => {
+            const d = stops.map(s => Math.max(Math.abs(s.x - p.x), Math.abs(s.z - p.z))), i = d.indexOf(Math.min(...d));
+            return at[i]! + (d[i]! > 0 ? 3 : 0);
+        };
+        return (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(along(a) - along(b));
+    };
+    const out = mmDungeonStops('outward');
+    // The lost connection at 2782,9117 on the way out: 4 stops are left, not all 31.
+    expect(dungeonStopsFrom('outward', { x: 2782, z: 9117 }, alongOf('outward'))).toEqual(out.slice(out.findIndex(s => s.x === 2782 && s.z === 9117)));
+    // Past a stop, the next one: the bot does not go back.
+    const i = out.findIndex(s => s.x === 2720 && s.z === 9107);
+    expect(dungeonStopsFrom('outward', { x: 2721, z: 9110 }, alongOf('outward'))[0]).toEqual(out[i + 1]!);
+    // At the ladder the whole way stays, and with no walk to any stop too.
+    expect(dungeonStopsFrom('inward', { x: 2764, z: 9103 }, alongOf('inward'))).toEqual(mmDungeonStops('inward'));
+    expect(dungeonStopsFrom('outward', { x: 1, z: 1 }, () => null)).toEqual(out);
+});
+
+test('with no meal left the garden way needs less than the reserve', () => {
+    const reserve = gardenEntryHp(75);
+    expect(gardenCrossingHp(reserve, 1)).toBe(53);
+    expect(gardenCrossingHp(reserve, 0)).toBe(29);
+    expect(gardenCrossingReady(52, gardenCrossingHp(reserve, 0), 21, true)).toBe(true);
+    expect(gardenCrossingReady(28, gardenCrossingHp(reserve, 0), 21, true)).toBe(false);
+});
+
+test('a scorpion behind the rocks of Crash Island is no pest', () => {
+    const at = { worldX: 2899, worldZ: 2727 }, behind = { name: 'Scorpion', x: 2902, z: 2727, reachable: false };
+    expect(nearestPest([behind], /scorpion/i, at, 3)).toBeUndefined();
+    const free = { name: 'Scorpion', x: 2899, z: 2724, reachable: true }, near = { name: 'Scorpion', x: 2898, z: 2727 };
+    expect(nearestPest([behind, free, near, { name: 'Monkey Guard', x: 2899, z: 2727 }], /scorpion|monkey/i, at, 3)).toBe(near);
+    expect(nearestPest([{ ...free, z: 2723 }], /scorpion/i, at, 3)).toBeUndefined();
+});
+
+describe('pageCutWatch', () => {
+    const play = (ticks: { open: boolean; at?: string }[]) => {
+        let t = 0;
+        const cut = pageCutWatch({ tick: () => t, open: () => ticks[t]!.open, at: () => ticks[t]!.at ?? '5,5' });
+        return ticks.map((_, i) => { t = i; return cut(); });
+    };
+
+    test('a page that closes with the player on the same tile is cut after two ticks', () => {
+        expect(play([{ open: false }, { open: false }, { open: false }, { open: true }, { open: false }, { open: false }, { open: false }]))
+            .toEqual([false, false, false, false, false, false, true]);
+    });
+
+    test('the next page of the script ends the count', () => {
+        expect(play([{ open: true }, { open: false }, { open: true }, { open: false }, { open: false }])).toEqual([false, false, false, false, false]);
+    });
+
+    test('a script that moves the player is not cut', () => {
+        expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
+    });
 });

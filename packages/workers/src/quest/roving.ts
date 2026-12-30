@@ -42,6 +42,15 @@ export function rovingPlace(t: Tile): RovingPlace {
     return PLACES.find(([, box]) => inBox(t, box))?.[0] ?? 'outside';
 }
 
+/**
+ * The Hitpoints at which the quest eats. Two dire wolves of Isafdar and one failed tripwire take 28 with no prayer on, and
+ * a bite of cake heals 4. So the walk to its gate, where nothing attacks, fills up with the meals that no fight needs.
+ */
+export function rovingEatLine(maxHp: number, place: RovingPlace, toElves: boolean, spareHeal: number): number {
+    if (toElves && place === 'outside' && spareHeal > 0) return Math.floor(maxHp * 0.8);
+    return toElves || place === 'tirannwn' ? Math.floor(maxHp * 0.6) : 45;
+}
+
 type Count = (id: number) => number;
 /**
  * The teleports that the rest of the quest casts, one for each visit to Tirannwn: `legs` that go on to the tomb or to the

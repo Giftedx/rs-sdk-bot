@@ -108,22 +108,22 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
 
     test('matches exact authoritative supply bills & staging holders for current PvP and fast-skill routes', () => {
         const hiltsdeep = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('hiltsdeep')!;
-        expect(hiltsdeep.planTicks).toBe(1936);
+        expect(hiltsdeep.planTicks).toBe(3736);
         expect(hiltsdeep.defaultStagingHolder).toBe('Quickhandjob');
         expect(hiltsdeep.requiredSupplies.find((s) => s.itemId === 1319)?.count).toBe(1);
         expect(hiltsdeep.requiredSupplies.find((s) => s.itemId === 536)?.count).toBe(11);
         expect(hiltsdeep.requiredSupplies.find((s) => s.itemId === 556)?.count).toBe(6);
 
         const rocksolid = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('rocksolid')!;
-        expect(rocksolid.planTicks).toBe(2278);
+        expect(rocksolid.planTicks).toBe(15926);
         expect(rocksolid.requiredSupplies.find((s) => s.itemId === 1319)?.count).toBe(1);
 
         const bigswinger = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('bigswinger')!;
-        expect(bigswinger.planTicks).toBe(1907);
+        expect(bigswinger.planTicks).toBe(11186);
         expect(bigswinger.requiredSupplies.find((s) => s.itemId === 1319)?.count).toBe(1);
 
         const shaftshooter = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('shaftshooter')!;
-        expect(shaftshooter.planTicks).toBe(1447);
+        expect(shaftshooter.planTicks).toBe(3291);
         expect(shaftshooter.defaultStagingHolder).toBe('Shaftsinker');
         expect(shaftshooter.requiredSupplies.find((s) => s.itemId === 2)).toBeUndefined();
         expect(shaftshooter.requiredSupplies.find((s) => s.itemId === 857)?.count).toBe(1);
@@ -131,7 +131,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(shaftshooter.requiredSupplies.find((s) => s.itemId === 1712)?.count).toBe(1);
 
         const fullblooded = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('fullblooded')!;
-        expect(fullblooded.planTicks).toBe(3367);
+        expect(fullblooded.planTicks).toBe(15099);
         expect(fullblooded.defaultStagingHolder).toBe('Woodenstaff');
         expect(fullblooded.requiredSupplies.find((s) => s.itemId === 2435)).toBeUndefined();
         expect(fullblooded.requiredSupplies.find((s) => s.itemId === 556)?.count).toBe(6);
@@ -376,7 +376,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
                 {
                     board: 'Hitpoints',
                     category: 4,
-                    rows: [{ rank: 1, name: 'fullblooded', level: 99, ticks: 3815 }],
+                    rows: [{ rank: 1, name: 'fullblooded', level: 99, ticks: 15815 }],
                 },
             ],
         });
@@ -386,7 +386,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
                 {
                     board: 'Hitpoints',
                     category: 4,
-                    rows: [{ rank: 1, name: 'nickatkquest', level: 99, ticks: 4000 }],
+                    rows: [{ rank: 1, name: 'nickatkquest', level: 99, ticks: 16000 }],
                 },
             ],
         });
@@ -394,7 +394,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
         expect(blood.state).toBe('staging');
-        expect(blood.hiscoreMargin?.rivalTicks).toBe(4000);
+        expect(blood.hiscoreMargin?.rivalTicks).toBe(16000);
         expect(blood.hiscoreMargin?.meetsMargin).toBe(true);
     });
 

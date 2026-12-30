@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { LATE_QUESTS, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import { lateQuestCount, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
-import type { QuestClock } from '../packages/practice/src/save-endpoint';
+import type { QuestClock, QuestPointChange } from '../packages/practice/src/save-endpoint';
 import { PLAN_ACCOUNT_ENV, planCuts, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
@@ -299,9 +299,9 @@ function checkPrayerGuards(log: string, traces: string[], group: string): void {
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
 const current = publicBoards.categoriesAfterOverall;
 const legacy = current.map((name, index) => index === 18 ? null : name);
-/** The points and the number of the quests that a run ends with. A late quest (LATE_QUESTS) counts only where the order names its cut. */
+/** The points and the number of the quests that a run ends with. A quest that no planner row has counts only where the order names its cut. */
 export const questTarget = (modern: boolean, cuts: readonly string[]) => modern
-  ? { qp: publicBoards.maxQuestPoints + lateQuestPoints(cuts), count: publicBoards.questCount + cuts.filter(cut => Object.hasOwn(LATE_QUESTS, cut)).length }
+  ? { qp: publicBoards.maxQuestPoints + lateQuestPoints(cuts), count: publicBoards.questCount + lateQuestCount(cuts) }
   : { qp: 145, count: 68 };
 export function checkQualificationSkills(names: readonly string[]) {
   deepStrictEqual(names.map(name => /^stat\d+$/i.test(name) ? null : name), current,
@@ -519,29 +519,34 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[], cuts: r
     let questTicks: number | null = row.qp < boardQp ? end - start : 0;
     const closesBoard = qp < boardQp && row.qp >= boardQp;
     const closesRoute = qp < maxQp && row.qp === maxQp;
-    // The stamp is the last change of the points in this stage.
-    let stamp: { playtime: number; relogs: number } | undefined;
+    const checkedStamp = (change: QuestPointChange) => {
+      const at = change.playtime;
+      ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
+        change.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
+      if (hasRelogs && change.relogs !== undefined) {
+        ok(Number.isSafeInteger(change.relogs) && minR <= change.relogs && change.relogs <= cpR, stage + ' invalid QP relog stamp');
+      }
+      // observeQuestPoints WeakMap retains an entry only on the same Player instance (no relog before checkpoint).
+      return { playtime: at, relogs: change.relogs ?? cpR };
+    };
+    // The last change of the points in this stage.
+    let stamp: ReturnType<typeof checkedStamp> | undefined;
     if (closesBoard || closesRoute) {
       ok(start < checkpoint, stage + ' missing quest interval');
       if (questClock !== undefined) {
         ok(questClock && questClock.qp === row.qp && Number.isInteger(questClock.before) &&
           qp <= questClock.before && questClock.before < row.qp, stage + ' missing QP transition');
-        const at = questClock.playtime;
-        ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
-          questClock.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
-        if (hasRelogs && questClock.relogs !== undefined) {
-          ok(Number.isSafeInteger(questClock.relogs) && minR <= questClock.relogs && questClock.relogs <= cpR,
-            stage + ' invalid QP relog stamp');
-        }
-        // observeQuestPoints WeakMap retains an entry only on the same Player instance (no relog before checkpoint).
-        stamp = { playtime: at, relogs: questClock.relogs ?? cpR };
+        stamp = checkedStamp(questClock);
       }
     }
     if (closesBoard) {
-      // A stamp that starts at or above the points of the board is a later quest: the board closed at an unknown tick before it.
-      if (stamp && questClock!.before < boardQp) {
-        questPoints = stamp.playtime;
-        if (hasRelogs) questRelogs = stamp.relogs;
+      // A late quest in the same stage changes the points again. An old trace keeps only that last change, so the board has a range.
+      const closing = questClock && [...questClock.earlier ?? [], questClock].find(change => change.before < boardQp && change.qp >= boardQp);
+      if (closing) {
+        const at = checkedStamp(closing);
+        ok(at.playtime <= stamp!.playtime && at.relogs <= stamp!.relogs, stage + ' QP changes out of order');
+        questPoints = at.playtime;
+        if (hasRelogs) questRelogs = at.relogs;
       }
       if (hasRelogs) questRelogRange = questRelogs !== null ? [questRelogs, questRelogs] : [minR, stamp?.relogs ?? cpR];
       range = questPoints === null ? [start + 1, stamp ? stamp.playtime - 1 : checkpoint] : [questPoints, questPoints];

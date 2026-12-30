@@ -6,8 +6,10 @@
 // quest_haunted.rs2 (fountain, compost heap, closet door, bookcase, the basement levers and doors).
 // Map: maps/m48_52.jm2 (manor), maps/m48_152.jm2 (basement; the oil can lies at 3092,9755, the tube at 3111,3367).
 // A started journal runs this script again (packages/workers/src/quest/resume.ts hauntedJournalStage) with
-// HAUNTED_FROM=<stage>: it skips Veronica from 1 and the story from 2, and each part it holds. Benches:
+// HAUNTED_FROM=<stage>: it skips Veronica from 1 and the story from 2, and each part it holds. A run that starts in the
+// manor, its secret room or its cellar goes on from there (resume.ts hauntedInPlace). Benches:
 // extra:sweep-haunted-resume-*.
+import { cellarAfter, cellarBeyond, cellarLevers, cellarMove, cellarRoom, ernestPlace, type CellarDoor, type CellarRoom } from '../../packages/workers/src/quest/closed-rooms';
 import { openQuest, type Loc } from './quest-lib';
 
 const VERONICA = { x: 3110, z: 3330 };
@@ -30,31 +32,19 @@ const LEVER: Record<string, Loc> = {
     A: { id: 146, x: 3108, z: 9745 }, B: { id: 147, x: 3118, z: 9752 }, C: { id: 148, x: 3112, z: 9760 },
     D: { id: 149, x: 3108, z: 9767 }, E: { id: 150, x: 3097, z: 9767 }, F: { id: 151, x: 3096, z: 9765 },
 };
-const DOOR: Record<string, Loc> = {
+const DOOR: Record<CellarDoor, Loc> = {
     '1to2': { id: 137, x: 3105, z: 9765 }, '2to3': { id: 138, x: 3100, z: 9765 }, '4to5': { id: 139, x: 3105, z: 9760 },
     '5to6': { id: 140, x: 3100, z: 9760 }, '8to9': { id: 141, x: 3100, z: 9755 }, '2to5': { id: 142, x: 3102, z: 9763 },
     '3to6': { id: 143, x: 3097, z: 9763 }, '4to7': { id: 144, x: 3108, z: 9758 }, '5to8': { id: 145, x: 3102, z: 9758 },
 };
-// The basement rooms by wall lines x 3100 / 3105 and z 9758 / 9763 (maps/m48_152.jm2). The door names count 9 rooms,
-// but rooms 1 and 4 (x >= 3105) are one room, and so are 7 and 8 (z < 9758, x >= 3100; the ladder, levers A and B).
-function room(x: number, z: number): string {
-    if (z < 9758) return x >= 3100 ? 'S' : 'R9';
-    if (x >= 3105) return 'CA';
-    if (z >= 9763) return x >= 3100 ? 'R2' : 'R3';
-    return x >= 3100 ? 'R5' : 'R6';
-}
 // Shortest lever route from the ladder to room 9 (Dijkstra over room x lever bits, 2 tiles a tick plus 2 ticks an
 // action; 23 actions). The doors' conditions are quest_haunted.rs2:168-176.
-const ROUTE: Array<[string, string]> = [
+const ROUTE: Array<['lever', string] | ['door', CellarDoor]> = [
     ['lever', 'B'], ['lever', 'A'], ['door', '4to7'], ['lever', 'D'], ['door', '4to5'], ['door', '5to8'],
     ['lever', 'A'], ['lever', 'B'], ['door', '5to8'], ['door', '5to6'], ['door', '3to6'], ['lever', 'F'],
     ['lever', 'E'], ['door', '2to3'], ['door', '1to2'], ['lever', 'C'], ['door', '1to2'], ['door', '2to3'],
     ['lever', 'E'], ['door', '2to3'], ['door', '2to5'], ['door', '5to8'], ['door', '8to9'],
 ];
-const SIDES: Record<string, [string, string]> = {
-    '1to2': ['CA', 'R2'], '2to3': ['R2', 'R3'], '4to5': ['CA', 'R5'], '5to6': ['R5', 'R6'], '8to9': ['S', 'R9'],
-    '2to5': ['R2', 'R5'], '3to6': ['R3', 'R6'], '4to7': ['CA', 'S'], '5to8': ['R5', 'S'],
-};
 
 const q = await openQuest({ cap: 1500, burst: true });
 const FROM = q.stageFrom('HAUNTED_FROM');
@@ -64,7 +54,9 @@ try {
     const lvlIs = (lv: number) => () => q.lvl() === lv;
     const x = (): number => q.pos()?.worldX ?? 0;
     const z = (): number => q.pos()?.worldZ ?? 0;
-    const here = (): string => room(x(), z());
+    const here = (): CellarRoom => cellarRoom(x(), z());
+    const place = () => ernestPlace({ x: x(), z: z(), level: q.lvl() });
+    const start = FROM >= 1 ? place() : undefined;
     const climb = (label: string, l: Loc, arrived: () => boolean) => q.climb(label, () => q.locAt(l.x, l.z) ?? l, /climb/i, arrived);
 
     // 1. Veronica: "Aha, sounds like a quest. I'll help." sets 1 (veronica.rs2:8-19).
@@ -105,12 +97,14 @@ try {
     }
 
     // 4. The front door (from the south), the closet with the key, the rubber tube on its floor.
-    await q.walk('to front door', [{ x: 3108, z: 3352, tol: 0 }]);
-    await q.step('front door', () => q.opLoc(L.frontDoor), () => z() >= 3354, 10, 4);
+    if (!start) {
+        await q.walk('to front door', [{ x: 3108, z: 3352, tol: 0 }]);
+        await q.step('front door', () => q.opLoc(L.frontDoor), () => z() >= 3354, 10, 4);
+    }
     q.milestone('house');
     // The hall door north of the entrance (loc_1530 at 3109,3358, south wall) is opened by tile; then the key click
     // routes to the closet door. A walk to 3107,3367 planned through the locked closet door and lost 77 ticks.
-    await q.openDoor('hall door', 3109, 3358);
+    if (!start || start === 'manor') await q.openDoor('hall door', 3109, 3358);
     q.milestone('closet door');
     if (needTube) {
         await q.step('closet in', () => q.useOnLoc(ITEM.key, L.closet), () => x() >= 3108 && z() >= 3365, 15, 4);
@@ -118,43 +112,80 @@ try {
         await q.step('tube', () => { const g = tube(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.tube), 10, 4);
         await q.step('closet out', () => q.useOnLoc(ITEM.key, L.closet), () => x() <= 3107 && z() >= 3365, 15, 4);
         q.milestone('tube');
+    } else if (start === 'manor' && x() >= 3108 && z() >= 3366 && z() <= 3367 && x() <= 3111) {
+        await q.step('closet out', () => q.useOnLoc(ITEM.key, L.closet), () => x() <= 3107, 15, 4);
     }
 
     // 5. The bookcase (searched from the east) opens the secret room; its ladder goes down to the basement.
-    if (needOil) {
-        await q.walk('to bookcase', [{ x: 3098, z: 3358, tol: 0 }]);
-        await q.step('bookcase', () => q.opLoc(L.bookcase, 1), () => x() <= 3096, 10, 4);
+    const pulls = () => q.msgCount(/you pull lever/i);
+    const takeOil = async () => {
+        const oil = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.oil);
+        await q.step('oil can', () => { const g = oil(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.oil), 15, 4);
+        q.milestone('oil');
+    };
+    // From any room: the way that fits the lever settings that are still possible, and the next answer of the cellar.
+    let levers: number[] = [];
+    const cellarTo = async (goal: CellarRoom) => {
+        for (let i = 0; i < 80 && here() !== goal; i++) {
+            const move = cellarMove({ room: here(), levers: levers[0] ?? -1 }, goal);
+            if (!levers.length || !move) await q.fail(`cellar ${here()} to ${goal}: no way with ${levers.length} lever settings`);
+            const [kind, key] = move!;
+            if (kind === 'lever') {
+                const n0 = pulls(), down = () => q.msgCount(/you pull lever . down/i), d0 = down();
+                await q.step(`lever ${key}`, () => q.opLoc(LEVER[key]!, 1), () => pulls() > n0, 15, 4);
+                levers = cellarAfter(levers, move!, down() > d0 ? 'down' : 'up');
+            } else {
+                const to = cellarBeyond(key, here()), locked = () => q.msgCount(/this door is locked/i), n0 = locked();
+                await q.step(`door ${key} -> ${to}`, () => q.opLoc(DOOR[key], 1), () => here() === to || locked() > n0, 15, 4);
+                levers = cellarAfter(levers, move!, here() === to ? 'open' : 'locked');
+            }
+        }
+    };
+    if (start === 'cellar') {
+        levers = cellarLevers(here());
+        console.log(`ERNEST_CELLAR ${JSON.stringify({ room: here(), settings: levers.length, oil: !needOil })}`);
+        if (needOil) {
+            await cellarTo('R9');
+            await takeOil();
+        }
+        await cellarTo('S');
+    } else if (needOil) {
+        if (start !== 'secret room') {
+            await q.walk('to bookcase', [{ x: 3098, z: 3358, tol: 0 }]);
+            await q.step('bookcase', () => q.opLoc(L.bookcase, 1), () => x() <= 3096, 10, 4);
+        }
         await climb('ladder down', L.ladderDown, () => z() > 9000);
         q.milestone('basement');
 
         // 6. The lever route to room 9 and the oil can.
-        const pulls = () => q.msgCount(/you pull lever/i);
         for (const [kind, key] of ROUTE) {
             if (kind === 'lever') {
                 const n0 = pulls();
                 const lv = LEVER[key]!;
                 await q.step(`lever ${key}`, () => q.opLoc(lv, 1), () => pulls() > n0, 15, 4);
             } else {
-                const [a, b] = SIDES[key]!;
-                const to = here() === a ? b : a;
-                const d = DOOR[key]!;
-                await q.step(`door ${key} -> ${to}`, () => q.opLoc(d, 1), () => here() === to, 15, 4);
+                const to = cellarBeyond(key, here());
+                await q.step(`door ${key} -> ${to}`, () => q.opLoc(DOOR[key], 1), () => here() === to, 15, 4);
             }
         }
-        const oil = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.oil);
-        await q.step('oil can', () => { const g = oil(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.oil), 15, 4);
-        q.milestone('oil');
+        await takeOil();
         // Room 9 to the ladder: the 8to9 door's condition (E down, F up) still holds.
-        await q.step('door 8to9 back', () => q.opLoc(DOOR['8to9']!, 1), () => here() === 'S', 15, 4);
-        await climb('ladder up', L.ladderUp, () => z() < 9000);
+        await q.step('door 8to9 back', () => q.opLoc(DOOR['8to9'], 1), () => here() === 'S', 15, 4);
+    }
+    if (needOil || start === 'cellar' || start === 'secret room') {
+        if (z() > 9000) await climb('ladder up', L.ladderUp, () => z() < 9000);
 
         // 7. The lever out of the secret room, the stairs to level 2, Oddenstein twice (story sets 2; the parts, 3).
         await q.step('lever out', () => q.opLoc(L.leverOut, 1), () => x() >= 3098, 10, 4);
     }
-    if (!q.locAt(L.stairs0.x, L.stairs0.z)) await q.walk('to stairs', [{ x: 3108, z: 3362, tol: 1 }]);
-    await climb('stairs 0', L.stairs0, lvlIs(1));
-    if (!q.locAt(L.stairs1.x, L.stairs1.z)) await q.walk('to spiral stairs', [{ x: 3104, z: 3361, tol: 1 }]);
-    await climb('stairs 1', L.stairs1, lvlIs(2));
+    if (q.lvl() === 0) {
+        if (!q.locAt(L.stairs0.x, L.stairs0.z)) await q.walk('to stairs', [{ x: 3108, z: 3362, tol: 1 }]);
+        await climb('stairs 0', L.stairs0, lvlIs(1));
+    }
+    if (q.lvl() === 1) {
+        if (!q.locAt(L.stairs1.x, L.stairs1.z)) await q.walk('to spiral stairs', [{ x: 3104, z: 3361, tol: 1 }]);
+        await climb('stairs 1', L.stairs1, lvlIs(2));
+    }
     // The lab door (loc_1530 at 3108,3364, level 2): shut, the talk click cannot route (3 of 3 failed so).
     await q.openDoor('lab door', 3108, 3364);
     const odd = /^professor oddenstein$/i;

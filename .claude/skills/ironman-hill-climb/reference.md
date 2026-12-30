@@ -86,7 +86,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 | 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (0 gaps). |
 | 2 | `bun scripts/ironman-live-run/stage-table.ts [--account <name>] [--logs <dir>]` | Per-stage logged-in ticks, relogs, XP and board-ticks from the stage logs. The first line gives the board clock. |
 | 2, 6 | `bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write]` | Computes and writes per-row `calibration` factors in `packages/planner/src/ironman-boards.json`. |
-| 2, 6 | `bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>` | Stores the row ticks and the closing row of each board from a practice run of the account's own order, for the forecast of `tools/race.ts`. |
+| 2, 6 | `bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>` | Stores the row prices of the order search (`packages/planner/src/ironman-prices.json`), and the row ticks and the closing row of each board from a practice run of the account's own order, for the forecast of `tools/race.ts`. |
 | 2 | `bun tools/item-sources.ts [--market <file>] [--owned] [--practice <dir>] [--out <file>]` | Strict item source lookup (`knowledge/item-sources.json`) with content `file:line`. |
 | 2, 4 | `bun tools/gear.ts best <slot> [--weights b:w,...] [--levels k=v,...] [--quests "Q"] [--top N] [--all]` | Ranked wearables for given stats and quest unlocks. The first line gives the weights. |
 | 2 | `bun tools/route-audit.ts [--list] [--limit=N] [--offset=N] [--output=<dir>]` | Offline navigation audit across weak and strong profiles. |

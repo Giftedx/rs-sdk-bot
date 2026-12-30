@@ -20,7 +20,8 @@ export const MARKET_MODE_IDS = [
 ] as const;
 export type MarketMode = (typeof MARKET_MODE_IDS)[number];
 
-export type ShopRule = { inv: string; npc: string; sell: number; delta: number; stock: ReadonlyMap<string, number>; src: string };
+/** `quest`: the keeper opens this shelf in place of its own one to an account that completed the quest. */
+export type ShopRule = { quest?: string; inv: string; npc: string; sell: number; delta: number; stock: ReadonlyMap<string, number>; src: string };
 
 export interface ShopProfileItem {
     re: RegExp;

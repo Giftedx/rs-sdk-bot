@@ -1,3 +1,4 @@
+import { healthFell } from '../../../core/src/hp-floor';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -4323,7 +4324,7 @@ export async function drinkChompyEnergy(s: CombatSession, id: number, alive: () 
     const gain = id === 464 ? 30 : ORB_ENERGY.find(r => r.id === id)?.gain;
     if (
         !alive()
-        || s.sdk.getSkill('Hitpoints')?.level !== hp
+        || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)
         || gain === undefined
         || typeof after !== 'number'
         || after < Math.min(100, energy + gain) - 1
@@ -4335,7 +4336,7 @@ export async function drinkChompyEnergy(s: CombatSession, id: number, alive: () 
         if (!alive()) throw Error('Chompy energy settle stopped');
         await waitTicks(s, 1);
     }
-    if (!alive() || s.sdk.getSkill('Hitpoints')?.level !== hp) throw Error('Chompy energy settle health/stop');
+    if (!alive() || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)) throw Error('Chompy energy settle health/stop');
     return { id, energyBefore: energy, energyAfter: after, gain, receiptTicks: elapsed, passiveMaximum, delta };
 }
 
@@ -4492,7 +4493,7 @@ export async function drinkChompyPrayer(s: CombatSession, stop: () => boolean) {
         || stop()
         || !paid()
         || (s.sdk.getState()?.prayers.prayerPoints ?? 0) > expected
-        || s.sdk.getSkill('Hitpoints')?.level !== hp
+        || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)
     ) {
         throw Error('Chompy prayer dose/points/HP unconfirmed ' + String(dispatchError ?? ''));
     }
@@ -4501,7 +4502,7 @@ export async function drinkChompyPrayer(s: CombatSession, stop: () => boolean) {
         if (stop()) throw Error('Chompy potion settle stopped');
         await waitTicks(s, 1);
     }
-    if (stop() || s.sdk.getSkill('Hitpoints')?.level !== hp) throw Error('Chompy potion settle health/stop');
+    if (stop() || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)) throw Error('Chompy potion settle health/stop');
     return receipt;
 }
 
