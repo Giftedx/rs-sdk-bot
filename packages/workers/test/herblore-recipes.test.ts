@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { brewShortfall, selectRecipe, spareHerbLoot } from '../src/bank-artisan/herblore-recipes';
+import { brewShortfall, parseHerbReserve, reservedHerbLoot, selectRecipe, spareHerbLoot } from '../src/bank-artisan/herblore-recipes';
 import { artisanPreflight } from '../src/bank-artisan/preflight';
 import { nearestBank } from '../src/bank-artisan/runtime';
 import type { WorkerAccountView, WorkerWorldView } from '../src/contracts';
@@ -75,6 +75,15 @@ test('a hunt takes every spare herb below Herblore 99 while its reserved slots s
     expect(all).toHaveLength(13);
     expect(spareHerbLoot({ herblore: 60, freeSlots: 4, reservedSlots: 4 })).toEqual([]);
     expect(spareHerbLoot({ herblore: 99, freeSlots: 28, reservedSlots: 0 })).toEqual([]);
+});
+
+test('a hunt picks up the herbs of later quests until the pack and the bank hold them', () => {
+    const reserve = parseHerbReserve('249:3,251:1,257:2'), owned: Record<number, number> = { 199: 1, 249: 1, 251: 1 };
+    const loot = () => reservedHerbLoot(id => owned[id] ?? 0, reserve);
+    expect(loot()).toEqual([199, 207]);
+    owned[199] = 2;
+    expect(loot()).toEqual([207]);
+    expect(reservedHerbLoot(() => 0, parseHerbReserve(undefined))).toEqual([]);
 });
 
 describe('nearestBank from below the surface', () => {

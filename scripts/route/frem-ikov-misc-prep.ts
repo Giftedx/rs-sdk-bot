@@ -20,6 +20,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
 import { classifyDruidRefusal, COMBAT_WINDOW_TICKS, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
+import { herbReserveShort, reservedHerbLoot } from '../../packages/workers/src/bank-artisan/herblore-recipes';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -1450,6 +1451,7 @@ async function gatherIkovHobgoblins(
     let bankedSpears = inPlace ? 1 : 0;
     let bankedGuams = inPlace ? 1 : 0;
     let bankedRanarrs = 0;
+    let bankItems: readonly { id: number; count: number }[] = [];
     const questComplete = (name: string) => questFlags(s.client)?.some(f => f.name === name && f.state === 'complete') === true;
     const totalLimps = () => bankedLimps + held(s, LIMPWURT);
     const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
@@ -1486,6 +1488,11 @@ async function gatherIkovHobgoblins(
                 || (
                     id === UNIDENTIFIED_RANARR
                     && shouldPrelootForQuest({ questComplete: false, owned: bankedRanarrs + countById(inv(s), RANARRS), want: questRanarrs(questComplete), ...spareSlots() })
+                )
+                // The herbs of all later quests, from the order (HERB_RESERVE), under the same slot rule.
+                || (
+                    reservedHerbLoot(herb => countById(bankItems, herb) + countById(inv(s), herb)).includes(id)
+                    && shouldPrelootForQuest({ questComplete: false, owned: 0, ...spareSlots() })
                 ),
             nearFinalDrop: () => totalLimps() >= 19,
             goalMet: () => {
@@ -1495,6 +1502,7 @@ async function gatherIkovHobgoblins(
                     bankedSpears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
                     bankedGuams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
                     bankedRanarrs = countById(s.sdk.getState()?.bank?.items ?? [], RANARRS);
+                    bankItems = s.sdk.getState()?.bank?.items ?? [];
                 }
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
@@ -1518,9 +1526,10 @@ async function gatherIkovHobgoblins(
     const spears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
     const guams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
     const ranarrs = countById(s.sdk.getState()?.bank?.items ?? [], RANARRS);
+    const herbsShort = JSON.stringify(Object.fromEntries(herbReserveShort(id => banked(s, id))));
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     await s.bot.closeBank();
-    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams} ranarrs=${ranarrs}`);
+    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams} ranarrs=${ranarrs} herbsShort=${herbsShort}`);
     return { limps, laws, bowReady };
 }
 

@@ -3,6 +3,8 @@
 // dungeon ladder and the deep gate; scripts/route/hero-prep.ts hunts it before the quest for an account with no vial.
 import type { Session } from '../../../core/src/inprocess';
 import { plainMealIds } from '../../../core/src/meals';
+import { countById } from '../../../core/src/inventory-count';
+import { reservedHerbLoot } from '../bank-artisan/herblore-recipes';
 import { runGenericCombatSession } from '../combat/melee-gather';
 import { equipFirstOwned, prepMeleeTier, type QuestPrepHandle } from './prep-utils';
 
@@ -46,6 +48,12 @@ export function druidLeanIgnore(pack: readonly { id: number }[]): number[] {
     return [...DRUID_IGNORE_NON_HARRA_IDS, HERB.vialWater, ...SLOT_LOOT, ...RUNE_LOOT.filter(id => !pack.some(i => i.id === id))];
 }
 
+/** The loot that the hunt leaves at its start. HERB_RESERVE names the guam and marrentill of later quests, and the hunt takes those. */
+export function druidIgnore(pack: readonly { id: number; count?: number }[]): number[] {
+    const wanted = reservedHerbLoot(id => countById(pack, id));
+    return [...DRUID_IGNORE_NON_HARRA_IDS.filter(id => !wanted.includes(id)), ...(pack.some(i => i.id === HERB.vialWater) ? [HERB.vialWater] : [])];
+}
+
 const hasHerb = (q: QuestPrepHandle) => q.has(HERB.clean) || q.has(HERB.grimy);
 
 /**
@@ -56,7 +64,6 @@ const hasHerb = (q: QuestPrepHandle) => q.has(HERB.clean) || q.has(HERB.grimy);
  */
 export async function huntHarralander(q: QuestPrepHandle, opts: { finalBank?: boolean } = {}): Promise<boolean> {
     await equipFirstOwned(q, prepMeleeTier(q, {}));
-    const ignoreLootIds = q.has(HERB.vialWater) ? [...DRUID_IGNORE_NON_HARRA_IDS, HERB.vialWater] : [...DRUID_IGNORE_NON_HARRA_IDS];
     const free = () => 28 - q.inv().length;
     for (let round = 0; round < 12 && !hasHerb(q); round++) {
         for (let slot = free() <= ROOM_MIN ? druidRoomDrop(q.inv()) : undefined; slot !== undefined; slot = free() <= ROOM_MIN ? druidRoomDrop(q.inv()) : undefined) {
@@ -71,7 +78,7 @@ export async function huntHarralander(q: QuestPrepHandle, opts: { finalBank?: bo
             cap: 4000,
             maximum: 400,
             includeGlobalLoot: false,
-            ignoreLootIds: lean ? druidLeanIgnore(q.inv()) : ignoreLootIds,
+            ignoreLootIds: lean ? druidLeanIgnore(q.inv()) : druidIgnore(q.inv()),
             stop: () => hasHerb(q) || (!lean && free() <= ROOM_MIN),
             finalBank: opts.finalBank ?? false,
         });
