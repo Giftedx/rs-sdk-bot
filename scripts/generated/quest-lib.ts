@@ -1923,7 +1923,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let lastStrikeAt = -Infinity;
     const strikeKit = (): MagicKit | null => {
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
-        return magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, 1);
+        // The runes that the quest keeps for a later step are no ammunition: a Fire Strike at a druid took the mind rune of
+        // the Legends' Quest rune wall.
+        const held = new Map<number, number>();
+        for (const i of [...(st()?.inventory ?? []), ...s.sdk.getEquipment()] as any[]) held.set(i.id, (held.get(i.id) ?? 0) + i.count);
+        return magicKit([...held].map(([id, count]) => ({ id, count: count - (questKeep?.get(id) ?? 0) })).filter(i => i.count > 0), magic, 1);
     };
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         if (isDyingNpc(n)) return;
