@@ -77,7 +77,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { arenaLocked, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -1308,7 +1308,16 @@ export async function openRoutedSession(open: (o: OpenBotOptions) => Promise<Ses
     };
     const s = await open({ ...openOpts, onStop: deliver(false), onSessionEnd: deliver(true) });
     stopRoutes.set(s, route);
+    fightOnInArena(s);
     return s;
+}
+
+/** A login on the floor of the fight arena fights on at each Hitpoints level: the flee guard would leave the fight before the
+ *  quest starts, and the floor has no way out. The rule ends with the floor. Bench: extra:sweep-arena-low-prayer-floor. */
+export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf): boolean {
+    if (!arenaLockedNow(s)) return false;
+    floor(s)?.configure({ plannedLowHp: () => arenaLockedNow(s) });
+    return true;
 }
 
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */

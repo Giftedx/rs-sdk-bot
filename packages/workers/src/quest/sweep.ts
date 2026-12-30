@@ -1076,8 +1076,8 @@ export function hauntedMineCastRunes(
  * without being blocked by PLAN_ROW_RESERVE's late-game optional-walk float (28 laws).
  */
 export const HAUNTED_EXIT_KEEP_LAWS = 8;
-/** The meals that the exit teleport's Law rune may displace, and the meals that must stay. */
-const HAUNTED_EXIT_MAX_MEAL_CUT = 2;
+/** The meals that the exit teleport's Law rune may displace, and the meals that must stay. A Treus fight takes up to 6. */
+const HAUNTED_EXIT_MAX_MEAL_CUT = 5;
 export const HAUNTED_EXIT_MIN_MEALS = 14;
 
 /**
@@ -2834,6 +2834,37 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_SHOP_PLAN ${JSON.stringify({ buys: shop.buys, coins: shop.coins })}`);
             }
+            // Before the teleport plan of the way there: that plan took the last law, and it then counted as the one for the way out.
+            let hauntedExitDepositCoins = false;
+            if (quest === 'hauntedmine' && !viewRows) {
+                // The kept laws are for Legends' Quest: a run that has done it spends the last one here.
+                const legendsDone = questFlags(s.client)?.find((f) => f.name === 'Legends Quest')?.state === 'complete';
+                const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), legendsDone ? 0 : HAUNTED_EXIT_KEEP_LAWS);
+                const exitSpendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - exitLawFloor);
+                const exitTele = hauntedMineExitTelePlan({
+                    magicLevel: baseLevel('Magic'),
+                    spendableLaws: exitSpendableLaws,
+                    pack: pack(),
+                    bank: rows(),
+                    worn: worn(),
+                    withdraw: p.withdraw,
+                    need,
+                    shopCoins: shop.coins,
+                });
+                if (exitTele.addLaw) {
+                    if (exitTele.cutMeal !== undefined) {
+                        const at = p.withdraw.findIndex((w) => w.id === exitTele.cutMeal && w.count >= exitTele.cutCount!);
+                        if (at >= 0) p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count - exitTele.cutCount! };
+                        if (p.withdraw[at]?.count === 0) p.withdraw.splice(at, 1);
+                        const wanted = need.get(exitTele.cutMeal);
+                        if (wanted !== undefined) need.set(exitTele.cutMeal, Math.max(0, wanted - exitTele.cutCount!));
+                    }
+                    p.withdraw.push({ id: 563, count: 1 });
+                    need.set(563, Math.max(need.get(563) ?? 0, 1));
+                    hauntedExitDepositCoins = exitTele.depositCoins;
+                    console.log(`QUEST_SWEEP_HAUNTED_EXIT_TELE ${JSON.stringify(exitTele)}`);
+                }
+            }
             const fenkReserve = quest === 'fenk' ? fenkRuneHolds(baseLevel('Magic')) : undefined;
             const bankForTele = fenkReserve
                 ? rows().map(r => ({ id: r.id, count: Math.max(0, r.count - (fenkReserve.get(r.id) ?? 0)) }))
@@ -2890,36 +2921,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const shopTeleCoins = shopTelePlan.extraCoins;
             if (shopTeleCoins > 0) shop.coins += shopTeleCoins;
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele, ...(shopTeleAdds.length ? { shopAdds: shopTeleAdds } : {}) })}`);
-            let hauntedExitDepositCoins = false;
-            if (quest === 'hauntedmine' && !viewRows) {
-                // The kept laws are for Legends' Quest: a run that has done it spends the last one here.
-                const legendsDone = questFlags(s.client)?.find((f) => f.name === 'Legends Quest')?.state === 'complete';
-                const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), legendsDone ? 0 : HAUNTED_EXIT_KEEP_LAWS);
-                const exitSpendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - exitLawFloor);
-                const exitTele = hauntedMineExitTelePlan({
-                    magicLevel: baseLevel('Magic'),
-                    spendableLaws: exitSpendableLaws,
-                    pack: pack(),
-                    bank: rows(),
-                    worn: worn(),
-                    withdraw: p.withdraw,
-                    need,
-                    shopCoins: shop.coins,
-                });
-                if (exitTele.addLaw) {
-                    if (exitTele.cutMeal !== undefined) {
-                        const at = p.withdraw.findIndex((w) => w.id === exitTele.cutMeal && w.count >= exitTele.cutCount!);
-                        if (at >= 0) p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count - exitTele.cutCount! };
-                        if (p.withdraw[at]?.count === 0) p.withdraw.splice(at, 1);
-                        const wanted = need.get(exitTele.cutMeal);
-                        if (wanted !== undefined) need.set(exitTele.cutMeal, Math.max(0, wanted - exitTele.cutCount!));
-                    }
-                    p.withdraw.push({ id: 563, count: 1 });
-                    need.set(563, Math.max(need.get(563) ?? 0, 1));
-                    hauntedExitDepositCoins = exitTele.depositCoins;
-                    console.log(`QUEST_SWEEP_HAUNTED_EXIT_TELE ${JSON.stringify(exitTele)}`);
-                }
-            }
             if (quest === 'mortton') {
                 const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id)) : [];
                 for (const { id, count } of brew) {
