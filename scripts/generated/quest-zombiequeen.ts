@@ -12,7 +12,7 @@
 // at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, type PlanToken } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
-import { berviriusTombExited, canAttackNazastarool, NAZASTAROOL_SPAWN_DELAY_TICKS } from '../../packages/workers/src/quest/mm-helpers';
+import { berviriusTombExited, canAttackNazastarool, NAZASTAROOL_SPAWN_DELAY_TICKS, pageCutWatch } from '../../packages/workers/src/quest/mm-helpers';
 import { SHILO_STAGE, shiloPlace } from '../../packages/workers/src/quest/resume';
 import { stoneInputLocked } from '../../packages/core/src/walk';
 import { mealIds } from '../../packages/core/src/meals';
@@ -106,8 +106,10 @@ try {
         }
         return ok();
     };
-    // The Undead Ones (level 61) underground attack on sight; a hit during a mesbox drops the click that resumes it
-    // (trial t6: 4 rubble searches, the choice never opened), so the bot kills any within 5 tiles that has a target first.
+    // The Undead Ones (level 61) underground attack on sight, and a hit during a mesbox drops the click that resumes it.
+    // It kills any within 5 tiles that has a target. A fight takes 40 to 90 ticks. A plan answers its first page in the next
+    // tick, and the engine reads that input before the queue of the hit, so an action with a plan needs no fight first.
+    // The gallows script waits p_delay(2) before its page: a hit in that wait runs at its end and closes the page unseen.
     const clearUndead = async (label: string) => {
         for (let k = 0; k < 6; k++) {
             const n = (q.st()?.nearbyNpcs ?? []).filter((m: any) => /^undead one$/i.test(m.name) && m.reachable !== false && m.distance <= 5 && (m.targetIndex ?? -1) >= 0).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -120,20 +122,30 @@ try {
         }
     };
     // Sends an action, then answers its dialog with pats until ok(); retried.
+    const PAGE_CUTS_MAX = 4;
+    const DELAYED_PAGE_ACT = new Set(['gallows']);
     const NO_UNDEAD_ACT = new Set(['sacks', 'ivory beads', 'dead beads', 'bone key', 'gate', 'rocks down', 'rocks up', 'gate out', 'exit', 'remains on dolmen']);
     const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void, started?: () => boolean) => {
-        for (let i = 0; i < tries && !ok(); i++) {
+        for (let i = 0, cuts = 0; i < tries && !ok(); i++) {
             await q.guard(label);
-            if (z() > 9000 && !NO_UNDEAD_ACT.has(label)) await clearUndead(label);
-            if (i > 0) q.stats.retries++;
             const plan = i === 0 ? q.planFor(label) : undefined;
+            if (z() > 9000 && !NO_UNDEAD_ACT.has(label) && (!plan?.length || cuts >= PAGE_CUTS_MAX || DELAYED_PAGE_ACT.has(label))) await clearUndead(label);
+            if (i > 0) q.stats.retries++;
+            const watch = z() > 9000 ? pageCutWatch({ tick: () => q.T(), open: () => q.dialogOpen(), at: () => `${x()},${z()}` }) : undefined;
+            let cut = false;
+            const settled = () => ok() || (cut ||= !!watch?.());
             const planState = plan?.length ? { plan, used: false } : undefined;
             // A send that the engine refuses goes again 2 ticks later (quest-lib sendUntil): the candle sent on the dig's
             // last message tick waited the whole 15-tick try. An open dialog or started multi-delay script means the send
             // took effect and must not be resent into landing-hold.
             const sentAt = q.T();
-            await q.sendUntil(send, (refused, left) => answer(pats, () => ok() || (refused() && !q.dialogOpen() && !started?.()), left(), onChoice, planState),
-                () => ok() || q.dialogOpen() || !!started?.(), ticks);
+            await q.sendUntil(send, (refused, left) => answer(pats, () => settled() || (refused() && !q.dialogOpen() && !started?.()), left(), onChoice, planState),
+                () => settled() || q.dialogOpen() || !!started?.(), ticks);
+            if (cut && !ok() && cuts++ < PAGE_CUTS_MAX) {
+                console.log(`PAGE_CUT ${JSON.stringify({ label, cut: cuts, tick: q.T(), waited: q.T() - sentAt })}`);
+                i--;
+                continue;
+            }
             if (!ok() && q.dialogOpen()) await answer(pats, ok, Math.max(1, ticks - (q.T() - sentAt)), onChoice, planState);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
@@ -279,14 +291,14 @@ try {
     const readTattered = async () => {
         if (tatteredRead || !q.has(ITEM.tattered)) return;
         let yes = false;
-        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 15, 3, () => { yes = true; });
+        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 5, 8, () => { yes = true; });
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         tatteredRead = true;
     };
     const readCrumpled = async () => {
         if (crumpledRead || !q.has(ITEM.crumpled)) return;
         let yes = false;
-        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 15, 3, () => { yes = true; });
+        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 5, 8, () => { yes = true; });
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         crumpledRead = true;
     };
@@ -328,7 +340,7 @@ try {
             await q.walk('to book', [{ x: BOOK.x + 1, z: BOOK.z, tol: 1 }]);
             await act('book', () => q.opLoc(loc(BOOK), 2), [/quite sure/i], () => q.has(ITEM.tattered), 25, 6);
         }
-        await readTattered();
+        // The scrolls are read outside: here a hit can close the page.
         if (needsRemains()) {
             await q.walk('to gallows', [{ x: GALLOWS.x - 1, z: GALLOWS.z, tol: 2 }]);
             await act('gallows', () => q.opLoc(loc(GALLOWS), 2), [/yes, i may find something/i], () => q.has(ITEM.zbones), 25, 4);
@@ -337,7 +349,6 @@ try {
             await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 2 }]);
             await act('sacks', () => q.opLoc(loc(SACKS), 2), [], () => q.has(ITEM.crumpled), 15, 4);
         }
-        await readCrumpled();
         q.milestone('scrolls');
         if (!upper()) await q.walk('to rubble up', [{ x: RUBBLE_DN.x + 1, z: RUBBLE_DN.z, tol: 1 }]);
         if (!upper()) await act('rubble up', () => { const r = rubble(); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() > 9340, 20, 4);
@@ -359,8 +370,13 @@ try {
         }
         q.milestone(8);
     }
-    await readTattered();
-    await readCrumpled();
+    // The game drops a click on an item while the river carries the player, and beside a closeModal in the same tick.
+    if ((!tatteredRead && q.has(ITEM.tattered)) || (!crumpledRead && q.has(ITEM.crumpled))) {
+        await q.waitUntil(() => !(q.st()?.player as { delayed?: boolean } | undefined)?.delayed, 10);
+        await readTattered();
+        await q.waitTicks(1);
+        await readCrumpled();
+    }
     const beadsMade = () => q.has(ITEM.dbeads) || worn(ITEM.dbeads);
     const pommel = () => q.has(ITEM.pommel) || q.has(ITEM.ibeads) || beadsMade();
     const corpse = () => q.has(ITEM.corpse);
