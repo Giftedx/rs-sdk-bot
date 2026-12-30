@@ -72,7 +72,8 @@ async function pastWaits(cut: StepCut): Promise<number> {
     let ticks = 0, entries = 0, reruns = 0;
     const out = (line: string) => {
         ticks += Number(/^LEDGER ticks=(\d+)/.exec(line)?.[1] ?? 0);
-        console.log(line);
+        // The host takes console.log for the lines of its bots.
+        process.stdout.write(`${line}\n`);
     };
     for (let previous: string | undefined; ;) {
         const end = await runHostedBot({ name: cut.account, script, args, env }, { out, logFile: null, prefix: false });
