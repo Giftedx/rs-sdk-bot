@@ -1375,7 +1375,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE [1-3] /m.test(s) },
     { key: 'extra:sweep-dragon-resume-s22', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
-        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }] },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }, { id: 379, count: 1 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
@@ -2485,7 +2485,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2615, z: 3332, level: 0 }, coins: 15060,
         inventory: [], bank: [{ id: 333, count: 288 }, { id: 2351, count: 5 }] },
-      pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && /^QUEST_SWEEP_GATE .*"ok":true/m.test(s)
+      pass: s => ok(s) && /^MILESTONE 100 /m.test(s)
+          // Bought in the Stronghold and staged at Denulth: the account found its way out, by the gate or by a transport.
+          && /^MILESTONE quest-sweep death staged at \{"x":2896,"z":3529,"level":0,/m.test(s) && !/^QUEST_SWEEP_GATE .*"ok":false/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":2028,.*"after":1,/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":2309,.*"after":10,/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":1905,.*"after":1,/m.test(s) },

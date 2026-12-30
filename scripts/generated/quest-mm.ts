@@ -101,7 +101,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
-    MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
+    MM_BANK_FOODS, atollBankMeals, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabAffordable,
     tutabBananas,
@@ -1730,8 +1730,13 @@ try {
                 const o = await q.s.bot.openBank();
                 if (o.success) {
                     await q.waitTicks(1);
-                    const available = countById(q.st()?.bank?.items ?? [], 995);
-                    if (available) await q.s.bot.withdrawItem(/^coins$/i, Math.min(available, food.withdraw));
+                    const banked = (id: number) => countById(q.st()?.bank?.items ?? [], id);
+                    const slots = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS;
+                    const batch = atollBankMeals(Math.min(food.target - meals(), slots), banked);
+                    const coins = Math.min(banked(995), food.withdraw);
+                    if (coins > 0) batch.push({ id: 995, amount: coins });
+                    if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
+                    console.log(`NOTE restock from bank: ${JSON.stringify(batch)} meals=${meals()} coins=${q.cnt(995)}`);
                     await q.waitTicks(1);
                     await q.s.bot.closeBank();
                 }
