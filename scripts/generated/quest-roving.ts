@@ -13,6 +13,7 @@ import {
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { shopFailure } from '../route/errand-kit';
 import { SUPER_STRENGTH_IDS } from '../../packages/workers/src/combat/slayer-training';
 import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -133,7 +134,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (held(ITEM.rope) || !kit().some(n => n.id === ITEM.rope)) return;
             await go('to Aemad', { ...AEMAD, tol: 2 });
             await buyFromNpcShop(p, /^(aemad|kortan)$/i, [{ id: ITEM.rope, pattern: /^rope$/i, wantTotal: 1 }]);
-            if (!held(ITEM.rope)) await q.fail(`no rope at Aemad ${waitOfflineText(100)}`);
+            if (!held(ITEM.rope)) await q.fail(held(ITEM.coins) < 60 ? shopFailure('no rope at Aemad', held(ITEM.coins), 60) : `no rope at Aemad ${waitOfflineText(100)}`);
         };
         const bankStop = async () => {
             await shut();

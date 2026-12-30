@@ -18,6 +18,10 @@ export function bankTakes(want: readonly (readonly [number, number])[], held: (i
 }
 
 /** `walk` replaces the plain walk for a quest whose places have ways in and out that the router does not know. */
+/** The end of an errand whose shop gave nothing. With fewer coins than `need` it names them in the form that the runner
+ *  farms (coinRepairStep in plan-row-live.ts), and any other words end the row. */
+export const shopFailure = (why: string, coins: number, need: number): string => coins < need ? `missing 995:${need} (${why})` : why;
+
 export function errandKit(q: Quest, name: string, walk?: (label: string, to: Spot) => Promise<void>) {
     const p = prepHandle(q);
     const word = (n: number): number => (q.s.client as { var?: number[] } | undefined)?.var?.[n] ?? 0;

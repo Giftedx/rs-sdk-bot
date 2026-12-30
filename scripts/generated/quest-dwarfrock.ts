@@ -6,7 +6,7 @@
 // each trip and the rest from the Mining Guild. The rock takes all gold in the pack, so the 15 pieces for the fight come from
 // its own veins. The avatar follows the style of the account and dies with that gold in the pack.
 import { openQuest } from './quest-lib';
-import { errandKit, TELEPORT_RUNES, type LocAt, type Spot } from '../route/errand-kit';
+import { errandKit, shopFailure, TELEPORT_RUNES, type LocAt, type Spot } from '../route/errand-kit';
 import {
     AVATAR_ORE, CENTRE_FLAMES, COPPER_ROCKS, DWARFROCK_LEVELS, DWARFROCK_QUESTS, DWARFROCK_VARP, GOLD_ROCKS, ROCK, ROCK_ITEM as I, ROCK_QUEST_ITEMS, avatarPrayer, bestPickaxe, chamberAt, goldLeft, inRock,
     pagesLeft, pickaxeToBuy, rockRunes, rockState, rockStep, schematicPresses, sheetOf, type RockStep,
@@ -141,7 +141,7 @@ try {
     const ferry = async (to: 'north' | 'south') => {
         const from = to === 'north' ? FERRY_SOUTH : FERRY_NORTH;
         await go(`ferry ${to}`, { ...from, tol: 3 });
-        if (held(I.coins) < 2 && to === 'north') await q.fail('no coins for the ferry');
+        if (held(I.coins) < 2 && to === 'north') await q.fail(shopFailure('the ferry', held(I.coins), 20));
         await talk(`ferry ${to}`, NPC.ferryman, from, [/^Yes please\.$/i], () => river() === to, 40);
         await q.waitUntil(() => !q.dialogOpen(), 2);
     };
@@ -230,7 +230,7 @@ try {
         if (held(I.mould) || held(I.ball)) return;
         await go('Nulodion', { ...NULODION, tol: 3 });
         await buyFromNpcShop(k.p, NPC.nulodion, [{ id: I.mould, pattern: /^ammo mould$/i, wantTotal: 1 }]);
-        if (!held(I.mould)) await q.fail('no ammo mould at Nulodion');
+        if (!held(I.mould)) await q.fail(shopFailure('no ammo mould at Nulodion', held(I.coins), 20));
         await shut();
     };
     // Rolad shuts the page for three ticks while he searches his papers. A new click then starts the talk again.
