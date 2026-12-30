@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyResumeInPlace, ahoyState, dyeKit, dyesLeft, FLAG_DYE, freeTile, gameCoins, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
+    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyResumeInPlace, ahoyState, BOAT, dyeKit, dyesLeft, FLAG_DYE, freeTile, gameCoins, inPhasmatys, mixedDyes, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
     worshipsWanted, type AhoyState,
 } from '../src/quest/ahoy';
 
@@ -60,6 +60,10 @@ describe('Ghosts Ahoy', () => {
         const s = at({ stage: AHOY.started, wreck: [0, 4, 6] });
         expect(total(dyeKit(s, none))).toEqual({ [I.red]: 1, [I.yellow]: 2, [I.blue]: 1 });
         expect(total(dyeKit(s, pack(I.orange)))).toEqual({ [I.yellow]: 1, [I.blue]: 1 });
+        // A bank stop keeps the mixed dyes that the kit then leaves out, and no more than the flag takes.
+        expect(mixedDyes(s, pack(I.orange))).toEqual([{ id: I.orange, amount: 1 }]);
+        expect(mixedDyes(at({ stage: AHOY.started, wreck: [4, 4, 1] }), id => id === I.orange || id === I.green ? 3 : 0)).toEqual([{ id: I.orange, amount: 2 }]);
+        expect(mixedDyes(at({ stage: AHOY.started, wreck: [0, 4, 6], boat: BOAT.swapped }), pack(I.orange))).toEqual([]);
         // A colour of an earlier game counts only when the boat has its flag.
         const half = at({ stage: AHOY.gather, wreck: [0, 4, 6], own: [0, 4, 2] });
         expect(dyesLeft(half, false).map(p => p.part)).toEqual([1, 2]);

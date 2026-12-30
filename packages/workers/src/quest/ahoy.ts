@@ -68,6 +68,7 @@ export function inPhasmatys(p: { x: number; z: number }): boolean {
 }
 export const onDragontooth = (p: { x: number; z: number }): boolean => p.x >= 3776 && p.x <= 3839 && p.z >= 3520 && p.z <= 3583;
 
+const MIXED = [I.orange, I.green, I.purple] as const;
 /** The dye of each flag colour, and the two dyes that make a mixed one (dye_cape.rs2). White is the flag without dye. */
 export const FLAG_DYE: Readonly<Record<number, { dye: number; mix?: readonly [number, number] }>> = {
     1: { dye: I.red }, 2: { dye: I.yellow }, 3: { dye: I.blue },
@@ -91,6 +92,13 @@ export function dyeKit(s: AhoyState, held: Counts): Map<number, number> {
         else for (const id of mix ?? [dye]) add(id);
     }
     return out;
+}
+
+/** The mixed dyes of the account that the rest of the flag takes. A bank stop keeps them: dyeKit asks for no primary dyes in their place. */
+export function mixedDyes(s: AhoyState, owned: Counts): { id: number; amount: number }[] {
+    if (s.stage === AHOY.notStarted || s.boat >= BOAT.swapped) return [];
+    const colours = dyesLeft(s, owned(I.boatFlag) > 0).map(p => FLAG_DYE[p.colour]!.dye);
+    return MIXED.map(id => ({ id, amount: Math.min(owned(id), colours.filter(dye => dye === id).length) })).filter(r => r.amount > 0);
 }
 
 const scraps = [I.scrap1, I.scrap2, I.scrap3] as const;
@@ -184,7 +192,6 @@ export function ahoyKit(s: AhoyState, held: Counts): KitNeed[] {
 
 /** Every id that a kit can hold. The sweep starts from the kit of a quest that is not started, and ahoyNeeds cuts it. */
 const KIT_IDS: ReadonlySet<number> = new Set(ahoyKit(ahoyState(0, 0), () => 0).map(n => n.id).concat(I.bucket));
-const MIXED = [I.orange, I.green, I.purple] as const;
 /** The need of the sweep: `base` without the kit of a new quest, with the kit for the state of the quest and the finds that the account owns.
  *  `vars`: the varps that the client has. `owned`: the pack, the worn items and, when the sweep has read it, the bank. */
 export function ahoyNeeds(base: ReadonlyMap<number, number>, vars: ArrayLike<number> | undefined, owned: readonly { id: number; count: number }[]): Map<number, number> {
