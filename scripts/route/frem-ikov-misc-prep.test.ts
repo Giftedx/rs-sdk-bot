@@ -6,7 +6,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -430,4 +430,14 @@ test('a refused attack goes out again when the killed hobgoblin falls, not 8 tic
     // The hit came from another NPC than a killed one: the 8 ticks hold.
     expect(waitsForAttack({ ...at, fallen: undefined, npcs: [] })).toBe(true);
     expect(waitsForAttack({ ...at, now: 919, npcs: [{ index: 5788, hp: 6 }] })).toBe(false);
+});
+
+test('the hunt takes four meals and eats one in a refused attack only when it heals in full', () => {
+    // 20 roots, the three runes of the teleport and one spare slot for the item of a later quest.
+    expect(28 - 20 - 3 - HUNT_MEALS).toBe(1);
+    const items = [{ id: 225, slot: 0 }, { id: 329, slot: 5 }];
+    // A salmon heals 9.
+    expect(mealWhileWaiting({ hp: 70, maxHp: 79, items })).toBe(5);
+    expect(mealWhileWaiting({ hp: 71, maxHp: 79, items })).toBeUndefined();
+    expect(mealWhileWaiting({ hp: 50, maxHp: 79, items: [{ id: 225, slot: 0 }] })).toBeUndefined();
 });
