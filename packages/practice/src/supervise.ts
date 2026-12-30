@@ -8,13 +8,15 @@
 import {assertWorkerRelease,isWorkerReleaseHold} from '../../core/src/worker-release';
 import {fleetLeaseAllowsWorker} from '../../core/src/fleet-lease';
 import {unplacedCause} from '../../core/src/order-refusal';
-import {hasStopFile,readStopFile,statusReadDirs} from '../../core/src/practice-paths';
+import {hasStopFile,readStopFile,resolveBotEnvPath,simStatusDir,statusReadDirs} from '../../core/src/practice-paths';
+import {serverFromEnv} from '../../core/src/bot-env-server';
+import {isLocalServer} from '../../core/src/localserver';
 import {DRAIN_STOP_TEXT,workerDrain} from '../../core/src/live-update-pending';
 import {killTree} from '../../core/src/proc';
 import {parseStep,runChainSteps,type Step} from '../../core/src/chain-step';
 import {leanBunEnv} from '../../core/src/lean-bun-env';
 import {childResult,indentWriter} from '../../core/src/run-child';
-import {existsSync,statSync} from 'node:fs';
+import {existsSync,readFileSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 
 // A worker whose event loop is blocked (a synchronous loop) prints nothing and writes no status, but its process
@@ -24,11 +26,20 @@ import {join} from 'node:path';
 export const STALL_MS = 15 * 60_000;
 export const STALL_RESULT = 'RESULT fail no worker progress: stalled with no output and no status write';
 
+// The folders that hold the status row of an account: a session on a practice server writes to .practice/sim/status
+// (statusDirForServer). An account on the live server counts only its live row.
+function statusDirsOf(account: string, root: string): string[] {
+    try {
+        if (isLocalServer(serverFromEnv(readFileSync(resolveBotEnvPath(account, root), 'utf8')))) return [simStatusDir(root)];
+    } catch { /* no account file: the live folders */ }
+    return statusReadDirs(root);
+}
+
 // The newest status file write of the accounts, in ms; 0 when none exists.
 export function newestStatusWrite(accounts: readonly string[], root = process.cwd()): number {
     let newest = 0;
-    for (const dir of statusReadDirs(root)) {
-        for (const a of accounts) {
+    for (const a of accounts) {
+        for (const dir of statusDirsOf(a, root)) {
             const file = join(dir, `${a}.json`);
             try { if (existsSync(file)) newest = Math.max(newest, statSync(file).mtimeMs); } catch { /* a file being replaced */ }
         }

@@ -1203,6 +1203,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           bank: [{ id: 995, count: 22146 }, { id: 1275, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 387 }, { id: 555, count: 21 }, { id: 333, count: 289 }, { id: 329, count: 182 }],
         }),
         ...(['curse-kit', 'water-talisman', 'magic-66-curse'] as const).map(skipRow),
+        // A death took one talisman of a Curse row (plan-row-live.ts lostTalismanSteps): the row kills for it and goes on.
+        ...([['water', 1444, 1446], ['body', 1446, 1444]] as const).map(([rune, lost, kept]) => row(`extra:row-curse-lost-${rune}-talisman`, 'magic-66-curse',
+          s => /^PLAN_ROW_DONE /m.test(s) && new RegExp(`next acquisition: ${rune} talisman${lost} required`).test(s) && /^PLAN_ROW_GOODS_AGAIN .*"retry":1,/m.test(s), {
+            position: { x: 3013, z: 3355, level: 0 }, varps: { ...questPointVarps(152), 351: 10 }, skills: maxed({ Magic: 65, Runecraft: 99 }),
+            equipment: [{ id: 1385, count: 1, slot: 3 }],
+            bank: [{ id: 995, count: 20000 }, { id: 1275, count: 1 }, { id: 1287, count: 1 }, { id: kept, count: 1 }, { id: 1436, count: 200 }, { id: 333, count: 100 }],
+          })),
       ];
     })(),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
