@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { bankedStage } from '../src/quest/resume';
 import { chompybirdJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -120,4 +121,13 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(start(60, { x: 2630, z: 2989 }, { 2882: 1 })).toMatchObject({ from: 60, inPlace: true });
         expect(start(5, { x: 2613, z: 3092 }, tools)).not.toHaveProperty('inPlace');
     });
+});
+
+test('a banked chompy, bow or arrow asks for no new one, and the bank pass takes it', () => {
+    const { spent } = QUEST_RESUME.chompybird!, none = () => 0;
+    const banked = (stage: number, ...ids: number[]) => bankedStage(QUEST_RESUME.chompybird!, stage, none, ids.map(id => ({ id, count: 1 })));
+    expect(banked(60, 2882)).toMatchObject({ spent: spent!(60, id => Number(id === 2882)), extra: [] });
+    expect([banked(50, 2866).spent, banked(50, 995).spent]).toEqual([[2862, 2859, 1351, 314], []]);
+    expect([banked(50, 2883).extra, banked(50, 995).extra]).toEqual([[], [{ id: 995, count: 550 }]]);
+    expect([banked(60, 2882).held.includes(2882), banked(50, 2866).held.includes(2866), banked(50, 2883).held.includes(2883)]).toEqual([true, true, true]);
 });
