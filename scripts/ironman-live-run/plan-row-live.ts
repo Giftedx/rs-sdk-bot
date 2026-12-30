@@ -1287,11 +1287,14 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
 /**
  * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
  * quest without one fails the same way on each try. Before the quest starts, the empty bank is enough. After a start the
- * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one.
+ * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one. The Knight's Sword has
+ * its two bars from the row before it, so it asks for them only after such a failure: a death leaves them on the ground.
  */
 export function ironBarStep(text: string, view: AccountView | null | undefined, result?: string): string | null {
-    const quest = IRON_BAR_QUESTS.find(q => q.step.test(text))?.quest.toLowerCase();
-    if (!quest || !view?.bankObserved || !view.ownedCounts || view.completeQuests.has(quest) || (view.ownedCounts.get(IRON_BAR) ?? 0) > 0) return null;
+    const squire = sweepQuestName(text) === 'squire';
+    if (squire && result === undefined) return null;
+    const quest = squire ? "the knight's sword" : IRON_BAR_QUESTS.find(q => q.step.test(text))?.quest.toLowerCase();
+    if (!quest || !view?.bankObserved || !view.ownedCounts || view.completeQuests.has(quest) || (view.ownedCounts.get(IRON_BAR) ?? 0) > (squire ? 1 : 0)) return null;
     if (result === undefined) return view.startedQuests?.has(quest) ? null : IRON_BAR_STEP;
     if (/\bmend the pillar\b/.test(result)) return `${IRON_BAR_STEP} PACK_KEEP=${FAVOUR_QUEST_ITEMS.map(id => `${id}:1`).join(',')}`;
     return new RegExp(`\\bmissing (?:\\d+:\\d+,\\s*)*${IRON_BAR}:\\d`).test(result) ? IRON_BAR_STEP : null;
