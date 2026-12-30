@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -40,6 +40,18 @@ test('the dispatch input round-trips, and other text is refused', () => {
     expect(parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toEqual({ ...args, crash: true });
     for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x'])
         expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
+});
+
+test('--random plays each cut once for each random seed, and names the trouble of a passed row', () => {
+    const args = { rows: ['qp-fenkenstrain'], at: [0], run: '51694684025', shards: 4, crash: false, sets: ['IRONMAN_ELIGIBLE=1', 'SIM_LIVE_SHELVES=1'], random: [100, 103] as [number, number] };
+    expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
+    expect(() => parseSweepArgs(sweepRouteArgs({ ...args, random: [103, 100] }))).toThrow('--random');
+    const cuts = cutPlan(['rune-axe'], () => 500, [0]);
+    expect(cuts.map(c => c.tick)).toEqual([0]);
+    expect(randomCuts(cuts, args.random).map(c => c.rng)).toEqual([100, 101, 102, 103]);
+    expect(randomCuts(cuts)).toEqual(cuts);
+    expect(troubleOf('DEATH at=2531,9844,0 wild=0 hp=10/10 by=Moss_giant#1681 taken=10\nPLAN_ROW_STEP_AGAIN {}\nRESULT ok ticks=3 hpMin=9 eats=0\nRESULT ok hpMin=40'))
+        .toBe('death 2531,9844,0 Moss_giant#1681, again 1, hpMin 9');
 });
 
 test('ci.yml plays each shard count of the sweep and keeps the one-row probe apart', () => {
