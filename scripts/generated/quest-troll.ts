@@ -12,8 +12,8 @@
 import { exitsToArdougne, nextSweep, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { countById } from '../../packages/core/src/inventory-count';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
-import { createMeleeBossFlick, dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
-import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
+import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
 
 const ITEM = { keyPrison: 3135, keyGodric: 3136, keyEadgar: 3137, talisman: 1458 };
@@ -82,45 +82,27 @@ try {
     // 2839,10057, 29 tiles from the generals) ends with no target, so the bot walks back to `home`.
     const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
         await q.strengthStyle(label);
-        const flick = createMeleeBossFlick({
-            st: () => q.st() as any,
-            tick: () => q.T(),
-            holdPrayer: () => holdSessionPrayer(q.s.sdk),
-            togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
-        });
         const t1 = q.T();
         let lastAtk = -10;
         const knockbackState = { prevFlyback: false, until: -1 };
-        try {
-            while (!done() && q.T() - t1 < maxTicks) {
-                await q.guard(label);
-                if (q.dialogOpen()) {
-                    const released = flick.release();
-                    if (released) await q.waitTicks(1);
-                    await closeDlg();
-                    continue;
-                }
-                const n = q.npc(re);
-                if (!n) {
-                    flick.release();
-                    if (home && trollMissingTargetAction(q.pos(), home) === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
-                    else await q.waitTicks(1);
-                    continue;
-                }
-                const isDad = label === 'dad';
-                const knockback = isDad && dadKnockbackBlocked(q.pos()?.animId, q.T(), knockbackState);
-                const delay = trollAttackDelay(isDad, q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
-                const toggled = flick.tick(q.dialogOpen());
-                if (!knockback && (toggled || (delay === 0 && q.T() - lastAtk >= 2))) {
-                    lastAtk = q.T();
-                    const attackOp = ((n as any).optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
-                    void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp, reason: 'SDK' });
-                }
-                await q.waitTicks(1);
+        while (!done() && q.T() - t1 < maxTicks) {
+            await q.guard(label);
+            if (q.dialogOpen()) { await closeDlg(); continue; }
+            const n = q.npc(re);
+            if (!n) {
+                if (home && trollMissingTargetAction(q.pos(), home) === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
+                else await q.waitTicks(1);
+                continue;
             }
-        } finally {
-            const released = flick.release();
-            if (released && q.dialogOpen()) await q.waitTicks(1);
+            const isDad = label === 'dad';
+            const knockback = isDad && dadKnockbackBlocked(q.pos()?.animId, q.T(), knockbackState);
+            const delay = trollAttackDelay(isDad, q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
+            if (!knockback && delay === 0 && q.T() - lastAtk >= 2) {
+                lastAtk = q.T();
+                const attackOp = ((n as any).optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp, reason: 'SDK' });
+            }
+            await q.waitTicks(1);
         }
         if (!done()) await q.fail(`fight ${label}`);
     };

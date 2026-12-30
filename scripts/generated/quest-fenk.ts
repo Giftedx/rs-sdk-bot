@@ -5,7 +5,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, doorBetween, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
+import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, parted, type FrontDoorsIO, type WallDoor } from '../../packages/workers/src/quest/fenk';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
@@ -30,13 +30,20 @@ const operate = (label: string, l: Loc, done: () => boolean, op = 1, ticks = 18)
 const closePage = async () => {
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
 };
-const climb = (l: Loc, level: number, door?: { x: number; z: number }) => clickPastDoor({
-    done: () => q.lvl() === level,
-    cutOff: () => !!door && !!shutDoor(door.x, door.z) && doorBetween(x(), door.x, l.x),
-    open: () => q.openDoor('stairs door', door!.x, door!.z),
-    click: ok => operate('change floor', l, ok),
-}, door ? 6 : 1);
-const stairIO = { openDoor: q.openDoor, climb };
+const pastDoor = (l: { x: number; z: number }, past: WallDoor | undefined, done: () => boolean, click: (ok: () => boolean) => Promise<void>) => clickPastDoor({
+    done,
+    cutOff: () => !!past && !!shutDoor(past.x, past.z) && parted(past, { x: x(), z: z() }, l),
+    open: () => q.openDoor('door on the way', past!.x, past!.z),
+    click,
+}, past ? 6 : 1);
+const climb = (l: Loc, level: number, past?: WallDoor) => pastDoor(l, past, () => q.lvl() === level, ok => operate('change floor', l, ok));
+const stairIO = {
+    climb,
+    openDoor: (label: string, dx: number, dz: number, past?: WallDoor) => pastDoor({ x: dx, z: dz }, past, () => !shutDoor(dx, dz), ok => q.step(label, () => {
+        const d = shutDoor(dx, dz);
+        return d ? q.opLoc(d, openOpt(d)!.opIndex) : undefined;
+    }, ok, 12, 4)),
+};
 const westUp = () => castleStairs(stairIO, true, false);
 const down = (east = false) => castleStairs(stairIO, false, east);
 

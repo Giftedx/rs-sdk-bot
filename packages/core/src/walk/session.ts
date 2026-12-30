@@ -36,7 +36,7 @@ export async function sessionWalker(s: {
     ended?: Promise<unknown>;
     bot?: { eatFood?(target?: unknown): Promise<unknown> };
 }, walkOpts: { noFareFloat?: boolean } = {}): Promise<PathDeps> {
-    const [{ dangerSummary, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
+    const [{ dangerSummary, guardProtectsMelee, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
         import('../danger'),
         import('../reach'),
     ]);
@@ -151,7 +151,7 @@ export async function sessionWalker(s: {
             const st = s.sdk.getState();
             if (!st?.player) return [];
             const p = profile(), level = st.player.level ?? 0;
-            return liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st))
+            return liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, guardProtectsMelee(st) || protectedFromMelee(st))
                 .filter(h => !harmlessHunter(p, h.id, level, h.x, h.z));
         },
         prayer: () => {

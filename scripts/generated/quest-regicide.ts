@@ -37,7 +37,8 @@ import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
-import { byStill, legFrom, pitTop, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { byStill, legFrom, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { tirannwnWalker } from '../../packages/workers/src/quest/tirannwn-walk';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -82,12 +83,6 @@ export const LEG = {
     E_CAMP: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2260,3187 2246,3183 2238,3181 P:2235,3181:2238,3181>2234,3181 2237,3167 2240,3153 2240,3150 2240,3149 C:2238,3148:2240,3149>2237,3149 C:2235,3148:2237,3149>2234,3149 C:2232,3148:2234,3149>2231,3149 2221,3151 2220,3152 W:2220,3153:2220,3152>2220,3155 2217,3159 2217,3160 C:2216,3161:2217,3160>2217,3163 C:2216,3164:2217,3163>2217,3166 C:2216,3167:2217,3166>2217,3169 2204,3178 2191,3176 2188,3171',
     CAT_I: '2194,3185 2208,3179 2216,3170 2217,3169 C:2216,3167:2217,3169>2217,3166 C:2216,3164:2217,3166>2217,3163 C:2216,3161:2217,3163>2217,3160 2220,3155 W:2220,3153:2220,3155>2220,3152 2230,3148 2231,3149 C:2232,3148:2231,3149>2234,3149 C:2235,3148:2234,3149>2237,3149 C:2238,3148:2237,3149>2240,3149 2240,3163 2232,3177 2220,3186 2210,3200 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
 };
-// A failed pit jump (Agility below 68, regicide_pitfall_falldown) costs 15 Hitpoints and drops the bot into a pit by z 9656.
-// Spikes block each pit tile, so the bot climbs the hand hold of the tile where it lands (regicide_trap_hand_holds): out
-// on the far side after a jump south, and on the near side after a jump north, where it jumps again.
-const HAND_HOLDS = 3927;
-const PIT_FALLS = 8;
-const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L: [3931, 3932, 3933], J: [3925], P: [3922], W: [3921] };
 
 // The still (regicide_fractionalizing_still.rs2): every 2 ticks the pressure needle moves by the valve (-2 at the
 // middle setting) plus the tar regulator (+2 fully open), so one valve click and two regulator clicks hold it; the heat
@@ -189,16 +184,6 @@ export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean):
 }
 
 const EAT_AT = 45;
-
-// quest_regicide.rs2 uses p_delay(3) for cross-over and agility_exactmove
-// with delay 1 for pit jumps. Input precedes script resumption by one tick.
-// The six-tile log also has a mid-crossing pause.
-export function crossingRecoveryTicks(kind: string, sent: number | undefined, now: number): number {
-    if (sent === undefined) return 0;
-    const duration = kind === 'C' ? 5 : kind === 'J' ? 3 : kind === 'L' ? 8 : kind === 'P' ? 6 : kind === 'W' ? 9 : 0;
-    const remaining = Math.max(0, sent + duration - now);
-    return kind === 'L' || kind === 'P' ? Math.min(1, remaining) : remaining;
-}
 
 export async function runQuestRegicide(): Promise<void> {
 // RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
@@ -314,33 +299,9 @@ try {
         }
         if (idrisWait()) await q.fail('Idris ambush did not release movement');
     };
-    const goTo = async (label: string, tx: number, tz: number, running = true, tol = 0) => {
-        const nearTarget = () => tol === 0 ? at(tx, tz) : Math.max(Math.abs(x() - tx), Math.abs(z() - tz)) <= tol;
-        const rejected = () => (q.st() as any)?.opFeedback?.opRejectedCount ?? 0;
-        for (let k = 0; k < 5 && !nearTarget(); k++) {
-            await q.guard(label);
-            await dialogs();
-            // Isafdar crossings (e.g. pit jump J:2267,3204>2267,3201) can still be in server p_delay
-            // when goTo starts; wait for !player.delayed so MoveClick is never refused.
-            if ((q.st() as any)?.player?.delayed) await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);
-            if (k > 0) q.stats.retries++;
-            const r0 = rejected();
-            await q.s.direct({ type: 'walkTo', x: tx, z: tz, running, reason: 'SDK' });
-            let still = 0, p0 = '';
-            for (let w = 0; w < 30 && !nearTarget() && still < 2; w++) {
-                await q.waitTicks(1);
-                if (q.dialogOpen() || idrisWait() || rejected() > r0) break;
-                const p = `${x()},${z()}`; still = p === p0 ? still + 1 : 0; p0 = p;
-            }
-        }
-        if (!nearTarget()) await q.fail(`walk ${label} to ${tx},${tz}`);
-    };
+    const { goTo, outOfPit, walkLeg } = tirannwnWalker(q, { clear: dialogs, held: idrisWait });
     // A run that goes on in Tirannwn walks what is left of its first leg. The legs before it do not pass the tile.
     let goesOn = !!part && tirannwnArea(standing()) !== undefined;
-    const outOfPit = async () => {
-        if (!pitTop(standing())) return;
-        await q.step('pit out', () => q.opLoc(q.findLoc((o: any) => o.id === HAND_HOLDS && at(o.x, o.z)) ?? { id: HAND_HOLDS, x: x(), z: z() }, 1), () => z() < 9000, 10, 4);
-    };
     const tw = async (label: string, whole: string) => {
         let leg: string | undefined = whole;
         if (goesOn) {
@@ -349,46 +310,7 @@ try {
             goesOn = leg === undefined;
         }
         if (!leg) return;
-        const t1 = q.T();
-        const toks = leg.split(' ');
-        let pitFalls = 0;
-        for (let i = 0; i < toks.length; i++) {
-            const tok = toks[i]!;
-            const m = tok.match(/^([CLJPW]):(\d+),(\d+):(\d+),(\d+)>(\d+),(\d+)$/);
-            if (!m) {
-                const [tx, tz] = tok.split(',').map(Number);
-                const nextIsWalk = i + 1 < toks.length && !/^[CLJPW]:/.test(toks[i + 1]!);
-                await goTo(label, tx!, tz!, true, nextIsWalk ? 1 : 0);
-                continue;
-            }
-            const [k, lx, lz, fx, fz, dx, dz] = [m[1]!, ...m.slice(2).map(Number)] as [string, number, number, number, number, number, number];
-            await goTo(label, fx, fz);
-            // Step over W at any HP. Walking into it guarantees both hits and poison.
-            let sent: number | undefined;
-            await q.step(`${label} ${tok}`, async () => {
-                await dialogs();
-                if (at(dx, dz)) return;
-                const l = q.findLoc((o: any) => o.x === lx && o.z === lz && (LOC_IDS[k] ?? []).includes(o.id)) ?? { id: LOC_IDS[k]![0]!, x: lx, z: lz };
-                sent = q.T();
-                return q.opLoc(l, 1);
-            // The woodspring trap rolls stat_random(agility, 30, 155) on 256 (quest_regicide.rs2:32): 46 in 100 at
-            // Agility 69 and 60 in 100 at 99, so four tries fail 1 run in 12. A failed try leaves the bot on its tile.
-            }, () => at(dx, dz) || (k === 'J' && z() > 9000), k === 'P' ? 5 : 14, k === 'P' ? 12 : 4);
-            if (!at(dx, dz)) {
-                console.log(`PIT fell ${tok} fall ${++pitFalls}`);
-                if (pitFalls >= PIT_FALLS) await q.fail(`${pitFalls} falls into the pits, ${label}`);
-                await q.step(`${label} pit out`, () => q.opLoc(q.findLoc((o: any) => o.id === HAND_HOLDS && at(o.x, o.z)) ?? { id: HAND_HOLDS, x: x(), z: z() }, 1), () => z() < 9000, 10, 4);
-                if (!at(dx, dz)) {
-                    i--;
-                    continue;
-                }
-            }
-            if (i + 1 < toks.length) {
-                const remaining = crossingRecoveryTicks(k, sent, q.T());
-                if (remaining) await q.waitTicks(remaining);
-            }
-        }
-        q.stats.walkTicks += q.T() - t1;
+        await walkLeg(label, leg);
     };
 
     // The Underground Pass from West Ardougne to Tirannwn (quest-upass.ts route; the obstacles stay as they are after
