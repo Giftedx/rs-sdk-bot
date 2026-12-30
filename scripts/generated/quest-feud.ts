@@ -12,7 +12,7 @@ import { openQuest } from './quest-lib';
 import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
-import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
+import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { componentId } from '../../packages/core/src/logout';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
@@ -94,7 +94,7 @@ try {
             await k.bankStop('feud kit', [...Object.values(I), ...TELEPORT_RUNES, ...q.food, LEATHER_GLOVES, 1823, 1825, 1827, 1829],
                 stock => [[I.coins, 1000], [LEATHER_GLOVES, gloves ? 1 : 0], [1823, 1], [556, 30], [557, 20], [563, 6],
                     ...mealTakes(fightNeeds(strength()).heal, MEAL_SLOTS, meals, stock).map(m => [m.id, held(m.id) + m.amount] as const)], SHANTAY_CHEST);
-            if (held(I.coins) < needs().coins) await q.fail(`The Feud needs ${needs().coins} coins`);
+            if (held(I.coins) < needs().coins) await q.fail(coinsMissing('The Feud', held(I.coins), needs().coins));
         }
         if (needs().pass) {
             await go('Shantay', { ...SHANTAY, tol: 3 });

@@ -341,6 +341,13 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
         inventory: items([[995, 2000], [563, 4], [556, 12], [557, 2], [554, 2], 233, 229, 1265]),
     },
 
+    // Beside the bank of Seers' Village. Fishing Contest and Dwarf Cannon are complete.
+    // Pack: coins for a pickaxe, the runes of eight city teleports, an ammo mould, a hammer, a pickaxe and food.
+    quest_dwarfrock: {
+        position: { x: 2726, z: 3491, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 5000], [563, 8], [556, 40], [555, 4], 4, 2347, 1265, 385, 385, 385, 385, 385, 385]),
+    },
+
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
     // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).
