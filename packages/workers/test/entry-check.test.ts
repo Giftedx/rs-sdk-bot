@@ -31,7 +31,10 @@ test('a kit that fills the pack makes the account eat first, from the pack or wi
     expect(mealSlots({ pack, deposits: [{ id: SALMON, count: 4 }], required: 13 })).toBe(0);
     const first = (over: Partial<Parameters<typeof eatFirst>[0]> = {}) => eatFirst({ quest: 'eadgar', hp: 57, maxHp: 99, slots: 0, below: 0.9, ...over });
     expect(first()).toBe(90);
-    expect(first({ slots: 1 })).toBeNull();
+    // One salmon lifts 57 to 66, two to 75.
+    expect(first({ slots: 1 })).toBe(90);
+    expect(first({ slots: 2 })).toBeNull();
+    expect(first({ hp: 66, slots: 1 })).toBeNull();
     expect(first({ hp: 90 })).toBeNull();
     expect(first({ hp: 80, below: 0.75 })).toBeNull();
     expect(first({ quest: 'sheep' })).toBeNull();
@@ -40,7 +43,7 @@ test('a kit that fills the pack makes the account eat first, from the pack or wi
     expect(firstMeals([{ id: 995, count: 9 }], 57, 90, 22)).toEqual([]);
     // The meals end before the bank opens, because an eat closes it.
     const sweep = readFileSync(new URL('../src/quest/sweep.ts', import.meta.url), 'utf8');
-    const set = sweep.indexOf('entryEatTo = fullKit ? eatFirst('), wait = sweep.indexOf('await waitUntil(s, fed,', set);
+    const set = sweep.indexOf('entryEatTo = slotsForMeals === null'), wait = sweep.indexOf('await waitUntil(s, fed,', set);
     expect(set).toBeGreaterThan(0);
     expect(set).toBeLessThan(sweep.indexOf('let walked = await findBank();'));
     expect(wait).toBeLessThan(sweep.indexOf('await openBankOrChest(s);', set));

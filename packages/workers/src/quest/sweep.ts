@@ -2145,8 +2145,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: true, rows: viewRows.length, missing: plan(need, pack(), viewRows).missing, at: here() })}`);
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             const sustainFoodIds = [...questFoodDefinitions().keys()];
-            // Whether the plan from the last bank view leaves no slot for a meal, and whether the account ate at the bank.
-            let fullKit = false, ateAtBank = false;
+            // The slots for meals in the plan from the last bank view, and whether the account ate at the bank.
+            let slotsForMeals: number | null = null, ateAtBank = false;
             let bankCloseRetries = 0;
             const retryClosedBank = async (reason: string): Promise<boolean> => {
                 if (!shouldRetryClosedBankPass(!!st()?.bank?.isOpen, bankCloseRetries)) return false;
@@ -2183,7 +2183,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return result;
             };
             // The walk to the bank takes the ticks of these eats. An account with no food in the pack eats at the bank, below.
-            entryEatTo = fullKit ? eatFirst({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), slots: 0, below: NO_SLOT_HP }) : null;
+            entryEatTo = slotsForMeals === null ? null : eatFirst({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), slots: slotsForMeals, below: NO_SLOT_HP });
             if (entryEatTo !== null) console.log(`QUEST_SWEEP_EAT_FIRST ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo })}`);
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
@@ -3021,7 +3021,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         // The open bank pass replans from the observed pack, including a missed purchase.
                     }
                     bankOnward = stageStops[0] ?? teleDest;
-                    fullKit = mealSlots({ pack: pack(), deposits: net.deposits, required: inputSlots(s, inputRows()) }) <= 0;
+                    slotsForMeals = mealSlots({ pack: pack(), deposits: net.deposits, required: inputSlots(s, inputRows()) });
                     dropView(work);
                     continue bankPass;
                 }
