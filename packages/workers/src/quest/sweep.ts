@@ -1928,7 +1928,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         for (const i of gateItems) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
         if (gateItems.length) console.log(`QUEST_SWEEP_TRAVEL_ITEMS ${JSON.stringify({ quest, at: atTile(s), items: gateItems })}`);
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
-        const fight = fightMeals(quest, baseLevel('Hitpoints'));
+        // Treus Dayth is dead from stage 9 (resume.ts hauntedmineJournalStage), so the way back needs no meals for him.
+        const treusDead = quest === 'hauntedmine' && (resumed?.stage ?? 0) >= 9;
+        const fight = treusDead ? 0 : fightMeals(quest, baseLevel('Hitpoints'));
         const zombiequeenRawMeals = (quest === 'zombiequeen' || jungle)
             ? new Map([...withFightMeals(food, 'zombiequeen', baseLevel('Hitpoints'))].filter(([id]) => isMeal(id)))
             : undefined;
@@ -2541,7 +2543,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
             const counted = fightMealsShort(fight, pack(), p.withdraw, need);
-            const fightShort = quest === 'hauntedmine' ? treusMealsShort(counted, baseLevel('Hitpoints'), [...pack(), ...p.withdraw]) : counted;
+            const fightShort = quest === 'hauntedmine' && !treusDead ? treusMealsShort(counted, baseLevel('Hitpoints'), [...pack(), ...p.withdraw]) : counted;
             if (fightShort) {
                 if (viewRows) {
                     dropView('food short');
@@ -3038,7 +3040,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     curSlots = requiredSlots();
                 }
             }
-            if (quest === 'hauntedmine') {
+            if (quest === 'hauntedmine' && !treusDead) {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
                 const extra = treusTopUp(baseLevel('Hitpoints'), [...pack(), ...p.withdraw], left, 28 - stays - curSlots - QUEST_PICKUP_SLOTS, TREUS_LONG_DAMAGE);
                 for (const food of extra) {

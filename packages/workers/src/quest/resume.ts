@@ -15,7 +15,7 @@ import { onKaramja } from '../../../core/src/spawn-index';
 import { elenaPlace, ernestPlace } from './closed-rooms';
 import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
-import { onTreusFloor, treusCovered } from './treus';
+import { mineEndRoom, onTreusFloor, treusCovered } from './treus';
 import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
 import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
@@ -1281,12 +1281,26 @@ export function hauntedmineHeld(stage: number): readonly number[] {
     return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
 
+/** The runes of the Treus fight, which a stage after the fight does not stage. */
+export function hauntedmineSpent(stage: number): readonly number[] {
+    return stage >= 9 ? [565] : [];
+}
+
 /**
  * A stop in the Treus fight leaves the account on the boss level (treus.ts onTreusFloor), and a login there wakes a new
  * ghost with the key. The walk out of the mine, the bank pass and the way back take about 1,000 ticks. The account goes
- * on in place with the chisel, the staff of fire, the runes for a fight and the food for the worst one.
+ * on in place with the chisel, the staff of fire, the runes for a fight and the food for the worst one. After the fight
+ * (9) it needs the chisel, the reward key and, before the dark stairs west, the fungus.
  */
 export function hauntedmineInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage >= 9) {
+        const room = mineEndRoom(here);
+        if (!room || !held(1755)) return undefined;
+        if (room === 'crystals') return stage;
+        if (room === 'reward-side') return held(4077) ? stage : undefined;
+        // The boss key gives another reward key (hauntedmine_boss_ghost.rs2:18-31).
+        return held(4075) ? stage : undefined;
+    }
     if ((stage !== 7 && stage !== 8) || !onTreusFloor(here)) return undefined;
     // The fight casts the dearest spell first (quest-hauntedmine.ts spellFor), so each stack takes its air before the next.
     let air = held(556), casts = 0;
@@ -2670,7 +2684,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // The script reads each finer step from the varps, and the sweep's kit comes from them too (ahoy.ts ahoyNeeds).
     ahoy: { key: 'ahoy', title: /Ghosts Ahoy/i, stage: ahoyJournalStage, complete: 8, inPlace: ahoyResumeInPlace },
     mdaughter: { key: 'mdaughter', title: /Mountain Daughter/i, stage: mdaughterJournalStage, complete: 70, inPlace: mdaughterResumeInPlace },
-    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld, inPlace: hauntedmineInPlace },
+    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, spent: hauntedmineSpent, held: hauntedmineHeld, inPlace: hauntedmineInPlace },
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
     // Excalibur also hides the Lady's offer (lady_of_the_lake.rs2:4). The candle maker takes the wax before Thrantax

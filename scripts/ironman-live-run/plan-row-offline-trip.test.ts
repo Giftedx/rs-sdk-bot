@@ -65,6 +65,10 @@ test('a started Morytania quest goes on in place before the supply step of the r
     expect(order.slice(0, mortton + 1)).toEqual([...steps.keys()].slice(2, mortton + 1).concat(0, 1));
     expect([...order].sort((a, b) => a - b)).toEqual([...steps.keys()]);
     expect(inPlaceStepOrder(steps, -1)).toEqual([...steps.keys()]);
+    // The teleport out of Morytania stays with the last quest: a bank look from the mine walked 272 ticks to Canifis.
+    const mine = steps.findIndex(s => /hauntedmine/.test(s.text));
+    expect(steps[mine + 1]!.text).toBe('scripts/route/morytania-prep.ts exit');
+    expect(inPlaceStepOrder(steps, mine).slice(mine - 2)).toEqual([mine, mine + 1, 0, 1, ...[...steps.keys()].slice(mine + 2)]);
 });
 
 // Live NotHaggis plan-51-watchtower: a stop at the lever (journal stage 10), and the next attempt bought arrows (234 ticks)

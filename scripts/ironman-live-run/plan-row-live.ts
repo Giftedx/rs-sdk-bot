@@ -76,7 +76,7 @@ import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContest
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
+import { MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -1167,12 +1167,17 @@ export function inPlaceBehindPrep(steps: readonly RowStep[], view: AccountView |
     return quest && QUEST_RESUME[quest]?.inPlace ? quest : undefined;
 }
 
-/** The order of a row's steps: an in-place resume runs its quest first and the supply steps before it next. */
+/**
+ * The order of a row's steps: an in-place resume runs its quest first and the supply steps before it next. The teleport
+ * out of Morytania that follows the quest stays with it, since the supply steps look in a bank: from the mine that is a
+ * walk of 272 ticks to Canifis, and the teleport lands beside a Varrock bank.
+ */
 export function inPlaceStepOrder(steps: readonly RowStep[], inPlaceIndex: number): number[] {
     const all = steps.map((_, i) => i);
     if (inPlaceIndex < 0) return all;
     const late = all.filter(i => i < inPlaceIndex && steps[i]!.afterInPlace);
-    return [...all.filter(i => i <= inPlaceIndex && !late.includes(i)), ...late, ...all.filter(i => i > inPlaceIndex)];
+    const last = steps[inPlaceIndex + 1]?.text === MORYTANIA_EXIT_STEP ? inPlaceIndex + 1 : inPlaceIndex;
+    return [...all.filter(i => i <= last && !late.includes(i)), ...late, ...all.filter(i => i > last)];
 }
 
 /**
@@ -3133,7 +3138,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why })}`);
                 continue;
             }
-            if (farmDeferred && (late || i >= farmBefore)) await deferredFarm();
+            // The farm waits for the teleport out of Morytania that stays with the quest (inPlaceStepOrder).
+            if (farmDeferred && (late || i >= farmBefore) && !(i === inPlaceIndex + 1 && info.spec.steps[i]!.text === MORYTANIA_EXIT_STEP)) await deferredFarm();
             const own = stepOwnCoins(step, stepView), ownFarm = coinFarmStep(own, stepView);
             if (ownFarm && 'error' in ownFarm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${ownFarm.error}`);
             if (ownFarm) {

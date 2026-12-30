@@ -1581,6 +1581,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         inventory: [{ id: 1755, count: 1 }, { id: 560, count: 18 }, { id: 562, count: 36 }, { id: 4078, count: 1 }, { id: 556, count: 183 }, { id: 2958, count: 1 }, { id: 995, count: 264 }, { id: 563, count: 1 }, { id: 4075, count: 1 }, ...Array(18).fill(385).map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) && /^HM_IN_PLACE /m.test(s) && !/^MILESTONE cart sent /m.test(s) && /^MILESTONE 11 /m.test(s) })),
+    // extra:sweep-hauntedmine-resume-9-room, -9-flooded, -10-crystals: a stop after the fight goes on in its room.
+    // extra:sweep-hauntedmine-resume-9-poor: from outside the mine it needs no coins, runes or food for the won fight.
+    ...([['9-room', 9, 2782, 4456], ['9-flooded', 9, 2743, 4436], ['10-crystals', 10, 2772, 4449], ['9-poor', 9, 3446, 3236]] as const).map(([mode, stage, x, z]): BenchCase => ({
+      key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'hauntedmine', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x, z, level: 0 }, coins: 0, bank: [],
+        varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [{ id: 1755, count: 1 }, { id: 4075, count: 1 }, { id: 4077, count: 1 }, { id: 556, count: 12 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && !/^MILESTONE 9 /m.test(s) && !/^QUEST_SWEEP_(HAUNTED_CAST|FIGHT_MEALS|FOOD_SHORT) /m.test(s)
+        && (mode === '9-poor') === !/^HM_IN_PLACE /m.test(s) })),
     // Live IronKilt plan-70: Magic 99, 55,099 coins, no blood, death or chaos runes, and the Magic Guild shelf with 0
     // blood, 0 death and 1000 chaos. shop-drain.ts buys out the guild's blood and death shelves first. The sweep plans
     // blood and, at the empty shelf, buys chaos for Fire Bolt there (buyFromShops castSwapAt) in place of a logged-out

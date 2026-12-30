@@ -168,6 +168,8 @@ export type RowSpec =
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536, GOLD_RING = 1635;
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** The teleport out of Morytania at the end of its quests. */
+export const MORYTANIA_EXIT_STEP = 'scripts/route/morytania-prep.ts exit';
 /** Skulgrimen's steel warhammer beside the Rellekka dock: three bars less for the steel of the Morytania prep. */
 const WARHAMMER_STEP: RowStep = { text: `${MORYTANIA_PREP} warhammer`, skipIfQuest: 'In Search of the Myreque', skipIfOwnedIds: [1339] };
 /** Dommik's sickle mould beside the end of Prince Ali Rescue: the Morytania prep then needs no trip to Al Kharid. */
@@ -1374,7 +1376,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
-            { text: 'scripts/route/morytania-prep.ts exit' },
+            { text: MORYTANIA_EXIT_STEP },
         ],
         evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:ironman-mortton-exit (one store trip and the teleport out), extra:sweep-mortton-coins-again (the repair after an empty purse), extra:ironman-hauntedmine-exit-last-law (the last law pays the way out), extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
     },
