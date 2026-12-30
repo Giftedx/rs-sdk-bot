@@ -9,6 +9,7 @@
 //        extra:tbwt-agility-potion-arena (live HaggisIron plan-66 retry 3: inside the agility arena, Tamayu holds the potion).
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { isMeal, mealIds } from '../../packages/core/src/meals';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { gameTextWatch } from '../../packages/core/src/game-messages';
@@ -1244,7 +1245,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     const wep = wornWep ? undefined : bankWeapon(s, bankItems);
     const coinRow = bankItems.find(i => i.id === COINS);
     if (coinRow) await takeUpTo(COINS, Math.min(600, coinRow.count));
-    if (held(s, COINS) < 260) throw Error(`need >= 260 coins for Brimhaven + boat, have ${held(s, COINS)}`);
+    if (held(s, COINS) < 260) throw Error(coinsMissing('The trip to Brimhaven', held(s, COINS), 260));
     const atKaramjaBank = onKaramjaIsland(s.sdk.getState()!.player!);
     await takeUpTo(VIAL_WATER, 2);
     // Only withdraw empty vials on the mainland (VIAL_WATER_SOURCES has no Karamja sink; Obli beside Shilo Bank sells

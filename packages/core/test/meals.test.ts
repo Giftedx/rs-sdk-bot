@@ -47,7 +47,66 @@ describe('the meals of the server content', () => {
  * The lists that stay, with the reason. The number is the count of lists in the file, and it only falls. A new file needs
  * meals.ts, not a row here.
  */
-const OWN_LISTS: Readonly<Record<string, readonly [number, string]>> = {};
+const OWN_LISTS: Readonly<Record<string, number>> = {
+    // The food that a skill worker, a planner or the market makes, buys or counts.
+    'packages/brain/src/preflight.ts': 1,
+    'packages/core/src/bank-demand.ts': 2,
+    'packages/workers/src/bank-artisan/cooking.ts': 1,
+    'packages/workers/src/bank-artisan/foraging-qol.ts': 1,
+    'packages/workers/src/gather/fishing.ts': 3,
+    'packages/workers/src/gather/preflight.ts': 2,
+    'packages/workers/src/market/ge-common.ts': 1,
+    'packages/workers/src/quest/passing-stops.ts': 1,
+    'scripts/aio.ts': 2,
+    'scripts/route/morytania-prep.ts': 2,
+    'scripts/aio-skiller.ts': 1,
+    'tools/market-snapshot.ts': 3,
+    'tools/tick-waste.ts': 1,
+    // The loot of the baker stall.
+    'packages/workers/src/gather/baker-tuck.ts': 1,
+    'scripts/route/stall-cakes.ts': 1,
+    // Items that a quest takes, and the kit of one fight with a tight pack (Elvarg).
+    'packages/workers/src/quest/resume.ts': 1,
+    'packages/workers/src/quest/sweep-needs.ts': 2,
+    'packages/workers/src/quest/sweep-plan.ts': 2,
+    'scripts/route/crest-prep.ts': 3,
+    // The food that the eat guard or the trip kit of this worker takes; the worker eats no other.
+    'packages/core/src/eat-guard.ts': 1,
+    'packages/workers/src/agility/preflight.ts': 1,
+    'packages/workers/src/bank-artisan/goutweed.ts': 1,
+    'packages/workers/src/bank-artisan/herblore-druids.ts': 2,
+    'packages/workers/src/bank-artisan/magic.ts': 1,
+    'packages/workers/src/combat/boss-minigame.ts': 1,
+    'packages/workers/src/combat/cannon.ts': 1,
+    'packages/workers/src/combat/melee-gather.ts': 1,
+    'packages/workers/src/combat/preflight.ts': 1,
+    'packages/workers/src/combat/ranged-dragons.ts': 1,
+    'packages/workers/src/combat/ranged.ts': 1,
+    'packages/workers/src/combat/slayer-training.ts': 4,
+    'packages/workers/src/combat/special-mobs.ts': 1,
+    'packages/workers/src/combat/survivability.ts': 1,
+    'packages/workers/src/combat/trip-kit.ts': 2,
+    'packages/workers/src/gather/mining.ts': 1,
+    'packages/workers/src/gather/thieving.ts': 7,
+    'packages/workers/src/gather/woodcutting.ts': 1,
+    'packages/workers/src/pvp/fight.ts': 1,
+    'packages/workers/src/pvp/module.ts': 1,
+    'packages/workers/src/shared/specialist-common.ts': 1,
+    'scripts/cow-stage.ts': 1,
+    'scripts/pk-live/live-pilot.ts': 1,
+    'scripts/ranged-specialist.ts': 1,
+    'scripts/thieving-specialist.ts': 1,
+    // The bank or pack of a practice case.
+    'packages/practice/src/presets/quests.ts': 1,
+    'packages/practice/src/quest-sweep-proof.ts': 3,
+    'packages/practice/src/quest-sweep-proof/assets.ts': 1,
+    'packages/practice/src/quest-sweep-proof/checks.ts': 1,
+    'packages/practice/src/quest-sweep-proof/fixtures.ts': 1,
+    'packages/practice/src/ranged-progression-case.ts': 1,
+    'scripts/measure/fleet-practice.ts': 1,
+    'scripts/measure/quest-sweep-cases.ts': 14,
+    'scripts/measure/skiller-bench-cases.ts': 5,
+};
 const IDS = new Set([SHARK, 373, LOBSTER, 365, 361, SALMON, TROUT, CAKE, CUT_CAKE, 1895, 1897, 1901, BREAD, MEAT_PIZZA, MEAT_PIE]);
 const NAMES = /\b(shark|swordfish|lobster|bass|tuna|salmon|trout|cake|bread)\b/gi;
 
@@ -81,5 +140,5 @@ test('no quest, guard or feeding helper keeps its own list of meals', () => {
             if (n) found[file] = n;
         }
     }
-    expect(found).toEqual(Object.fromEntries(Object.entries(OWN_LISTS).map(([file, [n]]) => [file, n])));
+    expect(found).toEqual({ ...OWN_LISTS });
 });

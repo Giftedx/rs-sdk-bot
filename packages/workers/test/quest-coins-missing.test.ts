@@ -23,4 +23,8 @@ test('no quest writes a text of its own for missing coins: coinsMissing has the 
         // The -owned scripts keep a coin budget of their own and no row of a run plays them. A partner account reads the kit text of Shield of Arrav and Heroes' Quest (owner-hold.ts).
         ownTexts(readFileSync(join(DIR, f), 'utf8')).filter(t => !t.startsWith('${PARTNER_KIT_MISSING}')).map(t => `${f}: ${t}`));
     expect(found).toEqual([]);
+    // A helper can build the text before the quest fails with it.
+    const built = ['scripts/generated', 'scripts/route'].flatMap(d => readdirSync(join(DIR, '../..', d)).filter(f => /\.ts$/.test(f) && !/(?:\.test|-owned)\.ts$/.test(f))
+        .filter(f => /['`][^'`\n]*\b(?:short of|not enough|too few) coins\b/.test(readFileSync(join(DIR, '../..', d, f), 'utf8').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, ''))));
+    expect(built).toEqual([]);
 });

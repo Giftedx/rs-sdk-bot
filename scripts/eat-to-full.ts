@@ -7,20 +7,18 @@
 import { openBot, finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
-import { objIdByDebugName, questFoodDefinitions } from '../packages/core/src/sustain';
+import { mealHeal, mealIds } from '../packages/core/src/meals';
+import { questFoodDefinitions } from '../packages/core/src/sustain';
 import { withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { stagingFoodPlan } from '../packages/workers/src/combat/trip-kit';
-
-// Cooked fish meals by hitpoints healed, the least first. The heal of each comes from the content
-// (consume_normal.dbrow, read by core/sustain.ts questFoodDefinitions).
-export const MEALS_BY_HEAL: readonly { id: number; heal: number }[] = ['trout', 'salmon', 'tuna', 'lobster', 'bass', 'swordfish', 'shark']
-    .map(n => objIdByDebugName(n)!).map(id => ({ id, heal: questFoodDefinitions().get(id)!.heal })).sort((a, b) => a.heal - b.heal);
+import { entryMeals } from '../packages/workers/src/quest/entry-check';
 
 // The next meal to eat: the cheapest one in the pack whose heal does not waste more than half of itself, else the
 // cheapest at all (the last bite to full).
 export function nextMeal(pack: readonly { id: number }[], missing: number): number | undefined {
-    const held = MEALS_BY_HEAL.filter(m => pack.some(i => i.id === m.id));
-    return (held.find(m => m.heal <= missing * 2) ?? held[0])?.id;
+    const bite = (id: number) => questFoodDefinitions().get(id)!.heal;
+    const held = [...mealIds()].reverse().filter(id => pack.some(i => i.id === id));
+    return held.find(id => bite(id) <= missing * 2) ?? held[0];
 }
 
 // The AT level from an `AT=<level>` argument, else from the AT environment variable; undefined for none.
@@ -34,8 +32,8 @@ export function parseAt(args: readonly string[], env: string | undefined): numbe
 
 /** The meals to take at a bank for `want` hitpoints, beyond the meals of the pack. */
 export function bankMeals(bank: readonly { id: number; count: number }[], pack: readonly { id: number }[], hp: number, want: number): { id: number; amount: number }[] {
-    const held = pack.reduce((sum, i) => sum + (MEALS_BY_HEAL.find(m => m.id === i.id)?.heal ?? 0), 0);
-    return stagingFoodPlan(bank, hp + held, want, 28 - pack.length).map(({ id, n }) => ({ id, amount: n }));
+    const held = mealHeal(pack.map(i => ({ id: i.id, count: 1 })));
+    return stagingFoodPlan(bank, hp + held, want, 28 - pack.length, entryMeals()).map(({ id, n }) => ({ id, amount: n }));
 }
 
 export async function eatToFull(s: Session, target?: number): Promise<{ ok: boolean; eaten: number; hp: number; detail: string }> {
