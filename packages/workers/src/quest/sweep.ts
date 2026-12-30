@@ -15,7 +15,7 @@ import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { eatFirst, ENTRY_HP, entryCheck, firstMeals, mealSlots, NO_SLOT_HP, spareRows, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
+import { depositFast, parsePackKeep, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -167,6 +167,7 @@ import {
     prayerCovers,
     praysOnTheWay,
     presetFor,
+    nextStepKit,
     prestageBankHubItems,
     prestageSharedHubItems,
     prestageRouteBuys,
@@ -3052,6 +3053,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
+            const nextKit = nextStepKit(parsePackKeep(process.env.QUEST_SWEEP_NEXT_KIT), pack(), rows(), p.withdraw, 28 - stays - requiredSlots());
+            for (const item of nextKit) {
+                hubIds.add(item.id);
+                const at = p.withdraw.findIndex(w => w.id === item.id);
+                if (at < 0) p.withdraw.push(item);
+                else p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count + item.count };
+            }
+            if (process.env.QUEST_SWEEP_NEXT_KIT) console.log(`QUEST_SWEEP_NEXT_KIT ${JSON.stringify({ quest, items: nextKit })}`);
             const passing = passingWithdraw(quest, questFlags(s.client), { pack: pack(), bank: rows(), free: 28 - stays - requiredSlots() });
             if (passing.length) {
                 for (const item of passing) {
@@ -3062,7 +3071,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
-            const slots = hubBank.length || passing.length ? requiredSlots() : curSlots;
+            const slots = hubBank.length || nextKit.length || passing.length ? requiredSlots() : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;

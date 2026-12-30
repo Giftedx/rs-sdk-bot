@@ -765,6 +765,18 @@ describe('the cuts of an account order', () => {
         expect(top.needsOwnedMin! - 2 * 14).toBeGreaterThanOrEqual(held);
     });
 
+    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, and no order plays it', () => {
+        const cuts = ['early-lundail', 'gnome-mine'], sweep = texts('grand-tree', cuts).find(t => t.includes(' sweep grandtree '))!;
+        expect(texts('knights-sword', cuts).some(t => t.includes('steel-nails.ts'))).toBe(false);
+        // The bank stop keeps the kit of Druidic Ritual and Witch's House.
+        expect(texts('knights-sword', cuts).at(-1)).toBe(`scripts/route/gnome-mine.ts kit -- ${/PACK_KEEP=\S+/.exec(texts('knights-sword', ['early-lundail']).at(-1)!)![0]}`);
+        expect(parseStep(sweep).env.QUEST_SWEEP_NEXT_KIT).toContain('561:7,554:28');
+        expect(texts('grand-tree', cuts).at(-1)).toContain('gnome-mine.ts mine');
+        expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
+        expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
+        expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
+        expect(JSON.stringify(seeds)).not.toContain('gnome-mine');
+    });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
         expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:13,561:21,564:4']);
