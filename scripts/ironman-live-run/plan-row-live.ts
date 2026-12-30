@@ -933,6 +933,7 @@ export const SLAYER_REPAIR_COINS = 3_000;
  */
 /** With fewer coins than this an account buys nothing: a death took its purse. */
 export const EMPTY_PURSE = 100;
+export const emptyPurse = (view: AccountView | null): boolean => !!view?.bankObserved && view.coins < EMPTY_PURSE;
 /** The purse that an account with none gets when the row names no price. */
 const PURSE_REFILL = 1_000;
 export function coinRepairStep(text: string, result: string, view: AccountView | null, rowFloor = 0): string | null {
@@ -943,7 +944,7 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     const slayer = /\bSlayer stock, cash or pack space short for \d+: want (\d+) stock (\d+) price (\d+) coins (\d+)/.exec(result)?.slice(1).map(Number);
     const slayerUnpaid = /\bSlayer bank lacks fare and supply reserve\b/.test(result)
         || !!slayer && slayer[1]! >= slayer[0]! && slayer[2]! > 0 && slayer[0]! * slayer[2]! + 60 > slayer[3]!;
-    const broke = /\bYou don't have enough coins\b/.test(result) && !!view?.bankObserved && view.coins < EMPTY_PURSE;
+    const broke = /\bYou don't have enough coins\b/.test(result) && emptyPurse(view);
     if (!missing && !withdraw && !unpaid && !slayerUnpaid && !broke) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
@@ -2973,6 +2974,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     };
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
+    /** The coin farm of the row as a new entry would price it. */
+    let rowFarm = (): ReturnType<typeof rowCoinFarm> => null;
     let fightTries = 0;
     let nailTries = 0, toolTries = 0, barTries = 0;
     /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
@@ -3207,6 +3210,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             }
             const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : [], died).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
+            // A supply step buys too: steel-nails.ts stops without a coin for its hammer.
+            const purse = lost.length && emptyPurse(observedView()) ? rowFarm() : null;
+            if (purse && !('error' in purse)) {
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: purse.text, for: 'coins after a death' })}`);
+                await runStep(purse.text, null, COIN_FARMS);
+            }
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);
         }
@@ -3418,6 +3427,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         return { cost, itemOnlySatisfied, supply, farm, floor: supply?.coins.floor ?? stepCoins };
     };
     questFloor = () => price(observedView()).floor;
+    rowFarm = () => price(observedView()).farm;
     let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null, floor: 0 } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         let fundingView: AccountView | null | void = undefined;
