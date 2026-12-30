@@ -102,7 +102,6 @@ try {
             }
         }, () => need.every(id => worn(id)), 4, 3);
     };
-    const weapon = (): number[] => (q.st()?.equipment ?? []).filter((e: any) => e?.slot === 3).map((e: any) => e.id);
     const removeAll = async (ids: number[]) => {
         const need = ids.filter(id => worn(id));
         if (!need.length) return;
@@ -147,7 +146,7 @@ try {
         if (inCamp()) return;
         if (!q.has(ITEM.metalKey)) await captain();
         // The camp guards jail a player with a weapon.
-        await removeAll([...weapon(), ...SLAVE_CLOTHES]);
+        await removeAll([ITEM.scimitar, ...SLAVE_CLOTHES]);
         await q.walk('to gate', [{ x: 3272, z: 3029, tol: 0 }]);
         await q.step('gate in', () => q.opLoc(loc(GATE), 1), () => x() >= 3274, 12, 4);
     };

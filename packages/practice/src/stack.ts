@@ -89,12 +89,10 @@ export function engineCommand(
         timers.push('--preload', DROP_ACTIONS);
         env[ENGINE_DROP_ENV] = String(dropEvery(drops));
     }
-    // SIM_LIVE_SHELVES=1: other players buy from the shop shelves, as on the live server (live-shelves.ts). A bench case
-    // that holds a shelf at a count names it in its engineEnv.
-    const held = opts.engineEnv?.[SHELVES_ENV] ?? shelves;
-    if (opts.lockstep && shelvesOn(held)) {
+    // SIM_LIVE_SHELVES=1: other players buy from the shop shelves, as on the live server (live-shelves.ts).
+    if (opts.lockstep && shelvesOn(shelves)) {
         timers.push('--preload', LIVE_SHELVES);
-        env[ENGINE_SHELVES_ENV] = held!;
+        env[ENGINE_SHELVES_ENV] = '1';
     }
     // SIM_LIVE_CROWD=1: other players fight the monsters and use the obstacles, as on the live server (live-crowd.ts).
     if (opts.lockstep && crowdOn(crowd)) {

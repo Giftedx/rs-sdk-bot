@@ -113,7 +113,7 @@ const METHODS: Method[] = [
     { board: 'Firemaking', name: 'burn logs, yew from 60 (no magic)', evidence: 'firemaking.obj', tiers: [
         t(1, 'logs', 40, one('logs')), t(15, 'oak', 60, one('oak_logs')), t(30, 'willow', 90, one('willow_logs')),
         t(45, 'maple', 135, one('maple_logs')), t(60, 'yew', 202.5, one('yew_logs'))] },
-    // Prayer: skill_prayer/configs/bones.obj (bone_exp in tenths); the burial; the Ectofuntus gives four times as much
+    // Prayer: skill_prayer/configs/bones.obj (bone_exp in tenths); bury only, no altar or ectofuntus in rev 289
     { board: 'Prayer', name: 'bury big bones (no dragon bones)', evidence: 'bones.obj', tiers: [t(1, 'big bones', 15, one('big_bones'))] },
     { board: 'Prayer', name: 'bury bones', evidence: 'bones.obj, bury_bone.rs2:1-15 (2 ticks per bone)', tiers: [
         t(1, 'bones', 4.5, one('bones')), t(1, 'wolf bones', 4.5, one('wolf_bones')), t(1, 'big bones', 15, one('big_bones')),

@@ -55,14 +55,6 @@ test('a camped site keeps the account logged out until the camper leaves', async
     expect(c.slept).toEqual(Array(7).fill(30_000));
 });
 
-test('the blue dragon camp is free with two other players: it has three dragons', async () => {
-    const c = clock(), at = (name: string) => row(name, 2904, 9807);
-    const three = [at('A'), at('B'), at('C')], two = [at('A'), at('B')], frames = [three, two, three, two, two];
-    let i = 0;
-    const r = await waitSiteClear({ site: 'blue-dragons', exclude: new Set(), read: async () => frames[i++]!, intervalMs: 30_000, ...c });
-    expect(r).toEqual({ end: 'clear', samples: 5, waitedMs: 120_000, others: ['A', 'B'] });
-});
-
 test('own accounts at the site do not hold the gate', async () => {
     const c = clock();
     const r = await waitSiteClear({ site: 'heroes-runite', exclude: new Set(['ownspotter']), read: async () => [spotter], ...c });

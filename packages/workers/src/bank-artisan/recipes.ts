@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { objId } from '../../../core/src/content-facts';
 import { parseConfigs } from '../../../knowledge/src/config';
-import { glassMenu } from './glass-menu';
 import { clearArtisanCatalogCache, CONTENT_DIR, itemByDebugName, packMap, parsePackNameToId } from './catalog';
 
 // ---- Cooking recipes ----
@@ -222,13 +221,13 @@ export function inventoryRecipes(): InventoryRecipe[] {
         if (softMenus[product]) recipe.menu = 'leather_crafting:com_' + softMenus[product];
         else if (product !== 'hardleather_body') recipe.menu = 'skill_multi3:make1_' + (product.includes('vambraces') ? 'b' : product.includes('chaps') ? 'c' : 'a');
     }
-    for (const [product, level] of [
-        ['beer_glass', 1],
-        ['vial_empty', 33],
-        ['stafforb', 46],
+    for (const [product, level, letter] of [
+        ['beer_glass', 1, 'a'],
+        ['vial_empty', 33, 'b'],
+        ['stafforb', 46, 'c'],
     ] as const) {
         add('glass:' + product, ['molten_glass'], product, 'Crafting', level, true, 'scripts/skill_crafting/scripts/glass/glass.rs2', ['glassblowingpipe'], true);
-        recipes.at(-1)!.menu = glassMenu(product);
+        recipes.at(-1)!.menu = 'skill_multi3:make1_' + letter;
     }
     for (const row of blocks('scripts/skill_fletching/configs/stringing/bows.dbrow')) {
         const input = field(row.body, 'item');

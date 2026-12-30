@@ -353,18 +353,10 @@ Ranged it adds is not needed at that point.
   live-like shelves (`SIM_LIVE_SHELVES=1`) a shelf of 97 sold 35 arrows for coins that a full shelf turns into 60 or more, and a
   shelf of 6 or 9 sold 5. The bot sells longbows for the real price, and it buys steel arrows when the iron shelf cannot fill the
   trip. **Evidence.** `extra:ranged-dragons-refill-bows` and `extra:ranged-dragons-refill-knights`, seeds 7 to 15.
-- **Claim.** The armour visit at Dargaud buys the arrows of the whole camp, and the camp then needs no refill trip.
-  **Conditions.** Ranged 92, 155 iron arrows, 70 longbows and 403 coins. **Evidence.** `extra:ranged-dragons-poor`, seeds 7 to 9:
-  4,105, 4,258 and 4,131 ticks (hosted run 52624145250), and 4,504, 4,597 and 4,396 with a refill trip (52620686383).
-  **Gap.** The practice shelf is full.
-- **Claim.** A run that rests logged out from a crowd resumes on the safespot and finishes the camp. **Conditions.** Three other
-  players at the camp until the rest. **Evidence.** `extra:ranged-dragons-poor-crowd`, seeds 7 to 9: 4,117, 4,282 and 4,013 ticks
-  for both logins (hosted run 52624145250). **Gap.** Practice only.
 - **Claim.** The walk from the Taverley ladder to the dusty key gate is the shortest one. **Conditions.** The waypoints of
   `blueDungeonEntry` in `packages/workers/src/combat/trip-kit.ts`. **Evidence.** They sum to 234 tiles, and the route search
   gives 233. The dungeon map has one door and one gate on the way, and no other passage.
-- **Claim.** The dragon row buys its arrows before the camp, not at Dargaud during it. It goes to Lowe only when the armour
-  visit cannot cover the camp (`campArrowsAtArmourVisit`). **Conditions.** `campArrowGoal`
+- **Claim.** The dragon row buys its arrows at Lowe before the camp, not at Dargaud during it. **Conditions.** `campArrowGoal`
   and `campArrowsPay` in `packages/workers/src/market/iron-arrow-supply.ts`: 24 arrows a kill, at least 200 short, coins for
   100. Lowe's shelf holds 1,500; Dargaud's holds 500 and a restock there takes 106 to 547
   live ticks. The hobgoblin hunt before the row shoots up to 778 arrows. The step pays with

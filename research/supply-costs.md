@@ -62,7 +62,7 @@ Detail per board (all CODE-READ for XP, MEASURED live for market):
   Vials of water and eye of newt are in shops.
 - **Firemaking.** Magic logs from 75 cost 250,581 (107 logs, 56,003 sellers at 2,250) and save 78 burns
   against yew, about 312 ticks at 4 ticks per log (`firemaking.rs2:79-131`). Leader 673 ticks.
-- **Prayer.** The burial gives 1,800 XP a dragon bone and the Ectofuntus 7,200 (`scripts/route/ectofuntus.ts`). Dragon bones
+- **Prayer.** Burying is the only Prayer XP in rev 289 (no ectofuntus, no altar offering found). Dragon bones
   bid 5,000 for 1,253; big bones bid 1,000 for 4,972 with 0 sellers. Other operators compete for bones.
 - **Smithing.** Mithril, adamant and rune bars have 0 sellers. Superheat also gets the gauntlet bonus
   (`skill_magic/scripts/spells/superheat.rs2:57`), so superheated gold ore gives Smithing 56.25 and Magic 53

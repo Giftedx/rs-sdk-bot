@@ -155,7 +155,6 @@ If a change conflicts with revision 289, resolve the conflict before release.
 For each bot build, the Git submodule entry and `rs-sdk.pin` identify the exact SDK commit.
 CI, practice and live play use that commit without a local change. Each change to the SDK goes into the fork.
 Advance both references together when the next SDK build passes its checks.
-Then run `bun tools/map-diff.ts <old commit> <new commit>` to list the tiles and map objects in our code that the new build moved or blocked.
 
 The [submodule configuration](.gitmodules) identifies the repository that supplies the commit.
 The [SDK notes](patches/rs-sdk.md) describe our changes and the upgrade steps.

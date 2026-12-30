@@ -13,7 +13,7 @@ export const hunts = (h: Hunter, combat: number, inWild = false) =>
 export const deadly = (h: Hunter, combat: number, hitpoints: number) => hunts(h, combat) && h.combat > combat && h.combat >= 1.5 * hitpoints;
 // Protect from Melee (Prayer 43, vendor/rs-sdk/sdk/types.ts PRAYER_LEVELS) sets an NPC's melee damage to 0
 // (skill_combat/scripts/npc/npc_combat_melee.rs2:44-46). Every bot session runs the prayer guard (bot.ts; PRAYER_GUARD=0
-// turns it off), which turns protection on when a hunter can reach the player for the ticks of its hits
+// turns it off), which turns protection on when a hunter can reach the player and flicks it free of point cost
 // (prayer-guard.ts). So a hunter that attacks with melee only (no row in npc-attack-styles, or a melee-only row) is
 // not deadly to an account with Prayer 43 or more. The guard needs prayer points above 0; the base level stands for them.
 export const PROTECT_MELEE_LEVEL = 43;
@@ -30,7 +30,7 @@ export function hasProtectMelee(acct: Pick<Account, 'skills' | 'baseSkills'>): b
         && (acct.skills.prayer ?? 1) > 0
         && guardProtects();
 }
-// The guard has Protect from Melee on at hit ticks only, so `protectedFromMelee` of one state is often false while the
+// The guard flicks Protect from Melee on hit ticks only, so `protectedFromMelee` of one state is often false while the
 // guard protects. This reads whether the guard can pray it: guard on, base Prayer 43 or more and points above 0.
 export function guardProtectsMelee(state: {
     skills?: readonly { name?: string; level?: number; baseLevel?: number }[];

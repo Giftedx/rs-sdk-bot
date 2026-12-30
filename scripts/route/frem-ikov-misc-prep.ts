@@ -8,7 +8,6 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
-import { isGameText } from '../../packages/core/src/game-messages';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -18,7 +17,6 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
-import { classifyDruidRefusal, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -864,20 +862,6 @@ const RANGED_XP_PER_DAMAGE = 4 * 25;
 export function firedArrowsKill(o: { hitpoints: number | undefined; rangedXpGained: number }): boolean {
     return o.hitpoints !== undefined && o.hitpoints > 0 && o.rangedXpGained >= o.hitpoints * RANGED_XP_PER_DAMAGE;
 }
-/**
- * The step after an attack that the game refused, or null when no refusal came after `cursor`. In a single-combat area an NPC that
- * hit the player blocks an attack on another one for 8 ticks, also after its death. The fight then never starts.
- */
-export function huntRefusalStep(o: {
-    messages: readonly { type?: number; text?: string; sender?: string; observationId?: number; tick?: number }[];
-    cursor: number; attackerIndex?: number; stateTick: number; lastDamageTick: number;
-}): DruidRefusalStep | null {
-    for (const m of o.messages) {
-        const refusal = (m.observationId ?? m.tick ?? -1) > o.cursor && isGameText(m as any) ? classifyDruidRefusal(m.text) : null;
-        if (refusal) return druidRefusalStep(refusal, o);
-    }
-    return null;
-}
 /** A hunt takes all its arrows: 20 roots cost about 800, and each return to the bank for more costs about 200 ticks. */
 export const HUNT_ARROW_CARRY = 2_000;
 /** Longest walk to a drop. The way between the two rooms of the ice dungeon is about 26 tiles round the wall. */
@@ -956,7 +940,7 @@ export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: b
 async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     let inPlace = job.inPlace === true;
     if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
-    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
+    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
@@ -1054,7 +1038,6 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const guard = ownKillLootGuardOf(s);
         const failedLootUntil = new Map<string, number>();
         const failedNpcUntil = new Map<number, number>();
-        let attackAgainAt = 0;
         let tripKills = 0;
         let lastSpecAt = -99;
         const wantedDrop = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, st: unknown, now: number) =>
@@ -1129,10 +1112,6 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 continue;
             }
 
-            if (now < attackAgainAt) {
-                await waitTicks(s, 1);
-                continue;
-            }
             const selfSlot = resolveSelfSlot(st, s.client);
             const monster = (st?.nearbyNpcs ?? [])
                 .filter(
@@ -1167,7 +1146,6 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             // Read before the attack: its wait can already hold the first shot.
             const rangedXp = () => s.sdk.getSkill('Ranged')?.experience ?? 0;
             const rangedXpBefore = rangedXp();
-            const refusalCursor = messageCursor(st?.gameMessages ?? []);
             const targetHp = loadoutStyle === 'ranged' ? monster.hp ?? job.npcHitpoints?.(monster.id) : undefined;
             const atk = await attackNpcNonBlocking(s as any, monster, {
                 xp: () => totalCombatXp(s),
@@ -1211,18 +1189,6 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 if (npc) {
                     lastNpcX = npc.x;
                     lastNpcZ = npc.z;
-                }
-                const refused = huntRefusalStep({
-                    messages: cst?.gameMessages ?? [], cursor: refusalCursor, stateTick: cst?.tick ?? 0,
-                    // The target that the fired arrows killed still faces the player until it falls: it is no new fight.
-                    attackerIndex: cst?.nearbyNpcs?.find(n => n.index !== monster.index && n.hp !== 0 && (failedNpcUntil.get(n.index) ?? 0) <= s.tick() && isNpcTargetingMe(cst, n, selfSlot))?.index,
-                    lastDamageTick: cst?.player?.combat?.lastDamageTick ?? -1,
-                });
-                if (refused) {
-                    refusals++;
-                    if (refused.kind === 'block') failedNpcUntil.set(monster.index, s.tick() + refused.ticks);
-                    else if (refused.kind === 'wait') attackAgainAt = s.tick() + refused.ticks;
-                    break;
                 }
                 if (npc && npc.hp !== 0 && firedArrowsKill({ hitpoints: targetHp, rangedXpGained: rangedXp() - rangedXpBefore })) {
                     kills++;
@@ -1284,7 +1250,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} refusals=${refusals} noTarget=${JSON.stringify(noTarget)}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 

@@ -2,7 +2,7 @@
 // the item configs, levelrequire/scripts/tier*.rs2 and pvp_special_attack.rs2). Look here before naming the best
 // item for a slot or saying an item does not exist.
 // Usage:
-//   bun tools/gear.ts show <name|debugname ...>        every field of each item, and its sources (packages/planner/src/gear-sources.ts)
+//   bun tools/gear.ts show <name|debugname ...>        every field of each item
 //   bun tools/gear.ts find <regex>                      items whose name or debugname match, with slot and id
 //   bun tools/gear.ts slots                             how many items each slot has
 //   bun tools/gear.ts best <slot> [--weights rangeAttack:1,magicDefence:0.5] [--levels attack=99,defence=40]
@@ -74,10 +74,7 @@ export async function gearLines(argv: readonly string[]): Promise<string[]> {
     if (args.has('--help')) return [usage];
     if (!typed) throw new Refusal(usage);
     const cmd = oneName('command', [typed], COMMANDS), slots = [...new Set(gear.map(g => g.slot))];
-    if (cmd === 'show') {
-        const items = itemsNamed(gear, words), { everyGearSource } = await import('../packages/planner/src/gear-sources'), { shopCatalog } = await import('../packages/planner/src/gear-progression');
-        return items.map(g => JSON.stringify({ ...g, sources: everyGearSource(g, shopCatalog().get(g.id) ?? []) }, null, 1));
-    }
+    if (cmd === 'show') return itemsNamed(gear, words).map(g => JSON.stringify(g, null, 1));
     if (cmd === 'find') {
         const name = words.join(' '), re = typedPattern(name || '.', 'i');
         const found = gear.filter(g => re.test(g.name) || re.test(g.debugname) || re.test(g.debugname.replaceAll('_', ' ')));

@@ -2672,7 +2672,7 @@ export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSum
         if (remaining > 0) await q.waitTicks(remaining);
         plan = summonPrayer(q, fight);
     }
-    if (!plan.after && points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
+    if (points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
 }
 
 export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {

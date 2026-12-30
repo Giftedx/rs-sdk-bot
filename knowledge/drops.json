@@ -4680,25 +4680,7 @@
     "chance": 0.0009765625,
     "table": "dragon_legs_getitem",
     "conditional": false,
-    "src": "scripts/drop tables/scripts/bronze_dragon.rs2:11",
-    "items": [
-     {
-      "item": "dragon_platelegs",
-      "count": 1,
-      "chance": 0.00048828125,
-      "conditional": false,
-      "path": "dragon_legs_getitem: random(2) then dragon_platelegs 1/2",
-      "src": "scripts/drop tables/scripts/shared_droptables.rs2:40"
-     },
-     {
-      "item": "dragon_plateskirt",
-      "count": 1,
-      "chance": 0.00048828125,
-      "conditional": false,
-      "path": "dragon_legs_getitem: random(2) then dragon_plateskirt 1/2",
-      "src": "scripts/drop tables/scripts/shared_droptables.rs2:42"
-     }
-    ]
+    "src": "scripts/drop tables/scripts/bronze_dragon.rs2:11"
    },
    {
     "chance": 0.0078125,
@@ -13125,25 +13107,7 @@
     "chance": 0.001953125,
     "table": "dragon_legs_getitem",
     "conditional": false,
-    "src": "scripts/drop tables/scripts/iron_dragon.rs2:10",
-    "items": [
-     {
-      "item": "dragon_platelegs",
-      "count": 1,
-      "chance": 0.0009765625,
-      "conditional": false,
-      "path": "dragon_legs_getitem: random(2) then dragon_platelegs 1/2",
-      "src": "scripts/drop tables/scripts/shared_droptables.rs2:40"
-     },
-     {
-      "item": "dragon_plateskirt",
-      "count": 1,
-      "chance": 0.0009765625,
-      "conditional": false,
-      "path": "dragon_legs_getitem: random(2) then dragon_plateskirt 1/2",
-      "src": "scripts/drop tables/scripts/shared_droptables.rs2:42"
-     }
-    ]
+    "src": "scripts/drop tables/scripts/iron_dragon.rs2:10"
    },
    {
     "chance": 0.0546875,
@@ -23986,25 +23950,7 @@
     "chance": 0.00390625,
     "table": "dragon_legs_getitem",
     "conditional": false,
-    "src": "scripts/drop tables/scripts/steel_dragon.rs2:10",
-    "items": [
-     {
-      "item": "dragon_platelegs",
-      "count": 1,
-      "chance": 0.001953125,
-      "conditional": false,
-      "path": "dragon_legs_getitem: random(2) then dragon_platelegs 1/2",
-      "src": "scripts/drop tables/scripts/shared_droptables.rs2:40"
-     },
-     {
-      "item": "dragon_plateskirt",
-      "count": 1,
-      "chance": 0.001953125,
-      "conditional": false,
-      "path": "dragon_legs_getitem: random(2) then dragon_plateskirt 1/2",
-      "src": "scripts/drop tables/scripts/shared_droptables.rs2:42"
-     }
-    ]
+    "src": "scripts/drop tables/scripts/steel_dragon.rs2:10"
    },
    {
     "chance": 0.0546875,

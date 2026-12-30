@@ -134,9 +134,6 @@ export function prayerAfterSpiders(points: number, attacks: number): number {
 }
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
-// The tomb and the falls after it take this many points with 10 Hitpoints: about 11 in the tomb, two spider attacks that
-// halve them, the crate trip and the crossing.
-export const WATERFALL_TOMB_PRAYER = 40;
 export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
 }
@@ -785,7 +782,6 @@ try {
         await step(`pfm ${on ? 'on' : 'off'}`, () => s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
     const prayerPoints = (): number => st()?.prayers?.prayerPoints ?? 0;
-    const prayerMax = (): number => s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
     // The East Ardougne altar (loc 409) gives back the prayer that the shadow spiders took.
     const rechargeAtAltar = async (why: string): Promise<void> => {
         if ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43) await fail('cannot restore crossing kit');
@@ -990,13 +986,7 @@ try {
             }
         }
         if (useLooseRailing) {
-            const altarStop = prayerPoints() < Math.min(WATERFALL_TOMB_PRAYER, prayerMax() - 4);
-            // The East Ardougne altar is 34 tiles off the way north.
-            if (altarStop) {
-                await walkKhazardDirect('maze out altar', [{ x: 2561, z: 3242, tol: 4 }]);
-                await rechargeAtAltar('tomb');
-            }
-            await walkKhazardDirect('maze out direct', [...(altarStop ? [] : [{ x: 2561, z: 3242, tol: 4 }]), { x: 2557, z: 3444, tol: 2 }]);
+            await walkKhazardDirect('maze out direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2557, z: 3444, tol: 2 }]);
         } else {
             if (!bolrenExited) await walkMazeLeg('maze out exit', 2502, 3191, 1);
             await walk('maze out', [[2557, 3444, 2]]);
@@ -1062,13 +1052,8 @@ try {
 
     // 6. Key from the crate in the east room, through the fire giant room, key on the puzzle-room door sets 6.
     if (!has(ITEM.baxKey)) {
-        await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        // The search of the crate holds the prayer buttons for 2 ticks, and the skeletons of the room hit for 5 of 10.
-        const crateCover = canPfm() && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
-        try {
-            await dash('falls crate', [[2589, 9887]]);
-            await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
-        } finally { crateCover?.release(); }
+        await dash('falls crate', [[2574, 9873], [2584, 9876], [2589, 9887]]);
+        await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
     // shut by a closed large double door (loc 1516/1519 at 2564-2565,9881, maps/m40_154.jm2). The SDK collision masks
@@ -1143,7 +1128,7 @@ try {
     // A giant can still target the player through the puzzle door. Keep the
     // guard focused on melee through both crossings until the falls exit.
     if (usePfm) {
-        if (process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+        if (process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee);
         else await setPfm(true);
         if (!await waitUntil(s, pfmOn, { timeoutTicks: 4 })) {
             await leaveHall();
@@ -1189,9 +1174,6 @@ try {
     const inPuzzle = () => inBox(2561, 9902, 2570, 9917);
     await step('puzzle door', () => useOnLoc(ITEM.baxKey, LOC.puzzleDoor), inPuzzle, 15, 4);
     if (usePfm && !giantCover) await setPfm(false);
-    // The puzzle room has no monster. Each tick with the prayer on takes a fifth of a point.
-    giantCover?.release();
-    giantCover = undefined;
     milestone(6);
 
     // 7. One rune of each type on each pillar; every use deletes one rune, a repeat only prints "You remember".
@@ -1240,7 +1222,6 @@ try {
         // door2000:287 exits to the ledge, barrel:291 washes safely to2527,3413.
         await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
         console.log(`MILESTONE return-crossing ${T()} ${prayerHp()}`);
-        if (usePfm && process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
         if (giantCover && (!canPfm() || !await waitUntil(s, pfmOn, { timeoutTicks: 4 }))) await fail('unconfirmed melee protection before the return crossing');
         await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
         await dash('return through giant room', [[2568,9891],[2565,9883]]);

@@ -2575,7 +2575,7 @@ export function startDragonLootProtect(s: CombatSession): { release(): void } | 
     const prayerLevel = prayer?.baseLevel ?? prayer?.level ?? 0;
     const points = s.sdk.getState()?.prayers?.prayerPoints ?? 0;
     if (prayerLevel < 43 || points < 1) return null;
-    return protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+    return protectSessionPrayer(s.sdk, PROTECT.melee);
 }
 
 export async function waitDragonLootProtect(

@@ -8,7 +8,6 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { canRelog, finish, getWorld, openBot, relogSession } from '../../packages/core/src/bot';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
-import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { declarePlannedWait } from '../../packages/core/src/status';
@@ -787,9 +786,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
                 else if (!msg && filling) {
                     const r = await fillPlannedWait(q.s, {
                         reason: 'regicide-messenger', until: () => received() || q.dialogOpen() || !!messenger(),
-                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting),
-                        // KEEP_BONES: the dragon bones that a later row worships at the Ectofuntus.
-                        reserve: { ...REGICIDE_PREP_RESERVE, [DRAGON_BONES]: Number(process.env.KEEP_BONES ?? 0) },
+                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting), reserve: REGICIDE_PREP_RESERVE,
                     });
                     filling = r.more;
                     // The filler stood at the bank; the wait stands at its own spot again, as the tested wait did.

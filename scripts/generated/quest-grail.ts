@@ -28,7 +28,7 @@ import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { clientReach } from '../../packages/core/src/reach';
 import type { Session } from '../../packages/core/src/inprocess';
 import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
-
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
 import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { grailPlace } from '../../packages/workers/src/quest/resume';
@@ -67,6 +67,46 @@ export const GRAIL_MELEE_WEAPONS = [1333, 1331, 1329] as const;
 export const GRAIL_EXCALIBUR_SWITCH_HP = 21;
 export function grailMainWeapon(has: (id: number) => boolean): number | undefined {
     return GRAIL_MELEE_WEAPONS.find(has);
+}
+
+export interface GrailTitanPrayerInput {
+    protectOn: boolean;
+    activeOffence: readonly number[];
+    offence: readonly number[];
+    points: number;
+    needFlick: boolean;
+}
+
+/**
+ * Tick-exact zero-drain 3-prayer melee toggles for the Black Knight Titan (<= 4 toggles/tick so +1 attack fits the
+ * 5-input cap, never leaves Protect from Melee (14) off at tick end, and clears prayer_drain when all active prayers
+ * hit 0 in prayer.rs2:30-44).
+ */
+export function grailTitanPrayerOps(i: GrailTitanPrayerInput): { toggles: number[]; flicked: boolean } {
+    if (i.points <= 0) return { toggles: [], flicked: false };
+    if (!i.protectOn) return { toggles: [PFM], flicked: false };
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.needFlick) {
+        if (i.activeOffence.length === 0) {
+            const add = canOffence ? i.offence : [];
+            return { toggles: [PFM, PFM, ...add], flicked: true };
+        }
+        return { toggles: [...i.activeOffence, PFM, PFM], flicked: true };
+    }
+    if (!canOffence) {
+        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
+    }
+    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
+}
+
+/** Whether toggles + optional Excalibur wield + Attack stay within the server's 5-input/tick cap. */
+export function grailTitanAttackCapOk(toggleCount: number, wieldExcalibur: boolean): boolean {
+    return toggleCount + (wieldExcalibur ? 1 : 0) <= 4;
+}
+
+/** Zero-drain 3-prayer flicking requires Protect from Melee (Prayer >= 43), unlocked offence prayers, and > 4 points. */
+export function grailCanFlick(prayerLevel: number, offenceCount: number, points: number): boolean {
+    return prayerLevel >= 43 && offenceCount > 0 && points > 4;
 }
 
 /**
@@ -357,23 +397,75 @@ try {
         const titanPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         const titan = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.titan);
         const beaten = () => q.msgCount(/defeated the black knight titan/i) > 0;
+        const prayerLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
+        const titanOffence = demonOffencePrayers(prayerLevel);
+        const points = () => q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.level ?? 0;
+        const meleeXp = (): number => (q.st()?.skills ?? [])
+            .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+            .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
         try {
             await q.walk('to titan', [{ x: TITAN.x + 2, z: TITAN.z, tol: 1 }]);
             const progressing = grailTitanProgress(), started = q.s.tick();
-            for (let t = 0; !beaten(); t++) {
-                const hp = titan()?.hp, elapsed = q.s.tick() - started;
-                if (!progressing(elapsed, hp)) {
-                    console.log(`TITAN_STOP tick=${elapsed} hp=${hp ?? 'unknown'} excalibur=${worn(ITEM.excalibur)}`);
-                    break;
+            const titanHold = grailCanFlick(prayerLevel, titanOffence.length, points()) ? holdSessionPrayer(q.s.sdk) : undefined;
+            let lastFlick = q.T() - 3;
+            let lastHitTick: number | undefined;
+            let prevXp = meleeXp();
+            try {
+                for (let t = 0; !beaten(); t++) {
+                    const hp = titan()?.hp, elapsed = q.s.tick() - started;
+                    if (!progressing(elapsed, hp)) {
+                        console.log(`TITAN_STOP tick=${elapsed} hp=${hp ?? 'unknown'} excalibur=${worn(ITEM.excalibur)}`);
+                        break;
+                    }
+                    await q.guard('titan');
+                    const curXp = meleeXp();
+                    if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                    const n = titan();
+                    const needExcalibur = !!n && typeof n.hp === 'number' && n.hp <= GRAIL_EXCALIBUR_SWITCH_HP && !worn(ITEM.excalibur) && q.has(ITEM.excalibur);
+                    if (titanHold) {
+                        const active = q.st()?.prayers?.activePrayers;
+                        const activeOffence = titanOffence.filter(p => !!active?.[p]);
+                        const sinceFlick = q.T() - lastFlick;
+                        const swingTicks = worn(ITEM.excalibur) ? 5 : 4;
+                        const onSwingTick = lastHitTick !== undefined && (q.T() - lastHitTick) % swingTicks === 0;
+                        const needFlick = sinceFlick >= 4 || (sinceFlick >= 3 && !onSwingTick);
+                        const ops = grailTitanPrayerOps({
+                            protectOn: !!active?.[PFM],
+                            activeOffence,
+                            offence: titanOffence,
+                            points: points(),
+                            needFlick: !q.dialogOpen() && needFlick,
+                        });
+                        let sentToggles = 0;
+                        if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                            for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                            sentToggles = ops.toggles.length;
+                            if (ops.flicked) lastFlick = q.T();
+                        }
+                        if (needExcalibur && !q.dialogOpen()) {
+                            void q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.excalibur)!, optionIndex: 2, reason: 'SDK' });
+                        }
+                        if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
+                        else if (n && grailTitanAttackCapOk(sentToggles, needExcalibur) && (sentToggles > 0 || needExcalibur || (t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index))) {
+                            const op = n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                            void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
+                        }
+                    } else {
+                        if (needExcalibur) await wield(ITEM.excalibur);
+                        if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
+                        else if (n && t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+                    }
+                    if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)} anim=${q.pos()?.animId ?? ''} me=${q.pos()?.worldX},${q.pos()?.worldZ} pray=${[PFM, 10, 11].map(prayOn).join('/')}`);
+                    await q.waitTicks(1);
                 }
-                await q.guard('titan');
-                const n = titan();
-                const needExcalibur = !!n && typeof n.hp === 'number' && n.hp <= GRAIL_EXCALIBUR_SWITCH_HP && !worn(ITEM.excalibur) && q.has(ITEM.excalibur);
-                if (needExcalibur) await wield(ITEM.excalibur);
-                if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-                else if (n && (needExcalibur || (t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index))) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-                if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)}`);
-                await q.waitTicks(1);
+            } finally {
+                if (titanHold) {
+                    const active = q.st()?.prayers?.activePrayers;
+                    for (const idx of titanOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
+                    titanHold.release();
+                }
             }
             if (!beaten()) await q.fail('titan');
         } finally {

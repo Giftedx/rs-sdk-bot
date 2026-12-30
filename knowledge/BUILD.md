@@ -30,10 +30,9 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - questPoints: 161
 - questLinesSkipped: 0
 - dropTables: 375
-- gearSourceNpc: 16
-- gearSourceQuest: 136
+- gearSourceNpc: 14
+- gearSourceQuest: 132
 - gearSourceClue: 107
-- gearSourceChest: 24
 - gearShopNpcs: 151
 - pickablePlants: 1768
 - doors: 2838
@@ -59,7 +58,7 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - `skills.json`: one row per skill action from the skill dbtables; `xp` is whole XP (content stores tenths). Firemaking rows come from the log objects, herblore rows from `brew_potion.struct`, smelting rows from `smelting.struct`; an anvil row takes `bar_amount` x `xpperbar` of its bar struct. `xp` is `null` where the content holds none (a herblore unfinished potion).
 - `quests.json`: varp, complete value, quest points, and XP only from blocks that set the quest complete across all 77 quests. `takes`: the item ids that the quest folder's scripts delete from the pack (`inv_del(inv, <item>, ...)`, coins left out). `giveSlots`: the pack slots that the folder's gives (`inv_add(inv, <item>, <count>)`, coins left out) can fill: one for a stackable item, the largest count for any other, 28 for a count that is not a literal; capped at 28.
 - `drops.json`: ai_queue3 tables and shared `label:` tables. Chances are per kill out of the roll die. Tables with two rolls are known to sum over 1.
-- `gear-sources.json`: where a wearable item comes from outside a shop stock line. `npc` rows are `inv_add` calls in a script file with an NPC trigger (a coin check above the call is the price; `gate` is the first `if` of the trigger, with its quest when the file is in a quest folder or the text holds a quest varp). A row whose gate names no quest, a free row with no gate, and a call after the loss of another item (an exchange) are left out. `quest` rows are the same calls in a quest folder without a price, or in a `*complete*` queue. `clue` rows are the clue reward procs. A call whose item is a variable gives each item that its block assigns, or the item and the price of each call of its proc. `chest` rows are the pieces of the Barrows chest, with the chance of one chest after all six brothers. `shopNpcs` maps each `owned_shop` NPC to its spawn tiles.
+- `gear-sources.json`: where a wearable item comes from outside a shop stock line. `npc` rows are `inv_add` calls in a script file with an NPC trigger (a coin check above the call is the price; `gate` is the first `if` of the trigger, with its quest when the file is in a quest folder or the text holds a quest varp). A row whose gate names no quest, a free row with no gate, and a call after the loss of another item (an exchange) are left out. `quest` rows are the same calls in a quest folder without a price, or in a `*complete*` queue. `clue` rows are the clue reward procs. `shopNpcs` maps each `owned_shop` NPC to its spawn tiles.
 
 ## Skipped quest lines (condition form not understood)
 

@@ -3,6 +3,5 @@
 import { runRangedDragonsCli } from '../../packages/workers/src/combat/ranged-dragons';
 
 if (import.meta.main) {
-    // A hosted bot has its own arguments in this file only (core/src/host.ts), not in the worker module.
-    await runRangedDragonsCli(process.argv.slice(2));
+    await runRangedDragonsCli();
 }

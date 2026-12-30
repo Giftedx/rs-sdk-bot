@@ -246,12 +246,3 @@ obj_add(npc_coord, $npc_bones, 1, ^lootdrop_duration);
 `, 'sheep.rs2');
     expect(d).toEqual([]);
 });
-
-test('a drop proc that gives an item without a count splits its roll between the two items', () => {
-    const table = `[ai_queue3,bronze_dragon]\nif (random(512) = 0) {\n    obj_add(npc_coord, ~legs_getitem, 1, ^lootdrop_duration);\n}\n`;
-    const proc = `[proc,legs_getitem]()(namedobj)\nif (random(2) = 0) {\n    return(legs);\n}\nreturn(skirt);\n[proc,thread]()(namedobj)\nif (%varp = 1) {\n    return(red);\n}\nreturn(blue);\n`;
-    const drops = parseDrops(table, 'd.rs2'), procs = parseDropProcs(proc, 's.rs2');
-    expandProcItems(drops, procs);
-    expect(drops[0]!.rolls[0]!.items!.map(i => [i.item, i.count, i.chance, i.conditional, i.src])).toEqual([['legs', 1, 1 / 1024, false, 's.rs2:3'], ['skirt', 1, 1 / 1024, false, 's.rs2:5']]);
-    expect(procs.has('thread')).toBe(false);
-});

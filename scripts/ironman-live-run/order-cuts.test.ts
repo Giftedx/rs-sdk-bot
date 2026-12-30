@@ -10,10 +10,9 @@ import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStr
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
-import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
@@ -126,25 +125,6 @@ describe('the cuts of an account order', () => {
             expect(next.pick).toEqual({ pick: 'Herblore', shortXp: 59_708 });
             expect(next.limit).toBeGreaterThan(70_000);
         }
-    });
-
-    test('ecto-bones keeps dragon bones of the camp and worships them between Priest in Peril and Shades of Mort\'ton', () => {
-        for (const cuts of [['ecto-bones'], ['camp-99', 'bone-yard', 'ecto-bones']]) {
-            expect(texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'))).toEqual([`${CAMP_99_STEP} KEEP_BONES=10`]);
-            expect(texts('ranged-dragons', cuts).filter(t => t.includes('arrows-own.ts camp')).every(t => t.match(/CAMP_BONES=0/g)?.length === 1)).toBe(true);
-            // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the ten before.
-            expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('9');
-            const chain = texts('qp-morytania-chain', cuts), ecto = chain.indexOf(ECTO_STEP.text);
-            expect([chain[ecto - 1], chain[ecto + 1]].map(t => /sweep (\w+)/.exec(t!)?.[1])).toEqual(['priestperil', 'mortton']);
-            expect(chain.at(-1)).toBe('scripts/route/morytania-prep.ts exit');
-        }
-        expect(texts('qp-morytania-chain', [])).not.toContain(ECTO_STEP.text);
-        // Without a dragon bone the trip has nothing to worship, and pray-finish stays the way to Prayer 99.
-        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 })).run).toBe(false);
-        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[536, 9]])).run).toBe(true);
-        // A stopped trip can hold its bones as bonemeal.
-        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[4261, 2]])).run).toBe(true);
-        expect(texts('pray-finish', ['ecto-bones'])).toEqual(texts('pray-finish', []));
     });
 
     const NEXT = loadIronmanAccountOrder('HardRockCafe')!, BASE = loadIronmanAccountOrder('HaggisNew')!;
@@ -282,54 +262,6 @@ describe('the cuts of an account order', () => {
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
-    });
-
-    test('tutab-laws buys few laws at Lundail and the rest inside Monkey Madness, with those of the Runecraft row', () => {
-        const cuts = ['early-lundail', 'tutab-laws'], law = (row: string, script: string, own: string[]) => texts(row, own).find(t => t.includes(script))!;
-        expect(lundailRowBuy(cuts).law).toBe(TUTAB_CUT_LUNDAIL_LAWS);
-        expect(lundailRowBuy(cuts).held).toEqual(lundailRowBuy(['early-lundail']).held);
-        expect(law('lundail-runes', 'lundail-laws.ts', cuts)).toContain(`lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} `);
-        expect(parseStep(law('monkey-madness', ' mm ', cuts)).env.MM_LAWS).toBe(String(TUTAB_QUEST_LAWS + RUNECRAFT_LAWS));
-        expect(parseStep(law('monkey-madness', ' mm ', ['early-lundail'])).env).not.toHaveProperty('MM_LAWS');
-        // The alch row and its fallbacks keep the laws of the Runecraft row on top of their own.
-        const total = (own: string[], script: string) => Number(/(?:laws\.ts |LAWS=)(\d+)/.exec(law('magic-alch-lundail', script, own))![1]);
-        for (const script of ['lundail-laws.ts', 'tutab-runes.ts', 'guild-runes.ts']) expect(total(cuts, script) - total(['early-lundail'], script)).toBe(RUNECRAFT_LAWS);
-        const held = (own: string[]) => runeHolds('biohazard', NEXT, planHolds(own)).lawrune!;
-        expect(held(cuts) - held(['early-lundail'])).toBe(RUNECRAFT_LAWS);
-        // The coins that Lundail does not get pay for the laws of Tutab.
-        const saved = lundailShelfCost(563, lundailRowBuy(['early-lundail']).law) - lundailShelfCost(563, TUTAB_CUT_LUNDAIL_LAWS);
-        expect(tutabLawPlan({ want: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, owned: 14, casts: 3, coins: 2_700 + saved, meals: 2_800 }).laws).toBe(95);
-    });
-
-    test('tutab-laws charges the purchase to Monkey Madness, in the schedule and in the funding of the live row', () => {
-        const coins = (row: string, own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === row)!.coins!.cost!;
-        const plain = ['early-lundail'], cuts = [...plain, 'tutab-laws'], want = TUTAB_QUEST_LAWS + RUNECRAFT_LAWS;
-        const laws = (owned: number) => tutabLawPlan({ want, owned, casts: 3, coins: Infinity, meals: 0 }).coins;
-        expect(coins('monkey-madness', cuts) - coins('monkey-madness', plain)).toBe(laws(14));
-        expect(coins('lundail-runes', plain) - coins('lundail-runes', cuts))
-            .toBe(lundailShelfCost(563, lundailRowBuy(plain).law) - lundailShelfCost(563, TUTAB_CUT_LUNDAIL_LAWS));
-        const plan = process.env.IRONMAN_PUBLIC_PLAN;
-        const cost = { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 0 } };
-        const measurements = {
-            slayer: { ...cost, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 }, side: { hitpoints: 1 } },
-            fenkenstrain: { ...cost, ticks: { floor: 76, realistic: 101 } },
-        };
-        const price = (own: string[], owned: number, started = false) => {
-            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: NEXT, measurements, cuts: own });
-            const at = { ...view({ Hitpoints: xpForLevel(76), Magic: xpForLevel(58) }), bankObserved: true, startedQuests: new Set(started ? ['monkey madness'] : []),
-                ownedCounts: new Map([[2357, 1], [1759, 1], [563, owned], [554, 3], [556, 9], [1891, 6], [329, 9]]) };
-            return purchaseCost('monkey-madness', coins('monkey-madness', own), at);
-        };
-        try {
-            // The kit is owned: the meals alone without the cut, and the quest's own reserve for them with the laws.
-            expect(price(plain, 14)).toBe(7 * 212);
-            for (const owned of [14, 50]) expect(price(cuts, owned)).toBe(MM_MEAL_COINS + 3 * MM_GLIDER_TOLL + laws(owned));
-            expect(price(cuts, want + 3)).toBe(7 * 212);
-            // A started quest can be past the shop: no farm for the laws.
-            expect(price(cuts, 14, true)).toBe(coins('monkey-madness', plain));
-        } finally {
-            if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
-        }
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {

@@ -13,7 +13,7 @@ import { isLiveWorld, LIVE_SERVER } from './websocket-proxy';
 
 export { readWorldRoster, type RosterRow };
 
-export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** The other players that leave room for one more: the site counts as free with them. 0 where not named. */ readonly room?: number; /** The deepest Wilderness level of the site: siteBox takes minCombat from it. */ readonly wildLevel?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'all'> };
+export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** The deepest Wilderness level of the site: siteBox takes minCombat from it. */ readonly wildLevel?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'all'> };
 
 // Each box holds the resource tiles with 3 tiles of margin: a player close enough to take the resource on its respawn.
 // heroes-runite: HEROES_RUNITE_ROCKS 2937,9882 and 2941,9884 (workers/src/gather/mining.ts). shilo-gems: the gem rocks
@@ -26,10 +26,6 @@ export const RESOURCE_SITES = {
     'yanille-druids': { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490, level: 0 },
     'taverley-druids': { minX: 2925, maxX: 2941, minZ: 9841, maxZ: 9857, level: 0 },
     'ardougne-druids': { minX: 2556, maxX: 2564, minZ: 3350, maxZ: 3362, level: 0 },
-    // The three blue dragons that the north safespot of Taverley Dungeon shoots (workers/src/combat/ranged-dragons.ts
-    // BLUE_DRAGON_MULTI_SAFE 2904,9808), with the tiles from which other players hit them. The camp is single combat, so a
-    // dragon belongs to the player that hit it last (player_combat.rs2 player_in_combat_check): one dragon for each of three.
-    'blue-dragons': { minX: 2886, maxX: 2916, minZ: 9786, maxZ: 9814, level: 0, room: 2 },
     // The Wilderness Agility course, the way from it to Lundail and the lever, and 110 tiles of land around the course: a
     // running player takes 55 ticks for them, and a safe logout takes about 30. A player at combat 126 killed an Iron Man
     // with 94 Hitpoints there in 10 s, twice.
@@ -134,7 +130,7 @@ export const SITE_GATE_INTERVAL_MS = 30_000;
  * a camper that banks is away for one census: live HaggisAgain logged in after one empty look, found the camper back and
  * lost 97 ticks. Four looks 30 seconds apart cost no board tick.
  */
-export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4, 'bone-yard': 4, 'blue-dragons': 2 };
+export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4, 'bone-yard': 4 };
 /** Names the site that the census found empty just before this login. The runner sets it, and the worker of the site reads it. */
 export const SITE_CLEARED_ENV = 'SITE_CLEARED';
 
@@ -157,8 +153,8 @@ export interface SiteGateOptions {
 }
 
 /**
- * Waits logged out until no more other players than its `room` stand at `site`: SITE_CLEAR_LOOKS such censuses in a row
- * end the gate. A feed failure ends the gate, so the rerun logs
+ * Waits logged out until no other player stands at `site`: SITE_CLEAR_LOOKS censuses in a row with no other player end the
+ * gate. A feed failure ends the gate, so the rerun logs
  * in as it did with no census. At a killer site it takes KILLER_FEED_ERRORS failures in a row. At most `maxMs`.
  */
 export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult> {
@@ -185,7 +181,7 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
             return { end: 'feed-error', samples, waitedMs: now() - start, others, error: String(e instanceof Error ? e.message : e) };
         }
         samples++;
-        empty = others.length > (siteBox(o.site).room ?? 0) ? 0 : empty + 1;
+        empty = others.length ? 0 : empty + 1;
         if (empty >= (SITE_CLEAR_LOOKS[o.site] ?? 1)) return { end: 'clear', samples, waitedMs: now() - start, others };
         if (now() - start + intervalMs > maxMs) return { end: 'timeout', samples, waitedMs: now() - start, others };
         await o.sleep(intervalMs);

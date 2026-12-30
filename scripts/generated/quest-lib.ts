@@ -2004,8 +2004,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return name;
     };
     const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
-    const protectPrayer = (prayerIndex: number, mode?: 'steady'): { release(): void } =>
-        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex, mode) : { release() {} };
+    const protectPrayer = (prayerIndex: number): { release(): void } =>
+        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => {

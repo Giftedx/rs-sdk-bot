@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
-import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
+import { readFileSync } from 'node:fs';
 import { sweepPlanShortcut } from '../../packages/workers/src/quest/sweep-travel';
 
 test('block 8 takes the spirit-tree legs only when the bot is far from the Thrantax symbol', () => {
@@ -121,22 +120,4 @@ test('inline Merlin dialog burst plans match RS2 page and choice counts with ent
     expect(source).toContain('/spare my son/i.test(dlgText())');
     expect(source).toContain('/my family and i are starving/i.test(dlgText())');
     expect(source).toContain('/mighty spirit appears/i.test(dlgText())');
-});
-
-test('block 7 takes the words from the one altar of the map that gives them', async () => {
-    const source = readFileSync('scripts/generated/quest-merlin.ts', 'utf8');
-    // [oploc2,thrantaxaltar] gives the words. The other Chaos altars (411) have no Check option.
-    expect(source).toContain('const ALTAR = PRAYER_ALTARS.find(a => a.id === 61)!;');
-    const maps = 'vendor/rs-sdk/server/content/maps', placed: { x: number; z: number; level: number }[] = [];
-    for (const file of readdirSync(maps)) {
-        const square = /^m(\d+)_(\d+)\.jm2$/.exec(file);
-        if (!square) continue;
-        for (const m of readFileSync(`${maps}/${file}`, 'utf8').matchAll(/^(\d) (\d+) (\d+): 61 10(?: \d)?\r?$/gm))
-            placed.push({ x: Number(square[1]) * 64 + Number(m[2]), z: Number(square[2]) * 64 + Number(m[3]), level: Number(m[1]) });
-    }
-    const altar = PRAYER_ALTARS.find(a => a.id === 61)!;
-    expect(placed).toEqual([{ x: altar.x, z: altar.z, level: altar.level }]);
-    const pf = await import('../../vendor/rs-sdk/sdk/pathfinding');
-    pf.initPathfinding();
-    expect(pf.findLongPath(0, 3213, 3424, altar.stand.x, altar.stand.z, 500).at(-1)).toMatchObject({ x: altar.stand.x, z: altar.stand.z });
 });

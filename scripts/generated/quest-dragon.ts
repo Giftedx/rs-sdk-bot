@@ -21,7 +21,9 @@
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
@@ -143,31 +145,44 @@ try {
         await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 3);
     };
     // Melee kill of the NPC with this config id; then its drop `drop` is picked up.
-    const kill = async (label: string, id: number, drop?: number, ticks = 200, boss = false): Promise<void> => {
+    const kill = async (label: string, id: number, drop?: number, ticks = 200, flickBoss = false): Promise<void> => {
         if (drop && q.has(drop)) return;
         if (!npcId(id)) await q.waitUntil(() => !!npcId(id), 20);
         const n0 = npcId(id);
         if (!n0) await q.fail(`${label}: no npc ${id}`);
+        const flick = flickBoss
+            ? createMeleeBossFlick({
+                tick: () => q.T(),
+                st: () => q.st() as any,
+                togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+                holdPrayer: () => holdSessionPrayer(q.s.sdk),
+            })
+            : null;
         let moves = 0;
-        for (let t = 0; t < ticks; t++) {
-            await q.guard(label);
-            if (drop && ground(drop)) break;
-            const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
-            if (!n || n.id !== id) break;
-            const clear = boss && moves < 3 ? elvargBlocked(n, q.pos()) : null;
-            if (clear) {
-                moves++;
-                await q.walk('Elvarg contact past the skull', [{ ...clear, tol: 0 }]);
-                console.log('DRAGON_CONTACT again');
-                await attack(n);
+        try {
+            for (let t = 0; t < ticks; t++) {
+                await q.guard(label);
+                if (drop && ground(drop)) break;
+                const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
+                if (!n || n.id !== id) break;
+                const clear = flickBoss && moves < 3 ? elvargBlocked(n, q.pos()) : null;
+                if (clear) {
+                    moves++;
+                    await q.walk('Elvarg contact past the skull', [{ ...clear, tol: 0 }]);
+                    console.log('DRAGON_CONTACT again');
+                    await attack(n);
+                }
+                const dialog = q.dialogOpen();
+                if (dialog && flick) {
+                    const d: any = q.s.sdk.getDialog();
+                    if (!d?.isWaiting) void q.s.sdk.sendClickDialog(0);
+                }
+                const toggled = flick ? flick.tick(dialog) : false;
+                if (!dialog && (toggled || (t % 4 === 0 && !q.engaged(n)))) await attack(n);
+                await q.waitTicks(1);
             }
-            const dialog = q.dialogOpen();
-            if (dialog && boss) {
-                const d: any = q.s.sdk.getDialog();
-                if (!d?.isWaiting) void q.s.sdk.sendClickDialog(0);
-            }
-            if (!dialog && t % 4 === 0 && !q.engaged(n)) await attack(n);
-            await q.waitTicks(1);
+        } finally {
+            flick?.release();
         }
         if (drop) {
             await q.waitUntil(() => !!ground(drop), 6);

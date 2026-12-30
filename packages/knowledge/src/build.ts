@@ -15,13 +15,13 @@ import { buildDbTables } from './dbtables';
 import { buildSkillActions } from './skills';
 import { buildQuests, parseConstants, questJournalLabel } from './quests';
 import { parseDrops, parseDropProcs, expandProcItems } from './drops';
-import { parseBarrowsChest, parseScriptSources, parseShopNpcs, questNames, type GearSources } from './gear-sources';
+import { parseScriptSources, parseShopNpcs, questNames, type GearSources } from './gear-sources';
 
 interface Door { id: number; loc: string; x: number; z: number; level: number; angle?:number; shape?:number;open?:OpenDoorVariant; kind: DoorKind; need?: DoorNeed; trigger: string; src: string }
 
 const root = contentRoot();
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
-const filesByExt = listConfigFilesByExt(['.obj', '.rs2', '.param', '.npc', '.inv', '.loc', '.dbtable', '.dbrow', '.struct', '.varp', '.constant', '.enum'], root);
+const filesByExt = listConfigFilesByExt(['.obj', '.rs2', '.param', '.npc', '.inv', '.loc', '.dbtable', '.dbrow', '.struct', '.varp', '.constant'], root);
 const blockCache = new Map<string, ConfigBlock[]>();
 const blocksOf = (ext: string): ConfigBlock[] => {
     let cached = blockCache.get(ext);
@@ -176,15 +176,10 @@ for (const d of doors) doorKinds[d.kind] = (doorKinds[d.kind] ?? 0) + 1;
 const questListFile = 'scripts/player/interfaces/questlist.if';
 const questListNames = new Map(parseConfigs(read(questListFile), questListFile).filter(b => b.props.buttontype?.[0] === 'normal' && b.props.text?.[0]).map(b => [b.name, questJournalLabel(b.name, b.props.text![0]!)] as const));
 const spawnsByNpc = new Map(npcs.map(n => [n.debugname, n.spawns.map(s => ({ x: s.x, z: s.z, level: s.level }))] as const));
-const gearIds = new Map(gear.map(g => [g.debugname, g.id] as const)), constantValues = new Map([...questConstants].map(([k, v]) => [k, v.value]));
-const scriptSources = parseScriptSources(scriptFiles, gearIds, questNames(quests.quests, questListNames), constantValues);
+const scriptSources = parseScriptSources(scriptFiles, new Map(gear.map(g => [g.debugname, g.id] as const)), questNames(quests.quests, questListNames));
 const gearSources: GearSources = {
     ...scriptSources,
     npc: scriptSources.npc.map(r => ({ ...r, at: spawnsByNpc.get(r.npc) ?? [] })),
-    chest: parseBarrowsChest(scriptFiles, blocksOf('.enum'), gearIds, constantValues, loc => {
-        const id = locIds.get(loc.replace(/_open$/, '_closed'));
-        return locSpawns.filter(l => l.id === id).map(l => ({ x: l.x, z: l.z, level: l.level }));
-    }),
     shopNpcs: parseShopNpcs(npcBlocks, name => spawnsByNpc.get(name) ?? []),
 };
 
@@ -237,7 +232,6 @@ const counts = {
     gearSourceNpc: gearSources.npc.length,
     gearSourceQuest: gearSources.quest.length,
     gearSourceClue: gearSources.clue.length,
-    gearSourceChest: gearSources.chest.length,
     gearShopNpcs: gearSources.shopNpcs.length,
     pickablePlants: Object.values(pickables).reduce((n, p) => n + p.tiles.length, 0),
     doors: doors.length,
@@ -265,7 +259,7 @@ writeFileSync(join(out, 'BUILD.md'), [
     '- `skills.json`: one row per skill action from the skill dbtables; `xp` is whole XP (content stores tenths). Firemaking rows come from the log objects, herblore rows from `brew_potion.struct`, smelting rows from `smelting.struct`; an anvil row takes `bar_amount` x `xpperbar` of its bar struct. `xp` is `null` where the content holds none (a herblore unfinished potion).',
     '- `quests.json`: varp, complete value, quest points, and XP only from blocks that set the quest complete across all ' + quests.quests.length + ' quests. `takes`: the item ids that the quest folder\'s scripts delete from the pack (`inv_del(inv, <item>, ...)`, coins left out). `giveSlots`: the pack slots that the folder\'s gives (`inv_add(inv, <item>, <count>)`, coins left out) can fill: one for a stackable item, the largest count for any other, 28 for a count that is not a literal; capped at 28.',
     '- `drops.json`: ai_queue3 tables and shared `label:` tables. Chances are per kill out of the roll die. Tables with two rolls are known to sum over 1.',
-    '- `gear-sources.json`: where a wearable item comes from outside a shop stock line. `npc` rows are `inv_add` calls in a script file with an NPC trigger (a coin check above the call is the price; `gate` is the first `if` of the trigger, with its quest when the file is in a quest folder or the text holds a quest varp). A row whose gate names no quest, a free row with no gate, and a call after the loss of another item (an exchange) are left out. `quest` rows are the same calls in a quest folder without a price, or in a `*complete*` queue. `clue` rows are the clue reward procs. A call whose item is a variable gives each item that its block assigns, or the item and the price of each call of its proc. `chest` rows are the pieces of the Barrows chest, with the chance of one chest after all six brothers. `shopNpcs` maps each `owned_shop` NPC to its spawn tiles.',
+    '- `gear-sources.json`: where a wearable item comes from outside a shop stock line. `npc` rows are `inv_add` calls in a script file with an NPC trigger (a coin check above the call is the price; `gate` is the first `if` of the trigger, with its quest when the file is in a quest folder or the text holds a quest varp). A row whose gate names no quest, a free row with no gate, and a call after the loss of another item (an exchange) are left out. `quest` rows are the same calls in a quest folder without a price, or in a `*complete*` queue. `clue` rows are the clue reward procs. `shopNpcs` maps each `owned_shop` NPC to its spawn tiles.',
     '',
     '## Skipped quest lines (condition form not understood)',
     '',

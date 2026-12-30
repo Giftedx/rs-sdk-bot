@@ -149,7 +149,7 @@ The CLI marks every lever safe: `AGENTS.md` authorizes all gameplay techniques. 
     logout tick is counted.
 - **No other dual-XP action** except superheat (Magic + Smithing, already a variant row) and combat (style +
   Hitpoints).
-  - No barbarian fishing, combination runes or bone-on-altar exists in this revision.
+  - No barbarian fishing, combination runes, ectofuntus or bone-on-altar exists in this revision.
   - Knife on log gives Fletching XP (`C/skill_fletching/scripts/cut_logs.rs2`), but Fletching is done first anyway.
 - **Item and spell actions cancel melee.** OpHeld, OpHeldU and OpHeldT call `clearPendingAction`
   (`E/network/game/client/handler/OpHeldHandler.ts:55`, `OpHeldUHandler.ts:86`, `OpHeldTHandler.ts:57`). So the player cannot enchant or bury between melee swings without losing the interaction. Auto-retaliate

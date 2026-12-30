@@ -297,7 +297,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             } : null,
         }));
     }
-    // Prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
+    // Free prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
     // turns the guard off, PRAYER_OFFENCE=0 turns its Strength and Attack prayers off.
     if (guardTables) {
         const rivalStyles = new prayerMod!.RivalStyles();

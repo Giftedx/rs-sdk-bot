@@ -40,7 +40,7 @@ import { hasPlainFood, PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
-import { meleeGap, PROTECT, protectSessionPrayer, pulseCoversMelee } from './prayer-guard';
+import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
 import { allFoodIds, consumeInputDelayMap, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
@@ -579,7 +579,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const activePrayers: readonly boolean[] | undefined = prayers?.activePrayers;
             const styleProtected = (style: AttackStyle): boolean =>
                 hasPrayerPts && (
-                    (style === 'melee' && (activePrayers?.[14] === true || pulseCoversMelee(s.sdk)))
+                    (style === 'melee' && activePrayers?.[14] === true)
                     || (style === 'ranged' && activePrayers?.[13] === true)
                     || (style === 'magic' && activePrayers?.[12] === true)
                 );
@@ -820,7 +820,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const fresh = lastHp === undefined ? 0 : lastHp - h.hp;
             const biggest = drops.reduce((most, d) => Math.max(most, d.damage), fresh);
             const covered = (): boolean => fresh <= 0 && s.tick() - Math.max(lastDropTick, lastPoisonTick) >= COVERED_TICKS
-                && (st.prayers?.prayerPoints ?? 0) > 0 && (pulseCoversMelee(s.sdk) || Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true));
+                && (st.prayers?.prayerPoints ?? 0) > 0 && Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true);
             return h.hp > Math.max(floorLine(biggest), h.max / 2) && (holdsFood(st) || covered());
         },
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,

@@ -373,8 +373,6 @@ export async function combatTrip(
         cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number };
         /** A blue trip that starts on its safespot fights at once and banks only on the way out (blueTripResumes). */
         resumeAtSafe?: boolean;
-        /** True when the fight ended for a logged-out rest: the account stays on its safespot, and the next login resumes there. */
-        stay?: () => boolean;
     },
 ) {
     const home = TRIP_HOMES[o.home ?? 'varrock'];
@@ -703,7 +701,7 @@ export async function combatTrip(
     } catch (e) {
         failure = String(e);
     } finally {
-        if (alive() && !(kind === 'blue' && !failure && o.stay?.())) {
+        if (alive()) {
             try {
                 if (kind === 'kbd' && inKbdEntrancePit(state()?.player ?? undefined)) {
                     await leaveKbdEntrancePit({

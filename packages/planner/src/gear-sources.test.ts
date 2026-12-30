@@ -99,12 +99,3 @@ test('quest, craft, drop and clue sources come from the content tables', () => {
     expect(kinds(hide.id).has('craft')).toBe(true);
     expect(gearSources(item(1731), ctx()).find(s => s.kind === 'drop')).toMatchObject({ npc: 'kalphite_flyingqueen' }); // Amulet of power
 });
-
-test('a Barrows piece names the chest, and stays a goal: no worker opens the chest', () => {
-    const body = item(4720), found = gearSources(body, ctx());
-    expect(found).toEqual([{ kind: 'chest', place: 'Barrows', chance: 7 / 102 / 24, src: 'scripts/minigames/game_barrows/configs/barrows.enum:12' }]);
-    const levels = { attack: 99, strength: 99, defence: 99, hitpoints: 99 };
-    const got = selectProgressiveLoadout('melee', [], levels, ['Dragon Slayer'], { market: {} }).upgrades.body;
-    expect(got?.goal?.sources.map(s => s.kind)).toEqual(['chest']);
-    expect(got?.acquirableUpgrade?.sources.some(s => s.kind === 'chest')).toBe(false);
-});

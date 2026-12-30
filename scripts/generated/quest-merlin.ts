@@ -9,8 +9,7 @@
 // Route: Camelot knights; the Catherby crate (merlincrate_empty 63 at 2801,3442) carries the player into Keep Le Faye
 // (2778,3401); Sir Mordred on level 2; the keep crate (merlincrate_empty2 64 at 2779,3401,1) goes back to Catherby;
 // the candle maker; Falador teleport, the Lady of the Lake (Taverley); the jeweller's door in Port Sarim (59 at
-// 3016,3246) and the beggar; Varrock teleport, the chaos altar south-east of Varrock (thrantaxaltar 61, the only
-// altar with the words);
+// 3016,3246) and the beggar; Varrock teleport, the chaos altar (thrantaxaltar 61 at 3239,3608, Wilderness);
 // Camelot teleport, bat bones dropped on the magic symbol (2780,3515) with the lit black candle; Excalibur on the
 // crystal (62 at 2767,3493, level 2); King Arthur.
 // Helper items (tradeable): bucket of wax (30), bat bones (530), bread (2309), tinderbox (590), runes.
@@ -20,7 +19,6 @@
 // bound) and 9 for 6 (Merlin free: King Arthur only). %arthur 4 covers milestones 4-7, so at MC_FROM 4 a held candle
 // skips the candle maker, a held Excalibur skips the Lady, and the journal's chaos altar line skips the altar.
 import { openQuest, readQuestJournalStage } from './quest-lib';
-import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { questFlags } from '../../packages/core/src/quest-status';
 
 const ARTHUR = { x: 2764, z: 3515 };
@@ -33,7 +31,7 @@ const MORDRED = { x: 2769, z: 3403 };                     // level 2
 const CANDLE_MAKER = { x: 2800, z: 3439 };
 const LADY = { x: 2924, z: 3405 };
 const JEWELLER_DOOR = { x: 3016, z: 3246 };
-const ALTAR = PRAYER_ALTARS.find(a => a.id === 61)!;
+const ALTAR = { x: 3239, z: 3608 };
 const SYMBOL = { x: 2780, z: 3515 };
 const KHAZARD_SYMBOL_MID = { x: 2681, z: 3418 };
 /** Within this many tiles of the symbol the bot walks there instead of the spirit-tree legs. */
@@ -58,7 +56,7 @@ const MERLIN_THRANTAX_POST_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as co
 const NPC = { mordred: 247 };
 const PFM = 14;
 
-const q = await openQuest({ cap: 5000, eatAt: 60, food: [ITEM.food], reservedFood: { [ITEM.bread]: 1 }, lumbridgeOk: false, burst: true });
+const q = await openQuest({ cap: 5000, eatAt: 60, food: [ITEM.food], reservedFood: { [ITEM.bread]: 1 }, lumbridgeOk: false, burst: true, wildernessThreat: true });
 try {
     const FROM = q.stageFrom('MC_FROM');
     console.log(`MC_FROM ${FROM}`);
@@ -223,19 +221,22 @@ try {
         if (FROM >= 8) await tele('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
     }
 
-    // 7. The chaos altar: op 2 gives the words (bit 0).
+    // 7. The chaos altar north of Varrock: op 2 gives the words (bit 0).
     if (FROM < 7 && !altarWords) {
         if (q.canCast('magic:varrock_teleport')) {
             await tele('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await setPfm(true);
         } else {
-            await q.travel('to chaos altar travel', { ...ALTAR.stand, tol: 2 });
+            await setPfm(true);
+            await q.travel('to chaos altar travel', { x: ALTAR.x, z: ALTAR.z - 2, level: 0, tol: 2 });
         }
-        await q.walk('to chaos altar', [{ x: ALTAR.stand.x, z: ALTAR.stand.z, tol: 1 }]);
+        await q.walk('to chaos altar', [{ x: ALTAR.x, z: ALTAR.z - 2, tol: 2 }]);
         const altar = () => q.findLoc(l => l.id === 61) ?? { id: 61, x: ALTAR.x, z: ALTAR.z };
         await q.step('chaos altar', () => { const a: any = altar(); return q.opLoc(a, a.optionsWithIndex ? q.opIndex(a, /check/i) : 2); }, () => q.dialogOpen() || q.sawText(/snarthon/i), 10, 3);
         const seen = q.sawText(/snarthon/i) || /snarthon/i.test(JSON.stringify(q.s.sdk.getDialog() ?? {}));
         await q.converse([], () => !q.dialogOpen(), 5);
         if (!seen && !q.sawText(/snarthon/i)) await q.fail(`chaos altar: msgs=${(q.st()?.gameMessages ?? []).slice(-3).map((m: any) => m.text).join(' / ')}`);
+        await setPfm(false);
         await ms(7);
     }
 

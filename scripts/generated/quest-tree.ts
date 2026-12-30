@@ -11,7 +11,8 @@
 // TREE_FROM=<stage> starts later (debug presets with varp 111 set). On a started journal the quest sweep reads the stage
 // from the journal, and the script goes on where the account stands (packages/workers/src/quest/resume.ts treePlace).
 import { openQuest } from './quest-lib';
-import { TREE_WALL_EXIT_Z, treeWallCutsceneDelay } from '../../packages/workers/src/quest/mm-helpers';
+import { canUseMeleeProtectFlick, holdSessionPrayer, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
+import { demonOffencePrayers, TREE_WALL_EXIT_Z, treeWallCutsceneDelay } from '../../packages/workers/src/quest/mm-helpers';
 import { treePlace } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
@@ -147,15 +148,13 @@ try {
     // 6. Over the crumbled wall, the chest, out by the stronghold door (it opens from the north side). At 6 the chest gives
     // a lost orb again, and a run that stopped inside still has the way out to go.
     if (stage() < 6 || (stage() === 6 && (inside() || !q.has(ITEM.orb)))) {
-        // The troopers (2502-2516,3233-3246) stand on the way: the prayer goes on before the walk through them. It stays on until
-        // the door out: the server drops a prayer button during the script of the wall (quest_tree.rs2:52-67, 12 ticks, then the
-        // commander hits for up to 12) and during a ladder. That is about 60 ticks, 12 points.
+        // The troopers (2502-2516,3233-3246) stand on the way: the prayer goes on before the walk through them.
         await setPfm(true);
-        const strongholdPfm = q.protectPrayer(PFM, 'steady');
+        let strongholdPfm = q.protectPrayer(PFM);
         try {
         if (!inside()) {
             await q.walk('to wall', [{ x: WALL.x, z: WALL.z - 1, tol: 1 }]);
-            if (points() > 0) await q.waitUntil(pfmOn, 3);
+            strongholdPfm.release();
             const wall = () => q.findLoc(l => l.x === WALL.x && l.z === WALL.z && (l.optionsWithIndex ?? []).length > 0);
             // The wall op opens a mesbox, ~agility_exactmove to z=3254, p_teleport to z=3255, and runs a 7t cutscene if
             // Khazard Commander is within 4 tiles (quest_tree.rs2:50-65).
@@ -187,6 +186,8 @@ try {
         }
         if (!q.has(ITEM.orb)) {
             if (place() !== 'loft') await q.climb('ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 2), /climb-up/i, () => q.lvl() === 1);
+            strongholdPfm.release();
+            strongholdPfm = q.protectPrayer(PFM);
             const chest = () => named(/chest/i, CHEST, 2);
             if (!chest()) console.log(`WARN no chest: ${q.locs().slice(0, 15).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);
             // Open swaps chestclosed_khazard to chestopen_khazard; Search adds the orb before its mesbox (quest_tree.rs2:70-86).
@@ -261,20 +262,73 @@ try {
         // A cast every 5 ticks (spell attack delay), or melee with no cast runes (quest-lib fireBlow). A level-up page
         // blocks the blow: it is clicked first, and the blow goes the tick after it closes, not at the next fixed 5-tick
         // slot (one test run lost about 300 ticks to that). Melee needs more ticks than a cast, so the loop allows 1,200.
+        const meleeOffence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
+        const meleeXp = (): number => (q.st()?.skills ?? [])
+            .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+            .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+        let meleeHold: { release(): void } | undefined;
+        let lastFlick = q.T();
+        let lastHitTick: number | undefined;
+        let prevXp = meleeXp();
         let casts = 0, blows = 0;
-        for (let t = 0; t < 1200 && !q.has(ITEM.orbs); t++) {
-            await q.guard('warlord');
-            if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
-            await keepPrayer();
-            const n = wl();
-            if (!pfmOn() && points() > 0) await setPfm(true);
-            if (n && !q.dialogOpen()) {
-                const b = await q.fireBlow(n);
-                if (b === 'cast') casts++;
-                else if (b === 'melee') blows++;
+        try {
+            for (let t = 0; t < 1200 && !q.has(ITEM.orbs); t++) {
+                await q.guard('warlord');
+                if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
+                await keepPrayer();
+                const curXp = meleeXp();
+                if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                const n = wl();
+                if (meleeHold) {
+                    const active = prayers()?.activePrayers;
+                    const activeOffence = meleeOffence.filter(p => !!active?.[p]);
+                    const ops = meleeProtectPrayerOps({
+                        protectOn: !!active?.[PFM],
+                        activeOffence,
+                        offence: meleeOffence,
+                        points: points(),
+                        needFlick: !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T()),
+                    });
+                    if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                        for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                        if (ops.flicked) lastFlick = q.T();
+                        if (n && !q.dialogOpen()) {
+                            const op = (n as any).optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                            void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
+                            blows++;
+                        }
+                    } else if (n && !q.dialogOpen()) {
+                        const b = await q.fireBlow(n);
+                        if (b === 'cast') casts++;
+                        else if (b === 'melee') blows++;
+                    }
+                } else {
+                    if (!pfmOn() && points() > 0) await setPfm(true);
+                    if (n && !q.dialogOpen()) {
+                        const b = await q.fireBlow(n);
+                        if (b === 'cast') casts++;
+                        else if (b === 'melee') {
+                            blows++;
+                            if (casts === 0 && canUseMeleeProtectFlick(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0, meleeOffence, points())) {
+                                meleeHold = holdSessionPrayer(q.s.sdk);
+                                lastFlick = q.T() - 3;
+                            }
+                        }
+                    }
+                }
+                if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
+                await q.waitTicks(1);
             }
-            if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
-            await q.waitTicks(1);
+        } finally {
+            if (meleeHold) {
+                if (!q.dialogOpen()) {
+                    const active = prayers()?.activePrayers;
+                    for (const idx of meleeOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
+                }
+                meleeHold.release();
+            }
         }
         if (!q.has(ITEM.orbs)) await q.fail('warlord: no orbs');
         console.log(`NOTE warlord down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);

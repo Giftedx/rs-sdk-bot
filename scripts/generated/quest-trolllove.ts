@@ -11,6 +11,8 @@
 // The Trollheim teleport (from Eadgar's Ruse) brings the bot back from the foot of the slope and from Arrg's fight.
 // TR_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
+import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
 
 const ITEM = { swampTar: 1939, wax: 30, sled: 4083, sledWaxed: 4084, sledWax: 4085, flower: 4086, scimitar: 1333, shield: 1201 };
@@ -305,22 +307,33 @@ try {
             if (z() > 4000) await q.fail('arrg talk');
             await closeDlg();
             await q.strengthStyle('arrg');
+            const flick = createMeleeBossFlick({
+                st: () => q.st() as any,
+                tick: () => q.T(),
+                holdPrayer: () => holdSessionPrayer(q.s.sdk),
+                togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+            });
             let seen = false, gone = 0, lastAtk = -10;
             const t1 = q.T();
-            while (gone < 1 && q.T() - t1 < 500) {
-                await q.guard('arrg');
-                if (q.dialogOpen()) { await closeDlg(); continue; }
-                const n = q.npc(/^arrg$/i);
-                if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
-                seen = true; gone = 0;
-                const attackOp = (n.optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex;
-                if (attackOp === undefined && n.distance > 6) { await q.waitTicks(1); continue; }
-                const engaged = q.pos()?.combat?.targetIndex === n.index;
-                if (!engaged && q.T() - lastAtk >= 2) {
-                    lastAtk = q.T();
-                    void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp ?? 2, reason: 'SDK' });
+            try {
+                while (gone < 1 && q.T() - t1 < 500) {
+                    await q.guard('arrg');
+                    if (q.dialogOpen()) { if (flick.release()) await q.waitTicks(1); await closeDlg(); continue; }
+                    const n = q.npc(/^arrg$/i);
+                    if (!n) { flick.release(); if (seen) gone++; await q.waitTicks(1); continue; }
+                    seen = true; gone = 0;
+                    const attackOp = (n.optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex;
+                    if (attackOp === undefined && n.distance > 6) { flick.release(); await q.waitTicks(1); continue; }
+                    const toggled = flick.tick(q.dialogOpen());
+                    const engaged = q.pos()?.combat?.targetIndex === n.index;
+                    if (toggled || (!engaged && q.T() - lastAtk >= 2)) {
+                        lastAtk = q.T();
+                        void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp ?? 2, reason: 'SDK' });
+                    }
+                    await q.waitTicks(1);
                 }
-                await q.waitTicks(1);
+            } finally {
+                flick.release();
             }
             if (gone < 1) await q.fail('arrg');
             q.milestone(40);

@@ -134,9 +134,6 @@ export const insideRuneAltar = (a: RuneAltar, p: { worldX: number; worldZ: numbe
         : !!p && p.level === a.inside.level && Math.floor(p.worldX / 64) === Math.floor(a.inside.x / 64) && Math.floor(p.worldZ / 64) === 75;
 
 const RUNE_ALTARS_BY_XP_DESC: readonly RuneAltar[] = [...RUNE_ALTARS].sort((a, b) => b.xp - a.xp);
-/** The tile where the portal of the altar around `p` leads, or undefined outside the altars. */
-export const altarExit = (p: { worldX: number; worldZ: number; level: number }): Tile | undefined => ALL_ALTARS.find(a => insideRuneAltar(a, p))?.outside;
-
 export const ALL_ALTARS_BY_NAME = new Map<string, RuneAltar>(ALL_ALTARS.map(a => [a.name, a]));
 
 export function chooseRuneAltar(level: number, owned: ReadonlySet<number>, forced?: string): { altar?: RuneAltar; wanted: string[] } {

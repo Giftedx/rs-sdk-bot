@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../../core/src/bot';
-import { componentId } from '../../core/src/logout';
 import { BORROWED_FROM, loginWaitOf, markRelogEnded } from '../../core/src/relog-chain';
-import { atGlassStop, EMPTY_SEAWEED_RELOGS, entranaBlowPlan, entranaOrbXp, ENTRANA_HOUSE_RANGE_LOC, ENTRANA_SHORE_SPAWNS, entranaCycleSeaweed, entranaEmptyShore, entranaSweepTarget, glassLevelUpStep, SEAWEED_RESPAWN_TICKS } from '../src/bank-artisan/crafting';
+import { atGlassStop, EMPTY_SEAWEED_RELOGS, ENTRANA_HOUSE_RANGE_LOC, ENTRANA_SHORE_SPAWNS, entranaCycleSeaweed, entranaEmptyShore, entranaSweepTarget, glassLevelUpStep, SEAWEED_RESPAWN_TICKS } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
     entranaBatchTarget,
@@ -88,32 +87,6 @@ test('a level-up banner during glassblowing restarts the batch with no continue 
     expect(glassLevelUpStep(null, true, true, undefined)).toBe('none');
 });
 
-test('the orb that has to stay is the last glass, and the lenses before it leave XP for it', () => {
-    const plan = (held: number, remaining: number, needsOrb: boolean, level = 89) => {
-        const p = entranaBlowPlan({ level, held, remaining, needsOrb });
-        return [p.product.id, p.want];
-    };
-    expect(plan(18, 100, true)).toEqual([4542, 18]);
-    expect(plan(18, 12, true)).toEqual([4542, 11]);
-    expect(plan(7, 1, true)).toEqual([567, 1]);
-    expect(plan(18, 12, false)).toEqual([4542, 12]);
-    expect(plan(18, 12, true, 46)).toEqual([567, 12]);
-    // A lens gives more XP than an orb. With 1 lens to the target the run would stop without its orb, so the orb comes first.
-    const lens = entranaGlassProduct(89).blowXp;
-    const near = (remaining: number, held: number, left: number): [number, number] => {
-        const p = entranaBlowPlan({ level: 89, held, remaining, needsOrb: true, left });
-        return [p.product.id, p.want];
-    };
-    expect(near(2, 7, lens)).toEqual([567, 1]);
-    expect(near(2, 1, lens)).toEqual([567, 1]);
-    expect(near(5, 7, 4 * lens)).toEqual([4542, 3]);
-    expect(near(5, 7, 4 * lens + 1)).toEqual([4542, 4]);
-    expect(near(5, 3, 4 * lens)).toEqual([4542, 3]);
-    expect(entranaOrbXp(89, true)).toBe(62.5);
-    expect(entranaOrbXp(89, false)).toBe(0);
-    expect(entranaOrbXp(46, true)).toBe(0);
-});
-
 test('entranaGlassOptions and entranaGlassProduct validate bounds and select highest unlocked glass product', () => {
     expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ maximum: 10, targetLevel: undefined, bucketCount: 10, members: true, returnPort: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', BUCKETS: '10' })).toMatchObject({ maximum: undefined, targetLevel: 99, bucketCount: 10 });
@@ -122,11 +95,9 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     for (const bad of [{ MAX_MAKE: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '14' }, { BUCKETS: '15' }, { CAP: '0' }]) {
         expect(() => entranaGlassOptions(bad)).toThrow('invalid entrana glass');
     }
-    expect(entranaGlassProduct(1)).toMatchObject({ id: 1919, menu: 'glass_crafting:com_15', totalXp: 937.5 });
-    expect(entranaGlassProduct(33)).toMatchObject({ id: 229, menu: 'glass_crafting:shield', totalXp: 1375 });
-    expect(entranaGlassProduct(46)).toMatchObject({ id: 567, menu: 'glass_crafting:com_11', totalXp: 1812.5 });
-    expect(entranaGlassProduct(49)).toMatchObject({ id: 4542, menu: 'glass_crafting:com_27', totalXp: 1875 });
-    expect(entranaGlassProduct(89, true).id).toBe(567);
+    expect(entranaGlassProduct(1)).toMatchObject({ id: 1919, letter: 'a', totalXp: 937.5 });
+    expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
+    expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
     expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false, relogRespawn: false, keepOrb: false });
     expect(entranaGlassOptions({ MEMBERS: '1', SEAWEED_RELOG: '1' })).toMatchObject({ waitRespawn: false, relogRespawn: true, seaweedBatch: 10 });
@@ -142,13 +113,13 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
 });
 
 test('entranaBatchTarget and entranaRemainingBlowCount size the final cycle to keep 1 unblown Molten glass (1775)', () => {
-    // s7 alignment (remXp=15,000): 9 smelts (+4,500) + 8 blows (+11,000) reaches 99 with 1 unblown molten glass left.
+    // s7 alignment (remXp=15,000): 9 smelts (+4,500) + 8 blows (+10,500) reaches 99 with 1 unblown molten glass left.
     expect(entranaBatchTarget({ remXp: 15_000, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(9);
     expect(entranaRemainingBlowCount(15_000 - 9 * 500, 98)).toBe(8);
-    // s8/s9 alignment (remXp=16,500): without keepMoltenGlass it smelts 9 and blows 9 (leaving 0); with keepMoltenGlass it smelts 10 and blows 9 (leaving 1).
-    expect(entranaBatchTarget({ remXp: 16_500, level: 98, bucketCount: 10, keepMoltenGlass: false, heldMoltenGlass: 0 })).toBe(9);
-    expect(entranaBatchTarget({ remXp: 16_500, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
-    expect(entranaRemainingBlowCount(16_500 - 10 * 500, 98)).toBe(9);
+    // s8/s9 alignment (remXp=16,000): without keepMoltenGlass it smelts 9 and blows 9 (leaving 0); with keepMoltenGlass it smelts 10 and blows 9 (leaving 1).
+    expect(entranaBatchTarget({ remXp: 16_000, level: 98, bucketCount: 10, keepMoltenGlass: false, heldMoltenGlass: 0 })).toBe(9);
+    expect(entranaBatchTarget({ remXp: 16_000, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
+    expect(entranaRemainingBlowCount(16_000 - 10 * 500, 98)).toBe(9);
     // Rare 7% boundary (remXp=17,500): totalNeed=11 > bucketCount=10 -> cycle N caps at 10, then post-99 top-up needs 1.
     expect(entranaTotalNeededUnits({ remXp: 17_500, level: 98, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(11);
     expect(entranaBatchTarget({ remXp: 17_500, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
@@ -305,16 +276,11 @@ function entranaIsland() {
                     return { success: true };
                 },
                 sendUseItemOnItem: async () => { glassWindowOpen = true; step(); return { success: true }; },
-                sendClickComponent: async (component: number) => {
+                sendClickComponent: async () => {
                     glassWindowOpen = false;
-                    // The fixture makes one glass for each click of a lens or an orb button.
-                    const has = (...buttons: string[]) => buttons.some(b => component === componentId(`glass_crafting:${b}`));
-                    const lens = has('com_27', 'com_26', 'com_25');
-                    if (!lens && !has('com_11', 'com_10', 'com_9')) throw Error(`unexpected button ${component}`);
-                    const product = lens ? 4542 : 567;
                     counts[1775]!--;
-                    counts[product] = (counts[product] ?? 0) + 1;
-                    xp += lens ? 1375 : 1312.5;
+                    counts[567] = (counts[567] ?? 0) + 1;
+                    xp += 1312.5;
                     step(2);
                     return { success: true };
                 },
@@ -350,16 +316,15 @@ test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, a
     const { s, counts, groundItems, ticker } = entranaIsland();
     try {
         const res = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', CAP: '500' }));
-        expect(res).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1875 });
+        expect(res).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
         expect(counts[567] ?? 0).toBe(0);
-        expect(counts[4542]).toBe(0);
         expect(counts[1925]).toBe(1);
 
         // KEEP_ORB=1 retains exactly one Unpowered orb (567) at completion (for Legends' Quest), dropping extras.
         groundItems.push({ id: 401, x: 2810, z: 3387, distance: 1 });
         counts[567] = 1; // extra orb already in pack -> should drop down to 1
         const resKeep = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', KEEP_ORB: '1', CAP: '500' }));
-        expect(resKeep).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1875 });
+        expect(resKeep).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
         expect(counts[567]).toBe(1);
         expect(counts[1925]).toBe(1);
 

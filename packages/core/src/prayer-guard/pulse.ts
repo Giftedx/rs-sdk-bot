@@ -17,11 +17,6 @@ import { PROTECT } from './choice';
 
 /** An NPC that does not attack for this many ticks after its next attack is due has given up or cannot reach the player. */
 export const PULSE_OVERDUE_TICKS = 12;
-/** An NPC with this max hit keeps the prayer on: an attack one tick early (Arrg hits after 3, 4 or 5 ticks) costs 4 fish or
- *  more, and the prayer between two attacks costs less than a point. */
-export const HARD_HIT = 25;
-/** After a lost button, no reader counts on the pulse for the time of two attacks. */
-export const LOST_COVER_TICKS = 8;
 /** The most ticks that the prayer goes on before the attack, for a client whose inputs arrive late. */
 export const PULSE_MAX_LEAD = 2;
 /** A button that the view does not show after this many ticks did not arrive. */

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { knownBankRecords, knownBankRecordsFor, planTripOutcome } from '../../core/src/trip';
 import { createWorld, rsPathLength } from '../../core/src/world';
 import { BANK_FLOOR_TILES, UNDERGROUND_Z, bankRetryTarget, nearestBankRecord, openableBankRecords } from '../src/quest/prep-utils';
-import { ALL_ALTARS, altarExit } from '../src/runecraft/altars';
 import { nearestBanks } from '../src/quest/sweep-plan';
 
 const banks = () => knownBankRecords().filter(b => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
@@ -41,16 +40,6 @@ test('the Troll Stronghold underground banks on the surface near it, not in the 
     // Live IronKilt plan-61 stood at 2827,10065 level 1 and walked to the cellar bank at 2534,4714 with no route.
     const pick = nearestBankRecord(openableBankRecords(knownBankRecords()), { worldX: 2827, worldZ: 10065, level: 1 });
     expect(pick?.site).toBe('bank:seers-village-bank:0');
-});
-
-test('a player in a rune altar banks near the exit of the altar', () => {
-    const pick = (x: number, z: number) => nearestBankRecord(openableBankRecords(knownBankRecords()), { worldX: x, worldZ: z, level: 0 });
-    // Live Haggisnt stood in the Air altar at 2843,4832 and walked to Seers Village. The portal leads to 2983,3288.
-    expect(pick(2843, 4832)).toMatchObject({ x: 3013, z: 3355 });
-    // Each altar takes the bank that its outside tile takes.
-    for (const a of ALL_ALTARS) expect([a.name, pick(a.inside.x, a.inside.z)]).toEqual([a.name, pick(a.outside.x, a.outside.z)]);
-    // The rune essence mine is no altar.
-    expect(altarExit({ worldX: 2911, worldZ: 4832, level: 0 })).toBeUndefined();
 });
 
 test('an underground tile counts at its surface z against surface banks', () => {

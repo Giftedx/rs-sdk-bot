@@ -12,12 +12,12 @@
 // GT_COURSE=1: an account below Agility 25 trains it on the gnome course, which stands beside the way from Narnode to the gate.
 // Benches: extra:sweep-grandtree-resume-*.
 import { openQuest, talkLapse, type PlanToken } from './quest-lib';
-import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { grandtreeAway } from '../../packages/workers/src/quest/resume';
-import { ARDOUGNE_CHURCH, VARROCK_CHURCH, prayAtChurch, questSail } from '../../packages/workers/src/quest/helpers';
-import { GRANDTREE_DEMON_POINTS } from '../../packages/workers/src/quest/sweep-plan';
+import { questSail } from '../../packages/workers/src/quest/helpers';
 import { COURSES } from '../../packages/workers/src/agility/courses';
 import { runAgilitySession } from '../../packages/workers/src/agility/runner';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -28,6 +28,35 @@ export function grandTreeAttackTick(spawnTick: number | undefined): number {
     return spawnTick === undefined ? -Infinity : spawnTick + 8;
 }
 
+export interface GrandTreePrayerInput {
+    protectOn: boolean;
+    activeOffence: readonly number[];
+    offence: readonly number[];
+    points: number;
+    needFlick: boolean;
+}
+
+/**
+ * Tick-exact zero-drain 3-prayer melee toggles for the Grand Tree Black Demon (<= 4 toggles/tick so +1 attack fits the
+ * 5-input cap, never leaves Protect from Melee (14) off at tick end, and clears prayer_drain when all active prayers
+ * hit 0 in prayer.rs2:30-44).
+ */
+export function grandTreeMeleePrayerOps(i: GrandTreePrayerInput): { toggles: number[]; flicked: boolean } {
+    if (i.points <= 0) return { toggles: [], flicked: false };
+    if (!i.protectOn) return { toggles: [PFM], flicked: false };
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.needFlick) {
+        if (i.activeOffence.length === 0) {
+            const add = canOffence ? i.offence : [];
+            return { toggles: [PFM, PFM, ...add], flicked: true };
+        }
+        return { toggles: [...i.activeOffence, PFM, PFM], flicked: true };
+    }
+    if (!canOffence) {
+        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
+    }
+    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
+}
 const FOREMAN_IN: readonly PlanToken[] = [
     'R', 'R', 'R', 2473, 'R', 'R', 'R', 2472, 'R', 'R', 2471, 'R',
     ...R(11), 'R', 'R',
@@ -292,13 +321,8 @@ try {
     }
 
     // Varrock Teleport, the young spirit tree, then the village tree to the stronghold, inside its gate.
-    // The last trip to the stronghold passes a church. No altar is nearer to the demon than East Ardougne's.
-    const demonChurch = async (church: { x: number; z: number }): Promise<void> => {
-        if (!ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, church, GRANDTREE_DEMON_POINTS, walk);
-    };
     const viaVarrock = async (n: number): Promise<void> => {
         await q.teleport(`varrock teleport ${n}`, 'magic:varrock_teleport', 3213, 3424);
-        if (n === 2) await demonChurch(VARROCK_CHURCH);
         await spiritTree(`varrock tree ${n}`, VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 }, true, q.planFor('varrock tree'));
         await spiritTree(`village tree ${n}`, VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, true, q.planFor('village tree 2'));
     };
@@ -450,6 +474,7 @@ try {
         // A jogre hit the bot for 6 (10 -> 4 HP) on the landing tile in a test run: the prayer goes on before the flight.
         const karamjaPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
+            if (q.prayerGuardOn()) await q.waitUntil(() => pfmOn(), 5);
             await setPfm(true);
             // Burst pre-takeoff (8 tokens -> p_teleport(CRASH) + p_delay(4)), wait for post-crash page L101 so p_delay(4)
             // finishes cleanly, then walk immediately to skip all 9 post-crash chatter pages (gnome_glider.rs2:87-110).
@@ -498,13 +523,11 @@ try {
             await q.travel('to brimhaven dock', { x: 2772, z: 3228, tol: 2 });
             await questSail(q)('customs brimhaven', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok/i],
                 { x: 2772, z: 3230 }, { x: 2683, z: 3268 });
-            await demonChurch(ARDOUGNE_CHURCH);
             await q.travel('to village', { x: 2504, z: 3194, tol: 2 });
             await villageIn();
             await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, false);
         } else {
             await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-            await demonChurch(VARROCK_CHURCH);
             await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
             await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
         }
@@ -591,9 +614,7 @@ try {
         // The prayer goes on before the trapdoor: a toggle sent during Glough's cutscene (p_delay) did not take.
         await keepPrayer();
         await setPfm(true);
-        // Glough's cutscene swallows a prayer button, so the prayer stays on until the player can move. Then the prayer guard
-        // turns it on only for the demon's attacks.
-        let demonPfm = protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        const demonPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
             await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
             const demon = () => q.npc(/^black demon$/i);
@@ -615,33 +636,83 @@ try {
             if (aggr && tab?.currentStyle !== aggr.index) await q.s.sdk.sendSetCombatStyle(aggr.index);
             // A cast every 5 ticks, or melee with no cast runes (quest-lib fireBlow); melee at Attack 99, Strength 83 needs
             // more ticks than a cast (defence 152, magic defence -10), so the loop allows 1,500.
+            // For melee fights, hold prayer-guard and run zero-drain 3-prayer flicking (PFM + Ultimate Strength + Incredible
+            // Reflexes) while re-sending Attack on every prayer-toggle tick (prayer toggles call p_clearpendingaction).
+            const prayerLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
+            const meleeOffence = demonOffencePrayers(prayerLevel);
+            const meleeXp = (): number => (q.st()?.skills ?? [])
+                .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+                .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+            let meleeHold: { release(): void } | undefined;
+            let lastFlick = q.T();
+            let lastHitTick: number | undefined;
+            let prevXp = meleeXp();
             let casts = 0, blows = 0, gone = 0;
-            let steady = true;
-            for (let t = 0; t < 1500 && gone < 3; t++) {
-                await q.guard('demon');
-                if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
-                await keepPrayer();
-                const n = demon();
-                gone = n ? 0 : gone + 1;
-                if (!q.prayerGuardOn() && !pfmOn() && points() > 0 && t % 2 === 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
-                if (n && q.T() >= attackAt && !q.dialogOpen()) {
-                    if (steady) {
-                        steady = false;
-                        const lazy = protectSessionPrayer(q.s.sdk, PFM);
-                        demonPfm.release();
-                        demonPfm = lazy;
+            try {
+                for (let t = 0; t < 1500 && gone < 3; t++) {
+                    await q.guard('demon');
+                    if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
+                    await keepPrayer();
+                    const curXp = meleeXp();
+                    if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                    const n = demon();
+                    gone = n ? 0 : gone + 1;
+                    if (meleeHold) {
+                        const active = prayers()?.activePrayers;
+                        const activeOffence = meleeOffence.filter(p => !!active?.[p]);
+                        const sinceFlick = q.T() - lastFlick;
+                        const onSwingTick = lastHitTick !== undefined && (q.T() - lastHitTick) % 4 === 0;
+                        const needFlick = sinceFlick >= 4 || (sinceFlick >= 3 && !onSwingTick);
+                        const ops = grandTreeMeleePrayerOps({
+                            protectOn: !!active?.[PFM],
+                            activeOffence,
+                            offence: meleeOffence,
+                            points: points(),
+                            needFlick: !q.dialogOpen() && needFlick,
+                        });
+                        if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                            for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                            if (ops.flicked) lastFlick = q.T();
+                            if (n && q.T() >= attackAt && !q.dialogOpen()) {
+                                const op = (n as any).optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                                void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
+                                blows++;
+                            }
+                        } else if (n && q.T() >= attackAt && !q.dialogOpen()) {
+                            const b = await q.fireBlow(n);
+                            if (b === 'cast') casts++;
+                            else if (b === 'melee') blows++;
+                        }
+                    } else {
+                        if (!q.prayerGuardOn() && !pfmOn() && points() > 0 && t % 2 === 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+                        if (n && q.T() >= attackAt && !q.dialogOpen()) {
+                            const b = await q.fireBlow(n);
+                            if (b === 'cast') casts++;
+                            else if (b === 'melee') {
+                                blows++;
+                                if (casts === 0 && meleeOffence.length > 0 && points() > 4) {
+                                    meleeHold = holdSessionPrayer(q.s.sdk);
+                                    lastFlick = q.T() - 3;
+                                }
+                            }
+                        }
                     }
-                    const b = await q.fireBlow(n);
-                    if (b === 'cast') casts++;
-                    else if (b === 'melee') blows++;
+                    if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
+                    await q.waitTicks(1);
                 }
-                if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
-                await q.waitTicks(1);
+            } finally {
+                if (meleeHold) {
+                    const active = prayers()?.activePrayers;
+                    for (const idx of meleeOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
+                    meleeHold.release();
+                }
             }
             if (demon()) await q.fail('demon alive');
             console.log(`NOTE demon down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
         } finally {
-            demonPfm.release();
+            demonPfm?.release();
         }
         await shutDialog();
         await ms(140);

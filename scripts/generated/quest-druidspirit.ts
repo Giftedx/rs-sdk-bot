@@ -301,7 +301,7 @@ try {
     }
     // A charged pouch can turn a hidden ghast into a melee attacker on contact (ghast.rs2).
     // Ask the session guard before filling it or walking back into range on a resume.
-    const cover = S < 105 && guardProtectsMelee(q.st()) ? q.protectPrayer(PROTECT.melee, 'steady') : null;
+    const cover = S < 105 && guardProtectsMelee(q.st()) ? q.protectPrayer(PROTECT.melee) : null;
     try {
         if (cover && !await q.waitUntil(() => !!q.st()?.prayers?.activePrayers?.[PROTECT.melee], 4)) {
             throw Error('ghast melee protection unavailable');

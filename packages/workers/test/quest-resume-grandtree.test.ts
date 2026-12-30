@@ -5,7 +5,7 @@ import { grandtreeAway, grandtreeJournalStage, QUEST_RESUME, questEntry, resumeS
 import { REPO_ROOT } from '../src/quest/types';
 import { componentId } from '../../core/src/logout';
 import { questSail } from '../src/quest/helpers';
-import { grandTreeAttackTick } from '../../../scripts/generated/quest-grandtree';
+import { grandTreeAttackTick, grandTreeMeleePrayerOps } from '../../../scripts/generated/quest-grandtree';
 
 test('Glough locks the eight attack ticks after the spawn, with no extra delay on a resume', () => {
     const source = readFileSync(join(REPO_ROOT, DIR, 'scripts/glough.rs2'), 'utf8');
@@ -14,6 +14,32 @@ test('Glough locks the eight attack ticks after the spawn, with no extra delay o
     expect(delays).toEqual([5, 3]);
     expect(grandTreeAttackTick(1352)).toBe(1352 + delays[0]! + delays[1]!);
     expect(grandTreeAttackTick(undefined)).toBeLessThanOrEqual(0);
+});
+
+test('grandTreeMeleePrayerOps keeps Protect from Melee active, <=4 toggles/tick, and clears prayer_drain', () => {
+    // Re-enables Protect from Melee immediately if off.
+    expect(grandTreeMeleePrayerOps({ protectOn: false, activeOffence: [], offence: [10, 11], points: 43, needFlick: true }))
+        .toEqual({ toggles: [14], flicked: false });
+    // Flick with offence inactive clears prayer_drain and enables offence in one 4-toggle burst.
+    expect(grandTreeMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 43, needFlick: true }))
+        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
+    // Flick with offence active turns offence off before PFM off->on so active prayers hit 0 (cleartimer).
+    expect(grandTreeMeleePrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 43, needFlick: true }))
+        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
+    // Non-flick tick re-enables missing offence prayers while leaving PFM untouched.
+    expect(grandTreeMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 43, needFlick: false }))
+        .toEqual({ toggles: [10, 11], flicked: false });
+    // All active on non-flick tick sends 0 toggles.
+    expect(grandTreeMeleePrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 43, needFlick: false }))
+        .toEqual({ toggles: [], flicked: false });
+    // Below 5 prayer points skips offence prayers and drops active offence while keeping PFM flickable.
+    expect(grandTreeMeleePrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
+        .toEqual({ toggles: [10, 11], flicked: false });
+    expect(grandTreeMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 4, needFlick: true }))
+        .toEqual({ toggles: [14, 14], flicked: true });
+    // Zero prayer points sends no toggles.
+    expect(grandTreeMeleePrayerOps({ protectOn: false, activeOffence: [], offence: [10, 11], points: 0, needFlick: true }))
+        .toEqual({ toggles: [], flicked: false });
 });
 
 test('Brimhaven customs accepts the journey interface once and waits for the Ardougne deck', async () => {

@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import type { GearSource } from '../packages/planner/src/gear-sources';
 import { best, canWear, gearLines, loadGear, sumBonuses } from './gear';
 
 const gear = loadGear();
@@ -49,13 +48,4 @@ test('words join to one name, and a name that nobody knows is refused', async ()
         [['kit'], /^Give a kit: tribrid, /],
         [['kit', 'tribird'], /^No kit has the name tribird\. The nearest: tribrid/],
     ] as const) await expect(gearLines(argv)).rejects.toThrow(message);
-});
-
-test('show names the ways to get an item: the Barrows chest, a dialogue sale and a drop', async () => {
-    const show = async (name: string) => JSON.parse((await gearLines(['show', name]))[0]!) as { sources: GearSource[] };
-    expect((await show('barrows_dharok_body')).sources).toEqual([{ kind: 'chest', place: 'Barrows', chance: 7 / 102 / 24, src: 'scripts/minigames/game_barrows/configs/barrows.enum:12' }]);
-    expect((await show('roving_crystal_bow_new')).sources).toMatchObject([{ kind: 'npc', npc: 'roving_islwyn', cost: 900_000, gate: { quest: 'Roving Elves' } }]);
-    expect((await show('dragon_plateskirt')).sources).toMatchObject([{ kind: 'drop' }]);
-    // A worn piece is the new piece after use, so it has no source of its own.
-    expect((await show('barrows_dharok_body_75')).sources).toEqual([]);
 });
