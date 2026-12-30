@@ -1130,6 +1130,27 @@ test('eats that a knockout drops never start an escape once the server carries t
     expect(run(false).floor.escaping()).toBe(true);
 });
 
+test('a hit from before a dungeon ladder starts no escape above it (Glarial, 1 of 10 Hitpoints, no food)', () => {
+    const run = (z: number) => {
+        const { w, s, advance, hit } = world({ hp: 10, max: 10, inventory: [], at: { x: 2557, z: 9844 } });
+        let planned = true;
+        const { floor, lines } = start(s, { plannedLowHp: () => planned });
+        advance(2);
+        hit(9);
+        advance(2);
+        w.x = 2557; w.z = z;
+        advance(1);
+        planned = false;
+        advance(4);
+        const escapes = lines.filter(l => l.startsWith('HP_FLOOR escape ')).length;
+        floor.stop();
+        return escapes;
+    };
+    expect(run(3444)).toBe(0);
+    // A step inside the dungeon leaves nobody behind.
+    expect(run(9843)).toBe(1);
+});
+
 test('a job that ends on a hit goes on when a natural Hitpoint comes back', () => {
     expect([healthFell(9, 10), healthFell(10, 10), healthFell(11, 10), healthFell(undefined, 10)]).toEqual([true, false, false, true]);
     expect([healthAt(9, 9), healthAt(10, 9), healthAt(11, 9), healthAt(8, 9)]).toEqual([true, true, false, false]);

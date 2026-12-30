@@ -1373,6 +1373,12 @@ export function ikovExcessMeals(
 export const shopCoinTake = (shopCoins: number, packCoins: number, plannedCoins: number, questCoins: number) =>
     Math.max(0, shopCoins - Math.max(0, packCoins + plannedCoins - questCoins));
 
+/**
+ * The coins that a sweep asks for when it stops short of them. With no shop to pay it goes on from the fares of the trip,
+ * so it asks for no more: 60 coins are 20 Men and 120 are 40.
+ */
+export const shortCoins = (take: number, floorTake: number, buys: number) => (buys ? take : Math.min(take, floorTake));
+
 export function bareDeposits(
     quest: string,
     pack: readonly Item[],
@@ -3088,6 +3094,7 @@ export function creditFilledInputs(
 }
 
 type GatherArgs = Parameters<typeof gatherPlan>;
+const WATERFALL_RUNES: ReadonlySet<number> = new Set([555, 556, 557]);
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
 export function questGatherPlan(
@@ -3105,6 +3112,8 @@ export function questGatherPlan(
             // The Fishing Platform rope has no walking exit to the bone
             // sources or Shilo. A missing banked rope can come from Ned.
             if ((quest === 'hunt' && id === 1005) || (quest === 'zombiequeen' && id === 954)) return [];
+            // Waterfall asks 18 runes, and a rune spawn gives one in 100 ticks. Betty sells them.
+            if (quest === 'waterfall' && WATERFALL_RUNES.has(id)) return [];
             if (!kitSpawns && WORN_KIT[quest]?.some(i => i.required && i.id === id)) return [];
             return spawnsByDistance(id, tile);
         },

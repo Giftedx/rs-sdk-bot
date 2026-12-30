@@ -2920,7 +2920,17 @@ test('a quest that boards the Entrana ship banks every pack row it does not use'
     expect(bareDeposits('zanaris', pack, need, food, tradeable)).toEqual([1331, 841, 882, 1387]);
 });
 
-import {shopCoinTake} from '../src/quest/sweep';
+test('the runes of Waterfall come from a shop, not one by one from a spawn',()=>{
+ const plan=questGatherPlan('waterfall',[{id:556,count:6},{id:555,count:6}],{x:3221,z:3219,level:0},()=>Infinity);
+ expect(plan.gathers).toEqual([]);
+ expect(plan.still).toEqual([{id:556,count:6},{id:555,count:6}]);
+});
+import {shopCoinTake,shortCoins} from '../src/quest/sweep';
+test('a sweep with no shop to pay asks for the fares only',()=>{
+ expect(shortCoins(120,60,0)).toBe(60);
+ expect(shortCoins(120,60,1)).toBe(120);
+ expect(shortCoins(60,60,0)).toBe(60);
+});
 test('the shop money of a pass comes on top of the coins the quest itself asks for',()=>{
  // Practice: Merlin's Crystal asks 500 coins; bread and a tinderbox cost 13. The pass took 500, paid 13 and failed its own check.
  expect(shopCoinTake(13,0,500,500)).toBe(13);

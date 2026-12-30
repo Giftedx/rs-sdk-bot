@@ -107,6 +107,9 @@ import {
 } from './sweep-plan';
 import { castable } from './teleport-runes';
 import { countById } from '../../../core/src/inventory-count';
+import { hpFloorOf } from '../../../core/src/hp-floor';
+import { hasPlainFood } from '../../../core/src/eat-guard';
+import { inGlarialsTomb, tombWayOut } from './resume';
 
 type Item = { id: number; count: number };
 
@@ -1747,6 +1750,33 @@ function goToReserved(
     return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
 }
 
+/**
+ * Out of Glarial's tomb by its ladder. A stopped Waterfall Quest logs in between the giants, and with 10 Hitpoints and no
+ * prayer point the danger check of the trip planner refuses each walk: it finds "no route" to any bank. The walk to the
+ * ladder is the escape, so the danger check and the HP floor leave it alone. Bench: extra:sweep-waterfall-resume-4-tomb-empty.
+ */
+export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
+    const inside = () => inGlarialsTomb(atTile(s));
+    if (!inside() || inGlarialsTomb(to)) return { ok: true };
+    const from = s.tick();
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => tombWayOut(s.sdk.getState(), hasPlainFood(s.sdk.getInventory())) });
+    try {
+        const walker = await sessionWalker(s);
+        const clear: NonNullable<PathDeps['danger']> = () => ({ verdict: 'clear', start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } });
+        await walkPath({ ...walker, hunters: () => [], danger: clear }, [{ x: 2556, z: 9843, tol: 1 }], { maxTicks: 80, stop: () => signal?.aborted === true || !inside() });
+        for (let i = 0; i < 3 && inside() && !signal?.aborted; i++) {
+            const ladder = s.sdk.getState()?.nearbyLocs?.find(l => l.x === 2556 && l.z === 9844 && l.optionsWithIndex?.some(o => /climb-up/i.test(o.text)));
+            if (!ladder) break;
+            await s.bot.interactLoc(ladder, ladder.optionsWithIndex!.find(o => /climb-up/i.test(o.text))!.opIndex);
+            await waitUntil(s, () => !inside(), { timeoutTicks: 8, signal });
+        }
+        const at = atTile(s);
+        console.log(`QUEST_SWEEP_TOMB_EXIT ${JSON.stringify({ at, ticks: s.tick() - from, hp: s.sdk.getState()?.player?.hp, points: s.sdk.getState()?.prayers?.prayerPoints })}`);
+        return inside() ? { ok: false, reason: 'transition', detail: `the ladder of Glarial's tomb not climbed at ${at.x},${at.z}` } : { ok: true };
+    } finally { floor?.configure({ plannedLowHp: undefined }); }
+}
+
 // A restock logout can resume in either room. A corridor click can open the
 // employee door on the way out and strand the player west of the counter.
 export async function leaveWydin(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
@@ -1919,6 +1949,8 @@ async function walkFarLegs(
     if (stopped()) return STOPPED;
     const exit = await leaveWydin(s, to, signal);
     if (!exit.ok) return exit;
+    const tomb = await leaveGlarialsTomb(s, to, signal);
+    if (!tomb.ok) return tomb;
     const tree = await exitTreeFor(s, world, to, reserve);
     if (!tree.ok) return tree;
     // After buying runes upstairs the only exit to the street is the local staircase.
