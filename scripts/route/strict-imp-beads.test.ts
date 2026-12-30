@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { BEAD_REACH, beadFirst, chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+import { BEAD_REACH, beadFirst, chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, rankImps, settleDeaths, SWITCH_TICKS, takeBead } from './strict-imp-beads';
 
 test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
     const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
@@ -16,7 +16,7 @@ const CAMP = [[2625, 3203], [2625, 3217], [2629, 3233], [2630, 3210], [2632, 320
 
 test('the hunt goes on with the imp that a hit teleported away, and leaves the imps of other players', () => {
     const own = { index: 3, distance: 13, inCombat: true }, free = { index: 5, distance: 6, inCombat: false }, other = { index: 7, distance: 1, inCombat: true };
-    expect(chooseImp([own, free, other], 3)).toBe(own);
+    expect(chooseImp([own, free, other], { own: 3 })).toBe(own);
     expect(chooseImp([own, free, other])).toBe(free);
     expect(chooseImp([other])).toBeUndefined();
     // Eight hitpoints at 4 XP each and the server's rate: each kill in the records gives 800.
@@ -28,6 +28,30 @@ test('a standing account clicks again after a teleport at once, and beside an im
     expect(fightStalled(12, 0, 0)).toBe(false);
     expect(fightStalled(1, 4, 9)).toBe(false);
     expect(fightStalled(1, 6, 9)).toBe(true);
+});
+
+test('an imp that got no blow on the arrival gets a new click each tick, because the server refused the attack', () => {
+    // Hosted run 52704165973 seed 122: the account stood ticks 76 to 83 beside a free imp. The imp that it had hit in tick 72
+    // had teleported away, and the server refuses a new fight for 8 ticks.
+    expect(fightStalled(1, 1, 3, false)).toBe(true);
+    expect(fightStalled(1, 0, 3, false)).toBe(false);
+});
+
+test('the hunt takes the imp with the shortest walk round the walls, and of two alike the one beside another imp', () => {
+    const fenced = { index: 1, distance: 6, x: 2631, z: 3217 }, open = { index: 2, distance: 9, x: 2616, z: 3217 };
+    const walk = (to: { x: number }) => (to.x === 2631 ? 30 : 9);
+    expect(chooseImp([fenced, open])).toBe(fenced);
+    expect(chooseImp([fenced, open], { steps: walk })).toBe(open);
+    const lone = { index: 3, distance: 8, x: 2617, z: 3225 }, first = { index: 4, distance: 8, x: 2633, z: 3217 }, second = { index: 5, distance: 11, x: 2636, z: 3217 };
+    expect(chooseImp([lone, first, second])).toBe(first);
+});
+
+test('while the last fight holds the account, a near free imp is worth no more than the end of that', () => {
+    const own = { index: 3, distance: 12, x: 2637, z: 3217, inCombat: true }, near = { index: 5, distance: 4, x: 2621, z: 3217 };
+    expect(chooseImp([own, near], { own: 3 })).toBe(own);
+    const ranked = rankImps([near], { lock: 7 });
+    expect(ranked[0]!.ticks - rankImps([near])[0]!.ticks).toBe(5);
+    expect(SWITCH_TICKS).toBeGreaterThan(0);
 });
 
 test('a needed bead that falls while the account walks to its next imp is in reach', () => {

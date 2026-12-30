@@ -162,6 +162,36 @@ export function clientReach(client: unknown, me: () => Tile | null): ((to: Tile,
     };
 }
 
+/**
+ * The walk in steps from `from` to each tile of the client's loaded scene, from one search of at most `maxSteps` steps. The
+ * answer of a tile is null when the search did not reach it. Null when the client exposes no collision map.
+ */
+export function clientSteps(client: unknown, from: Tile, maxSteps: number): ((to: { x: number; z: number }) => number | null) | null {
+    const c = client as SceneClient | undefined;
+    if (!c || !Array.isArray(c.collision) || typeof c.mapBuildBaseX !== 'number' || typeof c.mapBuildBaseZ !== 'number') return null;
+    c.ensureCollision?.();
+    const map = c.collision[c.minusedlevel ?? 0], bx = c.mapBuildBaseX, bz = c.mapBuildBaseZ;
+    const inScene = (lx: number, lz: number) => lx >= 0 && lz >= 0 && lx < SIZE && lz < SIZE;
+    if (!map || !inScene(from.x - bx, from.z - bz)) return null;
+    const flags: FlagsAt = (lx, lz) => inScene(lx, lz) ? map.flags[lx * SIZE + lz]! : null;
+    const steps = new Int16Array(SIZE * SIZE).fill(-1), queue = [(from.x - bx) * SIZE + from.z - bz];
+    steps[queue[0]!] = 0;
+    for (let head = 0; head < queue.length; head++) {
+        const at = queue[head]!, lx = Math.floor(at / SIZE), lz = at % SIZE;
+        if (steps[at]! >= maxSteps) break;
+        for (const [dx, dz] of DIRS) {
+            const to = at + dx * SIZE + dz;
+            if (!inScene(lx + dx, lz + dz) || steps[to] !== -1 || !canStepLocal(flags, lx, lz, dx, dz)) continue;
+            steps[to] = steps[at]! + 1;
+            queue.push(to);
+        }
+    }
+    return to => {
+        const lx = to.x - bx, lz = to.z - bz, n = inScene(lx, lz) ? steps[lx * SIZE + lz]! : -1;
+        return n < 0 ? null : n;
+    };
+}
+
 /** True when a loc or blocking ground fills `tile` of the player's level (SQ_BLOCKED). Null with no collision map for it. */
 export function clientBlocked(client: unknown, tile: Tile): boolean | null {
     const c = client as SceneClient | undefined;
