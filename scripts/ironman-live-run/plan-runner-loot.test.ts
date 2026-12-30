@@ -318,6 +318,35 @@ describe('Druidic Ritual combat logout', () => {
         expect(await moves([guard], true)).toBe(false);
         expect(await moves([guard], false)).toBe(true);
     });
+    // The skeletons of the Wilderness course held the logout for 197 ticks: no tile of their ground is out of their reach.
+    test('an account beside the skeletons of the Wilderness course climbs the rocks and stays there', async () => {
+        const skeleton = { id: 92, name: 'Skeleton', x: 2993, z: 3944, index: 77, distance: 1, hp: null, targetIndex: 32768 + 3, inCombat: true,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const run = async (combat: object) => {
+            const inputs: string[] = [], pos = { ...at, worldX: 2994, worldZ: 3945, hp: 80, maxHp: 99, combat: { inCombat: true, targetType: 'npc', targetIndex: 77, lastDamageTick: 99, ...combat } };
+            const { session } = makeFakeSession({ onDirect: async (action: any) => {
+                inputs.push(action.type);
+                if (action.type === 'interactLoc' && action.locId === 2328) pos.worldZ = 3933;
+                return { success: true, message: 'sent' };
+            } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            session.sdk.getState = () => ({ player: pos, nearbyNpcs: [skeleton], skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return { left: true } as any; } });
+            return { z: pos.worldZ, left: inputs.includes('leave') };
+        };
+        expect(await run({})).toEqual({ z: 3933, left: false });
+        // A player follows over the rocks, so that fight still needs the run.
+        expect(await run({ targetType: 'player', targetIndex: 9 })).toEqual({ z: 3933, left: true });
+    });
+    test('a second attack during the logout gets a second escape, and the last windows only press', async () => {
+        const { session } = makeFakeSession();
+        let escapes = 0;
+        const windows: boolean[] = [];
+        const press = (async (_a: unknown, _ms: number, o: { interrupt?: () => boolean }) => { windows.push(!!o.interrupt); return o.interrupt?.() ? 'interrupted' : 'timeout'; }) as any;
+        await confirmedLogout(session, { press, tries: 4, quietTicks: 1, onAttack: { targeted: () => true, escape: async () => { escapes++; } } });
+        expect(windows).toEqual([true, true, false, false]);
+        expect(escapes).toBe(2);
+    });
     for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
         const events: string[] = [];
         let targeted = false;
