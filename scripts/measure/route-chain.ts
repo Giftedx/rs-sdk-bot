@@ -1369,7 +1369,7 @@ if (import.meta.main) {
     const bank = Number(proofLaws) ? [...less.bank, [less.bank.length, 563, Number(proofLaws)] as (typeof less.bank)[number]] : less.bank;
     mkdirSync(dirname(copy), { recursive: true });
     writeFileSync(copy, withGoods(raw, { ...less, bank }));
-    if (existsSync(save + '.shops.json')) writeFileSync(copy + '.shops.json', readFileSync(save + '.shops.json'));
+    writePracticeShops(copy, savedShops(existsSync(save + '.shops.json') ? save + '.shops.json' : undefined));
     console.log(`PROOF_LAWS ${JSON.stringify({ before, now: goodsOfSave(readFileSync(copy)).bank.find(i => i[1] === 563)?.[2] ?? 0 })}`);
     return copy;
   };
