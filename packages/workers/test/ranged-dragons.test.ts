@@ -41,6 +41,7 @@ import {
     canBlueTripTeleport,
     campOccupied,
     campAttemptPaidXp,
+    campMissesInRow,
     campYieldedToPlayer,
     tripFailureContinues,
     combineStock,
@@ -229,6 +230,10 @@ describe('ranged-dragons helpers', () => {
         expect(campAttemptPaidXp({ injured: false, rangedXp: 10500 })).toBe(true);
         expect(campAttemptPaidXp({ injured: false, rangedXp: 0 })).toBe(false);
         expect(campAttemptPaidXp({ injured: true, rangedXp: 10500 })).toBe(false);
+        // Five misses in a row end the camp. A paid attempt starts the count again, and a dragon left to its player adds none.
+        const attempts = [...'mmmmpmyymmm'].map(c => ({ paid: c === 'p', yielded: c === 'y' }));
+        expect(attempts.reduce<number>(campMissesInRow, 0)).toBe(4);
+        expect(campMissesInRow(4, { paid: false, yielded: false })).toBe(5);
     });
 
     test('tripFailureContinues: a banked trip with XP starts the next trip', () => {

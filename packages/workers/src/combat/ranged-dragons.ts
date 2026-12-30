@@ -1467,6 +1467,9 @@ export function campYieldedToPlayer(res: { foreign: boolean; injured: boolean; w
     return !res.injured && !res.witness && (res.foreign || res.failure.includes('isolated camp required'));
 }
 
+/** The misses in a row after an attempt. A trip of 30 dragons beside other players has more than five misses, and a paid attempt between
+ *  them shows that the camp works. An attempt that left the dragon to another player does not count. */
+export const campMissesInRow = (misses: number, o: { paid: boolean; yielded: boolean }): number => (o.paid ? 0 : o.yielded ? misses : misses + 1);
 export function campAttemptPaidXp(res: { injured: boolean; rangedXp: number }): boolean {
     return !res.injured && res.rangedXp > 0;
 }
@@ -1878,12 +1881,14 @@ export async function campBlueDragonKills(
                 const lootRecovered = !res.injured && !res.foreign && res.witness && res.rangedXp >= BLUE_DRAGON.hp * 4 && gainedBones > 0;
                 if (lootRecovered && ++lootRecoveries <= 8 && !o.stop() && p && !p.isDead) {
                     kills += 1;
+                    misses = 0;
                     continue;
                 }
                 const yielded = campYieldedToPlayer(res) && !!p && !p.isDead && !o.stop();
                 // A kill that paid Ranged XP served the stage even when another player's hits or a blocked drop left it
                 // uncredited: only an attempt with no XP is a miss. The trip cap bounds the loop.
-                if (res.injured || !p || p.isDead || o.stop() || (!yielded && !campAttemptPaidXp(res) && ++misses > 4)) {
+                misses = campMissesInRow(misses, { paid: campAttemptPaidXp(res), yielded });
+                if (res.injured || !p || p.isDead || o.stop() || misses > 4) {
                     if (!o.stop()) failure = res.failure || 'camp kill not credited';
                     break;
                 }
@@ -1894,6 +1899,7 @@ export async function campBlueDragonKills(
                 continue;
             }
             kills += 1;
+            misses = 0;
         }
         // Finish burying any excess dragon bones remaining in the pack while safely on the safespot so the Prayer
         // finish stage skips banking/burying them later, while keeping Watch Tower's reserved bone.
