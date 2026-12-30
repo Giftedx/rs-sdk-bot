@@ -3,7 +3,8 @@
 // that must wait longer than that for a shop restock or a respawn ends its run, with `wait_offline=<ticks>` in its
 // RESULT line, instead of waiting in game.
 // The runner that started it (scripts/ironman-live-run/plan-row-live.ts) waits that long with no login, then runs
-// the step again, at most OFFLINE_WAIT_MAX_RERUNS times, and stops when a rerun repeats the previous result.
+// the step again, at most OFFLINE_WAIT_MAX_RERUNS times, and stops when a rerun repeats the previous result. A contested
+// wait goes on for OFFLINE_CONTESTED_MAX_TICKS while its plays stay cheap.
 
 import { relogTicksPerBoard } from './relog-cost';
 import { LIVE_TICK_MS } from './websocket-proxy';
@@ -125,10 +126,14 @@ export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
 /**
  * Whether the runner waits logged out and reruns the step: a wait was asked for and reruns are left. A rerun whose
  * result repeats the previous result word for word made no progress (as "bought 0 of 9 Law rune" twice), so the
- * runner stops there instead of logging in again.
+ * runner stops there instead of logging in again. `spent` takes a contested wait past OFFLINE_CONTESTED_MAX_RERUNS.
  */
-export const shouldWaitOffline = (result: string, reruns: number, previous?: string): number | null => {
+export const shouldWaitOffline = (result: string, reruns: number, previous?: string, spent?: ContestedSpent): number | null => {
     const contested = isContestedWait(result);
+    if (contested && reruns >= OFFLINE_CONTESTED_MAX_RERUNS) {
+        const asked = spent && !contestedEnd(spent) ? parseWaitOffline(result) : null;
+        return asked === null ? null : Math.max(asked, OFFLINE_WAIT_MAX_TICKS);
+    }
     const cap = contested ? OFFLINE_CONTESTED_MAX_RERUNS : isRestockWait(result) ? RESTOCK_MAX_RERUNS : OFFLINE_WAIT_MAX_RERUNS;
     return reruns < cap && (contested || previous === undefined || previous.trim() !== result.trim()) ? parseWaitOffline(result) : null;
 };
@@ -136,11 +141,24 @@ export const shouldWaitOffline = (result: string, reruns: number, previous?: str
 /**
  * A wait for a resource that another player takes on its respawn (live IronKilt plan-40: both Heroes' Guild runite
  * rocks depleted on two logins 2402 ticks apart). The same result again is not a fault: the resource comes back by
- * itself, and a later login finds it once the other player leaves. Each rerun costs a login and a scan, about 6
- * logged-in ticks, so the cap allows OFFLINE_CONTESTED_MAX_RERUNS logged-out polls.
+ * itself, and a later login finds it once the other player leaves. The crowd of a site changes with the hour, so after
+ * OFFLINE_CONTESTED_MAX_RERUNS reruns the waits go on until a day of live time ends, and each lasts OFFLINE_WAIT_MAX_TICKS
+ * or more. An empty play at the runite rocks is 2 ticks online, but one at a crowded Slayer camp is 85 to 260. So those
+ * later plays also end when they were online for more than OFFLINE_CONTESTED_MAX_ONLINE ticks in all.
  */
 export const CONTESTED_WORD = 'contested';
 export const OFFLINE_CONTESTED_MAX_RERUNS = 36;
+export const OFFLINE_CONTESTED_MAX_TICKS = 24 * 3_600_000 / LIVE_TICK_MS;
+export const OFFLINE_CONTESTED_MAX_ONLINE = 500;
+/**
+ * What the contested waits in a row took since the last gain: `waited`, the ticks since the first of them, and `online`,
+ * the logged-in ticks of the plays after OFFLINE_CONTESTED_MAX_RERUNS. No `online`: a play was not measured.
+ */
+export interface ContestedSpent { waited: number; online?: number }
+/** What ends the contested waits after OFFLINE_CONTESTED_MAX_RERUNS reruns, or null while they go on. */
+export const contestedEnd = (spent: ContestedSpent): 'day' | 'online' | 'unknown' | null =>
+    spent.waited >= OFFLINE_CONTESTED_MAX_TICKS ? 'day' : spent.online === undefined ? 'unknown'
+        : spent.online > OFFLINE_CONTESTED_MAX_ONLINE ? 'online' : null;
 export const isContestedWait = (result: string): boolean => /(?:^|\s)contested(?=$|[\s)\],;.])/.test(result);
 
 /** What the step has so far, in a contested result (`progress=4`). A higher number than in the result before starts the count of the reruns again. */

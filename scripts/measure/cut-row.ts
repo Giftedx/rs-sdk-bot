@@ -27,7 +27,7 @@
 //                entered again, up to DIE_AGAIN times, but not one that a death ended. ROW_DIED has the place, the goods held there and the goods owned at the end
 //   --die-how    again:<n>: a second death n ticks after the first one, which ends the entry. player: another player kills the
 //                account, at its first tick in the Wilderness from the cut tick on (SIM_LIVE_CROWD=1). stuck: the item recovery of
-//                the first entry never ends, so the stop limit logs the account out
+//                the first entry never ends, so the stop limit logs the account out. hit:<n>: no death, one hit that leaves n Hitpoints
 // ROW_TRIES names the stops that were played and how each attack ended.
 // The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. Two
 // kinds keep their form for the bench: START, which it compares with the tile of the start save, and LEDGER, which it
@@ -52,11 +52,12 @@ const DIE_AGAIN = 2;
 
 /**
  * True when a death ended the entry of a row (row-death.ts endStepDeath), or when a step of a row with a death failed for good.
- * Live enters such a row again only with a repair mark (fleet live-repair.ts, `died` and `stage-failure`), so the play stops there too. A planned second death and a planned killer end the
- * entry by design, and those plays show what the row does after the mark.
+ * Live enters such a row again only with a repair mark (fleet live-repair.ts, `died` and `stage-failure`), so the play stops there too.
+ * A planned hit gives no death line, so there each failed step ends the play. A planned second death and a planned killer end the entry by design, and those plays show what the row does after the mark.
  */
 export const endedByDeath = (lines: readonly string[], how?: DieHow): boolean =>
-    how?.kind !== 'again' && how?.kind !== 'player' && (lines.some(l => /^DEATH row \{.*"end":"died"/.test(l))
+    how?.kind !== 'again' && how?.kind !== 'player' && (how?.kind === 'hit' && lines.some(l => /^RESULT fail Error: PLAN_ROW_STEP_FAILED /.test(l)) && !isTransientStageFailure(1, lines.join('\n'))
+        || lines.some(l => /^DEATH row \{.*"end":"died"/.test(l))
         || lines.some(l => /^DEATH row \{.*"end":"failed","why":"PLAN_ROW_STEP_FAILED /.test(l)) && !isTransientStageFailure(1, lines.join('\n')));
 
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
@@ -76,10 +77,11 @@ const CRASH_STATUS_MS = 25;
 
 export interface CutArgs { account: string; tick: number; crash: boolean; die: boolean; how?: DieHow; tasks: number; gap: number; first: boolean; live?: { account: string; percent: number }; drops?: DropRule; module: string[] }
 
-export type DieHow = { kind: 'again'; ticks: number } | { kind: 'player' } | { kind: 'stuck' } | { kind: 'gone' };
+export type DieHow = { kind: 'again'; ticks: number } | { kind: 'player' } | { kind: 'stuck' } | { kind: 'gone' } | { kind: 'hit'; leave: number };
 export function dieHow(text: string): DieHow {
-    const m = /^(?:(player|stuck|gone)|again:([1-9]\d{0,5}))$/.exec(text);
-    if (!m) throw Error('--die-how takes again:<ticks>, player, gone or stuck');
+    const m = /^(?:(player|stuck|gone)|again:([1-9]\d{0,5})|hit:([1-9]\d?))$/.exec(text);
+    if (!m) throw Error('--die-how takes again:<ticks>, hit:<hitpoints>, player, gone or stuck');
+    if (m[3]) return { kind: 'hit', leave: Number(m[3]) };
     return m[2] ? { kind: 'again', ticks: Number(m[2]) } : { kind: m[1] as 'player' | 'stuck' | 'gone' };
 }
 
@@ -403,7 +405,7 @@ export function nextStop(stops: readonly LiveStop[], played: number, percent: nu
 }
 
 /** The death of --cut-die. `had`: the goods in the pack and worn at that tick. `now`: all goods at the end of the last entry. */
-export interface RowDeath { at: number; tile: number[]; had: [id: number, count: number][]; now: [id: number, count: number][]; /** --die-how again */ second?: { at: number; tile: number[] } }
+export interface RowDeath { at: number; tile: number[]; had: [id: number, count: number][]; now: [id: number, count: number][]; /** --die-how again */ second?: { at: number; tile: number[] }; /** --die-how hit: the Hitpoints that it left, and no death */ leave?: number }
 
 /** Plays the row with the failed tries of the live account, or with one death (--cut-die). */
 async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; save: string; startPlaytime: number; run: RunEntry }): Promise<number> {
@@ -427,7 +429,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     };
     if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
     const dying = async (clock?: number) => {
-        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : cut.how?.kind === 'gone' ? { gone: true } : {}) }) }), signal: AbortSignal.timeout(10_000) });
+        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : cut.how?.kind === 'gone' ? { gone: true } : cut.how?.kind === 'hit' ? { leave: cut.how.leave } : {}) }) }), signal: AbortSignal.timeout(10_000) });
         if (!out.ok) throw Error(`the practice world took no death: ${out.status} ${await out.text()}`);
         return await out.json() as { at: number; tile: number[]; save: string; second?: RowDeath['second'] } | { at?: undefined; escapes: number };
     };
@@ -464,7 +466,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
                 // The logout of the last entry writes the save.
                 if ((await onlineState(cut.account, port)).online) console.log('ROW_DIED_ONLINE');
                 const now = [...ownedOfSave(readFileSync(playerSavePath(cut.account)))];
-                console.log('ROW_DIED ' + JSON.stringify({ at: death.at - at.startPlaytime, tile: death.tile, had: [...ownedOfSave(Buffer.from(death.save, 'base64'), true)], now, ...(death.second ? { second: { ...death.second, at: death.second.at - at.startPlaytime } } : {}) } satisfies RowDeath));
+                console.log('ROW_DIED ' + JSON.stringify({ at: death.at - at.startPlaytime, tile: death.tile, had: [...ownedOfSave(Buffer.from(death.save, 'base64'), true)], now, ...(death.second ? { second: { ...death.second, at: death.second.at - at.startPlaytime } } : {}), ...(cut.how?.kind === 'hit' ? { leave: cut.how.leave } : {}) } satisfies RowDeath));
             }
             if (fell) console.log('ROW_DIED ' + JSON.stringify({ ...fell, now: [...ownedOfSave(readFileSync(playerSavePath(cut.account)))] } satisfies RowDeath));
             if (alone) {

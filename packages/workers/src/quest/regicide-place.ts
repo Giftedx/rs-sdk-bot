@@ -167,3 +167,17 @@ export function regicidePart(stage: number, here: Tile, held: (id: number) => nu
     if (stage === 14) return inArdougne(here) ? 'home' : undefined;
     return undefined;
 }
+
+/**
+ * Through the crossing of the Tyras camp. Below stage 9 the server lets no one pass: each click calls a camp guard, who says
+ * "I remember you!" (quest_regicide.rs2:393-399). The guard of the old camp leaves after 500 ticks (:602-610), and a guard who
+ * left looks the same as a dead one. So the page decides: `cross` ends inside the camp or on that page, and the fight follows.
+ */
+export async function crossToTyrasCamp(io: { cross(): Promise<void>; inside(): boolean; fight(): Promise<void> }, fights = 3): Promise<boolean> {
+    for (let i = 0; ; i++) {
+        await io.cross();
+        if (io.inside()) return true;
+        if (i === fights) return false;
+        await io.fight();
+    }
+}

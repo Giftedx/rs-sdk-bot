@@ -8,6 +8,7 @@ import { leaveCombat } from '../../../core/src/combat-end';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { targetsMe } from '../../../core/src/randomevents';
+import { openShopRoomDoor } from '../../../core/src/shop-open';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { expandPath, goTo, leaveDeck, sessionWalker, walkPath, type Walker } from '../../../core/src/walk';
@@ -488,24 +489,6 @@ export function approachLegs(via: { x: number; z: number }[] | undefined, from: 
     let left = d(from);
     if (left <= far) return [];
     return (via ?? []).filter(w => d(w) < left && ((left = d(w)), true));
-}
-
-/** The farthest door, in tiles, that can part the buyer from a shopkeeper it already sees. */
-const SHOP_ROOM_DOOR_REACH = 5;
-
-/**
- * Opens the nearest shut door when the shopkeeper is out of reach. Lowe wanders into the side room of his Varrock shop,
- * and its door at 3234,3426 stands shut on the map: live HaggisBTW stood one tile from him and sent six dead trades.
- */
-export async function openShopRoomDoor(s: Pick<Session, 'sdk' | 'bot'>, failure: string | undefined): Promise<boolean> {
-    if (!/cannot reach|can't reach/i.test(failure ?? '')) return false;
-    const door = (s.sdk.getState()?.nearbyLocs ?? [])
-        .filter(l => /door|gate/i.test(l.name) && l.distance <= SHOP_ROOM_DOOR_REACH && l.optionsWithIndex.some(o => /^open$/i.test(o.text)))
-        .sort((a, b) => a.distance - b.distance)[0];
-    if (!door) return false;
-    const opened = await s.bot.openDoor(door);
-    console.log(`SHOP_ROOM_DOOR ${JSON.stringify({ x: door.x, z: door.z, opened: opened.success })}`);
-    return opened.success;
 }
 
 export async function approachShop(
