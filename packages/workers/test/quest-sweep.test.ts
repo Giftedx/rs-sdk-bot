@@ -3078,6 +3078,14 @@ test('rune swaps only for the fire-spell quests', async () => {
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
 });
 
+test('a quest that starts with a tool or a staff in the hand wields the best weapon',async()=>{
+ const {TOOL_HANDED_QUESTS,toolHandedKit}=await import('../src/quest/sweep-plan');
+ for(const quest of TOOL_HANDED_QUESTS) expect(toolHandedKit(quest,1329).some(i=>i.id===1329&&i.required)).toBe(true);
+ // A worn item in another slot stays in the kit.
+ expect(toolHandedKit('chompybird',1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
+ // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
+ expect(['zanaris','grail','demon'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
+});
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
  const {armedStage,praysOnTheWay}=await import('../src/quest/sweep-plan');
@@ -3112,12 +3120,6 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect([armedStage('viking'),armedStage('viking',4),armedStage('viking',8),armedStage('dragon',9),armedStage('grail')]).toEqual([true,true,false,true,false]);
  // The Fremennik Trials pray in Seers' Village, before the first fight. A resume after that village prays first.
  expect([praysOnTheWay('viking'),praysOnTheWay('viking',2),praysOnTheWay('viking',4),praysOnTheWay('grail')]).toEqual([true,true,false,false]);
- // The tool or the staff of an earlier quest is no weapon for these fights. A worn item in another slot stays in the kit.
- for(const quest of ['druidspirit','fenk','hazeelcult','mortton','priestperil','routequest','vampire'])
-  expect(questWornKit(quest,false,1329).some(i=>i.id===1329&&i.required)).toBe(true);
- expect(questWornKit('chompybird',false,1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
- // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
- for(const quest of ['zanaris','grail','demon']) expect(questWornKit(quest,false,1329).some(i=>i.id===1329)).toBe(false);
  // The banked sword is withdrawn to be worn; no staff of fire is asked for.
  const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
  expect(plan.need.get(1277)).toBe(1);

@@ -127,6 +127,8 @@ import {
     shopKnownEmpty,
     START_SHOP_REACH,
     startShopReach,
+    toolHandedKit,
+    TOOL_HANDED_QUESTS,
     zombiequeenLightNeeds,
     noTollBank,
     sweepCarry,
@@ -1834,6 +1836,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            if (TOOL_HANDED_QUESTS.has(quest)) return toolHandedKit(quest, fireMeleeWeapon(owned, baseLevel, { oneHanded: true }));
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
             const armed = armedStage(quest, resumed?.stage);
             return questWornKit(quest, melee, melee || armed ? fireMeleeWeapon(owned, baseLevel, { oneHanded: armed }) : undefined);
