@@ -22,10 +22,9 @@ type Act = 'cut' | 'stop' | 'kill' | `silent ${number}`;
 interface Part { stage?: string; steps?: string; shelves?: string; minutes: number; from?: string; save?: string; acts?: readonly (readonly [row: string, seconds: number, act: Act])[] }
 const LAST = 'plan-17', PARTS: Record<string, Part> = {
     // Zaff has no staff at the first look: the shop step names its own wait, and the stock-staff step gets the one of the runner.
-    1: { minutes: 40, stage: 'plan-74-curse-kit', save: 'scripts/measure/launch-saves/row-07.sav', shelves: '1,staffshop:1385:0,memberstaffshop:1385:0' },
-    2: { minutes: 40, stage: 'plan-69-witchs-potion', steps: "[{ text: 'scripts/route/stock-staff.ts 1530' }]", save: 'scripts/measure/launch-saves/row-07.sav', shelves: '1,staffshop:1387:0,memberstaffshop:1387:0' },
-    // The connection stays open and brings no tick: shorter than the live limit of a wait, longer, and longer than both limits.
-    3: { minutes: 30, acts: [['plan-02', 40, 'silent 8'], ['plan-02', 90, 'silent 16'], ['plan-04', 60, 'silent 8'], ['plan-04', 120, 'silent 16'], ['plan-05', 60, 'silent 30']] },
+    1: { minutes: 9, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', acts: [['plan-05', 3, 'silent 30']] },
+    2: { minutes: 9, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', acts: [['plan-05', 9, 'silent 30']] },
+    3: { minutes: 9, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', acts: [['plan-05', 30, 'silent 30']] },
 };
 const ORDER = 'NextSafe', tickMs = 400, part = PARTS[arg('--seed', '')]!, seed = arg('--seed', '');
 if (!part) throw Error('no such part');
@@ -52,6 +51,21 @@ const out = join(root, '.practice', 'route-chain', 'ironman-plan-stages', `seed-
 mkdirSync(out, { recursive: true });
 // The PC has the status folder of its fleet. Without the folder the release check refuses each login.
 mkdirSync(join(root, '.practice', 'live', 'status'), { recursive: true });
+// Prints the stack of a loop that keeps the event loop busy, and the waits that are open while nothing else moves.
+edit('packages/core/src/bot/open.ts', t => t.replace('    const status = startStatus(', `    {
+        const file = ${JSON.stringify(join(out, 'spin.txt'))}, put = (x: unknown) => require('node:fs').appendFileSync(file, new Date().toISOString() + ' ' + (typeof x === 'string' ? x : JSON.stringify(x)) + '\\n');
+        Error.stackTraceLimit = 40;
+        const b = { t: performance.now(), n: 0, shown: 0, beats: 0 }, open = new Map<number, string>(); let key = 0;
+        const count = () => { if (++b.n > 20000 && performance.now() - b.t > 4000 && b.shown < 6) { b.shown++; b.n = 0; put('SPIN ' + new Error().stack); } };
+        const any = s as any, tick = any.tick, state = any.sdk.getState, on = any.onTick;
+        any.tick = function (...a: unknown[]) { count(); return tick.apply(this, a); };
+        any.sdk.getState = function (...a: unknown[]) { count(); return state.apply(this, a); };
+        any.onTick = function (...a: unknown[]) { const k = ++key; open.set(k, String(new Error().stack)); const off = on.apply(this, a); return () => { open.delete(k); return off?.(); }; };
+        setInterval(() => { const t = performance.now(), gap = t - b.t; b.t = t; b.n = 0; if (gap > 4000) put('GAP ' + Math.round(gap));
+            if (++b.beats % 40 === 0) put({ tick: tick.call(any), open: open.size, stopping });
+            if (b.beats % 240 === 0) for (const w of [...open.values()].slice(-4)) put('WAIT ' + w); }, 250);
+    }
+    const status = startStatus(`));
 // The job on the PC has no plan account and no setting of a practice world.
 for (const k of ['IRONMAN_PLAN_ACCOUNT', 'IRONMAN_PUBLIC_PLAN', 'ROUTE_CHAIN_HYDRATE_FROM', 'ROUTE_CHAIN_GUESS_JOBS', 'BENCH_SKIP_PLANNERS']) delete process.env[k];
 process.env.RANDOM_EVENTS = '0';
