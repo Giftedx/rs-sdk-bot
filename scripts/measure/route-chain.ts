@@ -272,7 +272,7 @@ type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; 
 type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null };
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
-async function chainTools(seed: number, sets: readonly string[]) {
+export async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
   process.env.BENCH_SEED = randomSeed(seed);
@@ -1054,7 +1054,7 @@ async function secondStart(o: { dir: string; name: string; seed: number; row: st
   return secondStartOf(o.row, out + err);
 }
 
-async function runChain(route: Route, seed: number, opts: ChainOpts) {
+export async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const spanProbe = !!opts.probeFile && opts.from !== opts.to;
   if (spanProbe) assertProbeSpan(route, opts.from!, opts.to!);
   const audit = spanProbe || opts.sets.includes('IRONMAN_AUDIT_SAVES=1');
@@ -1132,7 +1132,6 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
           : { run: await pending, caseHash: precomputed };
         for (const line of benchLines(run.out)) console.log(line);
         const { r, text } = run;
-        stops.push(...liveStops(text));
         writeFileSync(log, text);
         const settled = r?.endSettled === true && existsSync(endSave);
         const ok = checkSaves(!!r?.ok && settled, text);
@@ -1163,6 +1162,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         }
         if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
       }
+      stops.push(...liveStops(readFileSync(log, 'utf8')));
       if (!audit) {
         segDeps ??= tools.computeDeps(c, modules);
         segManifests.push({

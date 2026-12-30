@@ -19,8 +19,9 @@ export function liveStops(log: string): LiveStop[] {
         const entry = (seen.get(stage) ?? 0) + 1;
         seen.set(stage, entry);
         if (!entries.slice(i + 1).some(e => e.stage === stage)) return;
-        // An entry that a planned drop ended has no failure of the stage.
-        if (!/PLAN_ROW_STEP_FAILED|\[run-module\] Stage failed: /.test(text)) return;
+        // Only this line ends a stage with a failure. plan-row-live.ts also prints the text of a failure that the row handled,
+        // inside its own line, and a planned drop has no such line.
+        if (!/^\[run-module\] Stage failed: /m.test(text)) return;
         if (isRowContested(text) || isTransientStageFailure(1, text)) return;
         const allowed = stallRerunsOf(1, text), key = `${stage}:${allowed}`, used = reruns.get(key) ?? 0;
         if (used < allowed) { reruns.set(key, used + 1); return; }
