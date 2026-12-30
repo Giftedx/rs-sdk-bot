@@ -92,6 +92,8 @@ import {
     tutabTravelBudget,
     atollRestock,
     atollPrayer,
+    pastSkeletons,
+    tunnelPrayer,
     battleGuideApproach,
     battleWieldReady,
     waiterTrading,
@@ -1017,7 +1019,7 @@ try {
     const clearPests = async (
         label: string,
         r = 2,
-        opts: { count?: boolean; re?: RegExp; retreat?: { x: number; z: number }; equipStaff?: boolean } = {},
+        opts: { count?: boolean; re?: RegExp; retreat?: { x: number; z: number }; equipStaff?: boolean; fight?: boolean } = {},
     ): Promise<void> => {
         const re = opts.re ?? MELEE;
         if (greegree()) return;
@@ -1049,6 +1051,14 @@ try {
             if (!n) return;
             if (q.T() - last >= 5) {
                 const spell = cast(false);
+                if (!spell && opts.fight) {
+                    // No runes: a scorpion of 15 Hitpoints falls to the worn weapon. Left alone it hits through the whole talk.
+                    if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
+                    last = q.T();
+                    await q.attackNpc(n);
+                    await q.waitTicks(1);
+                    continue;
+                }
                 if (!spell) {
                     if (opts.retreat) await walk(`${label} retreat`, [{ x: opts.retreat.x, z: opts.retreat.z, tol: 1 }]);
                     return;
@@ -1067,7 +1077,7 @@ try {
     // the landing tile, the Waydar talk retried, and its retreat walk to Crash Island failed "quest corridor exhausted".
     const onAtoll = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2690 && p.worldX <= 2830 && p.worldZ >= 2680 && p.worldZ <= 2810; };
     const crashClear = async (): Promise<void> => {
-        if (q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 30)) await clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true });
+        if (q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 30)) await clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true, fight: true });
     };
 
     // 70. Waydar ("Where are we?"), Lumdo (refuses), Waydar orders him: the chapter 2 cutscene, then Ape Atoll.
@@ -1208,15 +1218,25 @@ try {
     // passes a new zombie each few ticks. So in the tunnel, and only there, Protect from Melee is on while one is near.
     // The walk out of the battle zone on foot uses it too: no later leg needs the points, and an account with no food that
     // falls to its Hitpoints floor there stops short of Lumdo.
+    // On the way to Zooknock the last points are for the skeletons (tunnelPrayer): there the guard is held with the prayer off.
     let meleeCover: { release(): void } | undefined, coverExit = false;
+    let saving: { release(): void } | undefined, skeletonsAhead = false, savedOff = -9;
     const coverTick = (): void => {
         const p = q.pos();
-        const near = want !== null && !greegree() && !!p && pts() > 0 && (coverExit || place() === 'dungeon') && atollPrayer(p, q.st()?.nearbyNpcs ?? []) === PFM;
-        if (near) meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        if (p && pastSkeletons(p)) skeletonsAhead = false;
+        const active = want !== null && !greegree() && !!p && pts() > 0 && (coverExit || place() === 'dungeon');
+        const cover = active ? tunnelPrayer(p, q.st()?.nearbyNpcs ?? [], pts(), skeletonsAhead && !coverExit) : 'free';
+        if (cover === 'on') meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
         else { meleeCover?.release(); meleeCover = undefined; }
+        if (cover !== 'save') { saving?.release(); saving = undefined; return; }
+        saving ??= holdSessionPrayer(q.s.sdk);
+        if (pfmOn() && q.T() - savedOff >= 3) {
+            savedOff = q.T();
+            void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        }
     };
     const offCover = q.prayerGuardOn() ? addTick(coverTick) : () => {};
-    const offWant = q.prayerGuardOn() ? () => { offCover(); meleeCover?.release(); meleeCover = undefined; } : addTick(wantTick);
+    const offWant = q.prayerGuardOn() ? () => { offCover(); meleeCover?.release(); meleeCover = undefined; saving?.release(); saving = undefined; } : addTick(wantTick);
     const inCell =(): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
@@ -1929,7 +1949,9 @@ try {
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
         // 80 damage from 22 zombie hits, death on the next pass with the food gone).
         const w0 = want; if (!greegree()) want = PFM;
+        skeletonsAhead = !pastSkeletons(q.pos() ?? { worldX: 0 });
         await dungeonWalk(`${label} to zooknock`, 'inward');
+        skeletonsAhead = false;
         want = w0;
     };
     const ZOOKNOCK = { x: 2804, z: 9145 };
