@@ -48,6 +48,8 @@ const FEUD_CASES: BenchCase[] = [
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
   lateCase('extra:feud-resume-join', 'scripts/generated/quest-feud.ts', [], [3343, 2966, 0], feudVarps({ stage: 5, asked: 3, paid: 3 }),
     [...one(F.beard, F.headpiece, F.bucket), { id: 329, count: 3 }], feudPass('join')),
+  // By the villa with the keys and no disguise: the way back to Ali Morrisane and a new pass come first.
+  lateCase('extra:feud-resume-bare', 'scripts/generated/quest-feud.ts', [], [3366, 2968, 0], feudVarps({ stage: 13, asked: 3, paid: 3 }), one(F.keys, 329, 329, 329), feudPass('stake out')),
   // By the bar without one quest item, after the third pocket: the pack has only runes, coins and food.
   lateCase('extra:feud-resume-lost', 'scripts/generated/quest-feud.ts', [], [3357, 2960, 0], feudVarps({ stage: 17, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }),
     one(329, 329, 329), feudPass('hag snake')),

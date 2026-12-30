@@ -1921,6 +1921,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
     'the-feud': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('feud', 'The Feud')] }) },
     'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
+    // Both quests in one trip: the second way to Uzer takes the kit of The Feud, and Uzer lies on the way to Pollnivneach.
+    'desert-trip': {
+        'fishing-contest': spec => ({
+            ...spec, steps: [...spec.steps.filter(s => s.quest !== 'The Feud' && s.quest !== 'The Golem'),
+                { text: 'scripts/generated/quest-golem.ts GOLEM_UNTIL=insert', skipIfQuest: 'The Golem' },
+                { text: 'scripts/generated/quest-feud.ts FEUD_UNTIL=south', skipIfQuest: 'The Feud' },
+                quester('golem', 'The Golem'), quester('feud', 'The Feud')],
+        }),
+    },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */

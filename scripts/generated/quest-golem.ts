@@ -9,6 +9,7 @@ import { GOLEM_COMPLETE, GOLEM_ITEM as I, GOLEM_LEVELS, GOLEM_VARP, golemNeeds, 
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, pickupGroundItem } from '../../packages/workers/src/quest/prep-utils';
+import { FEUD_ITEM, LEATHER_GLOVES } from '../../packages/workers/src/quest/feud';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 
 const LUMBRIDGE = { x: 3222, z: 3218 }, VARROCK = { x: 3213, z: 3424 };
@@ -33,6 +34,8 @@ const CURATOR: Spot = { x: 3255, z: 3447 };
 const CASE = { id: 6293, x: 3261, z: 3450, level: 1 };
 const CLAY_ROCKS = new Set([2108, 2109]);
 const NPC = { golem: /clay golem/i, elissa: /^Elissa$/i, curator: /^Curator/i, phoenix: /phoenix/i, ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, jatix: /^Jatix$/i };
+// The desert trip buys the kit of The Feud before the second way to Uzer.
+const FEUD_KIT = [FEUD_ITEM.beard, FEUD_ITEM.headpiece, FEUD_ITEM.bucket, LEATHER_GLOVES];
 const QUEST_IDS = Object.values(I).filter(id => id >= I.letter);
 
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
@@ -71,7 +74,7 @@ try {
         const room = 2 + (needs().papyrus ? 1 : 0) + jugs + n.passes;
         if (tools || needs().papyrus || held(I.coins) < 200 || k.free() < room + 4) {
             // No food: nothing attacks on this way, and six jugs with four clay need the slots.
-            await k.bankStop('golem kit', [...QUEST_IDS, ...TELEPORT_RUNES, ...Object.values(I), 1848, 1823, 1825, 1827, 1829, ...MINING_PICKAXES_DESC], stock => {
+            await k.bankStop('golem kit', [...QUEST_IDS, ...FEUD_KIT, ...TELEPORT_RUNES, ...Object.values(I), 1848, 1823, 1825, 1827, 1829, ...MINING_PICKAXES_DESC], stock => {
                 const pick = n.clay && pickaxe() === undefined ? golemPickaxe(stock, mining()) : undefined;
                 return [
                     [I.coins, 1000], [I.papyrus, needs().papyrus ? 1 : 0], [I.pestle, n.pestle ? 1 : 0], [I.vial, n.vial ? 1 : 0], [1823, 2],
@@ -217,13 +220,15 @@ try {
     const low = Object.entries(GOLEM_LEVELS).filter(([skill, level]) => (q.s.sdk.getSkill(skill)?.level ?? 0) < level).map(([skill, level]) => `${skill} ${level}`);
     if (step() !== 'done' && low.length) await q.fail(`The Golem needs ${low.join(', ')}`);
     console.log(`GOLEM_START ${JSON.stringify({ step: step(), ...state(), needs: needs() })}`);
-    await k.run(() => `${step()} a${state().a} b${state().b} c${state().clay} ${state().turned.join('')}`, () => step() === 'done', async () => {
+    // GOLEM_UNTIL=insert ends with the statuette in the pack, before the second way south (the row step of the desert trip).
+    const early = () => process.env.GOLEM_UNTIL === 'insert' && (step() === 'insert' || state().a > 3);
+    await k.run(() => `${step()} a${state().a} b${state().b} c${state().clay} ${state().turned.join('')}`, () => step() === 'done' || early(), async () => {
         const next = step() as Exclude<GolemStep, 'done'>;
         await errands[next]();
         q.milestone(next);
     });
     await shut();
-    await q.end(state().a >= GOLEM_COMPLETE, `The Golem ${state().a}`);
+    await q.end(state().a >= GOLEM_COMPLETE || early(), `The Golem ${state().a}`);
 } finally {
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();

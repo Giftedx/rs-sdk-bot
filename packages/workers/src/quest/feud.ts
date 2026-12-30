@@ -35,6 +35,8 @@ export function feudWords(s: Partial<FeudState> & { stage: number }): [number, n
         | ((s.hagList ?? 0) << 23) | ((s.look ?? 0) << 25);
     return [main, multi];
 }
+/** The cactus of the stake-out pricks a hand without gloves. */
+export const LEATHER_GLOVES = 1059;
 export const BANDITS = 1, MENAPHITES = 2;
 
 export type Counts = (id: number) => number;
