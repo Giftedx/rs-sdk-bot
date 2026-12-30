@@ -785,7 +785,7 @@ const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347, DS_SHIP_COINS = 2_000;
 // piece 2 and the map at 70 (Wormbrain, then the join, crandor_map.rs2:34-45); the map goes to Ned at 80. At 21-23 an
 // account can hold each piece, the shield or the joined map in any order: Wormbrain can come before the ship. No chest
 // gives its piece while the piece or the map is banked (melzars_maze.rs2:160, magic_door.rs2:50), and the journal counts
-// the pack only, so a banked one comes back to the pack.
+// the pack only, so a banked one comes back to the pack. Practice case: extra:sweep-dragon-chest-room-map.
 export function dragonHeld(stage: number): readonly number[] {
     if (stage === 20) return [MELZAR_KEY];
     if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD, DS_MAP, DS_PART2];
