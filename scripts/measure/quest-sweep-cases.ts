@@ -3248,7 +3248,7 @@ const AHOY_CASES: BenchCase[] = ([
 } as BenchCase));
 /** The same start with half of the hitpoints, no prayer points and no food. */
 const noStrength = (c: BenchCase, key: string): BenchCase => ({ ...c, key, presetConfig: { ...c.presetConfig!, current: { Hitpoints: 47, Prayer: 0 },
-  inventory: c.presetConfig!.inventory!.filter(i => !MEALS.includes(i.id)), bank: c.presetConfig!.bank!.filter(i => !MEALS.includes(i.id)) } });
+  inventory: c.presetConfig!.inventory!.filter(i => !isMeal(i.id)), bank: c.presetConfig!.bank!.filter(i => !isMeal(i.id)) } });
 const ahoyCase = (key: string) => AHOY_CASES.find(c => c.key === key)!;
 AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noStrength(ahoyCase('extra:ahoy-wreck'), 'extra:ahoy-wreck-weak'), {
   // An order that ends at a Slayer task: from Varrock with the amulet of the last task on, and the amulet of ghostspeak in the bank.

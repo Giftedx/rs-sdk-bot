@@ -63,7 +63,7 @@ if (import.meta.main) {
     try {
         if (bank) {
             const hp = s.sdk.getSkill('Hitpoints'), want = Math.min(at ?? 99, hp?.baseLevel ?? 10);
-            if (bankMeals([{ id: MEALS_BY_HEAL[0]!.id, count: 28 }], s.sdk.getInventory(), hp?.level ?? want, want).length) {
+            if (bankMeals([{ id: mealIds()[0]!, count: 28 }], s.sdk.getInventory(), hp?.level ?? want, want).length) {
                 const { inspectFundingBank } = await import('./ironman-live-run/plan-row-live');
                 await inspectFundingBank(s);
                 const take = bankMeals(s.bankObservation?.()?.items ?? [], s.sdk.getInventory(), hp?.level ?? want, want);
