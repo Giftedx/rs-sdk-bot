@@ -152,6 +152,14 @@ export function mealTakes(heal: number, free: number, foods: readonly { id: numb
     return out;
 }
 
+/** The coins to start with: Yohnus takes 20 for the smithy (yohnus.rs2). The rest pays the fares and a new mattress of Tindel (100) for a lost one. */
+export const FAVOUR_COINS = 300;
+/** A quest with fewer does not start: the smithy and the ship of 30 to Brimhaven. */
+export const FAVOUR_COINS_LEAST = 50;
+/** Why a new quest does not start, in the words that the farm repair of a plan row reads (plan-row-live.ts coinRepairStep). */
+export const favourUnpaid = (stage: number, coins: number): string | null =>
+    stage === 0 && coins < FAVOUR_COINS_LEAST ? `One Small Favour has ${coins} coins: missing 995:${FAVOUR_COINS}` : null;
+
 /** The quests that Yanni Salika asks for (favour_yanni.rs2) and the levels of the journal. */
 export const FAVOUR_QUESTS: readonly string[] = ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'];
 export const FAVOUR_LEVELS: Readonly<Record<string, number>> = { Crafting: 25, Herblore: 18, Agility: 36, Smithing: 30 };

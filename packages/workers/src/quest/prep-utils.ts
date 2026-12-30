@@ -301,19 +301,7 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
     }
 }
 
-/** One visit to the shop. False when the shop shut by itself before every purchase was tried. */
-async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions): Promise<boolean> {
-    const pending = specs.filter((s) => q.cnt(s.id) < s.wantTotal);
-    if (!pending.length) return true;
-    const required = shopBuySlots(q.inv(), pending.map((s) => ({ id: s.id, need: s.wantTotal - q.cnt(s.id) })), (id) => itemStackable(q.s.client, id));
-    const drops = opts.junk ? shopRoomDrops(q.inv(), required, opts.junk) : [];
-    if (drops.length) {
-        const before = q.inv().length;
-        await dropSlotsBurst((a) => q.s.direct(a), drops, { step: () => q.waitTicks(1), reason: 'shop room' });
-        await q.waitUntil(() => q.inv().length <= before - drops.length, 4);
-    }
-    const free = PACK_SLOTS - q.inv().length;
-    if (free < required) console.log(`SHOP_BUY_ROOM_SHORT ${JSON.stringify({ shop: String(npcPattern), required, free, dropped: drops.length })}`);
+async function openNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<void> {
     for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
         await q.guard('open shop');
         if (attempt > 0) {
@@ -332,6 +320,31 @@ async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: reado
         }
     }
     if (!q.st()?.shop?.isOpen) await q.fail(`failed opening shop matching ${npcPattern}`);
+}
+
+/** Opens the shop, which records its shelf (SHOP_SEEN), and buys nothing. */
+export async function lookAtNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<{ id: number; count: number }[]> {
+    await openNpcShop(q, npcPattern);
+    const shelf = ((q.st()?.shop?.shopItems ?? []) as { id: number; count: number }[]).map(({ id, count }) => ({ id, count }));
+    await q.s.bot.closeShop();
+    await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
+    return shelf;
+}
+
+/** One visit to the shop. False when the shop shut by itself before every purchase was tried. */
+async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions): Promise<boolean> {
+    const pending = specs.filter((s) => q.cnt(s.id) < s.wantTotal);
+    if (!pending.length) return true;
+    const required = shopBuySlots(q.inv(), pending.map((s) => ({ id: s.id, need: s.wantTotal - q.cnt(s.id) })), (id) => itemStackable(q.s.client, id));
+    const drops = opts.junk ? shopRoomDrops(q.inv(), required, opts.junk) : [];
+    if (drops.length) {
+        const before = q.inv().length;
+        await dropSlotsBurst((a) => q.s.direct(a), drops, { step: () => q.waitTicks(1), reason: 'shop room' });
+        await q.waitUntil(() => q.inv().length <= before - drops.length, 4);
+    }
+    const free = PACK_SLOTS - q.inv().length;
+    if (free < required) console.log(`SHOP_BUY_ROOM_SHORT ${JSON.stringify({ shop: String(npcPattern), required, free, dropped: drops.length })}`);
+    await openNpcShop(q, npcPattern);
     try {
         for (const spec of pending) {
             const need = spec.wantTotal - q.cnt(spec.id);

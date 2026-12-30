@@ -287,6 +287,17 @@ describe('the cuts of an account order', () => {
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
     });
 
+    test('nature-wait lets the alch row of the next account wait six hours for natures, and changes no other row', () => {
+        const order = loadIronmanAccountOrder('Haggisnt')!, cuts = loadIronmanAccountCuts('Haggisnt');
+        const env = (own: readonly string[]) => (planRowSpec('magic-alch-lundail', order, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
+        const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
+        expect(NATURE_WAIT).toBe('54000');
+        expect(rest).toEqual(env(cuts));
+        expect(planRowSpec('lundail-runes', order, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', order, cuts)!);
+        expect(loadIronmanNextCuts()).toContain('nature-wait');
+        expect(cuts).not.toContain('nature-wait');
+    });
+
     test('karamja-visit sets the bank stop of Tribal Totem, and an order without it keeps the row', () => {
         const totem = (cuts: string[]) => texts('qp-mid-late', cuts).find(t => t.includes(' sweep totem'))!;
         expect(parseStep(totem(['karamja-visit'])).env).toMatchObject({ QUEST_KARAMJA_VISIT: '1' });

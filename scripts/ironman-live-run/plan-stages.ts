@@ -1811,6 +1811,8 @@ const ROVING_RUNES_STEP: RowStep = {
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 4,
 };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
+/** Six hours logged out give 180 natures at Lundail. */
+export const NATURE_WAIT_TICKS = 54_000;
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
         // The arrows of the kills to Ranged 99, without those of the bones.
@@ -1845,6 +1847,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // The bank stop of Tribal Totem makes room for the Karamja visit of the next quest, and the prayer comes from the church
     // on the way to the ship: the potion then needs no trip to Ardougne and back.
+    // A thin nature shelf ends the alchs of the row early: with 77 natures of 250, Magic closed 58,000 ticks later (hosted run
+    // 52670623080, seed 14). No board counts the logged-out ticks.
+    'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
     'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
