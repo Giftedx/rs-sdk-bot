@@ -210,7 +210,8 @@ const passKit = (from: PassStep, held: (id: number) => number): boolean =>
 
 /**
  * The index in UPASS_ENTRIES where a stop at journal stage 2 to 9 goes on with no bank pass, or undefined: the account is
- * outside the pass, or it lacks an item for an obstacle ahead.
+ * outside the pass, or it lacks an item for an obstacle ahead. Benches: extra:sweep-upass-again-city-4,
+ * extra:sweep-upass-again-city-7, extra:sweep-upass-again-cat and extra:sweep-upass-again-demons.
  */
 export function upassEntry(stage: number, here: Tile, held: (id: number) => number): number | undefined {
     if (stage < 2 || stage > 9) return undefined;
