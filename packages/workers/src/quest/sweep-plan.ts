@@ -160,7 +160,9 @@ export function stageQuestTeleRunes(
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
     const repeat = REPEAT_CASTS[quest];
-    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && !repeat && coinsOwned < 500)) return;
+    // The coins pay for missing runes in a shop. Fenkenstrain, the Grand Tree, Holy Grail and the repeat casts take owned runes only.
+    const ownedOnly = quest === 'fenk' || quest === 'grandtree' || quest === 'grail' || !!repeat;
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (!ownedOnly && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -3699,6 +3701,15 @@ export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[],
     const slots = out.reduce((n, i) => n + (STACKS.has(i.id) ? Number(countItems(pack, i.id) + countItems(taken, i.id) === 0) : i.count), 0)
         + held.reduce((n, id) => n + (keeps(id) ? 0 : countItems(pack, id)), 0);
     return slots <= free ? { items: out, held } : none;
+}
+
+/** `reserve` with the runes of the kit on top, while the bank and the pack hold the whole kit. The teleports of the quest are
+ *  counted before the kit is taken, so without this hold one cast could take a rune that the kit cannot do without. */
+export function withNextKitHolds(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[],
+    reserve: ReadonlyMap<number, number> = new Map()): Map<number, number> {
+    const holds = new Map(reserve);
+    for (const { id, count } of nextStepKit(kit, pack, bank, [], 28).items) if (STACKS.has(id)) holds.set(id, (holds.get(id) ?? 0) + count);
+    return holds;
 }
 
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */

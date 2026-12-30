@@ -3961,6 +3961,56 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     expect(vikingZeroLaw.size).toBe(0);
 });
 
+test('an empty purse leaves no owned teleport rune of the Grand Tree in the bank', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const base = new Map<number, number>(), food = new Map([[556, 250], [563, 2]]);
+    stageQuestTeleRunes('grandtree', 59, 27, 29, base, food, {
+        pack: [], bank: [{ id: 563, count: 27 }, { id: 556, count: 186 }, { id: 554, count: 44 }], reserve: new Map(), melee: true,
+    });
+    expect(Object.fromEntries(base)).toEqual({ 563: 2, 556: 6, 554: 2 });
+    expect(food.has(556)).toBe(false);
+});
+
+test('the casts of the Grand Tree leave the runes of the next kit whole', async () => {
+    const { stageQuestTeleRunes, nextStepKit, withNextKitHolds } = await import('../src/quest/sweep-plan');
+    const kit = [{ id: 946, amount: 1 }, { id: 561, amount: 7 }, { id: 554, amount: 28 }];
+    const play = (fires: number, natures = 7) => {
+        const bank = [{ id: 946, count: 1 }, { id: 561, count: natures }, { id: 554, count: fires }, { id: 563, count: 27 }, { id: 556, count: 186 }];
+        const base = new Map<number, number>();
+        stageQuestTeleRunes('grandtree', 59, 27, 1600, base, new Map(), { pack: [], bank, reserve: withNextKitHolds(kit, [], bank), melee: true });
+        return { fires: base.get(554) ?? 0, kit: nextStepKit(kit, [], bank, [...base].map(([id, count]) => ({ id, count })), 20).items };
+    };
+    const whole = [{ id: 946, count: 1 }, { id: 561, count: 7 }, { id: 554, count: 28 }];
+    expect(play(28)).toEqual({ fires: 0, kit: whole });
+    expect(play(29)).toEqual({ fires: 1, kit: whole });
+    expect(play(44)).toEqual({ fires: 2, kit: whole });
+    // A bank that lacks another part of the kit holds nothing back for it.
+    expect(play(29, 6)).toEqual({ fires: 2, kit: [] });
+});
+
+test('an empty purse leaves no owned earth rune of Holy Grail in the bank, and a missing one is not staged', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const kit: [number, number][] = [[563, 9], [556, 37], [555, 4]];
+    const staged = (bank: { id: number; count: number }[]) => {
+        const base = new Map(kit);
+        stageQuestTeleRunes('grail', 59, 18, 110, base, new Map(), { pack: [], bank, reserve: new Map() });
+        return [...base];
+    };
+    expect(staged([{ id: 557, count: 10 }])).toEqual([...kit, [557, 1]]);
+    expect(staged([])).toEqual(kit);
+});
+
+test('a quest that may have to buy its teleport runes stages none below 500 coins', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    for (const quest of ['blackknight', 'murder', 'hunt', 'viking', 'scorpion']) {
+        const poor = new Map<number, number>(), able = new Map<number, number>();
+        stageQuestTeleRunes(quest, 45, 5, 499, poor);
+        stageQuestTeleRunes(quest, 45, 5, 500, able);
+        expect(poor.size).toBe(0);
+        expect(able.size).toBeGreaterThan(0);
+    }
+});
+
 test('the melee Grand Tree leaves air for the trip to the tree after both return casts', async () => {
     const { stageQuestTeleRunes, stagingReserve, spendableTeleBudget } = await import('../src/quest/sweep');
     const bank = [{ id: 563, count: 85 }, { id: 556, count: 192 }, { id: 554, count: 45 }];
