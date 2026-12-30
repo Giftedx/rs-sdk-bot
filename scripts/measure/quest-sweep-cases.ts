@@ -753,6 +753,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3549, z: 3552, level: 0 }, inventory: [{ id: 995, count: 37 }, ...[385, 385, 385, 385].map(id => ({ id, count: 1 }))],
         bank: [{ id: 995, count: 10_000 }] },
       pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_COOK_JOB_MORYTANIA_EXIT .*"ok":true/m.test(s) },
+    // Witch's Potion from Barbarian Village, where the live run starts it: with the runes of two Lumbridge Teleports, and without a law rune.
+    ...([['cast', 2], ['walk', 0]] as const).map(([name, laws]) => ({
+      key: `extra:hetty-village-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
+      scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
+      presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3151, z: 3411, level: 0 },
+        inventory: [{ id: 995, count: 60 }, { id: 556, count: 9 }, { id: 557, count: 3 }, ...(laws ? [{ id: 563, count: laws }] : [])], bank: [{ id: 995, count: 10_000 }] },
+      pass: (s: string) => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_HETTY_CAST /m.test(s) === laws > 0 })),
     // Direct worker checkpoints exercise later interactions without repeating the bank sweep.
     // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
