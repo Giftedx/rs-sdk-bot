@@ -18,10 +18,12 @@ const child = Bun.spawn(['bun', resolve(root, 'scripts/aio-quester.ts'), bot, 'p
 const guardian = () => rival.sdk.getState()?.nearbyNpcs.find(n => /^temple guardian$/i.test(n.name));
 let over = false;
 void child.exited.then(() => { over = true; });
-for (let i = 0, seen = false; !over && !(seen && !guardian()) && i < 600; i++) {
-    seen ||= !!rival.sdk.getState()?.nearbyPlayers.length;
-    const dog = guardian(), option = dog?.optionsWithIndex.find(o => /attack/i.test(o.text));
-    if (i % 5 === 0 && dog && option) await rival.direct({ type: 'interactNpc', npcIndex: dog.index, optionIndex: option.opIndex, reason: 'SDK' });
+// A kill before the first account saw the fight does not count: the rival waits for the next guardian and takes it first.
+for (let i = 0, shared = false, there = false; !over && !(shared && !guardian()) && i < 900; i++) {
+    const dog = guardian(), appeared = !!dog && !there, option = dog?.optionsWithIndex.find(o => /attack/i.test(o.text));
+    there = !!dog;
+    shared ||= there && !!rival.sdk.getState()?.nearbyPlayers.length;
+    if ((appeared || i % 5 === 0) && dog && option) await rival.direct({ type: 'interactNpc', npcIndex: dog.index, optionIndex: option.opIndex, reason: 'SDK' });
     await waitTicks(rival, 1, { idleMs });
 }
 console.log(`MILESTONE rival ${guardian() ? 'no kill' : 'kill'}`);
