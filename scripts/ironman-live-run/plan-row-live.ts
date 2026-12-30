@@ -1414,6 +1414,21 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
     if (!fled && meals) return { prep: `scripts/route/stall-cakes.ts ${meals}`, feed: false };
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
+/** Steps that must not play twice, or that have their own new tries: shop purchases, a count of casts, the supervised child process, and what fightAgain decides on. */
+const NO_ESCAPE_TRY = /^scripts\/(?:aio-market\.ts|route\/retry-safe-stop\.ts|aio-quester\.ts|aio-logistics\.ts walk-to|aio-skiller\.ts magic teleport)\b/;
+/**
+ * True when a step of the row plays once more because its login escaped at the hitpoint floor. From the escape on, the floor
+ * refuses each move and click, so the step ends with any text. The account can also die after the last tick that the step
+ * saw: then the next login finds the death, and the row goes on by its death rule. `escaped` and `first` belong to the row
+ * entry, so no step gets a second such try, also not after a death. A result that asks for a logged-out wait keeps its wait,
+ * and a player who hunts the account would still stand there. `from` is the attacker of an escape that still holds the login
+ * (hp-floor.ts escapedFrom), and null without one: a refused click does not name the attacker.
+ */
+export function escapeAgain(step: RowStep | null, result: string, o: { from: string | null; attempt: number; partner: boolean; deaths: Pick<RowDeaths, 'first' | 'escaped'> }): boolean {
+    if (!step || stepResultOk(step, result) || o.attempt > 1 || o.partner || NO_ESCAPE_TRY.test(step.text)) return false;
+    if (isDeath(result) || parseWaitOffline(result) !== null || /\bplayer:/.test(o.from ?? '') || /\bby=\S*\bplayer:/.test(result) || o.deaths.first?.step === step.text || o.deaths.escaped?.has(step.text)) return false;
+    return o.from !== null || /\bstop=hp-floor\b|\bhp floor: the session escapes\b/.test(result);
+}
 /**
  * The supply steps that a row plays again before the next try of a quest whose try ended in a death, or none: the death took
  * what they brought. Each plays by its own skip rule. The step of a quest that the row holds once more stays out. `died` is the
@@ -3183,7 +3198,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (retry.feed !== false) await feedForFight();
             return runStep(text, step, farms, attempt);
         }
-        const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : mealFlee(text, result, attempt) ? 'again' : afterFailure(step, attempt);
+        const rule = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : mealFlee(text, result, attempt) ? 'again' : afterFailure(step, attempt);
+        const escaped = rule === 'stop' && !died && escapeAgain(step, result, { from: (activeSession && hpFloorOf(activeSession)?.escapedFrom()) ?? null, attempt, partner: !!stage.needsAlt, deaths });
+        if (escaped) (deaths.escaped ??= new Set()).add(step!.text);
+        const next = escaped ? 'again' : rule;
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             // The next try, or the next step, needs a new login after a death.
@@ -3197,6 +3215,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (questOver(step, observedView())) {
                 emit(`PLAN_ROW_QUEST_DONE ${JSON.stringify({ stage: stage.id, step: text })}`);
                 if (deaths.first?.step === text) reportDeath('passed');
+                return;
+            }
+            // The step can have its goods or its level already. A new entry would leave it out too.
+            const again = escaped ? stepDecision(step!, observedView()) : null;
+            if (again && !again.run) {
+                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: text, why: again.why })}`);
                 return;
             }
             // After a flee, the quest guard would retreat again at its first check.

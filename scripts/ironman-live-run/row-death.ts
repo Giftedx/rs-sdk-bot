@@ -75,7 +75,12 @@ export interface RowDeath {
 }
 export type DeathEnd = 'passed' | 'failed' | 'died';
 /** The deaths of one row entry. `report` prints the line of the first one, once. */
-export interface RowDeaths { first: RowDeath | null; report?: (end: DeathEnd, why?: string) => void }
+export interface RowDeaths {
+    first: RowDeath | null;
+    /** The steps that played once more after an escape at low Hitpoints (plan-row-live.ts escapeAgain). */
+    escaped?: Set<string>;
+    report?: (end: DeathEnd, why?: string) => void;
+}
 /** The logged-in ticks since the death, or null when the row had no login of its own. */
 const ticksSince = (d: RowDeath): number | null => !d.logins.length ? null : d.logins.reduce((n, s) => n + s.tick(), 0) - (d.record?.tick ?? 0);
 

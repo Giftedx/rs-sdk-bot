@@ -244,6 +244,8 @@ export interface HpFloor {
     // The current floor line and the largest hit in reach, for tests and reports.
     line(): { floor: number; maxHit: number };
     escaping(): boolean;
+    /** Who attacked when the running escape began, as `Name#id` or `player:Name`, or `unseen`. Null with no escape. */
+    escapedFrom(): string | null;
     /**
      * True while the account is in no danger, for a part of a script that a stop waits for (stop-hold.ts): Hitpoints above
      * half of the maximum and above FLOOR_HITS of the largest hit that landed, no escape, and food above its reserve in the
@@ -889,6 +891,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         stats: () => ({ ...stats }),
         line: () => ({ floor: curFloor, maxHit: curMaxHit }),
         escaping: () => escape !== null,
+        escapedFrom: () => escape?.by ?? null,
         safe: o => {
             const st = s.sdk.getState(), h = hpOf(st);
             if (stopped || cfg.plannedLowHp?.() || escape || !h || st.player.isDead) return false;
