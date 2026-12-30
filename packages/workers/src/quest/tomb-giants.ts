@@ -31,12 +31,11 @@ export const TOMB_CHEST_STAND: Tile = { x: 2531, z: 9844 };
 export const TOMB_COFFIN_STAND: Tile = { x: 2542, z: 9810 };
 export const TOMB_LADDER_STAND: Tile = { x: 2555, z: 9844 };
 const GIANT_SPAWNS: readonly Tile[] = [{ x: 2528, z: 9843 }, { x: 2541, z: 9845 }, { x: 2542, z: 9819 }];
-const REFUGES: readonly Tile[] = [{ x: 2554, z: 9844 }, { x: 2545, z: 9832 }, TOMB_COFFIN_STAND, { x: 2535, z: 9845 }];
 const WANDER = 3;
 const NOTICE = 2;
 const SHIELD_TICKS = 7;
 const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
-const FETCH_TILES = 14;
+const FETCH_TILES = 6;
 const SAMPLES = 60;
 
 const key = (t: Tile) => t.x * 16384 + t.z;
@@ -174,8 +173,6 @@ export function planTombTick(map: TombMap, view: TombView, to: Tile, stay: numbe
         options.push({ cost: chance(back, 0) + 0.03, move: { path: back, speed: 2, why: 'back' } });
         return options.reduce((a, b) => (b.cost < a.cost ? b : a)).move;
     }
-    const refuge = nearest(REFUGES);
-    if (refuge.length && chance([], 3) > 0.02) return { path: refuge, speed: 2, why: 'refuge' };
     let fetch: Tile[] | undefined;
     const steps = map.distances(me);
     for (const n of view.npcs) {
@@ -188,7 +185,7 @@ export function planTombTick(map: TombMap, view: TombView, to: Tile, stay: numbe
             if (!p.some(t => map.watched(t)) || chance(p, 2) <= risk) fetch = p;
         }
     }
-    return { path: fetch ?? [], speed: 2, why: 'fetch' };
+    return fetch ? { path: fetch, speed: 2, why: 'fetch' } : { path, speed: 2, why: 'pass' };
 }
 
 /**
@@ -196,7 +193,7 @@ export function planTombTick(map: TombMap, view: TombView, to: Tile, stay: numbe
  * for ever.
  */
 export function tombRisk(ticks: number): number {
-    return ticks < 150 ? 0.06 : ticks < 210 ? 0.15 : 1;
+    return ticks < 40 ? 0.8 : 1;
 }
 
 type SeenState = {

@@ -17,7 +17,8 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { TombVisit, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND, type Tile } from '../../packages/workers/src/quest/tomb-giants';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
+import { hasPlainFood } from '../../packages/core/src/eat-guard';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -141,6 +142,18 @@ export const WATERFALL_TOMB_PRAYER = 24;
 export const WATERFALL_FALLS_PRAYER = 43;
 export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
+}
+
+const inGlarialsTomb = (x: number, z: number): boolean => x >= 2520 && x <= 2560 && z >= 9795 && z <= 9850;
+/**
+ * A level 84 giant of the tomb lands about 1 attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls
+ * again against magic defence), for up to 14 of the 10 Hitpoints. After such a hit with no food left, the way out is the
+ * same walk as the way on, and the prayer still stops the other attacks. So the visit goes on: an escape ends the run.
+ */
+export function tombGoesOn(state: any, food: boolean): boolean {
+    const p = state?.player;
+    return !food && !!p && inGlarialsTomb(p.worldX, p.worldZ) && (state.prayers?.prayerPoints ?? 0) > 0
+        && state.prayers?.activePrayers?.[PROTECT.melee] === true;
 }
 
 const WF_BANK = { x: 2654, z: 3283 };
@@ -660,7 +673,10 @@ try {
     };
     let walkTicks = 0;
     const fast = async (pts: PathPoint[], look?: number, reclickAt?: number): Promise<number> => {
-        const r = await walkPath(walker, pts, {
+        const at = pos();
+        // The danger check refuses a walk at low Hitpoints. In the tomb the prayer holds, and no way out is safer.
+        const deps = at && inGlarialsTomb(at.worldX, at.worldZ) ? { ...walker, danger: mazeWalker.danger! } : walker;
+        const r = await walkPath(deps, pts, {
             ...(look !== undefined ? { look } : {}),
             ...(reclickAt !== undefined ? { reclickAt } : {}),
             stop: () => died || T() > CAP || !!opts.stop?.(),
@@ -1028,14 +1044,10 @@ try {
         const inTomb = () => inBox(2520, 9795, 2560, 9850);
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
-        // Past the giants of the tomb only while they cannot attack.
-        const visit = new TombVisit(s, () => guard('tomb walk'));
-        const tombWalk = async (label: string, to: Tile, stay: number): Promise<void> => {
-            if (!await visit.walk(to, stay)) await fail(`tomb walk ${label}`);
-        };
+        const tombFrom = T();
+        hpFloorOf(s)?.configure({ plannedLowHp: () => tombGoesOn(st(), hasPlainFood(inv())) });
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
-        await tombWalk('to the chest', TOMB_CHEST_STAND, 5);
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
@@ -1048,11 +1060,11 @@ try {
             const open = chestLoc(LOC.chestOpen);
             if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
         }, () => has(ITEM.amulet), 10, 5);
-        await tombWalk('to the coffin', TOMB_COFFIN_STAND, 0);
+        await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
-        await tombWalk('to the ladder', TOMB_LADDER_STAND, 0);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
-        console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: visit.ticks, points: prayerPoints(), hp: hp(), ...visit.moves })}`);
+        console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
+        hpFloorOf(s)?.configure({ plannedLowHp: undefined });
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');

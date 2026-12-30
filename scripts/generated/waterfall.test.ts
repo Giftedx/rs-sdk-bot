@@ -1,9 +1,19 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
+
+test('a hit in the tomb with no food left goes on under Protect from Melee, and stops the run anywhere else', () => {
+    const at = (worldX: number, worldZ: number, points = 30, on = true) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: points, activePrayers: { 14: on } } });
+    expect(tombGoesOn(at(2543, 9818), false)).toBe(true);
+    expect(tombGoesOn(at(2543, 9818), true)).toBe(false);
+    expect(tombGoesOn(at(2543, 9818, 0), false)).toBe(false);
+    expect(tombGoesOn(at(2543, 9818, 30, false), false)).toBe(false);
+    expect(tombGoesOn(at(2575, 9880), false)).toBe(false);
+    expect(tombGoesOn(undefined, false)).toBe(false);
+});
 
 test('a Waterfall interaction resolves its target on arrival, without waiting for an unsent action', async () => {
     let walks = 0;

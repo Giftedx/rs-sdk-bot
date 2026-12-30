@@ -644,7 +644,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // keeps the quest's fights from a death that would hide the walk.
     ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:sweep-waterfall-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_waterfall', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, ...(mode === 'carry' ? ['QUEST_SWEEP_CARRY=1059:1'] : [])],
-      presetConfig: { ...PRESETS.quest_waterfall!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { Hitpoints: 40, Defence: 40 },
+      presetConfig: { ...PRESETS.quest_waterfall!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { Hitpoints: 40, Defence: 40, Prayer: 47 },
         bank: [{ id: 556, count: 6 }, { id: 557, count: 4 }, { id: 555, count: 6 }, { id: 379, count: 12 }] },
       pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1059/m.test(s) } as BenchCase)),
     // Live MoreHaggis plan-05-waterfall: logged out at the barrel landing (2527,3413) at %waterfall_quest 5 with the

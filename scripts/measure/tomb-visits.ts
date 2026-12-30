@@ -35,7 +35,9 @@ try {
         }
         impact = now;
     });
-    const walker = await sessionWalker(s as any);
+    const session = await sessionWalker(s as any);
+    // The quest walks here under Protect from Melee, and the count needs the walk that the danger check would refuse.
+    const walker = { ...session, danger: () => ({ verdict: 'clear' as const, start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } }) };
     const direct = async (to: Tile) => { await walkPath(walker, [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 60 }); };
     const loc = (test: (l: any) => boolean) => (st()?.nearbyLocs ?? []).filter(test).sort((a: any, b: any) => a.distance - b.distance)[0];
     const op = (l: any, re: RegExp) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: l.optionsWithIndex?.find((o: any) => re.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
