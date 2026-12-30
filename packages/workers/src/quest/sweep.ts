@@ -273,6 +273,7 @@ import {
     startBehindDoor,
     recoverLowHpInRellekka,
     reserveInputSlots,
+    sellerLocked,
     trainFishing,
     walkFar,
 } from './sweep-travel';
@@ -288,10 +289,6 @@ export * from './sweep-travel';
 export type { SweepApiOptions };
 
 type Item = { id: number; count: number };
-// Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
-const VIKING_LOCKED_SHOPS = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
-// Gu'Tanoth ogre shops require Watchtower completion to pass the city gate (ogre.npc / watchtower).
-const WATCHTOWER_LOCKED_SHOPS = new Set([873, 874]);
 
 export type ApiSweepDeps = {
     open: typeof openBot;
@@ -2563,8 +2560,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const flags = questFlags(s.client);
-            const vikingComplete = flags?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
-            const watchtowerComplete = flags?.find((f) => f.name === QUEST_NAMES.watchtower)?.state === 'complete';
             // With a count, a seller whose last seen shelf was short of it (shelfShortSinceSeen) goes after the others: live
             // IronKilt plan-70 planned 44 chaos from Aubury and Betty, both seen at 0 chaos, before the Magic Guild.
             const rankedMeta = (d: string, at: Tile, count?: number) => {
@@ -2572,7 +2567,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const id = itemIdOf(d);
                 const stocked = (n: { title?: string }) => (id === undefined ? 1 : sellerStockChance(account, n.title, id));
                 const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s), stocked)
-                    .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)));
+                    .filter((n) => !sellerLocked(n.npcId, flags));
                 const short = (n: (typeof list)[number]) => count !== undefined && id !== undefined && shelfShortSinceSeen(account, n.title, id, count, n.restockTicks);
                 return [...list.filter((n) => !short(n)), ...list.filter(short)]
                     .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock, short: short(n) }));
