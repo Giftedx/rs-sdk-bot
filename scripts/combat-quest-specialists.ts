@@ -1451,16 +1451,19 @@ export const DUEL_POTION_KIT: readonly KitSpecItem[] = [
 ] as const;
 export const DUEL_REFILL_TICKS = 4_000;
 
-/** The most swing ticks that one board took in the matched runs. */
-const BOARD_SWING_TICKS: Readonly<Record<MeleeBoard, number>> = { attack: 2_150, strength: 2_150, defence: 3_300, hitpoints: 4_450 };
+/** The most swing ticks that one board took in the matched runs of each place. */
+const BOARD_SWING_TICKS: Readonly<Record<SwingPlace, Readonly<Record<MeleeBoard, number>>>> = {
+    keep: { attack: 2_150, strength: 2_150, defence: 3_250, hitpoints: 4_300 },
+    duel: { attack: 2_300, strength: 2_300, defence: 3_500, hitpoints: 4_600 },
+};
 /** Potion kits that the potion tank must own for the boards. */
 export const swingKitsNeeded = (boards: readonly MeleeBoard[], place: SwingPlace): number =>
-    Math.ceil(boards.reduce((sum, b) => sum + BOARD_SWING_TICKS[b], 0) / (place === 'duel' ? DUEL_REFILL_TICKS : KEEP_REFILL_TICKS));
+    Math.ceil(boards.reduce((sum, b) => sum + BOARD_SWING_TICKS[place][b], 0) / (place === 'duel' ? DUEL_REFILL_TICKS : KEEP_REFILL_TICKS));
 
 /** The tanks that the matched runs proved for each place. `food` is the number of sharks for each tank. */
 export const SWING_TANKS: Readonly<Record<SwingPlace, { count: number; minHitpoints: number; maxDefence: number; food: number }>> = {
     keep: { count: 3, minHitpoints: 99, maxDefence: 40, food: 450 },
-    duel: { count: 2, minHitpoints: 83, maxDefence: 1, food: 700 },
+    duel: { count: 2, minHitpoints: 83, maxDefence: 1, food: 800 },
 };
 
 export const potionKitOf = (place: SwingPlace): readonly KitSpecItem[] => (place === 'duel' ? DUEL_POTION_KIT : KEEP_POTION_KIT);
