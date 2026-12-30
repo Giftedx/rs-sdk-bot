@@ -66,10 +66,8 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
                 379: 50, // Lobster
                 995: 50_000, // Coins
                 1540: 1, // Anti-dragon shield
-                861: 1, // Magic shortbow
                 952: 1, // Spade
                 1201: 1, // Rune kiteshield
-                884: 500, // Iron arrow
                 1387: 1, // Staff of fire
                 562: 200, // Chaos rune
                 1289: 1, // Rune sword
@@ -259,6 +257,13 @@ describe('combatWorkerModule contracts and preflight', () => {
         const generic = { ok: false, kills: 0, itemsLooted: 0, bankTrips: 1, walkTicks: 0, detail };
         expect(parseModeResult('wizard', 'CombatTester', 10, 10, {}, {}, { ...generic, failure: detail }).kind).toBe('missing_supply');
         expect(parseModeResult('wizard', 'CombatTester', 10, 10, {}, {}, generic).kind).toBe('worker_defect');
+    });
+
+    test('a boss trip reports the kills or chests of its fight, with and without a bank trip', () => {
+        const units = (mode: 'kbd' | 'barrows', raw: unknown) => parseModeResult(mode, 'CombatTester', 10, 10, {}, {}, raw).unitsCompleted;
+        expect(units('barrows', { ok: true, chests: [{}, {}] })).toBe(2);
+        expect(units('barrows', { ok: true, result: { ok: true, chests: [{}] } })).toBe(1);
+        expect(units('kbd', { ok: true, result: { ok: true, kills: 6 } })).toBe(6);
     });
 
     test('estimate produces valid RateEstimate across all combat modes and fallback unknown mode', () => {

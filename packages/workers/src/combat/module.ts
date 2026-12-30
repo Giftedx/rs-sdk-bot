@@ -255,8 +255,12 @@ export function parseModeResult(
                 : typeof r.stop === 'string' && r.stop !== 'target'
                     ? r.stop
                     : '';
+    // combatTrip has the result of its fight in `result`. A Barrows run counts chests.
+    const fight = (r.result && typeof r.result === 'object' ? r.result : r) as Record<string, unknown>;
     const units = Number(
         r.kills ??
+            fight.kills ??
+            (Array.isArray(fight.chests) ? fight.chests.length : undefined) ??
             r.creditedKills ??
             r.completed ??
             r.made ??
@@ -587,7 +591,7 @@ export async function runCombatModuleSession(
             }
             case 'kbd': {
                 const { runKbd } = await import('./boss-minigame');
-                result = await runKbd(session, { cap, stop: isStopped, ...(cfg.maxKills === undefined ? {} : { kills: cfg.maxKills }) }, env);
+                result = await runKbd(session, { ...(env.CAP ? { cap } : {}), stop: isStopped, ...(cfg.maxKills === undefined ? {} : { kills: cfg.maxKills }) }, env);
                 break;
             }
             case 'barrows': {

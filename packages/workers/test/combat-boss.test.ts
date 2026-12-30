@@ -36,6 +36,7 @@ import {
     kbdRetreat,
     kbdRetreatReason,
     leaveKbdEntrancePit,
+    runKbd,
     runKbdCamp,
     runKbdOne,
     runTrawlerSupport,
@@ -580,7 +581,7 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
 /** One dragon at the bow camp. `arriveAt`: it comes into view at that tick, with the prayer off. `hurtAt`: one hit leaves
  *  49 hitpoints between two breaths. `diesAt`: the dragon dies then, and the next one attacks in the tick after a client
  *  shows it: 148 ticks after its predecessor's drop, and only within 15 tiles of its spawn. */
-const playBowCamp = async (o: { breathAt?: number; arriveAt?: number; hurtAt?: number; dosedAt?: number; diesAt?: number } = {}) => {
+const playBowCamp = async (o: { jobCap?: number; breathAt?: number; arriveAt?: number; hurtAt?: number; dosedAt?: number; diesAt?: number } = {}) => {
     // Values of the server: a button works in the tick after it goes out, and the dragon reads the prayer as it breathes.
     const PERIOD = 18;
     let tick = 0;
@@ -660,7 +661,7 @@ const playBowCamp = async (o: { breathAt?: number; arriveAt?: number; hurtAt?: n
     const uncovered: number[] = [];
     s[Symbol.for('rs-sdk.hpFloor')] = { configure: (c: { plannedLowHp?: () => boolean }) => { plan = c.plannedLowHp; } };
     let running = true;
-    const run = runKbdCamp(s, { cap: 400, kills: o.diesAt ? 2 : 1, mates: new Set(), ...(o.dosedAt === undefined ? {} : { primed: { tick: o.dosedAt, potions: {} } }) }).finally(() => { running = false; });
+    const run = o.jobCap !== undefined ? (runKbd(s, { cap: o.jobCap, kills: 1, stop: () => false }, { STAGED: '1' }) as ReturnType<typeof runKbdCamp>).finally(() => { running = false; }) : runKbdCamp(s, { cap: 400, kills: o.diesAt ? 2 : 1, mates: new Set(), ...(o.dosedAt === undefined ? {} : { primed: { tick: o.dosedAt, potions: {} } }) }).finally(() => { running = false; });
     // One tick at a time: the camp ends its work for a tick before the next one.
     while (running && tick < 600) {
         step();
@@ -685,6 +686,11 @@ test('a breath before the camp stands on its tile sets the time of the next one'
     const { breaths } = await playBowCamp({ breathAt: 2 });
     expect(breaths.slice(0, 2)).toEqual([{ tick: 2, protectedNow: true }, { tick: 19, protectedNow: true }]);
     expect(breaths.filter(b => !b.protectedNow)).toEqual([]);
+});
+
+test('the cap of the job ends the fight, also without a bank trip', async () => {
+    const { r } = await playBowCamp({ jobCap: 60 });
+    expect(r.ticks).toBeLessThan(80);
 });
 
 test('the floor eats no food as the next dragon comes into view', async () => {

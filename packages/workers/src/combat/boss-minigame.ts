@@ -1251,20 +1251,22 @@ export async function runKbdOne(
 }
 
 /** The King Black Dragon job of the worker and of the command line: the camp from the safe tile, or one kill with a sword
- *  (STYLE=melee). STAGED=1 starts in the lair and has no bank trip. */
-export async function runKbd(s: CombatSession, o: { cap: number; kills?: number; stop: () => boolean }, env: Record<string, string | undefined>) {
+ *  (STYLE=melee). STAGED=1 starts in the lair and has no bank trip. `cap` bounds the fight and TRIP_CAP the whole trip.
+ *  Without `cap`, one kill with a sword has 1,000 ticks and the camp has the time of the trip. */
+export async function runKbd(s: CombatSession, o: { cap?: number; kills?: number; stop: () => boolean }, env: Record<string, string | undefined>) {
     const { combatTrip, kbdKit, KBD_MELEE_KIT } = loadTripKitMod();
     const staged = env.STAGED === '1';
     const tripCap = Number(env.TRIP_CAP ?? 6000);
+    const cap = o.cap ?? (env.STYLE === 'melee' ? 1000 : tripCap);
     if (env.STYLE === 'melee') {
         return staged
-            ? runKbdOne(s, o)
-            : combatTrip(s, 'kbd', tripStop => runKbdOne(s, { cap: o.cap, stop: () => tripStop() || o.stop() }), { cap: tripCap, stop: o.stop, kit: KBD_MELEE_KIT });
+            ? runKbdOne(s, { cap, stop: o.stop })
+            : combatTrip(s, 'kbd', tripStop => runKbdOne(s, { cap, stop: () => tripStop() || o.stop() }), { cap: tripCap, stop: o.stop, kit: KBD_MELEE_KIT });
     }
     const kills = o.kills ?? Number(env.KILLS ?? 6);
-    if (staged) return runKbdCamp(s, { cap: tripCap, kills, stop: o.stop });
+    if (staged) return runKbdCamp(s, { cap, kills, stop: o.stop });
     let primed: KbdPrimed | undefined;
-    return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap: tripCap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
+    return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
         cap: tripCap,
         stop: o.stop,
         kit: kbdKit(env.ARROW ?? 'iron_arrow', Number(env.ARROWS ?? 700)),
@@ -1276,7 +1278,6 @@ export async function runKbd(s: CombatSession, o: { cap: number; kills?: number;
 
 export async function runKbdCli(args: readonly string[], env: Record<string, string | undefined> = process.env) {
     const name = args[0];
-    const cap = Number(env.CAP ?? 1000);
     if (!name) throw Error('account required');
     let stopped = false;
     const s = await openBot(name, {
@@ -1285,7 +1286,7 @@ export async function runKbdCli(args: readonly string[], env: Record<string, str
         },
     }).catch(e => finish([], false, `login: ${String(e)}`));
     try {
-        const result = await runKbd(s, { cap, stop: () => stopped || isStopFilePresent(name) }, env);
+        const result = await runKbd(s, { ...(env.CAP ? { cap: Number(env.CAP) } : {}), stop: () => stopped || isStopFilePresent(name) }, env);
         console.log('KBD_RESULT ' + JSON.stringify(result));
         const camp = ('result' in result ? result.result : result) as Partial<Awaited<ReturnType<typeof runKbdCamp>>> | undefined;
         const line =
