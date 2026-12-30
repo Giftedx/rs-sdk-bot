@@ -29,7 +29,6 @@ import { STAGE_OUTPUTS_ENV, withEnvOutputs } from './contested-defer';
 import { buildReceipt, lastReceiptState, sourceRevisionAsync, stageDrift, stageForScript, type SourceRevision, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { liveHold } from './owner-hold';
-import { ROW_DEATH_ENV } from './repeat-failure';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
@@ -424,8 +423,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             // off the event loop (fleetGitWindowAsync), so the main bot plays on while it waits.
             patientClaim: openOpts?.patientClaim ?? true,
         };
-        // After a death the next login is the runner's decision (repeat-failure.ts ROW_DEATH_ENV), so it gets no window.
-        const drop = process.env[ROW_DEATH_ENV] ? null : opts.drop?.(name) ?? dropOf(name);
+        const drop = opts.drop?.(name) ?? dropOf(name);
         const droppedAt = drop?.droppedAt() ?? null;
         const inWindow = droppedAt !== null && (drop!.now ?? Date.now)() - droppedAt < DROP_WINDOW_MS;
         if (inWindow) {

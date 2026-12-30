@@ -74,7 +74,7 @@ describe('runStageModule', () => {
             else process.env.OWN_KILL_LOOT_GUARD = guard;
         }
     });
-    test('after a lost connection a login waits for the release gate and the claim, but not after a death or without a loss', async () => {
+    test('after a lost connection a login waits for the release gate and the claim, but not without a loss', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-drop-'));
         const account = `RunModDrop${Date.now().toString(36)}`;
         writeFileSync(join(dir, 'stage.ts'), [
@@ -93,13 +93,9 @@ describe('runStageModule', () => {
             keepSessionOpen: true, skipProcessHooks: true, abortFlagPath: join(dir, 'graceful-abort.flag'), onLine: () => {},
             drop: () => ({ droppedAt: () => lost, answers: async () => { asked++; return true; }, stopped: () => null, now: () => seconds * 1000, sleep: async ms => { seconds += ms / 1000; } }),
         });
-        const env = { OWN_KILL_LOOT_GUARD: process.env.OWN_KILL_LOOT_GUARD, IRONMAN_ROW_DEATH: process.env.IRONMAN_ROW_DEATH };
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
         process.env.OWN_KILL_LOOT_GUARD = '0';
         try {
-            process.env.IRONMAN_ROW_DEATH = 'the step that died';
-            await expect(run()).rejects.toThrow('release peer state unknown');
-            expect([tries, seconds]).toEqual([1, 0]);
-            delete process.env.IRONMAN_ROW_DEATH;
             expect((await run()).ok).toBe(true);
             expect(seconds).toBe(120);
             // A first login, a login after a logout and a login long after a loss: no question to the server and no pause.
@@ -108,7 +104,8 @@ describe('runStageModule', () => {
             expect([asked, seconds]).toEqual([0, 120]);
         } finally {
             openHooks.delete(account.toLowerCase());
-            for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
         }
     });
     test('reports a session it opens to onSession before the stage returns', async () => {

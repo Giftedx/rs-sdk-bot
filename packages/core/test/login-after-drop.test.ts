@@ -41,11 +41,12 @@ async function world() {
         startSession, sdk: new BotSDK({ botUsername: NAME, password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any), Actions: FakeActions as any,
         cacheDir: base, lifecycle: { root }, recordOwned: () => {}, sharedAccount: { root: base, side: 'local' }, claimSwarm });
     const droppedAt = () => droppedSessionAt(NAME, SERVER, { root });
-    const lose = async (reason = 'disconnected', cut = true) => {
+    const lose = async (reason = 'disconnected', cut = true, died = false) => {
         const s = await open();
         (s.client as any).end(reason);
         await s.ended;
         if (cut) s.lifecycle?.record('cut', reason);
+        if (died) s.lifecycle?.record('died');
         w.claims = w.logins = 0;
     };
     const login = (gate: () => void = () => {}) => {
@@ -65,6 +66,9 @@ test('only a session whose connection was lost opens the window', async () => {
     expect(w.droppedAt()).toBeNull();
     // A stop had asked for the logout, or the script had ended: the end is no cut.
     await w.lose('disconnected', false);
+    expect(w.droppedAt()).toBeNull();
+    // A death ended it: the receipt of the watcher in open.ts.
+    await w.lose('disconnected', true, true);
     expect(w.droppedAt()).toBeNull();
     await w.lose();
     expect(Math.abs(Date.now() - w.droppedAt()!)).toBeLessThan(5_000);
@@ -149,8 +153,15 @@ test('a stop file in the pause ends the tries', async () => {
     const w = await world();
     await w.lose();
     w.claimError = () => { w.stop = 'stop file present'; return NO_NAME; };
-    expect(String(await rejection(w.login()))).toContain('Could not resolve host');
+    expect(String(await rejection(w.login()))).toContain('stop file present');
     expect([w.claims, w.logins]).toEqual([1, 0]);
+    // The stop is there before the first try, or it comes while the server is asked.
+    w.claims = 0;
+    expect(String(await rejection(w.login()))).toContain('stop file present');
+    w.stop = null;
+    w.answers = () => { w.stop = 'stop file present'; return true; };
+    expect(String(await rejection(w.login()))).toContain('stop file present');
+    expect([w.claims, w.logins]).toEqual([0, 0]);
 });
 
 test('the release check of a runner waits 5 times 10 s, and after a drop to the end of the window', () => {

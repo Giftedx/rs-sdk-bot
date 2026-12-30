@@ -20,7 +20,7 @@ export const LIFECYCLE_SCHEMA = 'session-lifecycle/1';
 export const DEFAULT_LIFECYCLE_ROOT = liveLifecycleRoot(repoRoot);
 export const SIM_LIFECYCLE_ROOT = simLifecycleRoot(repoRoot);
 export type LifecycleDomain = 'practice' | 'live';
-export type LifecycleEventKind = 'connecting' | 'connected' | 'connect-failed' | 'ready' | 'ready-failed' | 'ended' | 'cut' | 'logout' | 'closed';
+export type LifecycleEventKind = 'connecting' | 'connected' | 'connect-failed' | 'ready' | 'ready-failed' | 'ended' | 'cut' | 'died' | 'logout' | 'closed';
 export type LifecycleEvent = { at: number; kind: LifecycleEventKind; detail?: string };
 export type LifecycleOwner = { pid: number; machine?: string; coordinatorRunId: string | null; workerRelease: string | null; script: string; role: string | null; participants: string[] | null; sharedClaimNonce?: string;
     specialistAuthorization?: {ticket: string; mission: string; return?: {n: number; after: string}} };
@@ -216,11 +216,11 @@ export function cutReason(r: Pick<AttemptReceipt, 'events'>): string | null {
 
 /**
  * The time at which the latest session of the account lost its connection, or null when its latest attempt is anything
- * else: a logout, a session that was told to stop (cutReason), an open session or a failed login.
+ * else: a logout, a session that was told to stop (cutReason) or that a death ended, an open session or a failed login.
  */
 export function droppedSessionAt(account: string, server: string, opts: { root?: string; base?: string } = {}): number | null {
     const latest = readLatestAttemptReceipt(account, server, opts)?.receipt;
-    if (!latest || cutReason(latest) !== 'disconnected') return null;
+    if (!latest || cutReason(latest) !== 'disconnected' || latest.events.some(e => e.kind === 'died')) return null;
     return latest.events.find(e => e.kind === 'ended')!.at;
 }
 

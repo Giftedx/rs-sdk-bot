@@ -132,7 +132,8 @@ export const gameHostAnswers = (server: string, ask = async (url: string): Promi
 /**
  * Logs in after a lost connection, in the window above. Each try is the whole login with its own release gate and claim.
  * The game host must answer before a try: a login whose socket fails keeps its claim, and that claim then refuses each
- * login of the next 200 s. `droppedAt` is read again before each try, so a login that got further ends the tries.
+ * login of the next 200 s. The stop is asked straight before each try, the first one included. `droppedAt` is read again
+ * after each pause, so a login that got further ends the tries. The window limits the start of the last try.
  */
 export async function loginAfterDrop<T>(io: {
     droppedAt: () => number | null;
@@ -149,7 +150,9 @@ export async function loginAfterDrop<T>(io: {
     let claims = 0;
     for (let attempt = 1; ; attempt++) {
         let failure: unknown, least = 0;
-        if (await io.answers()) {
+        const answered = await io.answers(), stop = io.stopped();
+        if (stop) throw new Error(`login after a lost connection ended: ${stop}`);
+        if (answered) {
             try {
                 return await io.open();
             } catch (error) {
@@ -166,7 +169,7 @@ export async function loginAfterDrop<T>(io: {
         if (wait === null) throw failure;
         io.log(`DROP_LOGIN_RETRY ${attempt} since=${Math.round((now() - droppedAt!) / 1000)}s next=${wait / 1000}s ${String(failure).slice(0, 160)}`);
         await sleep(wait);
-        if (io.stopped() || io.droppedAt() !== droppedAt) throw failure;
+        if (io.droppedAt() !== droppedAt) throw failure;
     }
 }
 
