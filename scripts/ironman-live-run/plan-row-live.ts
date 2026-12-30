@@ -1259,14 +1259,6 @@ export async function endFledLogin(s: Session, logout: () => Promise<void>, floo
 
 /** The new tries of one row after its quest lost a fight and lived. */
 export const FIGHT_TRIES = 2;
-/**
- * How a quest step that lost a fight and lived plays again, or null when the failure ends the row. The hitpoint floor or
- * the flee guard took the account to a safe place, and the quest goes on from its journal. `escaping` is a floor that
- * still holds the login: the step then ends with any text, for example a walk that the floor refused. A Treus fight that
- * runs out of meals ends outside the boss room, or in Varrock after the flee guard. Its `prep` walks out of the mine and
- * fishes what the fight needs. A death is no such end: its login is over. A walk that fled goes on from where it stands:
- * `feed` false leaves out the meals of a fight, and `wait` is a logged-out wait before the next try.
- */
 /** nezikchened.rs2 adds the demon at the totem pole for 500 ticks. */
 const NEZIKCHENED_STAY = 500;
 /**
@@ -1278,6 +1270,14 @@ export function fledFromJungleDemon(result: string): boolean {
     const m = /\bflee_guard id=934 at=(\d+),(\d+)\b/.exec(result);
     return !!m && inLegendsJungle({ x: Number(m[1]), z: Number(m[2]) });
 }
+/**
+ * How a quest step that lost a fight and lived plays again, or null when the failure ends the row. The hitpoint floor or
+ * the flee guard took the account to a safe place, and the quest goes on from its journal. `escaping` is a floor that
+ * still holds the login: the step then ends with any text, for example a walk that the floor refused. A Treus fight that
+ * runs out of meals ends outside the boss room, or in Varrock after the flee guard. Its `prep` walks out of the mine and
+ * fishes what the fight needs. A death is no such end: its login is over. A walk that fled goes on from where it stands:
+ * `feed` false leaves out the meals of a fight, and `wait` is a logged-out wait before the next try.
+ */
 export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean; wait?: number } | null {
     const walk = text.startsWith('scripts/aio-logistics.ts walk-to');
     if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || /\bdied\b(?!=false)/.test(result)) return null;
