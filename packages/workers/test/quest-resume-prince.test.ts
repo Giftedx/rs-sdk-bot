@@ -74,6 +74,11 @@ describe('Prince Ali Rescue resume', () => {
     });
 });
 
+test('a wig or a paste that a death took asks for its materials again, until the prince is out', () => {
+    const wig = [1759, 1765], paste = [592, 1951, 1933, 1929], spent = QUEST_RESUME.prince!.spent!;
+    const kept = (stage: number, ...ids: number[]) => [...wig, ...paste].filter(id => spent(stage, i => Number(ids.includes(i))).includes(id));
+    expect([kept(40), kept(40, 2419), kept(40, 2424), kept(30, 2418, 2419, 2424), kept(100)]).toEqual([[], wig, paste, [...wig, ...paste], [...wig, ...paste]]);
+});
 test('the jail visit goes on with Lady Keli in front of the open door', () => {
     const keli = { inside: false, reachable: true }, joe = { inside: true, reachable: true };
     // The door shut and opened two times, 25 ticks with no move, while she stood on 3128,3247.

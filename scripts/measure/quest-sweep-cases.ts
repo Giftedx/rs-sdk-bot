@@ -214,6 +214,8 @@ function legendsPrepCases(): BenchCase[] {
         ['20-print', 20, 20, 0, [2423]],
         ['40', 40, 40, 2, [2418, 2419, 2424]],
         ['50', 50, 50, 2, [2418, 2419, 2424]],
+        // A death took the key, the wig and the paste.
+        ['40-lost', 40, 40, 2, []],
         ['100', 100, 100, 2, []],
     ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
