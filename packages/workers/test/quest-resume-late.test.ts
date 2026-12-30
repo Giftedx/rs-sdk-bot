@@ -18,12 +18,39 @@ const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
 // A row asks a started quest whether it goes on where the account stands (QuestResume.inPlace) before its first walk to a
 // bank, a shop or the coin farm. A quest with a closed place and no answer strands the row there: that walk finds no route.
 // These quests give no answer. Whether each has a closed place is not checked. Remove a quest when it answers, and add none.
-const NO_ANSWER = new Set(('blackknight crest death demon druid druidspirit drunkmonk eadgar elena gobdip haunted hauntedmine horror itgronigen '
+const NO_ANSWER = new Set(('blackknight crest death demon druid druidspirit drunkmonk eadgar gobdip hauntedmine horror itgronigen '
     + 'itwatchtower merlin misc murder prince routequest sheep troll trolllove').split(' '));
 
 test('a quest that resumes says where it goes on in place', () => {
     const silent = Object.keys(QUEST_RESUME).filter((quest) => !QUEST_RESUME[quest]!.inPlace && !NO_ANSWER.has(quest));
     expect(silent).toEqual([]);
+});
+
+// Practice run 52693546069, seed 7: a lost connection at these tiles, then "kilron ladder unobserved at 2556,3267,0" and
+// "manor fish food travel to 3111,3331 failed: precondition no route".
+test('a login in West Ardougne, its sewer or the manor cellar goes on with the quest', () => {
+    const start = (quest: 'elena' | 'haunted', name: string, stage: number, x: number, z: number, ids: number[], level = 0) => {
+        const r = resumeStart(QUEST_RESUME[quest]!, name, stage, { here: { x, z, level }, held: id => (ids.includes(id) ? 1 : 0), varp: () => undefined });
+        return r.kind === 'resume' && r.inPlace === true ? r.from : 'bank pass';
+    };
+    const cure = [1975, 1927, 231], elena = (stage: number, x: number, z: number, ids: number[], level = 0) => start('elena', 'Plague City', stage, x, z, ids, level);
+    expect(elena(10, 2529, 3304, [1506, 1510, ...cure])).toBe(10);
+    expect(elena(23, 2541, 3313, [1506, ...cure])).toBe(23);
+    expect(elena(9, 2534, 9715, [1506, 1510, ...cure])).toBe(9);
+    expect(elena(22, 2527, 3331, [1506, ...cure], 1)).toBe(22);
+    expect(elena(27, 2538, 9671, [1506, 1503])).toBe(27);
+    expect(elena(28, 2541, 9672, [])).toBe(28);
+    // Outside, or without what the next stage takes, the sweep fetches it first.
+    expect(elena(10, 2568, 3334, [1506, 1510, ...cure])).toBe('bank pass');
+    expect(elena(23, 2541, 3313, [1506])).toBe('bank pass');
+    expect(elena(9, 2534, 9715, [1510, ...cure])).toBe('bank pass');
+    const ernest = (stage: number, x: number, z: number, ids: number[], level = 0) => start('haunted', 'Ernest the Chicken', stage, x, z, ids, level);
+    expect(ernest(1, 3102, 9757, [271, 276])).toBe(1);
+    expect(ernest(1, 3092, 3361, [271, 276, 277])).toBe(1);
+    expect(ernest(1, 3107, 3360, [271, 275])).toBe(1);
+    expect(ernest(30, 3104, 3361, [271, 276, 277], 1)).toBe(30);
+    expect(ernest(1, 3107, 3360, [271])).toBe('bank pass');
+    expect(ernest(1, 3110, 3331, [271, 276])).toBe('bank pass');
 });
 
 // The string literals of a server journal script in source order, as the client receives them: colour tags and |
