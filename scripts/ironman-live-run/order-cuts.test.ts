@@ -11,7 +11,7 @@ import { type AccountView, alchLundailStep, coinRepairStep, repeatedText, legend
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_BATCH_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -72,7 +72,7 @@ describe('the cuts of an account order', () => {
         'fishing-contest': 'c575b53ce24e',
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
-        'qp-early-late': '92b556b03e92',
+        'qp-early-late': 'fc7381d5300a',
         'qp-fenkenstrain': 'caf3d65dfad9',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
@@ -712,11 +712,11 @@ describe('the cuts of an account order', () => {
             const order = planOrder(), cuts = planCuts(), steps = (names: readonly string[]) => (planRowSpec('qp-early-late', order, [...names]) as { steps: RowStep[] }).steps;
             const [batch, ...rest] = steps(cuts);
             expect(rest).toEqual(steps(cuts.filter(cut => cut !== 'law-batch')));
-            expect(parseStep(batch!.text).args).toEqual([`LAW_STOCK=${LATE_BATCH_LAWS}`, 'CAP=6000']);
+            expect(parseStep(batch!.text).args).toEqual([`LAW_STOCK=${LATE_OWNED_LAWS}`, 'CAP=6000']);
             const rc = { Runecraft: xpForLevel(99) };
             const runs = (over: Partial<AccountView>, skills = rc) => stepDecision(batch!, { ...view(skills), ...over } as AccountView).run;
-            expect(runs({ ownedCounts: new Map([[563, LATE_BATCH_LAWS - 1]]) })).toBe(true);
-            expect(runs({ ownedCounts: new Map([[563, LATE_BATCH_LAWS]]) })).toBe(false);
+            expect(runs({ ownedCounts: new Map([[563, LATE_OWNED_LAWS - 1]]) })).toBe(true);
+            expect(runs({ ownedCounts: new Map([[563, LATE_OWNED_LAWS]]) })).toBe(false);
             expect(runs({ startedQuests: new Set(['hazeel cult']) })).toBe(false);
             expect(runs({ completeQuests: new Set(['hazeel cult']) })).toBe(false);
             expect(runs({}, { Runecraft: xpForLevel(53) })).toBe(false);

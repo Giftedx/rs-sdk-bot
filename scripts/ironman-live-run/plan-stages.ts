@@ -733,12 +733,12 @@ const FLETCH_40_STEP: RowStep = {
 /** One batch at the Law altar for the teleports of the tasks left (plan-row-live.ts slayerLawStep fills in the count).
  *  The script reads its settings as arguments, so they stand behind `--`. */
 export const SLAYER_LAW_STEP = 'scripts/route/rc-body-loop.ts -- LAW_STOCK=0 CAP=6000';
-/** The laws that the batch in front of the last quests fills up to. */
-export const LATE_BATCH_LAWS = 52;
+/** The laws to own after the batch in front of the last quests. The batch makes whole loads of 25. */
+export const LATE_OWNED_LAWS = 25;
 /** The batch in front of the last quests: a start inside the row makes only the laws that are short, and none after the first quest. */
 const LATE_LAW_STEP: RowStep = {
-    text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${LATE_BATCH_LAWS} CAP=6000`, quest: 'Hazeel Cult', skipIfStarted: 'Hazeel Cult', extra: true,
-    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LATE_BATCH_LAWS, needsLevel: { skill: 'Runecraft', level: 54 },
+    text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${LATE_OWNED_LAWS} CAP=6000`, quest: 'Hazeel Cult', skipIfStarted: 'Hazeel Cult', extra: true,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LATE_OWNED_LAWS, needsLevel: { skill: 'Runecraft', level: 54 },
 };
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';

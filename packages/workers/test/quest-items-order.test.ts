@@ -437,11 +437,13 @@ test('Cook pack gather uses Egg #2 direct pickup, South wheat, freshBinEmpty ski
  }
 });
 
-test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via instant Withdraw-1, opens Betty directly, closes non-blocking, and walks inside range 2969,3209',async()=>{
- for(const onionCount of [1,2]){
+test('Hetty retains carried pickaxe and single onion, withdraws the coins for the last eye on the shelf with instant clicks, opens Betty directly, closes non-blocking, and walks inside range 2969,3209',async()=>{
+ // Betty's shelf is thin: the server asks 5 while the client shows 3. The third account has too few coins, and the server refuses.
+ for(const {onionCount,banked} of [{onionCount:1,banked:25},{onionCount:2,banked:25},{onionCount:1,banked:3}]){
+  const poor=banked<11;
   let generation=1,closeModals=0,closeShops=0;
   const visited:string[]=[],directCalls:any[]=[],npcInteracts:number[][]=[];
-  const bankItems=[{slot:0,id:995,count:25}];
+  const bankItems=[{slot:0,id:995,count:banked}];
   const state:any={
    player:{level:0,worldX:3092,worldZ:3243,hp:10},
    inventory:[
@@ -499,10 +501,12 @@ test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via inst
     openBank:async()=>{state.bank.isOpen=true;generation++;return {success:true};},
     closeBank:async()=>{throw Error('non-blocking sendCloseModal expected');},
     openShop:async()=>{throw Error('direct sendInteractNpc expected for Betty and Wydin');},
-    closeShop:async()=>{throw Error('non-blocking sendCloseShop expected');},
+    closeShop:async()=>{if(poor)return {success:true};throw Error('non-blocking sendCloseShop expected');},
     buyFromShop:async(shelf:any)=>{
+     const price=shelf.id===221?5:shelf.buyPrice;
+     if(state.inventory.find((i:any)=>i.id===995).count<price)return {success:false};
      state.inventory.push({slot:20+shelf.id,id:shelf.id,count:1});
-     state.inventory.find((i:any)=>i.id===995).count-=shelf.buyPrice;
+     state.inventory.find((i:any)=>i.id===995).count-=price;
      return {success:true};
     },
     useItemOnLoc:async()=>{
@@ -523,15 +527,19 @@ test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via inst
    Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
   });
   try{
+   if(poor){
+    await expect(gatherQuestItems(s,'hetty',null,2000,{retainPackId:1265})).rejects.toThrow('missing 995:11');
+    continue;
+   }
    const res=await gatherQuestItems(s,'hetty',null,2000,{retainPackId:1265});
    expect(res.ok).toBe(true);
    const deposits=directCalls.filter(c=>c.type==='bankDeposit');
    const withdraws=directCalls.filter(c=>c.type==='bankWithdraw');
-   // Single onion stays in pack (only 1351 deposited, 4 instant Withdraw-1 coin packets); 2 onions are normalized.
+   // Single onion stays in pack (only 1351 deposited, 12 coins come as 10+1+1); 2 onions are normalized.
    expect(deposits).toHaveLength(onionCount===1?1:2);
-   expect(withdraws.every(w=>w.amount===1)).toBe(true);
-   expect(withdraws.filter(w=>w.slot===0)).toHaveLength(4);
-   expect(withdraws).toHaveLength(onionCount===1?4:5);
+   expect(withdraws.filter(w=>w.slot===0).map(w=>w.amount)).toEqual([10,1,1]);
+   expect(withdraws).toHaveLength(onionCount===1?3:4);
+   expect(res.purchases).toEqual([{id:221,coins:5},{id:2132,coins:1}]);
    expect(npcInteracts).toEqual([[21,3],[42,3]]);
    expect(closeModals).toBe(1);expect(closeShops).toBe(2);
    expect(visited).toEqual(['3092,3243','3013,3258','3015,3206','2969,3209']);
@@ -693,13 +701,13 @@ test('canGatherHettyFromPack enforces tool (worn or pack), onion, coins and free
  expect(canGatherHettyFromPack(basePack,[{id:552,count:1}],1265)).toBe(false);
  // Missing onion falls back to bank.
  expect(canGatherHettyFromPack(basePack.filter(i=>i.id!==1957),wornPick,1265)).toBe(false);
- // Insufficient coins (< 4) falls back to bank.
- expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:3}:i),wornPick,1265)).toBe(false);
- expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:4}:i),wornPick,1265)).toBe(true);
+ // Fewer coins than the last eye on the shelf (11) and the beef (1) cost falls back to bank.
+ expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:11}:i),wornPick,1265)).toBe(false);
+ expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:12}:i),wornPick,1265)).toBe(true);
  // Fewer than 3 free slots when eye, meat and tail are needed falls back to bank.
- const full26=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:4}]);
+ const full26=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:12}]);
  expect(canGatherHettyFromPack(full26,wornPick,1265)).toBe(false);
- const full25=Array.from({length:23},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:4}]);
+ const full25=Array.from({length:23},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:12}]);
  expect(canGatherHettyFromPack(full25,wornPick,1265)).toBe(true);
  // Already holding eye + burnt meat needs only 0 gp and 1 free slot for the tail.
  const almostDone=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:221,count:1},{id:2146,count:1}]);
