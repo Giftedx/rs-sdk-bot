@@ -2109,6 +2109,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:ironman-mm-garden', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s107!, skills: IRONMAN_MM_SKILLS },
       pass: (s: string) => ok(s) && /^NOTE child done /m.test(s) },
+    // Beside Zooknock after the amulet half with 8 meals, as the thin rehearsal seeds left him: the return fills the pack at
+    // the Grand Tree bank, and the second tunnel walk ends with food (stage 110).
+    { key: 'extra:mm-village-food', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s100', scriptArgs: ['mm', 'MM_FROM=100', 'MM_STOP=110'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_mm_s100!, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }],
+        inventory: [[4004, 1], [4007, 1], [4020, 1], [1759, 1], [563, 20], [556, 100], [557, 20], [554, 10], [995, 3000]].map(([id, count]) => ({ id: id!, count: count! }))
+          .concat(Array.from({ length: 8 }, () => ({ id: 329, count: 1 }))),
+        bank: [{ id: 329, count: 34 }, { id: 333, count: 31 }] },
+      pass: (s: string) => ok(s) && /^NOTE restock from bank: .* meals=1[2-9] /m.test(s) },
     // Out of the trapdoor room above the temple's fire room, up the rope to a random tile between three 2x2 guards.
     { key: 'extra:ironman-mm-temple', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s105', scriptArgs: ['mm', 'MM_FROM=105', 'MM_STOP=107'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_mm_s105!, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }],
