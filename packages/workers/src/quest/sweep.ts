@@ -1169,12 +1169,14 @@ export function startStand(client: unknown, start: Tile): Tile {
 /**
  * The Varrock Teleport runes that Shades of Mort'ton takes along when its row leaves Morytania after it (MORYTANIA_EXIT=1,
  * plan-stages.ts planRowSpec): morytania-prep.ts exit casts it. The walk out took 350 ticks, the teleport 36. A worn staff
- * of fire pays the fire rune. Empty when a rune is short.
+ * of fire pays the fire rune. Empty when a rune is short. `leavesFirst`: a stop outside Morytania comes before the quest, and
+ * its way can cast the runes in the pack, so the exit gets its own.
  */
 export function morytaniaExitRunes(opts: {
     magicLevel: number; spendableLaws: number; pack: readonly Item[]; bank: readonly Item[]; worn: readonly Item[]; withdraw: readonly Item[];
+    leavesFirst?: boolean;
 }): Item[] {
-    const { magicLevel, spendableLaws, pack, bank, worn, withdraw } = opts;
+    const { magicLevel, spendableLaws, bank, worn, withdraw } = opts, pack = opts.leavesFirst ? [] : opts.pack;
     if (magicLevel < 25 || spendableLaws < 1) return [];
     const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, ...(worn.some((i) => i.id === 1387) ? [] : [{ id: 554, count: 1 }])];
     const out: Item[] = [];
@@ -2955,6 +2957,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'mortton' && process.env.MORYTANIA_EXIT === '1' && !viewRows) {
                 const exit = morytaniaExitRunes({
                     magicLevel: baseLevel('Magic'), pack: pack(), bank: rows(), worn: worn(), withdraw: p.withdraw,
+                    leavesFirst: stageStops.some((t) => !isMorytaniaTile(t)),
                     spendableLaws: countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws,
                 });
                 for (const { id, count } of exit) {

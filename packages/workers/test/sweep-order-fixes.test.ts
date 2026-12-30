@@ -436,6 +436,10 @@ test('morytaniaExitRunes takes one Varrock Teleport for the way out after Shades
     expect(morytaniaExitRunes({ ...plan, worn: [] })).toEqual([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }]);
     expect(morytaniaExitRunes({ ...plan, pack: [{ id: 563, count: 1 }], withdraw: [{ id: 556, count: 2 }] })).toEqual([{ id: 556, count: 1 }]);
     // The laws of a later row stay, and a short rune takes none.
+    // The Ectofuntus step leaves the runes of one Varrock Teleport in the pack. A stop outside Morytania casts them on its way.
+    const held = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }];
+    expect(morytaniaExitRunes({ ...plan, worn: [], pack: held })).toEqual([]);
+    expect(morytaniaExitRunes({ ...plan, worn: [], pack: held, leavesFirst: true })).toEqual(held);
     expect(morytaniaExitRunes({ ...plan, spendableLaws: 0 })).toEqual([]);
     expect(morytaniaExitRunes({ ...plan, magicLevel: 24 })).toEqual([]);
     expect(morytaniaExitRunes({ ...plan, bank: [{ id: 563, count: 9 }] })).toEqual([]);
