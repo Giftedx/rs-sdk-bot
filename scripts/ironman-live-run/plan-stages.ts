@@ -1813,9 +1813,13 @@ const ROVING_RUNES_STEP: RowStep = {
 /** The goods that Eblis and Malak ask for in Desert Treasure, which no shop sells. Charcoal, spice, garlic and the spiked boots lie beside
  *  the way of the script. A started quest skips these steps: its goods are then in the bank, in the pack or with Eblis. */
 const TREASURE_QUEST = 'Desert Treasure';
+/** The coins that stay for the passes, the axe, the cake and the spice. */
+export const TREASURE_COINS = 1_500;
 export const TREASURE_GOODS: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis. Nine city teleports.
-    { text: guildRunes(`ALCH=1 KEEP_COINS=1500 `, 14, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170 },
+    { text: guildRunes(`ALCH=1 KEEP_COINS=${TREASURE_COINS} `, 14, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170 },
+    // The grove step chops with what the bank holds, and the slayer sale can leave no axe there.
+    { text: 'scripts/aio-market.ts shop-buy bob 600 ITEMS=^Steel.axe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 BANK_PACK=1 BANK_AT=0 FLOAT=400 COIN_RESERVE=0 MAX_SPEND=400', skipIfOwnedIds: [1359, 1357, 1355, 1361, 1353, MAGIC_LOGS] },
     { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
     { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
     { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },

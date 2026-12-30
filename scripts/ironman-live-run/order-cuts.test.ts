@@ -631,6 +631,9 @@ describe('the cuts of an account order', () => {
         expect(treasure.steps.slice(0, plain.steps.length)).toEqual(plain.steps);
         const added = treasure.steps.slice(plain.steps.length);
         expect(added.at(-1)).toEqual({ text: 'scripts/aio-quester.ts treasure', quest: 'Desert Treasure' });
+        // The runes are most of its price: 18,700 coins, and the row states them for its knight farm.
+        const coins = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!.coins?.cost ?? 0;
+        expect(coins(['desert-treasure']) - coins([])).toBe(18_700);
         // Eblis keeps what he was given, so no step makes his goods again once the quest runs.
         for (const step of added.slice(0, -1)) expect(step).toMatchObject({ quest: 'Desert Treasure', skipIfStarted: 'Desert Treasure', skipIfOwnedIds: expect.any(Array) });
         const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;

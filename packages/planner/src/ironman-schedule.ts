@@ -1678,7 +1678,7 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
-export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; /** The planner row that it ends. */ row: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>> }
+export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; /** The planner row that it ends. */ row: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>>; coins?: { cost: number; source: string } }
 /** Quests that no planner row has. The cut of this name plays one at the end of `row`, and only an account order with the cut has its points.
  *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
 export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
@@ -1687,7 +1687,8 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
     // TREASURE_MEASURE
-    'desert-treasure': { quest: 'treasure', row: 'fishing-contest', qp: 3, ticks: 5_000, xp: { magic: 500_172 } },
+    'desert-treasure': { quest: 'treasure', row: 'fishing-contest', qp: 3, ticks: 5_000, xp: { magic: 500_172, thieving: 3_750 },
+        coins: { cost: 18_700, source: 'the Magic Guild store for 183 Fire and Water Blasts, 17,164 coins from the bank of live Haggisnt (guildRunesCost), and 1,500 for the passes, the axe, the cake and the spice' } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
@@ -1703,6 +1704,8 @@ const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActi
 /** A quest that no planner row has, played at the end of this row. */
 const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
     work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp }));
+const withCoins = (coins: LateQuest['coins'], edit: (row: IronmanActivity) => IronmanActivity) => (row: IronmanActivity): IronmanActivity =>
+    coins ? { ...edit(row), coins: { ...row.coins, cost: (row.coins?.cost ?? 0) + coins.cost, source: coins.source } } : edit(row);
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1836,7 +1839,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
-    ...Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [cut, { rows: { [q.row]: addQuest(q.qp, q.ticks, q.xp) } }])),
+    ...Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [cut, { rows: { [q.row]: withCoins(q.coins, addQuest(q.qp, q.ticks, q.xp)) } }])),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {

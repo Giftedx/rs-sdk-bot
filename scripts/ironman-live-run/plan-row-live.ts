@@ -63,7 +63,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
+import { ARROWS_OWN_GOAL, TREASURE_COINS, TREASURE_GOODS, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -883,6 +883,11 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
             return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GLASS_RUNES_STEP.text).env)), view.guildLaws) + 100;
         }
         return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
+    }
+    // The runes of Desert Treasure are the coins of the row. With them in the bank, or with the quest started, it farms none.
+    if (row === 'fishing-contest' && planCuts().includes('desert-treasure') && view?.bankObserved) {
+        if (!stepDecision(TREASURE_GOODS[0]!, view).run) return 0;
+        return Math.min(cost, TREASURE_COINS + guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(TREASURE_GOODS[0]!.text).env)), view.guildLaws));
     }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.

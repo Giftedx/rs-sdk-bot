@@ -268,8 +268,8 @@ try {
     const coldBail = async () => {
         const magic = magicNow(), fed = q.inv().some((i: any) => q.food.includes(i.id));
         if (!icy()) return;
-        // Without points and without a potion each blow lands.
-        if (prayerLeft() === 0 && !hasPotion() && q.hp() < 60 && attacker()) await leaveCold('prayer');
+        // Without points and without a potion each blow lands: two trolls took twelve sharks in a hundred ticks.
+        if (prayerLeft() === 0 && !hasPotion() && attacker()) await leaveCold('prayer');
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
         const sip = magic < 60 ? RESTORES.find(i => held(i) > 0) : undefined;
         if (sip !== undefined) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' }); await q.waitTicks(1); return; }
@@ -682,7 +682,7 @@ try {
         if (!icy()) {
             await spikes();
             await load('ice kit', iceKit(), 12);
-            // The trolls take about 75 points and Kamil about 60, and the cold one in ten ticks: a full bar for each when no potion is there.
+            // The five trolls take a whole bar and Kamil about 60 points: without a potion it is two trips, each with a full bar.
             await pray(!hasPotion());
             await go('troll child', TROLL_CHILD);
         }
@@ -711,7 +711,10 @@ try {
                 target = n?.index ?? -1;
                 return n;
             };
+            let counted = state().trolls;
             while (state().trolls < 5 && q.T() - t0 < 700) {
+                // A troll takes about 65 ticks, so 13 points of the prayer and 7 of the cold. The server keeps the dead ones.
+                if (state().trolls !== counted) { counted = state().trolls; if (counted < 5 && !hasPotion() && prayerLeft() < 28) await leaveCold('prayer'); }
                 await q.guard('ice trolls');
                 await coldBail();
                 await drinkPrayer();
@@ -919,7 +922,7 @@ try {
     let stuck = 0, colds = 0, leg = nextLeg(state(), owned);
     while (leg !== 'done' && (!only || ONLY_LEGS[only]!.includes(leg))) {
         const t0 = q.T(), before = print();
-        try { await LEGS[leg](); } catch (e) { if (!(e instanceof Cold) || ++colds > 3) throw e; }
+        try { await LEGS[leg](); } catch (e) { if (!(e instanceof Cold) || ++colds > 5) throw e; }
         note('LEG', { leg, ticks: q.T() - t0, stage: state().stage, ice: state().ice, blood: state().blood, shadow: state().shadow });
         q.milestone(leg);
         stuck = print() === before ? stuck + 1 : 0;

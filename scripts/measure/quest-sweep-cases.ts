@@ -2887,8 +2887,9 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
     inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
   treasureCase('extra:treasure-full', [0, 0, 0], [3308, 3120, 0], [], treasureEnd(15)),
-  // The steps of the row from the bank, the pack and the worn kit of live Haggisnt: each good, then the quest.
-  { ...treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), { inventory: FAVOUR_LIVE.runes, bank: FAVOUR_LIVE.bank }),
+  // The steps of the row from the bank, the pack and the worn kit of live Haggisnt: each good, then the quest. The coins are those that the
+  // knight farm of the row leaves (plan-row-live.ts purchaseCost), because the chain has no farm of its own.
+  { ...treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), { inventory: FAVOUR_LIVE.runes.map(i => i.id === 995 ? { id: 995, count: 19_000 } : i), bank: FAVOUR_LIVE.bank }),
     script: 'scripts/chain.ts', scriptArgs: [...TREASURE_GOODS.map(step => step.text), 'scripts/aio-quester.ts treasure'], timeoutMs: 1_800_000 },
   // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
   treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
