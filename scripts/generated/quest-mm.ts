@@ -81,6 +81,7 @@ import {
     type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
+    zooknockHasIt,
     mmResumeFrom,
     mmCastsLeft,
     mmResumeKit,
@@ -1842,7 +1843,7 @@ try {
         await locOp('warehouse door', { x: 2764, z: 2764 }, /door/i, /open/i, [], () => z() >= 2764, 6, 4, false);
         await walkStop('to denture crate', inWh.slice(1), inCell);
         if (inCell()) throw new Jailed('to denture crate');
-        await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
+        if (!q.has(ITEM.encBar)) await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
         // The hole crate from its south tile: the warehouse spider (2 HP, respawnrate 4, huntrange 1) spawns at 2770,2766,
         // beside the north and east tiles, and each of its hits closes the crate's choice. Skip landing mesbox (stopOpen=true).
         // The sleeping guard can call the guards on this walk too: a knockout to the cell is a jail, not a walk failure.
@@ -2010,13 +2011,20 @@ try {
         phases?: readonly (readonly PlanToken[])[],
         postWait = 0,
     ): Promise<void> => {
-        for (let i = 0; i < 4 && q.has(id); i++) {
+        // He has this one from an earlier visit and keeps it: the pack keeps the spare.
+        let spare = false;
+        for (let i = 0; i < 4 && q.has(id) && !spare; i++) {
             await q.guard(label);
             await clearPests(label, 1);
             const n = q.npc(/^zooknock$/i);
             if (!n) { await walk(`${label} approach`, [{ x: ZOOKNOCK.x, z: ZOOKNOCK.z - 2, tol: 2 }]); continue; }
             await q.useOnNpc(id, n);
-            await q.waitUntil(() => !q.has(id), 15);
+            await q.waitUntil(() => !q.has(id) || (spare = q.dialogOpen() && zooknockHasIt(q.s.sdk.getDialog())), 15);
+        }
+        if (spare) {
+            console.log(`NOTE ${label}: Zooknock has it already`);
+            await shutDialog();
+            return;
         }
         if (q.has(id)) await q.fail(`${label}: not taken`);
         if (ok()) return;
@@ -2042,7 +2050,8 @@ try {
     // mission (%mm_zooknock 5, mm_zooknock.rs2:304-316, needs %mm_garkor 2). Then the dentures, the gold bar and the mould
     // (opnpcu, :48-96): the enchanted bar and the mould back (:163-201); the monkey bones go now too (the talisman
     // half is open from :315).
-    if (FROM < 100) {
+    // With the enchanted bar in the pack only the mould was missing.
+    if (FROM < 100 && !q.has(ITEM.encBar)) {
         want = 'auto';
         await toDungeon('zooknock1', 0, 90);
         q.milestone('dungeon1');

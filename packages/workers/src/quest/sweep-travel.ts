@@ -109,6 +109,7 @@ import { castable } from './teleport-runes';
 import { countById } from '../../../core/src/inventory-count';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { hasPlainFood } from '../../../core/src/eat-guard';
+import { forgetOwnDrop, isOwnDrop, OWN_DROP_BACK, ownDropBefore } from '../../../core/src/own-drop-record';
 import { inGlarialsTomb, tombWayOut } from './resume';
 
 type Item = { id: number; count: number };
@@ -1775,6 +1776,32 @@ export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSign
         console.log(`QUEST_SWEEP_TOMB_EXIT ${JSON.stringify({ at, ticks: s.tick() - from, hp: s.sdk.getState()?.player?.hp, points: s.sdk.getState()?.prayers?.prayerPoints })}`);
         return inside() ? { ok: false, reason: 'transition', detail: `the ladder of Glarial's tomb not climbed at ${at.x},${at.z}` } : { ok: true };
     } finally { floor?.configure({ plannedLowHp: undefined }); }
+}
+
+/**
+ * The runes that an earlier login of this account dropped at Glarial's tombstone, back into the pack. A lost connection in
+ * the tomb leaves them on the ground for 300 ticks, and other runes cost a trip to a shop. Without the record, or with
+ * the runes gone, the sweep buys them.
+ */
+export async function takeOwnDropBack(s: Session, signal?: AbortSignal): Promise<boolean> {
+    const drop = ownDropBefore(s);
+    if (!drop) return false;
+    const from = s.tick();
+    await leaveGlarialsTomb(s, drop, signal);
+    const near = () => { const at = atTile(s); return at.level === drop.level && Math.max(Math.abs(at.x - drop.x), Math.abs(at.z - drop.z)) <= 15; };
+    const count = (id: number) => countItems(s.sdk.getInventory(), id);
+    const mine = (id: number) => isOwnDrop(drop, { id, x: drop.x, z: drop.z }, drop.level, s.sdk.getState()?.groundItems ?? []);
+    let picked = 0;
+    // The piles of the tile show with the first view after the ladder.
+    if (near()) await waitUntil(s, () => drop.items.some(i => mine(i.id)), { timeoutTicks: 3, signal });
+    for (const { id, count: want } of drop.items) for (let i = 0; i < 3 && near() && mine(id) && !signal?.aborted; i++) {
+        const before = count(id);
+        await s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: id, reason: OWN_DROP_BACK });
+        if (await waitUntil(s, () => count(id) >= before + want, { timeoutTicks: 12, signal })) { picked++; break; }
+    }
+    console.log(`QUEST_SWEEP_DROP_BACK ${JSON.stringify({ picked, of: drop.items.length, ageMs: Date.now() - drop.at, ticks: s.tick() - from, at: atTile(s) })}`);
+    if (picked === drop.items.length) forgetOwnDrop(s);
+    return picked === drop.items.length;
 }
 
 // A restock logout can resume in either room. A corridor click can open the

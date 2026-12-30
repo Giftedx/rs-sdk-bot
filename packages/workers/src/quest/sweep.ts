@@ -267,6 +267,7 @@ import {
     startBehindDoor,
     recoverLowHpInRellekka,
     reserveInputSlots,
+    takeOwnDropBack,
     trainFishing,
     walkFar,
 } from './sweep-travel';
@@ -1757,6 +1758,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const coins = base.get(COINS) ?? 0;
             console.log(`QUEST_SWEEP_SCORPION_ENTRY ${JSON.stringify({ journal, barcrawl: state ?? 'unknown', cageB, stagesBarcrawl: state !== 2, signed: signed ? [...signed] : 'no card', barcrawlCoins: coins })}`);
         }
+        if (quest === 'waterfall') await takeOwnDropBack(s);
         const questName = QUEST_NAMES[quest];
         if (questName) {
             const journal = () => questFlags(s.client)?.find((f) => f.name === questName)?.state ?? 'unknown';

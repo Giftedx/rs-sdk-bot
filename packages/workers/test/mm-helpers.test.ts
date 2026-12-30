@@ -83,6 +83,7 @@ import {
     mmResumeFrom,
     mmResumeKit,
     mmLostBones,
+    zooknockHasIt,
     mmCastsLeft,
     mmPackWeapon,
     restockTripFits,
@@ -1016,6 +1017,29 @@ describe('a stopped Monkey Madness goes on', () => {
         expect([10, 20, 80, 107, 110].map(from => mmLostBones(from, open, none))).toEqual([false, true, true, true, false]);
         expect(mmLostBones(80, open, id => id === 3183 ? 1 : 0)).toBe(false);
         expect(mmLostBones(107, struck, none)).toBe(false);
+    });
+
+    // The scroll shows 50 lines, and with the jail lines the bones are past them: 24 resumes at 107 read "not given" and
+    // fetched new bones, which Zooknock refused.
+    test('a journal that ends before the bones line asks for no new bones after the first spell', () => {
+        const cut = mmJournal(body(...collecting) + '|@str@ - A gold bar.')!;
+        const has = (id: number) => (i: number) => i === id ? 1 : 0;
+        expect(cut.bonesGiven).toBeUndefined();
+        expect([4007, 4021, 4022].map(id => mmLostBones(107, cut, has(id)))).toEqual([false, false, false]);
+        expect(mmLostBones(90, cut, () => 0)).toBe(true);
+        expect(mmLostBones(107, mmJournal(body(...collecting) + '|@dre@ - Some kind of monkey remains.')!, has(4021))).toBe(true);
+    });
+
+    test('Zooknock keeps the bones that he has and leaves the spare ones in the pack', () => {
+        expect(zooknockHasIt({ text: 'You have already given me some monkey', allComponents: [{ text: 'remains. Would you like me to use these instead?' }] })).toBe(true);
+        expect(zooknockHasIt({ text: '', allComponents: [{ text: 'You have already given me a gold bar.' }] })).toBe(true);
+        expect(zooknockHasIt({ text: 'You hand Zooknock the monkey remains.' })).toBe(false);
+        expect(zooknockHasIt(null)).toBe(false);
+    });
+
+    test('a resume with the enchanted bar and no mould goes back to the mould crate', () => {
+        const j = mmJournal(body(...collecting))!, from = (...ids: number[]) => mmResumeFrom(j, id => ids.includes(id) ? 1 : 0, 'mainland');
+        expect([from(4007), from(4007, 4020), from(4022), from(4021)]).toEqual([80, 100, 100, 107]);
     });
 
     test('the place decides the way back', () => {

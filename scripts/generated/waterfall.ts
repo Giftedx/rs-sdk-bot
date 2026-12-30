@@ -18,6 +18,7 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { forgetOwnDrop, keepOwnDrop } from '../../packages/core/src/own-drop-record';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
 import { guardProtectsMelee } from '../../packages/core/src/danger';
@@ -1085,6 +1086,7 @@ try {
                 await waitTicks(s, 1);
             }
         }
+        const tombDrops = inv().filter(x => tombHoldIds.includes(x.id)).map(x => ({ id: x.id, count: x.count })), dropAt = Date.now();
         const runeDrop = MIGHTY ? await dropWaterfallRunes(s, () => died || T() > CAP) : { x: pos()?.worldX, z: pos()?.worldZ };
         if (!MIGHTY) for (let i = 0; i < 8 && tombHoldIds.some(has); i++) {
             for (const r of inv().filter(x => tombHoldIds.includes(x.id)).slice(0, 5)) void s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' });
@@ -1092,6 +1094,8 @@ try {
         }
         if (tombHoldIds.some(has)) await fail('could not drop the tomb-banned items');
         const dropTick = T();
+        // A lost connection in the tomb: the next login takes the runes back (sweep-travel.ts takeOwnDropBack).
+        if (runeDrop.x !== undefined && runeDrop.z !== undefined) keepOwnDrop(s, { at: dropAt, x: runeDrop.x, z: runeDrop.z, level: 0, items: tombDrops });
         const inTomb = () => inBox(2520, 9795, 2560, 9850);
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
@@ -1130,6 +1134,7 @@ try {
             await waitUntil(s, () => cnt(id) >= need || (g?.count === 1 && cnt(id) > had) || died, { timeoutTicks: 3 });
         }
         if (tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1))) await fail(`runes not picked up: ${tombHoldIds.map(cnt).join('/')}`);
+        forgetOwnDrop(s);
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);
 
         if (process.env.IRONMAN_LIVE_STAGE === '1' && prayerMax() >= 43 && prayerPoints() < Math.min(WATERFALL_FALLS_PRAYER, prayerMax())) await rechargeAtAltar('falls');
@@ -1140,14 +1145,15 @@ try {
     }
 
     // 6. Key from the crate in the east room, through the fire giant room, key on the puzzle-room door sets 6.
+    // Steady from the ledge door to the puzzle room: a pulse of the guard is off between the attacks, and a connection that
+    // ends then leaves 10 Hitpoints with no prayer between the skeletons (a death at 2580,9876). The hall takes about 45
+    // ticks and a fifth of a point for each. The search of the crate also holds the prayer buttons for 2 ticks.
+    const coverHall = (): void => { if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
+    if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        // The search of the crate holds the prayer buttons for 2 ticks, and the skeletons of the room hit for 5 of 10.
-        const crateCover = canPfm() && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
-        try {
-            await dash('falls crate', [[2589, 9887]]);
-            await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
-        } finally { crateCover?.release(); }
+        await dash('falls crate', [[2589, 9887]]);
+        await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
     // shut by a closed large double door (loc 1516/1519 at 2564-2565,9881, maps/m40_154.jm2). The SDK collision masks
@@ -1197,6 +1203,7 @@ try {
         recharges++;
         await rechargeAtAltar('door');
         await enterFalls();
+        coverHall();
         await dash('return with key', [approachDoor]);
     };
     if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
@@ -1225,8 +1232,8 @@ try {
     // A giant can still target the player through the puzzle door. Keep the
     // guard focused on melee through both crossings until the falls exit.
     if (usePfm && !inRoom) {
-        if (process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
-        else await setPfm(true);
+        coverHall();
+        if (process.env.PRAYER_GUARD === '0') await setPfm(true);
         if (!await waitUntil(s, pfmOn, { timeoutTicks: 4 })) {
             await leaveHall();
             await fail('unconfirmed melee protection before the giant room');

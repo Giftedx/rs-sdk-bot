@@ -1117,8 +1117,8 @@ export interface MMJournal {
     talismanGiven: boolean;
     /** Zooknock holds the gold bar. */
     goldBarGiven: boolean;
-    /** Zooknock holds the monkey bones. */
-    bonesGiven: boolean;
+    /** Zooknock holds the monkey bones. Undefined: the scroll has 50 lines, and a long journal ends before this one. */
+    bonesGiven: boolean | undefined;
     /** Awowogei has the zoo monkey. */
     rescued: boolean;
 }
@@ -1154,7 +1154,7 @@ export function mmJournal(body: string): MMJournal | undefined {
         stage, garkorMet, waydarMet, lumdoMet, rescued,
         talismanGiven: given(/An authentic magical monkey talisman/),
         goldBarGiven: given(/A gold bar/),
-        bonesGiven: given(/Some kind of monkey remains/),
+        bonesGiven: says(/Some kind of monkey remains/i) ? given(/Some kind of monkey remains/) : undefined,
     };
 }
 
@@ -1168,8 +1168,14 @@ export function mmResumeFrom(journal: MMJournal, held: (id: number) => number, p
     if (stage === 80 && held(4006) > 0 && held(4020) > 0) return 90;
     if (stage !== 90) return stage;
     if (held(4021) > 0) return place === 'fire' || place === 'temple' ? 105 : 107;
+    // A death can keep the enchanted bar and take the mould, and the fire needs both: the crate gives another one.
+    if (held(4007) > 0 && !held(4020) && !held(4022)) return 80;
     return held(4007) > 0 || held(4022) > 0 ? 100 : 90;
 }
+
+/** Zooknock's answer to a second dentures, gold bar, mould, bones or talisman: he takes none (mm_zooknock.rs2 opnpcu). */
+export const zooknockHasIt = (dialog: { text?: string; allComponents?: readonly { text?: string }[] } | null | undefined): boolean =>
+    /have already given me/i.test([dialog?.text, ...(dialog?.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' '));
 
 /** The Varrock Teleports that the quest still has a use for from a milestone. */
 export const mmCastsLeft = (from: number): number => from < 105 ? 3 : from < 115 ? 2 : from < 150 ? 1 : 0;
@@ -1185,9 +1191,13 @@ export function mmResumeKit(from: number, journal: MMJournal, held: (id: number)
     return kit;
 }
 
-/** A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them. */
+/**
+ * A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them.
+ * After his first spell he has them, also when the journal does not show the line: he takes them in the same visit.
+ */
 export const mmLostBones = (from: number, journal: MMJournal, held: (id: number) => number): boolean =>
-    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183);
+    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183)
+    && !(journal.bonesGiven === undefined && [4007, 4021, 4022].some(id => held(id) > 0));
 
 /** A weapon in the pack of a session that starts with the greegree in the weapon slot: the demon fight wields it. */
 export function mmPackWeapon(pack: readonly { id: number; optionsWithIndex?: readonly { text: string }[] }[]): number | undefined {
