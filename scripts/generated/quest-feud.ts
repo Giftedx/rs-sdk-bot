@@ -2,6 +2,8 @@
 // %main_feud_var and %feud_var_multi (varps 435 and 436, transmitted) pick the next step. packages/workers/src/quest/feud.ts
 // names the steps and the goods. Two one-to-one fights: a Tough Guy (level 75) and the Bandit champion (level 70).
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
+import { initPathfinding } from '../../vendor/rs-sdk/sdk/pathfinding';
+import { hasLineOfSight } from '../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import { openQuest } from './quest-lib';
 import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
@@ -155,27 +157,39 @@ try {
         if (id !== undefined) await k.wear(id);
     };
     // Any npc but a camel or a snake that sees him within five tiles stops the blow, and the ones who wander clear the view.
+    const inSight = (from: { x: number; z: number }, to: { x: number; z: number }) => hasLineOfSight(0, from.x, from.z, to.x, to.z, 1, 1, 1, 1, 0);
     const knockOut = async () => {
         await holdBlackjack();
         await shut();
+        initPathfinding();
         const seen = new Map<number, number>();
         let waited = 0, next = 0;
+        const victim = () => {
+            const known = (q.st()?.nearbyNpcs ?? []).map((n: any) => ({ index: n.index, x: n.x, z: n.z, name: n.name ?? '', live: n }));
+            const at = q.pos()!, open = known.filter((n: any) => NPC.villager.test(n.name) && n.live.reachable !== false && n.live.distance <= 14 && q.T() - (seen.get(n.index) ?? -99) > 5);
+            return quietVillagers(open, known, { x: at.worldX, z: at.worldZ }, inSight)[0] as { npc: any; crowd: number } | undefined;
+        };
+        const crowdOf = (index: number) => {
+            const known = (q.st()?.nearbyNpcs ?? []).map((n: any) => ({ index: n.index, x: n.x, z: n.z, name: n.name ?? '' }));
+            return quietVillagers(known.filter((n: any) => n.index === index), known, { x: 0, z: 0 }, inSight)[0]?.crowd ?? 0;
+        };
         for (const from = q.T(); stage() < 12;) {
             if (q.T() - from > 600) await q.fail('no villager alone for the blackjack');
-            const known = (q.st()?.nearbyNpcs ?? []).map((n: any) => ({ index: n.index, x: n.x, z: n.z, name: n.name ?? '', live: n }));
-            const me = q.pos()!, open = known.filter((n: any) => NPC.villager.test(n.name) && n.live.reachable !== false && n.live.distance <= 12 && q.T() - (seen.get(n.index) ?? -99) > 5);
-            const best = quietVillagers(open, known, { x: me.worldX, z: me.worldZ })[0] as { npc: any; crowd: number } | undefined;
-            if (!best || best.crowd > 1) {
+            const best = victim();
+            if (!best || best.crowd > 0) {
                 // A crowd near him clears in a few ticks. Without a villager near, the next place of theirs is the better wait.
-                if (open.length && ++waited % 6) await q.waitTicks(1);
+                if (best && ++waited % 10) await q.waitTicks(1);
                 else await go('look for a villager', { ...VILLAGERS[next++ % VILLAGERS.length]!, tol: 3 });
                 continue;
             }
+            const me = q.pos()!;
             const op = best.npc.live.optionsWithIndex?.find((o: any) => /^knock-out$/i.test(o.text));
             if (!op) { await q.waitTicks(1); continue; }
             const out = q.msgCount(/render them unconscious/i), miss = q.msgCount(/only glances off/i), no = q.msgCount(/someone will see me|during combat/i);
             await q.s.direct({ type: 'interactNpc', npcIndex: best.npc.index, optionIndex: op.opIndex, reason: 'SDK' });
-            await q.waitUntil(() => q.msgCount(/render them unconscious/i) > out || q.msgCount(/only glances off/i) > miss || q.msgCount(/someone will see me|during combat/i) > no, 12);
+            // Another villager who is alone is the better one as soon as somebody joins this one on the way.
+            const lost = () => { const now = victim(); return !!now && now.crowd === 0 && now.npc.index !== best.npc.index && (npcs(NPC.villager).find(n => n.index === best.npc.index)?.distance ?? 99) > 2 && crowdOf(best.npc.index) > 0; };
+            await q.waitUntil(() => q.msgCount(/render them unconscious/i) > out || q.msgCount(/only glances off/i) > miss || q.msgCount(/someone will see me|during combat/i) > no || lost(), 12);
             console.log(`FEUD_BLOW ${JSON.stringify({ t: q.T(), at: [me.worldX, me.worldZ], villager: [best.npc.x, best.npc.z], crowd: best.crowd, out: q.msgCount(/render them unconscious/i) - out, miss: q.msgCount(/only glances off/i) - miss, seen: q.msgCount(/someone will see me|during combat/i) - no })}`);
             if (q.msgCount(/only glances off/i) > miss) { await q.waitTicks(9); continue; }
             if (q.msgCount(/render them unconscious/i) === out) { seen.set(best.npc.index, q.T()); continue; }

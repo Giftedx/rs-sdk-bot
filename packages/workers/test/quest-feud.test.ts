@@ -82,3 +82,12 @@ test('the urchin for the job sees a villager, has a way to him and did not refus
     expect(urchinToHire([far, shut, near, next], villagers, new Set([3]))).toBe(next);
     expect(urchinToHire([far, shut], villagers, new Set())).toBeUndefined();
 });
+
+test('a witness behind a wall does not count, and of two quiet villagers the nearest comes first', () => {
+    const at = (index: number, x: number, z: number, name = 'Villager') => ({ index, x, z, name });
+    const a = at(1, 3360, 2960), b = at(2, 3370, 2960), guard = at(3, 3362, 2960, 'Menaphite Thug');
+    const wall = (p: { x: number }, q: { x: number }) => (p.x < 3361) === (q.x < 3361);
+    const order = (sees?: typeof wall) => quietVillagers([a, b], [a, b, guard], { x: 3361, z: 2960 }, sees).map(v => [v.npc.index, v.crowd]);
+    expect(order()).toEqual([[2, 0], [1, 1]]);
+    expect(order(wall)).toEqual([[1, 0], [2, 0]]);
+});

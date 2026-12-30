@@ -27,13 +27,13 @@ export const QUEST_NAMES: Record<string, string> = {
     tbwt: "Tai Bwo Wannai Trio", totem: "Tribal Totem", troll: "Troll Stronghold", trolllove: "Troll Romance",
     favour: 'One Small Favour', golem: 'The Golem', feud: 'The Feud', upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
     waterfall: "Waterfall Quest",
-    fenk: "Creature of Fenkenstrain",
+    fenk: "Creature of Fenkenstrain", roving: 'Roving Elves',
 };
 
 export const QUEST_SKILLS: Record<string, Record<string, number>> = {
     seaslug: { firemaking: 30 }, junglepotion: { herblore: 3 }, zanaris: { woodcutting: 36, crafting: 31 },
     dig: { herblore: 10, agility: 10, thieving: 25 }, elemental: { mining: 20, smithing: 20, crafting: 20 },
-    upass: { thieving: 50 }, regicide: { agility: 56, crafting: 10, magic: 51 },
+    upass: { thieving: 50 }, regicide: { agility: 56, crafting: 10, magic: 51 }, roving: { agility: 56, magic: 51 },
     ikov: { ranged: 40, thieving: 42, prayer: 37 },
     desertrescue: { fletching: 10, smithing: 20 },
     horror: { agility: 35, prayer: 40 },

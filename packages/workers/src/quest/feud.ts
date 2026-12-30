@@ -94,12 +94,12 @@ export interface Seen { index: number; x: number; z: number; name: string }
 /** npc_findallany(npc_coord, 5) of blackjack.rs2: npcs that do not count as a witness. */
 const NO_WITNESS = /camel|snake$|leader$/i;
 /**
- * The villagers that no other npc stands within five tiles of, the nearest first. The server also asks for a line of
- * sight, which a wall breaks, so `crowd` counts the npcs that may see the blow and the caller takes the least.
+ * The villagers with the fewest npcs that see the blow, then the nearest: `crowd` counts those within five tiles of him with
+ * a line of sight (`sees`).
  */
-export function quietVillagers<T extends Seen>(villagers: readonly T[], all: readonly Seen[], me: { x: number; z: number }): { npc: T; crowd: number }[] {
+export function quietVillagers<T extends Seen>(villagers: readonly T[], all: readonly Seen[], me: { x: number; z: number }, sees: (from: Seen, to: Seen) => boolean = () => true): { npc: T; crowd: number }[] {
     const far = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-    return villagers.map(npc => ({ npc, crowd: all.filter(o => o.index !== npc.index && !NO_WITNESS.test(o.name) && far(o, npc) <= 5).length }))
+    return villagers.map(npc => ({ npc, crowd: all.filter(o => o.index !== npc.index && !NO_WITNESS.test(o.name) && far(o, npc) <= 5 && sees(npc, o)).length }))
         .sort((a, b) => a.crowd - b.crowd || far(a.npc, me) - far(b.npc, me));
 }
 
