@@ -3165,6 +3165,29 @@ test('a meal that holds the player leaves no hit of three guards open after the 
     }
 });
 
+test('a potion or a crossing that holds the player starts behind the prayer when an NPC can come in reach meanwhile', () => {
+    const play = (gap: number, action: object, points = 98, targetIndex = -1): number[] => {
+        const { w, s, advance } = world({ level: 99, points });
+        w.holds = true;
+        w.hp = 90;
+        w.pack.push({ id: 2229, slot: 0, count: 9, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] } as any);
+        w.locs = [{ id: 3921, x: w.x - 1, z: w.z }, { id: 3922, x: w.x - 6, z: w.z }] as any;
+        const guard = startPrayerGuard(s, { npcThreats: new Map([[49, { maxHit: 11 }]]) as any, hunters: new Map([[49, { range: 6, wander: 5, level: 122, tooStrong: true }]]) });
+        w.npcs = [{ ...cow(targetIndex), id: 49, name: 'Hellhound', size: 1, combatLevel: 122, distance: gap, x: w.x + gap, z: w.z }];
+        advance(2);
+        expect(on(w)).toEqual([]);
+        s.client.executeBotAction(action);
+        advance();
+        guard.stop();
+        return on(w);
+    };
+    const drink = { type: 'useInventoryItem', slot: 0, optionIndex: 1 };
+    const cross = (x: number, locId: number) => ({ type: 'interactLoc', locId, x, z: 3200, optionIndex: 1 });
+    expect([play(4, drink), play(4, drink, 40, 32768 + 7), play(4, drink, 40), play(9, drink)]).toEqual([[PROTECT.melee], [PROTECT.melee], [], []]);
+    // A loc that is some steps away holds the player later, and the guard sees more ticks before it.
+    expect([play(4, cross(3199, 3921)), play(4, cross(3194, 3922)), play(9, cross(3199, 3921))]).toEqual([[PROTECT.melee], [], []]);
+});
+
 test('a refused meal adds no delay, and a prayer button of the script in a delay changes no belief', async () => {
     const { w, s, advance } = world();
     w.holds = true;

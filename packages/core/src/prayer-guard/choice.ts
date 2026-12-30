@@ -177,11 +177,11 @@ export function worthPoints(incoming: number, hp: number, points: number, base: 
     return incoming > 1 && incoming * WORTH_PART >= hp && (attacks ? named || points > base * RESERVE : close && points > base * SPARE);
 }
 
-function worthOf(st: any, prayers: any, { npc, incoming, attacks = true }: ThreatAssessment, forced: boolean): boolean {
+function worthOf(st: any, prayers: any, { npc, incoming, attacks = true, held = 0 }: ThreatAssessment, forced: boolean): boolean {
     const hp = st?.player?.hp;
     // Without the max hit the combat level decides. A hit with no attacker in view counts with its damage.
     return incoming === undefined || typeof hp !== 'number' ? forced || !npc || !weakNpc(npc, st)
-        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced, !npc || meleeGap(npc, st) <= CLOSE_TILES);
+        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced, !npc || meleeGap(npc, st) <= CLOSE_TILES + held);
 }
 
 /**

@@ -44,6 +44,8 @@ import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStat
 
 // An NPC that has the player as its target and is this near can come into reach while an action runs.
 const CHASE_TILES = 6;
+// A crossing that starts from the next two tiles holds the player for some ticks (a tripwire, a climb): 4 ticks after the next one.
+const CROSSING_HELD = 4;
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
 // flick would then land in two ticks, with the prayer off for one tick. The guard therefore holds the client's
@@ -308,11 +310,21 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
     };
 
+    const comesInReach = (st: any, held: number): number | null => {
+        const selfSlot = (s.client as any)?.selfSlot, near = { ...threatOpts, held };
+        if (stats.manual || !st?.player || !st.prayers || o.protect === false || forcedProtects.length) return null;
+        const threat = assessThreat(st, st.player, selfSlot, near, false);
+        if (!threat.npc) return null;
+        const incoming = incomingMaxHit(st, selfSlot, threat.npc, near);
+        return chooseWantedPrayers(st, st.prayers, { ...o, offence: false }, { ...threat, incoming, held }, { kind: 'none' }).find(i => i >= 12) ?? null;
+    };
+
     // Right before a meal that holds the player: the protection goes on in this tick, because the next one comes after the delay.
     // A bite each 4 ticks leaves no other free tick. A prayer button keeps a walk, and the meal ends an action in any case.
-    const coverMeal = (now: number) => {
+    // `held` is the length of the delay: an NPC that comes in reach meanwhile counts too.
+    const coverHeld = (now: number, held: number) => {
         const st = s.sdk.getState();
-        const want = betweenHits ? PROTECT.melee : needed ?? chased;
+        const want = betweenHits ? PROTECT.melee : needed ?? chased ?? comesInReach(st, held);
         if (want === null || flicksPaused || forcedProtects.at(-1)?.steady || stats.yielded || !st?.player || st.player.isDead) return;
         if ((st.prayers?.prayerPoints ?? 0) < 1 || windowOpen(st, dialogOpenedAt, client)) return;
         if ((expect ?? believedPrayers(st, intents, now, STATE_LAG - 1)).includes(want)) return;
@@ -370,7 +382,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const delay = opHeldActionInputDelay(a, s.sdk.getState());
             // The server refuses a meal in the delay of the last one, so that click adds no delay.
             if (delay > 0 && !heldBefore) {
-                coverMeal(now);
+                coverHeld(now, delay);
                 const usedBefore = inputs + (sentAt === now ? sent : 0);
                 const carry = Math.floor(usedBefore / TICK_INPUTS);
                 recordOpHeldInputDelay(s, now + carry, delay);
@@ -388,6 +400,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const attack = (a.type === 'interactNpc' || a.type === 'interactPlayer') && attackTarget(a, st0);
         const cost = actionInputCost(a, st0);
         if (!heldBefore) beforeInput(a, attack, cost);
+        if (!heldBefore && a.type === 'interactLoc' && !attack && !skillTarget(a, st0) && targetDistance(a, st0) <= 2) coverHeld(now, CROSSING_HELD);
         inputs += cost;
         pendingResend = false;
         attackerIndex = null;
