@@ -131,8 +131,9 @@ export interface RowStep {
      *  A quest step asks for them only while its quest has not started. */
     ownCoins?: number;
     /** The step stands beside the knights and pays ahead for later rows: `coins`, and the price at Tutab of `laws`, of which the rows between
-     *  cast `cast` that the account owns now. Short of them the row farms right before the step. */
-    coinsAhead?: { coins: number; laws: number; cast: number };
+     *  cast `cast` that the account owns now. Short of them the row farms right before the step. An account that owns `until` made the step and left
+     *  the knights, so it farms nothing. */
+    coinsAhead?: { coins: number; laws: number; cast: number; until: { id: number; count: number } };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -1986,7 +1987,7 @@ export function earlyRunesNeeded(order: readonly string[]): Record<number, numbe
  * Monkey Madness with no farm there: each route that farmed lacked exactly the difference. Most accounts that bought from a full law shelf stand here with 13,000 to
  * 14,800. A farm at Monkey Madness costs about 300 ticks of way, and lundail-runes ends at the bank beside the knights.
  */
-const EARLY_ROW_COINS = { coins: 8_530, laws: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, cast: 16 };
+const EARLY_ROW_COINS = { coins: 8_530, laws: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, cast: 16, until: { id: 314, count: 400 } };
 /** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),

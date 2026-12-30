@@ -811,6 +811,9 @@ describe('the cuts of an account order', () => {
         expect(short(38)).toBeGreaterThanOrEqual(4_763 + 8_778 - 5_878);
         // The laws that the trip left out cost coins at Tutab.
         expect(short(22) - short(38)).toBe(tutabLawPlan({ want: 106, owned: 6, casts: 3, coins: Infinity, meals: 0 }).coins - tutabLawPlan({ want: 106, owned: 22, casts: 3, coins: Infinity, meals: 0 }).coins);
+        // A restart after the kit was bought stands at Port Sarim, far from the knights: the later row farms what it lacks.
+        const bought = { ...view({ Thieving: XP_99 }), coins: 5_878, bankObserved: true, ownedCounts: new Map([[563, 38], [314, 596]]) };
+        expect(asAccount('NextSafe', () => stepOwnCoins(kit(), bought))).toBe(0);
         // Knights want Thieving 99, and the way to them is short only from the lever.
         const without = (row: string) => NEXT.filter(r => r !== row);
         expect(kit(without('thieve-knights')).coinsAhead).toBeUndefined();
