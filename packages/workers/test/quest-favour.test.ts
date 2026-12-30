@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
@@ -110,6 +110,16 @@ describe('One Small Favour state', () => {
         expect(lightsLeft(1 << 12).filter(l => l.searched).map(l => l.index)).toEqual([0]);
         expect(lightsLeft(1 << 16).filter(l => l.searched).map(l => l.index)).toEqual([4]);
         expect(lightsLeft(0b111111110)).toEqual([]);
+    });
+
+    // uncut_gem.rs2: the chisel can smash an opal, a jade or a red topaz at each Crafting level, and favour_gnormadium.rs2 gives
+    // no gem to a pack with fewer than 500 coins.
+    test('a broken gem with too few coins sends the account for the coins before the talk', () => {
+        const fixed = (...open: number[]) => [0, 1, 2, 3, 4, 5, 6, 7].reduce((word, i) => word | (open.includes(i) ? 0 : 1 << (i + 1)), 0b11111111 << 9);
+        expect([lightGemGoal(fixed(3), 119), lightGemGoal(fixed(3, 7), 0), lightGemGoal(fixed(3), 500)]).toEqual([1_000, 1_500, null]);
+        const text = readFileSync(new URL('../../../scripts/generated/quest-favour.ts', import.meta.url), 'utf8');
+        const at = text.indexOf("talk('Gnormadium gem'");
+        expect(text.slice(at - 200, at)).toContain('await gemCoins();');
     });
 
     test('the vane parts and the lamps follow their bits', () => {
