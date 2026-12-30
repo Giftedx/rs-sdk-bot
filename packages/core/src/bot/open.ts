@@ -457,7 +457,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             // The walker's world loads during the respawn wait, not after it.
             const worldReady = getWorld();
             const run = watch.exclusive(() => recoverDeath(s, at, {
-                walk: async (to, signal) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: 100, signal }),
+                walk: async (to, signal, ticks) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: ticks, signal }),
                 tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod!.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
             })).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);

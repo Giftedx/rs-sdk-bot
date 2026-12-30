@@ -41,13 +41,16 @@ export function snapshot(st: any): DeathSnapshot | null {
     };
 }
 
+/** True when a run in a straight line from `at` cannot reach the death tile in `left` ticks. */
+export const outOfReach = (d: Tile, at: { x: number; z: number }, left: number): boolean => left <= 0 || cheb(at, d) > left * RUN_TILES_PER_TICK;
+
 // Null when the bot can go back, else the reason it cannot.
 export function deathPlan(d: DeathSnapshot, now: number, at: { x: number; z: number; level: number }): string | null {
     if (wildernessLevel(d.at.x, d.at.z) > 0) return 'wilderness';
     if (d.pack.length === 0 && d.worn.length === 0) return 'nothing';
     const left = d.tick + DROP_TICKS - PICKUP_MARGIN - now;
     // The flat distance is a lower bound on the walk on any level: a death tile upstairs is no nearer.
-    if (left <= 0 || cheb(at, d.at) > left * RUN_TILES_PER_TICK) return 'too-far';
+    if (outOfReach(d.at, at, left)) return 'too-far';
     return null;
 }
 
@@ -55,8 +58,8 @@ export interface RecoverySession extends TickSource {
     direct(a: any): Promise<unknown>;
 }
 export interface RecoveryOptions {
-    // Walks to the tile and resolves when the walk ends; the signal aborts it at the despawn.
-    walk(to: Tile, signal: AbortSignal): Promise<{ ok: boolean; reason?: string }>;
+    // Walks to the tile in at most `ticks` and resolves when the walk ends. The signal aborts it when it can no longer arrive.
+    walk(to: Tile, signal: AbortSignal, ticks: number): Promise<{ ok: boolean; reason?: string; detail?: string }>;
     tables: LootTables;
     danger: ReadonlyMap<number, number>;
     friends: ReadonlySet<string>;
@@ -95,18 +98,22 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
     if (why) return done(`skip-${why}`);
     const deadline = d.tick + DROP_TICKS - PICKUP_MARGIN;
     const stop = new AbortController();
-    const off = s.onTick(() => { if (s.tick() >= deadline) stop.abort(new Error('death drop despawns')); });
-    let walked: { ok: boolean; reason?: string } = { ok: false };
+    // A walk that stands or takes a long way round ends as soon as the straight line is too long for the ticks left.
+    const off = s.onTick(() => {
+        const q = s.sdk.getState()?.player, left = deadline - s.tick();
+        if (left <= 0 || q && outOfReach(d.at, { x: q.worldX, z: q.worldZ }, left)) stop.abort(new Error('the goods despawn first'));
+    });
+    let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
     const near = (q: any) => !!q?.player && q.player.level === d.at.level && cheb({ x: q.player.worldX, z: q.player.worldZ }, d.at) <= 1;
     try {
         if (p.level === d.at.level && cheb({ x: p.worldX, z: p.worldZ }, d.at) <= NEAR_WALK) {
             await s.direct({ type: 'walkTo', x: d.at.x, z: d.at.z, running: true, reason: 'death-recovery' });
             if (await waitUntil(s, near, { timeoutTicks: NEAR_WALK, signal: stop.signal })) walked = { ok: true };
         }
-        if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal);
+        if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal, deadline - s.tick());
     } finally { off(); walk = s.tick() - begin; }
     const q = s.sdk.getState()?.player;
-    if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` reason=${walked.reason ?? 'not-there'}`);
+    if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` now=${q ? `${q.worldX},${q.worldZ},${q.level}` : '?'} reason=${walked.reason ?? 'not-there'}${walked.detail ? ` detail=${walked.detail.slice(0, 160)}` : ''}`);
     // Our own items on the tile, the most valuable first.
     const ours = new Set([...d.pack.map(i => i.id), ...d.worn]);
     const piles = ((s.sdk.getState()?.groundItems ?? []) as any[]).filter(g => g.x === d.at.x && g.z === d.at.z && ours.has(g.id))
