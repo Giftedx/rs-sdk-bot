@@ -540,6 +540,14 @@ describe('tools/specialist-launch CLI', () => {
                 return { exitCode: 0, stdout: '', stderr: '' };
             }),
         ).toThrow(/differs from master/);
+        // The release can hold more files than one Windows command line takes, and a change outside it is no difference.
+        assertMatchesMasterWorkerRelease(tempRoot, ['scripts/fletching-specialist.ts'], (cmdArgs) => {
+            expect(cmdArgs.length).toBeLessThan(10);
+            return { exitCode: 0, stdout: cmdArgs[1] === 'diff' ? 'docs/other.md\nswarm.json\n' : 'abc\n', stderr: '' };
+        });
+        expect(() => assertMatchesMasterWorkerRelease(tempRoot, ['scripts/fletching-specialist.ts'],
+            (cmdArgs) => cmdArgs[1] === 'diff' ? { exitCode: 128, stdout: '', stderr: 'fatal: bad object' } : { exitCode: 0, stdout: 'abc\n', stderr: '' }),
+        ).toThrow(/git diff against master failed/);
         expect(existsSync(join(REPO_ROOT, 'tools', 'specialist-launch.ts'))).toBe(true);
     });
 
