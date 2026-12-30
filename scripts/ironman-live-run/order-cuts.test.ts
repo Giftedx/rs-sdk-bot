@@ -636,6 +636,13 @@ describe('the cuts of an account order', () => {
         expect(LATE_QUEST_STEPS['ghosts-ahoy']!.steps[0]).toMatchObject({ text: 'scripts/generated/quest-ahoy.ts AHOY_PART=talks', skipIfStarted: 'Ghosts Ahoy' });
         const runes = LATE_QUEST_STEPS['roving-elves']!.steps[0];
         expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
+        // The one visit to the shop also buys the laws of the quests behind Roving Elves, and of no quest before it.
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut));
+            const buy = (...cuts: string[]) => (planRowSpec(row, order, [...own, ...cuts]) as { steps: RowStep[] }).steps.find(step => step.text.includes('guild-runes.ts') && step.text.includes('LAWS='))!;
+            expect([buy('roving-elves').skipIfOwnedMin, buy('ghosts-ahoy', 'roving-elves').skipIfOwnedMin, buy('roving-elves', 'ghosts-ahoy').skipIfOwnedMin]).toEqual([4, 4, 6]);
+            expect([buy('ghosts-ahoy', 'roving-elves').text, buy('roving-elves', 'ghosts-ahoy').text].map(text => /LAWS=\d+/.exec(text)![0])).toEqual(['LAWS=10', 'LAWS=12']);
+        });
     });
 
     test('a second entry into the last row goes on in the late quest and starts no step of the quests with points', () => {

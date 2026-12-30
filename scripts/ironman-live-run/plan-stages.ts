@@ -1949,7 +1949,8 @@ const GHOSTS_AHOY = 'Ghosts Ahoy';
 /** The first talks of Ghosts Ahoy draw the colours of the flag. */
 const AHOY_TALKS_STEP: RowStep = { text: 'scripts/generated/quest-ahoy.ts AHOY_PART=talks', quest: GHOSTS_AHOY, skipIfStarted: GHOSTS_AHOY, extra: true };
 /** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
-export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string }>> = {
+/** `laws`: the teleports of the quest. ROVING_RUNES_STEP buys them too when Roving Elves comes first, because it visits the shop anyway. */
+export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string; laws?: number }>> = {
     'roving-elves': {
         steps: [ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
         evidence: 'Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-few-laws comes from Uzer with three law runes in the bank, extra:roving-no-laws walks out of Tirannwn without one, and extra:roving-lost-pebble goes to Golrie',
@@ -1958,6 +1959,8 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     // the colours of the flag, so the sweep after them fetches only the dyes that it takes. It ends outside Port Phasmatys.
     'ghosts-ahoy': {
         steps: [AHOY_TALKS_STEP, strictSweep('ahoy', GHOSTS_AHOY)],
+        // Out of the town after the first talks and at the end.
+        laws: 2,
         evidence: 'Ghosts Ahoy: extra:ahoy-gather from the castle of Fenkenstrain with the goods of a late account, extra:ahoy-full with the kit in the bank, extra:ahoy-far from Varrock, extra:ahoy-no-bones there without bones or tokens, extra:ahoy-weak and extra:ahoy-wreck-weak with half of the hitpoints, and extra:ahoy-wreck, extra:ahoy-island and extra:ahoy-petition, extra:ahoy-key from a stop inside it',
     },
     // Ghosts Ahoy ends with a Camelot Teleport beside the bank of Seers' Village, where this sweep starts.
@@ -2029,7 +2032,10 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
         const own = [...new Set(spec.steps.flatMap(step => step.quest ?? []))];
         const steps = spec.steps.map(step => (own.length && !step.quest && !step.trains && !step.skipAtLevel ? { ...step, skipIfQuestsDone: own } : step));
-        spec = { ...spec, steps: [...steps, ...ends.flatMap(q => q.steps)], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
+        const laws = ends.slice(ends.indexOf(LATE_QUEST_STEPS['roving-elves']!) + 1 || ends.length).reduce((n, q) => n + (q.laws ?? 0), 0);
+        const runes = (step: RowStep): RowStep => step !== ROVING_RUNES_STEP || !laws ? step
+            : { ...step, text: step.text.replace(/LAWS=(\d+)/, (_, n) => `LAWS=${Number(n) + laws}`), skipIfOwnedMin: (step.skipIfOwnedMin ?? 0) + laws };
+        spec = { ...spec, steps: [...steps, ...ends.flatMap(q => q.steps.map(runes))], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
     }
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
