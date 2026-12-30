@@ -16,6 +16,7 @@
 // Protect from Melee on and drinks a prayer potion at 10 points; an antipoison goes down on "poisoned", at most once per
 // 150 ticks; STOP_LEVEL ends the run at that Ranged level; each Ranged level and each 100 ticks print a SAMPLE line.
 import { openBot, finish, countItems, sessionDied } from '../../packages/core/src/bot';
+import { isOwnDamage } from '../../packages/core/src/combat-event-cursor';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { setupCannon } from '../../packages/workers/src/combat';
 import { countWhere } from '../../packages/core/src/inventory-count';
@@ -106,7 +107,7 @@ try {
                 const k = `${e.observationId ?? ''}:${e.tick}:${e.type}:${e.sourceIndex}:${e.targetIndex}:${e.damage}`;
                 if (seenHit.has(k)) continue;
                 seenHit.add(k);
-                if (e.type === 'damage_taken') dmgTaken += e.damage;
+                if (isOwnDamage(e)) dmgTaken += e.damage;
                 if (e.type === 'kill') kills++;
             }
             const p = me();

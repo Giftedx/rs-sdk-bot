@@ -26,6 +26,18 @@ export function gameText<T extends MessageLike>(msgs: readonly T[] | null | unde
     return out;
 }
 
+/** The server's answer to each teleport of an account under Tele Block: spells, jewellery and levers (tele_block.rs2). */
+export const TELEPORT_REFUSED = /magical force has stopped you from teleporting/i;
+
+/**
+ * Whether the server refused a teleport at or after tick `since`. The victim of a Tele Block gets no message at the cast
+ * and its state shows none, so the first refusal is the only sign. The block ends when the account leaves the
+ * Wilderness: pass the start of the escape, not of the session.
+ */
+export function teleportRefused(messages: readonly MessageLike[] | null | undefined, since: number): boolean {
+    return !!messages?.some(m => (m.tick ?? -1) >= since && isGameText(m) && TELEPORT_REFUSED.test(m.text ?? ''));
+}
+
 export type PickLockOutcome = 'failed' | 'blocked' | null;
 
 /** The answer to a Pick Lock in its new messages (locked_door.rs2 pick_locked_door): 'blocked' when no try can work. */

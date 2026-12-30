@@ -68,6 +68,7 @@ export const QUEST_PREREQUISITES: Readonly<Record<string, readonly string[]>> = 
     regicide: ['upass'],
     druidspirit: ['priest', 'priestperil'],
     fenk: ['priest', 'priestperil'],
+    ahoy: ['priest', 'priestperil'],
     troll: ['death'],
     trolllove: ['death', 'troll'],
     eadgar: ['druid', 'troll'],
@@ -82,6 +83,7 @@ export const QUEST_PREREQUISITES: Readonly<Record<string, readonly string[]>> = 
     hero: ['zanaris', 'dragon', 'merlin', 'arrav'],
     misc: ['hero', 'viking'],
     legends: ['hero', 'upass', 'waterfall', 'zombiequeen', 'crest'],
+    treasure: ['dig', 'desertrescue', 'ikov', 'priestperil', 'waterfall', 'troll'],
 };
 
 export function assessQuestReadiness(

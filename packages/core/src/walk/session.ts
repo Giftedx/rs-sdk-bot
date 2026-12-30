@@ -1,5 +1,5 @@
 // Session-bound PathDeps adapter and door-policy masking for in-process bot walks.
-import { blockedDoorsNear, installDoorPolicy, type Account, type Door, type DoorBlock } from '../world';
+import { blockedDoorsNear, installDoorPolicy, npcBlockTiles, type Account, type Door, type DoorBlock } from '../world';
 import { inWilderness as isInWilderness, walkDangerAccount } from '../danger';
 import { accountForSdk, withDoorPolicy } from '../door-policy';
 import { offThreadRouteWanted, queryRouteOffThread } from '../route-query';
@@ -32,11 +32,12 @@ export async function sessionWalker(s: {
     sdk: any;
     client?: unknown;
     onTick(cb: () => void): () => void;
+    tickIdleMs?: number;
     direct(a: { type: string; [k: string]: unknown }): Promise<unknown>;
     ended?: Promise<unknown>;
     bot?: { eatFood?(target?: unknown): Promise<unknown> };
 }, walkOpts: { noFareFloat?: boolean } = {}): Promise<PathDeps> {
-    const [{ dangerSummary, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
+    const [{ dangerSummary, guardProtectsMelee, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
         import('../danger'),
         import('../reach'),
     ]);
@@ -79,6 +80,7 @@ export async function sessionWalker(s: {
         pos,
         ...(reach ? { reach } : {}),
         onTick: cb => s.onTick(cb),
+        ...(s.tickIdleMs !== undefined ? { tickIdleMs: s.tickIdleMs } : {}),
         ended: s.ended,
         walk: (x, z) => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }),
         interactLoc: (l, op) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }),
@@ -151,9 +153,10 @@ export async function sessionWalker(s: {
             const st = s.sdk.getState();
             if (!st?.player) return [];
             const p = profile(), level = st.player.level ?? 0;
-            return liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, protectedFromMelee(st))
+            return liveHunters(st.nearbyNpcs ?? [], accountForSdk(s.sdk), 2, undefined, undefined, guardProtectsMelee(st) || protectedFromMelee(st))
                 .filter(h => !harmlessHunter(p, h.id, level, h.x, h.z));
         },
+        blockers: () => npcBlockTiles(s.sdk.getState()?.nearbyNpcs ?? [], { x: pos()?.x ?? 0, z: pos()?.z ?? 0, level: pos()?.level ?? 0 }, { x: 0, z: 0, level: -1 }),
         prayer: () => {
             const st = s.sdk.getState() as { prayers?: { prayerPoints?: number }; skills?: { name?: string; baseLevel?: number; level?: number }[] } | undefined;
             if (!st?.prayers || !Array.isArray(st.skills)) return null;

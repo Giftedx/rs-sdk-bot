@@ -9,15 +9,14 @@ import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
+import { crossingRecoveryTicks } from '../../packages/workers/src/quest/tirannwn-walk';
 import { legFrom, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
 import {
     LEG,
     REGICIDE_CATAPULT_POST_TELEPORT_TICKS,
     REGICIDE_CATAPULT_WAIT_TICKS,
-    REGICIDE_FOOD,
     RETURN_SUPPLY,
     ambushBusy,
-    crossingRecoveryTicks,
     regicideBankWithdrawals,
     keepForRegicide,
     keepForReturn,
@@ -149,7 +148,7 @@ describe('Regicide cooked rabbit', () => {
         expect(returnMeals(25, pack, bank).requests).toEqual([{ id: 329, amount: 11 }]);
         expect(returnMeals(99, [...pack, ...Array(8).fill({id:329, count:1})], bank).requests).toEqual([]);
         expect(returnMeals(99, [{id:3228,count:1}], bank).supply).toBe(99);
-        // The sweep stages cakes (sweep-plan MEALS) when the fish run short. The eater eats them, so they are supply.
+        // The sweep stages cakes (meals.ts) when the fish run short. The eater eats them, so they are supply.
         const cakes = Array.from({ length: 4 }, () => ({ id: 1891, count: 1 }));
         expect(returnMeals(50, cakes, {}).supply).toBe(50 + 4 * 12);
         const fish = Array.from({length: 4}, () => ({id:329, count:1}));
@@ -195,7 +194,7 @@ describe('Regicide cooked rabbit', () => {
     const item = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
     // The rabbit cooked from a Tirannwn kill sits in a slot before the Falador sharks; hitpoints 34 of 93 at eatAt 45.
     const state = { skills: [{ name: 'Hitpoints', level: 34, baseLevel: 93 }], inventory: [item(3228, 0), item(385, 1)] };
-    const food = resolveQuestFood(REGICIDE_FOOD);
+    const food = resolveQuestFood();
 
     test('the sustain eats a shark, not the rabbit for the lazy guard', () => {
         expect(selectQuestFood(state, { food, eatAt: 45 })?.item.id).toBe(385);
@@ -391,13 +390,5 @@ describe('Regicide spike grid replay helper', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
         expect(src).toContain('REGICIDE_CATAPULT_WAIT_TICKS');
         expect(src).toContain('await q.waitTicks(REGICIDE_CATAPULT_POST_TELEPORT_TICKS);');
-    });
-
-    test('goTo waits out player.delayed before sending walkTo after Isafdar crossings', () => {
-        const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
-        const idx = src.indexOf('const goTo = async');
-        expect(idx).toBeGreaterThan(-1);
-        const slice = src.slice(idx, idx + 900);
-        expect(slice).toContain('if ((q.st() as any)?.player?.delayed) await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);');
     });
 });

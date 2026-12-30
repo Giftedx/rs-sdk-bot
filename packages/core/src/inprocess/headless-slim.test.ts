@@ -715,6 +715,23 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         const st4 = collector.collectState(4, true);
         expect(st4.gameMessages.map((m: any) => m.text)).toEqual(['Welcome', 'You swing your pick at the rock.']);
 
+        // The skull is a head icon in the appearance of the own player. The server does not send the varp pk_skull (78).
+        const { default: ClientPlayer } = await import(vendor('server/webclient/src/dash3d/ClientPlayer.ts'));
+        const { default: Packet } = await import(vendor('server/webclient/src/io/Packet.ts'));
+        const own: any = new (ClientPlayer as any)();
+        const skull = (icons?: number) => {
+            if (icons !== undefined) own.setAppearance(new (Packet as any)(Uint8Array.of(0, icons, ...new Array(48).fill(0))));
+            Object.assign(client.localPlayer, { ready: own.ready, headicons: own.headicons });
+            return collector.collectState(4, true).isSkulled;
+        };
+        expect(skull()).toBeUndefined();
+        expect(skull(0)).toBe(false);
+        expect(skull(0b1000)).toBe(false);
+        expect(skull(0b1001)).toBe(true);
+        client.var[78] = 2000;
+        expect(skull(0)).toBe(false);
+        client.var[78] = 0;
+
         // Fenkenstrain's table has no base name. Use a synthetic hidden state and op2
         // to check the visible menu while retaining the scene ID for OpLocHandler.
         locDefs[5182] = { id: 5182, name: null, width: 4, length: 2, multivarbit: -1, multivarp: 399, multiloc: Int32Array.of(5180, -1, 5180, 5181) };
@@ -936,7 +953,7 @@ test('the pinned vendor file rewrites without a miss, so live logins pass', () =
     expect(() => assertVendorRewritesApplied(true)).not.toThrow();
 }));
 
-for (const source of ['private', 'public', 'merge', 'contested merge', 'reload', 'bystander'] as const) {
+for (const source of ['private', 'reveal tick', 'public', 'merge', 'reveal tick merge', 'contested merge', 'reload', 'bystander'] as const) {
     test(`fired arrows on a shared tile: ${source} goes through the zone decoder and pickup gate`, async () => {
         installHeadlessClientSlim();
         await import(vendor('server/webclient/src/lite/dom-shim.ts'));
@@ -989,7 +1006,11 @@ for (const source of ['private', 'public', 'merge', 'contested merge', 'reload',
             send(ServerProt.OBJ_ADD, ...pile, 0, 6);
         } else {
             for (let t = 110; t <= 200; t += 10) step(t);
+            // An own arrow that lands on the reveal tick: the reveal names the new count and arrives before the count change.
+            const before = source.startsWith('reveal tick') ? 17 : 18;
+            if (before === 17) send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 17);
             send(ServerProt.UPDATE_ZONE_PARTIAL_ENCLOSED, 0, 0, ServerProt.OBJ_REVEAL, ...pile, 0, 18, 0, client.selfSlot);
+            if (before === 17) send(ServerProt.OBJ_COUNT, ...pile, 0, 17, 0, 18);
             if (source === 'contested merge') {
                 state.nearbyPlayers = [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 7 }];
                 step(204);
@@ -999,13 +1020,14 @@ for (const source of ['private', 'public', 'merge', 'contested merge', 'reload',
             }
             if (source === 'bystander') state.nearbyPlayers = [{ name: 'Rival', worldX: arrow.x, worldZ: arrow.z }];
             if (source === 'private' || source === 'bystander') send(ServerProt.OBJ_ADD, ...pile, 0, 6);
-            else send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 24);
+            else if (source !== 'reveal tick') send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 24);
         }
         step(source === 'public' || source === 'reload' ? 107 : 205);
-        expect(state.groundItems.map((p: any) => p.count)).toEqual(source.endsWith('merge') ? [24] : [18, 6]);
+        expect(state.groundItems.map((p: any) => p.count)).toEqual(source.endsWith('merge') ? [24] : source === 'reveal tick' ? [18] : [18, 6]);
         const result = await session.direct({ type: 'pickupItem', x: arrow.x, z: arrow.z, itemId: arrow.id });
-        expect(written).toEqual(source === 'private' ? [ClientProt.OPOBJ3] : []);
-        expect(result.success).toBe(source === 'private');
+        const taken = source === 'private' || source === 'reveal tick';
+        expect(written).toEqual(taken ? [ClientProt.OPOBJ3] : []);
+        expect(result.success).toBe(taken);
         stop();
     });
 }

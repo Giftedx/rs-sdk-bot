@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, CLAIM_LEAD_MS, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, endDeadLogin, endFledLogin, fightOnInArena, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
 
 test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
     let near = false, up = false;
@@ -37,6 +37,38 @@ test('a contested wait ends early for the fleet claim, and the login holds the r
     up = true;
     await held;
     past();
+});
+
+describe('endDeadLogin', () => {
+    const login = (isDead = false) => {
+        const ticks = new Set<() => void>();
+        const s = {
+            sdk: { getState: () => ({ player: { isDead } }) },
+            onTick: (fn: () => void) => { ticks.add(fn); return () => ticks.delete(fn); },
+        } as unknown as Session;
+        return { s, tick: () => { for (const fn of [...ticks]) fn(); } };
+    };
+
+    test('a second try gets a new login after the watch of the old one started its recovery', async () => {
+        const { s, tick } = login();
+        const order: string[] = [];
+        let run: Promise<string> | undefined;
+        const end = endDeadLogin(s, 'RESULT fail died during walk 2542,9810 at=2544,9826,0 ticks=629', async () => { order.push('logout'); }, () => run);
+        await Bun.sleep(1);
+        tick();
+        await Bun.sleep(1);
+        expect(order).toEqual([]);
+        run = Promise.resolve('skip-too-far');
+        order.push('recovery');
+        tick();
+        expect(await end).toBe(true);
+        expect(order).toEqual(['recovery', 'logout']);
+    });
+
+    test('a failure without a death keeps the login', async () => {
+        const logout = async () => { throw new Error('no logout'); };
+        expect(await endDeadLogin(login().s, 'RESULT fail stop=hp-floor hpMin=9 died=false', logout, () => undefined)).toBe(false);
+    });
 });
 
 test('release all three unbankable toads once, only after the quest is complete', async () => {
@@ -83,6 +115,21 @@ function fakeReal(name = 'IronHaggis') {
     setRelogHook(real, RELOG_REOPEN, async () => fakeReal(name).real);
     return { real, resolveEnd };
 }
+
+test('a login on the arena floor fights on at low Hitpoints until the account leaves the floor', () => {
+    const player = { worldX: 2602, worldZ: 3167, level: 0 };
+    const s = { sdk: { getState: () => ({ player }) } } as unknown as Session;
+    let planned: (() => boolean) | undefined;
+    const floor = (() => ({ configure: (c: { plannedLowHp?: () => boolean }) => { planned = c.plannedLowHp; } })) as never;
+    expect(fightOnInArena(s, floor)).toBe(true);
+    expect(planned!()).toBe(true);
+    player.worldX = 2566;
+    player.worldZ = 3197;
+    expect(planned!()).toBe(false);
+    planned = undefined;
+    expect(fightOnInArena(s, floor)).toBe(false);
+    expect(planned).toBeUndefined();
+});
 
 describe('stun relog through a borrowed live session', () => {
     test('a borrowed session cannot relog by default: its logout is deferred', () => {
@@ -155,4 +202,15 @@ test('relogAllowed asks the live release gate before the logout', async () => {
     setRelogHook(real, RELOG_GATE, async () => { throw Error('worker release changed'); });
     expect(await relogAllowed(real)).toBe(false);
     expect(await relogAllowed({ name: 'x' } as unknown as Session)).toBe(false);
+});
+
+test('a login whose hitpoint floor escaped is logged out before the next step', async () => {
+    const s = { name: 'Fled' } as unknown as Session;
+    let outs = 0;
+    const logout = async () => { outs++; };
+    expect(await endFledLogin(s, logout, () => undefined)).toBe(false);
+    expect(await endFledLogin(s, logout, () => ({ escaping: () => false }) as never)).toBe(false);
+    expect(outs).toBe(0);
+    expect(await endFledLogin(s, logout, () => ({ escaping: () => true }) as never)).toBe(true);
+    expect(outs).toBe(1);
 });

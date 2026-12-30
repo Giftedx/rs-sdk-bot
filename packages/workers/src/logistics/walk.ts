@@ -1,6 +1,7 @@
 // World walking, ferry fallbacks, bank/knight relocation, Edgeville walking, and Draynor staging.
 import type { Outcome } from '../../../core/src/act';
 import { bankShut, depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, leaveBank, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositFast, openBankFast, withdrawFast } from '../../../core/src/bank-fast';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -320,11 +321,16 @@ export async function approach(s: Session, to: Tile, stop: () => boolean = () =>
 // with the same pack and bank gives the same answer.
 export const noRouteResult = (r: { reason?: string; detail?: string }) => r.reason === 'precondition' && /^no route\b/.test(r.detail ?? '');
 
+/**
+ * Walks to `to` and tries again while each try comes nearer. `wayOut` leaves ground that no route knows, for example the
+ * lighthouse of a quest: it runs once, after a first search with no route.
+ */
 export async function walkTargetPersist(
     s: Session,
     to: Tile,
     tries = 4,
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = t => walkTarget(s, t, false),
+    wayOut?: (s: Session) => Promise<{ ok: boolean; detail?: string }>,
 ) {
     let best = Infinity, last: { ok: boolean; reason?: string; detail?: string } = { ok: false };
     const tileOf = () => { const p = s.sdk.getState()?.player; return p ? `${p.worldX},${p.worldZ},${p.level}` : ''; };
@@ -334,7 +340,12 @@ export async function walkTargetPersist(
         if (last.ok) return last;
         const p = s.sdk.getState()?.player, distance = p && p.level === to.level ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : Infinity;
         console.log(`WALK_RETRY try=${n} reason=${last.reason ?? '-'} detail=${last.detail ?? '-'} distance=${distance}`);
-        if (noRouteResult(last) && tileOf() === before) break;
+        if (noRouteResult(last)) {
+            const at = tileOf(), left = n === 1 && wayOut ? await wayOut(s) : { ok: true };
+            if (!left.ok) return { ...last, detail: `${last.detail}; ${left.detail}` };
+            if (tileOf() !== at) continue;
+            if (at === before) break;
+        }
         if (distance >= best) break;
         best = distance;
     }
@@ -459,13 +470,20 @@ export function stagedBoat(boat: Travel | undefined, from: Tile, to: Tile, accou
 
 // Options after `<x> <z> [level]`: one of `--ground` or `--boat=<id>`, or the fallbacks of a planned walk:
 // `--or=<x>,<z>,<level>[;...]` tiles to try in order, and `--or-bank` for the known banks nearest the account.
-export type WalkToOptions = { ground: boolean; boatId?: string; or: Tile[]; orBank: boolean };
+// `--leave=<id>:<keep>@<x>,<z>` stops at a bank on the way and leaves all but `keep` of one item there.
+export type LeaveAtBank = { id: number; keep: number; bank: Tile };
+export type WalkToOptions = { ground: boolean; boatId?: string; or: Tile[]; orBank: boolean; leave?: LeaveAtBank };
 export function parseWalkOptions(opts: readonly string[]): WalkToOptions {
     const out: WalkToOptions = { ground: false, or: [], orBank: false };
     for (const o of opts) {
         if (o === '--ground' && !out.ground) out.ground = true;
         else if (o.startsWith('--boat=') && out.boatId === undefined) out.boatId = o.slice(7);
         else if (o === '--or-bank') out.orBank = true;
+        else if (o.startsWith('--leave=') && !out.leave) {
+            const m = /^--leave=(\d+):(\d+)@(\d+),(\d+)$/.exec(o);
+            if (!m) throw Error(`bad walk leave "${o}"`);
+            out.leave = { id: Number(m[1]), keep: Number(m[2]), bank: { x: Number(m[3]), z: Number(m[4]), level: 0 } };
+        }
         else if (o.startsWith('--or=')) {
             for (const part of o.slice(5).split(';')) {
                 const [x, z, level, extra] = part.split(',').map(Number);
@@ -544,6 +562,26 @@ export async function walkFirstReachable(
     return last;
 }
 
+/** Leaves all but `keep` of one pack item at a bank on the way. A failed visit costs the goods no more than the walk does. */
+async function leaveAtBank(s: Session, { id, keep, bank }: LeaveAtBank): Promise<void> {
+    const held = () => countById(s.sdk.getInventory(), id), before = held(), from = s.tick();
+    if (before <= keep) return;
+    let detail = '';
+    const walked = await walkTarget(s, bank, false);
+    if (!walked.ok) detail = 'bank not reached';
+    else if (!(await openBankFast(s)).ok) detail = 'bank not open';
+    else {
+        // All, then the kept part back: both are menu options, and an exact amount opens the amount prompt.
+        if (!(await depositFast(s, id)).success) detail = 'deposit not seen';
+        else if (keep) {
+            const row = s.sdk.getState()?.bank?.items.find(i => i.id === id);
+            if (!row || !(await withdrawFast(s, row, keep)).success) detail = 'kept part not seen';
+        }
+        await leaveBank(s);
+    }
+    console.log(`WALK_LEAVE ${JSON.stringify({ id, before, held: held(), ticks: s.tick() - from, ...(detail ? { detail } : {}) })}`);
+}
+
 export async function runWalkTo(s: Session, args: readonly string[]): Promise<{ ok: boolean; summary: string }> {
     const { to } = parseTarget([s.name, ...args.slice(0, 3)]);
     const opts = parseWalkOptions(args.slice(3));
@@ -560,6 +598,7 @@ export async function runWalkTo(s: Session, args: readonly string[]): Promise<{ 
     };
     const t0 = s.tick();
     console.log(`WALK_START from=${here()} to=${to.x},${to.z},${to.level} mode=${ground ? 'ground' : boat ? 'boat' : 'planned'}`);
+    if (opts.leave) await leaveAtBank(s, opts.leave);
     const p = s.sdk.getState()!.player!;
     const fallback = opts.or.length > 0 || opts.orBank;
     const r = boat

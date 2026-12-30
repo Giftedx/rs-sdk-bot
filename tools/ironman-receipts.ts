@@ -10,10 +10,11 @@ import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import { npcThreat } from '../packages/knowledge/src/npc-threat';
+import { lateQuestCount, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
-import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { PLAN_ACCOUNT_ENV, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
+import type { QuestClock, QuestPointChange } from '../packages/practice/src/save-endpoint';
+import { PLAN_ACCOUNT_ENV, planCuts, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -234,6 +235,23 @@ async function qualification(sha: string, workflowSha: string = sha, accountArg?
   });
 }
 
+interface PointsCheckpoint { stage: string; playtime: number; questClock?: QuestClock | null }
+/**
+ * The saved quest points of a stage may lag behind its state in one case: a quest ended by the journal
+ * (QUEST_END_BY_JOURNAL), because the server then counts its points only at the next login or quest scroll. The next
+ * checkpoint must show that count, from exactly the saved points to exactly the points of the state.
+ */
+export function checkLatePoints(log: string, checkpoints: readonly PointsCheckpoint[], at: number, saved: number, logged: number) {
+  const { stage, playtime } = checkpoints[at] ?? { stage: 'last stage', playtime: 0 }, next = checkpoints[at + 1];
+  const why = `${stage} saved QP ${saved}, state QP ${logged}`;
+  const from = log.indexOf(`PLAN_ROW_START {"stage":"${stage}"`), to = log.indexOf(`STAGE_STATE {"stage":"${stage}"`, from);
+  ok(from >= 0 && to > from && /^QUEST_END_BY_JOURNAL /m.test(log.slice(from, to)), why + ': no quest ended by the journal');
+  ok(next?.questClock, why + ': no later checkpoint counts the points');
+  const { earlier = [], ...latest } = next.questClock;
+  const counts = [...earlier, latest].filter(c => c.playtime > playtime && c.playtime <= next.playtime);
+  ok(counts[0]?.before === saved && counts[0].qp === logged, why + ': the next count is not from the saved points to the points of the state');
+}
+
 export type Target = ManifestCheckTarget & {
   sdk: string;
   workflowSha?: string;
@@ -279,26 +297,116 @@ export function addDamage(sum: Record<string, number>, log: string): void {
   }
 }
 
-function checkPrayerGuards(log: string, traces: string[], group: string): void {
+/**
+ * Checks one `PRAYER_DAMAGE` record that the guard calls `spared` from its facts, not from its label. The prayer was off on
+ * the tick before because the highest hit of the attackers was under a tenth of the Hitpoints (`worthPoints` in
+ * packages/core/src/prayer-guard/choice.ts), and the hit was no higher than that.
+ */
+export function checkSparedHit(hit: any, where: string, maxHitOf = (id: number) => npcThreat(id)?.maxHit): void {
+  const b = hit.before, saw = b?.saw, at = `${where} spared hit at tick ${hit.tick}`;
+  ok(b && saw && hit.candidate, at + ' has no record of the tick before');
+  eq(b.at, hit.tick - 1, at + ' was not decided on the tick before');
+  ok(Number.isSafeInteger(b.hp) && b.hp > 0, at + ' has no Hitpoints');
+  eq(saw.index, hit.candidate.index, at + ' is of another NPC');
+  eq(b.manual, false, at + ' came while the guard was off');
+  deepStrictEqual([b.worn, b.needed], [-1, null], at + ' did not have the prayer off by the rule');
+  const top = maxHitOf(hit.candidate.id);
+  ok(top !== undefined && Number.isFinite(saw.incoming) && saw.incoming >= top, `${at} records a highest hit under ${top}`);
+  ok(saw.incoming * 10 < b.hp, `${at} could take ${saw.incoming} of ${b.hp} Hitpoints`);
+  ok(hit.damage <= saw.incoming, `${at} took ${hit.damage}, more than ${saw.incoming}`);
+}
+
+/** The owner accepts a hit that prayer could have stopped when it leaves the account at this many Hitpoints or more. */
+export const HIT_HP_FLOOR = 20;
+/** Printed at each death of an account (packages/core/src/death-recovery.ts), also inside a step of a chain. */
+const DEATH = /^(?:\s*\|\s*)?DEATH at=/m;
+/** The reasons of a hit that prayer could have stopped (packages/core/src/prayer-guard/guard.ts). */
+const PRAYABLE = new Set(['spared', 'first-hit', 'few-points', 'protectable']);
+export interface HitSum { hits: number; damage: number; lowest: number }
+/** For each row and reason, the hits that prayer could have stopped. */
+export type HitReport = Record<string, Record<string, HitSum>>;
+
+/**
+ * The Hitpoints after a hit, as the guard saw them on the tick of the hit. A meal in the same tick does not raise the
+ * number: the Hitpoints before the hit, less its damage, count too.
+ */
+function hitpointsAfter(hit: any): number | null {
+  const hp = hit.hpAfter, b = hit.before;
+  if (!Number.isSafeInteger(hp) || hp < 0 || !Number.isSafeInteger(hit.damage)) return null;
+  return b?.at === hit.tick - 1 && Number.isSafeInteger(b.hp) ? Math.min(hp, b.hp - hit.damage) : hp;
+}
+
+/** Checks each hit of a segment that prayer could have stopped, and returns their sums by row and by actor. */
+export function prayableHits(log: string, group: string, maxHitOf?: (id: number) => number | undefined) {
+  const byRow: HitReport = {}, byActor: Record<string, { spared: number; missed: number }> = {};
+  let row = group;
+  for (const [line] of log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE) .*$/gm)) {
+    row = /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line)?.[1] ?? row;
+    if (!line.startsWith('PRAYER_DAMAGE ')) continue;
+    const match = /^PRAYER_DAMAGE (\{.*\}) bot=(\S+)$/.exec(line);
+    ok(match, group + ' invalid prayer damage');
+    const hit = JSON.parse(match[1]!), actor = match[2]!.toLowerCase();
+    if (!PRAYABLE.has(hit.reason)) continue;
+    const where = `${group} ${row}`;
+    if (hit.reason === 'spared') checkSparedHit(hit, where, maxHitOf);
+    const hp = hitpointsAfter(hit);
+    ok(hp !== null, `${where} hit at tick ${hit.tick} has no Hitpoints`);
+    ok(hp >= HIT_HP_FLOOR, `${where} hit at tick ${hit.tick} left ${actor} at ${hp} Hitpoints, below ${HIT_HP_FLOOR}`);
+    addHits(byRow, { [row]: { [hit.reason]: { hits: 1, damage: hit.damage, lowest: hp } } });
+    (byActor[actor] ??= { spared: 0, missed: 0 })[hit.reason === 'spared' ? 'spared' : 'missed'] += hit.damage;
+  }
+  return { byRow, byActor };
+}
+
+function addHits(into: HitReport, from: HitReport): void {
+  for (const [row, reasons] of Object.entries(from)) for (const [reason, sum] of Object.entries(reasons)) {
+    const old = (into[row] ??= {})[reason];
+    into[row]![reason] = old
+      ? { hits: old.hits + sum.hits, damage: old.damage + sum.damage, lowest: Math.min(old.lowest, sum.lowest) } : { ...sum };
+  }
+}
+
+/** The sums of a run by reason. */
+export function hitTotals(report: HitReport): Record<string, HitSum> {
+  const all: HitReport = {};
+  for (const reasons of Object.values(report)) addHits(all, { total: reasons });
+  return all.total ?? {};
+}
+
+function checkPrayerGuards(log: string, traces: string[], group: string): HitReport {
   // Each login stops its own guard. Match the suffix from the worker to the actor
   // in the trace so a second main report cannot stand in for a missing helper.
   const expected = traces.map(f => f.split('-')[0]!.toLowerCase()).sort();
   const reported: string[] = [];
+  ok(!DEATH.test(log), group + ' has a death');
+  const { byRow, byActor } = prayableHits(log, group), claimed: typeof byActor = {};
   for (const [line] of log.matchAll(/^PRAYER_GUARD\b.*$/gm)) {
     const match = /^PRAYER_GUARD (\{.*\}) bot=(\S+)$/.exec(line);
     ok(match, group + ' invalid prayer guard');
     const actor = match[2]!.toLowerCase();
-    const guard = JSON.parse(match[1]!);
-    ok(Number.isSafeInteger(guard?.taken) && guard.taken >= 0, group + ' invalid damage for ' + actor);
-    eq(guard.protectableTaken, 0, group + ' protectableTaken for ' + actor);
+    const guard = JSON.parse(match[1]!), { taken, protectableTaken: missed, sparedTaken: spared = 0 } = guard ?? {};
+    ok(Number.isSafeInteger(taken) && taken >= 0, group + ' invalid damage for ' + actor);
+    ok([missed, spared].every(n => Number.isSafeInteger(n) && n >= 0), group + ' invalid protectableTaken for ' + actor);
+    if (missed || spared) {
+      const sum = claimed[actor] ??= { spared: 0, missed: 0 };
+      sum.spared += spared;
+      sum.missed += missed;
+    }
     reported.push(actor);
   }
   deepStrictEqual(reported.sort(), expected, group + ' prayer guard count by actor');
+  // The totals of the guards: a hit without a record cannot pass.
+  deepStrictEqual(claimed, byActor, group + ' protectableTaken or sparedTaken differs from the recorded hits');
+  return byRow;
 }
 
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
 const current = publicBoards.categoriesAfterOverall;
 const legacy = current.map((name, index) => index === 18 ? null : name);
+/** The points and the number of the quests that a run ends with. A quest that no planner row has counts only where the order names its cut. */
+export const questTarget = (modern: boolean, cuts: readonly string[]) => modern
+  ? { qp: publicBoards.maxQuestPoints + lateQuestPoints(cuts), count: publicBoards.questCount + lateQuestCount(cuts) }
+  : { qp: 145, count: 68 };
 export function checkQualificationSkills(names: readonly string[]) {
   deepStrictEqual(names.map(name => /^stat\d+$/i.test(name) ? null : name), current,
     'practice SDK skills do not match the public boards');
@@ -460,10 +568,11 @@ export interface RelogAccounting {
 // A QP transition is gameplay completion. LoginServer publishes a hiscore separately on save.
 // An old trace without the observer only brackets the transition between stage checkpoints.
 // Raw board clocks and relog penalties are reconciled separately and never double-added.
-export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
+export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[], cuts: readonly string[] = planCuts()) {
   const modern = Object.hasOwn(boards.skills, 'Slayer');
-  const maxQp = modern ? publicBoards.maxQuestPoints : 145;
-  const questCount = modern ? publicBoards.questCount : 68;
+  // The Quest Points board closes at the points of the routed quests, as in the planner. The late quests only end the route.
+  const { qp: boardQp } = questTarget(modern, []);
+  const { qp: maxQp, count: questCount } = questTarget(modern, cuts);
   const closes = { ...boards.skills, Overall: boards.overall };
   const base = Object.values(closes).reduce((a, b) => a + b, 0);
   const hasRelogs = boards.relogs !== undefined;
@@ -472,6 +581,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
   let questPoints: number | null = null;
   let questRelogs: number | null = null;
   let questRelogRange: [number, number] | null = null;
+  let lastQuestPoint: { playtime: number | null; relogs: number | null } | undefined;
   let questPublication: QuestPublicationRecord | undefined;
   let range: [number, number] | undefined;
   const stages = [];
@@ -510,36 +620,53 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
     eq(row.qp === maxQp, row.completedQuests === questCount, stage + ' quest count mismatch');
     const finishes = Object.entries(closes).filter(([, at]) => start < at && at <= end).map(([name]) => name);
     const skillTicks = Object.values(closes).reduce((sum, at) => sum + Math.max(0, Math.min(at, end) - start), 0);
-    let questTicks: number | null = row.qp < maxQp ? end - start : 0;
-    if (qp < maxQp && row.qp === maxQp) {
+    let questTicks: number | null = row.qp < boardQp ? end - start : 0;
+    const closesBoard = qp < boardQp && row.qp >= boardQp;
+    const closesRoute = qp < maxQp && row.qp === maxQp;
+    const checkedStamp = (change: QuestPointChange) => {
+      const at = change.playtime;
+      ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
+        change.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
+      if (hasRelogs && change.relogs !== undefined) {
+        ok(Number.isSafeInteger(change.relogs) && minR <= change.relogs && change.relogs <= cpR, stage + ' invalid QP relog stamp');
+      }
+      // observeQuestPoints WeakMap retains an entry only on the same Player instance (no relog before checkpoint).
+      return { playtime: at, relogs: change.relogs ?? cpR };
+    };
+    // The last change of the points in this stage.
+    let stamp: ReturnType<typeof checkedStamp> | undefined;
+    if (closesBoard || closesRoute) {
       ok(start < checkpoint, stage + ' missing quest interval');
       if (questClock !== undefined) {
-        ok(questClock && questClock.qp === maxQp && Number.isInteger(questClock.before) &&
-          qp <= questClock.before && questClock.before < maxQp, stage + ' missing QP transition');
-        const at = questClock.playtime;
-        ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
-          questClock.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
-        questPoints = at;
-        if (hasRelogs) {
-          if (questClock.relogs !== undefined) {
-            ok(Number.isSafeInteger(questClock.relogs) && minR <= questClock.relogs && questClock.relogs <= cpR,
-              stage + ' invalid QP relog stamp');
-            questRelogs = questClock.relogs;
-          } else {
-            // observeQuestPoints WeakMap retains an entry only on the same Player instance (no relog before checkpoint).
-            questRelogs = cpR;
-          }
-          questRelogRange = [questRelogs, questRelogs];
-        }
-      } else if (hasRelogs) {
-        questRelogRange = [minR, cpR];
+        ok(questClock && questClock.qp === row.qp && Number.isInteger(questClock.before) &&
+          qp <= questClock.before && questClock.before < row.qp, stage + ' missing QP transition');
+        stamp = checkedStamp(questClock);
       }
+    }
+    if (closesBoard) {
+      // A late quest in the same stage changes the points again. An old trace keeps only that last change, so the board has a range.
+      const closing = questClock && [...questClock.earlier ?? [], questClock].find(change => change.before < boardQp && change.qp >= boardQp);
+      if (closing) {
+        const at = checkedStamp(closing);
+        ok(at.playtime <= stamp!.playtime && at.relogs <= stamp!.relogs, stage + ' QP changes out of order');
+        questPoints = at.playtime;
+        if (hasRelogs) questRelogs = at.relogs;
+      }
+      if (hasRelogs) questRelogRange = questRelogs !== null ? [questRelogs, questRelogs] : [minR, stamp?.relogs ?? cpR];
+      range = questPoints === null ? [start + 1, stamp ? stamp.playtime - 1 : checkpoint] : [questPoints, questPoints];
+      finishes.push('Quest Points');
+      questTicks = questPoints === null ? null : questPoints - start;
+    }
+    if (closesRoute) {
+      const lastPlaytime = stamp?.playtime ?? null;
+      const lastRelogs = hasRelogs ? stamp?.relogs ?? null : null;
+      lastQuestPoint = { playtime: lastPlaytime, relogs: lastRelogs };
       if (hasRelogs) {
         // Under World.ts:528,1324 + LoginServer.ts:308-325, the first logout/autosave after reaching max QP publishes
         // the hiscore BEFORE any subsequent login increments player.relogs, and later saves return early on existing.level === qp.
-        const pubRelogs: number = row.publishRelogs ?? (questRelogs !== null ? questRelogs : cpR);
-        if (questRelogs !== null) {
-          eq(pubRelogs, questRelogs, stage + ' QP publication relogs must match transition relogs');
+        const pubRelogs: number = row.publishRelogs ?? (lastRelogs !== null ? lastRelogs : cpR);
+        if (lastRelogs !== null) {
+          eq(pubRelogs, lastRelogs, stage + ' QP publication relogs must match transition relogs');
         } else {
           ok(Number.isSafeInteger(pubRelogs) && minR <= pubRelogs && pubRelogs <= cpR,
             stage + ' invalid QP publication relogs');
@@ -550,7 +677,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
         if (row.publishPlaytimeRange !== undefined) {
           const [lo, hi] = row.publishPlaytimeRange;
           ok(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && lo <= hi && hi <= totalClock &&
-            (questPoints === null || questPoints <= lo), stage + ' invalid QP publication range');
+            (lastPlaytime === null || lastPlaytime <= lo), stage + ' invalid QP publication range');
           pubRange = [lo, hi];
           if (row.publishPlaytime !== undefined) {
             ok(Number.isSafeInteger(row.publishPlaytime) && lo <= row.publishPlaytime && row.publishPlaytime <= hi,
@@ -561,13 +688,13 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
           }
         } else if (row.publishPlaytime !== undefined) {
           ok(Number.isSafeInteger(row.publishPlaytime) &&
-            (questPoints === null || questPoints <= row.publishPlaytime) && row.publishPlaytime <= totalClock,
+            (lastPlaytime === null || lastPlaytime <= row.publishPlaytime) && row.publishPlaytime <= totalClock,
             stage + ' invalid QP publication clock');
           pubPlaytime = row.publishPlaytime;
           pubRange = [row.publishPlaytime, row.publishPlaytime];
         } else {
           pubPlaytime = null;
-          pubRange = [questPoints ?? start + 1, endR > pubRelogs ? end : totalClock];
+          pubRange = [lastPlaytime ?? start + 1, endR > pubRelogs ? end : totalClock];
         }
         const chargeableRelogs = pubRelogs + legacyOffset;
         questPublication = {
@@ -582,9 +709,6 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
           ],
         };
       }
-      range = questPoints === null ? [start + 1, checkpoint] : [questPoints, questPoints];
-      finishes.push('Quest Points');
-      questTicks = questPoints === null ? null : questPoints - start;
     }
     stages.push({ stage, ticks: end - start, finishes, boardTicks: questTicks === null ? null : skillTicks + questTicks });
     if (hasRelogs) stageRelogSpans.push({ stage, prev: prevRelogs, end: endR });
@@ -592,7 +716,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
     qp = row.qp;
     prevRelogs = endR;
   }
-  ok(range && start === boards.overall + boards.afterOverall, 'incomplete route clock');
+  ok(range && qp === maxQp && start === boards.overall + boards.afterOverall, 'incomplete route clock');
   const score = questPoints === null ? null : base + questPoints;
   if (score !== null) eq(stages.reduce((sum, s) => sum + s.boardTicks!, 0), score, 'board ticks mismatch');
 
@@ -684,6 +808,8 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
     ...boards,
     questPoints,
     questRange: range,
+    /** The last quest point of the route. The public list dates the Quest Points row by it. */
+    lastQuestPoint: lastQuestPoint!,
     score,
     scoreRange: [base + range[0], base + range[1]],
     stages,
@@ -698,6 +824,7 @@ export function verifyPractice(folder: string, sha: string, seed: number, target
 }
 
 export function verifyPracticeSeed(root: string, sha: string, seed: number, target?: Target) {
+  const cuts = planCuts();
   ok(SHA40.test(sha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
   const { stages, order, gaps, groups, segments } = resolvePlanRoute();
   const stageIds = stages.map(s => s.id);
@@ -711,6 +838,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     checkPublicRoute(order, groupedIds, stageIds);
   }
 
+  const prayable: HitReport = {};
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
   eq(report.seed, seed);
@@ -804,7 +932,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
       deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
       const frameAudit = auditSegmentFrames(dir, log, segment, name);
-      checkPrayerGuards(log, traces, name);
+      addHits(prayable, checkPrayerGuards(log, traces, name));
       for (const s of frameAudit.sessions) {
         ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
       }
@@ -864,11 +992,12 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
         ok(stageStartRelogs <= cpRelogs.relogs && cpRelogs.relogs <= segRelogs.relogs, stage + ' checkpoint relogs out of order');
         prevCpRelogs = cpRelogs.relogs;
       }
-      eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
+      const savedQp = audit.vars[101] ?? 0;
+      if (savedQp !== state.qp) checkLatePoints(log, checkpoints, j, savedQp, state.qp);
       names ??= Object.hasOwn(state.skills, 'Slayer') ? current : legacy;
       eq(Object.hasOwn(state.skills, 'Slayer'), names === current, stage + ' skill schema changed');
-      const maxQpForRun = names === current ? publicBoards.maxQuestPoints : 145;
-      if (target && prevQp < maxQpForRun && state.qp === maxQpForRun) {
+      const closing = [questTarget(names === current, []).qp, questTarget(names === current, cuts).qp];
+      if (target && closing.some(points => prevQp < points && state.qp >= points)) {
         ok(typeof point?.questClock?.relogs === 'number', stage + ' missing questClock.relogs on QP transition');
       }
       prevQp = state.qp;
@@ -910,7 +1039,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       // World can autosave from the transition onward. A checkpoint with unchanged
       // relogs cannot rule out publication, even when the session ends without a relog.
       for (const [j, entry] of segEnds.entries()) {
-        if (entry.qp !== (names === current ? publicBoards.maxQuestPoints : 145)) continue;
+        if (entry.qp !== questTarget(names === current, cuts).qp) continue;
         const transR = entry.questClock?.relogs ?? entry.checkpointRelogs!;
         const nextLogin = segEnds.find((e, idx) => idx >= j && e.checkpointRelogs! > transR);
         const previous = segEnds[j - 1] ?? ends.at(-1);
@@ -931,8 +1060,9 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     if (i === groups.length - 1) {
       const final = states.at(-1);
       ok(names);
-      eq(final.qp, names === current ? publicBoards.maxQuestPoints : 145);
-      eq(final.completedQuests, names === current ? publicBoards.questCount : 68);
+      const end = questTarget(names === current, cuts);
+      eq(final.qp, end.qp);
+      eq(final.completedQuests, end.count);
       finalRelogs = segRelogs;
       boards = boardClocks(
         meta.levelPlaytime!,
@@ -946,7 +1076,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   ok(boards);
   deepStrictEqual(receiptIds, stageIds, 'emitted STAGE_RECEIPT stages differ from planStages');
   eq(clock, report.ticks);
-  const scored = scoreBoards(boards, ends);
+  const scored = scoreBoards(boards, ends, cuts);
   if (target) {
     checkPublicRoute(order, groupedIds, receiptIds);
     ok(scored.score !== null, 'missing exact quest finish');
@@ -968,6 +1098,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     reconnectOrTakeoverLogins,
     receipts: receiptIds.length,
     packetAudit: target ? 'verified' as const : 'not evaluated' as const,
+    // The hits that prayer could have stopped, with their damage and the lowest Hitpoints after one, by reason and by row.
+    ...(target ? { prayableHits: { floor: HIT_HP_FLOOR, deaths: 0, total: hitTotals(prayable), byRow: prayable } } : {}),
     damageByReason: Object.fromEntries(Object.entries(damage).sort((a, b) => b[1] - a[1])),
     boards: scored,
     timings,

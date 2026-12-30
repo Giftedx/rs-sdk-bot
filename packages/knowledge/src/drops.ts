@@ -168,7 +168,8 @@ export function parseDrops(text: string, file: string): DropTable[] {
 // chain (megararetable). A further `if ($x < T2 ...)` in a slot narrows that path to T2; any other nested if makes it
 // conditional. A return before the roll (randomherb's free-world coins) has chance 1 within the proc. When the die is
 // set more than once (randomjewel: random(65) with a ring of wealth on a members world, else random(128)), the last
-// assignment before the chain is used, so chances are for a player without the ring.
+// assignment before the chain is used, so chances are for a player without the ring. A proc `()(namedobj)` gives no
+// count (dragon_legs_getitem); only the form `if (random(N) = 0) { return(a); } return(b);` is read.
 export interface ProcRow { chance: number; item?: string; table?: string; count: number; conditional: boolean; step: string; src: string }
 
 export function parseDropProcs(text: string, file: string): Map<string, ProcRow[]> {
@@ -182,6 +183,15 @@ export function parseDropProcs(text: string, file: string): Map<string, ProcRow[
     let sub: { hi: number; depth: number } | null = null;
     let pending: { v: string; item: string; chance: number; conditional: boolean; step: string; src: string }[] = [];
     let swDie = 0, swCovered = 0, lastIf = '';
+    const single = /^\[proc,(\w+)\]\(\)\(namedobj\)\nif \(random\((\d+)\) = 0\) \{\nreturn\s*\((\w+)\);\n\}\nreturn\s*\((\w+)\);$/;
+    lines.forEach((line, i) => {
+        const m = line.startsWith('[proc,') ? single.exec(lines.slice(i, i + 5).join('\n')) : null;
+        if (!m) return;
+        const [, proc, n, first, second] = m, die = Number(n);
+        procs.set(proc!, [[first!, 1, 2], [second!, die - 1, 4]].map(([item, k, at]) => ({
+            item: item as string, count: 1, chance: (k as number) / die, conditional: false, step: `${proc}: random(${die}) then ${item} ${k}/${die}`, src: `${file}:${i + 1 + (at as number)}`,
+        })));
+    });
     const reset = () => { depth = 0; rollVar = null; die = 0; inChain = false; done = false; prev = 0; slot = null; sub = null; pending = []; swDie = 0; swCovered = 0; lastIf = ''; };
 
     lines.forEach((line, i) => {

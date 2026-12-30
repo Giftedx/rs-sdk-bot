@@ -6,6 +6,7 @@ import type { Session } from '../../../core/src/inprocess';
 import type { Outcome } from '../../../core/src/act';
 import { goTo, sessionWalker, walkPath, type PathResult } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
+import { walkTargetPersist } from '../logistics/walk';
 import { isStopFilePresent } from '../stop';
 import type { GatherExternalDeps } from './types';
 
@@ -84,24 +85,14 @@ export async function defaultWalkTargetPersist(
     walk?: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }>,
 ): Promise<{ ok: boolean; reason?: string; detail?: string }> {
     if (!walk && deps?.walkTargetPersist) return deps.walkTargetPersist(s, to, tries);
-    let best = Infinity;
-    let last: { ok: boolean; reason?: string; detail?: string } = { ok: false };
     const world = walk ? null : await getWorld();
-    for (let n = 1; n <= tries; n++) {
-        last = walk
-            ? await walk(to)
-            : await goTo(s, world!, to, accountOf(s), { legTimeoutTicks: 100 });
-        if (last.ok) return last;
+    return walkTargetPersist(s, to, tries, async tile => {
+        const r = walk ? await walk(tile) : await goTo(s, world!, tile, accountOf(s), { legTimeoutTicks: 100 });
         // Tool buyers can treat a failed walk as an optional upgrade and keep gathering.
         // A required timed-out leg must reach the row's offline planner before another action.
-        if (coldTripScope.getStore()?.trip && last.detail?.includes('route-service timeout')) throw Error(last.detail);
-        const p = s.sdk.getState()?.player;
-        const distance = p && p.level === to.level ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : Infinity;
-        console.log(`WALK_RETRY try=${n} reason=${last.reason ?? '-'} detail=${last.detail ?? '-'} distance=${distance}`);
-        if (distance >= best) break;
-        best = distance;
-    }
-    return last;
+        if (!r.ok && coldTripScope.getStore()?.trip && r.detail?.includes('route-service timeout')) throw Error(r.detail);
+        return r;
+    });
 }
 
 export async function walkGroundLeg(

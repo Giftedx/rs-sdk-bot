@@ -1819,17 +1819,23 @@ function searchFromCtx(ctx: FastSimCtx, seedIds: readonly string[], maxBlock: nu
 function kickAndFocusCtx(
     ctx: FastSimCtx, startOrder: Int32Array,
     sUnfin: number, sRank: number, sBoard: number, sOverall: number, sQp: number, sEnd: number,
+    kickSeed: number = KICK_RANDOM_SEED, kicks: number = KICKS, slack: number = 0,
 ): Int32Array {
     const N = ctx.N;
     const bestOrder = new Int32Array(startOrder);
     if (N < 4) return bestOrder;
     let bUnfin = sUnfin, bRank = sRank, bBoard = sBoard, bOverall = sOverall, bQp = sQp, bEnd = sEnd;
-    let ckBest = ctx.ckA;
+    // The kicks start from `fromOrder`. With no slack it is the best order. With slack it can also be an order up to
+    // `slack` board ticks worse than the one before it, a limit that falls to 0 over the kicks, so the walk can leave
+    // an order that no single kick improves.
+    const fromOrder = new Int32Array(startOrder);
+    let fromUnfin = sUnfin, fromBoard = sBoard;
+    let ckFrom = ctx.ckA;
     let ckFocus = ctx.ckB;
     let ckSwap = ctx.ckC;
-    runSimCtx(ctx, bestOrder, null, ckBest);
+    runSimCtx(ctx, fromOrder, null, ckFrom);
 
-    let rng = KICK_RANDOM_SEED;
+    let rng = kickSeed;
     const rand = (k: number) => {
         rng = (Math.imul(rng, 1103515245) + 12345) >>> 0;
         return (rng >>> 8) % k;
@@ -1844,10 +1850,10 @@ function kickAndFocusCtx(
     const reqIds = ctx.reqIds, revDeps = ctx.revDeps;
     const restBuf = ctx.restBuf, candBuf = ctx.candBuf, restPos = ctx.restPos, pulledBuf = ctx.pulledBuf;
 
-    for (let k = 0; k < KICKS; k++) {
+    for (let k = 0; k < kicks; k++) {
         let kickedOk = false;
         for (let tries = 0; tries < 50 && !kickedOk; tries++) {
-            workOrder.set(bestOrder);
+            workOrder.set(fromOrder);
             for (let m = 0; m < KICK_MOVES; m++) {
                 const len = 1 + rand(3);
                 const i = rand(N - len + 1);
@@ -1861,7 +1867,7 @@ function kickAndFocusCtx(
                 sites[m * 2] = i;
                 sites[m * 2 + 1] = j;
             }
-            if (runSimCtx(ctx, workOrder, ckBest, null)) {
+            if (runSimCtx(ctx, workOrder, ckFrom, null)) {
                 kickedOk = true;
             }
         }
@@ -1969,11 +1975,16 @@ function kickAndFocusCtx(
             }
         }
 
-        if (isBetterScore(fUnfin, fRank, fBoard, fOverall, fQp, fEnd, bUnfin, bRank, bBoard, bOverall, bQp, bEnd)) {
+        const better = isBetterScore(fUnfin, fRank, fBoard, fOverall, fQp, fEnd, bUnfin, bRank, bBoard, bOverall, bQp, bEnd);
+        if (better) {
             bUnfin = fUnfin; bRank = fRank; bBoard = fBoard; bOverall = fOverall; bQp = fQp; bEnd = fEnd;
             bestOrder.set(workOrder);
-            runSimCtx(ctx, bestOrder, null, ckSwap);
-            const tmp = ckBest; ckBest = ckSwap; ckSwap = tmp;
+        }
+        if (better || (slack > 0 && fUnfin <= fromUnfin && fBoard <= fromBoard + slack * (1 - (k + 1) / kicks))) {
+            fromUnfin = fUnfin; fromBoard = fBoard;
+            fromOrder.set(workOrder);
+            runSimCtx(ctx, fromOrder, null, ckSwap);
+            const tmp = ckFrom; ckFrom = ckSwap; ckSwap = tmp;
         }
     }
     return bestOrder;
@@ -2482,8 +2493,8 @@ function compileFastSim(
 
     return {
         searchFrom: (seedIds: readonly string[], maxBlock: number) => searchFromCtx(ctx, seedIds, maxBlock),
-        kickAndFocus: (startOrder: Int32Array, sUnfin: number, sRank: number, sBoard: number, sOverall: number, sQp: number, sEnd: number) =>
-            kickAndFocusCtx(ctx, startOrder, sUnfin, sRank, sBoard, sOverall, sQp, sEnd),
+        kickAndFocus: (startOrder: Int32Array, sUnfin: number, sRank: number, sBoard: number, sOverall: number, sQp: number, sEnd: number, kickSeed?: number, kicks?: number, slack?: number) =>
+            kickAndFocusCtx(ctx, startOrder, sUnfin, sRank, sBoard, sOverall, sQp, sEnd, kickSeed, kicks, slack),
         isBetter: isBetterScore,
         evalForTest: (orderedIds: readonly string[], baseIds?: readonly string[]) => evalForTestCtx(ctx, orderedIds, baseIds),
         idsOf: (ord: Int32Array): string[] => Array.from(ord, idx => activities[idx]!.id),
@@ -2510,6 +2521,10 @@ export function fastSimulateForTest(
     return sim.evalForTest(orderedIds, baseIds);
 }
 
+/** How wide the kick search is: a run from each of the best `starts` different searched orders with each of `kickSeeds`.
+ *  `kickLog` gets the start (0 the best), the random seed and the board tick sum of each run. */
+export interface KickSearch { starts?: number; kickSeeds?: readonly number[]; kicks?: number; slack?: number; kickLog?: (start: number, kickSeed: number, startSum: number, sum: number) => void }
+
 /**
  * Minimize the board tick sum, then the rank sum: seed orders improved by DAG-valid block relocation local search,
  * then the kick search from the best of them.
@@ -2520,6 +2535,7 @@ export function optimizeIronmanSchedule(
     mode: Mode,
     seeds: readonly (readonly string[])[] = [],
     live?: LiveStart,
+    { starts = 1, kickSeeds = [KICK_RANDOM_SEED], kicks = KICKS, slack = 0, kickLog }: KickSearch = {},
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
@@ -2552,24 +2568,30 @@ export function optimizeIronmanSchedule(
     }
 
     const sim = compileFastSim(activities, snapshot, mode, live);
-    let best: { order: Int32Array; unfin: number; rank: number; board: number; overall: number; qp: number; end: number } | null = null;
+    type Searched = { order: Int32Array; unfin: number; rank: number; board: number; overall: number; qp: number; end: number };
+    const better = (a: Searched, b: Searched) => sim.isBetter(a.unfin, a.rank, a.board, a.overall, a.qp, a.end, b.unfin, b.rank, b.board, b.overall, b.qp, b.end);
     // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
     // larger search is never worse than the Smith seed with 3-step blocks alone.
+    const found: Searched[] = [];
     for (const cand of candidates) {
         for (const maxBlock of cand.sizes) {
             const searched = sim.searchFrom(cand.order, maxBlock);
-            if (searched && (!best || sim.isBetter(searched.unfin, searched.rank, searched.board, searched.overall, searched.qp, searched.end,
-                best.unfin, best.rank, best.board, best.overall, best.qp, best.end))) {
-                best = searched;
-            }
+            if (searched && !found.some(f => f.order.every((row, i) => row === searched.order[i]))) found.push(searched);
         }
     }
-    if (!best) throw new Error('No feasible Ironman schedule among the seed orders');
-    const kicked = sim.kickAndFocus(best.order, best.unfin, best.rank, best.board, best.overall, best.qp, best.end);
-
-    const annotated = trySimulate(sim.idsOf(kicked), byId, snapshot, mode, true, undefined, undefined, live);
-    if (!annotated.ok) throw new Error(annotated.reason);
-    return annotated.result;
+    if (!found.length) throw new Error('No feasible Ironman schedule among the seed orders');
+    found.sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
+    let result: IronmanScheduleResult | undefined;
+    for (const [at, from] of found.slice(0, starts).entries()) {
+        for (const kickSeed of kickSeeds) {
+            const kicked = sim.kickAndFocus(from.order, from.unfin, from.rank, from.board, from.overall, from.qp, from.end, kickSeed, kicks, slack);
+            const annotated = trySimulate(sim.idsOf(kicked), byId, snapshot, mode, true, undefined, undefined, live);
+            if (!annotated.ok) throw new Error(annotated.reason);
+            kickLog?.(at, kickSeed, from.board, annotated.result.boardTickSum);
+            if (!result || compareSchedule(annotated.result, result) < 0) result = annotated.result;
+        }
+    }
+    return result!;
 }
 
 /**
@@ -2586,6 +2608,7 @@ export function optimizeIronmanTail(
     keep: number,
     seeds: readonly (readonly string[])[] = [],
     live?: LiveStart,
+    search?: KickSearch,
 ): IronmanScheduleResult {
     if (live && live.at !== keep) throw new Error(`optimizeIronmanTail: the live state is after ${live.at} rows, not the ${keep} kept rows`);
     const ids = new Set(activities.map(a => a.id));
@@ -2598,7 +2621,7 @@ export function optimizeIronmanTail(
         return extra.length ? { ...a, requires: [...(a.requires ?? []), ...extra] } : a;
     });
     const tail = (order: readonly string[]) => [...kept, ...order.filter(id => ids.has(id) && !keptSet.has(id))];
-    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)], live);
+    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)], live, search);
     const order = result.order.map(s => s.id);
     if (order.slice(0, keep).join() !== kept.join()) throw new Error('optimizeIronmanTail: the search moved a kept row');
     return simulateIronmanSchedule(order, activities, snapshot, mode, live);

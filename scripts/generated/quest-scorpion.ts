@@ -14,6 +14,7 @@ import { openQuest, fightForDrop } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { establishBarcrawlGate, runBarcrawl } from './quest-barcrawl';
 import { BARCRAWL_CARD, SCORPION_CAGES_WITH_A, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlDoneByCage, castRunes, scorpionTourReady } from '../../packages/workers/src/quest/barcrawl';
+import { monkRobesStop } from '../../packages/workers/src/quest/passing-stops';
 import { scorpionCaveLegs, scorpionPlace } from '../../packages/workers/src/quest/resume';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -217,6 +218,7 @@ try {
         // finds no route to it while the door is shut (test run a1).
         await q.openDoor('bedroom door', 3058, 3485);
         await catchScorp('c', SCORP_C);
+        await monkRobesStop(q);
     };
     const barcrawl = (): Promise<unknown> => runBarcrawl(q, { tour, visits: { monastery: catchC, seer } });
     // A card in the pack puts the Seer beside the Foresters Arms too.

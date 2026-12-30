@@ -23,7 +23,7 @@ describe('Fight Arena resume', () => {
         for (const [p, place] of [
             [FLOOR, 'floor'], [at(2602, 3154), 'floor'], [at(2603, 3155), 'floor'],
             [CELL, 'cells'], [at(2600, 3141), 'cells'],
-            [at(2605, 3141), 'inside'], [at(2585, 3141), 'inside'], [GUARD, 'inside'], [CORRIDOR, 'inside'], [at(2617, 3171), 'inside'], [OUTSIDE_DOOR, 'inside'],
+            [at(2605, 3141), 'inside'], [at(2585, 3141), 'inside'], [GUARD, 'inside'], [CORRIDOR, 'inside'], [at(2617, 3171), 'inside'], [OUTSIDE_DOOR, 'inside'], [at(2606, 3151), 'inside'], [at(2606, 3152), 'floor'],
             [at(2584, 3141), undefined], [at(2617, 3172), undefined], [CHEST, undefined], [BARMAN, undefined], [SERVIL, undefined],
             // The yard between the cells and the arena, and the strip north of the cages, are open ground.
             [at(2595, 3148), undefined], [at(2612, 3170), undefined], [at(2598, 3160, 1), undefined],
@@ -58,6 +58,13 @@ describe('Fight Arena resume', () => {
         expect(start(6, FLOOR)).toBe('refuse');
         for (const stage of [6, 8, 9, 10, 11]) expect(start(stage, SERVIL)).toBe(`start tile ${stage}`);
         expect(start(10, CELL)).toBe('start tile 10');
+    });
+
+    test('the ogre fight finds Jeremy from the west side of the floor', () => {
+        const text = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-arena.ts'), 'utf8').replaceAll('\r\n', '\n');
+        expect(text).toContain("if (!seen() && inArena()) await q.dash('to Jeremy', JEREMY.x, JEREMY.z + 1, 2, 40);");
+        expect(text.match(/await jeremyNear\(\)/g)).toHaveLength(2);
+        expect(text).toContain('lowHpPlanned: arenaLockedNow(opts.session)');
     });
 
     test('with the Servils free the account walks out, and a complete quest is refused', () => {

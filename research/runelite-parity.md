@@ -107,7 +107,7 @@ Use this for every new or changed part.
 | `spellbook`, `attackstyles` | No spell filter or standalone attack-style warning UI (`combatStyle` sits in `progressionContext`). |
 | `loottracker` (NPC drops) | No drop events. Fleet transfers are in Supply ledger. |
 | `poison`, `specialcounter` | No DPS special drain counter; 2004 `sa_energy` bar and freeze/stun/antipoison indicators sit in `pvp-hud`. |
-| Boss, raid and minigame plugins (`barrows`, `raids`, `corp`, `zalcano`, `wintertodt`, `tithefarm` and others) | That content is not in a 2004 world. |
+| Boss, raid and minigame plugins (`raids`, `corp`, `zalcano`, `wintertodt`, `tithefarm` and others) | That content is not in a 2004 world. |
 | `slayer` | The world has Slayer. The stage card of the race page shows the task of a live Iron Man run: the kills left, its ticks against the usual pace, the other players and the food (`nowLine` in `race.js`). Gap: the other bots show no task. |
 | `herbiboars`, `hunter`, `poh` | Skills or content not in a 2004 world. |
 | `screenshot`, `discord`, `twitch`, `gpu` settings | Client features; the page is a viewer, not the game client. |

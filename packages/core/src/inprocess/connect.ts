@@ -8,15 +8,18 @@ import { ironmanLoginRefusal, processEntry } from '../ironman-accounts';
 import { installIronmanGroundGate, isProtectedIronmanAccount, PROTECTED_IRONMAN_ACCOUNTS } from '../ironman-ground-gate';
 import { ironmanGroundRules } from '../ironman-ground';
 import { hasIronmanLossGate, installIronmanLossGate } from '../ironman-loss-gate';
+import { takeLiveAccountPlace } from '../live-account-cap';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
 import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../session-lifecycle';
 import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
-import { installShopBuyBatch, installShopTradeResend } from '../shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
+import { endLoginHold, holdForLogin } from '../login-hold';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
+import { tickIdleFor } from '../tick-stream';
 import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
@@ -66,7 +69,7 @@ export async function connectInProcess(opts: {
     if (live && process.env.SIM_LOCKSTEP === '1') throw Error('lockstep requires a local practice server');
     if (!live && opts.trade) throw Error('fleet trade claim requires a live server');
     const swarm = live && !!process.env.SWARM_LEASE_HOLDER;
-    const checkGate = live || isReservedAccount(opts.name);
+    const checkGate = live || isReservedAccount(opts.name) || !!process.env.PRACTICE_GATE_ROOT;
     const gateMod = checkGate ? await import('../haggisgate') : null;
     const ticket = gateMod ? gateMod.assertLoginAllowed(opts.name, Date.now(), process.env, server) : undefined;
     installGameWebSocketProxy();
@@ -110,9 +113,16 @@ export async function connectInProcess(opts: {
             await waitOutStaleHeartbeat(async () => { assertSpentRecoveryConnection(recovery, opts.name, server, repoRoot); await opts.beforeConnect?.(); });
         } else await opts.beforeConnect?.();
         if (currentTicket) {
-            const { assertWorkerReleaseAsync } = await import('../worker-release');
-            await assertWorkerReleaseAsync();
-            lifecycle.owner = { ...lifecycleOwner(), specialistAuthorization: { ticket: currentTicket, mission: process.env.SWARM_MISSION_HASH! } };
+            if (live) {
+                const { assertWorkerReleaseAsync } = await import('../worker-release');
+                await assertWorkerReleaseAsync();
+            }
+            const { MAX_SPECIALIST_RETURNS, specialistReturnOf } = await import('../specialist-launch');
+            const back = specialistReturnOf(opts.name, server, currentTicket, { root: lifecycle.root! });
+            const known = lifecycle.owner?.specialistAuthorization?.return?.after;
+            lifecycle.owner = { ...lifecycleOwner(), specialistAuthorization: { ticket: currentTicket, mission: process.env.SWARM_MISSION_HASH!, ...(back ? { return: back } : {}) } };
+            // Each return is on record: this line, and the number and the lost attempt in the receipt of the new one.
+            if (back && known !== back.after) console.log(`SPECIALIST_RETURN n=${back.n}/${MAX_SPECIALIST_RETURNS} after=${back.after} bot=${opts.name}`);
         }
         opts.trade?.check(server);
     };
@@ -123,7 +133,8 @@ export async function connectInProcess(opts: {
     }
     const planLock = (opts.lockPlan || ticket || opts.trade) ? (await import('../plan-lock')).planLockDir : undefined;
     const side = live ? (await import('../fleet')).mySide() : undefined;
-    return startInProcessSession(opts, {
+    const settlePlace = live ? await takeLiveAccountPlace(opts.name) : undefined;
+    const session = startInProcessSession(opts, {
         startSession,
         sdk,
         Actions: BotActions,
@@ -134,6 +145,8 @@ export async function connectInProcess(opts: {
         sharedAccount: live ? { root: repoRoot, side: side!, recover: !!opts.recoverSwarm, admission: opts.recoverSwarm, trade: opts.trade } : undefined,
         ...(opts.patientClaim ? { patientClaim: true } : {}),
     });
+    void session.then(s => settlePlace?.(s), () => settlePlace?.());
+    return session;
 }
 
 type SwarmClaimHandle = {
@@ -215,7 +228,11 @@ export async function startInProcessSession(
             await loginWaitOf(opts.name)?.();
             await deps.beforeConnect?.(); // A stop or expired permit can land during the Git call or the wait.
             if (trade && tradeClaim) trade.prepare(tradeClaim);
-        } else await loginWaitOf(opts.name)?.();
+        } else {
+            const wait = loginWaitOf(opts.name);
+            // The wait counts game ticks, so the world runs in it.
+            if (wait) { endLoginHold(opts.name); await wait(); holdForLogin(opts.name); }
+        }
         const claim = sharedClaim ?? tradeClaim;
         const lifecycle = claim ? {
             ...deps.lifecycle,
@@ -232,6 +249,7 @@ export async function startInProcessSession(
     } catch (error) {
         // No call to startSession has run. A failed release leaves the shared hold in place.
         leave();
+        endLoginHold(opts.name);
         try {
             await tradeClaim?.release();
             await sharedClaim?.abortBeforeNetwork();
@@ -291,6 +309,7 @@ export async function startInProcessSession(
         attempt.record('connect-failed', connectFailedDetail(e, http.rows));
         await releaseConfirmed();
         leave();
+        endLoginHold(opts.name);
         throw connectFailure(e);
     } finally { http.restore(); }
     // The bootstrap callback runs before startSession returns.
@@ -312,6 +331,7 @@ export async function startInProcessSession(
         bot,
         tick: () => sh.tick(),
         onTick: cb => sh.onTick(cb),
+        ...(tickIdleFor(host) !== undefined ? { tickIdleMs: tickIdleFor(host) } : {}),
         bankObservation: () => sh.bankObservation(),
         direct: a => sh.direct(a),
         onCommand: cb => sh.onCommand(cb),
@@ -330,6 +350,7 @@ export async function startInProcessSession(
     };
     installShopTradeResend(result);
     installShopBuyBatch(result);
+    installShopBuyRecord(result);
     // Every session gets the HP floor (hp-floor.ts) here, before any script or guard holds it: a script that starts
     // no guard of its own still cannot fight on to a death. Only a local practice server can turn it off (hpFloorOff).
     const floorMod = await import('../hp-floor');

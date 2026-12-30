@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { decodeHeadicons, decodeWorn, openStyles, readOpponent, readOpponents } from '../src/opponent';
+import { decodeHeadicons, decodeWorn, openStyles, readOpponent, readOpponents, wornWeaponStyle } from '../src/opponent';
 
 test('headicon bits decode to protect prayers and skull', () => {
     expect(decodeHeadicons(0)).toEqual({ protect: [], skulled: false });
@@ -49,4 +49,10 @@ test('openStyles keeps the attacker order and drops the protected style', () => 
     expect(openStyles({ protect: ['melee'] }, ['melee', 'ranged', 'magic'])).toEqual(['ranged', 'magic']);
     expect(openStyles({ protect: [] }, ['magic', 'melee'])).toEqual(['magic', 'melee']);
     expect(openStyles({ protect: ['ranged'] }, ['ranged'])).toEqual([]);
+});
+
+test('the guard reads the late weapons as the style they hit with', () => {
+    expect([4734, 4214, 4212].map(id => wornWeaponStyle(id))).toEqual(['ranged', 'ranged', 'ranged']); // Karil's crossbow, a used and a new crystal bow
+    expect([4710, 4675].map(id => wornWeaponStyle(id))).toEqual(['magic', 'magic']); // Ahrim's staff, Ancient staff
+    expect([4938, 4866, 4151, 4587].map(id => wornWeaponStyle(id))).toEqual(['melee', 'melee', 'melee', 'melee']); // broken ones, whip, dragon scimitar
 });

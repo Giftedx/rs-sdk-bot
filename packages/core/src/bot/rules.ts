@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { connectInProcess, Session } from '../inprocess';
 import { isLocalServer } from '../localserver';
 import { countWhere } from '../inventory-count';
+import type { SessionAttempt } from '../session-lifecycle';
 import { LEASE_LOST, STOP_FILE } from '../stop-hold';
 
 // Ticks without xp, an item change, a new dialog (the same dialog words count for DIALOG_TICKS ticks) or a walk of
@@ -28,6 +29,9 @@ export interface OpenBotOptions {
     // The caller handles a death itself (scripts/pk-hunt.ts re-kits): a death prints one DEATH line and starts a new baseline
     // instead of ending the session, and the stop file, the lease and the stall checks stay live.
     continueAfterDeath?: boolean;
+    // True for the tile of a death that is part of the plan (a tank that loses its duel): it prints its DEATH line and
+    // writes no alert. Each other death of a live account still writes one.
+    plannedDeath?: (at: { x: number; z: number; level: number }) => boolean;
     onSessionEnd?: (s: Session, detail: string) => Promise<unknown>;
     record?: BotRecord;
     trade?: Parameters<typeof connectInProcess>[0]['trade'];
@@ -66,6 +70,10 @@ export function sessionDied(initial: any, now: any): boolean {
         || (initial?.lifeId !== undefined && now.lifeId !== undefined && now.lifeId !== initial.lifeId));
 }
 
+/** True when a death goes to .practice/alerts.jsonl: a live death that `planned` does not name. */
+export const deathNeedsAlert = (localServer: boolean, at: { x: number; z: number; level: number } | null, planned: OpenBotOptions['plannedDeath']): boolean =>
+    !localServer && !(at !== null && planned?.(at) === true);
+
 // One tick of the death check of openBot. With `keep` (opts.continueAfterDeath) the caller handles its own death: the first tick of a
 // death asks for one DEATH line, the new life becomes the baseline once the account is alive in it, and `died` is false, so
 // every other stop reason stays live. Without it a death is a stop (the default).
@@ -95,13 +103,16 @@ export function stopStep(o: Parameters<typeof stopReasonOf>[0] & { held: (reason
 }
 
 export function watchUnexpectedEnd(
-    s: Pick<Session, 'ended'>,
+    s: Pick<Session, 'ended'> & { lifecycle?: Pick<SessionAttempt, 'record'> },
     isSettling: () => boolean,
     stopRequested: () => boolean,
     onEnd: (detail: string) => Promise<unknown>,
 ): void {
     void s.ended.then(end => {
-        if (!isSettling() && !stopRequested()) void onEnd(`session ended: ${end.reason}`).catch(e => console.error('Session end cleanup failed', e));
+        if (isSettling() || stopRequested()) return;
+        // The one record of a cut (session-lifecycle.ts cutReason). The status row and the specialist gate read it.
+        if (end.reason !== 'logged-out') s.lifecycle?.record('cut', end.reason);
+        void onEnd(`session ended: ${end.reason}`).catch(e => console.error('Session end cleanup failed', e));
     });
 }
 

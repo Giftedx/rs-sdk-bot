@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
-import { stageSupply, supplyCoinShort } from './stage-supply';
+import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
@@ -307,6 +309,44 @@ test('regicide counts its 5 law runes; a held stock leaves no shortfall and adds
     expect(none.coins.floor - held.coins.floor).toBe(200);
 });
 
+test('the farm before Horror from the Deep leaves the coins of The Fremennik Trials', () => {
+    // The runes and coins of seeds 48 and 49 of run 52723361446 at the start of qp-mid-late. `paid`: the most coins that
+    // one of five plays spent between the farm and The Fremennik Trials (the bank after the farm, less the coins left).
+    const quests = ['scorpion', 'horror', 'viking', 'chompybird', 'totem', 'tbwt', 'misc'], maxed = { ...SKILLS, Magic: 13034431 };
+    const viking = questSweepNeeds('viking', () => 99).coins;
+    expect(viking).toBe(5302);
+    for (const [held, paid, runes] of [
+        [6095, 9795 - 2576, { 554: 31, 555: 10, 556: 118 }],
+        [5035, 9535 - 2755, { 554: 19, 555: 30, 556: 218, 557: 7 }],
+    ] as const) {
+        const stock = new Map(Object.entries(runes).map(([id, n]) => [Number(id), n]));
+        const price = (row: string[]) => stageSupply(row, maxed, id => stock.get(id) ?? 0, held, () => false).coins.floor;
+        const rest = price(quests.slice(2));
+        expect(rest).toBeGreaterThanOrEqual(viking);
+        expect(price(quests)).toBeGreaterThanOrEqual(paid + rest);
+    }
+});
+
+const HORROR_RUNES = { 554: 120, 555: 100, 556: 200, 557: 100 }, MAGIC_99 = xpForLevel(99), MAGIC_65 = xpForLevel(65);
+const horrorFloor = (runes: Record<number, number>, magic = MAGIC_99) =>
+    stageSupply(['horror'], { ...SKILLS, Magic: magic }, id => runes[id] ?? 0, 0, () => false).coins.floor;
+
+test('an account that owns the cast runes of Horror from the Deep buys none', () => {
+    expect(horrorFloor({ ...HORROR_RUNES, 562: 50 })).toBe(horrorFloor({ ...HORROR_RUNES, 565: 40 }));
+});
+
+test('the floor of Horror from the Deep prices the mind runes, also when the sweep can order chaos runes', () => {
+    for (const magic of [MAGIC_65, MAGIC_99])
+        expect(horrorFloor(HORROR_RUNES, magic) - horrorFloor({ ...HORROR_RUNES, 562: 50 }, magic)).toBe(80 * 3 * LOW_SHELF_PRICE);
+});
+
+test('an owned elemental staff takes its runes off the floor of Horror from the Deep', () => {
+    // The staff of air (1381) casts for the air runes. The strange wall still takes one.
+    const staff = { ...HORROR_RUNES, 1381: 1, 562: 50 };
+    expect(horrorFloor({ ...staff, 556: 1 })).toBe(horrorFloor(staff));
+    expect(horrorFloor({ ...staff, 556: 0 }) - horrorFloor(staff)).toBe(4 * LOW_SHELF_PRICE);
+});
+
 test('the coin floor counts the preset coins; Mort\'ton buys no vial of water', () => {
     // Mort'ton's preset carries 4,000 coins. The quest fills its own vials (sweep-plan.ts QUEST_FINDS), so no vial is
     // short. The regicide test above prices a lacking shop item.
@@ -395,6 +435,77 @@ test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle 
     const wireRuns = (counts: readonly [number, number][]) => stepDecision(steps[0]!, { ...late, ownedCounts: new Map(counts), questStages: new Map([['shilo village', SHILO_STAGE.dolmen]]) }).run;
     expect(wireRuns([[WIRE, wires - 1]])).toBe(true);
     expect(wireRuns([[WIRE, wires - 1], [BEADS, 1]])).toBe(false);
+});
+
+test('a farm with no way out of the Haunted Mine gives the turn to the started quest', () => {
+    const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
+    const steps = info.spec.steps, quest = steps.findIndex(s => s.text.startsWith('scripts/aio-quester.ts sweep hauntedmine'));
+    const inMine = { ...view(1_131, 2_985_027, ['Nature Spirit', 'In Search of the Myreque']), startedQuests: new Set(['haunted mine']) };
+    const noWay = 'PLAN_ROW_STEP_FAILED plan-73: scripts/aio-skiller.ts thieving knights: RESULT fail Error: travel to Ardougne from 2791,4454,0 failed: precondition no route to 2654,3283,0';
+    expect(quest).toBeGreaterThan(0);
+    expect(shutInQuestIndex(steps, inMine, noWay)).toBe(quest);
+    // Any other failure of the farm, and an account with no started quest in the row, end the row as before.
+    expect(shutInQuestIndex(steps, inMine, noWay.replace('no route to', 'no route (search over 45000 ms) to'))).toBe(-1);
+    expect(shutInQuestIndex(steps, { ...inMine, startedQuests: new Set() }, noWay)).toBe(-1);
+    expect(shutInQuestIndex(steps, null, noWay)).toBe(-1);
+});
+
+test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
+    const sweep = 'scripts/aio-quester.ts sweep hauntedmine';
+    const lost = [
+        'RESULT fail Treus healing reserve reached, exited boss room  xp= at=2808,4453,0 ticks=840 hpMin=46 eats=11 died=false',
+        'RESULT fail walk center to boss door: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  at=3215,3422,0 died=false',
+        'RESULT fail quest-sweep hauntedmine food short: 9 meals for the fight, 7 short',
+    ];
+    for (const result of lost) {
+        expect(fightAgain(sweep, result, false, 0)).toEqual({ prep: 'scripts/route/morytania-prep.ts fenk' });
+        expect(fightAgain(sweep, result, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain('scripts/aio-quester.ts sweep fenk', result, false, 0)).toBeNull();
+    }
+    expect(fightAgain(sweep, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', false, 0)).toBeNull();
+});
+
+test('a walk goes on after a flee, with no trip for the meals of a fight', () => {
+    const walk = 'scripts/aio-logistics.ts walk-to 2523 3495 0 --leave=995:20@2809,3440';
+    const fled = 'RESULT fail fled at low hitpoints: flee_guard id=97 at=2842,3501 ticks=5';
+    expect(fightAgain(walk, fled, false, 0)).toEqual({ prep: null, feed: false });
+    expect(fightAgain(walk, fled, false, FIGHT_TRIES)).toBeNull();
+    expect(fightAgain(walk, 'RESULT fail walk-to {"ok":false,"reason":"no-route"}', false, 0)).toBeNull();
+    expect(fightAgain(walk, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain('scripts/aio-logistics.ts restore-prayer', fled, false, 0)).toBeNull();
+});
+
+test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
+    // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
+    const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
+    const walk = 'RESULT fail walk out final belt: quest corridor exhausted bounded retries; the routed walk to its start did not arrive';
+    for (const quest of ['scripts/aio-quester.ts legends solo LEG_SOLO=1', 'scripts/aio-quester.ts sweep arena']) {
+        expect(fightAgain(quest, floor, false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail retreat during wait: hp 24 of 99, no food, teleported by magic:camelot_teleport', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, true, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, false, 0)).toBeNull();
+        expect(fightAgain(quest, floor, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain(quest, 'RESULT fail worker finished: died', true, 0)).toBeNull();
+    }
+    expect(fightAgain('scripts/slayer.ts', floor, false, 0)).toBeNull();
+});
+
+test('the next try starts at three quarters of the hitpoints with meals for half of them', () => {
+    const view = (now: number, meals: [number, number][]) => ({ hp: { now, max: 99 }, ownedCounts: new Map(meals) });
+    expect(fightFeedStep(99)).toBe('scripts/eat-to-full.ts AT=75 CARRY=50 BANK=1');
+    expect(fightFoodLack(view(35, []))).toBe(90);
+    // 5 lobsters heal 60, a cake heals 12 over its three bites, and coins heal nothing.
+    expect(fightFoodLack(view(35, [[379, 5], [1891, 1], [995, 500]]))).toBe(18);
+    expect(fightFoodLack(view(75, [[379, 5]]))).toBe(0);
+    expect(fightFoodLack(null)).toBe(0);
+    // A full pack beside a bank with sharks: the meals of the bank do not start the fight.
+    const pack = (now: number, ids: number[]) => ({ hp: { now, max: 99 }, packIds: new Set(ids) });
+    expect(fightReady(pack(80, [385]))).toBe(true);
+    expect(fightReady(pack(80, [995]))).toBe(false);
+    expect(fightReady(pack(41, [385]))).toBe(false);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {

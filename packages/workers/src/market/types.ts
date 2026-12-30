@@ -20,7 +20,8 @@ export const MARKET_MODE_IDS = [
 ] as const;
 export type MarketMode = (typeof MARKET_MODE_IDS)[number];
 
-export type ShopRule = { inv: string; npc: string; sell: number; delta: number; stock: ReadonlyMap<string, number>; src: string };
+/** `quest`: the keeper opens this shelf in place of its own one to an account that completed the quest. */
+export type ShopRule = { quest?: string; inv: string; npc: string; sell: number; delta: number; stock: ReadonlyMap<string, number>; src: string };
 
 export interface ShopProfileItem {
     re: RegExp;
@@ -315,7 +316,8 @@ export interface BankSellerJournal {
     failure?: string;
 }
 
-export type Quote = { id: number; name: string; basePrice: number; bid: number | null; buyQuantity: number };
+/** `buyValue` is the coins of all open bids together. With `buyQuantity` and `bid` it bounds the depth (sureUnits). */
+export type Quote = { id: number; name: string; basePrice: number; bid: number | null; buyQuantity: number; buyValue?: number };
 
 export type ShopBuyConfig = {
     readonly mode: 'shop-buy';
@@ -326,6 +328,8 @@ export type ShopBuyConfig = {
     readonly cap?: number;
     readonly bankAt?: number;
     readonly items?: string;
+    /** SECOND=: the item to buy in place of `items` when the shelf has none of them and has this one. */
+    readonly second?: string;
     readonly stockTarget?: number;
     readonly maxItems?: number;
     readonly maxSpend?: number;

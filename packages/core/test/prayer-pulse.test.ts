@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createProtectPulse, PULSE_OVERDUE_TICKS, protectPulse, type PulseView } from '../src/prayer-guard/pulse';
+import { swungNpcs } from '../src/prayer-guard/threats';
 
 /** One NPC against the pulse, in the order of the engine: inputs, NPC attack, prayer timer. `lag`: ticks that a button is late. */
 function fight(o: { ticks: number; rate: number; param?: number; first?: number; lag?: number; steady?: boolean; reachUntil?: number }) {
@@ -42,6 +43,41 @@ describe('the protection pulse', () => {
         const r = fight({ ticks: 400, rate: 6, lag: 1 });
         expect(r.stats.lead).toBe(1);
         expect(r.taken).toBeLessThanOrEqual(15);
+    });
+
+    test('goes on later again when the buttons work in the next tick', () => {
+        // A summon delays the player: the server drops the buttons of the first three attacks. Hosted run 52638404001, seed 9,
+        // Legends' Quest: after that the prayer stayed on for 3 of 5 ticks to the end of the fight.
+        const p = protectPulse({ rate: () => 5 });
+        let on = false, onTicks = 0, taken = 0, most = 0;
+        for (let now = 1; now <= 200; now++) {
+            const hit = now % 5 === 0;
+            if (hit && !on) taken++;
+            if (on && now > 100) onTicks++;
+            const want = p.want(now, { attackers: [{ index: 1, id: 934 }], hits: hit ? [{ tick: now, damage: on ? 0 : 5 }] : [], protectOn: on, points: 50, dialogOpen: false });
+            on = want && now > 15;
+            most = Math.max(most, p.stats().lead);
+        }
+        expect(most).toBe(1);
+        expect(p.stats().lead).toBe(0);
+        expect(taken).toBe(3);
+        expect(onTicks).toBe(20);
+    });
+
+    test('one early hit of something else does not change the attack rate for the rest of the hunt', () => {
+        // Hosted run 52645056107, seed 9, Legends' Quest: Nezikchened attacks each 5 ticks, and after a hit of another NPC the
+        // prayer was on for 2 of 5 ticks. The fight ended at 0 points.
+        const p = protectPulse({ rate: () => 5 });
+        let on = false, onTicks = 0, taken = 0;
+        for (let now = 1; now <= 200; now++) {
+            const hit = now % 5 === 0, other = now === 14;
+            if (hit && !on) taken++;
+            if (on && now > 100) onTicks++;
+            on = p.want(now, { attackers: [{ index: 1, id: 934 }], hits: hit || other ? [{ tick: now, damage: 0 }] : [], protectOn: on, points: 50, dialogOpen: false });
+        }
+        // The attack in the tick after the early hit comes before the new phase.
+        expect(taken).toBe(1);
+        expect(onTicks).toBe(20);
     });
 
     test('attacks that come before they are due do not make the prayer go on earlier', () => {
@@ -87,6 +123,38 @@ describe('the protection pulse', () => {
         expect(p.stats().attacks).toBe(attacks);
         expect(taken).toBe(0);
         expect(onTicks).toBeLessThan(400 * 0.7);
+    });
+
+    test('the last attack of an NPC that the player leaves behind sets no time for the next one', () => {
+        // White Wolf Mountain, run 52701789325 seed 22: the first wolf misses and falls behind in tick 1327, and the second
+        // one, beside the player since that tick, hits in tick 1328.
+        const p = protectPulse({ rate: () => 4 });
+        const view = (attackers: number[], swung: number[] | undefined, hits: number[], protectOn: boolean): PulseView =>
+            ({ attackers: attackers.map(index => ({ index, id: 97 })), swung, hits: hits.map(tick => ({ tick, damage: 0 })), protectOn, points: 45, dialogOpen: false });
+        expect(p.want(1326, view([2282], [], [], true))).toBe(true);
+        expect(p.want(1327, view([2281], [2282], [1327], true))).toBe(true);
+        // The attack of the second wolf sets its time: off for the ticks between two attacks.
+        expect([1328, 1329, 1330, 1331].map(t => p.want(t, view([2281], t === 1328 ? [2281] : [], t === 1328 ? [1328] : [], true)))).toEqual([false, false, false, true]);
+        // Run 52704730748 play 5: in multi-combat `attackers` is empty in tick 37, so the pulse does not know the Big Wolf 2271.
+        const q = protectPulse({ rate: () => 4 });
+        expect(q.want(37, view([], [], [], true))).toBe(false);
+        expect(q.want(38, view([2272], [2271], [38], true))).toBe(true);
+        // Without swing data the pulse goes by the wolf that left. An empty list counts as no data: each hit has a swing, so the
+        // view missed it, and a pulse that then waited for a swing would have the prayer on all the time.
+        for (const swung of [undefined, []]) {
+            const old = protectPulse({ rate: () => 4 });
+            expect([old.want(1326, view([2282], swung, [], true)), old.want(1327, view([2281], swung, [1327], true))]).toEqual([true, true]);
+            const only = protectPulse({ rate: () => 4 });
+            expect([only.want(1, view([1], swung, [], true)), only.want(2, view([1], swung, [2], true))]).toEqual([true, false]);
+        }
+    });
+
+    test('the state names the NPCs that swing at the player', () => {
+        const npc = (index: number, targetIndex: number, animId: number) => ({ index, targetIndex, animId });
+        const st = { nearbyNpcs: [npc(1, 32768 + 9, 75), npc(2, 32768 + 9, -1), npc(3, 32768 + 4, 75), npc(4, -1, 75)] };
+        expect(swungNpcs(st, 9)).toEqual([1]);
+        expect(swungNpcs(st, 5)).toEqual([]);
+        expect(swungNpcs(st, undefined)).toBeUndefined();
     });
 
     test('a victim that hits back in the tick in which it targets the player is blocked', () => {

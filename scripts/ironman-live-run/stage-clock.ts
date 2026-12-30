@@ -65,7 +65,9 @@ export function sessionLedger(line: string): TickSplit {
  * stage added to this session (its STAGE_LEDGER line). It tells the tick at which a stage hands its session on. `part`
  * tells what those ticks went to, and `session` what all ticks of the session went to (its LEDGER line).
  */
-export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean; relogs?: number; own?: number; part?: TickSplit; session?: TickSplit }
+export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean; relogs?: number; own?: number; part?: TickSplit; session?: TickSplit; points?: QuestPoints[] }
+/** The Quest Points from this session tick on (packages/core/src/bot/monitors.ts QUEST_POINTS). */
+export interface QuestPoints { tick: number; qp: number }
 /**
  * One attempt of a stage. The ticks are those of `countedTicks`: at its start, at the end of the last step or Slayer task
  * that it finished (`done`), and at its end. `ok` has the steps that it finished. `reason` tells why it failed, and `step`
@@ -92,6 +94,7 @@ export const LOGIN = /^START -?\d+ -?\d+ -?\d+$/;
 const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
 // The last line of a session: its ticks from the login to the logout.
 const LEDGER = /^LEDGER ticks=(\d+)\b(?:.*\bbot=(\S+))?/;
+const POINTS = /^QUEST_POINTS \{"bot":"([^"]+)","before":\d+,"qp":(\d+),"tick":(\d+)\}/;
 const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*?\baccount=(\S+))?(?:.*\brelease=(\w+))?/;
 const FAILED = /^\[run-module\] Stage failed: (?:PLAN_ROW_STEP_FAILED \S+: (.+?): RESULT fail )?(.*)/;
 // scripts/route/retry-safe-stop.ts writes this line after each run of its worker. The worker logs in again and again, and
@@ -234,9 +237,10 @@ export function countLog(count: LogCount, text: string): void {
             if (total.split && !(span.closed && held.login)) held.part = total.split;
             continue;
         }
-        const ledger = LEDGER.exec(line);
-        if (ledger?.[2] && count.account && ledger[2] !== count.account) continue;
-        const tick = ledger?.[1] ?? HEALTH.exec(line)?.[1];
+        const ledger = LEDGER.exec(line), points = POINTS.exec(line);
+        const bot = ledger?.[2] ?? points?.[1];
+        if (bot && count.account && bot !== count.account) continue;
+        const tick = ledger?.[1] ?? points?.[3] ?? HEALTH.exec(line)?.[1];
         if (tick === undefined) continue;
         const t = Number(tick);
         if (!spans.length) open(0, false);
@@ -252,6 +256,7 @@ export function countLog(count: LogCount, text: string): void {
             if (t > FIRST_LINE_TICKS) span.login = false;
         }
         span.last = t;
+        if (points) (span.points ??= []).push({ tick: t, qp: Number(points[2]) });
         if (ledger) {
             span.closed = true;
             span.session = sessionLedger(line);
@@ -325,8 +330,11 @@ export interface StagePart { stage: string; at: number; ticks: number; logins: n
 /** The ticks that some stages add to each open board. */
 export const boardTicks = (stages: readonly StageCount[]): number => stages.reduce((n, s) => n + s.ticks + RELOG_PENALTY_TICKS * s.relogs, 0);
 
-/** The logs of one account as one clock. `starts` has the clock at the start of each stage attempt, `loginAt` the attempt of the last login. */
-export interface JoinedLogs { clock: number; last: number | undefined; loginAt: number; starts: { at: number; clock: number }[]; stages: Map<string, StageCount>; parts: StagePart[] }
+/**
+ * The logs of one account as one clock. `starts` has the clock at the start of each stage attempt, `loginAt` the attempt of
+ * the last login, and `points` the clock of each change of the Quest Points.
+ */
+export interface JoinedLogs { clock: number; last: number | undefined; loginAt: number; starts: { at: number; clock: number }[]; stages: Map<string, StageCount>; parts: StagePart[]; points: { qp: number; clock: number; stage: string }[] }
 
 /**
  * Joins the stage logs of one account in time order. A stage that takes over the session of the stage before it goes on
@@ -334,7 +342,7 @@ export interface JoinedLogs { clock: number; last: number | undefined; loginAt: 
  */
 export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): JoinedLogs {
     const spans = logs.flatMap(l => l.count.spans.map(s => ({ ...s, stage: l.stage }))).sort((a, b) => a.at - b.at);
-    const stages = new Map<string, StageCount>(), parts: StagePart[] = [];
+    const stages = new Map<string, StageCount>(), parts: StagePart[] = [], points: JoinedLogs['points'] = [];
     const starts: JoinedLogs['starts'] = [];
     let ticks = 0, logins = 0, loginAt = 0, last: number | undefined, closed = false;
     // What the ticks of the open session went to so far; null when a part of it is not known.
@@ -366,6 +374,7 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
         if (counted) {
             const seen = s.first === undefined ? from : s.last;
             const to = s.closed || last === undefined ? seen : Math.max(seen, from + (s.own ?? 0));
+            points.push(...(s.points ?? []).map(p => ({ qp: p.qp, clock: clock() + p.tick - from, stage: s.stage })));
             ticks += to - from;
             stage.ticks += part.ticks = to - from;
             last = to;
@@ -386,7 +395,7 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
         stage.tries.push(...l.count.tries);
         stage.slayer = l.count.slayer;
     }
-    return { clock: clock(), last, loginAt, starts, stages, parts };
+    return { clock: clock(), last, loginAt, starts, stages, parts, points };
 }
 
 /** Some parts as one: a stage, a row, or one attempt. `split.ticks` tells how many of the ticks the split covers. */

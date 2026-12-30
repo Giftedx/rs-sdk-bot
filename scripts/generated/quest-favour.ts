@@ -8,10 +8,10 @@
 // the bowl beside the Ranging Guild, coal and iron south of the Legends' Guild; the steel is made in Shilo Village.
 import { openQuest } from './quest-lib';
 import {
-    FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
+    favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
-import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
 import { LEGENDS_DRUID_SITES, type LegendsDruidSite } from '../../packages/workers/src/quest/legends-helpers';
 import { acquireHerbsAtArdyDruidTower, acquireHerbsAtBestPlace } from '../../packages/workers/src/quest/watchtower-prep';
@@ -19,8 +19,9 @@ import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { exitShiloVillage } from '../../packages/workers/src/quest/legends-prep';
 import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import { KNIGHT_SPOT, pickKnightCoins } from '../../packages/workers/src/gather/thieving';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
-import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
+import { MINING_PICKAXES_DESC, usablePickaxe } from '../../packages/workers/src/gather/tools';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
@@ -80,7 +81,8 @@ const CROMPERTY_TOOLS: Spot = { x: 2683, z: 3318 };             // a chisel, and
 const RUNES = [554, 555, 556, 557, 563];
 const PFM = 14;
 const LOCKPICK = 1523;
-const QUEST_IDS = new Set<number>([...Object.values(ITEM).filter(id => id >= 4415), ...TEA_CUPS]);
+const KNIGHT_LEVEL = 55;
+const QUEST_IDS = new Set<number>(FAVOUR_QUEST_ITEMS);
 const PICKS = new Set<number>(MINING_PICKAXES_DESC);
 
 const lampSkill = (process.argv.find(a => a.startsWith('LAMP_SKILL='))?.slice(11) ?? process.env.LAMP_SKILL ?? 'slayer').toLowerCase();
@@ -170,7 +172,10 @@ try {
         await q.s.bot.equipItem(item as any);
         await q.waitUntil(() => worn().some((i: any) => i.id === id), 4);
     };
-    const pickaxe = (): number | undefined => MINING_PICKAXES_DESC.find(id => held(id) > 0 || worn().some((i: any) => i.id === id));
+    const ownPick = (id: number) => held(id) + Number(worn().some((i: any) => i.id === id));
+    const skillLevel = (name: string) => q.s.sdk.getSkill(name)?.baseLevel ?? 1;
+    const miningPick = () => usablePickaxe(ownPick, { mining: skillLevel('Mining') });
+    const fightPick = () => usablePickaxe(ownPick, { attack: skillLevel('Attack') });
 
     // Bank stops. The kit is what favourKit says is left to use, the runes, the coins, a pickaxe for the Slagilith (it takes a
     // third of the damage of any other weapon, favour_petra.rs2) and with 'meals' the food for that fight.
@@ -214,9 +219,8 @@ try {
         const take = kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock));
         for (const id of RUNES) if (held(id) < 60 && stock(id) > 0) take.push({ id, amount: Math.min(stock(id), 100) });
         if (held(ITEM.coins) < 1500 && stock(ITEM.coins) > 0) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 5000) });
-        if ((fav() < FAVOUR.slagilithDead || steelWork()) && pickaxe() === undefined) {
-            const pick = MINING_PICKAXES_DESC.find(id => stock(id) > 0);
-            if (pick !== undefined) take.push({ id: pick, amount: 1 });
+        for (const id of pickaxeTakes({ held: ownPick, stock, mine: steelWork(), fight: fav() < FAVOUR.slagilithDead, mining: skillLevel('Mining'), attack: skillLevel('Attack') })) {
+            take.push({ id, amount: 1 });
         }
         if (keys.includes('steel') && steelWork()) {
             const ore = Math.min(stock(ITEM.ironOre), steelShort()), coal = Math.min(stock(ITEM.coal), 2 * steelShort());
@@ -252,7 +256,7 @@ try {
     const oreForSteel = async () => {
         const bars = steelShort();
         if (!bars) return;
-        if (pickaxe() === undefined && (held(ITEM.coal) < 2 * bars || held(ITEM.ironOre) < bars)) await q.fail('no pickaxe for the steel bars');
+        if (miningPick() === undefined && (held(ITEM.coal) < 2 * bars || held(ITEM.ironOre) < bars)) await q.fail('no pickaxe for the steel bars');
         await mineOre('coal_rock_table', ITEM.coal, 2 * bars);
         await mineOre('iron_rock_table', ITEM.ironOre, bars);
         await wear(mainHand);
@@ -328,6 +332,8 @@ try {
             if (fav() === 0) await pigeons(2, 40);
             await bankStop('favour kit', keys, fav() === 0 ? ARDY_NORTH_BANK : undefined);
         }
+        const unpaid = bank ? favourUnpaid(fav(), held(ITEM.coins) + (bank[ITEM.coins] ?? 0)) : null;
+        if (unpaid) await q.fail(unpaid);
         await cleanHerbs();
         await towerHerbs();
         await bowl();
@@ -383,13 +389,28 @@ try {
         }
     };
 
+    // The chisel can smash an opal, a jade or a red topaz (uncut_gem.rs2), and Gnormadium sells a new one for coins only. The
+    // first bank stop took all coins of an account with few, so they come from the knights of Ardougne, one teleport away.
+    const gemCoins = async () => {
+        const goal = lightGemGoal(multi(), held(ITEM.coins));
+        if (goal === null) return;
+        const from = held(ITEM.coins), t0 = q.T();
+        if ((bank?.[ITEM.coins] ?? 0) + from >= LIGHT_GEM_COINS) await bankStop('favour gem coins', []);
+        if (held(ITEM.coins) < LIGHT_GEM_COINS && skillLevel('Thieving') >= KNIGHT_LEVEL) {
+            await go('knights of Ardougne', { ...KNIGHT_SPOT, tol: 3 });
+            await pickKnightCoins(q.s, goal, to => go('knight', { ...to, tol: 2 }), () => false);
+        }
+        console.log(`FAVOUR_GEM_COINS ${JSON.stringify({ lost: lightsLeft(multi()).length, from, to: held(ITEM.coins), goal, ticks: q.T() - t0 })}`);
+        if (held(ITEM.coins) < LIGHT_GEM_COINS) await q.fail(coinsMissing('The new gem of the landing lights', held(ITEM.coins), goal));
+    };
     const lights = async () => {
         await fromBank('chisel');
         if (short('chisel').length) await pickupGroundItem(p, 'chisel', ITEM.chisel, CROMPERTY_TOOLS, 1, 60);
-        for (let k = 0; k < 24 && fav() === FAVOUR.lights; k++) {
+        for (let k = 0; k < 48 && fav() === FAVOUR.lights; k++) {
             const left = lightsLeft(multi());
             const light = left.find(l => !l.searched || held(l.cut) > 0 || held(l.uncut) > 0);
             if (!light) {
+                await gemCoins();
                 await talk('Gnormadium gem', /^Gnormadium/i, GNORMADIUM, [/^I need a new gem/i, /^Ok, here's 500 gold/i], () => left.some(l => held(l.uncut) > 0));
                 continue;
             }
@@ -443,15 +464,15 @@ try {
         const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => /^slagilith$/i.test(n.name ?? ''));
         const cover = q.protectPrayer(PFM);
         try {
-            if (pickaxe() === undefined) await fromPickaxe();
+            if (fightPick() === undefined) await fromPickaxe();
             if (!inScrollBox()) await go('scroll place', { ...SCROLL_TILE, x: 2619, tol: 1 });
-            if (!attacker()) await wear(pickaxe());
+            if (!attacker()) await wear(fightPick());
             await q.waitUntil(() => !!smash(), 3);
             await smashStyle();
             if (fav() < FAVOUR.slagilith || !foe()) await scrollRead('wake the Slagilith', () => fav() >= FAVOUR.slagilith && !!foe(), 14);
             // A click on the pack does nothing while the spell holds the player.
             await q.waitUntil(() => !q.st()?.player?.delayed, 24);
-            for (let k = 0; k < 4 && pickaxe() !== undefined && !worn().some((i: any) => PICKS.has(i.id)); k++) await wear(pickaxe());
+            for (let k = 0; k < 4 && fightPick() !== undefined && !worn().some((i: any) => PICKS.has(i.id)); k++) await wear(fightPick());
             let blow = -9;
             for (let k = 0; k < 480 && fav() === FAVOUR.slagilith; k++) {
                 await q.guard('slagilith');
@@ -487,7 +508,7 @@ try {
     };
     const fromPickaxe = async () => {
         await bankStop('favour pickaxe', []);
-        if (pickaxe() === undefined) console.log('FAVOUR_NO_PICKAXE the Slagilith takes a third of the damage');
+        if (fightPick() === undefined) console.log('FAVOUR_NO_PICKAXE the Slagilith takes a third of the damage');
     };
 
     const vane = async () => {

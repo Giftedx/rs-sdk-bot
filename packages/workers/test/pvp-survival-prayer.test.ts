@@ -90,3 +90,22 @@ for (const start of [[PRAYER.item, PRAYER.melee], [PRAYER.item, PRAYER.steelSkin
         });
     }
 }
+
+test('the survival helper sends no prayer while the glory asks for its destination', () => {
+    const sent: number[] = [];
+    let options = [{ text: 'Edgeville.' }, { text: 'Karamja.' }];
+    const session: any = { sdk: {
+        getState: () => ({
+            player: { worldX: 3094, worldZ: 3555, hp: 99, maxHp: 99, isDead: false }, combatEvents: [], inventory: [],
+            prayers: { prayerPoints: 50, activePrayers: new Array(15).fill(false) }, dialog: { isOpen: true, options },
+        }),
+        getSkill: () => ({ baseLevel: 99 }), getInventory: () => [], sendTogglePrayer: (p: number) => { sent.push(p); },
+    } };
+    const survival = createWildSurvival(session, { protect: () => 'melee', protectItem: () => true, eatBelow: 0 });
+    survival.step(20);
+    expect(sent).toEqual([]);
+    // Another dialog, such as a level-up, holds no prayer back.
+    options = [];
+    survival.step(21);
+    expect(sent).toContain(PRAYER.item);
+});
