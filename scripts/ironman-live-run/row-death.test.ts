@@ -6,7 +6,8 @@ import { healStep, parseStatusView, stepDecision, type AccountView } from './pla
 import { deathLines } from '../route/retry-safe-stop';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
-import { afterDeath, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type RowDeath, type RowDeaths, type StepDeath } from './row-death';
+import { noteRowDeath, type RowDeathNotes } from './repeat-failure';
+import { afterDeath, deathBefore, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type RowDeath, type RowDeaths, type StepDeath } from './row-death';
 
 const at = (x: number, z: number, by: string) =>
     deathRecord({ tick: 40, at: { x, z, level: 0 }, pack: [{ id: 995, count: 20 }, { id: 329, count: 1 }, { id: 329, count: 1 }], worn: [1329] }, `by=${by} taken=45 hits=1`, 90);
@@ -143,6 +144,40 @@ describe('the deaths of one row entry', () => {
         })).rejects.toThrow('PLAN_ROW_COINS_SHORT');
         expect(JSON.parse(lines[0]!.slice('DEATH row '.length))).toMatchObject({ end: 'failed', why: 'PLAN_ROW_COINS_SHORT plan-14-knights-sword: 40 of 560 coins', lost: { 995: 20 } });
         expect(plays).toBe(2);
+    });
+    test('an entry that ends for a cause outside the row hands its death to the next entry, and the death there ends the row', async () => {
+        const lines: string[] = [], notes: RowDeathNotes = {}, stage = 'plan-14-knights-sword';
+        const entry = (body: (deaths: RowDeaths) => Promise<unknown>) => {
+            lines.length = 0;
+            return playRowEntry(async deaths => { reports(deaths, lines); return body(deaths); }, deathBefore(notes[stage]));
+        };
+        await expect(entry(async deaths => {
+            await death(deaths).run;
+            throw new Error('LIVE_ACCOUNT_CAP: 11 fleet accounts are online');
+        })).rejects.toThrow('LIVE_ACCOUNT_CAP');
+        noteRowDeath(notes, 'plan-15', lines.join('\n'));
+        expect(notes).toEqual({});
+        noteRowDeath(notes, stage, `START\n${lines.join('\n')}\n[run-module] Stage failed`);
+        expect(notes).toEqual({ [stage]: 'scripts/route/steel-nails.ts 12' });
+        // A second refused login brings no death of its own, and the note stays.
+        await expect(entry(async () => { throw new Error('LIVE_ACCOUNT_CAP: 11 fleet accounts are online'); })).rejects.toThrow('LIVE_ACCOUNT_CAP');
+        expect(lines).toEqual([]);
+        noteRowDeath(notes, stage, lines.join('\n'));
+        await expect(entry(deaths => death(deaths, { emit: line => lines.push(line) }).run)).rejects.toThrow(`died in ${stage}, the second death of this entry, after scripts/route/steel-nails.ts 12`);
+        expect(lines.map(l => JSON.parse(l.slice('DEATH row '.length)).end)).toEqual(['died']);
+        expect(deathBefore(undefined)).toBeNull();
+    });
+    test('without a clear census the row goes on after a monster, and ends after a player that 1 Hitpoint names', async () => {
+        const killed = (respawnHp: number | undefined, x = 3226, z = 3745) => {
+            const waits: string[] = [], deaths: RowDeaths = { first: null };
+            const run = death(deaths, { record: () => ({ ...at(x, z, 'Skeleton#92'), respawnHp }), waitFree: async w => { waits.push(parseSiteToken(w)!); return false; } }).run;
+            return run.then(() => [...waits, 'goes on'], (e: Error) => [...waits, /, (.*?): PLAN_ROW/.exec(e.message)![1]]);
+        };
+        expect(await killed(90)).toEqual(['bone-yard', 'goes on']);
+        expect(await killed(undefined)).toEqual(['bone-yard', 'goes on']);
+        for (const hp of [1, 2]) expect(await killed(hp)).toEqual(['bone-yard', 'killed by Skeleton#92, and the census did not find the place free']);
+        // The mark of an older kill leaves 1 Hitpoint after each death for a while, also in a town.
+        expect(await killed(1, 2995, 3366)).toEqual(['goes on']);
     });
     test('the attacker is read after the logout: a player outside the Wilderness ends the row, one in it waits for the census', async () => {
         const killed = (x: number, z: number, free: boolean) => {

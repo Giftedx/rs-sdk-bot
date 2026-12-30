@@ -177,3 +177,17 @@ export function repeatFailureBlock(
     if (mark && mark !== streak!.spentMark) return null;
     return repeatFailureResult(stageId, streak!);
 }
+
+/** The step of the first death of a row whose last entry ended for a cause outside the row, by stage. */
+export type RowDeathNotes = Record<string, string>;
+/** The runner hands a row its note, so the next death ends the row (row-death.ts deathBefore). */
+export const ROW_DEATH_ENV = 'IRONMAN_ROW_DEATH';
+/** Notes the first death in the output of a row entry, from its report line (row-death.ts deathReport). With none, the older note stays. */
+export function noteRowDeath(notes: RowDeathNotes, stage: string, text: string): void {
+    for (const [, json] of text.matchAll(/^DEATH row (\{.*\})\s*$/gm)) {
+        try {
+            const line = JSON.parse(json!) as { stage?: string; step?: string };
+            if (line.stage === stage && line.step) { notes[stage] = line.step; return; }
+        } catch { /* a cut line names no step */ }
+    }
+}
