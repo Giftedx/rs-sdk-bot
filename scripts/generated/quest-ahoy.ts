@@ -8,7 +8,7 @@
 import { errandKit, type Spot } from '../route/errand-kit';
 import { openQuest } from './quest-lib';
 import {
-    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, freeTile, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
+    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, FARE, freeTile, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
     onDragontooth, PETITION, runeDraw, runeDrawPlan, RUNEDRAW_VARPS, signaturesLeft, tokenLoad, tokensReserved, worshipsWanted, type AhoyMove,
 } from '../../packages/workers/src/quest/ahoy';
 import { ECTO_BONES, ECTO_LOADS, ECTO_POTS, POT } from '../../packages/workers/src/gather/ectofuntus';
@@ -277,6 +277,8 @@ try {
         await shut();
         const did = await worshipWithPack(p, n, spare);
         console.log(`AHOY_WORSHIP ${JSON.stringify({ ...did, spare, t: q.T() })}`);
+        // The boat takes the tokens of the pack only.
+        if (did.played > 0) await collectTokens();
         return did.played > 0;
     };
 
@@ -413,7 +415,7 @@ try {
                 await runeDrawGame(playing);
             }
         },
-        island: async () => { await talk('captain', /^ghost captain$/i, HARBOUR, [/^I have the ectotokens here/], onIsland); },
+        island: async () => { if (q.cnt(I.tokens) < FARE) await collectTokens(); await talk('captain', /^ghost captain$/i, HARBOUR, [/^I have the ectotokens here/], onIsland); },
         dig: async () => {
             await go('to the buried book', BURIED_BOOK);
             await itemOp('dig', I.spade, 1, () => q.has(I.book), 8);
@@ -536,7 +538,7 @@ try {
         if (same > 2) await q.fail(`${move} changes nothing`);
         console.log(`AHOY_MOVE ${JSON.stringify({ move, stage: stage(), t: q.T(), at: here(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting })}`);
         // The temple stands before the gate of the town, so the bones in the pack give the tokens first.
-        if (!makeTea && !inTown() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
+        if (!makeTea && !inTown() && !onIsland() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
         await act[move]();
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
         if (!TALKS && stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
