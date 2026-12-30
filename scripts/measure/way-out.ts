@@ -22,11 +22,15 @@ import { pointBotAt } from '../../packages/practice/src/rehearse/env';
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('launch-rehearsal.ts edits its checkout: run it on a clean hosted runner');
 const root = resolve(import.meta.dir, '..', '..'), arg = (flag: string, other: string) => { const i = process.argv.indexOf(flag); return i < 0 ? other : process.argv[i + 1]!; };
 /** One start of the job: its args after the names, its settings, and what the harness does before it (`shelf`: the empty shelf, `die`: seconds from the start of the row to the death, `stop`: seconds from the death to the stop file). */
-interface Start { args: readonly string[]; env?: Record<string, string>; shelf?: number; refill?: boolean; poison?: boolean; die?: number; stop?: number; kick?: number; stopAfter?: readonly [line: string, seconds: number] }
-interface Part { minutes: number; row: string; save: string; without?: readonly number[]; starts: readonly Start[] }
+interface Start { args: readonly string[]; env?: Record<string, string>; shelf?: number | string; refill?: boolean; poison?: boolean; die?: number; stop?: number; kick?: number; stopAfter?: readonly [line: string, seconds: number] }
+interface Part { minutes: number; row: string; save: string; without?: readonly number[]; /** The coins that are left. */ coins?: number; /** The item that fills the pack. */ fill?: number; starts: readonly Start[] }
 const MM = 'plan-18-monkey-madness', GRAIL = 'plan-32-holy-grail', RESUME = ['--resume'], mark = (stage: string, n: number) => ['--retry-repeat', `${stage}:${n}`];
 const SWORDS = [1329, 1331, 1333, 35];
 const ORE = '444:1 scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=rimmington', BAR = '2357:1 scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORE_RESERVE=0 ORDER_MODE=exact';
+/** The other settings of stops.md, copied by a script. */
+const F = '1891:12 scripts/route/stall-cakes.ts 12 BANK_PACK=1', A = '884:200 scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000', P = 'free:8 scripts/aio-logistics.ts bank-all 3092 3243 0', C = '995:3000 scripts/aio-skiller.ts thieving knights TARGET_COINS=3000 TICKS=2000';
+const first = (row: string, setting: string) => ({ PLAN_ROW_FIRST: `${row}:1|${setting}` });
+const ARROWS = 'plan-45-arrows-own', CANNON = 'plan-66-dwarf-cannon', SHILO = 'plan-25-shilo-village';
 const FIRST = { PLAN_ROW_FIRST: `${MM}:1|${ORE}|${BAR}` };
 const PARTS: Record<string, Part> = {
     1: { minutes: 170, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: { PLAN_ROW_FIRST: `${MM}:1|${ORE} EAT_GUARD=0|${BAR}` } },
@@ -34,10 +38,17 @@ const PARTS: Record<string, Part> = {
     6: { minutes: 120, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: FIRST }] },
     7: { minutes: 120, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: FIRST, poison: true }] },
     2: { minutes: 170, row: GRAIL, save: 'row-32', without: SWORDS, starts: [{ args: RESUME, shelf: 1329 }, { args: [...RESUME, ...mark(GRAIL, 1)], refill: true }] },
+    // Food: no fish, and other players keep the shelves of the Gnome Waiter empty.
+    8: { minutes: 100, row: MM, save: 'row-18', without: [329, 333], starts: [{ args: RESUME, shelf: '2219@giannerestaurant,2221@giannerestaurant,2223@giannerestaurant,2225@giannerestaurant,2227@giannerestaurant,2229@giannerestaurant,2231@giannerestaurant,2233@giannerestaurant,2235@giannerestaurant,2237@giannerestaurant,2239@giannerestaurant,2241@giannerestaurant,2243@giannerestaurant' }, { args: [...RESUME, ...mark(MM, 1)], env: first(MM, F) }] },
+    // Arrows: no arrowtips and no bars, and another player keeps Lowe's shelf empty.
+    9: { minutes: 160, row: ARROWS, save: 'row-45', without: [40, 2351, 884], starts: [{ args: RESUME, shelf: '884@archeryshop' }, { args: [...RESUME, ...mark(ARROWS, 1)], env: first(ARROWS, A) }] },
+    10: { minutes: 100, row: CANNON, save: 'row-66', fill: 1511, starts: [{ args: RESUME }, { args: [...RESUME, ...mark(CANNON, 1)], env: first(CANNON, P) }] },
+    11: { minutes: 120, row: SHILO, save: 'row-25', coins: 25, starts: [{ args: RESUME }, { args: [...RESUME, ...mark(SHILO, 1)], env: first(SHILO, C) }] },
     3: { minutes: 100, row: GRAIL, save: 'row-32', starts: [{ args: RESUME, die: 150, stop: 60 }, { args: [...RESUME, ...mark(GRAIL, 1)] }] },
     5: { minutes: 100, row: GRAIL, save: 'row-32', starts: [{ args: RESUME, die: 150, kick: 120 }, { args: [...RESUME, ...mark(GRAIL, 1)] }] },
     4: { minutes: 170, row: GRAIL, save: 'row-32', without: SWORDS, starts: [{ args: RESUME, shelf: 1329 }, { args: ['--stage', 'plan-28-tourist-trap', ...mark(GRAIL, 1)], refill: true }, { args: [...RESUME, ...mark(GRAIL, 2)] }] },
 };
+const freeSlots = (pack: readonly (readonly number[])[]) => Array.from({ length: 28 }, (_, i) => i).filter(i => !pack.some(p => p[0] === i));
 const ORDER = 'NextSafe', tickMs = 400, part = PARTS[arg('--seed', '')]!, seed = arg('--seed', '');
 if (!part) throw Error('no such part');
 /** Why the job ends red: a part that did not reach its last row, or a planned fault that was not played. */
@@ -57,6 +68,8 @@ edit('scripts/ironman-live-run/ready-rows.json', t => {
     j.orders[ORDER] = { practice: 'rehearsal', cuts: (JSON.parse(readFileSync(join(root, 'packages/planner/src/ironman-seeds.json'), 'utf8')) as { cuts: Record<string, string[]> }).cuts[ORDER] };
     return JSON.stringify(j, null, 1) + '\n';
 });
+// Five waits of 20 minutes do not fit in the job: the row waits once.
+if (seed === '9') edit('packages/workers/src/market/iron-arrow-supply.ts', t => t.replace('LOWE_WAITS = 5;', 'LOWE_WAITS = 1;'));
 say('registered', name);
 const out = join(root, '.practice', 'route-chain', 'ironman-plan-stages', `seed-${seed}`, 'launch');
 mkdirSync(out, { recursive: true });
@@ -75,8 +88,11 @@ try {
     if (world.length < 3) throw Error('the world runs without live shelves or without the crowd');
     for (const n of [name, 'Mightyrod', 'ThirdLeg']) pointBotAt((await createBot(n)).envPath, PORT, ISOLATED.gateway, '127.0.0.1');
     const players = join(root, 'vendor/rs-sdk/server/engine/data/players/main'), raw = readFileSync(join(root, `scripts/measure/launch-saves/${part.save}.sav`));
-    const less = part.without && goodsWithout(goodsOfSave(raw), new Set(part.without));
+    let less = part.without && goodsWithout(goodsOfSave(raw), new Set(part.without));
     if (part.without && !less) say('the save holds none of', part.without);
+    if (part.coins !== undefined) { const g = goodsWithout(goodsOfSave(raw), new Set([995]))!; less = { ...g, pack: [...g.pack, [freeSlots(g.pack)[0]!, 995, part.coins]] }; }
+    if (part.fill) { const g = goodsOfSave(raw); less = { ...g, pack: [...g.pack, ...freeSlots(g.pack).map((slot): [number, number, number] => [slot, part.fill!, 1])] }; }
+    if (less) say('goods', { pack: less.pack.length, coins: less.pack.concat(less.bank).filter(i => i[1] === 995).reduce((n, i) => n + i[2], 0) });
     mkdirSync(players, { recursive: true });
     writeFileSync(join(players, `${low}.sav`), less ? withGoods(raw, less) : raw);
     // The rows before this one have passed.
