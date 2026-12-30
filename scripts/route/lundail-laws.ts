@@ -11,10 +11,13 @@
 //   [LAPS_TO_AGILITY=<level>: laps of the Wilderness Agility course on the way out, less the Agility XP of open quests]
 //   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
 //   [LAWS_MIN=<laws>: a shelf that leaves fewer gets one logged-out wait in the cellar, one law for each 300 ticks]
+//   [LOOK=1 with 0 laws: walk in, record the shelf (SHOP_SEEN, LUNDAIL_LOOK), buy nothing and leave]
+//   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
-// extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast.
+// extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast;
+// extra:lundail-look only reads the shelf.
 import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
@@ -207,6 +210,13 @@ export function parseLawsMin(v: string | undefined): number | undefined {
     return n;
 }
 
+/** NATURE_WAIT, or 0 when the trip casts what the shelf holds. */
+export function parseNatureWait(v: string | undefined): number {
+    const n = Number(v || 0);
+    if (!Number.isSafeInteger(n) || n < 0) throw Error(`NATURE_WAIT=${v}: expected ticks`);
+    return n;
+}
+
 export function parseLundailLawArgs(args: readonly string[]): { account: string; want: number } {
     const [account, want] = args;
     const n = Number(want);
@@ -224,6 +234,7 @@ if (import.meta.main) {
     const late = parseLateQuests(process.env.LATE_QUESTS);
     let packKeep: ReturnType<typeof parsePackKeep>;
     let minLaws: number | undefined;
+    let natureWait: number;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
@@ -233,6 +244,7 @@ if (import.meta.main) {
         lapsTo = parseLapsToAgility(process.env.LAPS_TO_AGILITY);
         packKeep = parsePackKeep(process.env.PACK_KEEP);
         minLaws = parseLawsMin(process.env.LAWS_MIN);
+        natureWait = parseNatureWait(process.env.NATURE_WAIT);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -305,7 +317,9 @@ if (import.meta.main) {
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
-        if (inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2), (natures) => lundailNatureShelfShort(parsed.account, natures))) {
+        const look = process.env.LOOK === '1';
+        if (look) runes = [];
+        if (look || inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2), (natures) => lundailNatureShelfShort(parsed.account, natures))) {
             // A look before the way out. A feed that fails holds no trip.
             const near = wild && !inCellar ? playersIn(await readWorldRoster().catch(() => []), RESOURCE_SITES[wild.site], wild.exclude) : [];
             if (near.length) await q.fail(wildHunterError(near));
@@ -331,6 +345,8 @@ if (import.meta.main) {
                     },
                     ...(laps ? { laps } : {}),
                     minLaws,
+                    natureWait,
+                    ...(look ? { look: (shelf) => console.log(`LUNDAIL_LOOK ${JSON.stringify(Object.fromEntries(shelf.map((i) => [i.id, i.count])))}`) } : {}),
                 },
             );
             if (gundaiBank) {

@@ -314,6 +314,17 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
+    test('nature-wait lets the alch row of the next account wait six hours for natures, and changes no other row', () => {
+        const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
+        const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
+        const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
+        expect(NATURE_WAIT).toBe('54000');
+        expect(rest).toEqual(env(cuts));
+        expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
+        expect(loadIronmanNextCuts()).toContain('nature-wait');
+        expect(loadIronmanAccountCuts('Haggisnt')).not.toContain('nature-wait');
+    });
+
     test('late-casts keeps the Magic Guild visit when the teleports lack another rune than laws', () => {
         const visit = (row: string, cuts: string[]) => (planRowSpec(row, NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('guild-runes.ts'))!;
         const run = (row: string, cuts: string[], own: [number, number][]) => stepDecision(visit(row, cuts), view({ Magic: xpForLevel(99) }, own, 5_000)).run;
@@ -736,7 +747,7 @@ describe('the cuts of an account order', () => {
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'slayer-scimitar']);
             }
         });
 

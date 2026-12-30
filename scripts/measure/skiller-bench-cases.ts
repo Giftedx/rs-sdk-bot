@@ -3435,6 +3435,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
         current: { Hitpoints: 39 }, inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 329, count: 9 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
+    // A look at the shelf before a run starts: nothing is bought, and the coins stay.
+    { key: 'extra:lundail-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
+      scriptArgs: ['scripts/route/lundail-laws.ts 0 LOOK=1'], timeoutMs: 600_000,
+      pass: s => ok(s) && /^LUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
+      output: /RESULT ok lundail-laws .* ticks=(\d+)/,
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43 },
+        inventory: [], bank: [{ id: 995, count: 5000 }, { id: 1329, count: 1 }, { id: 333, count: 20 }] } },
     // The same buy with Plague City done: Ardougne Teleport leaves the cellar in place of the webs and the lever.
     { key: 'extra:lundail-laws-cellar-teleport', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,

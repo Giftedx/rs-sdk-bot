@@ -303,7 +303,7 @@ export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorld
 // logged-out wait advances shops, NPCs and ground spawns without player time.
 export function advanceWhileOffline(world: SaveWorld, ticks: number, lockstep: boolean): Response {
     if (!lockstep || !world.cycle) return json({error: 'requires parked lockstep'}, 409);
-    if (!Number.isInteger(ticks) || ticks < 1 || ticks > 3000) return json({error: 'invalid wait'}, 400);
+    if (!Number.isInteger(ticks) || ticks < 1 || ticks > 9000) return json({error: 'invalid wait'}, 400);
     const start = world.currentTick;
     for (let i = 0; i < ticks; i++) {
         if (!isWorldIdle(world)) return json({error: 'world busy'}, 409);
