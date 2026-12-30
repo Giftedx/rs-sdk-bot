@@ -2589,6 +2589,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...QUEST_SWEEP_LEGENDS_WALL.inventory, { id: 1359, count: 1 }],
         bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }] } },
+    // The wall holds the soul and the mind rune, and teleports spent every earth rune: the wall burns the laws, so the resume
+    // buys the earth rune at the Magic Guild and goes on.
+    { key: 'extra:legends-wall-resume-rune', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 1_200_000,
+      pass: (s: string) => ok(s) && /LEGENDS_WALL_SHORT .*"557":0/.test(s) && /LEGENDS_WALL_RESUME \{"placed":3/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: { ...QUEST_SWEEP_LEGENDS_WALL,
+        varps: { ...QUEST_SWEEP_LEGENDS_WALL.varps, 140: 0b111 | 0b111000 | (0b0011 << 7) },
+        inventory: [...QUEST_SWEEP_LEGENDS_WALL.inventory.slice(0, -1), { id: 563, count: 10 }],
+        bank: [{ id: 995, count: 5000 }, { id: 563, count: 50 }, { id: 556, count: 25 }, { id: 555, count: 30 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] } },
     ...legendsPrepCases(),
     ...legendsLostCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,

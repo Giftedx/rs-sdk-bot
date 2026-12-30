@@ -24,6 +24,7 @@ import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../c
 import { isShopItemDrained, shelfClock } from '../../../core/src/shop-memory';
 import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
+import { inShiloVillage } from '../../../core/src/trip';
 import { combatToken, RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
@@ -2706,12 +2707,12 @@ export async function legendsFieldKitAgain(q: QuestPrepHandle, opts: { trialsDon
  * Fetches the trials' supplies that a death took (legendsTrialGoodsLost), by the trips of the first prep. False with nothing
  * lost. Else true, with all goods in the bank and the account off Karamja.
  */
-async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE'): Promise<boolean> {
+async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE', wallRunes = false): Promise<boolean> {
     let bank = bankCounts(q.s);
     // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
     const worn = (id: number) => q.s.sdk.getEquipment().some(e => e.id === id);
     if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || worn(id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
-    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0) + (worn(id) ? 1 : 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0) + (worn(id) ? 1 : 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1, wallRunes);
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
     // The pack is empty before the gear comes off, so each worn piece has a slot.
@@ -2733,7 +2734,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE
         await acquireGoldBars(q, bank, lost.bars);
         await rebank('post second gold bank');
     }
-    if (lost.lockpick) {
+    if (lost.lockpick || (wallRunes && lost.soul + lost.mind + lost.earth > 0)) {
         const slash = [4587, 1333, 1303, 1329, 1359, LUNDAIL_KNIFE].find(id => (bank[id] ?? 0) > 0);
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(2_000, bank[LEGENDS_ITEMS.coins] ?? 0) },
@@ -2744,7 +2745,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE
         await closeBankChecked(q);
         if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
         const runes = legendsRunesShort(id => bank[id] ?? 0);
-        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, 0, 0, runes.air, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, lost.earth, 0, runes.air, lost.lockpick, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
     if (lost.orb || lost.charge) {
@@ -2783,15 +2784,17 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     // The way to Ardougne can leave only the two laws of the rune wall, so the ways to the shop and to Shilo keep them.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
     if (q.has(ruby) && onKaramja()) return;
-    await openBankChecked(q, 'gem shop bank');
+    // The bank search does not know the way out of the village: from the gem rocks it went to Yanille and back.
+    await openBankChecked(q, 'gem shop bank', inShiloVillage({ x: x(q), z: z(q), level: q.lvl() }) ? SHILO_BANK : undefined);
     await depositAllExcept(q, new Set());
     const bank = bankCounts(q.s);
     const shop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
     const buy = shop.specs.some((s) => s.id === ruby);
     if (!buy && onKaramja()) return;
+    // A walk past a bank takes its runes for a teleport. It leaves those that the pack keeps, so the runes of the wall go along.
     // The fares to Shilo leave with the coins of the shop, as in soloSwapB.
-    await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
+    await withdrawIdsChecked(q, [...[...LEGENDS_RUNE_WALL].map(([id, n]) => ({ id, amount: Math.min(n, bank[id] ?? 0) })).filter(w => w.amount > 0), { id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
     if (buy) {
         await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
         await buyFromNpcShop(q, /^gem merchant$/i, shop.specs);
@@ -2801,12 +2804,13 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
 
 // `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With
 // fewer, it buys them at Lundail (acquireCosmicRunes) or takes them at the ice dungeon, then comes back to the Shilo bank.
-export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } = {}): Promise<void> {
+// `wallRunes`: the wall needs the soul, mind and earth rune too, so a missing one is bought first (legendsTrialGoodsLost).
+export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number; wallRunes?: boolean } = {}): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
     bank = bankCounts(q.s);
-    if (await legendsTrialGoodsAgain(q, 'B')) bank = await backToShilo(q, 'shilo bank seg B');
+    if (await legendsTrialGoodsAgain(q, 'B', opts.wallRunes)) bank = await backToShilo(q, 'shilo bank seg B');
     const wallLaws = opts.wallLaws ?? 0;
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) {
         // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.

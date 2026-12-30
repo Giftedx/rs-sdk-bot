@@ -548,11 +548,11 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.water]: 30, [LEGENDS_ITEMS.axe]: 1 };
         expect(legendsTrialGoodsLost('C', count(all))).toBeNull();
         expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bar]: 2, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
-        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, axe: true, orb: true, charge: false, soul: 1, mind: 1 });
-        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30, [LEGENDS_ITEMS.axe]: 1 }), 60)).toEqual({ lockpick: true, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, axe: true, orb: true, charge: false, soul: 1, mind: 1, earth: 1 });
+        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30, [LEGENDS_ITEMS.axe]: 1 }), 60)).toEqual({ lockpick: true, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0, earth: 0 });
         // The magic gate takes the orb, so a lost one alone counts for the caves.
         const noOrb = count({ [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.water]: 30 });
-        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, axe: false, orb: true, charge: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, axe: false, orb: true, charge: false, soul: 0, mind: 0, earth: 0 });
         // Two Ardougne teleports took water runes, and the gate then answered "You do not have enough Water Runes".
         const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
         expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
@@ -560,16 +560,21 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         // A death took 25 air runes, and the last kit then had no teleport out of the jungle.
         expect(legendsRunesShort(count({ [LEGENDS_ITEMS.water]: 39, [LEGENDS_ITEMS.air]: 6 }))).toEqual({ water: 5, air: 39 });
         expect(legendsRunesShort(() => 60)).toEqual({ water: 0, air: 0 });
-        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: true, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: true, soul: 0, mind: 0, earth: 0 });
         expect(legendsTrialGoodsLost('B', spent)).toBeNull();
         expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();
+        // Walks past a bank spent the earth runes on teleports. Before the wall each missing rune counts; at the wall it can be placed already.
+        const kitB = { ...all, [LEGENDS_ITEMS.soul]: 1, [LEGENDS_ITEMS.mind]: 1, [LEGENDS_ITEMS.law]: 59 };
+        expect(legendsTrialGoodsLost('B', count(kitB))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count(kitB), 56, true)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0, earth: 1 });
+        expect(legendsTrialGoodsLost('B', count({ ...kitB, [LEGENDS_ITEMS.earth]: 1 }), 56, true)).toBeNull();
         const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.hammer, amount: 1 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 3 });
         // The Yommi tree asks for the rune axe and the bowl alone.
         expect(legendsTrialGoodsLost('TREE', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
-        expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0, earth: 0 });
     });
 
     test('an unblessed bowl in the bank goes along, and no gold for a second one', () => {
