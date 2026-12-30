@@ -8,7 +8,7 @@ import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-l
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -78,7 +78,7 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
         'qp-early-late': 'fc7381d5300a',
-        'qp-fenkenstrain': '8603547542eb',
+        'qp-fenkenstrain': '0d2346b21960',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -499,7 +499,7 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
-                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep )?(\S+)/.exec(s.text)![1]!)).toBe(true);
+                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)![1]!)).toBe(true);
             }
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
@@ -507,12 +507,12 @@ describe('the cuts of an account order', () => {
     test('quest-again also covers a quest that runs without the sweep, and changes no step text', () => {
         const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), without = cuts.filter(cut => cut !== 'quest-again');
         const steps = (own: string[]) => order.flatMap(row => { const spec = planRowSpec(row, order, own); return spec && 'steps' in spec ? spec.steps : []; });
-        const played = steps(cuts), step = (quest: string) => played.find(s => s.text.split(' ', 2).join(' ') === `scripts/aio-quester.ts ${quest}`)!;
-        for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving']) {
+        const played = steps(cuts), step = (quest: string) => played.find(s => `${s.text} `.startsWith(`scripts/aio-quester.ts ${quest} `))!;
+        for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving', 'legends', 'dwarfcannon', 'sweep doric', 'sweep imp', 'cook-job hetty']) {
             expect([quest, afterFailure(step(quest), 1), afterFailure(step(quest), 2)]).toEqual([quest, 'again', 'stop']);
         }
         // A quest with no resume stage and the supply steps of a quest keep one try.
-        for (const quest of ['arrav', 'hero', 'legends', 'dwarfcannon', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
+        for (const quest of ['arrav', 'hero', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
         expect(played.map(s => s.text)).toEqual(steps(without).map(s => s.text));
     });
     test('quest-again gives each Lundail trip three tries, and then the row goes on without it', () => {
@@ -1153,6 +1153,45 @@ describe('the cuts of an account order', () => {
         expect(own([])).toBe(18_700);
         expect(own([[560, 100], [556, 900]])).toBeLessThan(12_000);
         expect(own([[554, 60], [555, 100], [556, 900], [557, 20], [560, 185], [562, 30], [563, 32], [565, 1]])).toBe(1_500);
+    });
+
+    test('a resumed Desert Treasure makes only the goods that Eblis still wants', () => {
+        const goods = LATE_QUEST_STEPS['desert-treasure']!.steps.filter(step => eblisGood(step) !== undefined);
+        expect(goods.map(step => [eblisGood(step), step.skipIfOwnedMin])).toEqual([[1513, 12], [2353, 6], [1775, 6]]);
+        const logs = goods[0]!, started = { startedQuests: new Set(['desert treasure']) };
+        const at = (owned: [number, number][], banked: [number, number][], wants?: [number, number][]) => ({
+            ...view({ Woodcutting: 14_000_000 }, owned), ...started, bank: { coins: 0, items: new Set(), ids: new Set(), counts: new Map(banked) }, ...(wants ? { eblisWants: new Map(wants) } : {}),
+        }) as unknown as AccountView;
+        const run = (step: typeof logs, v: AccountView) => stepDecision(eblisGoodsStep(step, v), v).run;
+        // The live account: 1 log banked, 6 bars and 6 glass owned, nothing given.
+        const live = at([[1513, 1], [2353, 6], [1775, 6]], [[1513, 1]], [[1513, 12], [2353, 6], [1775, 6]]);
+        expect(goods.map(step => run(step, live))).toEqual([true, false, false]);
+        expect(eblisGoodsStep(logs, live).text).toContain(' woodcutting yews 3000 11 ');
+        // A log in the pack counts in the worker, so the wanted number stays.
+        expect(eblisGoodsStep(logs, at([[1513, 1]], [], [[1513, 12]])).text).toBe(logs.text);
+        // He has 5 bars and 4 glass: the trips make 1 bar and 2 glass.
+        const some = at([], [], [[1513, 3], [2353, 1], [1775, 2]]);
+        expect(goods.map(step => run(step, some))).toEqual([true, true, true]);
+        expect(goods.map(step => eblisGoodsStep(step, some).text)).toEqual([
+            expect.stringContaining(' woodcutting yews 3000 3 '), expect.stringContaining('steel-nails.ts 2 -- BARS_ONLY=1'), expect.stringContaining('KEEP_MOLTEN_GLASS=2'),
+        ]);
+        // He has them, or no login has shown his list yet: the started quest skips the step.
+        expect(run(logs, at([], [], [[2353, 6]]))).toBe(false);
+        expect(run(logs, at([], []))).toBe(false);
+        expect(countOwned(logs, live)).toBe(1);
+    });
+
+    test('the varps of a login give the list of Eblis', () => {
+        // 5 of 12 logs (bits 6-17) and all 6 bars (bits 18-23) given.
+        const words: Record<number, number> = { 440: 4, 441: (5 << 6) | (6 << 18), 442: 0 };
+        const left = eblisWants(varp => words[varp])!;
+        expect([left.get(1513), left.get(2353), left.get(1775)]).toEqual([7, undefined, 6]);
+        expect(eblisWants(() => undefined)).toBeUndefined();
+    });
+
+    test('no step that a low shelf can end short must reach its whole count', () => {
+        const all = Object.values(LATE_QUEST_STEPS).flatMap(row => row.steps).filter(step => step.needsAll);
+        expect(all.map(step => step.skipIfOwnedIds)).toEqual([[1513], [2353], [1775]]);
     });
 
     test('no order plays Desert Treasure before its last step to Slayer 99', () => {

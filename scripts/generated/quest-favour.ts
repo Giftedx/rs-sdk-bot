@@ -8,7 +8,7 @@
 // the bowl beside the Ranging Guild, coal and iron south of the Legends' Guild; the steel is made in Shilo Village.
 import { openQuest } from './quest-lib';
 import {
-    FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
+    FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
     favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -82,7 +82,7 @@ const RUNES = [554, 555, 556, 557, 563];
 const PFM = 14;
 const LOCKPICK = 1523;
 const KNIGHT_LEVEL = 55;
-const QUEST_IDS = new Set<number>([...Object.values(ITEM).filter(id => id >= 4415), ...TEA_CUPS]);
+const QUEST_IDS = new Set<number>(FAVOUR_QUEST_ITEMS);
 const PICKS = new Set<number>(MINING_PICKAXES_DESC);
 
 const lampSkill = (process.argv.find(a => a.startsWith('LAMP_SKILL='))?.slice(11) ?? process.env.LAMP_SKILL ?? 'slayer').toLowerCase();

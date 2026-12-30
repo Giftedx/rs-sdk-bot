@@ -1,5 +1,5 @@
 // Shared banking, shopping, equipment, and ground-pickup helpers for strict quest preparation.
-import { getWorld } from '../../../core/src/bot';
+import { getWorld, relogAllowed, relogSession } from '../../../core/src/bot';
 import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -12,6 +12,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { offMap } from '../../../core/src/shop-index';
 import { noteShort } from '../../../core/src/shop-seen';
 import { waitUntil } from '../../../core/src/ticks';
+import { offlineClock } from '../../../core/src/wait-offline';
 import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
@@ -57,6 +58,46 @@ export interface QuestPrepHandle {
     waitTicks: (ticks?: number) => Promise<void>;
     waitUntil: (pred: () => boolean, ticks?: number) => Promise<boolean>;
     fail: (msg: string) => Promise<never>;
+    /** Waits `ticks` world ticks logged out and goes on with a new session behind the same handle (relogWait below). False
+     *  when no relog is possible: the session is still logged in and nothing has changed. Read `q.s` again after it. */
+    relogWait?: (label: string, ticks: number) => Promise<boolean>;
+}
+
+type KeepsItems = Pick<QuestPrepHandle, 'keepForQuest' | 'keptForQuest'>;
+/** One quest handle for the length of a quest, which `swap` moves to the handle of a new login. */
+export function relogHandle<Q extends object>(first: Q): { q: Q; swap: (next: Q) => void } {
+    let live = first;
+    return {
+        q: new Proxy(first, { get: (_, key) => Reflect.get(live, key), set: (_, key, value) => Reflect.set(live, key, value) }),
+        swap: (next) => {
+            (next as KeepsItems).keepForQuest?.((live as KeepsItems).keptForQuest?.());
+            live = next;
+        },
+    };
+}
+
+/**
+ * Logs the session `old` out for `ticks` world ticks and gives the new session. Null when the session has no relog, the live
+ * release gate is shut or the server refused the logout: `old` then goes on. A failed login throws.
+ */
+export async function relogWait(old: Session, label: string, ticks: number): Promise<Session | null> {
+    const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => old.tick() });
+    if (!clock || !await relogAllowed(old)) {
+        console.log(`QUEST_RELOG_WAIT ${JSON.stringify({ label, asked: ticks, refused: clock ? 'relog' : 'clock' })}`);
+        return null;
+    }
+    let ended = false;
+    void old.ended.then(() => { ended = true; }, () => { ended = true; });
+    try {
+        const next = await relogSession(old, { beforeLogin: () => clock.wait(Math.max(0, ticks - clock.elapsed() - clock.dialTicks)) });
+        (next as { questReserved?: unknown }).questReserved = (old as { questReserved?: unknown }).questReserved;
+        console.log(`QUEST_RELOG_WAIT ${JSON.stringify({ label, asked: ticks, elapsed: Math.round(clock.elapsed()) })}`);
+        return next;
+    } catch (error) {
+        console.log(`QUEST_RELOG_WAIT ${JSON.stringify({ label, asked: ticks, ended, error: String(error).slice(0, 160) })}`);
+        if (ended) throw error;
+        return null;
+    }
 }
 
 /**

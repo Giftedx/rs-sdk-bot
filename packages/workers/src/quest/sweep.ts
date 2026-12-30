@@ -12,7 +12,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { eatFirst, ENTRY_HP, entryCheck, firstMeals, mealSlots, NO_SLOT_HP, type EntryCheck } from './entry-check';
+import { eatFirst, ENTRY_HP, entryCheck, firstMeals, mealSlots, NO_SLOT_HP, spareRows, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
@@ -270,7 +270,7 @@ import {
     trainFishing,
     walkFar,
 } from './sweep-travel';
-import { TREUS_LONG_DAMAGE, treusTopUp } from './treus';
+import { TREUS_LONG_DAMAGE, treusMealsShort, treusTopUp } from './treus';
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
@@ -2523,7 +2523,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
-            const fightShort = fightMealsShort(fight, pack(), p.withdraw, need);
+            const counted = fightMealsShort(fight, pack(), p.withdraw, need);
+            const fightShort = quest === 'hauntedmine' ? treusMealsShort(counted, baseLevel('Hitpoints'), [...pack(), ...p.withdraw]) : counted;
             if (fightShort) {
                 if (viewRows) {
                     dropView('food short');
@@ -3285,7 +3286,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             p.withdraw = leavePickupSlots(planned, { resumed: resumed !== undefined && afterCrash(), fight, free: 28 - pack().length - inputSlots(s, inputRows()), need });
             if (p.withdraw !== planned) console.log(`QUEST_SWEEP_PICKUP_ROOM ${JSON.stringify({ quest, planned, withdraw: p.withdraw })}`);
             if (!viewRows) {
-                const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
+                const left = spareRows(rows(), p.withdraw, need);
                 const free = 28 - pack().length, slots = free - inputSlots(s, inputRows()), hp = st()?.player?.hp ?? maxHp();
                 const eatTo = ateAtBank ? null : eatFirst({ quest, hp, maxHp: maxHp(), slots, below: ENTRY_HP });
                 const meals = eatTo === null ? [] : firstMeals(left, hp, eatTo, free);

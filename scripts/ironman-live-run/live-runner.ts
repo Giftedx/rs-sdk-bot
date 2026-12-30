@@ -17,7 +17,7 @@ import { writeAtomicFile } from '../../packages/core/src/atomic-file';
 import { createBufferedLogWriter } from '../../packages/core/src/host';
 import { appendLog, optionalWrite } from '../../packages/core/src/log-rotate';
 import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
-import { FREE_FLOOR_GB, waitFreeMemory } from '../../packages/core/src/memory';
+import { FREE_FLOOR_GB, freeCommitGB, waitFreeMemory } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
     checkoutRev, launchService, NO_ENV_FILE, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
@@ -994,7 +994,7 @@ async function main(): Promise<void> {
             // the pinned release after a pull keeps the revision of the stage before.
             const sourceAtStart: ReturnType<typeof sourceRevisionAsync> = (moved ? releaseSource : null) ?? sourceRevisionAsync(ROOT);
             releaseSource = sourceAtStart;
-            appendLog(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
+            appendLog(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} commitGB=${freeCommitGB()?.toFixed(2) ?? '-'} ===\n`);
 
             const record: StageRecord = state.stages[stage.id] = {
                 status: 'running',

@@ -79,6 +79,7 @@ const STOPS: [file: string, text: string, tool: StartTool][] = [
     ['scripts/route/morytania-prep.ts', 'no hammer in bank', 'hammer'],
     ['scripts/route/rune-axe.ts', 'no hammer in pack or bank', 'hammer'],
     ['packages/workers/src/bank-artisan/smithing.ts', 'no hammer in pack, worn or bank', 'hammer'],
+    ['scripts/route/fm-unlock.ts', 'no tinderbox in the pack or the bank', 'tinderbox'],
     ['packages/workers/src/bank-artisan/firemaking.ts', 'site requires an owned tinderbox', 'tinderbox'],
     ['packages/workers/src/bank-artisan/firemaking.ts', 'tinderbox unaffordable: budget', 'tinderbox'],
     ['packages/workers/src/bank-artisan/firemaking.ts', 'tinderbox shop observed empty', 'tinderbox'],
@@ -86,6 +87,7 @@ const STOPS: [file: string, text: string, tool: StartTool][] = [
     ['packages/workers/src/gather/knife-reset.ts', 'needs knife and normal logs', 'knife'],
     ['packages/workers/src/gather/fishing.ts', 'knife fishing needs a knife and logs', 'knife'],
     ['packages/workers/src/quest/legends-prep.ts', 'no slash weapon or knife in bank or worn', 'knife'],
+    ['scripts/route/lundail-laws.ts', 'no slash weapon or knife in the bank or worn', 'knife'],
     ['scripts/generated/quest-magearena.ts', 'web: no knife', 'knife'],
     ['scripts/generated/quest-ahoy.ts', 'no bucket for the slime', 'bucket'],
 ];

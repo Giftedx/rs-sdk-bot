@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { eatFirst, entryCheck, firstMeals, mealSlots, POISON_MEAL_HP } from '../src/quest/entry-check';
+import { eatFirst, entryCheck, firstMeals, mealSlots, POISON_MEAL_HP, spareRows } from '../src/quest/entry-check';
 
 const SALMON = 329;
 const at = (over: Partial<Parameters<typeof entryCheck>[0]> = {}) =>
@@ -47,6 +47,19 @@ test('a kit that fills the pack makes the account eat first, from the pack or wi
     expect(set).toBeGreaterThan(0);
     expect(set).toBeLessThan(sweep.indexOf('let walked = await findBank();'));
     expect(wait).toBeLessThan(sweep.indexOf('await openBankOrChest(s);', set));
+});
+
+test('a food that the quest hands in is no meal: the eater leaves it, so it would fill the slots of the kit', () => {
+    // Death Plateau hands in ten bread and ten trout. The pack holds them, and four slots are free for three rune stacks.
+    const TROUT = 333, BREAD = 2309, PIZZA = 2293, LAW = 563, DOSE = 175;
+    const need = new Map([[BREAD, 10], [TROUT, 10], [LAW, 2], [DOSE, 1]]);
+    const bank = [{ id: TROUT, count: 29 }, { id: PIZZA, count: 1 }, { id: SALMON, count: 6 }, { id: LAW, count: 97 }, { id: DOSE, count: 2 }];
+    const left = spareRows(bank, [{ id: LAW, count: 2 }], need);
+    expect(left).toEqual([{ id: PIZZA, count: 1 }, { id: SALMON, count: 6 }, { id: LAW, count: 95 }, { id: DOSE, count: 2 }]);
+    expect(firstMeals(left, 54, 90, 4).map(m => m.id)).toEqual([PIZZA, SALMON]);
+    expect(firstMeals(spareRows([{ id: TROUT, count: 29 }], [], need), 54, 90, 4)).toEqual([]);
+    const sweep = readFileSync(new URL('../src/quest/sweep.ts', import.meta.url), 'utf8');
+    expect(sweep).toContain('const left = spareRows(rows(), p.withdraw, need);');
 });
 
 test('a healthy account and a quest with no fight need nothing', () => {

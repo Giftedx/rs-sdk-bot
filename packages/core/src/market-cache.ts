@@ -17,8 +17,8 @@ export const MARKET_FILE = '.practice/market-all.json';
 export const MARKET_CACHE_MS = 30 * 60_000;
 export const MIN_TRADES = 3;
 
-// `base`: the item's base (shop) price; `want`: the units the open bids want; `sell`: the units offered for sale.
-export type MarketItem = { name: string; price: number | null; bid: number | null; ask: number | null; trades: number; base?: number; want?: number; sell?: number };
+// `base`: the item's base (shop) price; `want`: the units the open bids want, `wantValue`: their coins; `sell`: the units offered for sale.
+export type MarketItem = { name: string; price: number | null; bid: number | null; ask: number | null; trades: number; base?: number; want?: number; wantValue?: number; sell?: number };
 export type MarketQuote = { at: number; ask: number | null; bid: number | null; sell: number; trades?: number };
 // A dashboard and a fleet refresh can finish together. Each publishes a complete file through its own temporary path.
 export function writeMarketCache(base: string, items: Readonly<Record<number, MarketItem>>, at = Date.now()): void {
@@ -55,36 +55,40 @@ export function marketRows(items: readonly any[]): Record<number, MarketItem> {
         const trades = Number.isFinite(i.trades) ? i.trades : 0;
         out[i.id] = { name: String(i.name ?? ''), price: i.vwap != null && trades >= MIN_TRADES ? Number(i.vwap) : null, bid: i.bid ?? null, ask: i.ask ?? null, trades,
             ...(Number.isSafeInteger(i.basePrice) ? { base: i.basePrice } : {}), ...(Number.isSafeInteger(i.buyQuantity) ? { want: i.buyQuantity } : {}),
+            ...(Number.isSafeInteger(i.buyValue) && i.buyValue >= 0 ? { wantValue: i.buyValue } : {}),
             ...(Number.isSafeInteger(i.sellQuantity) && i.sellQuantity >= 0 ? { sell: i.sellQuantity } : {}) };
     }
     return out;
 }
 
 export const BIDS_FILE = '.practice/market-bids.json';
-type LotItem = { id: number; name: string; bid: number; want: number; margin: number };
+// `units` sell at `price` or more for certain, and the shelf holds them. `margin` is their average profit.
+type LotItem = { id: number; name: string; bid: number; want: number; price: number; units: number; margin: number };
 type Lot = { profile: string; value: number; items: LotItem[] };
-type Quote = { id: number; name: string; basePrice: number; bid: number | null; buyQuantity: number };
+type Quote = { id: number; name: string; basePrice: number; bid: number | null; buyQuantity: number; buyValue?: number };
+type Shelf = (profile: string, q: Quote) => readonly number[] | undefined;
 type Profiles = Record<string, { items: { re: RegExp }[] }>;
 // The shop-to-bid lots worth at least `floor` coins at the base price, by shop, the largest first.
 export function shopLots(items: Record<number, MarketItem>, profiles: Profiles,
-    scan: (profiles: Profiles, quotes: Quote[], minNet: number) => (LotItem & { profile: string })[],
-    value: (items: readonly { re: RegExp }[], quotes: Quote[]) => number, floor = 20_000, minNet = 50): Lot[] {
+    scan: (profiles: Profiles, quotes: Quote[], minNet: number, shelf?: Shelf) => (LotItem & { profile: string })[],
+    value: (items: readonly { re: RegExp }[], quotes: Quote[], cap?: number, shelf?: (q: Quote) => readonly number[] | undefined) => number,
+    floor = 20_000, minNet = 50, shelf: Shelf = () => undefined): Lot[] {
     const quotes: Quote[] = [], quoteById = new Map<number, Quote>();
     for (const idStr in items) {
         if (!Object.hasOwn(items, idStr)) continue;
         const m = items[idStr as any]!;
         if (m.base === undefined || m.want === undefined) continue;
         const id = Number(idStr);
-        const q: Quote = { id, name: m.name, basePrice: m.base, bid: m.bid && m.bid > 0 ? m.bid : null, buyQuantity: m.want };
+        const q: Quote = { id, name: m.name, basePrice: m.base, bid: m.bid && m.bid > 0 ? m.bid : null, buyQuantity: m.want, ...(m.wantValue !== undefined ? { buyValue: m.wantValue } : {}) };
         quotes.push(q);
         quoteById.set(id, q);
     }
-    const rows = scan(profiles, quotes, minNet), byProfile = new Map<string, LotItem[]>(), lots: Lot[] = [];
+    const rows = scan(profiles, quotes, minNet, shelf), byProfile = new Map<string, LotItem[]>(), lots: Lot[] = [];
     for (let i = 0; i < rows.length; i++) {
         const r = rows[i]!;
         let list = byProfile.get(r.profile);
         if (!list) { list = []; byProfile.set(r.profile, list); }
-        list.push({ id: r.id, name: r.name, bid: r.bid, want: r.want, margin: r.margin });
+        list.push({ id: r.id, name: r.name, bid: r.bid, want: r.want, price: r.price, units: r.units, margin: r.margin });
     }
     for (const [profile, mine] of byProfile) {
         const matchedQuotes: Quote[] = [];
@@ -92,7 +96,7 @@ export function shopLots(items: Record<number, MarketItem>, profiles: Profiles,
             const q = quoteById.get(mine[i]!.id);
             if (q) matchedQuotes.push(q);
         }
-        const v = value(profiles[profile]!.items, matchedQuotes);
+        const v = value(profiles[profile]!.items, matchedQuotes, undefined, q => shelf(profile, q));
         if (v >= floor) lots.push({ profile, value: v, items: mine });
     }
     return lots.sort((a, b) => b.value - a.value);

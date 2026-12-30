@@ -9,7 +9,7 @@ import type { RandomEventWatch } from '../randomevents';
 import type { startStatus } from '../status';
 import type { createTickRecorder } from '../tick-record';
 import { startStandWatch } from '../session-stand';
-import { startTickStallWatch } from '../tick-stall';
+import { LIVE_TICK_STALL_MS, startTickStallWatch } from '../tick-stall';
 import { waitUntil } from '../ticks';
 import type { FinishDetail, OpenBotOptions } from './rules';
 
@@ -127,9 +127,9 @@ export function stopSessionMonitors(s: Session): void {
 
 /** Attaches a tick-stall watch that disarms automatically when `s.ended` settles or `closeWithin` closes `s`. */
 export function attachTickStallWatch(
-    s: Pick<Session, 'onTick' | 'ended'>,
+    s: Pick<Session, 'onTick' | 'ended' | 'tickIdleMs'>,
     onStall: (detail: string) => void,
-    opts?: Parameters<typeof startTickStallWatch>[2],
+    opts: Parameters<typeof startTickStallWatch>[2] = s.tickIdleMs === undefined ? {} : { ms: LIVE_TICK_STALL_MS },
 ): { stop(): void } {
     let watch: { stop(): void } | undefined;
     watch = startTickStallWatch(s, reason => {

@@ -59,7 +59,7 @@ import { clearShelfWaits, isContestedWait, offlineWaitMs, parseWaitOffline, prac
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
-import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
+import { FAVOUR_QUEST_ITEMS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { loadIronmanActivities, TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
 import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabCoins, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
@@ -73,14 +73,15 @@ import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP } from './plan-stages';
+import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
+import { ingredientsLeft, readTreasure, TREASURE_VARPS } from '../../packages/workers/src/quest/treasure';
 import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -128,6 +129,8 @@ export interface AccountView {
     guildShelf?: Readonly<Record<number, number>>;
     /** True when the Ardougne Gem Merchant holds no ruby by the last recorded look; set for the legends-quest row. */
     rubySoldOut?: boolean;
+    /** What Eblis still wants in the started Desert Treasure, by item id (treasure.ts ingredientsLeft); only a login shows it. */
+    eblisWants?: ReadonlyMap<number, number>;
     /** The account's tile, for the boat fares of a coin quote. */
     pos?: { x: number; z: number; level: number };
     /** The last observed bank alone, for observedAccountView: a session view with no bank read adds its own pack. */
@@ -264,6 +267,7 @@ export function observedAccountView(current: AccountView | null, status: Account
         completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
         ...(current.pos ? { pos: current.pos } : {}),
         ...(current.hp ? { hp: current.hp } : {}),
+        ...(current.eblisWants ? { eblisWants: current.eblisWants } : {}),
     };
     // The session's pack and worn items are newer than the status row's: a quest reward lands in the pack after the
     // last status (practice chain 50228336110: Doric's 180 coins, then waterfall saw only the 25 banked). Keep the
@@ -618,6 +622,32 @@ export function kitRunesStep(step: RowStep, view: AccountView | null): RowStep {
     if (!step.runesNeeded || !view?.bankObserved || !view.ownedCounts) return step;
     const short = Object.entries(step.runesNeeded).map(([id, n]) => [id, n - (view.ownedCounts!.get(Number(id)) ?? 0)] as const).filter(([, n]) => n > 0);
     return short.length ? { ...step, text: `${step.text} FISH_KIT_RUNES=${short.map(([id, n]) => `${id}:${n}`).join(',')}` } : step;
+}
+
+/** The units of a step's items that the account owns. */
+export const countOwned = (step: RowStep, view: AccountView | null): number => (step.skipIfOwnedIds ?? []).reduce((n, id) => n + (view?.ownedCounts?.get(id) ?? 0), 0);
+/** What Eblis still wants, from the varps of a login. */
+export function eblisWants(word: (varp: number) => number | undefined): ReadonlyMap<number, number> | undefined {
+    const [main, a, b] = [word(TREASURE_VARPS.main), word(TREASURE_VARPS.bits), word(TREASURE_VARPS.bits2)];
+    return main === undefined || a === undefined || b === undefined ? undefined : new Map(ingredientsLeft(readTreasure(main, a, b)).map(g => [g.id, g.count]));
+}
+/** The item of a step that makes all of one good for Eblis. */
+export const eblisGood = (step: RowStep): number | undefined => (step.quest === TREASURE_QUEST && step.needsAll ? step.skipIfOwnedIds?.[0] : undefined);
+/**
+ * A goods step of Desert Treasure for what is still missing. In the started quest it makes only the rest that Eblis wants, and
+ * the grove trip cuts no log that the bank already holds.
+ */
+export function eblisGoodsStep(step: RowStep, view: AccountView | null): RowStep {
+    const id = eblisGood(step);
+    if (id === undefined || !view) return step;
+    const left = view.eblisWants?.get(id), { skipIfStarted: _, ...open } = step;
+    // The nails trip counts two nails a bar.
+    const goods: RowStep = left ? {
+        ...open, skipIfOwnedMin: left,
+        text: step.text.replace(/(steel-nails\.ts )\d+/, `$1${2 * left}`).replace(/(KEEP_MOLTEN_GLASS=)\d+/, `$1${left}`),
+    } : step;
+    const short = goods.skipIfOwnedMin! - (view.bank?.counts.get(id) ?? 0);
+    return short > 0 ? { ...goods, text: goods.text.replace(/( woodcutting yews \d+ )\d+/, `$1${short}`) } : goods;
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
@@ -1207,6 +1237,7 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
+const IRON_BAR = 2351;
 /**
  * The supply steps that a row plays again for a quest that lost its steel nails, or none. A sail to Crandor takes the 12
  * nails and wrecks the ship (dragonslayer_ned.rs2), so a lost Elvarg fight needs a second set, and no shop or spawn has
@@ -1217,6 +1248,18 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
     const at = steps.findIndex(s => sweepQuestName(s.text) === sweepQuestName(text)), quest = steps[at]?.quest;
     const supply = quest ? steps.slice(0, at).filter(s => s.quest === quest && !sweepQuestName(s.text)) : [];
     return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
+}
+/**
+ * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
+ * quest without one fails the same way on each try. Before the quest starts, the empty bank is enough. After a start the
+ * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one.
+ */
+export function ironBarStep(text: string, view: AccountView | null | undefined, result?: string): string | null {
+    const quest = IRON_BAR_QUESTS.find(q => q.step.test(text))?.quest.toLowerCase();
+    if (!quest || !view?.bankObserved || !view.ownedCounts || view.completeQuests.has(quest) || (view.ownedCounts.get(IRON_BAR) ?? 0) > 0) return null;
+    if (result === undefined) return view.startedQuests?.has(quest) ? null : IRON_BAR_STEP;
+    if (/\bmend the pillar\b/.test(result)) return `${IRON_BAR_STEP} PACK_KEEP=${FAVOUR_QUEST_ITEMS.map(id => `${id}:1`).join(',')}`;
+    return new RegExp(`\\bmissing (?:\\d+:\\d+,\\s*)*${IRON_BAR}:\\d`).test(result) ? IRON_BAR_STEP : null;
 }
 /**
  * What the account lacks for the next try, in hitpoints: three quarters of its hitpoints (entry-check.ts ENTRY_HP) and
@@ -2563,7 +2606,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
     let fightTries = 0;
-    let nailTries = 0, toolTries = 0;
+    let nailTries = 0, toolTries = 0, barTries = 0;
     /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
     const dropEndedLogin = async (): Promise<void> => {
         if (!activeSession || !activeEnded) return;
@@ -2612,6 +2655,19 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 return restOffline(result, offlineWaitMs(wait));
             }
         };
+        /** Makes the iron bar of a quest that has none. When that fails, the result of the quest itself stands. */
+        const makeBar = async (failed?: string): Promise<boolean> => {
+            const make = barTries < FIGHT_TRIES ? ironBarStep(text, observedView(), failed) : null;
+            if (!make) return false;
+            barTries++;
+            emit(`PLAN_ROW_IRON_BAR ${JSON.stringify({ stage: stage.id, step: text, try: barTries, make })}`);
+            return runStep(make).then(() => true, error => {
+                if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+                emit(`PLAN_ROW_IRON_BAR_FAILED ${JSON.stringify({ stage: stage.id, error: error.message.slice(0, 200) })}`);
+                return false;
+            });
+        };
+        await makeBar();
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -2655,6 +2711,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             });
             if (got) return runStep(text, step, farms, attempt);
         }
+        if (!stepResultOk(step, result) && await makeBar(result)) return runStep(text, step, farms, attempt);
         const login = activeEnded ? null : activeSession;
         const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);
         if (retry) {
@@ -2695,12 +2752,15 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const session = activeEnded ? null : activeSession;
         if (!session) return null;
         const bank = session.bankObservation?.();
-        return withShelf(parseStatusView({
+        const seen = withShelf(parseStatusView({
             name: session.name, skills: session.sdk.getState()?.skills?.map(k => ({ name: k.name, xp: session.sdk.getSkillXp(k.name), level: k.baseLevel, currentLevel: k.level })),
             quests: questFlags((session as { client?: unknown }).client),
             inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
             pos: (p => p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined)(session.sdk.getState()?.player),
         }, ctx.account));
+        const vars = (session as { client?: { var?: ArrayLike<number> } }).client?.var;
+        const wants = seen?.startedQuests?.has(TREASURE_QUEST.toLowerCase()) ? eblisWants(varp => vars?.[varp]) : undefined;
+        return seen && wants ? { ...seen, eblisWants: wants } : seen;
     };
     const observedView = () => observedAccountView(sessionView(), view());
     // A session with no confirmed logout stood alone in the world, where a death empties the pack, and the status row
@@ -2779,7 +2839,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const decideStep = (i: number) => {
         const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.trains || rowSteps[i]!.skipAtLevel || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || rowSteps[i]!.skipIfOwnedIds?.length || rowSteps[i]!.needsOwnedId !== undefined || rowSteps[i]!.skipIfOwnedCovers || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' || row === 'fletch-banked-willows' || row === 'rc-fire-yanille' ? observedView() : view();
         const step = row === 'rc-fire-yanille' ? runecraftGuildStep(rowSteps[i]!, stepView)
-            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(kitRunesStep(rowSteps[i]!, stepView), stepView), stepView), stepView);
+            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(kitRunesStep(eblisGoodsStep(rowSteps[i]!, stepView), stepView), stepView), stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
         if (skipQuests.length && activeSession && !activeEnded) {
@@ -2796,6 +2856,27 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             if (p.held) return skip(p.why);
         }
         return { step, stepView, run: true, why: d.why, provisioning };
+    };
+    /** Opens a login that shows what Eblis still wants, once a row. */
+    let eblisAsked = false;
+    const learnEblisWants = async (step: RowStep, stepView: AccountView | null): Promise<boolean> => {
+        if (eblisAsked || eblisGood(step) === undefined || !stepView?.startedQuests?.has(TREASURE_QUEST.toLowerCase())) return false;
+        eblisAsked = true;
+        if (!activeSession || activeEnded) await openAndRead();
+        emit(`PLAN_ROW_EBLIS_WANTS ${JSON.stringify({ stage: stage.id, left: [...(observedView()?.eblisWants ?? [])] })}`);
+        return true;
+    };
+    /** Plays a needsAll step again while each run adds some, and ends the row at a run that adds none. */
+    const finishCount = async (i: number, before: AccountView | null): Promise<void> => {
+        for (let had = countOwned(rowSteps[i]!, before); rowSteps[i]!.needsAll && activeSession && !activeEnded;) {
+            const next = decideStep(i), have = countOwned(next.step, next.stepView);
+            if (!next.run || !next.stepView?.bankObserved) return;
+            const line = JSON.stringify({ stage: stage.id, step: next.step.text, have, of: next.step.skipIfOwnedMin });
+            if (have <= had) throw new Error(`PLAN_ROW_STEP_SHORT ${line}`);
+            emit(`PLAN_ROW_STEP_SHORT ${line}`);
+            had = have;
+            await runStep(next.step.text, next.step);
+        }
     };
     // A row whose every step skips on this view has no work: no bank pass, no coin farm (also none for a later row's
     // coins), and the loop reuses these decisions.
@@ -3069,6 +3150,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             // An idle row's steps change nothing between them, so the decisions made before the farm stand.
             let decision = idle ? firstDecisions[i]! : decideStep(i);
             if (!idle && decision.run && await learnQuestStage(decision.step, decision.stepView)) decision = decideStep(i);
+            if (!idle && !decision.run && await learnEblisWants(decision.step, decision.stepView)) decision = decideStep(i);
             const { step, stepView, run: runs, why, provisioning } = decision;
             if (!runs) {
                 skipped++;
@@ -3112,6 +3194,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             }
             try {
                 await runStep(carryStep(step.text, carried), step);
+                await finishCount(i, stepView);
             } finally {
                 if (prevChainNext === undefined) delete process.env.QUEST_CHAIN_NEXT;
                 else process.env.QUEST_CHAIN_NEXT = prevChainNext;

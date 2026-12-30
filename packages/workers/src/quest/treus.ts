@@ -141,6 +141,13 @@ export function treusReserve(hp: number, pack: readonly {id: number; count: numb
     return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
 }
 
+/**
+ * The meals that the Treus fight still lacks. A pack that carries the start reserve lacks none, whatever its count: the
+ * preparation at Canifis goes on with such a pack (morytania-prep.ts treusMealsCarry), so the sweep takes it too.
+ */
+export const treusMealsShort = (short: number, hp: number, pack: readonly { id: number; count: number }[]): number =>
+    short > 0 && treusReserve(hp, pack, true).leave ? short : 0;
+
 // The damage that the owned food must cover without a trip for more. 33 won fights took 152 at most. Two hosted fights took
 // 131 and 134 while the ghost lost 81 of its 100 Hitpoints (cut sweep 51837585403, seed 9), so about 165 to its end.
 export const TREUS_WORST_DAMAGE = 165;

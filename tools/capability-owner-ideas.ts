@@ -194,7 +194,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: "Codex sessions: they do not read Claude memory", kind: "need-kind", files: [] },
             { place: "0 of 125 Codex spawn_agent briefs name a gate item (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md))", kind: "need-kind", files: [] },
             { place: "Coordinator start_session and Agent briefs: no generated brief, so a brief narrows the scope (spotter brief, why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) C1)", kind: "need-kind", files: [] },
-            { place: "No check that two parallel sessions do not edit the same file other than a manual gh pr list", kind: "need-kind", files: [] },
             { place: "Cloud and Antigravity sessions: no record reaches them", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-13", next: "The coordinator's next start_session brief",
@@ -1010,13 +1009,12 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we want to be able to be highly flexible, fast, optimized and synergistic. we want clear meaningful progress across all goals smartly all being worked on across codex cloud, claude code cloud and whatever im running locally", source: "owner, 11 messages on 3 days; owner-ideas audit" }],
         words: ["multi-agent work coordinated through GitHub: one change, one branch, one PR", "dev-workflow-ci"],
         scope: "All agents on every provider and side (local, cloud, claude-cloud, claude-cloud-2) and all their branches and PRs.",
-        served: "`packages/fleet/src/cloud-side.ts` and `scripts/cloud-launch.ts` (cloud sides); `packages/core/src/fleet-assign.ts` and `fleet/owners.json` (side ownership); `tools/now.ts` (checkout state).",
-        modules: ["packages/fleet/src/cloud-side.ts", "scripts/cloud-launch.ts", "packages/core/src/fleet-assign.ts", "tools/now.ts"],
+        served: "`packages/fleet/src/cloud-side.ts` and `scripts/cloud-launch.ts` (cloud sides); `packages/core/src/fleet-assign.ts` and `fleet/owners.json` (side ownership); `tools/now.ts` (checkout state); `tools/branch-overlap.ts` (the open PRs that conflict with a branch or change the files of a row, printed when a hosted run starts).",
+        modules: ["packages/fleet/src/cloud-side.ts", "scripts/cloud-launch.ts", "packages/core/src/fleet-assign.ts", "tools/now.ts", "tools/branch-overlap.ts"],
         places: [
-            { place: "no check enforces one branch per change or file ownership across open PRs (gh pr list is a manual step)", kind: "tool", files: [] },
             { place: "no tool tracks the best parts of other agents' branches", kind: "tool", files: [] },
         ],
-        check: "bun tools/brief.ts OI-69", next: "A file-overlap check against other open PRs in the changes job of.github/workflows/ci.yml.",
+        check: "bun tools/brief.ts OI-69", next: "Run tools/branch-overlap.ts before a merge.",
     },
     {
         id: "OI-70", title: "manage Wilderness risk against reward", harm: 22,
@@ -1649,7 +1647,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/fleet/src/swarm-stop.ts`; `packages/core/src/practice-paths.ts` (findStopFile); the stop-file line of `tools/now.ts`; `packages/core/src/fleet-assign.ts` (openBot refuses other sides); `packages/core/src/fleet.ts` (leases); `AGENTS.md` \"Several agents\".",
         modules: ["packages/fleet/src/swarm-stop.ts", "packages/core/src/practice-paths.ts", "tools/now.ts", "packages/core/src/fleet-assign.ts", "packages/core/src/fleet.ts", "AGENTS.md"],
         places: [
-            { place: "Files and worktrees: ownership between sessions only by a manual gh pr list", kind: "need-kind", files: [] },
+            { place: "Files and worktrees: tools/branch-overlap.ts sees only branches with an open pull request", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-116", next: "tools/now.ts open PRs line",
     },
