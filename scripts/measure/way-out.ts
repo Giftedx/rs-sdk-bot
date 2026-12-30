@@ -22,13 +22,15 @@ import { pointBotAt } from '../../packages/practice/src/rehearse/env';
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('launch-rehearsal.ts edits its checkout: run it on a clean hosted runner');
 const root = resolve(import.meta.dir, '..', '..'), arg = (flag: string, other: string) => { const i = process.argv.indexOf(flag); return i < 0 ? other : process.argv[i + 1]!; };
 /** One start of the job: its args after the names, its settings, and what the harness does before it (`shelf`: the empty shelf, `die`: seconds from the start of the row to the death, `stop`: seconds from the death to the stop file). */
-interface Start { args: readonly string[]; env?: Record<string, string>; shelf?: number; refill?: boolean; die?: number; stop?: number }
+interface Start { args: readonly string[]; env?: Record<string, string>; shelf?: number; refill?: boolean; die?: number; stop?: number; stopAfter?: readonly [line: string, seconds: number] }
 interface Part { minutes: number; row: string; save: string; without?: readonly number[]; starts: readonly Start[] }
 const MM = 'plan-18-monkey-madness', GRAIL = 'plan-32-holy-grail', RESUME = ['--resume'], mark = (stage: string, n: number) => ['--retry-repeat', `${stage}:${n}`];
 const SWORDS = [1329, 1331, 1333, 35];
-const BAR_STEPS = 'scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 ORE_PROFILE=gold ORE_SITE=gold-alkharid|scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORDER_MODE=exact';
+const ORE = '444:1 scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 ORE_PROFILE=gold ORE_SITE=gold-alkharid', BAR = '2357:1 scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORDER_MODE=exact';
+const FIRST = { PLAN_ROW_FIRST: `${MM}:1|${ORE}|${BAR}` };
 const PARTS: Record<string, Part> = {
-    1: { minutes: 150, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: { PLAN_ROW_FIRST: `${MM}|${BAR_STEPS}` } }] },
+    1: { minutes: 170, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: { PLAN_ROW_FIRST: `${MM}:1|${ORE} EAT_GUARD=0|${BAR}` } },
+        { args: [...RESUME, ...mark(MM, 2)], env: FIRST, stopAfter: ['PLAN_ROW_FIRST .*mining ore.*"run":true', 60] }, { args: [...RESUME, ...mark(MM, 3)], env: FIRST, stopAfter: ['PLAN_ROW_FIRST_DONE', 420] }, { args: [...RESUME, ...mark(MM, 4)], env: FIRST }] },
     2: { minutes: 170, row: GRAIL, save: 'row-32', without: SWORDS, starts: [{ args: RESUME, shelf: 1329 }, { args: [...RESUME, ...mark(GRAIL, 1)], refill: true }] },
     3: { minutes: 100, row: GRAIL, save: 'row-32', starts: [{ args: RESUME, die: 150, stop: 60 }, { args: [...RESUME, ...mark(GRAIL, 1)] }] },
     4: { minutes: 170, row: GRAIL, save: 'row-32', without: SWORDS, starts: [{ args: RESUME, shelf: 1329 }, { args: ['--stage', 'plan-28-tourist-trap', ...mark(GRAIL, 1)], refill: true }, { args: [...RESUME, ...mark(GRAIL, 2)] }] },
@@ -52,14 +54,6 @@ edit('scripts/ironman-live-run/ready-rows.json', t => {
     j.orders[ORDER] = { practice: 'rehearsal', cuts: (JSON.parse(readFileSync(join(root, 'packages/planner/src/ironman-seeds.json'), 'utf8')) as { cuts: Record<string, string[]> }).cuts[ORDER] };
     return JSON.stringify(j, null, 1) + '\n';
 });
-// The proposed setting: the job names a row and the steps that go before it, once for each start of the job.
-edit('scripts/ironman-live-run/plan-row-live.ts', t => t.replace(/^    const underWay = info\.spec\.steps\.some/m, `    const [firstOf, ...firstSteps] = (process.env.PLAN_ROW_FIRST ?? '').split('|');
-    if (firstOf === stage.id) {
-        delete process.env.PLAN_ROW_FIRST;
-        for (const text of firstSteps) { emit('PLAN_ROW_FIRST ' + text); await runStep(text); }
-        curView = view();
-    }
-$&`));
 say('registered', name);
 const out = join(root, '.practice', 'route-chain', 'ironman-plan-stages', `seed-${seed}`, 'launch');
 mkdirSync(out, { recursive: true });
@@ -111,7 +105,7 @@ try {
         say(`start ${start}`, cmd.join(' ').replaceAll(name, 'NAME'));
         const child = Bun.spawn(cmd, { cwd: root, env: env as Record<string, string>, stdout: fd, stderr: fd });
         const stop = (why: string) => { asked = Date.now(); for (const f of stops) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, `way out: ${why}\n`); } say('stop file', why); };
-        let asked = 0, row = '', since = 0, beat = Date.now(), armed = false, died = 0;
+        let asked = 0, row = '', since = 0, beat = Date.now(), armed = false, died = 0, lineAt = 0;
         const timer = setInterval(() => {
             const text = readFileSync(log, 'utf8'), now = [...text.matchAll(/>>> Starting (plan-[\w-]+)/g)].at(-1)?.[1] ?? '';
             if (now !== row) { row = now; since = Date.now(); say('row', row); }
@@ -120,6 +114,9 @@ try {
             if (row === last || Date.now() > end) { over = row === last ? 'the row passed' : 'the time is over'; stop(over); return; }
             if (s.die && !armed && row === part.row && /^PLAN_ROW_STEP_START/m.test(text) && Date.now() - since > s.die * 1000) { armed = true; writeFileSync(dieFile, low); say('act', 'die'); }
             if (armed && !died && !existsSync(dieFile)) died = Date.now();
+            const seen = s.stopAfter && [...text.split('\n')].some(l => new RegExp(s.stopAfter![0]).test(l));
+            if (seen && !lineAt) lineAt = Date.now();
+            if (s.stopAfter && lineAt && Date.now() - lineAt > s.stopAfter[1] * 1000) stop(`a stop ${s.stopAfter[1]} s after ${s.stopAfter[0]}`);
             if (died && s.stop && Date.now() - died > s.stop * 1000) stop('a planned hold after the death');
         }, 1_000);
         const code = await child.exited;
