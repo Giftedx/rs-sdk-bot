@@ -15,6 +15,8 @@ const SITES: Record<string, { spot: { x: number; z: number }; box: readonly [num
     'moss-giant': { spot: { x: 2555, z: 3405 }, box: [2543, 3395, 2563, 3416], hp: { 112: 60 } },
     'falador-guard': { spot: { x: 2961, z: 3386 }, box: [2946, 3375, 2972, 3402], hp: { 9: 22 } },
     'ardougne-guard': { spot: { x: 2660, z: 3306 }, box: [2645, 3295, 2672, 3322], hp: { 32: 22 } },
+    // The room of three beside the blue dragon camp, away from the grown dragons (slayer-training.ts SLAYER_CAMPS).
+    'baby-dragon': { spot: { x: 2896, z: 9766 }, box: [2885, 9757, 2908, 9778], hp: { 52: 50 } },
     'hill-giant': { spot: { x: 3113, z: 9831 }, box: [3094, 9822, 3127, 9855], hp: { 117: 35 } },
 };
 const [bot, name = '', ...args] = process.argv.slice(2);
