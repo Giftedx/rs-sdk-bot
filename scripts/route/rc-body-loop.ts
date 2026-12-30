@@ -113,7 +113,7 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
         await fromBank(q, async () => { await castTeleport(s, FALADOR, () => false); });
     });
     const r = await runRuneBankCraft(s, 99, { altar, essenceTarget: essence, cap: left() });
-    if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : 'craft failed'}`);
+    if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : `craft failed ${JSON.stringify(r.ledger)}`}`);
     return essence;
 }
 
