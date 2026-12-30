@@ -624,6 +624,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, { id: 1893, count: 4 }, ...(mode === 'worn-cheese' ? [] : [{ id: 1985, count: 1 }])] },
       pass: (s: string) => ok(s) && (mode === 'gather') === /^QUEST_SWEEP_GATHER .*"item":1059,.*"held":1/m.test(s)
         && (mode === 'worn-cheese') === /^QUEST_SWEEP_GATHER .*"item":1985,.*"held":1/m.test(s) } as BenchCase)),
+    // The pack that a sweep chain brings from Hazeel Cult: with the armour that the suit takes off, no slot is left for the
+    // bones. With the leg armour too, no slot is left for the cattle prod before them.
+    ...([['full-pack', 12, []], ['full-pack-prod', 13, [{ id: 1067, count: 1, slot: 7 }]]] as const).map(([name, trout, legs]): BenchCase => ({
+      key: `extra:sweep-sheepherder-${name}`, script: 'scripts/generated/quest-sheepherder.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
+      scriptArgs: [], presetConfig: { ...PRESETS.quest_sheepherder!, equipment: [{ id: 1115, count: 1, slot: 4 }, { id: 1329, count: 1, slot: 3 }, ...legs],
+        inventory: [{ id: 995, count: 2165 }, { id: 1359, count: 1 }, { id: 975, count: 1 }, { id: 563, count: 7 }, { id: 556, count: 25 },
+            ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 })), ...Array.from({ length: trout }, () => ({ id: 333, count: 1 }))] },
+      pass: ok })),
     // Live HaggisAgain after the stall of sheep 4: three bones, the feed and the suit in the pack, so no walk to Halgrive.
     { key: 'extra:sweep-sheepherder-last-sheep', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'sheepherder'],
