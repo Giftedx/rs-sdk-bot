@@ -56,7 +56,7 @@ import {
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsWallRunesShort, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -568,6 +568,9 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         expect(legendsTrialGoodsLost('B', count(kitB))).toBeNull();
         expect(legendsTrialGoodsLost('B', count(kitB), 56, true)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0, earth: 1 });
         expect(legendsTrialGoodsLost('B', count({ ...kitB, [LEGENDS_ITEMS.earth]: 1 }), 56, true)).toBeNull();
+        // A shelf without one of them stops the trip there, not at the wall.
+        expect(legendsWallRunesShort(count(kitB))).toEqual(['Earth']);
+        expect(legendsWallRunesShort(() => 1)).toEqual([]);
         const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.hammer, amount: 1 });

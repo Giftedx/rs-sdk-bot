@@ -186,6 +186,9 @@ export const LEGENDS_RUNE_WALL: ReadonlyMap<number, number> = new Map([
 ]);
 /** The same runes by item name, for the walks that pass a bank while they lie in it (walk-leg.ts withWalkHold). */
 export const LEGENDS_WALL_HOLD = { soulrune: 1, mindrune: 1, earthrune: 1, lawrune: 2 } as const;
+/** The soul, mind and earth rune that the wall still needs and the account does not own. */
+export const legendsWallRunesShort = (count: (id: number) => number): string[] =>
+    ([['Soul', LEGENDS_ITEMS.soul], ['Mind', LEGENDS_ITEMS.mind], ['Earth', LEGENDS_ITEMS.earth]] as const).filter(([, id]) => count(id) === 0).map(([name]) => name);
 // Two laws open the wall. The gate, altar visits and final Camelot trip share four more.
 export const LEGENDS_LAWS = 6;
 // The Ardougne Teleport out of the Yanille dungeon after the lockpick (legends-prep.ts needExitTele).

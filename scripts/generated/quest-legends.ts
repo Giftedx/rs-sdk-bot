@@ -839,7 +839,8 @@ try {
     const segBFilled = async () => {
         if (q.has(ITEM.book)) await segBFight();
         else if (inGemRoom() || legendsKitHeld('B', owns)) await segBCave(true);
-        else await segBWallResume();
+        // Beside the Magic Guild the run came for the runes of the wall and waited for their shelf (legendsTrialGoodsAgain).
+        else await segBWallResume(q.near(2599, 3088, 20));
     };
     const inGemRoom = () => inLegendsGemRoom({ x: x(), z: z() }) && inCave();
     const doorOffered = () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Yes, I'll go through!$/.test(o.text));

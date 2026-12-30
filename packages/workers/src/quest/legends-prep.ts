@@ -70,6 +70,7 @@ import {
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
     LEGENDS_WALL_HOLD,
+    legendsWallRunesShort,
     legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
@@ -2748,6 +2749,8 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE
         if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
         const runes = legendsRunesShort(id => bank[id] ?? 0);
         await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, lost.earth, 0, runes.air, lost.lockpick, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        const short = wallRunes ? legendsWallRunesShort(id => q.cnt(id) + (bank[id] ?? 0)) : [];
+        if (short.length) await q.fail(`legends-prep Magic Store Owner ${short.join(', ')} rune shelf drained (${waitOfflineText(300)})`);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
     if (lost.orb || lost.charge) {
