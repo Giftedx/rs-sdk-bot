@@ -19,7 +19,7 @@ import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
   checkReceiptPartners, hostedSdkBytes, proofSettings, questTarget, resolvePlanRoute, resolveQualificationMode, scoreBoards,
-  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target,
+  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target, checkLatePoints
 } from './ironman-receipts';
 
 test('the public proof includes start and every scheduled activity in order', () => {
@@ -1180,6 +1180,24 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
   } finally {
     fx.cleanup();
   }
+});
+
+test('saved points may lag only behind a quest that the journal ended, and the next checkpoint must count exactly them', () => {
+  const row = (stage: string, ...lines: string[]) => [`PLAN_ROW_START {"stage":"${stage}"}`, ...lines, `STAGE_STATE {"stage":"${stage}"}`];
+  const journal = 'QUEST_END_BY_JOURNAL {"quest":"Black Knight\'s Fortress","tick":14406}';
+  const log = [...row('plan-53', journal), ...row('plan-54', journal), ...row('plan-55')].join('\n');
+  const count = (before: number, qp: number, playtime: number) => ({ before, qp, playtime, playtimeMs: playtime * LIVE_TICK_MS });
+  const paid = { ...count(96, 97, 95449), earlier: [count(89, 93, 93156), count(93, 96, 94177)] };
+  const points = (questClock: typeof paid | null) => [{ stage: 'plan-54', playtime: 93714 }, { stage: 'plan-55', playtime: 95564, questClock }];
+  expect(() => checkLatePoints(log, points(paid), 0, 93, 96)).not.toThrow();
+  // Another row's journal line, no later checkpoint, no count, or a count of other points is no proof.
+  expect(() => checkLatePoints(log.replace(`plan-54"}\n${journal}`, 'plan-54"}'), points(paid), 0, 93, 96)).toThrow('no quest ended by the journal');
+  expect(() => checkLatePoints(log, points(paid).slice(0, 1), 0, 93, 96)).toThrow('no later checkpoint');
+  expect(() => checkLatePoints(log, points(null), 0, 93, 96)).toThrow('no later checkpoint');
+  for (const [saved, logged] of [[93, 97], [92, 96], [93, 95], [89, 93]] as const) {
+    expect(() => checkLatePoints(log, points(paid), 0, saved, logged)).toThrow('the next count is not');
+  }
+  expect(() => checkLatePoints(log, points({ ...paid, earlier: [count(93, 95, 94177), count(95, 96, 94200)] }), 0, 93, 96)).toThrow('the next count is not');
 });
 
 test('multi-relog segment brackets questPublication at transition relogs and segment-start under-stamping is rejected', () => {
