@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, CLAIM_LEAD_MS, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, endDeadLogin, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
 
 test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
     let near = false, up = false;
@@ -37,6 +37,38 @@ test('a contested wait ends early for the fleet claim, and the login holds the r
     up = true;
     await held;
     past();
+});
+
+describe('endDeadLogin', () => {
+    const login = (isDead = false) => {
+        const ticks = new Set<() => void>();
+        const s = {
+            sdk: { getState: () => ({ player: { isDead } }) },
+            onTick: (fn: () => void) => { ticks.add(fn); return () => ticks.delete(fn); },
+        } as unknown as Session;
+        return { s, tick: () => { for (const fn of [...ticks]) fn(); } };
+    };
+
+    test('a second try gets a new login after the watch of the old one started its recovery', async () => {
+        const { s, tick } = login();
+        const order: string[] = [];
+        let run: Promise<string> | undefined;
+        const end = endDeadLogin(s, 'RESULT fail died during walk 2542,9810 at=2544,9826,0 ticks=629', async () => { order.push('logout'); }, () => run);
+        await Bun.sleep(1);
+        tick();
+        await Bun.sleep(1);
+        expect(order).toEqual([]);
+        run = Promise.resolve('skip-too-far');
+        order.push('recovery');
+        tick();
+        expect(await end).toBe(true);
+        expect(order).toEqual(['recovery', 'logout']);
+    });
+
+    test('a failure without a death keeps the login', async () => {
+        const logout = async () => { throw new Error('no logout'); };
+        expect(await endDeadLogin(login().s, 'RESULT fail stop=hp-floor hpMin=9 died=false', logout, () => undefined)).toBe(false);
+    });
 });
 
 test('release all three unbankable toads once, only after the quest is complete', async () => {

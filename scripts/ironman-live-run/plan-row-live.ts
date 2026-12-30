@@ -20,7 +20,7 @@ import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
-    BORROWED_FROM, borrowedFrom, setRelogHook, settle, settleTargets, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, deathRecoveryOf, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions } from '../../packages/core/src/host';
@@ -1070,6 +1070,20 @@ export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, s
     if (!await ctx.settle([session], true, `wait-offline logout (${stage})`)) {
         throw new Error(`PLAN_ROW_WAIT_LOGOUT_UNCONFIRMED ${stage}`);
     }
+}
+
+/** Ticks in which the watch of a login (bot/open.ts) sees a death that a step reports. */
+const DEATH_SEEN_TICKS = 10;
+/**
+ * Logs a login out after a death and tells if there was one. The watch of the login waits for the respawn, recovers the
+ * items and then stops the session, so a step that starts on this login ends with `worker finished: died`.
+ */
+export async function endDeadLogin(s: Session, result: string, logout: () => Promise<void>, recovery = deathRecoveryOf): Promise<boolean> {
+    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !/\bdied\b(?!=false)/.test(result)) return false;
+    // A logout before the watch sees the death would skip the item recovery.
+    await waitUntil(s, () => !!recovery(s), { timeoutTicks: DEATH_SEEN_TICKS }).catch(() => false);
+    await logout();
+    return true;
 }
 
 /** Waits logged out and checks for an abort each second. */
@@ -2316,6 +2330,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const next = stepResultOk(step, result) ? 'ok' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
+            // The next try, or the next step, needs a new login after a death.
+            const dead = activeEnded ? null : activeSession;
+            if (dead && await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id))) {
+                activeSession = null;
+                activeEnded = false;
+            }
             if (next === 'on') return;
             // After a flee, the quest guard would retreat again at its first check.
             const meals = healStep(view());
