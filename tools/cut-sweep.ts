@@ -82,12 +82,6 @@ export function cutPlan(rows: readonly string[], uncutOf: (row: string) => numbe
     });
 }
 
-/** One line for each asked row that got no cut: cutPlan drops a short one, and liveCuts one with no live stage. */
-export const leftOutLines = (words: readonly string[], cuts: readonly Cut[], uncutOf: (row: string) => number | undefined, seed: number | null, live?: string): string[] =>
-    [...new Set(words.map(rowOf))].filter(row => !cuts.some(c => c.row === row))
-        .map(row => `CUT_LEFT_OUT ${row}${seed === null ? '' : ` s${seed}`}: ${live ? `no live stage of ${live}` : `${uncutOf(row)} ticks uncut, below ${MIN_ROW_TICKS}`}`);
-export const leftOutOf = (log: string): string[] => [...log.matchAll(/(?:^|\s)(CUT_LEFT_OUT \S.*?)\s*$/gm)].map(m => m[1]!);
-
 const cutWork = (c: Cut) => (c.tasks ? (c.tick ?? 0) + 3_000 * c.tasks : c.uncut ?? 0) + CUT_START_TICKS;
 
 /** Shard `index` of `count`: the longest cut goes to the shard with the least work, the same way on each runner. */
@@ -275,10 +269,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
     const { probeStart } = args.without ? await import('../scripts/measure/route-chain') : { probeStart: null };
     const uncut = uncutTicks(report, JSON.parse(readFileSync(join(root, 'scripts/ironman-live-run/practice-ticks.json'), 'utf8')) as PracticeRowTicks);
     const stages = args.live ? liveStagesOf(args.live) : null;
-    const planned = stages ? liveCuts([...new Set(args.rows.map(rowOf))], stages, args.live, !!args.alone) : cutPlan(args.rows, row => uncut.get(row), args.at);
-    // Each shard plans the same cuts, so one of them names the rows that the ticks of the rehearsal leave out.
-    if (shard === 0) for (const line of leftOutLines(args.rows, planned, row => uncut.get(row), seed, args.live)) console.log(line);
-    const cuts = shardCuts(randomCuts(planned, args.random).filter(c => !probeStart || c.tick !== null && goodsLost(probeStart(dir, seed, c.row), args.without!)).map(c => (args.die ? { ...c, tasks: 0 } : c)), shard, args.shards);
+    const cuts = shardCuts(randomCuts(stages ? liveCuts([...new Set(args.rows.map(rowOf))], stages, args.live, !!args.alone) : cutPlan(args.rows, row => uncut.get(row), args.at), args.random).filter(c => !probeStart || c.tick !== null && goodsLost(probeStart(dir, seed, c.row), args.without!)).map(c => (args.die ? { ...c, tasks: 0 } : c)), shard, args.shards);
     const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);
     mkdirSync(logs, { recursive: true });
     // With --alone, <row>@<tick> names the tick of the lost connection itself.
@@ -292,9 +283,21 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         const own = args.without ? goodsOfSave(readFileSync(start!.probeStart(dir, seed, cut.row))) : null, less = own && goodsWithout(own, new Set(args.without));
         // A play with nothing removed would pass and prove nothing.
         if (own && !less) return { result: readCut(cut, seed, `the start save holds none of --without ${args.without!.join(',')}`, null, 0), log: '' };
-        const goods = less ? encodeGoods(less) : stages && encodeGoods(stages[cut.row]!.goods);
+        // Measurement only: the row starts with its own goods and the herbs of tools/tea-arm.json for this save and random seed.
+        const more = (JSON.parse(readFileSync(join(root, 'tools/tea-arm.json'), 'utf8')) as Record<string, Record<string, number>>)[`${args.run}:${seed}:${cut.rng}`];
+        if (!more) throw Error(`no herbs for ${args.run}:${seed}:${cut.rng}`);
+        const save = goodsOfSave(readFileSync((await import('../scripts/measure/route-chain')).probeStart(dir, seed, cut.row)));
+        for (const [id, n] of Object.entries(more)) {
+            const at = save.bank.findIndex(i => i[1] === Number(id));
+            if (at >= 0) save.bank[at] = [save.bank[at]![0], Number(id), save.bank[at]![2] + n];
+            else save.bank.push([Math.max(-1, ...save.bank.map(i => i[0])) + 1, Number(id), n]);
+        }
+        save.bank = save.bank.filter(i => i[2] > 0 && i[1] !== 1935);
+        save.bank.push([Math.max(-1, ...save.bank.map(i => i[0])) + 1, 1935, 777 + cut.rng! % 2]);
+        console.log(`TEA_ARM ${JSON.stringify({ seed, rng: cut.rng, more, herbs: save.bank.filter(i => [199, 201, 205, 249, 251, 255].includes(i[1])).map(i => [i[1], i[2]]) })}`);
+        const goods = encodeGoods(save);
         const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods), ...(cut.live ? ['--cut-live', cut.live] : [])] : cut.tick ? ['--cut-tick', String(cut.tick)] : []), ...(crash ? ['--cut-crash'] : []), ...(args.die ? ['--cut-die'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
-            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(cut.rng) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });
+            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(cut.rng >= 300 ? [204, 200, 201][Math.floor((cut.rng - 300) / 2)] : 200 + (cut.rng - 200) % 6) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         await proc.exited;
         const stage = /^AUDIT_STAGE \{.*?"i":(\d+)/m.exec(out), probe = /^AUDIT_RESULT .*"dir":"([^"]+)"/m.exec(out);
@@ -389,9 +392,7 @@ async function main(): Promise<number> {
         if (unknown.length) throw Error(`not in the order of ${account}: ${unknown.join(', ')}`);
         const rows = argv.length ? argv : order.slice(from ? order.indexOf(from) : 0);
         const { planRowTicks } = await import('../scripts/ironman-live-run/plan-stages');
-        const uncutOf = (row: string) => ticks[row] ?? planRowTicks(row);
-        const cuts = live ? liveCuts([...new Set(rows.map(rowOf))], liveStagesOf(live)) : cutPlan(rows, uncutOf, at);
-        for (const line of leftOutLines(rows, cuts, uncutOf, null, live)) console.log(line);
+        const cuts = live ? liveCuts([...new Set(rows.map(rowOf))], liveStagesOf(live)) : cutPlan(rows, row => ticks[row] ?? planRowTicks(row), at);
         if (list) {
             for (const c of cuts) console.log(`${c.row.padEnd(26)} ${String(c.at).padStart(3)}%  tick ${String(c.tick).padStart(6)} of ${c.uncut}${c.tasks ? `, then ${c.tasks} Slayer tasks` : ''}`);
             return 0;
@@ -422,9 +423,7 @@ async function main(): Promise<number> {
     await waitForRuns([run], ghRunWaits(repo()));
     const { jobs } = JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null; started_at: string; completed_at: string }[] };
     const mine = jobs.filter(j => j.name.startsWith('route-cuts '));
-    const logs = mine.flatMap(j => { try { return [gh(['run', 'view', run!, '--repo', repo(), '--job', String(j.id), '--log'])]; } catch (e) { console.error(`cut-sweep: could not read ${j.name}: ${String(e)}`); return []; } });
-    for (const line of logs.flatMap(leftOutOf)) console.log(line);
-    const results = logs.flatMap(cutResults);
+    const results = mine.flatMap(j => { try { return cutResults(gh(['run', 'view', run!, '--repo', repo(), '--job', String(j.id), '--log'])); } catch (e) { console.error(`cut-sweep: could not read ${j.name}: ${String(e)}`); return []; } });
     if (!results.length) { console.error(`cut-sweep: run ${run} has no cut result`); return 2; }
     const order = [...new Set(results.map(r => r.row))], known = (await accountOrder(account)).order;
     order.sort((a, b) => known.indexOf(a) - known.indexOf(b));

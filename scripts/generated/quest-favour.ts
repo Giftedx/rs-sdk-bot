@@ -146,7 +146,14 @@ try {
         return ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => n.targetIndex === 32768 + self && n.hp !== 0 && n.distance <= 10 && n.reachable !== false && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text)))
             .sort((a, b) => a.distance - b.distance)[0];
     };
+    // Measurement only: each fight on the way with its weapon, ticks and lost hitpoints.
     const clearAttackers = async (go = () => true) => {
+        const n = attacker(), t0 = q.s.tick(), hp0 = q.hp(), x0 = ['Attack', 'Strength', 'Defence', 'Hitpoints'].reduce((k, i) => k + q.xp(i), 0);
+        const hand = worn().find((i: any) => i.slot === 3);
+        await clearAttackersNow(go);
+        if (n) console.log(`FIGHT_LOG ${JSON.stringify({ stage: fav(), foe: n.name, level: n.combatLevel, hand: hand ? hand.id : 0, ticks: q.s.tick() - t0, hp: [hp0, q.hp()], points: points(), xp: ['Attack', 'Strength', 'Defence', 'Hitpoints'].reduce((k, i) => k + q.xp(i), 0) - x0 })}`);
+    };
+    const clearAttackersNow = async (go = () => true) => {
         let target = -1, blow = 0;
         let cover: { release(): void } | undefined;
         try {
@@ -196,7 +203,7 @@ try {
         if (weapon !== undefined && !PICKS.has(weapon)) mainHand = weapon;
         // The staff of water takes about 100 ticks for the Big Wolf beside the glider and 80 for a gang member.
         const best = fireMeleeWeapon([...q.inv(), ...Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }))].filter((i: any) => !PICKS.has(i.id)), skillLevel, { oneHanded: true });
-        const next = handItem({ hand: weapon, best, staff: WATER_STAFFS.find(id => held(id) || bank![id]), water: held(555) + (bank[555] ?? 0) });
+        const next = (bank[1935] ?? 0) === 777 ? undefined : handItem({ hand: weapon, best, staff: WATER_STAFFS.find(id => held(id) || bank![id]), water: held(555) + (bank[555] ?? 0) });
         if (next !== undefined) mainHand = next;
         if (mainHand !== undefined) keep.add(mainHand);
         await depositAllExcept(p, keep);
@@ -540,7 +547,12 @@ try {
             await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
             if (fav() === FAVOUR.vane) await q.step('search the vane', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneSearched, 8);
             if (fav() === FAVOUR.vaneSearched) await q.step('hit the vane', () => q.useOnLoc(ITEM.hammer, vaneLoc()), () => fav() >= FAVOUR.vaneLoosened, 8);
-            for (let k = 0; k < 3 && 28 - q.inv().length < 3; k++) await q.overflow.makeRoom('vane parts');
+            // The search gives nothing to a pack with less than three free slots (favour_vane.rs2). A pack with no meal to spare goes to the bank.
+            if (!await q.overflow.makeRoom('vane parts', 3)) {
+                await bankStop('favour vane room', []);
+                if (28 - q.inv().length < 3) await q.fail(`${28 - q.inv().length} free slots for the three vane parts`);
+                await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
+            }
             await q.step('take the vane parts', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneParts, 8);
         }
         const broken = () => vanePartsLeft(multi()).filter(part => held(part.broken) > 0);
@@ -802,6 +814,7 @@ try {
         const errand = run.find(([last]) => stage <= last)!;
         await errand[2]();
         console.log(`FAVOUR ${JSON.stringify({ errand: errand[1], from: stage, to: at(), ticks: q.T() - t0, t: q.T() })}`);
+        console.log(`HAND_LOG ${JSON.stringify({ stage: fav(), hand: worn().find((i: any) => i.slot === 3)?.id ?? 0, water: held(555) })}`);
         q.milestone(errand[1]);
         stuck = at() === stage ? stuck + 1 : 0;
         if (stuck >= 4) await q.fail(`stage ${stage} does not move (${errand[1]})`);
