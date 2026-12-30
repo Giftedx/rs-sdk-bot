@@ -38,7 +38,7 @@ test('a walk casts High Alchemy on the noted bows and stops at the count', async
     expect(walk.weave!(10)).toBe(5);
     expect(walk.weave!(10)).toBe(0);
     expect(alch.stop()).toBe(2);
-    expect(walk.weave!(10)).toBe(0);
+    expect(walk.weave).toBeUndefined();
     expect((await sessionWalker(w.s, { noFareFloat: true })).weave).toBeUndefined();
 });
 
@@ -57,4 +57,14 @@ test('three casts that take no rune end the weave', async () => {
     const walk = await sessionWalker(w.s, { noFareFloat: true });
     expect([1, 2, 3, 4, 5].map(() => walk.weave!(10))).toEqual([5, 5, 5, 0, 0]);
     expect(alch.stop()).toBe(0);
+});
+
+test('a walker that was made before the start casts too, and stops with it', async () => {
+    const w = session();
+    const walk = await sessionWalker(w.s, { noFareFloat: true });
+    expect(walk.weave).toBeUndefined();
+    const alch = startWalkAlch(w.s, { items: ['willow_longbow'], max: 2 });
+    expect(walk.weave!(10)).toBe(5);
+    alch.stop();
+    expect(walk.weave).toBeUndefined();
 });

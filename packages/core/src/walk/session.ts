@@ -87,7 +87,8 @@ export async function sessionWalker(s: {
         pos,
         ...(reach ? { reach } : {}),
         onTick: cb => s.onTick(cb),
-        ...(walkWeaves.has(s.sdk) ? { weave: (left: number) => walkWeaves.get(s.sdk)?.(left) ?? 0 } : {}),
+        // Read at each step: a quest makes its one walker before the kit of the casts is in the pack.
+        get weave() { return walkWeaves.get(s.sdk); },
         ended: s.ended,
         walk: (x, z) => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }),
         interactLoc: (l, op) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }),
