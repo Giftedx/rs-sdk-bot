@@ -38,6 +38,12 @@ const climb = (l: Loc, level: number, door?: { x: number; z: number }) => clickP
 }, door ? 6 : 1);
 const stairIO = { openDoor: q.openDoor, climb };
 const westUp = () => castleStairs(stairIO, true, false);
+{
+ let last = '';
+ q.s.onTick(() => { const d = (n: string, dx: number, dz: number) => `${n}=${shutDoor(dx, dz) ? 'shut' : 'open'}`;
+  const now = [d('hall', 3545, 3555), d('stairs', 3540, 3555), d('landing', 3539, 3554), d('passage', 3548, 3551)].join(' ');
+  const p = q.pos(); if (now !== last && p && p.worldZ > 3530 && p.worldZ < 3570) console.log(`FENK_DOORS t${q.s.tick()} at ${p.worldX},${p.worldZ},${p.level} ${now}`); last = now; });
+}
 const down = (east = false) => castleStairs(stairIO, false, east);
 
 const openOpt = (l: { optionsWithIndex?: readonly { text: string; opIndex: number }[] } | undefined) =>
