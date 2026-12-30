@@ -4,7 +4,8 @@
 // The three words of the quest (varps 440 to 442) are transmitted, so a new login goes on where the last one stopped.
 // packages/workers/src/quest/treasure.ts reads them and names the next leg.
 // Bench: extra:treasure-live-rest plays it from the bank of a live account, extra:treasure-row-live the row with its goods, extra:treasure-dessous-bolts
-// the vampire with bolts and lobsters, and extra:treasure-damis-runes the last guardian after the runes ran out.
+// the vampire with bolts and lobsters, and extra:treasure-damis-runes the last guardian after the runes ran out. Law runes:
+// extra:treasure-live-rest-laws has 22 for the whole quest, extra:treasure-ice-law-shop buys them, extra:treasure-ice-no-laws walks.
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
