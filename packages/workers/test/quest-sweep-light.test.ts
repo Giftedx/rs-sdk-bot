@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
-import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
+import { inDimintheisEstate, templeWayEast, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
@@ -1314,4 +1314,13 @@ test('with a full pack, the grain and the chickens of Eadgar\'s Ruse come after 
     expect(missingAfterGather(need, [], boots, kit, undefined, undefined, [3105])).toEqual([]);
     // The herb of the potion is an input of another gather.
     expect(bulkGathersLast([{ id: 227, count: 3, how: 'pick' }, { id: 99, count: 3, how: 'combine' }], none)).toEqual([]);
+});
+
+test('a walk from the mainland to a shop in Canifis goes through the temple once Priest in Peril is done', () => {
+    const rufus = { x: 3507, z: 3496, level: 0 }, seers = { worldX: 2721, worldZ: 3493, level: 0 };
+    expect(templeWayEast(seers, rufus, true)).toBe(true);
+    expect(templeWayEast(seers, rufus, false)).toBe(false);
+    expect(templeWayEast({ worldX: 3512, worldZ: 3480, level: 0 }, rufus, true)).toBe(false);
+    // The trapdoor west of the temple, where enterMorytania itself walks to.
+    expect(templeWayEast(seers, { x: 3405, z: 3506, level: 0 }, true)).toBe(false);
 });

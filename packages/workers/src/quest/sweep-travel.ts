@@ -2142,6 +2142,15 @@ async function walkFarLegs(
     // shoreline. Route the crossing once, before committing to a ground hop.
     if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
         crossesSea(curPos, to)) return router(to);
+    // The way east goes through the temple too, for example to Rufus in Canifis for a raw shark (bench extra:sweep-viking-lost-olaf).
+    const perilDone = questFlags(s.client)?.find((f) => f.name === 'Priest in Peril')?.state === 'complete';
+    if (!routerOverride && templeWayEast({ worldX: curPos.x, worldZ: curPos.z, level: curPos.level }, to, perilDone)) {
+        const routed = await router(to);
+        if (routed.ok || stopped() || routed.reason !== 'precondition' || !/no route/i.test(routed.detail ?? '')) return routed;
+        const entered = await enterMorytania(s, world, to, reserve);
+        if (stopped()) return STOPPED;
+        return entered.ok ? { ok: true } : { ok: false, reason: 'transition', detail: entered.detail ?? 'enterMorytania failed' };
+    }
     // Walking west from Morytania on foot hits the River Salve. Route once with bank stock
     // (Canifis bank teleport or Paterdomus east trapdoor); fall back to scripted leaveMorytania
     // for sub-pockets (Haunted Mine, Nature Grotto, Grotto Island) without a direct graph exit.
@@ -2716,6 +2725,9 @@ export const onMorytaniaSurface = (p: { worldX: number; worldZ: number; level: n
 export const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
+/** Whether a walk to `to` crosses the Salve eastward, where the walker has no link and enterMorytania leads. */
+export const templeWayEast = (p: { worldX: number; worldZ: number; level: number }, to: Tile, priestPerilDone: boolean): boolean =>
+    priestPerilDone && !inMorytania(p) && inMorytaniaSurface({ worldX: to.x, worldZ: to.z, level: to.level });
 export const CANIFIS_BANK: Tile = { x: 3512, z: 3480, level: 0 };
 /** The trapdoor west of Paterdomus, where enterMorytania leaves the walker's map. */
 const PATERDOMUS_WEST: Tile = { x: 3405, z: 3506, level: 0 };
