@@ -410,6 +410,9 @@ export async function withinProbeDeadline<T>(deadline: number, run: () => Promis
 export const traceEnv = (dir: string): Record<string, string> =>
   ({ BENCH_TRACE: dir, BENCH_PROFILE_DIR: dir, TICK_RECORD: '1', TICK_RECORD_DIR: join(dir, 'ticks') });
 
+/** The lines of a bench that belong in the log of the hosted job: where the wall time went, and what the world switches did. */
+export const benchLines = (out: string): string[] => out.match(/^(?:AIO_BENCH_(?:PROFILE|TIMING)|WORLD_EVENTS(?:_GAP)?) .*$/gm) ?? [];
+
 async function benchSegmentSubprocess(o: { deadline?: number; key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
   let pid: number | undefined;
   const read = async () => {
@@ -635,9 +638,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       });
       const timingLine = `AIO_BENCH_TIMING ${JSON.stringify({ case: o.key, engineStartMs, warmReset, ...phase, otherMs: row.elapsedMs - phase.prepareMs - phase.scriptMs - phase.cleanupMs })}`;
       const resultLine = `AIO_BENCH_RESULT ${JSON.stringify(row)}`;
-      const happened = events();
-      for (const line of happened) console.log(line);
-      const out = [timingLine, ...happened, resultLine, ''].join('\n');
+      const out = [timingLine, ...events(), resultLine, ''].join('\n');
       mkdirSync(dirname(o.benchLog), { recursive: true });
       writeFileSync(o.benchLog, out);
       mkdirSync(dirname(o.benchOut), { recursive: true });
@@ -1057,7 +1058,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         const { run, caseHash } = precomputed === null
           ? await joinProbeHash(pending, () => tools.caseHashOf(c))
           : { run: await pending, caseHash: precomputed };
-        for (const m of run.out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
+        for (const line of benchLines(run.out)) console.log(line);
         const { r, text } = run;
         writeFileSync(log, text);
         const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
