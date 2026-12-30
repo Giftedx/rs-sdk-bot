@@ -427,6 +427,16 @@ test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
     expect(fightAgain(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', false, 0)).toBeNull();
 });
 
+test('a walk goes on after a flee, with no trip for the meals of a fight', () => {
+    const walk = 'scripts/aio-logistics.ts walk-to 2523 3495 0 --leave=995:20@2809,3440';
+    const fled = 'RESULT fail fled at low hitpoints: flee_guard id=97 at=2842,3501 ticks=5';
+    expect(fightAgain(walk, fled, false, 0)).toEqual({ prep: null, feed: false });
+    expect(fightAgain(walk, fled, false, FIGHT_TRIES)).toBeNull();
+    expect(fightAgain(walk, 'RESULT fail walk-to {"ok":false,"reason":"no-route"}', false, 0)).toBeNull();
+    expect(fightAgain(walk, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain('scripts/aio-logistics.ts restore-prayer', fled, false, 0)).toBeNull();
+});
+
 test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
     // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
     const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
