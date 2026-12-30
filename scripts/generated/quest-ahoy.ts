@@ -8,7 +8,7 @@
 import { errandKit, type Spot } from '../route/errand-kit';
 import { openQuest } from './quest-lib';
 import {
-    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, FARE, freeTile, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
+    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, FARE, freeTile, GAME_COINS, gameCoins, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
     onDragontooth, PETITION, runeDraw, runeDrawPlan, RUNEDRAW_VARPS, signaturesLeft, tokenLoad, tokensReserved, worshipsWanted, type AhoyMove,
 } from '../../packages/workers/src/quest/ahoy';
 import { ECTO_BONES, ECTO_LOADS, ECTO_POTS, POT } from '../../packages/workers/src/gather/ectofuntus';
@@ -407,7 +407,8 @@ try {
             if (state().bow >= BOW.owes100) return talk('Robin signs', /^robin$/i, ROBIN, [], done);
             for (let games = 0; games < 40 && !done(); games++) {
                 if (state().bow >= BOW.owes100) { await q.converse([], done, 12); if (!done()) await talk('Robin signs', /^robin$/i, ROBIN, [], done); break; }
-                if (q.cnt(I.coins) < 25) await q.fail('no coins for Rune-Draw');
+                // The row farms the coins that this text names (plan-row-live.ts coinRepairStep).
+                if (q.cnt(I.coins) < GAME_COINS) await q.fail(`missing ${I.coins}:${gameCoins(state())} for Rune-Draw`);
                 const playing = () => modal() === componentId(BOARD);
                 if (q.dialogOpen()) await q.converse([/^Yes, I'll give you a game/], () => playing() || done(), 30);
                 if (!playing() && !done()) await talk('Robin', /^robin$/i, ROBIN, [/^Yes, I'll give you a game/], () => playing() || done());
