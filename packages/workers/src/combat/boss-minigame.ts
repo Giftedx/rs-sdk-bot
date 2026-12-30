@@ -126,8 +126,8 @@ export interface CampPotion {
     /** The dose ids, from the fullest vial to the last dose. */
     doses: readonly number[];
     due: (st: BotWorldState, sinceDose: number) => boolean;
-    /** The camp ends before a kill when this potion is due and no dose is left. */
-    needed?: boolean;
+    /** The camp ends before a kill when this is true and no dose is left. */
+    needed?: (st: BotWorldState, sinceDose: number) => boolean;
 }
 
 const VIAL = 229;
@@ -144,7 +144,7 @@ const BLACK_CAMP: DragonCamp = {
 
 export const runBlackDragonCamp = (s: CombatSession, o: { cap: number; kills: number; stop?: () => boolean }) => runDragonCamp(s, BLACK_CAMP, o);
 
-export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap: number; kills: number; stop?: () => boolean }) {
+export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap: number; kills: number; stop?: () => boolean; dosed?: { doses: readonly number[]; tick: number } }) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 20000 || !Number.isSafeInteger(o.kills) || o.kills < 1) {
         throw Error('invalid camp cap or kills');
     }
@@ -235,6 +235,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         };
         const potions: Record<number, number> = {};
         const lastDose = new Map<CampPotion, number>();
+        for (const p of camp.potions ?? []) if (p.doses === o.dosed?.doses) lastDose.set(p, o.dosed.tick);
         const sinceDose = (p: CampPotion) => (lastDose.has(p) ? s.tick() - lastDose.get(p)! : Infinity);
         const dose = (p: CampPotion) => p.doses.findLast(id => held(id) > 0);
         const drinkDue = async () => {
@@ -431,7 +432,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                     reason = 'pack full';
                     break;
                 }
-                if (camp.potions?.some(p => p.needed && dose(p) === undefined && p.due(st()!, sinceDose(p)))) {
+                if (camp.potions?.some(p => dose(p) === undefined && p.needed?.(st()!, sinceDose(p)))) {
                     reason = 'potion out';
                     break;
                 }
@@ -684,6 +685,8 @@ const KNIFE_RANGE = 4;
 const BOW_RANGE = 7;
 /** An antifire dose works for 600 ticks (anti_fire.rs2). */
 const ANTIFIRE_TICKS = 590;
+/** The prayer points of one kill with the bow, as measured with mithril arrows at Ranged 99. */
+const KBD_KILL_PRAYER = 60;
 
 export function kbdInRange(sw: CampTile, range: number): boolean {
     const { safe, size } = KING_BLACK_DRAGON;
@@ -719,33 +722,56 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
         shared: true,
         lootAll: { respawn: KING_BLACK_DRAGON.respawn - 20 },
         potions: [
-            { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS, needed: true },
+            { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS, needed: (_, since) => since >= ANTIFIRE_TICKS },
             { doses: KBD_RANGING, due: v => (level(v, 'Ranged')?.level ?? 0) <= (level(v, 'Ranged')?.baseLevel ?? 0) + 3 },
-            { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20 },
+            { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20, needed: v => !shield && v.prayers.prayerPoints < KBD_KILL_PRAYER },
         ],
         // The far fire then hits 5 at most, and the camp itself leaves below half of the hitpoints.
         covered: (v, since) => since(KBD_ANTIFIRE) < ANTIFIRE_TICKS && (shield || (v.prayers.prayerPoints > 0 && !!v.prayers.activePrayers[PROTECT_MAGIC])),
-        retreat: v => kbdRetreat(v, mates),
+        retreat: v => kbdRetreat(v, mates) ?? (!shield && v.prayers.prayerPoints <= 0 ? 'no prayer' : null),
         label: 'KBD_CAMP',
     };
 }
 
+export interface KbdPrimed {
+    tick: number;
+    potions: Record<number, number>;
+}
+
+/** Drink antifire and hold Protect from Magic in front of the lever: the dragon can breathe at the arrival. */
+export async function primeKbd(s: CombatSession): Promise<KbdPrimed> {
+    const st = () => s.sdk.getState();
+    const row = KBD_ANTIFIRE.toReversed().map(id => s.sdk.getInventory().find(i => i.id === id)).find(i => i);
+    if (!row) throw Error('KBD needs an antifire potion');
+    const before = kbdCount(st()!, row.id);
+    await s.sdk.sendUseItem(row.slot, row.optionsWithIndex.find(v => /^drink$/i.test(v.text))?.opIndex ?? 1);
+    if (!(await waitUntil(s, () => kbdCount(st()!, row.id) < before, { timeoutTicks: 6 }))) throw Error('KBD antifire dose unobserved');
+    const tick = s.tick();
+    if (!s.sdk.getEquipment().some(i => i.slot === 5 && i.id === 1540) && !st()?.prayers.activePrayers[PROTECT_MAGIC]) {
+        await s.sdk.sendTogglePrayer(PROTECT_MAGIC);
+        if (!(await waitUntil(s, () => !!st()?.prayers.activePrayers[PROTECT_MAGIC], { timeoutTicks: 5 }))) throw Error('KBD Protect from Magic unobserved');
+    }
+    const next = KBD_ANTIFIRE[KBD_ANTIFIRE.indexOf(row.id as (typeof KBD_ANTIFIRE)[number]) + 1] ?? VIAL;
+    return { tick, potions: { [row.id]: -1, [next]: 1 } };
+}
+
 /** King Black Dragon kills from the safe tile until the kills, the supplies or the pack end, then the teleport home. */
-export async function runKbdCamp(s: CombatSession, o: { cap: number; kills: number; stop?: () => boolean; mates?: ReadonlySet<string> }) {
+export async function runKbdCamp(s: CombatSession, o: { cap: number; kills: number; stop?: () => boolean; mates?: ReadonlySet<string>; primed?: KbdPrimed }) {
     const first = s.sdk.getState();
     if (!first?.player || !inKbdLair(first)) throw Error('stage inside the King Black Dragon lair');
     if ((s.sdk.getSkill('Magic')?.level ?? 0) < 25 || kbdCount(first, 563) < 1 || kbdCount(first, 556) < 3 || kbdCount(first, 554) < 1) {
         throw Error('KBD needs Magic 25 and the runes of one Varrock teleport');
     }
-    if (!KBD_ANTIFIRE.some(id => kbdCount(first, id) > 0)) throw Error('KBD needs an antifire potion');
-    const off = async () => {
+    if (!o.primed && !KBD_ANTIFIRE.some(id => kbdCount(first, id) > 0)) throw Error('KBD needs an antifire potion');
+    const off = async (keep = -1) => {
         const on = s.sdk.getState()?.prayers.activePrayers ?? [];
-        for (let i = 0; i < on.length; i++) if (on[i]) await s.sdk.sendTogglePrayer(i);
+        for (let i = 0; i < on.length; i++) if (on[i] && i !== keep) await s.sdk.sendTogglePrayer(i);
     };
     // The walk through the Wilderness ends with Protect from Melee on. The dragon cannot reach the safe tile.
-    await off();
-    const mates = o.mates ?? loadSurvMod().fleetNames();
-    const r = await runDragonCamp(s, kbdCamp(first, mates), o);
+    const camp = kbdCamp(first, o.mates ?? loadSurvMod().fleetNames());
+    await off(camp.prayFight ? PROTECT_MAGIC : -1);
+    const r = await runDragonCamp(s, camp, { ...o, ...(o.primed ? { dosed: { doses: KBD_ANTIFIRE, tick: o.primed.tick } } : {}) });
+    for (const [id, n] of Object.entries(o.primed?.potions ?? {})) r.potions[Number(id)] = (r.potions[Number(id)] ?? 0) + n;
     const alive = () => {
         const p = s.sdk.getState()?.player;
         return !!p && !p.isDead && p.lifeId === first.player!.lifeId;
@@ -1076,6 +1102,30 @@ export async function runKbdOne(
     }
 }
 
+/** The King Black Dragon job of the worker and of the command line: the camp from the safe tile, or one kill with a sword
+ *  (STYLE=melee). STAGED=1 starts in the lair and has no bank trip. */
+export async function runKbd(s: CombatSession, o: { cap: number; kills?: number; stop: () => boolean }, env: Record<string, string | undefined>) {
+    const { combatTrip, kbdKit, KBD_MELEE_KIT } = loadTripKitMod();
+    const staged = env.STAGED === '1';
+    const tripCap = Number(env.TRIP_CAP ?? 5000);
+    if (env.STYLE === 'melee') {
+        return staged
+            ? runKbdOne(s, o)
+            : combatTrip(s, 'kbd', tripStop => runKbdOne(s, { cap: o.cap, stop: () => tripStop() || o.stop() }), { cap: tripCap, stop: o.stop, kit: KBD_MELEE_KIT });
+    }
+    const kills = o.kills ?? Number(env.KILLS ?? 5);
+    if (staged) return runKbdCamp(s, { cap: tripCap, kills, stop: o.stop });
+    let primed: KbdPrimed | undefined;
+    return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap: tripCap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
+        cap: tripCap,
+        stop: o.stop,
+        kit: kbdKit(env.ARROW ?? 'mithril_arrow', Number(env.ARROWS ?? 500)),
+        prime: async () => {
+            primed = await primeKbd(s);
+        },
+    });
+}
+
 export async function runKbdCli(args: readonly string[], env: Record<string, string | undefined> = process.env) {
     const name = args[0];
     const cap = Number(env.CAP ?? 1000);
@@ -1087,20 +1137,14 @@ export async function runKbdCli(args: readonly string[], env: Record<string, str
         },
     }).catch(e => finish([], false, `login: ${String(e)}`));
     try {
-        const { combatTrip } = loadTripKitMod();
-        const stop = () => stopped || isStopFilePresent(name);
-        if (env.STYLE === 'camp') {
-            const kills = Number(env.KILLS ?? 7);
-            const r = await runKbdCamp(s, { cap: Number(env.TRIP_CAP ?? 5000), kills, stop });
-            console.log('KBD_CAMP_RESULT ' + JSON.stringify(r));
-            await finish([s], r.ok, `kbd-camp kills=${r.kills} ticks=${r.ticks} ammoUsed=${r.ammoUsed} foods=${r.foods} hpMin=${r.hpMin} strays=${r.strays} drops=${JSON.stringify(r.drops)} potions=${JSON.stringify(r.potions)} reason=${r.reason}${r.failure ? ' failure=' + r.failure : ''}`);
-            return;
-        }
-        const result =
-            env.STAGED === '1'
-                ? await runKbdOne(s, { cap, stop })
-                : await combatTrip(s, 'kbd', tripStop => runKbdOne(s, { cap, stop: tripStop }), { cap: Number(env.TRIP_CAP ?? 5000), stop });
-        await finish([s], result.ok, JSON.stringify(result));
+        const result = await runKbd(s, { cap, stop: () => stopped || isStopFilePresent(name) }, env);
+        console.log('KBD_RESULT ' + JSON.stringify(result));
+        const camp = ('result' in result ? result.result : result) as Partial<Awaited<ReturnType<typeof runKbdCamp>>> | undefined;
+        const line =
+            camp?.kills === undefined
+                ? JSON.stringify(result)
+                : `kbd-camp kills=${camp.kills} ticks=${result.ticks} campTicks=${camp.ticks} ammoUsed=${camp.ammoUsed} foods=${camp.foods} hpMin=${camp.hpMin} strays=${camp.strays} drops=${JSON.stringify(camp.drops)} potions=${JSON.stringify(camp.potions)} reason=${camp.reason}${result.failure ? ' failure=' + result.failure : ''}`;
+        await finish([s], result.ok, line);
     } catch (e) {
         await finish([s], false, String(e));
     }

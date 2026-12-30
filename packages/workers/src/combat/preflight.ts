@@ -382,8 +382,8 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         activityId: 'combat:kbd',
         anchor: { x: 3092, z: 3496, level: 0 },
         membersOnly: true,
-        minCombatStats: { Attack: 40, Defence: 40, Magic: 25, Prayer: 43, Hitpoints: 70 },
-        minFood: 6,
+        minCombatStats: { Ranged: 70, Defence: 40, Magic: 25, Prayer: 43, Hitpoints: 70 },
+        minFood: 5,
         minFreeSlots: 2,
         riskPerHour: 0.25,
         defaultCapTicks: 1000,
@@ -562,14 +562,12 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
             ];
         }
         case 'kbd': {
-            const { DRAGONFIRE_SHIELD_ID } = loadSurvivabilityMod();
             return [
-                { itemId: DRAGONFIRE_SHIELD_ID, itemName: 'Anti-dragon shield', required: 1 },
-                { itemId: 1289, itemName: 'Rune sword', required: 1 },
-                { itemId: 2448, itemName: 'Superantipoison(4)', required: 1 },
+                { itemId: 861, itemName: 'Magic shortbow', required: 1 },
+                { itemId: 888, itemName: 'Mithril arrow', required: 500 },
                 { itemId: 2452, itemName: 'Antifire potion(4)', required: 1 },
                 { itemId: 2434, itemName: 'Prayer potion(4)', required: 2 },
-                { itemId: 385, itemName: 'Shark', required: 6 },
+                { itemId: 385, itemName: 'Shark', required: 5 },
                 { itemId: 563, itemName: 'Law rune', required: 1 },
                 { itemId: 556, itemName: 'Air rune', required: 3 },
                 { itemId: 554, itemName: 'Fire rune', required: 1 },

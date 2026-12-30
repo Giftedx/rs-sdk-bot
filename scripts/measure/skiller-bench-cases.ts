@@ -1726,19 +1726,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:loot-trip', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['loot-trip', '.practice/sim/aio-bench/jobs/{bot}-loot-trip.json'], pass: ok,
       presetConfig: { position: { x: 3185, z: 3436, level: 0 } },
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-loot-trip.json': { target: 2, batch: 2, cap: 1200, returnTicks: 300, members: true, bank: { x: 3185, z: 3436, level: 0 }, site: { x: 3152, z: 3399, level: 0 }, policy: { mode: 'list', ids: [1573], names: [], minimumValue: 0, maximumValue: 2147483647, radius: 8, idleTicks: 20 } } } },
-    { key: 'boss:kbd', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', '1000', 'STAGED=1'], pass: ok,
+    { key: 'extra:kbd-melee', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', '1000', 'STAGED=1', 'STYLE=melee'], pass: ok,
       presetConfig: { position: { x: 2717, z: 9802, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
         equipment: [{ id: 1289, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
         inventory: [{ id: 2448, count: 1 }, { id: 2452, count: 1 }, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2434, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] } },
     // The King Black Dragon from the tile that it cannot stand beside: three kills in one stay, then the teleport home.
     // Thrown knives leave a hand for the anti-dragon shield. The bow needs both hands, so it holds Protect from Magic.
-    ...([['rune-knives', 868, 0], ['adamant-knives', 867, 0], ['bow-adamant', 861, 890], ['bow-mithril', 861, 888]] as const).map(([name, weapon, arrow]): BenchCase => ({
-      key: `extra:kbd-camp-${name}`, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'STAGED=1', 'STYLE=camp', 'KILLS=3', 'TRIP_CAP=3000'],
+    ...([['boss:kbd', 861, 888], ['extra:kbd-camp-rune-knives', 868, 0], ['extra:kbd-camp-adamant-knives', 867, 0], ['extra:kbd-camp-bow-adamant', 861, 890]] as const).map(([key, weapon, arrow]): BenchCase => ({
+      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'STAGED=1', 'KILLS=3', 'TRIP_CAP=3000'],
       pass: s => ok(s) && /kbd-camp kills=3 /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2717, z: 9802, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
         equipment: [...(arrow ? [{ id: 861, count: 1, slot: 3 }, { id: arrow, count: 500, slot: 13 }] : [{ id: weapon, count: 500, slot: 3 }, { id: 1540, count: 1, slot: 5 }]),
           { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
         inventory: [{ id: 2452, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))] } })),
+    // The whole trip from the bank of Varrock: the kit, the Wilderness walk, five kills, the teleport and the deposit.
+    { key: 'extra:kbd-trip', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'KILLS=5', 'TRIP_CAP=5000'], pass: s => ok(s) && /kbd-camp kills=5 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 888, count: 500 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 1 }, { id: 2434, count: 2 },
+          { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 385, count: 5 }] } },
     { key: 'boss:black-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['black-dragon', '1500', 'STAGED=1', 'KILLS=1'], pass: s => ok(s) && /kills=1 hides=1 bones=1/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2835, z: 9820, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 60 },
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 400, slot: 13 }], inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },

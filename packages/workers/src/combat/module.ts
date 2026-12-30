@@ -586,14 +586,8 @@ export async function runCombatModuleSession(
                 break;
             }
             case 'kbd': {
-                const { runKbdOne } = await import('./boss-minigame');
-                result =
-                    env.STAGED === '1'
-                        ? await runKbdOne(session, { cap, stop: isStopped })
-                        : await combatTrip(session, 'kbd', tripStop => runKbdOne(session, { cap, stop: () => tripStop() || isStopped() }), {
-                              cap: Number(env.TRIP_CAP ?? 5000),
-                              stop: isStopped,
-                          });
+                const { runKbd } = await import('./boss-minigame');
+                result = await runKbd(session, { cap, stop: isStopped, ...(cfg.maxKills === undefined ? {} : { kills: cfg.maxKills }) }, env);
                 break;
             }
             case 'black-dragon': {

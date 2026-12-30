@@ -36,7 +36,7 @@ function ensureNativeItems(): { byName: ReadonlyMap<string, number>; ids: Set<nu
 function tierRequirements(): Map<string, { skill: string; level: number }> {
     if (cachedTierRequirements) return cachedTierRequirements;
     const map = new Map<string, { skill: string; level: number }>();
-    for (const f of ['tier1.rs2', 'tier20.rs2', 'tier40.rs2', 'tier50.rs2']) {
+    for (const f of ['tier1.rs2', 'tier20.rs2', 'tier40.rs2', 'tier50.rs2', 'tier70.rs2']) {
         const text = readFileSync(resolve(CONTENT, 'scripts/levelrequire/scripts', f), 'utf8');
         for (const m of text.matchAll(/\[opheld2,([^\]]+)\]\s*@levelrequire_(attack|defence|ranged)(?:_lower|_and_defence)?\((\d+),/g)) {
             const name = m[1]!;
@@ -104,7 +104,29 @@ export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks 
     ];
 }
 
-export const KBD_KIT: CombatKit[] = [
+/** The King Black Dragon camp (runKbdCamp). The bow needs both hands, so the camp holds Protect from Magic in place of
+ *  the shield: about 60 prayer points a kill. An antifire dose lasts for more than one kill. */
+export function kbdKit(arrow: string = 'mithril_arrow', arrows = 500): CombatKit[] {
+    if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000) {
+        throw Error('King Black Dragon kit: an arrow of ' + BLACK_ARROWS.join(', ') + ' and 100 to 5000 of it');
+    }
+    return [
+        kitItem('magic_shortbow', 1, 3),
+        kitItem(arrow, arrows, 13),
+        kitItem('black_dragonhide_body', 1, 4),
+        kitItem('black_dragonhide_chaps', 1, 7),
+        kitItem('black_dragon_vambraces', 1, 9),
+        kitItem('4dose1antidragon'),
+        kitItem('4doseprayerrestore', 2),
+        ...escapeRunes(),
+        kitItem('shark', 5),
+    ];
+}
+
+export const KBD_KIT: CombatKit[] = kbdKit();
+
+/** One kill beside the dragon with a sword (runKbdOne, STYLE=melee). */
+export const KBD_MELEE_KIT: CombatKit[] = [
     kitItem('rune_sword', 1, 3),
     kitItem('antidragonbreathshield', 1, 5),
     kitItem('rune_chainbody', 1, 4),
@@ -373,6 +395,9 @@ export async function combatTrip(
         cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number };
         /** A blue trip that starts on its safespot fights at once and banks only on the way out (blueTripResumes). */
         resumeAtSafe?: boolean;
+        /** King Black Dragon: runs in front of the lever of the lair (antifire, prayer). The trip then does not look for
+         *  the dragon, because a fight from the safe tile lets it come. */
+        prime?: () => Promise<void>;
     },
 ) {
     const home = TRIP_HOMES[o.home ?? 'varrock'];
@@ -667,9 +692,10 @@ export async function combatTrip(
                 }
                 await interact(1765, 3017, 3849, () => near(3069, 10255));
                 await walk(3067, 10253);
+                await o.prime?.();
                 await interact(1816, 3067, 10253, () => near(2717, 9802));
                 const seen = () => !!state()?.nearbyNpcs.some(n => n.id === 50);
-                for (const [x, z] of [
+                for (const [x, z] of o.prime ? [] : [
                     [2717, 9812],
                     [2717, 9826],
                     [2705, 9836],
@@ -689,7 +715,7 @@ export async function combatTrip(
                     }
                     await walk(x!, z!, false, seen);
                 }
-                if ((!seen() && !(await waitUntil(s, () => seen() || over(), { timeoutTicks: 15 }))) || !seen()) {
+                if (!o.prime && (!seen() && !(await waitUntil(s, () => seen() || over(), { timeoutTicks: 15 }))) || (!o.prime && !seen())) {
                     throw Error('KBD native target not visible after bounded search');
                 }
             }

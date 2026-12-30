@@ -43,7 +43,7 @@ export const BOSS_ENCOUNTERS: readonly BossEncounterSpec[] = [
     {
         boss: 'kbd',
         script: 'scripts/aio-boss.ts',
-        description: 'King Black Dragon full trip: KBD_KIT withdraw, Lava Maze lever entry, antifire/prayer/melee fight, loot, and escape',
+        description: 'King Black Dragon full trip: KBD_KIT withdraw, Lava Maze lever entry, several bow kills from the safe tile, loot, and escape (STYLE=melee: one kill with a sword)',
     },
     {
         boss: 'black-dragon',

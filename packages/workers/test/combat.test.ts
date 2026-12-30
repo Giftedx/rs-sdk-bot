@@ -66,6 +66,8 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
                 995: 50_000, // Coins
                 1540: 1, // Anti-dragon shield
                 1289: 1, // Rune sword
+                861: 1, // Magic shortbow
+                888: 500, // Mithril arrow
                 2448: 2, // Super antipoison(4)
                 2452: 2, // Antifire potion(4)
                 2434: 5, // Prayer potion(4)
@@ -196,7 +198,7 @@ describe('combatWorkerModule contracts and preflight', () => {
         expect(kbdFail.ok).toBe(false);
         expect(kbdFail.blockers.some(b => b.kind === 'combat_survivability' && b.reason === 'hitpoints')).toBe(true);
         expect(kbdFail.blockers.some(b => b.kind === 'combat_survivability' && b.reason === 'prayer')).toBe(true);
-        expect(kbdFail.blockers.some(b => b.kind === 'skill_level' && b.skill === 'Attack')).toBe(true);
+        expect(kbdFail.blockers.some(b => b.kind === 'skill_level' && b.skill === 'Ranged')).toBe(true);
 
         const broke = makeAccount({ bank: { items: { 1540: 1, 385: 10, 995: 400 }, observedAt: Date.now(), trusted: true } });
         const wildFail = combatPreflight(broke, { mode: 'green-dragon' }, emptyWorld);

@@ -10,6 +10,8 @@ import {
     GREEN_DRAGON_ID,
     GREEN_DRAGON_SPOT,
     KBD_KIT,
+    KBD_MELEE_KIT,
+    kbdKit,
     KING_BLACK_DRAGON,
     PROTECT_MAGIC,
     SAFE_SOUTH_TILE,
@@ -254,7 +256,8 @@ test('selectGreenDragon prefers a dragon targeting us, then nearest free reachab
 describe('microbot-combat-trip', () => {
 test('every staged kit item exists in native pack and wield handlers have no quest gate',()=>{
  expect(validateCombatKit(BLUE_KIT)).toEqual([{skill:'Ranged',level:1}]);
- expect(validateCombatKit(KBD_KIT)).toEqual([{skill:'Attack',level:40},{skill:'Defence',level:40},{skill:'Defence',level:40}]);
+ expect(validateCombatKit(KBD_KIT)).toEqual([{skill:'Ranged',level:50},{skill:'Ranged',level:70},{skill:'Ranged',level:70},{skill:'Ranged',level:70}]);
+ expect(validateCombatKit(KBD_MELEE_KIT)).toEqual([{skill:'Attack',level:40},{skill:'Defence',level:40},{skill:'Defence',level:40}]);
  expect(()=>validateCombatKit([{id:4151,count:1,slot:3}])).toThrow('native equipped item name required');
  expect(()=>validateCombatKit([{id:65535,count:1,slot:3}])).toThrow('invalid native');
  expect(()=>validateCombatKit([{id:1127,native:'rune_platebody',count:1,slot:4}])).toThrow('unsupported');
@@ -262,8 +265,9 @@ test('every staged kit item exists in native pack and wield handlers have no que
 });
 test('finite combat kits reserve escape and refill from owned bank stock',()=>{
  const blue=combatKitTotals(BLUE_KIT),kbd=combatKitTotals(KBD_KIT);
- expect(blue[877]).toBe(500);expect(blue[1590]).toBe(1);expect(blue[385]).toBe(6);expect(kbd[385]).toBe(12);
- for(const kit of [blue,kbd]){expect(kit[563]).toBe(1);expect(kit[556]).toBe(3);expect(kit[554]).toBe(1);expect(kit[1540]).toBe(1);}
+ expect(blue[877]).toBe(500);expect(blue[1590]).toBe(1);expect(blue[385]).toBe(6);expect(kbd[385]).toBe(5);expect(kbd[2434]).toBe(2);expect(blue[1540]).toBe(1);
+ for(const kit of [blue,kbd]){expect(kit[563]).toBe(1);expect(kit[556]).toBe(3);expect(kit[554]).toBe(1);}
+ expect(()=>kbdKit('dragon_arrow')).toThrow('kit');expect(()=>kbdKit('iron_arrow',50)).toThrow('kit');
 });
 test('conservation rejects gear loss, missing dose containers and excess rune costs',()=>{
  const b={4151:1,2448:2,563:3,556:9,554:3},a={4151:1,2448:1,181:1,563:2,556:6,554:2},d={2448:-1,181:1,563:-1,556:-3,554:-1};
