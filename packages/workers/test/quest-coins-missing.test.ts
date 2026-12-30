@@ -19,6 +19,10 @@ test('the row runner farms the coins that a quest names as missing', () => {
     const farm = coinRepairStep('scripts/aio-quester.ts feud', `RESULT fail ${coinsMissing('The Feud', 62, 600)}  xp= at=3308,3120,0`, view);
     expect(farm).toMatch(/^scripts\/aio-skiller\.ts thieving knights TARGET_COINS=\d+/);
     expect(coinRepairStep('scripts/aio-quester.ts feud', 'RESULT fail The Feud needs 600 coins', view)).toBeNull();
+    // A death can take all coins before a row whose plan has no coin farm.
+    const broke = { ...view, coins: 0 };
+    expect(coinRepairStep('scripts/route/herb-purse.ts 99', `RESULT fail herb-purse {"stop":"Error: ${coinsMissing('The boat to Karamja', 0, 60)}  xp="}`, broke)).toContain('thieving knights TARGET_COINS=');
+    expect(coinRepairStep('scripts/aio-quester.ts cook-job hetty', `RESULT fail Error: ${coinsMissing("Witch's Potion", 0, 4)}`, broke)).toContain('thieving knights TARGET_COINS=');
 });
 
 test('a lost Elvarg fight plays the nail step of the row again, and no other quest failure does', () => {

@@ -1172,14 +1172,14 @@ export function fightMealTrim(withdraw: readonly Item[], need: ReadonlyMap<numbe
         return w.count > left ? [{ ...w, count: w.count - left }] : [];
     });
 }
-/** The meals of the pack that go to the bank when nothing else makes room for a fight quest: one for each missing slot, the
+/** The meals of the pack that go to the bank when nothing else makes room for the goods of a quest: one for each missing slot, the
  *  smallest first, and only what the pack and the withdrawal hold above the meals of the fight. Empty when they do not suffice. */
 export function fightMealSurplus(pack: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] {
     const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
     let missing = Number(required) - Number(free);
     const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, packed: countItems(pack, id), spare: countItems(pack, id) + countItems(withdraw, id) - (need.get(id) ?? 0) }))
         .filter((r) => r.spare > 0);
-    if (fight <= 0 || !(missing > 0) || rows.reduce((n, r) => n + r.spare, 0) - fight < missing) return [];
+    if (!(missing > 0) || rows.reduce((n, r) => n + r.spare, 0) - Math.max(0, fight) < missing) return [];
     const out: Item[] = [];
     for (const r of rows.sort((a, b) => a.heal - b.heal)) {
         const count = Math.min(missing, r.packed, r.spare);

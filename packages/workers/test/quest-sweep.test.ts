@@ -4801,7 +4801,9 @@ test('a full pack banks the meals above the fight before the bank stop fails', a
  expect(plan.fightMealSurplus([{id:385,count:7}],[],need,7,short(9,10))).toEqual([]);
  expect(plan.fightMealSurplus([{id:1891,count:3}],[{id:385,count:7}],new Map([[1891,3]]),7,short(9,10))).toEqual([]);
  expect(plan.fightMealSurplus([{id:1891,count:3}],[{id:385,count:7}],need,7,short(9,10))).toEqual([{id:1891,count:1}]);
- expect(plan.fightMealSurplus(meals,[],need,0,short(9,10))).toEqual([]);
+ // A quest without a fight keeps no meal back: the food of a coin farm gives the slots.
+ expect(plan.fightMealSurplus([{id:333,count:21}],[],need,0,short(6,8))).toEqual([{id:333,count:2}]);
+ expect(plan.fightMealSurplus([{id:333,count:1}],[],need,0,short(6,8))).toEqual([]);
 });
 
 test('a kit weapon that the bank stop wore at once is not missing after the gathers', async () => {

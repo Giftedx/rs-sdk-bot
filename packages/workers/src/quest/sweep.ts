@@ -3317,12 +3317,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = lessMeals;
                 capacity = await reserve(true);
             }
-            const surplus = capacity?.startsWith('input capacity short') ? fightMealSurplus(pack(), p.withdraw, need, fight, capacity) : [];
-            if (surplus.length) {
+            const bankSurplusMeals = async () => {
+                const surplus = capacity?.startsWith('input capacity short') ? fightMealSurplus(pack(), p.withdraw, need, fight, capacity) : [];
+                if (!surplus.length) return;
                 console.log(`QUEST_SWEEP_FIGHT_MEAL_BANK ${JSON.stringify({ quest, capacity, deposit: surplus })}`);
                 const banked = await depositBatchFast(s, surplus.map((m) => ({ id: m.id, amount: m.count })), waitBank, { timeoutTicks: 10 });
                 capacity = banked.ok ? await reserve(true) : 'sweep meal deposit unobserved';
-            }
+            };
+            if (fight > 0) await bankSurplusMeals();
             let bulkLater = capacity?.startsWith('input capacity short')
                 ? bulkGathersLast(gather.gathers, (id) => !!(s.client as { objType?: (id: number) => { stackable: boolean } }).objType?.(id)?.stackable) : [];
             if (bulkLater.length) {
@@ -3335,6 +3337,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     bulkLater = [];
                 }
             }
+            // A quest without a fight can start with the full food of a coin farm.
+            if (fight <= 0) await bankSurplusMeals();
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;
                 await s.bot.closeBank();

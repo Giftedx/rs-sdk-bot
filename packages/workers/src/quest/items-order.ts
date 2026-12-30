@@ -544,6 +544,7 @@ export async function gatherQuestItems(
             const storedById = new Map<number, number>();
             for (const req of reqs) {
                 if (!b.items.some((i) => i.id === req.id) || !bankRows.some((i) => i.id === req.id)) {
+                    if (req.id === 995) throw Error(coinsMissing(spec.label, cnt(995), cnt(995) + reqs.reduce((n, r) => n + (r.id === 995 ? r.amount : 0), 0)));
                     throw Error(`bank item missing ${req.id}`);
                 }
                 if (!beforeById.has(req.id)) {
@@ -553,7 +554,7 @@ export async function gatherQuestItems(
                 expectedById.set(req.id, (expectedById.get(req.id) ?? 0) + req.amount);
             }
             for (const [id, want] of expectedById) {
-                if ((storedById.get(id) ?? 0) < want) throw Error(`bank item missing ${id}`);
+                if ((storedById.get(id) ?? 0) < want) throw Error(id === 995 ? coinsMissing(spec.label, (beforeById.get(id) ?? 0) + (storedById.get(id) ?? 0), (beforeById.get(id) ?? 0) + want) : `bank item missing ${id}`);
             }
             const generation = b.generation;
             // Decompose small non-preset counts (2..4, e.g. 4 gp for Hetty) into instant Withdraw-1 packets so up to
