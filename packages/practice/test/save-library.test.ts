@@ -121,6 +121,16 @@ test('practice snapshots carry the QP transition clock and relogs only for the p
     expect(await response.bytes()).toEqual(new Uint8Array([23]));
     expect(JSON.parse(response.headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400, relogs: 2 });
     expect(changes).toEqual([[player, JSON.parse(response.headers.get('x-quest-clock')!)]]);
+    // A later quest keeps the change that closed the board before it.
+    player.setVar(101, 147);
+    player.playtime += 4;
+    player.playtimeMs += 1600;
+    player.setVar(101, 150);
+    expect(JSON.parse(get(player).headers.get('x-quest-clock')!)).toEqual({ before: 147, qp: 150, playtime: 18, playtimeMs: 7200, relogs: 5, earlier: [
+        { before: 144, qp: 145, playtime: 11, playtimeMs: 4400, relogs: 2 },
+        { before: 145, qp: 147, playtime: 14, playtimeMs: 5600, relogs: 5 },
+    ] });
+    expect(changes.at(-1)).toEqual([player, { before: 147, qp: 150, playtime: 18, playtimeMs: 7200, relogs: 5 }]);
     const legacyPlayer = new Player();
     legacyPlayer.relogs = undefined;
     legacyPlayer.vars[101] = 144;

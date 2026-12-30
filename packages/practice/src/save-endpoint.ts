@@ -113,7 +113,9 @@ export function observePracticeFrames(proto: FrameReader, repo: FrameRepository,
     return () => { counts.clear(); sessions = new WeakMap(); };
 }
 
-export interface QuestClock { before: number; qp: number; playtime: number; playtimeMs: number; relogs?: number }
+export interface QuestPointChange { before: number; qp: number; playtime: number; playtimeMs: number; relogs?: number }
+/** The last change of the quest points in a login, with the changes before it in their order. */
+export interface QuestClock extends QuestPointChange { earlier?: QuestPointChange[] }
 interface QuestPlayer {
     username?: string;
     vars: Int32Array;
@@ -126,7 +128,7 @@ interface QuestPlayer {
 // Player.save has level clocks but no quest clock. Observe the actual QP write, independent
 // of client delivery or a later hiscore save. New logins and warm resets get new players.
 const questClocks = new WeakMap<object, QuestClock>();
-export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number, changed?: (player: QuestPlayer, stamp: QuestClock) => void) {
+export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number, changed?: (player: QuestPlayer, stamp: QuestPointChange) => void) {
     const setVar = proto.setVar;
     let qpId = -1; // Config names load after the engine preload.
     proto.setVar = function (id, value) {
@@ -143,7 +145,9 @@ export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number, 
                 playtimeMs: this.playtimeMs,
                 ...(typeof this.relogs === 'number' ? { relogs: this.relogs } : {}),
             };
-            questClocks.set(this, stamp);
+            const last = questClocks.get(this);
+            const { earlier = [], ...previous } = last ?? stamp as QuestClock;
+            questClocks.set(this, last ? { ...stamp, earlier: [...earlier, previous] } : stamp);
             changed?.(this, stamp);
         }
     };
