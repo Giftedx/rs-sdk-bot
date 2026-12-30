@@ -1,3 +1,5 @@
+import { PRAYER_ALTARS } from '../../core/src/altar-catalog';
+import { fleeHpLine } from '../../core/src/randomevents/combat';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
@@ -11,6 +13,10 @@ import {
     sigilEntryHp,
     gardenEntryHp,
     atollEatAt,
+    atollPrayer,
+    MM_SKELETON_POINTS,
+    pastSkeletons,
+    tunnelPrayer,
     gardenCrossingReady,
     gardenWalkPrayer,
     gardenGuardThreat,
@@ -32,9 +38,9 @@ import {
     jailStagingTile,
     jailStagingWalkReady,
     demonOffencePrayers,
-    kitePrayerOps,
-    meleeBossPrayerOps,
-    createMeleeBossFlick,
+    KITE_STEADY_HP,
+    KITE_STRENGTH_POINTS,
+    kitePrayers,
     DAD_FLYBACK_ANIM,
     DAD_KNOCKBACK_DELAY_TICKS,
     dadKnockbackBlocked,
@@ -65,6 +71,9 @@ import {
     mmPlace,
     mmStatueFirst,
     MM_CHILD_LENDS,
+    MM_GATE_POINTS,
+    mmFillPoints,
+    mmReturnAltar,
     MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
@@ -248,7 +257,25 @@ describe('Monkey Madness pure helpers', () => {
         // A 15 from the jungle scorpion outside the garden trips the 30 HP flee guard.
         expect(atollEatAt({ worldX: 2779, worldZ: 2765 }, false, 76) + 1 - 15 - 2).toBeGreaterThan(30);
         expect(atollEatAt(pos, true, 37)).toBe(0);
-        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(0);
+        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(30);
+    });
+
+    test('the prayer is on before the first attack of an NPC on the way', () => {
+        const at = { worldX: 2776, worldZ: 9130 };
+        const npc = (name: string, dx: number) => ({ name, x: at.worldX + dx, z: at.worldZ });
+        expect([4, 5].map(dx => atollPrayer(at, [npc('Monkey Zombie', dx)]))).toEqual([14, null]);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Monkey Zombie', 4)])).toBe(13);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Scorpion', 2)])).toBe(14);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Jungle spider', 1)])).toBe(13);
+        expect(atollPrayer(at, [npc('Bird', 1)])).toBeNull();
+    });
+
+    test('a meal comes before the flight in the tunnel', () => {
+        // The flee guard runs at 30% of the Hitpoints, with 15 meals still in the pack (2761,9143 and 2696,9128).
+        for (const at of [{ worldX: 2761, worldZ: 9143 }, { worldX: 2696, worldZ: 9128 }, { worldX: 2690, worldZ: 9100 }]) {
+            expect(atollEatAt(at, false, 75) - 7).toBeGreaterThan(fleeHpLine(75, 0.3, null, 0));
+            expect(atollEatAt(at, true, 75)).toBe(0);
+        }
     });
 
     test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
@@ -259,7 +286,6 @@ describe('Monkey Madness pure helpers', () => {
             expect(line + 1 - 14 - 2).toBeGreaterThan(2 * 14);
             expect(atollEatAt(pos, true)).toBe(0);
         }
-        expect(atollEatAt({ worldX: 2765, worldZ: 9104 }, false)).toBe(0);
         expect(atollEatAt({ worldX: 2445, worldZ: 3501 }, false)).toBe(0);
         expect(atollEatAt(null, false)).toBe(0);
     });
@@ -769,113 +795,24 @@ test('jailStagingTile stands on the door tile 2771,2795 only while all guards ar
     expect(jailStagingTile([{ x: 2772, z: 2796 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2794 });
 });
 
-test('demonOffencePrayers and kitePrayerOps keep <=4 prayer toggles per action tick with zero-drain flicks', () => {
+test('the kite has Protect from Magic on for the tick of each wave only', () => {
     expect(demonOffencePrayers(43)).toEqual([10, 11]);
     expect(demonOffencePrayers(31)).toEqual([10, 5]);
     expect(demonOffencePrayers(1)).toEqual([]);
-
-    const off = demonOffencePrayers(43);
-    // Attack tick: flick Protect from Magic off->on + enable Ultimate Strength & Incredible Reflexes (+1 attack = 5 inputs).
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: true, offenceOn: false, points: 36, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12, 12, 10, 11], nextOffenceOn: true, flicked: true });
-
-    // Tick+1 (hit resolution tick): keep offensive prayers active, 0 toggles.
-    expect(kitePrayerOps({
-        attackTick: false, retreatTick: false, keepOffence: true,
-        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
-    })).toEqual({ toggles: [], nextOffenceOn: true, flicked: false });
-
-    // Retreat tick (tick+2): disable offensive prayers so tick+4 flick clears prayer_drain cleanly.
-    expect(kitePrayerOps({
-        attackTick: false, retreatTick: true, keepOffence: false,
-        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
-    })).toEqual({ toggles: [10, 11], nextOffenceOn: false, flicked: false });
-
-    // Low prayer points (<=4): never risk Protect from Magic; flick 12 only.
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: true, offenceOn: false, points: 4, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12, 12], nextOffenceOn: false, flicked: true });
-
-    // Missing Protect from Magic: restore 12 immediately above everything else.
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: false, offenceOn: false, points: 36, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12], nextOffenceOn: false, flicked: false });
-});
-
-test('meleeBossPrayerOps and createMeleeBossFlick run zero-drain 3-prayer flicking and restore cleanly', () => {
-    const off = demonOffencePrayers(43);
-    // Missing PFM: turn on PFM immediately before any offensive prayers.
-    expect(meleeBossPrayerOps({ protectOn: false, activeOffence: [], offence: off, points: 40, needFlick: true }))
-        .toEqual({ toggles: [14], flicked: false });
-    // Flick tick with offence off: flick PFM off->on + enable Ultimate Strength & Incredible Reflexes (4 toggles).
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 40, needFlick: true }))
-        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
-    // Flick tick with offence on: turn off offence first then flick PFM off->on so prayer_drain clears to 0.
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: off, points: 40, needFlick: true }))
-        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
-    // Non-flick tick with offence off: re-enable offensive prayers.
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 40, needFlick: false }))
-        .toEqual({ toggles: [10, 11], flicked: false });
-    // Low prayer points (<=4): drop active offence and flick PFM only.
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: off, points: 4, needFlick: false }))
-        .toEqual({ toggles: [10, 11], flicked: false });
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 4, needFlick: true }))
-        .toEqual({ toggles: [14, 14], flicked: true });
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 0, needFlick: true }))
-        .toEqual({ toggles: [], flicked: false });
-
-    // Stateful controller: holds prayer-guard once, toggles <=4/tick, skips non-essential flick on dialog, releases cleanly.
-    let now = 100;
-    let released = 0;
-    let holds = 0;
-    const active = new Array<boolean>(20).fill(false);
-    active[14] = true;
-    const sent: number[] = [];
-    const flick = createMeleeBossFlick({
-        tick: () => now,
-        st: () => ({
-            skills: [{ name: 'Prayer', baseLevel: 43 }, { name: 'Strength', experience: 1000 }],
-            prayers: { activePrayers: active, prayerPoints: 40 },
-        }),
-        togglePrayer: (idx) => { sent.push(idx); active[idx] = !active[idx]; },
-        holdPrayer: () => { holds++; return { release() { released++; } }; },
-    });
-    // Tick 100: flicks PFM + turns on [10, 11].
-    expect(flick.tick(false)).toBe(true);
-    expect(holds).toBe(1);
-    expect(sent).toEqual([14, 14, 10, 11]);
-    expect(active[14]).toBe(true);
-    expect(active[10]).toBe(true);
-    expect(active[11]).toBe(true);
-    // Dialog open while PFM is already on: no toggles sent.
-    now = 104;
-    sent.length = 0;
-    expect(flick.tick(true)).toBe(false);
-    expect(sent).toEqual([]);
-    // Release turns off active offence prayers only (leaves PFM active for prayer-guard) and releases hold.
-    expect(flick.release()).toBe(true);
-    expect(flick.release()).toBe(false);
-    expect(sent).toEqual([10, 11]);
-    expect(active[14]).toBe(true);
-    expect(active[10]).toBe(false);
-    expect(active[11]).toBe(false);
-    expect(released).toBe(1);
-
-    // Below 43 Prayer: no-op, never acquires prayer hold.
-    let lowHolds = 0;
-    const lowFlick = createMeleeBossFlick({
-        tick: () => 10,
-        st: () => ({ skills: [{ name: 'Prayer', baseLevel: 37 }], prayers: { activePrayers: [], prayerPoints: 37 } }),
-        togglePrayer: () => { throw new Error('must not toggle below 43 Prayer'); },
-        holdPrayer: () => { lowHolds++; return { release() {} }; },
-    });
-    expect(lowFlick.tick(false)).toBe(false);
-    expect(lowFlick.release()).toBe(false);
-    expect(lowHolds).toBe(0);
+    const at = (sinceAttack: number | undefined, more: { points?: number; hp?: number } = {}) =>
+        kitePrayers({ sinceAttack, attackTick: sinceAttack === 0, points: 40, hp: 70, ...more });
+    // A button works one tick after its view: on in the view 3 ticks after a cast, off in the view of the next cast.
+    expect([0, 1, 2, 3].map(k => at(k).protect)).toEqual([false, false, false, true]);
+    // The prayer stays on until the first cast shows, and for an account that a wave could kill.
+    expect(at(undefined).protect).toBe(true);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP }).protect)).toEqual([true, true, true, true]);
+    // An account of 38 Hitpoints does not pay for that at full health, and the last points go to the waves.
+    expect(at(1, { hp: 37 }).protect).toBe(false);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP, points: KITE_STRENGTH_POINTS }).protect)).toEqual([false, false, false, true]);
+    // Strength is on for the swing, while the points last.
+    expect([0, 1, 2, 3].map(k => at(k).strength)).toEqual([true, false, false, false]);
+    expect(at(0, { points: KITE_STRENGTH_POINTS }).strength).toBe(false);
+    expect(at(3, { points: 0 }).protect).toBe(false);
 });
 
 test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_champion.rs2 p_delay(1)', () => {
@@ -895,7 +832,6 @@ test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_ch
     expect(dadKnockbackBlocked(-1, 202, st2)).toBe(false);
     const trollSrc = readFileSync(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url), 'utf8');
     expect(trollSrc).toContain('dadKnockbackBlocked(');
-    expect(trollSrc).toContain('const released = flick.release();');
     const deathSrc = readFileSync(new URL('../../../scripts/generated/quest-death.ts', import.meta.url), 'utf8');
     expect(deathSrc).toContain('await q.waitTicks(7);');
     expect(deathSrc).toContain('if (!q.dialogOpen() && (q.st()?.modalInterface ?? -1) >= 0)');
@@ -1079,9 +1015,58 @@ describe('a stopped Monkey Madness goes on', () => {
         for (const at of [{ x: 2803, z: 2724, level: 0 }, { x: 2787, z: 9103, level: 0 }, { x: 2764, z: 2769, level: 1 }]) expect(mmStatueFirst(0, at)).toBe('no');
     });
 
+    test('the demon entry drinks the doses in the pack before it goes to the statue', async () => {
+        const entry = (points: number, doses: number, drinks = true) => {
+            const calls: string[] = [];
+            const io = {
+                points: () => points, hasDose: () => doses > 0,
+                drink: async () => { calls.push('drink'); if (drinks) { doses--; points += 18; } return drinks; },
+                statue: async () => { calls.push('statue'); points = 47; },
+            };
+            return { io, calls };
+        };
+        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [10, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [22, 4, []]] as const) {
+            const e = entry(points, doses);
+            expect(await mmFillPoints(e.io)).toBe(true);
+            expect(e.calls).toEqual([...calls]);
+        }
+        // A dose that does not work must not loop, and the statue does not serve a pack that holds a dose.
+        const stuck = entry(0, 1, false);
+        expect(await mmFillPoints(stuck.io)).toBe(false);
+        expect(stuck.calls).toEqual(['drink']);
+    });
+
+    test('a return trip prays in the church before a leg that needs more points than are left', () => {
+        const lumbridge = { x: 3243, z: 3207 }, varrock = { x: 3253, z: 3486 };
+        expect(mmReturnAltar(0, 'gate', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(0, 'gate', false)).toEqual(varrock);
+        expect(mmReturnAltar(MM_GATE_POINTS, 'gate', true)).toBeNull();
+        expect(mmReturnAltar(26, 'tunnel', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(4, 'demon', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(26, 'demon', true)).toBeNull();
+        // The church of Varrock is out of the way, and the Gorilla Statue serves the tunnel and the demon.
+        expect(mmReturnAltar(4, 'tunnel', false)).toBeNull();
+        expect(mmReturnAltar(4, 'demon', false)).toBeNull();
+        for (const at of [lumbridge, varrock]) expect(PRAYER_ALTARS.some(a => a.x === at.x && a.z === at.z && a.level === 0 && a.safe)).toBe(true);
+    });
+
     test('a start with the greegree worn finds the melee weapon in the pack', () => {
         const wield = [{ text: 'Wield' }];
         expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }, { id: 1387, optionsWithIndex: wield }, { id: 1329, optionsWithIndex: wield }])).toBe(1329);
         expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }])).toBeUndefined();
     });
+});
+
+test('the tunnel keeps the last prayer points for the skeletons', () => {
+    const at = { worldX: 2780, worldZ: 9118 };
+    const npc = (name: string, dx: number) => ({ name, x: at.worldX + dx, z: at.worldZ });
+    const zombie = [npc('Monkey Zombie', 2)], skeleton = [npc('Skeleton', 6), npc('Monkey Zombie', 2)];
+    expect(tunnelPrayer(at, zombie, MM_SKELETON_POINTS + 1, true)).toBe('on');
+    expect(tunnelPrayer(at, zombie, MM_SKELETON_POINTS, true)).toBe('save');
+    expect(tunnelPrayer(at, [], MM_SKELETON_POINTS, true)).toBe('save');
+    expect(tunnelPrayer(at, skeleton, 3, true)).toBe('on');
+    // Behind the skeletons the zombies get the rest.
+    expect(tunnelPrayer(at, zombie, 3, false)).toBe('on');
+    expect(tunnelPrayer(at, [npc('Monkey Zombie', 6)], 3, false)).toBe('free');
+    expect([2764, 2736, 2704, 2700].map(worldX => pastSkeletons({ worldX }))).toEqual([false, false, false, true]);
 });

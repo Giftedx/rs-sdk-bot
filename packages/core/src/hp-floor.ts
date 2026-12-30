@@ -40,8 +40,8 @@ import { hasPlainFood, PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
-import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
-import { allFoodIds, consumeInputDelayMap, selectQuestFood } from './sustain';
+import { meleeGap, PROTECT, protectSessionPrayer, pulseCoversMelee } from './prayer-guard';
+import { allFoodIds, consumeInputDelayMap, noteSessionPoison, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
 const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
@@ -110,6 +110,8 @@ export interface HpFloorConfig {
     takeOver?: () => void;
     // True during intentional low-HP quest steps (e.g. Koschei 4th form); skips eating and escaping on that tick.
     plannedLowHp?: () => boolean;
+    // A quest session: true while the pack holds a meal that the quest eats, cakes and bread too.
+    questFood?: () => boolean;
 }
 
 export const FLOOR_HITS = 2;
@@ -230,6 +232,8 @@ export interface HpFloor {
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
+    /** True while a quest session holds a meal: the floor eats it, so the flee guard has no reason to end the run. */
+    holdsQuestFood(): boolean;
     /** True while the last loss of Hitpoints came from poison and not from a hit. */
     poisonHit(): boolean;
     stop(): void;
@@ -550,7 +554,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         const poisonOnly = splats.fresh(s.client)?.poisonOnly === true;
         if (lastHp !== undefined && h.hp < lastHp) {
-            if (poisonOnly) lastPoisonTick = now;
+            if (poisonOnly) { lastPoisonTick = now; noteSessionPoison(s.sdk, now); }
             else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
         }
         lastHp = h.hp;
@@ -579,7 +583,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const activePrayers: readonly boolean[] | undefined = prayers?.activePrayers;
             const styleProtected = (style: AttackStyle): boolean =>
                 hasPrayerPts && (
-                    (style === 'melee' && activePrayers?.[14] === true)
+                    (style === 'melee' && (activePrayers?.[14] === true || pulseCoversMelee(s.sdk)))
                     || (style === 'ranged' && activePrayers?.[13] === true)
                     || (style === 'magic' && activePrayers?.[12] === true)
                 );
@@ -820,11 +824,12 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const fresh = lastHp === undefined ? 0 : lastHp - h.hp;
             const biggest = drops.reduce((most, d) => Math.max(most, d.damage), fresh);
             const covered = (): boolean => fresh <= 0 && s.tick() - Math.max(lastDropTick, lastPoisonTick) >= COVERED_TICKS
-                && (st.prayers?.prayerPoints ?? 0) > 0 && Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true);
+                && (st.prayers?.prayerPoints ?? 0) > 0 && (pulseCoversMelee(s.sdk) || Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true));
             return h.hp > Math.max(floorLine(biggest), h.max / 2) && (holdsFood(st) || covered());
         },
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
+        holdsQuestFood: () => !stopped && Boolean(cfg.questFood?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,
         stop,
     };

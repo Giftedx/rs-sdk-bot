@@ -252,7 +252,7 @@ test('final summoned ancient heroes wait out nezikchened.rs2 npc_delay(1) before
  const fightSection = src.slice(fightStart, fightEnd);
  expect(fightSection).toContain('isLegendsFinalHeroSummonLocked');
  expect(fightSection).toContain('const playerDelayed = Boolean((q.st() as any)?.player?.delayed);');
- expect(fightSection).toContain('if (!nezLocked && (toggled || tick() - last >= every))');
+ expect(fightSection).toContain('if (!nezLocked && tick() - last >= every)');
  expect(fightSection).toContain('classifyLegendsFightRefusal');
  expect(fightSection).toContain('refusedUntil');
  expect(src).toContain('seen(LEGENDS_FIRE_SUMMON_RE, m4)');

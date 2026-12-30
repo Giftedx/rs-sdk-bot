@@ -767,7 +767,7 @@ const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
     return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
 };
 
-export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number | ((maxHp: number) => number); food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -1084,7 +1084,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     void s.ended?.then(clearPacedPlan, () => {});
     // Fights in a closed room, which a stop of the session must not cut (packages/core/src/stop-hold.ts).
     const stopHolds = scriptStopHolds(s, () => fail('stopped'));
-    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined, questFood: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1109,7 +1109,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain and honors plannedLowHp.
     // A scene that locks input (opts.inputLocked) drops every eat, so three dropped eats there are no reason to flee: the
     // Underground Pass run that fled in the temple collapse had its next walk refused and failed (route run 51626594693).
-    hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned || opts.inputLocked?.(st() ?? {}, s.tick()) === true });
+    hpFloorOf(s)?.configure({ reserved: reservedNow, questFood: () => foodLeft(), plannedLowHp: () => lowHpPlanned || opts.inputLocked?.(st() ?? {}, s.tick()) === true });
     // Food is what the eater would eat: the quest's food list and its later forms, beyond the reserved counts. A shrimp in
     // the pack of a lobster-only quest is not food and does not hold the retreat back.
     // The meal the eater would take now at any hitpoints. A quest's own top-up and food count use it, so the cakes and
@@ -1179,7 +1179,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return finishRetreat(how);
     };
     // Before a fight the quest script starts: a fight under half the base hitpoints with no food fails the run here,
-    // before the first blow, not at the retreat floor in the fight.
+    // before the first blow, not at the retreat floor in the fight. The staff of a teleport on the way goes back too.
     const fightReady = async (label: string): Promise<void> => {
         await guard(label);
         const refusal = fightRefusal(hp(), maxHp(), foodLeft());
@@ -1187,6 +1187,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         // bot retreats first.
         if (refusal && (pos()?.combat?.inCombat || (lastHitAt >= 0 && T() - lastHitAt <= COMBAT_LOGOUT_TICKS))) await retreat(`${label} (no fight at ${refusal})`);
         if (refusal) await fail(`${label}: no fight at ${refusal}`);
+        await wieldWeaponBack();
     };
     const guard = async (label: string): Promise<void> => {
         if(opts.stop?.())await fail(`stopped during ${label}`);
@@ -1211,9 +1212,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let noRouteTo: { x: number; z: number } | undefined;
     const opLoc = async (l: Loc, op = 1) => {
         const at = s.tick();
-        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }) as { success?: boolean; reason?: string } | null;
+        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }) as { success?: boolean; reason?: string; data?: { routed?: boolean } } | null;
         if (result?.success === true) locSentAt = at;
-        noRouteTo = result?.reason === 'cant_reach' ? { x: l.x, z: l.z } : undefined;
+        // The client also sends a click without a route (data.routed false) and reports success.
+        noRouteTo = result?.reason === 'cant_reach' || result?.data?.routed === false ? { x: l.x, z: l.z } : undefined;
         return result;
     };
     const locs = (): any[] => st()?.nearbyLocs ?? [];
@@ -2004,8 +2006,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return name;
     };
     const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
-    const protectPrayer = (prayerIndex: number): { release(): void } =>
-        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
+    const protectPrayer = (prayerIndex: number, mode?: 'steady'): { release(): void } =>
+        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex, mode) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => {

@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test';
+import { pulseCoversMelee, startPrayerGuard } from '../src/prayer-guard';
 import { watchRandomEvents } from '../src/randomevents';
 
 const wizard = (index: number, combatLevel: number | undefined) =>
@@ -61,6 +62,50 @@ test('flee guard: Giant 117 hits four, with the full two-hit margin and only act
     f.st.prayers.prayerPoints = 0;
     await f.step();
     expect(f.w.busy()).toBe(true);
+    f.w.stop();
+});
+
+// The prayer guard has the prayer on only at the hits (prayer-guard/pulse.ts). The flee guard counts on it only while the guard
+// can put the prayer on. `lose` drops the buttons, as the server does in the delay of a wall.
+for (const [what, change] of [
+    ['the points are used up', (f: any) => { f.st.prayers.prayerPoints = 0; }],
+    ['the player is delayed', (f: any) => { f.st.player.delayed = true; }],
+    ['a window is open', (f: any) => { f.st.interface = { isOpen: true, interfaceId: 5292 }; f.st.bank = { isOpen: true }; }],
+    ['the server drops the buttons', (f: any) => { f.lose = true; }],
+    ['the guard stops', (f: any) => { f.guard.stop(); }],
+] as const) test(`flee guard: a prayer that is on only at the hits counts no longer when ${what}`, async () => {
+    const f: any = fake({
+        hp: 10, maxHp: 10, combatLevel: 28,
+        reply: a => {
+            if (a.type === 'togglePrayer' && !f.lose) f.st.prayers.activePrayers[a.prayerIndex] = !f.st.prayers.activePrayers[a.prayerIndex];
+            return { success: true };
+        },
+    });
+    Object.assign(f.st.nearbyNpcs[0], { id: 117, name: 'Giant', hp: 35, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+    f.st.prayers = { activePrayers: Array(18).fill(false), prayerPoints: 45, prayerLevel: 47 };
+    f.s.client = { selfSlot: 5 };
+    f.guard = startPrayerGuard(f.s, { npcThreats: new Map([[117, { maxHit: 4 }]]) as any });
+    // The Giant attacks in every fourth tick.
+    const tick = async () => {
+        if ((f.s.tick() + 1) % 4 === 0) f.st.combatEvents = [{ tick: f.s.tick() + 1, type: 'damage_taken', damage: 0, sourceType: 'npc', sourceIndex: 7, targetType: 'player', targetIndex: -1 }];
+        await f.step();
+    };
+    let between = 0, on = 0;
+    for (let i = 0; i < 20; i++) {
+        if (i === 6) f.st.player.hp = 8;
+        await tick();
+        expect(f.w.busy()).toBe(false);
+        if (f.st.prayers.activePrayers[14]) on++;
+        else if (pulseCoversMelee(f.s.sdk)) between++;
+    }
+    expect(on).toBeGreaterThan(2);
+    expect(between).toBeGreaterThan(4);
+    // The change comes between two hits, while the prayer is off.
+    for (let i = 0; i < 4 && f.st.prayers.activePrayers[14]; i++) await tick();
+    expect(f.st.prayers.activePrayers[14]).toBe(false);
+    change(f);
+    for (let i = 0; i < 8 && !f.w.busy(); i++) await tick();
+    expect([what, f.w.busy()]).toEqual([what, true]);
     f.w.stop();
 });
 
@@ -393,4 +438,22 @@ test('flee guard skips fleeing while plannedLowHp returns true and resumes when 
     } finally {
         w.stop();
     }
+});
+
+test('flee guard leaves a quest with cakes to the HP floor, and flees when the quest has no meal left', async () => {
+    const f = fake({ hp: 29, maxHp: 99, combatLevel: 88 });
+    f.w.stop();
+    f.st.inventory = [{ slot: 0, id: 1891, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    let meal = true;
+    const safe: string[] = [];
+    const w = watchRandomEvents(f.s, {
+        pf: null, ifReader: null, danger: new Map(), events: false, log: () => {},
+        flee: { hp: 0.3, holdsFood: () => meal, onSafe: d => safe.push(d) },
+    });
+    await f.step(3);
+    expect(w.busy()).toBe(false);
+    meal = false;
+    await f.step();
+    expect(w.busy()).toBe(true);
+    w.stop();
 });

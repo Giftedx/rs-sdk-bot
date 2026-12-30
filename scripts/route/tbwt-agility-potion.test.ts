@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { tbwtEarlyCatch } from '../generated/quest-tbwt';
+import { karamjaVisit, lakeDeposits } from '../../packages/workers/src/quest/sweep-plan';
 import { lakeDrops, LAKE_FREE_SLOTS, tbwtLubufuOnTheWay, wantsLegsFirst, BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
@@ -189,6 +190,23 @@ test('the leftovers of finished quests give the lake its last slots, and an open
     const done = lakeDrops(inv, () => 'complete');
     expect(free(done)).toBe(24);
     expect(done).not.toContain(314);
+});
+
+test('the bank stop of Tribal Totem leaves the lake its slots', () => {
+    // The practice pack before Tribal Totem in the order of the next account (seed 7), with the net that the stop takes.
+    const inv = [{ id: 995, count: 885 }, { id: 946, count: 1 }, { id: 1755, count: 1 }, { id: 2152, count: 1 }, { id: 2152, count: 1 }, { id: 1351, count: 1 },
+        { id: 2864, count: 4 }, { id: 314, count: 31 }, { id: 2871, count: 1 }, { id: 1231, count: 1 }, { id: 303, count: 1 }, { id: 563, count: 2 }, { id: 555, count: 2 }];
+    const free = (pack: typeof inv) => 28 - pack.filter(i => !lakeDrops(pack, () => 'complete').includes(i.id)).length;
+    expect(free(inv)).toBeLessThan(LAKE_FREE_SLOTS);
+    const gone = lakeDeposits(inv, id => [995, 563, 555].includes(id));
+    expect(gone.map(i => i.id)).toEqual([946, 1755, 1351, 2864, 314, 2871, 1231]);
+    expect(free(inv.filter(i => !gone.some(g => g.id === i.id)))).toBeGreaterThanOrEqual(LAKE_FREE_SLOTS);
+    expect(karamjaVisit('totem', ['tbwt', 'misc'], [], { QUEST_KARAMJA_VISIT: '1' })).toBe(true);
+    expect(karamjaVisit('totem', ['tbwt', 'misc'], [], {})).toBe(false);
+    expect(karamjaVisit('totem', ['tbwt'], [{ id: 3032, count: 1 }], { QUEST_KARAMJA_VISIT: '1' })).toBe(false);
+    // The totem of a resumed quest and the food stay in the pack.
+    expect(lakeDeposits([{ id: 1857, count: 1 }, { id: 373, count: 3 }, { id: 946, count: 1 }], id => id === 1857).map(d => d.id)).toEqual([946]);
+    expect(karamjaVisit('totem', ['misc'], [], { QUEST_KARAMJA_VISIT: '1' })).toBe(false);
 });
 
 test('the potion step serves Lubufu only on Karamja, before the quest starts and with the levels for a karambwan', () => {
