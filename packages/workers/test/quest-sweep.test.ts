@@ -385,6 +385,23 @@ test('Draynor fills the slots no gnome meal or cake takes with the best cooked f
  expect(dragonSailingMeals([{id:1891,count:15},{id:329,count:193}],4)).toEqual([{id:1891,amount:15},{id:329,amount:7}]);
 });
 
+test('the sail to Elvarg uses each slot: spare runes and coins stay in the bank, and two meals are eaten on the walk', async () => {
+ const {dragonSailingMeals,dragonSpareItems,dragonWalkMeals}=await import('../src/quest/sweep-plan');
+ const rune=(id:number,count:number)=>({id,count});
+ // The pack at the Draynor bank in hosted run 52699455071 seed 12, with 77 of 99 Hitpoints: it sailed with 14 salmon.
+ const pack=[rune(995,280),rune(563,2),rune(556,6),rune(557,1),rune(555,1),rune(2235,1),...Array.from({length:6},()=>rune(329,1))];
+ const spare=dragonSpareItems({magic:70,pack,dyes:false}),left=pack.filter(i=>!spare.includes(i.id));
+ expect(left.map(i=>i.id)).toEqual([563,556,2235,329,329,329,329,329,329]);
+ expect(dragonSailingMeals([{id:329,count:33}],pack.length)).toEqual([{id:329,amount:14}]);
+ expect(dragonWalkMeals(99-77,9)).toBe(2);
+ expect(dragonSailingMeals([{id:329,count:33}],left.length,2)).toEqual([{id:329,amount:19}]);
+ expect(dragonWalkMeals(99-92,9)).toBe(0);
+ expect(dragonWalkMeals(60,9)).toBe(2);
+ // Without a Camelot Teleport the runes are the way out of the lair, and a dye stop pays with the coins.
+ expect(dragonSpareItems({magic:44,pack,dyes:true})).toEqual([]);
+ expect(dragonSpareItems({magic:70,pack:[rune(563,1),rune(556,3)],dyes:true})).toEqual([]);
+});
+
 test('Draynor gives the Camelot Teleport runes of the lair exit when the other meals keep the sailing floor', async () => {
  const {dragonExitRunes}=await import('../src/quest/sweep-plan');
  const healOf=(items:readonly {id:number;count:number}[])=>items.reduce((n,i)=>n+(i.id===329?9:0)*i.count,0);

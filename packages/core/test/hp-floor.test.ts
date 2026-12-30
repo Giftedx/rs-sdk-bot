@@ -119,6 +119,28 @@ test('Elvarg escape goes through the gate while a dry pack still has several bre
     floor.stop();
 });
 
+test('with a teleport in the pack, Elvarg gets the fight down to three breaths before the escape', async () => {
+    const { w, s, advance, attacker, hit } = world({ hp: 61, max: 99, at: { x: 2848, z: 9637 }, inventory: [{ id: 556, slot: 0, count: 5, name: 'Air rune' }, { id: 563, slot: 1, count: 1, name: 'Law rune' }] });
+    const state = s.sdk.getState;
+    s.sdk.getState = () => ({ ...state(), equipment: [{ id: 1540, slot: 5 }] as any, skills: [{ name: 'Magic', level: 70, baseLevel: 70 }], nearbyLocs: [] });
+    w.npcs = [attacker({ id: 742, name: 'Elvarg', combatLevel: 83 })];
+    const { floor } = start(s);
+    await new Promise(r => setTimeout(r, 0));
+    while (!(await import('../src/magic-data')).nativeTeleport('camelot')) advance();
+    await new Promise(r => setTimeout(r, 0));
+    advance();
+    // 51 of 99 is the point at which seed 12 of hosted run 52699455071 left Elvarg with 13 of 120 Hitpoints.
+    hit(10); advance();
+    expect(floor.escaping()).toBe(false);
+    hit(10); advance();
+    expect(w.hp).toBe(41);
+    expect(floor.escaping()).toBe(false);
+    hit(10); advance();
+    expect(floor.escaping()).toBe(true);
+    expect(w.sent.at(-1)).toMatchObject({ type: 'clickComponent', reason: 'hp-floor' });
+    floor.stop();
+});
+
 test.each([1893, 2309])('Elvarg takes the gate at the flee line with cake and item %i before a generic walk can take over', secondFood => {
     const { w, s, advance, attacker, hit, client } = world({
         hp: 34, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(secondFood, 1), { id: 35, slot: 2, count: 1 }],

@@ -24,7 +24,7 @@ import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
@@ -496,6 +496,7 @@ try {
 
     // 15. The ship: with the map given and Ned hired the hull ladder goes to level 3, where Ned sails to Crandor.
     if (FROM < 15 || resail) {
+        let walkFeed: { goal: number } | null = null;
         if (dyeRows(q) || (process.env.IRONMAN_LIVE_STAGE === '1' && q.hp() + totalAvailableHeal(q.inv(), food) < 320)) {
             const bank = { x: 3092, z: 3245, level: 0 };
             const openDraynor = async (): Promise<void> => {
@@ -508,7 +509,8 @@ try {
                 const requests = [...new Set<number>(q.inv().map(i => i.id))].filter(id => ids.includes(id)).map(id => ({ id }));
                 if (requests.length && !(await depositBatchFast(q.s, requests, undefined, { requireObservation: true })).ok) await q.fail('Draynor deposit unobserved');
             };
-            await deposit([2347, 1265, 946, 1511, 1925, 1542, 1891]);
+            const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
+            await deposit([2347, 1265, 946, 1511, 1925, 1542, 1891, ...dragonSpareItems({ magic, pack: q.inv(), dyes: !!dyeRows(q) })]);
             const dyes = dyeRows(q);
             if (dyes) {
                 const got = dyes.length === 0 || (await withdrawBatchFast(q.s, dyes, undefined, { requireObservation: true })).ok;
@@ -518,15 +520,21 @@ try {
             }
             await deposit(DYE_CHAIN_ITEMS);
             const stock = q.s.sdk.getState()?.bank?.items ?? [];
-            const runes = dragonExitRunes({ magic: q.s.sdk.getSkill('Magic')?.level ?? 1, bank: stock, pack: q.inv(), hp: q.hp(), floor: SAIL_FLOOR, healOf: items => totalAvailableHeal(items, food) });
-            const meals = dragonSailingMeals(stock, q.inv().length + runes.filter(r => !q.has(r.id)).length);
+            const runes = dragonExitRunes({ magic, bank: stock, pack: q.inv(), hp: q.hp(), floor: SAIL_FLOOR, healOf: items => totalAvailableHeal(items, food) });
+            const occupied = q.inv().length + runes.filter(r => !q.has(r.id)).length, top = q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 1;
+            const last = dragonSailingMeals(stock, occupied).at(-1), heal = last ? totalAvailableHeal([{ id: last.id, count: 1 }], food) : 0;
+            const walkMeals = dragonWalkMeals(top - q.hp(), heal);
+            const meals = dragonSailingMeals(stock, occupied, walkMeals);
+            if (walkMeals) walkFeed = { goal: q.hp() + walkMeals * heal };
             if (!(await withdrawBatchFast(q.s, [...runes, ...meals], undefined, { requireObservation: true })).ok) await q.fail('Draynor meals unobserved');
             await q.s.bot.closeBank();
             const effective = q.hp() + totalAvailableHeal(q.inv(), food);
-            console.log('DRAGON_SAIL ' + JSON.stringify({ meals, runes, effective }));
+            console.log('DRAGON_SAIL ' + JSON.stringify({ meals, runes, effective, walkMeals }));
             if (effective < SAIL_FLOOR) await q.fail('short on healing before sailing');
         }
+        const fed = walkFeed ? q.feedTo(walkFeed.goal, 'walk to the ship') : null;
         await board('board ship 2');
+        await fed;
         await q.climb('ship ladder down 2', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await q.talk('ned sail', /^ned$/i, [/yep lets go/i], () => q.near(2851, 3235, 8), { x: 3047, z: 9640 }, 60);
         // p_delay(11), then the crash mesbox and two chat pages (dragonslayer_ned.rs2:20-30).
