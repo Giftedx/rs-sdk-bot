@@ -101,7 +101,7 @@ const TARGET_DECENT_MEALS = 40;
  * on its own (treusSharkShortfall). Priest in Peril, Nature Spirit, Shades of Mort'ton and In Search of the Myreque ate
  * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
  */
-const SPARE_MEALS = 5;
+const SPARE_MEALS = 2;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
