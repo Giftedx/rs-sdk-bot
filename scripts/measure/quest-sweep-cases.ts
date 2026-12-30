@@ -2892,7 +2892,6 @@ const AHOY_CASES: BenchCase[] = ([
       .reduce<{ id: number; count: number }[]>((all, i) => { const row = all.find(r => r.id === i.id); if (row) row.count += i.count; else all.push({ ...i }); return all; }, []) },
 } as BenchCase));
 /** The same start with half of the hitpoints, no prayer points and no food. */
-const MEALS = [329, 333, 385];
 const noStrength = (c: BenchCase, key: string): BenchCase => ({ ...c, key, presetConfig: { ...c.presetConfig!, current: { Hitpoints: 47, Prayer: 0 },
   inventory: c.presetConfig!.inventory!.filter(i => !MEALS.includes(i.id)), bank: c.presetConfig!.bank!.filter(i => !MEALS.includes(i.id)) } });
 const ahoyCase = (key: string) => AHOY_CASES.find(c => c.key === key)!;
