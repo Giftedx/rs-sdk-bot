@@ -527,7 +527,9 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
-                expect([s.text, resumableQuestOf(s.text) !== undefined]).toEqual([s.text, true]);
+                // The druids of the Mort'ton supply can drop no tarromin in one try.
+                expect([s.text, resumableQuestOf(s.text) !== undefined || s.text === 'scripts/route/morytania-prep.ts mortton']).toEqual([s.text, true]);
+                expect([1, 2].map(n => afterFailure(s, n))).toEqual(['again', 'stop']);
             }
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
