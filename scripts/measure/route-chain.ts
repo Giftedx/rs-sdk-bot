@@ -40,7 +40,7 @@ import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { writePracticeShops, type PracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
-import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
+import { type LiveGoods, decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
@@ -422,11 +422,31 @@ export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
   return copy;
 }
 
+/** Practice proof: the same goods with 25 coins in all (`poor`), or with a full pack of banked goods (`full`). */
+export function badState(goods: LiveGoods, state: string): LiveGoods {
+  type Item = [number, number, number];
+  const pack = goods.pack.map(i => [...i] as Item), bank = goods.bank.map(i => [...i] as Item);
+  const packed = (items: Item[]) => items.filter(i => i[2] > 0).map((i, slot): Item => [slot, i[1], i[2]]);
+  if (state === 'poor') return { ...goods, pack: pack.filter(i => i[1] !== 995), bank: packed([...bank.filter(i => i[1] !== 995), [0, 995, 25]]) };
+  const free = Array.from({ length: 28 }, (_, i) => i).filter(i => !pack.some(p => p[0] === i));
+  // The last goods of the bank first: a single thing each, no stack and no coins.
+  for (const b of [...bank].reverse()) {
+    if (!free.length) break;
+    if (b[2] !== 1 || pack.some(p => p[1] === b[1])) continue;
+    pack.push([free.shift()!, b[1], 1]); b[2] = 0;
+  }
+  for (const slot of free) pack.push([slot, 1931, 1]);
+  return { ...goods, pack, bank: packed(bank) };
+}
+
 /** The start save of a probe with the goods beside it that its account owns. The stage before the row has seen the bank,
  *  and a row with no bank view plans other coin and shop steps. The save of a new account is empty. */
 export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'probes', `seed-${seed}`)): string {
-  const raw = readFileSync(save), goods = raw.length ? goodsOfSave(raw) : null, shops = save + '.shops.json';
+  let raw: Uint8Array = readFileSync(save);
+  const shops = save + '.shops.json';
+  let goods = raw.length ? goodsOfSave(raw) : null;
   if (!goods?.bank.length) return save;
+  if (process.env.PROOF_STATE) { goods = badState(goods, process.env.PROOF_STATE); raw = withGoods(raw, goods); }
   const copy = join(out, 'seen-' + basename(save));
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, raw);
