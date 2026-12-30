@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, readEach, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
-import { unsavedSeeds } from '../scripts/measure/route-probe';
+import { unsavedSeeds, wrongOrder } from '../scripts/measure/route-probe';
 
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
   const args = '--probe cooks-assistant --hydrate-run 12345678901';
@@ -254,4 +254,15 @@ test('a probe starts only the seeds that the saved run holds', () => {
   expect(unsavedSeeds('51725882558', '7,8', artifacts)).toBeUndefined();
   expect(unsavedSeeds('51725882558', '7,9,10', artifacts)).toBe('run 51725882558 holds no save of seed 9, 10. It holds seed 7, 8.');
   expect(unsavedSeeds('51725882558', '7', [])).toBe('run 51725882558 holds no save of seed 7. It holds no save at all.');
+});
+
+test('a probe is refused before the start when the saved run has the logins of another order', () => {
+  const plan = { stages: ['a', 'b', 'c', 'd'], logins: ['a', 'b', 'c', 'd'] }, saved = { of: 3, rows: [{ id: 'a' }, { id: 'b' }, { id: 'd' }] };
+  expect(wrongOrder('52659386551', saved, plan, ['c'], 'NextTrollA')).toBe('run 52659386551 played an order that it does not name with 3 logins (a, b, d), and the order of NextTrollA has 4 (a, b, c, d). Give --account the account of the saved run.');
+  expect(wrongOrder('1', { ...saved, account: 'NextSafe' }, plan, ['c'])).toContain('played the order of NextSafe with 3 logins (a, b, d), and the shared order has 4');
+  // The same number of logins, but the login of the row starts at another row.
+  const three = { stages: plan.stages, logins: ['a', 'b', 'c'] };
+  expect(wrongOrder('1', saved, three, ['d'])).toBeTruthy();
+  expect(wrongOrder('1', saved, three, ['b'])).toBeUndefined();
+  expect(wrongOrder('1', saved, { stages: plan.stages, logins: ['a', 'b', 'd'] }, ['c', 'd'])).toBeUndefined();
 });
