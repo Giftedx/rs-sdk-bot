@@ -13,12 +13,31 @@ import {
     ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
+import { resolveHorrorCastRunes } from '../../packages/workers/src/quest/sweep';
 
 /** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
 export const SCARCE_SUPPLY_IDS: readonly number[] = [563, 560, 554, 562, 227, 229];
 
 const isRune = (id: number) => id >= 554 && id <= 566;
 const COINS_ID = 995;
+
+/**
+ * The price of a rune against its value on the shelves that Horror from the Deep buys from. A shelf that other players
+ * bought from sells at up to 6 times the value (sweep-travel.ts mostShopPrice). In ten plays of qp-mid-late on such
+ * shelves (run 52723361446), the whole order cost 3.3 to 5.0 times its value.
+ */
+export const LOW_SHELF_PRICE = 5;
+
+/**
+ * The runes that Horror from the Deep takes at the bank (sweep.ts resolveHorrorCastRunes), with the mind runes that its
+ * sweep buys on a shelf without chaos runes. Null when the account owns its cast rune, because the sweep then keeps it.
+ */
+function horrorRunes(need: ReadonlyMap<number, number>, owned: (id: number) => number, magic: number): Map<number, number> | null {
+    const runes = new Map([...need].filter(([id]) => isRune(id)));
+    const held = Array.from({ length: 13 }, (_, i) => ({ id: 554 + i, count: owned(554 + i) }));
+    const taken = resolveHorrorCastRunes(runes, held, magic, { liveServer: true, chaosBuyable: false });
+    return taken.has(558) || taken.has(562) ? taken : null;
+}
 
 export interface StageSupplyItem {
     id: number;
@@ -44,9 +63,10 @@ export interface StageSupply {
  * The supply count of the quest sweeps `quests`. `skills` holds XP by skill name, `owned` counts an item in the pack,
  * the last observed bank and the worn slots. `coins.floor` is the preset coins plus the lacking shop items at their
  * value: a shop at its base stock sells at the value or more (shop.rs2 calc_shop_value), so the sweep cannot buy the
- * order with fewer coins. The floor also counts what each sweep pays on its way: the fees of the lacking gather items, the
- * boat fares from `from` (questSweepCoins), and the Scorpion sweep's barcrawl drinks and antipoison, which it adds at run
- * time (sweep.ts scorpionBarcrawlNeeds, scorpionAntipoisonNeeds).
+ * order with fewer coins. Horror from the Deep is the exception: its floor counts the runes that its sweep buys in
+ * place of the blood runes, at LOW_SHELF_PRICE. The floor also counts what each sweep pays on its way: the fees of the
+ * lacking gather items, the boat fares from `from` (questSweepCoins), and the Scorpion sweep's barcrawl drinks and
+ * antipoison, which it adds at run time (sweep.ts scorpionBarcrawlNeeds, scorpionAntipoisonNeeds).
  */
 export function stageSupply(
     quests: readonly string[],
@@ -91,8 +111,14 @@ export function stageSupply(
         const requested = new Map(shop.map(r => [r.id, r.count]));
         const picks = withOwnedPickaxe(requested, tools, level('Mining'));
         const actual = withOwnedAxe(picks, tools, level('Woodcutting'), quest);
+        const runes = quest === 'horror' ? horrorRunes(requested, owned, level('Magic')) : null;
+        for (const [id, count] of runes ?? []) {
+            const lack = Math.max(0, count - owned(id));
+            floor += lack * (LOW_SHELF_PRICE - 1) * Math.max(1, catalogItem(id)?.cost ?? 1);
+            shopNeed.set(id, (shopNeed.get(id) ?? 0) + count);
+        }
         for (const r of shop) {
-            if (!actual.has(r.id)) continue;
+            if (!actual.has(r.id) || (runes && isRune(r.id))) continue;
             const count = questSweepRowCount(quest, r, owned, staff);
             if (count) shopNeed.set(r.id, (shopNeed.get(r.id) ?? 0) + count);
         }
