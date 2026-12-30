@@ -3,6 +3,15 @@ import type { Action, AttackStyle, Hunter, PrayerGuardOptions, ThreatAssessment 
 
 const PROTECT_MELEE = 14;
 
+export const ANTI_DRAGON_SHIELD_ID = 1540;
+/** Red, black, blue and green dragon. They breathe only from the next tile (dragon.rs2). */
+export const CHROMATIC_DRAGON_IDS: ReadonlySet<number> = new Set([53, 54, 55, 941]);
+/** The most that dragon fire hits with no shield, prayer or potion (dragon.rs2 dragon_fire). */
+const DRAGON_FIRE = 50;
+export const wearsDragonShield = (st: any): boolean => (st?.equipment ?? []).some((e: any) => e?.id === ANTI_DRAGON_SHIELD_ID);
+/** The breath of a chromatic dragon that no shield absorbs, else 0. */
+export const unshieldedBreath = (n: any, st: any): number => CHROMATIC_DRAGON_IDS.has(n?.id) && !wearsDragonShield(st) ? DRAGON_FIRE : 0;
+
 export { wildernessLevel };
 
 // The farthest NPC the guard treats as a threat before it attacks.
@@ -391,13 +400,15 @@ export function pulseAttackers(st: any, p: any, self: unknown, o: ThreatOptions)
 
 /** The sum of the max hits of the NPCs that can hit the player in the next tick, `npc` first. Undefined when `npc` has no known max hit. */
 export function incomingMaxHit(st: any, self: unknown, npc: any, o: ThreatOptions): number | undefined {
-    const first = o.npcThreats?.get(npc?.id)?.maxHit;
+    // The table has the melee hit of a dragon, not its breath.
+    const hitOf = (n: any): number => Math.max(o.npcThreats?.get(n?.id)?.maxHit ?? 0, unshieldedBreath(n, st));
+    const first = hitOf(npc);
     if (!first) return undefined;
     const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     let sum = first;
     if (me !== undefined) for (const n of st?.nearbyNpcs ?? []) {
         if (n.index === npc.index || n.targetIndex !== me || npcDead(n, st) || !attackableNpc(n) || !canHitSoon(n, st, o.protect, o.step)) continue;
-        sum += o.npcThreats!.get(n.id)?.maxHit ?? 0;
+        sum += hitOf(n);
     }
     return sum;
 }
