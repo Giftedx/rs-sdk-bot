@@ -140,6 +140,11 @@ test('the route searches the coffin of the tomb from the side of the way in, out
     expect(source).toContain("walk('coffin', [[TOMB_COFFIN_STAND.x, TOMB_COFFIN_STAND.z, 0]])");
 });
 
+test('an account that has the amulet goes to the coffin without the walk to the chest', () => {
+    const source = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    expect(source.match(/^.*shield\.walk\(TOMB_CHEST_STAND\).*$/gm)?.map(line => line.trim())).toEqual(['if (!has(ITEM.amulet)) await shield.walk(TOMB_CHEST_STAND);']);
+});
+
 test('the allowance of low Hitpoints ends at the ground of the tombstone', () => {
     const at = (worldX: number, worldZ: number) => ({ player: { worldX, worldZ }, skills: [{ name: 'Prayer', level: 30, baseLevel: 47 }], prayers: { prayerPoints: 30, activePrayers: { 14: true } } });
     expect(tombGoesOn(at(2557, 3444), false)).toBe(true);

@@ -1132,7 +1132,7 @@ try {
             if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
         };
         const shield = await tombShield(s, () => died || T() > CAP || !!opts.stop?.());
-        await shield.walk(TOMB_CHEST_STAND);
+        if (!has(ITEM.amulet)) await shield.walk(TOMB_CHEST_STAND);
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
