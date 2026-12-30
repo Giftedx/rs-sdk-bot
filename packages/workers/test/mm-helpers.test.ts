@@ -15,7 +15,7 @@ import {
     atollEatAt,
     atollPrayer,
     MM_SKELETON_POINTS,
-    pastSkeletons,
+    skeletonsAhead,
     tunnelPrayer,
     gardenCrossingReady,
     gardenWalkPrayer,
@@ -1077,5 +1077,16 @@ test('the tunnel keeps the last prayer points for the skeletons', () => {
     // Behind the skeletons the zombies get the rest.
     expect(tunnelPrayer(at, zombie, 3, false)).toBe('on');
     expect(tunnelPrayer(at, [npc('Monkey Zombie', 6)], 3, false)).toBe('free');
-    expect([2764, 2736, 2704, 2700].map(worldX => pastSkeletons({ worldX }))).toEqual([false, false, false, true]);
+});
+
+test('the skeletons are ahead on each walk that still has to pass them', () => {
+    const at = (worldX: number, worldZ: number) => ({ worldX, worldZ });
+    const inward = [at(2764, 9103), at(2736, 9128), at(2704, 9117), at(2700, 9094), at(2747, 9143), at(2804, 9145)];
+    // A teleport from Zooknock: the points behind the skeletons are free.
+    expect(inward.map(p => skeletonsAhead(p, 'inward', false))).toEqual([true, true, true, false, false, false]);
+    // The way back is on foot: the walk to Zooknock keeps the points for it.
+    expect(inward.map(p => skeletonsAhead(p, 'inward', true))).toEqual([true, true, true, true, true, true]);
+    const outward = [at(2804, 9145), at(2747, 9143), at(2700, 9094), at(2734, 9105), at(2725, 9137), at(2753, 9132), at(2763, 9104)];
+    expect(outward.map(p => skeletonsAhead(p, 'outward', true))).toEqual([true, true, true, true, true, false, false]);
+    expect(skeletonsAhead(at(2736, 9128), null, true)).toBe(false);
 });

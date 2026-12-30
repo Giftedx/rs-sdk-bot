@@ -294,8 +294,15 @@ export function tunnelPrayer(at: { worldX: number; worldZ: number }, npcs: reado
     if (ahead && points <= MM_SKELETON_POINTS) return 'save';
     return atollPrayer(at, npcs) === 14 ? 'on' : 'free';
 }
-/** The walk to Zooknock is behind the skeletons (x 2704-2745, z 9100-9135) at the west end of the tunnel. */
-export const pastSkeletons = (at: { worldX: number }): boolean => at.worldX <= 2703;
+/**
+ * The walk still has to pass the skeletons (x 2704-2745, z below 9140). The walk to Zooknock is behind them at the west
+ * end of the tunnel and on the stretch north of it. An account with no teleport from Zooknock passes them again on the
+ * way out, so its last points wait for that. The way out is behind them east of x 2745 and south of z 9140.
+ */
+export function skeletonsAhead(at: { worldX: number; worldZ: number }, leg: 'inward' | 'outward' | null, backOnFoot: boolean): boolean {
+    if (leg === 'inward') return backOnFoot || (at.worldX > 2703 && at.worldZ < 9140);
+    return leg === 'outward' && (at.worldX < 2746 || at.worldZ >= 9140);
+}
 
 // Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
 export function tutabTravelBudget(meals: number, coins: number): number {
