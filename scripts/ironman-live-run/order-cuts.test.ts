@@ -12,7 +12,7 @@ import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStr
 import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinFarmStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LAW_FLOOR, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
@@ -815,6 +815,19 @@ describe('the cuts of an account order', () => {
         const without = (row: string) => NEXT.filter(r => r !== row);
         expect(kit(without('thieve-knights')).coinsAhead).toBeUndefined();
         expect(kit(without('lundail-runes')).coinsAhead).toBeUndefined();
+    });
+    test('with tutab-laws the laws of the rows after Monkey Madness are held from Tutab on, and a small Lundail trip leaves its teleports to the rows before', () => {
+        const cuts = loadIronmanAccountCuts('NextSafe'), held = (row: string, own = cuts) => runeHolds(row, NEXT, planHolds(own)).lawrune ?? 0;
+        expect(cuts).toContain('tutab-laws');
+        for (const row of ['imp-catcher', 'fish-3t-shilo', 'grand-tree']) expect({ row, laws: held(row) }).toEqual({ row, laws: 3 });
+        // Heroes' Quest casts 6, and the Superheat rows 2.
+        for (const row of ['wc-3t-draynor', 'dig-site', 'fletch-40-unlock']) expect({ row, laws: held(row) }).toEqual({ row, laws: 8 });
+        // Without Tutab the Lundail trip pays for them, as before.
+        expect(held('grand-tree', cuts.filter(c => c !== 'tutab-laws'))).toBe(8);
+        // Each moved hold still ends after Monkey Madness, so no order drops it.
+        for (const h of planHolds(cuts).filter(h => h.from.includes('monkey-madness'))) expect(NEXT.indexOf(h.until)).toBeGreaterThan(NEXT.indexOf('monkey-madness'));
+        // 16 casts before Monkey Madness, 3 in its pack, and 2 for each of two entries after a death.
+        expect(TUTAB_CUT_LAW_FLOOR).toBe(16 + 3 + 2 + 2);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);

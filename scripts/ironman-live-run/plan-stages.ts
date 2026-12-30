@@ -359,9 +359,10 @@ export const KNIGHT_SHOP_WAITS = 3;
 export const NATURE_WAIT_TICKS = 108_000;
 /** The 21 natures of EARLY_SMITHING_RUNES come back to an empty shelf in 6,300 ticks, 42 minutes live. Twice that outlasts one other buyer. */
 export const HELD_NATURE_WAIT_TICKS = 12_600;
-/** The laws that the rows up to Monkey Madness must have: 50 whole routes cast 11 to 16 before it, and the way to Tutab casts 3 more. Tutab sells
- *  the others from a shelf of 1,000 for 80 coins at most. Lundail asks up to 240 when others bought its shelf down. */
-export const TUTAB_CUT_LAW_FLOOR = 22;
+/** The laws that the rows up to Monkey Madness must have: 50 whole routes cast 11 to 16 before it, 3 lie in the pack in it, and each entry after a
+ *  death there takes 2 from the bank, for two deaths. Tutab sells the others from a shelf of 1,000 for 80 coins at most. Lundail asks up to 240 when
+ *  others bought its shelf down. planHolds keeps none of them for the rows after it. */
+export const TUTAB_CUT_LAW_FLOOR = 23;
 /** One logged-out wait gives 120 laws in 4 hours: 22 laws then cost 1,400 to 3,100 coins less. */
 export const THIN_LAW_WAIT_TICKS = 36_000;
 /** What the row lundail-runes buys in an order with `cuts`. */
@@ -648,9 +649,13 @@ const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
         { name: 'lawrune', count: RUNECRAFT_LAWS, from: ['magic-alch-lundail'], until: 'rc-fire-yanille', why: 'the first trips of the Runecraft loop: the law shelf of the Magic Guild is often empty' }],
     'cook-late': [{ name: 'lawrune', count: 1, from: ['magic-alch-lundail'], until: 'cooks-assistant', why: "Lumbridge Teleport for late Cook's Assistant" }],
 };
-/** RUNE_HOLDS and the holds of `cuts`. */
+/**
+ * RUNE_HOLDS and the holds of `cuts`. With `tutab-laws` the account buys at Tutab in Monkey Madness, so a hold from the first Lundail trip for a row
+ * after it starts there: the trip can come back with TUTAB_CUT_LAW_FLOOR laws, and the rows before then keep their teleports.
+ */
 export const planHolds = (cuts: readonly string[] = planCuts()): readonly RuneHold[] =>
-    [...RUNE_HOLDS.filter(h => h.until !== 'craft-flax' || !cuts.includes('glass-relog')), ...cuts.flatMap(cut => CUT_HOLDS[cut] ?? [])];
+    [...RUNE_HOLDS.filter(h => h.until !== 'craft-flax' || !cuts.includes('glass-relog')), ...cuts.flatMap(cut => CUT_HOLDS[cut] ?? [])]
+        .map(h => (cuts.includes('tutab-laws') && h.from[0] === 'lundail-runes' && h.until !== 'monkey-madness' ? { ...h, from: ['monkey-madness'] } : h));
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
 export function runeHolds(row: string, order: readonly string[], holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
