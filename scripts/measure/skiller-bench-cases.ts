@@ -2891,6 +2891,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     },
+    // Temple of Ikov at 70 after a death: Winelda has the roots, so no hobgoblin dies.
+    {
+      key: 'extra:ikov-prep-roots-spent', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=6000', 'IRONMAN_ELIGIBLE=1'],
+      pass: (s: string) => ok(s) && /ikov-roots-spent ready=true/.test(s) && !/ikov-hobgoblins/.test(s),
+      timeoutMs: 600_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, varps: { 26: 70 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 91, Magic: 91, Prayer: 81, Agility: 82 },
+        bank: [{ id: 861, count: 1 }, { id: 563, count: 21 }, { id: 556, count: 30 }] },
+    },
     // Wizards' Guild Yanille floor-2 empty vial spawn (229) + Yanille sink (874) fill + Yanille bank deposit benchmark.
     {
       key: 'extra:vials-wizards-guild-yanille', script: 'scripts/route/vials-wizards-guild.ts', preset: 'fresh_lumbridge',

@@ -33,12 +33,15 @@ const GOLEM_CASES: BenchCase[] = [
   lateCase('extra:golem-full', 'scripts/aio-quester.ts', ['golem'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, golemPass('offer')),
   // Beside the Varrock bank after the first visit to Uzer: Elissa is next.
   lateCase('extra:golem-resume-elissa', 'scripts/generated/quest-golem.ts', [], [3213, 3424, 0],
-    { [GOLEM_VARP]: golemWord({ a: 2, b: 1, clay: 4, turned: [0, 0, 0, 0], temple: true }) }, one(4619, 4623, 970, 1854, 1848), golemPass('elissa')),
+    { [GOLEM_VARP]: golemWord({ a: 2, b: 1, clay: 4, turned: [0, 0, 0, 0], temple: true, taken: false }) }, one(4619, 4623, 970, 1854, 1848), golemPass('elissa')),
   // In the temple with the statuette in its alcove and one of the four turned.
   lateCase('extra:golem-resume-turn', 'scripts/generated/quest-golem.ts', [], [2722, 4886, 0],
-    { [GOLEM_VARP]: golemWord({ a: 4, b: 3, clay: 4, turned: [1, 0, 0, 1], temple: true }) }, one(4619, 4623, 970), golemPass('turn')),
+    { [GOLEM_VARP]: golemWord({ a: 4, b: 3, clay: 4, turned: [1, 0, 0, 1], temple: true, taken: true }) }, one(4619, 4623, 970), golemPass('turn')),
   lateCase('extra:golem-resume-lost', 'scripts/generated/quest-golem.ts', [], [3488, 3088, 0],
-    { [GOLEM_VARP]: golemWord({ a: 7, b: 3, clay: 4, turned: [1, 1, 0, 2], temple: true }) }, [], golemPass('implement')),
+    { [GOLEM_VARP]: golemWord({ a: 7, b: 3, clay: 4, turned: [1, 1, 0, 2], temple: true, taken: true }) }, [], golemPass('implement')),
+  // Beside the Varrock bank after a death that took the statuette and the key of the display case.
+  lateCase('extra:golem-resume-statuette', 'scripts/generated/quest-golem.ts', [], [3213, 3424, 0],
+    { [GOLEM_VARP]: golemWord({ a: 3, b: 3, clay: 4, turned: [0, 0, 0, 0], temple: true, taken: true }) }, [], golemPass('key')),
 ];
 
 const feudPass = (step: string) => (s: string) => ok(s) && new RegExp(`^FEUD_START \\{"step":"${step}"`, 'm').test(s) && /^RESULT ok .*The Feud 28/m.test(s);
@@ -52,6 +55,8 @@ const FEUD_CASES: BenchCase[] = [
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
   lateCase('extra:feud-resume-join', 'scripts/generated/quest-feud.ts', [], [3343, 2966, 0], feudVarps({ stage: 5, asked: 3, paid: 3 }),
     [...one(F.beard, F.headpiece, F.bucket), { id: 329, count: 3 }], feudPass('join')),
+  // In Lumbridge after a death that took the last receipt and the disguise: the bandits have their camel, the Menaphites not.
+  lateCase('extra:feud-resume-receipt', 'scripts/generated/quest-feud.ts', [], [3222, 3218, 0], feudVarps({ stage: 4, asked: 3, paid: 1 }), [], feudPass('lost receipt')),
   // By the villa with the keys and no disguise: the way back to Ali Morrisane and a new pass come first.
   lateCase('extra:feud-resume-bare', 'scripts/generated/quest-feud.ts', [], [3366, 2968, 0], feudVarps({ stage: 13, asked: 3, paid: 3 }), one(F.keys, 329, 329, 329), feudPass('stake out')),
   // By the bar without one quest item, after the third pocket: the pack has only runes, coins and food.

@@ -13,14 +13,14 @@ export const GOLEM_ITEM = {
 } as const;
 const I = GOLEM_ITEM;
 
-/** golem.varbit: %golem_a, %golem_b, the pieces of clay, the four alcoves and the flag of the temple stairs. */
-export interface GolemState { a: number; b: number; clay: number; turned: readonly [number, number, number, number]; temple: boolean }
+/** golem.varbit: %golem_a, %golem_b, the pieces of clay, the four alcoves, the flag of the empty display case and that of the temple stairs. */
+export interface GolemState { a: number; b: number; clay: number; turned: readonly [number, number, number, number]; temple: boolean; taken: boolean }
 export function golemState(word: number): GolemState {
     const bits = (from: number, size: number) => (word >>> from) & ((1 << size) - 1);
-    return { a: bits(0, 5), b: bits(5, 2), clay: bits(7, 3), turned: [bits(10, 1), bits(11, 1), bits(12, 1), bits(13, 2)], temple: bits(18, 1) === 1 };
+    return { a: bits(0, 5), b: bits(5, 2), clay: bits(7, 3), turned: [bits(10, 1), bits(11, 1), bits(12, 1), bits(13, 2)], temple: bits(18, 1) === 1, taken: bits(17, 1) === 1 };
 }
 export const golemWord = (s: GolemState): number =>
-    s.a | (s.b << 5) | (s.clay << 7) | (s.turned[0] << 10) | (s.turned[1] << 11) | (s.turned[2] << 12) | (s.turned[3] << 13) | (s.temple ? 1 << 18 : 0);
+    s.a | (s.b << 5) | (s.clay << 7) | (s.turned[0] << 10) | (s.turned[1] << 11) | (s.turned[2] << 12) | (s.turned[3] << 13) | (s.taken ? 1 << 17 : 0) | (s.temple ? 1 << 18 : 0);
 
 export const CLAY_PIECES = 4;
 /** The door opens with a and b to the left, c and d to the right (golem_statuette.rs2 golem_statuette_turned). */
@@ -30,7 +30,7 @@ export const turnsLeft = (s: GolemState): number[] => DOOR_PATTERN.map((want, i)
 
 export type Counts = (id: number) => number;
 export type GolemStep = 'offer' | 'repair' | 'letter' | 'read letter' | 'temple' | 'implement' | 'elissa' | 'bookcase' | 'read notes' | 'curator'
-    | 'key' | 'case' | 'insert' | 'turn' | 'door' | 'tell' | 'write' | 'program' | 'done';
+    | 'key' | 'case' | 'empty case' | 'insert' | 'turn' | 'door' | 'tell' | 'write' | 'program' | 'done';
 
 /**
  * The next step. The museum talks about the statuette only when the golem is repaired, the temple seen and the notes read
@@ -46,7 +46,8 @@ export function golemStep(s: GolemState, held: Counts): GolemStep {
         if (!held(I.implement) && s.b === 1) return 'implement';
         return s.b === 1 ? 'elissa' : s.b === 2 ? (held(I.notes) ? 'read notes' : 'bookcase') : 'curator';
     }
-    if (s.a === 3) return held(I.statuette) ? 'insert' : held(I.key) ? 'case' : 'key';
+    // The case that he emptied has no Open (golem.loc). The key on it gives a lost statuette again (golem_curator.rs2).
+    if (s.a === 3) return held(I.statuette) ? 'insert' : !held(I.key) ? 'key' : s.taken ? 'empty case' : 'case';
     if (s.a === 4) return 'turn';
     if (s.a === 5) return 'door';
     if (s.a === 6) return 'tell';
