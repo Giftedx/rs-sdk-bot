@@ -3173,7 +3173,8 @@ export function generalStores(
 }
 
 export const questScriptId = (script: string) => String(script).replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
-export const returnToAmik = (quest: string, state: string) => quest === 'blackknight' && state === 'started';
+/** The witch's potion is destroyed (journal stage 3): only the talk with Sir Amik is left. */
+export const returnToAmik = (quest: string, state: string, stage?: number) => quest === 'blackknight' && state === 'started' && stage === 3;
 
 export const STAIRS_DOWN = /(climb|walk)-down/i;
 export const STAIRS_UP = /(climb|walk)-up/i;

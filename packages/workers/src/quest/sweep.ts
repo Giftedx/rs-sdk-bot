@@ -2116,7 +2116,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'blackknight') {
             const state = () => questFlags(s.client)?.find((f) => f.name === "Black Knight's Fortress")?.state ?? 'unknown';
             if (!(await waitUntil(s, () => state() !== 'unknown', { timeoutTicks: 20 }))) return fail('Black Knight journal state unavailable');
-            if (returnToAmik(quest, state())) {
+            if (returnToAmik(quest, state(), (s as { questFrom?: number }).questFrom)) {
                 observeQuestFlags(s);
                 const result = await finishBlackKnight(amikIO(s, world));
                 if (!result.ok) return fail(result.detail!);

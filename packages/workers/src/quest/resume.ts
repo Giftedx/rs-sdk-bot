@@ -10,6 +10,7 @@ import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type Upas
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
+import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
 import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
@@ -2645,6 +2646,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: horrorHeld,
         start: horrorStart,
     },
+    // Stage 3 goes to Sir Amik (sweep.ts finishBlackKnight).
+    blackknight: {
+        key: 'fortress', title: /Black Knights?'?s? Fortress/i, stage: blackknightJournalStage, complete: 4,
+        from: (stage) => (stage >= 1 && stage <= 3 ? stage : undefined), spent: blackknightSpent,
+        start: (stage) => (stage < 3 ? FORTRESS_FRONT : undefined), inPlace: blackknightInPlace,
+    },
     // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
     // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
     seaslug: {
@@ -2713,10 +2720,9 @@ export function fluffsJournalStage(body: string): number | undefined {
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
 // mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
-// and vampire, the varps that golem, feud and roving read, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
-// (sweep-plan.ts returnToAmik).
+// and vampire, the varps that golem, feud and roving read, and the held armour and Ceril's greeting of hazeelcult.
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'blackknight', 'cook', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
+    'cook', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
     'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
 ]);
 
