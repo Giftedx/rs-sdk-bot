@@ -114,7 +114,9 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
             await s.direct({ type: 'walkTo', x: d.at.x, z: d.at.z, running: true, reason: 'death-recovery' });
             if (await waitUntil(s, near, { timeoutTicks: NEAR_WALK, signal: stop.signal })) walked = { ok: true };
         }
-        if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal, deadline - s.tick());
+        // The stall guard is off while a recovery runs (bot/open.ts), so a walk that does not answer the stop must not hold the login.
+        if (!walked.ok && !stop.signal.aborted) walked = await Promise.race([o.walk(d.at, stop.signal, deadline - s.tick()),
+            new Promise<typeof walked>(r => stop.signal.addEventListener('abort', () => setImmediate(() => r({ ok: false, reason: 'aborted', detail: String(stop.signal.reason) })), { once: true }))]);
     } finally { off(); walk = s.tick() - begin; }
     const q = s.sdk.getState()?.player;
     if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` now=${q ? `${q.worldX},${q.worldZ},${q.level}` : '?'} reason=${walked.reason ?? 'not-there'}${walked.detail ? ` detail=${walked.detail.slice(0, 160)}` : ''}`);
