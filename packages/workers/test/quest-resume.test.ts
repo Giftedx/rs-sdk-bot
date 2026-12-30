@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -1344,6 +1344,18 @@ describe('biohazard resume', () => {
         expect(resumeStart(r, 'Biohazard', 7)).toEqual({ kind: 'resume', from: 7, spent: [], held: [420, 430, 423], extra: [] });
         expect(resumeStart(r, 'Biohazard', 12)).toEqual({ kind: 'resume', from: 12, spent: [], held: [419], extra: [] });
         expect(resumeStart(r, 'Biohazard', 16)).toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 16 is complete' });
+    });
+
+    test("at 6 the doctors' gown inside the mourners' headquarters goes on in place", () => {
+        const kit = (ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const rooms = [[2551, 3321, 0, 'hall'], [2547, 3324, 0, 'hall'], [2547, 3325, 0, 'hall'], [2546, 3325, 0, 'stairs'], [2546, 3325, 1, 'landing'],
+            [2547, 3325, 1, 'ward'], [2551, 3325, 1, 'ward'], [2552, 3325, 1, 'crate'], [2551, 3320, 0, undefined], [2544, 3322, 0, undefined], [2661, 3301, 0, undefined]] as const;
+        for (const [x, z, level, room] of rooms) {
+            expect(mournerHqRoom({ x, z, level })).toBe(room);
+            expect(biohazardInPlace(6, { x, z, level }, kit([430]))).toBe(room ? 6 : undefined);
+        }
+        expect(biohazardInPlace(6, { x: 2547, z: 3325, level: 0 }, kit([]))).toBeUndefined();
+        expect(biohazardInPlace(5, { x: 2547, z: 3325, level: 0 }, kit([430]))).toBeUndefined();
     });
 
     test('at 12 the sample, the gown and the robe on the land from Rimmington to Varrock go on in place', () => {
