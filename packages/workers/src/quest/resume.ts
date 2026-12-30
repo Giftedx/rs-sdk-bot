@@ -2103,7 +2103,8 @@ export function shiloInPlace(stage: number, here: { x: number; z: number; level:
 
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70. The client gets no varp 351. The
 // journal strikes the line of the bridge when both halves stand: that is HORROR_BRIDGE, the part of stage 1 after it
-// (practice: extra:sweep-horror-bridge-banked, with one half standing).
+// (practice: extra:sweep-horror-bridge-banked with one half standing, extra:sweep-horror-bridge-stands with both). The line
+// split puts a colour tag after its @str@ (hauntedHeldPart).
 const HORROR_BRIDGE = 1.5;
 export function horrorJournalStage(body: string): number | undefined {
     const text = journalText(body);
@@ -2111,7 +2112,7 @@ export function horrorJournalStage(body: string): number | undefined {
     if (/I must defeat these sea monsters to save him!/i.test(text)) return 5;
     if (/I must search this place and find out what has happened/i.test(text)) return 4;
     if (/Now I need to find some way of fixing the lighthouse lamp/i.test(text)) return 2;
-    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return /@str@I need to repair the bridge/i.test(body) ? HORROR_BRIDGE : 1;
+    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return /@str@(?:@[a-z]{3}@)*I need to repair the bridge/i.test(body) ? HORROR_BRIDGE : 1;
     if (/I can start this quest by speaking to Larrissa/i.test(text)) return 0;
     return undefined;
 }
