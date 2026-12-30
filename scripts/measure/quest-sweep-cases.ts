@@ -638,6 +638,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, { id: 1893, count: 4 }, ...(mode === 'worn-cheese' ? [] : [{ id: 1985, count: 1 }])] },
       pass: (s: string) => ok(s) && (mode === 'gather') === /^QUEST_SWEEP_GATHER .*"item":1059,.*"held":1/m.test(s)
         && (mode === 'worn-cheese') === /^QUEST_SWEEP_GATHER .*"item":1985,.*"held":1/m.test(s) } as BenchCase)),
+    // The pack that a sweep chain brings from Hazeel Cult: with the armour that the suit takes off, no slot is left for bones.
+    { key: 'extra:sweep-sheepherder-full-pack', script: 'scripts/generated/quest-sheepherder.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
+      scriptArgs: [], presetConfig: { ...PRESETS.quest_sheepherder!, equipment: [{ id: 1115, count: 1, slot: 4 }, { id: 1329, count: 1, slot: 3 }],
+        inventory: [{ id: 995, count: 2165 }, { id: 1359, count: 1 }, { id: 975, count: 1 }, { id: 563, count: 7 }, { id: 556, count: 25 },
+            ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 })), ...Array.from({ length: 12 }, () => ({ id: 333, count: 1 }))] },
+      pass: ok },
     // Live HaggisAgain after the stall of sheep 4: three bones, the feed and the suit in the pack, so no walk to Halgrive.
     { key: 'extra:sweep-sheepherder-last-sheep', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'sheepherder'],
@@ -2140,6 +2146,19 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { ...LEGENDS_PLANNER_LEVELS },
         inventory: [],
         bank: [...LEGENDS_STRICT_BANK],
+      } },
+    // The wall runes come from the Magic Guild, one of each, and the druids for the ranarr come right after it. The fire runes
+    // of the bank travel in the pack, so the pack holds the runes of a Fire Strike there.
+    { key: 'extra:legends-wall-runes-bought', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
+      pass: ok,
+      presetConfig: {
+        ...PRESETS.quest_legends!,
+        position: { level: 0, x: 2725, z: 3493 },
+        skills: { ...LEGENDS_PLANNER_LEVELS },
+        inventory: [{ id: 554, count: 4 }],
+        bank: [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.soul && i.id !== LEGENDS_ITEMS.mind && i.id !== LEGENDS_ITEMS.earth),
+            { id: LEGENDS_ITEMS.earth, count: 60 }, { id: 554, count: 80 }],
       } },
     // The Ironman account's restart before the first Nezikchened (LEG_B2=1): its own levels and worn kit (rune axe, iron
     // platebody, dragonfire shield) and its salmon, not the rune set and sharks of the other Legends cases.
