@@ -131,6 +131,7 @@ export const TRAIL_TICKS = 400;
 export const ESCAPE_DIST = 10;
 // Standard teleports cannot be cast above this Wilderness level.
 export const TELEPORT_WILD_MAX = 20;
+const TELEPORT_CASTS = 3;
 const RAY_DISTANCES = [6, 10, 14, 20];
 const STUCK_TICKS = 3;
 const RESEND_TICKS = 3;
@@ -313,7 +314,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     // The escape, from its start to the end of the session or a death.
     let escape: {
         at: number; from: Tile; dest: Tile | null; sentAt: number; sentFrom: string; refused: Set<string>;
-        teleport: 'none' | 'equipping' | 'sent' | 'done'; teleportAt: number; staffId?: number; staffTried?: boolean;
+        teleport: 'none' | 'equipping' | 'sent' | 'done'; teleportAt: number; casts: number; staffId?: number; staffTried?: boolean;
         took: boolean; stopSent: boolean; how: string; by: string; lair: boolean;
         lastMoveAt: number; lastPos: string; hp: number; max: number;
     } | null = null;
@@ -659,7 +660,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !(holdsFood(st) && refusedStreak < REFUSED_EATS)))) {
             stats.escapes++;
             escape = {
-                at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
+                at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity, casts: 0,
                 took: false, stopSent: false, how: 'none', by: describe(att), lastMoveAt: now, lastPos: key(me), hp: h.hp, max: h.max,
             };
             log(`HP_FLOOR escape hp=${h.hp}/${h.max} floor=${curFloor} maxHit=${curMaxHit} food=${food} refusedEats=${refusedStreak} by=${escape.by} at=${me.x},${me.z},${me.level} wild=${wildernessLevel(me.x, me.z)}${s.name ? ` bot=${s.name}` : ''}`);
@@ -706,7 +707,9 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 return;
             }
             if (now - e.teleportAt < 5) return;
-            e.teleport = 'done';
+            // The server drops a cast without a message, for example under a level-up page (extra:slayer-fire-giants-dry seed 8).
+            e.casts++;
+            e.teleport = e.casts < TELEPORT_CASTS ? 'none' : 'done';
         }
         if (e.teleport === 'equipping') {
             const equipped = (st?.equipment ?? []).some((i: any) => i && i.slot === 3 && i.id === e.staffId);

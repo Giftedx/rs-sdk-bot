@@ -2842,6 +2842,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
+        const escapes = hpFloorOf(s)?.stats().escapes ?? 0;
         let last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
@@ -2860,8 +2861,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             else if (waterfall) eater.eatAtHp = FIRE_GIANT_EAT_HP;
             const foodTrip = (outside: boolean) => {
                 const p = s.sdk.getState()?.player;
-                if (!slayerFoodTripDue(task.name, task.left - credited, p, s.sdk.getInventory(), hpFloorOf(s)?.line().floor ?? 0, outside)) return false;
-                console.log('SLAYER_FOOD_TRIP ' + JSON.stringify({ hp: p?.hp, floor: hpFloorOf(s)?.line().floor, outside, kills: credited, left: task.left - credited }));
+                const escaped = (hpFloorOf(s)?.stats().escapes ?? 0) > escapes;
+                if (!escaped && !slayerFoodTripDue(task.name, task.left - credited, p, s.sdk.getInventory(), hpFloorOf(s)?.line().floor ?? 0, outside)) return false;
+                console.log('SLAYER_FOOD_TRIP ' + JSON.stringify({ hp: p?.hp, escaped, floor: hpFloorOf(s)?.line().floor, outside, kills: credited, left: task.left - credited }));
                 crowd.food = true;
                 return true;
             };

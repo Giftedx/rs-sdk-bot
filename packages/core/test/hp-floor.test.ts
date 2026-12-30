@@ -667,13 +667,15 @@ test('a script that resumes goes on after the teleport: no stop, no refused walk
     const { nativeTeleport } = await import('../src/magic-data');
     const { componentId } = await import('../src/logout');
     const camelot = componentId(nativeTeleport('camelot').component);
-    for (const resumes of [true, false]) {
+    // The server drops the first `lost` casts.
+    for (const [resumes, lost] of [[true, 0], [true, 1], [false, 0]] as const) {
+        let casts = 0;
         const f = world({ hp: 99, max: 99, inventory: [{ id: 556, slot: 0, count: 5, name: 'Air rune' }, { id: 563, slot: 1, count: 1, name: 'Law rune' }] });
         const read = f.s.sdk.getState;
         f.s.sdk.getState = () => { const st = read(); st.skills[1] = { name: 'Magic', level: 45, baseLevel: 45 }; return st; };
         const send = f.s.direct;
         f.s.direct = async (a: any) => {
-            if (a.type === 'clickComponent' && a.componentId === camelot) { f.w.x = 2757; f.w.z = 3477; f.w.npcs = []; return { success: true }; }
+            if (a.type === 'clickComponent' && a.componentId === camelot && casts++ >= lost) { f.w.x = 2757; f.w.z = 3477; f.w.npcs = []; return { success: true }; }
             return send(a);
         };
         let taken = 0;
@@ -683,7 +685,7 @@ test('a script that resumes goes on after the teleport: no stop, no refused walk
         await step(1);
         f.w.npcs = [f.attacker()];
         f.hit(60);
-        await step(4);
+        await step(4 + 6 * lost);
         const walk = f.client.executeBotAction({ type: 'walkTo', x: 2760, z: 3480 });
         await step(40);
         expect([floor.stats().escapes, floor.escaping(), stops.length, taken, (walk as any).success, lines.filter(l => l.includes('resume')).length])
