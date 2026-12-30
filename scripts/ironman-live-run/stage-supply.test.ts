@@ -521,7 +521,7 @@ test('each quest step plays again after a flee, at most twice in a row, and neve
 });
 
 describe('one more try after an escape at low Hitpoints', () => {
-    const at = (o: Partial<Parameters<typeof escapeAgain>[2]> = {}) => ({ escaping: false, attempt: 1, partner: false, deaths: { first: null }, ...o });
+    const at = (o: Partial<Parameters<typeof escapeAgain>[2]> = {}) => ({ from: null, attempt: 1, partner: false, deaths: { first: null }, ...o });
     const smith = { text: 'scripts/route/gnome-mine.ts smith -- NAILS=12 BRONZE_WIRE=4' }, purse = { text: 'scripts/route/herb-purse.ts 99 CAP=20000' };
     // Hosted run 52813612188, seed 7: the two steps that ended the row.
     const refused = 'RESULT fail gnome-mine Error: anvil use refused: hp floor: the session escapes at low Hitpoints';
@@ -529,21 +529,29 @@ describe('one more try after an escape at low Hitpoints', () => {
 
     test('a step of the row plays again when the floor escaped, whatever text it ends with', () => {
         expect(escapeAgain(smith, refused, at())).toBe(true);
-        expect(escapeAgain(purse, retreat, at({ escaping: true }))).toBe(true);
+        expect(escapeAgain(purse, retreat, at({ from: 'unseen' }))).toBe(true);
         expect(escapeAgain(purse, 'RESULT fail stop=hp-floor hp=9/99 floor=34 maxHit=17 food=0 by=Jogre#113 escape=walk at=2869,9517,0 ticks=17', at())).toBe(true);
         expect(escapeAgain(purse, retreat, at())).toBe(false);
         expect(escapeAgain(smith, 'RESULT fail gnome-mine Error: no hammer', at())).toBe(false);
     });
 
+    test('a refused click after an attack by a player gets no new try, and after a monster it gets one', () => {
+        for (const result of [refused, retreat]) {
+            expect(escapeAgain(smith, result, at({ from: 'player:Someone' }))).toBe(false);
+            expect(escapeAgain(smith, result, at({ from: 'Skeleton#92,player:Someone' }))).toBe(false);
+            expect(escapeAgain(smith, result, at({ from: 'Skeleton#92' }))).toBe(true);
+        }
+    });
+
     test('a step gets one such try in a row entry, also after a death', () => {
         expect(escapeAgain(smith, refused, at({ attempt: 2 }))).toBe(false);
         expect(escapeAgain(smith, refused, at({ deaths: { first: null, escaped: new Set([smith.text]) } }))).toBe(false);
-        expect(escapeAgain(purse, retreat, at({ escaping: true, deaths: { first: null, escaped: new Set([smith.text]) } }))).toBe(true);
+        expect(escapeAgain(purse, retreat, at({ from: 'unseen', deaths: { first: null, escaped: new Set([smith.text]) } }))).toBe(true);
         expect(escapeAgain(smith, refused, at({ deaths: { first: deathBefore(smith.text) } }))).toBe(false);
     });
 
     test('a good end, a death, a logged-out wait and a step that must not play twice get none', () => {
-        const no = (text: string, result = refused, o = {}) => expect(escapeAgain({ text }, result, at({ escaping: true, ...o }))).toBe(false);
+        const no = (text: string, result = refused, o = {}) => expect(escapeAgain({ text }, result, at({ from: 'unseen', ...o }))).toBe(false);
         no(smith.text, 'RESULT ok gnome-mine {}');
         no(smith.text, 'RESULT fail worker finished: died');
         no(smith.text, `RESULT fail ${waitOfflineText(500)}`);
@@ -555,7 +563,7 @@ describe('one more try after an escape at low Hitpoints', () => {
         no('scripts/aio-quester.ts sweep arena');
         no('scripts/aio-logistics.ts walk-to 2523 3495 0');
         // The meals, farms and tools that the runner adds are repairs of another step.
-        expect(escapeAgain(null, refused, at({ escaping: true }))).toBe(false);
+        expect(escapeAgain(null, refused, at({ from: 'unseen' }))).toBe(false);
     });
 
     test('the runner counts the try in the row entry and leaves out a step that has its goods', () => {

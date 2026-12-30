@@ -1421,12 +1421,13 @@ const NO_ESCAPE_TRY = /^scripts\/(?:aio-market\.ts|route\/retry-safe-stop\.ts|ai
  * refuses each move and click, so the step ends with any text. The account can also die after the last tick that the step
  * saw: then the next login finds the death, and the row goes on by its death rule. `escaped` and `first` belong to the row
  * entry, so no step gets a second such try, also not after a death. A result that asks for a logged-out wait keeps its wait,
- * and a player who hunts the account would still stand there.
+ * and a player who hunts the account would still stand there. `from` is the attacker of an escape that still holds the login
+ * (hp-floor.ts escapedFrom), and null without one: a refused click does not name the attacker.
  */
-export function escapeAgain(step: RowStep | null, result: string, o: { escaping: boolean; attempt: number; partner: boolean; deaths: Pick<RowDeaths, 'first' | 'escaped'> }): boolean {
+export function escapeAgain(step: RowStep | null, result: string, o: { from: string | null; attempt: number; partner: boolean; deaths: Pick<RowDeaths, 'first' | 'escaped'> }): boolean {
     if (!step || stepResultOk(step, result) || o.attempt > 1 || o.partner || NO_ESCAPE_TRY.test(step.text)) return false;
-    if (isDeath(result) || parseWaitOffline(result) !== null || /\bby=\S*\bplayer:/.test(result) || o.deaths.first?.step === step.text || o.deaths.escaped?.has(step.text)) return false;
-    return o.escaping || /\bstop=hp-floor\b|\bhp floor: the session escapes\b/.test(result);
+    if (isDeath(result) || parseWaitOffline(result) !== null || /\bplayer:/.test(o.from ?? '') || /\bby=\S*\bplayer:/.test(result) || o.deaths.first?.step === step.text || o.deaths.escaped?.has(step.text)) return false;
+    return o.from !== null || /\bstop=hp-floor\b|\bhp floor: the session escapes\b/.test(result);
 }
 /**
  * The supply steps that a row plays again before the next try of a quest whose try ended in a death, or none: the death took
@@ -3198,7 +3199,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             return runStep(text, step, farms, attempt);
         }
         const rule = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : mealFlee(text, result, attempt) ? 'again' : afterFailure(step, attempt);
-        const escaped = rule === 'stop' && !died && escapeAgain(step, result, { escaping: !!(activeSession && hpFloorOf(activeSession)?.escaping()), attempt, partner: !!stage.needsAlt, deaths });
+        const escaped = rule === 'stop' && !died && escapeAgain(step, result, { from: (activeSession && hpFloorOf(activeSession)?.escapedFrom()) ?? null, attempt, partner: !!stage.needsAlt, deaths });
         if (escaped) (deaths.escaped ??= new Set()).add(step!.text);
         const next = escaped ? 'again' : rule;
         if (next === 'again' || next === 'on') {
