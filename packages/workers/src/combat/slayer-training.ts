@@ -85,7 +85,7 @@ export const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const DRAMEN_STAFF = 772, DIAMOND = 1601, UNCUT_DIAMOND = 1617;
-const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_DAGGER = 1215, DRAGON_DAGGER_P = 1231, WEAPON_POISON = 187;
+const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_SCIMITAR = 4587, WHIP = 4151, DRAGON_DAGGER = 1215, DRAGON_DAGGER_P = 1231, WEAPON_POISON = 187;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
 const CHAMP_GUILD_OUTSIDE = { x: 3191, z: 3363, level: 0 };
 const CHAMP_GUILD_DOOR = { id: 1805, x: 3191, z: 3363 };
@@ -356,6 +356,8 @@ export function shouldSkipSlayerTask(
         totalCoins?: number;
         /** Coins that a mirror shield must leave (slayerCoinReserve). */
         keepCoins?: number;
+        /** A dragon scimitar or a whip is owned: it kills a basilisk fast enough to beat a task of Turael. */
+        scimitar?: boolean;
         /** The bot stands at a camp: the trip is paid. */
         atCamp?: boolean;
         /** The antipoison of a hellhound task is owned or affordable (houndDosesPaid). */
@@ -370,7 +372,7 @@ export function shouldSkipSlayerTask(
     if (opts.left !== undefined && !opts.atCamp && (slayerSkipGain(name, opts.left, opts.remainingXp) ?? 0) > SLAYER_SKIP_MARGIN) return true;
     // Four live basilisk tasks gave 13.0 Slayer XP a tick, the 117 live tasks 15.9 and a Turael task after a skip 10.2 with
     // half the ticks: a skip saves about 293 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
-    if (name === 'basilisks' && !opts.atCamp) return true;
+    if (name === 'basilisks' && !opts.atCamp && !opts.scimitar) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
     if ((opts.slayerLevel ?? 1) < (TOWER_SLAYER_LEVEL[name] ?? 0)) return true;
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
@@ -3593,6 +3595,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const skipOpts = {
             hasWaterfallAccess: owned(GLARIAL_AMULET) || owned(GLARIAL_PEBBLE),
             hasMirrorShield: owned(MIRROR_SHIELD),
+            scimitar: owned(DRAGON_SCIMITAR) || owned(WHIP),
             defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
             coins: countById(inv, 995),
             slayerLevel: skill()?.baseLevel ?? 1,

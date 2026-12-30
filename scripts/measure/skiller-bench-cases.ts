@@ -2394,6 +2394,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 995, count: 500 }, { id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 333, count: 6 }],
         bank: [{ id: 995, count: 54_500 }, { id: 1601, count: 1 }, { id: 333, count: 60 }] } },
+    // 70 basilisks with the dragon scimitar of the next run, from Zanaris where Chaeldar gives the task: the first SLAYER_TASK_TICKS line is
+    // the price of the task. -buys has no mirror shield and 9,500 coins. -cockatrice is the other task of the shield.
+    ...([['', 43, 1, 1_000], ['-buys', 43, 0, 9_500], ['-cockatrice', 44, 1, 1_000]] as const).map(([name, task, shield, coins]): BenchCase => ({
+      key: 'extra:slayer-basilisks-scimitar' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_CROWD: '1' }, scriptArgs: [task === 43 ? '63' : '57', 'CAP=12000'], timeoutMs: 300_000, bankSeen: true,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + (task === 43 ? 'basilisks' : 'cockatrice') + ' credited=70 '), output: /^SLAYER_TASK_TICKS .*"ticks":(\d+)/m,
+      presetConfig: { position: { x: 2452, z: 4430, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 80, Magic: 99, Ranged: 99, Agility: 99, Slayer: 43 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16), 365: 9, 394: 70, 395: task },
+        equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 426, count: 1, slot: 4 }, { id: 428, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 995, count: coins }, { id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }, { id: 329, count: 6 }],
+        bank: [{ id: 333, count: 60 }, ...(shield ? [{ id: 4156, count: 1 }] : [])] } })),
     // The neck item before the grind. extra:slayer-amulet-power is live HaggisBTW with an amulet of accuracy, with 4 diamonds, no mould and both gold
     // bars kept for Legends' Quest. extra:slayer-amulet-strength is a run with Legends' Quest done and the spare ruby of the Myreque hellhound.
     ...([['power', 1478, 1601, 4, 0], ['strength', 1731, 1619, 1, 75]] as const).map(([name, worn, gem, gems, legendsStage]): BenchCase => ({
