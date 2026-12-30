@@ -11,8 +11,9 @@ export const KITS: Readonly<Record<string, KitSpec>> = {
     ...BUILD_KITS,
 };
 
-// The kit that the maxed members of the PK army work toward: the best of the late kits in the spars (research/pvp-fight-loop.md, finding 93).
-export const ARMY_TARGET_KIT = 'late-whip-dagger';
+// The kit that the maxed members of the PK army work toward: the best late kit for its
+// coins (research/pvp-fight-loop.md, findings 93 and 100).
+export const ARMY_TARGET_KIT = 'late-whip-dagger-rune-boots';
 
 export function kitOf(name: string): KitSpec {
     const k = KITS[name];

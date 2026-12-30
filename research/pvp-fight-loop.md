@@ -3174,7 +3174,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     | `late-crystal` | crystal bow for the shortbow | 63 | -9.90 | -4.38 | 1 to 21 |
     | `late-karil` | Karil's crossbow for the shortbow | 63 | -11.82 | -5.51 | 1 to 25 |
 
-    So `ARMY_TARGET_KIT` (`packages/core/src/pk-kits/kits.ts`) is `late-whip-dagger`. The lead of that kit over the whip
+    So `ARMY_TARGET_KIT` (`packages/core/src/pk-kits/kits.ts`) is that kit with rune boots (finding 100). The lead of `late-whip-dagger` over the whip
     alone is about 1.2 standard errors, so it is not shown. Conditions: `extra:spar-gear-*-x8`,
     both sides `champion`, cap 900, seeds 7 to 15, pair 0 left out, sides swapped on every second pair group. The crystal bow
     attacks each 5 ticks and each 4 on Rapid. Evidence: hosted runs 52647054661 and 52649238371. Gap: practice fights only;
