@@ -376,7 +376,7 @@ export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<voi
 }
 
 export async function enterShiloVillage(q: QuestPrepHandle): Promise<void> {
-    if (x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) return;
+    if ((x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) || inShiloVillage({ x: x(q), z: z(q), level: q.lvl() })) return;
     // A run that stopped on the mainland comes back with the ship.
     if (x(q) < 2740 || z(q) > 3240) await q.travel('to shilo cart in', { x: 2879, z: 2951, tol: 1 });
     if (x(q) < 2867 && z(q) < 2947) {

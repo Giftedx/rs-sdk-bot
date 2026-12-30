@@ -116,8 +116,9 @@ export const isMorytaniaSurfaceTile = (t: Tile): boolean =>
     t.level === 0 && ((t.x >= 3423 && t.x <= 3720 && t.z >= 3150 && t.z <= 3600) ||
         // The ground floor of the Slayer Tower extends west of the Paterdomus exit (m53_55.jm2).
         (t.x >= 3408 && t.x < 3423 && t.z >= 3536 && t.z <= 3579));
-/** Inside the walls of Shilo Village: its bank, shops, river and gem mine stairs. */
-export const inShiloVillage = (t: Tile): boolean => t.level === 0 && t.x >= 2818 && t.x <= 2866 && t.z >= 2948 && t.z <= 3002;
+/** Inside the walls of Shilo Village: its bank, shops, river, gem rocks and mine stairs, without the yard between its two gates. */
+export const inShiloVillage = (t: Tile): boolean => t.level === 0 && t.x >= 2818 && t.x <= 2877 && t.z >= 2948 && t.z <= 3006
+    && !(t.x > 2866 && t.z < 2956) && !(t.x < 2821 && t.z > 3003);
 /** Banks that need a quest, with the area where the account has proved that quest. */
 const LOCAL_BANKS: readonly { site: string; from: (t: Tile) => boolean }[] = [
     { site: 'bank:canifis-bank:0', from: isMorytaniaSurfaceTile },
