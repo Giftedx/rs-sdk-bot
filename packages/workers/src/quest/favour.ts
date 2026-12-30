@@ -39,6 +39,9 @@ export const CAGE_COINS = 100;
 /** What Phantuwti takes for one, two and three lost parts of the weather vane (favour_vane.rs2). */
 export const SPARE_PART_COINS: readonly number[] = [335, 670, 1000];
 
+/** The coins that a bank stop takes: with fewer than 1,500 in the pack, up to 5,000. That pays each price of the quest. */
+export const coinTake = (held: number, stock: number): number => held < 1500 ? Math.min(stock, 5000) : 0;
+
 /**
  * Where the coins for a lost item come from: the bank when it is known to hold enough, else the knights of Ardougne. An account
  * that cannot pick a knight tries a bank that it did not open yet. Null when the pack pays.

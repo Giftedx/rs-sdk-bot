@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, coinSource, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 import { converseDialogue } from '../../../scripts/generated/quest-lib';
@@ -40,6 +40,19 @@ describe('One Small Favour state', () => {
         expect(from(0, 100, 99)).toBe('knights');
         expect(from(0, 100, undefined, false)).toBe('bank');
         expect(from(0, 100, 99, false)).toBe('missing');
+    });
+
+    test('a bank that can pay a price fills the pack to that price in one stop', () => {
+        expect(SPARE_PART_COINS).toEqual([335, 670, 1000]);
+        for (const price of [100, 200, 500, ...SPARE_PART_COINS]) {
+            for (const held of [0, 1, price - 1]) for (const bank of [price - held, 1000, 1500, 80_000]) {
+                if (coinSource({ held, price, bank, knights: true }) !== 'bank') continue;
+                expect(held + coinTake(held, bank)).toBeGreaterThanOrEqual(price);
+            }
+        }
+        expect(coinSource({ held: 0, price: 1000, bank: 1000, knights: true })).toBe('bank');
+        expect(coinTake(0, 1000)).toBe(1000);
+        expect(coinTake(1500, 9000)).toBe(0);
     });
 
     test('a started tea asks only for its missing herbs, and a made part asks for no bar', () => {

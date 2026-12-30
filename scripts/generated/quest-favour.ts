@@ -9,7 +9,7 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    CAGE_COINS, coinSource, favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, SPARE_PART_COINS, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    CAGE_COINS, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, SPARE_PART_COINS, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
@@ -218,7 +218,8 @@ try {
         const stock = (id: number) => bank?.[id] ?? 0;
         const take = kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock));
         for (const id of RUNES) if (held(id) < 60 && stock(id) > 0) take.push({ id, amount: Math.min(stock(id), 100) });
-        if (held(ITEM.coins) < 1500 && stock(ITEM.coins) > 0) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 5000) });
+        const coins = coinTake(held(ITEM.coins), stock(ITEM.coins));
+        if (coins > 0) take.push({ id: ITEM.coins, amount: coins });
         for (const id of pickaxeTakes({ held: ownPick, stock, mine: steelWork(), fight: fav() < FAVOUR.slagilithDead, mining: skillLevel('Mining'), attack: skillLevel('Attack') })) {
             take.push({ id, amount: 1 });
         }
