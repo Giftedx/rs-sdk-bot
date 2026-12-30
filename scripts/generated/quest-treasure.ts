@@ -99,6 +99,8 @@ const NPC = {
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
 const PROTECT = { magic: 12, melee: 14 } as const;
 const PRAYER_POTIONS = [2434, 139, 141, 143];
+/** Weapons that the account can own, the best stab first: Dessous has almost no defence against it. */
+const WEAPONS = [1231, 1215, 1305, 4587, 1333, 1329];
 // Kamil leaves a super restore. An account without prayer potions keeps its doses for Damis and the pyramid.
 const SUPER_RESTORES = [ITEM.superRestore, 3026, 3028, 3030];
 const PRAYER_DOSES = [...PRAYER_POTIONS, ...SUPER_RESTORES];
@@ -152,8 +154,8 @@ try {
         if (!i || q.inv().length >= 28) return;
         await q.step(`remove ${id}`, () => q.s.direct({ type: 'useEquipmentItem', slot: i.slot, optionIndex: 1, reason: 'SDK' }), () => !wears(id), 4);
     };
-    const mainHand: number | undefined = worn().find((i: any) => i.slot === 3 && i.id !== ITEM.staffFire && i.id !== ITEM.staffWater)?.id
-        ?? q.inv().find((i: any) => /dagger|scimitar|sword|mace|axe$/i.test(i.name ?? '') && !/pickaxe/i.test(i.name ?? ''))?.id;
+    let mainHand: number | undefined = worn().find((i: any) => i.slot === 3 && i.id !== ITEM.staffFire && i.id !== ITEM.staffWater)?.id
+        ?? q.inv().find((i: any) => /dagger|scimitar|sword|mace|battleaxe$/i.test(i.name ?? '') && !/pickaxe/i.test(i.name ?? ''))?.id;
 
     // The pass costs one ticket southwards (quest_desertrescue shantay_pass). Shantay sells it beside his bank chest.
     const south = () => inKharidDesert({ x: x(), z: z(), level: q.lvl() });
@@ -351,6 +353,8 @@ try {
         await shut();
         bank = await openBankChecked(p, label, where);
         const stock = (id: number) => bank?.[id] ?? 0;
+        // A step before the quest can leave the weapon in the bank: the glass trip to Entrana does.
+        mainHand ??= WEAPONS.find(id => held(id) > 0 || stock(id) > 0);
         const keep = new Set<number>([...RUNES, ITEM.coins, ITEM.shantayPass, ITEM.etchings, ITEM.translation, ITEM.ring, ITEM.cross, ITEM.fireKey, ITEM.garlicPowder, ...POT_IDS,
             ...Object.values(OBELISKS).map(o => o.diamond), ...takes.flatMap(t => [...t.ids, ...(t.note ? [t.note] : [])]), ...(mainHand === undefined ? [] : [mainHand])]);
         await depositAllExcept(p, keep);
@@ -359,7 +363,7 @@ try {
         for (const t of takes) {
             let need = short(t);
             for (const id of t.ids) {
-                const amount = Math.min(need, stock(id));
+                const amount = Math.min(need, stock(id) - out.reduce((n, t) => n + (t.id === id ? t.amount : 0), 0));
                 if (amount <= 0) continue;
                 need -= amount;
                 if (t.note && amount > 1) {
@@ -865,7 +869,7 @@ try {
         if (step === 'pour') {
             // Everything that the fight needs is in the Canifis bank, on the way to the grave.
             const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
-            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [mainHand ?? ITEM.staffFire], count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
+            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
                 { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }], 16, CANIFIS_BANK);
             await wear(STRENGTH_AMULET);
             if (mainHand !== undefined) await wear(mainHand);
