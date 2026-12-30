@@ -1320,11 +1320,32 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
     return quest === undefined ? 0 : steps.length;
 }
 
+type Spot = { x: number; z: number; level: number };
+/**
+ * Walks to the nearest bank. An account that stopped where no route starts, for example below the lighthouse of a quest,
+ * first takes the way out, and the nearest bank is another one from there.
+ */
+export async function walkToFundingBank<B>(o: { here: () => Spot; bankOf: (at: Spot) => B | undefined;
+    walk: (bank: B) => Promise<{ ok: boolean; detail?: string; reason?: string }>; wayOut: () => Promise<{ ok: boolean; detail?: string }> }): Promise<void> {
+    const go = async () => {
+        const bank = o.bankOf(o.here());
+        if (!bank) throw Error('PLAN_ROW_BANK no reachable funding bank');
+        return o.walk(bank);
+    };
+    let walked = await go();
+    if (!walked.ok && /^no route\b/.test(walked.detail ?? '')) {
+        const at = o.here(), left = await o.wayOut(), to = o.here();
+        if (!left.ok) throw Error(`PLAN_ROW_BANK ${walked.detail}; ${left.detail}`);
+        if (at.x !== to.x || at.z !== to.z || at.level !== to.level) walked = await go();
+    }
+    if (!walked.ok) throw Error(`PLAN_ROW_BANK ${walked.detail ?? walked.reason}`);
+}
+
 // A new session may only have seen the pack. Verify a shortfall at the bank the quest sweep would use
 // before sending a maxed thief across the map. Keep equipment and the quest's inventory intact.
 export async function inspectFundingBank(s: Session, snapshot?: () => AccountView | null): Promise<AccountView | null | void> {
     const { nearestBanks, behindKharidToll } = await import('../../packages/workers/src/quest/sweep-plan');
-    const { atTile, walkFar, heckelIO, ascendGrandTree, descendGrandTree } = await import('../../packages/workers/src/quest/sweep-travel');
+    const { atTile, walkFar, heckelIO, ascendGrandTree, descendGrandTree, leaveQuestGround } = await import('../../packages/workers/src/quest/sweep-travel');
     const here = atTile(s);
     // A fresh session beside Narnode has no bank observation. Return to the same floor for the next step.
     if (snapshot && here.level === 0 && here.z >= 3493 && here.z <= 3499 && Math.abs(here.x - 2466) <= 3) {
@@ -1338,10 +1359,13 @@ export async function inspectFundingBank(s: Session, snapshot?: () => AccountVie
         if (!down.ok) throw Error(`PLAN_ROW_BANK ${down.detail}`);
         if (seen?.bankObserved) return { ...seen, pos: atTile(s) };
     }
-    const bank = nearestBanks(here, accountOf(s)).find(b => behindKharidToll(here) || !behindKharidToll(b));
-    if (!bank) throw Error('PLAN_ROW_BANK no reachable funding bank');
-    const walked = await walkFar(s, await getWorld(), bank, 100);
-    if (!walked.ok) throw Error(`PLAN_ROW_BANK ${walked.detail ?? walked.reason}`);
+    const world = await getWorld();
+    await walkToFundingBank({
+        here: () => atTile(s),
+        bankOf: at => nearestBanks(at, accountOf(s)).find(b => behindKharidToll(at) || !behindKharidToll(b)),
+        walk: bank => walkFar(s, world, bank, 100),
+        wayOut: () => leaveQuestGround(s),
+    });
     const opened = await openBankOrChest(s);
     if (!opened.success || !s.bankObservation?.()) throw Error('PLAN_ROW_BANK funding balance unobserved');
 }
