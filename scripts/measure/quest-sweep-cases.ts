@@ -792,10 +792,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop below the dig (%itexam_bits: 2 the tea, 4 and 8 the rope of winch 1 and 2, 16 the barrel). -6-tied: outside with
     // the key and one rope. -6-private: in the private dig. -6-compound: outside, winch 1 with no rope. -7: outside after
     // the compound. -7-cave: at the bricks. -8-cave: after the blast. -8-tablet: outside with the tablet.
+    // -6-bank: a vial from the bank, with the last rope in a pack that has too few free slots. -6-ropes-banked: the compound in the pack, the ropes in the bank.
     ...([
         ['6-tied', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 703, 704, 709]],
         ['6-private', 6, 26, { x: 3353, z: 9818, level: 0 }, [954, 590, 676, 703, 704]],
         ['6-compound', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 707]],
+        ['6-bank', 6, 26, { x: 3370, z: 3400, level: 0 }, [995, 973, 954, 1061, 1059, 233, 709, 590, 676, 677, 1755, 669, 708, 670, 4035]],
+        ['6-ropes-banked', 6, 26, { x: 3370, z: 3400, level: 0 }, [590, 676, 707]],
         ['7', 7, 30, { x: 3370, z: 3400, level: 0 }, [590, 676]],
         ['7-cave', 7, 30, { x: 3377, z: 9827, level: 0 }, [590, 676]],
         ['8-cave', 8, 30, { x: 3368, z: 9767, level: 0 }, [590, 676]],
@@ -803,9 +806,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     ] as const).map(([name, stage, bits, position, items]) => ({ key: `extra:sweep-dig-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_dig', timeoutMs: 600_000, scriptArgs: ['sweep', 'dig', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_dig!, position, varps: { ...PRESETS.quest_dig!.varps, 131: stage, 133: bits },
-        inventory: items.map(id => ({ id, count: 1 })) },
+        inventory: items.map(id => ({ id, count: 1 })), ...(/^6-(bank|ropes)/.test(name) ? { bank: [{ id: 954, count: 4 }, { id: 229, count: 1 }, { id: 995, count: 200 }] } : {}) },
+      ...(/^6-(bank|ropes)/.test(name) ? { solo: true, bankSeen: true } : {}),
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage - 1},`, 'm').test(s)
-        && (name === '6-tied' ? /^DIG_WINCH .*"winch":2,"tied":true/m : name === '6-compound' ? /^DIG_WINCH .*"winch":1,"tied":false/m : /^MILESTONE 9 /m).test(s) } as BenchCase)),
+        && (name === '6-tied' ? /^DIG_WINCH .*"winch":2,"tied":true/m : /^6-(compound|bank|ropes)/.test(name) ? /^DIG_WINCH .*"winch":1,"tied":false/m : /^MILESTONE 9 /m).test(s) } as BenchCase)),
     // Both arms withdraw the same silver bar at Varrock East. Only the teleport arm has rune stock.
     ...[false, true].map(tele => ({
       key: tele ? 'extra:sweep-fenk-tele' : 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
@@ -3169,11 +3173,6 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
       pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
-    // The west half of the bridge stands, and a death put the key of Gunnjorn and a new kit in the bank.
-    { key: 'extra:sweep-horror-bridge-banked', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (1 << 12) + (1 << 14) },
-        inventory: PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), bank: [{ id: 3848, count: 1 }, { id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }, { id: 995, count: 1000 }] },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) },
     // A stop at the Reveller, with his quest items banked: %viking_bits 348 holds the strange object in the pipe (bit 0) and
     // the swapped keg (bit 2), and the server sends neither. A second keg of beer is refused while the bank holds one.
     ...([
@@ -3193,12 +3192,6 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_viking_peer!, position, varps: { ...PRESETS.quest_viking_peer!.varps, 348: PRESETS.quest_viking_peer!.varps![348]! | (peer << 18) },
         inventory: pack.map(id => ({ id, count: 1 })), bank: [{ id: 995, count: 12_000 }, { id: 3689, count: 1 }] },
       pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SHOP_PLAN .*"buys":\[\{/m.test(s) } as BenchCase)),
-||||||| e146cdead2
-    // The west half of the bridge stands, and a death put the key of Gunnjorn and a new kit in the bank.
-    { key: 'extra:sweep-horror-bridge-banked', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (1 << 12) + (1 << 14) },
-        inventory: PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), bank: [{ id: 3848, count: 1 }, { id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }, { id: 995, count: 1000 }] },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) },
     // The key of Gunnjorn is in the bank. -banked: the west half of the bridge stands, and a new kit lies in the bank.
     // -stands: both halves stand, and the pack holds a plank too many.
     ...([['banked', 1, [], [{ id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }], /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m],
