@@ -320,6 +320,15 @@ describe('watchQuestOverflow', () => {
         o.stop();
     });
 
+    test('makes room for the three parts of the weather vane in a pack with one free slot', async () => {
+        const w = world();
+        w.inventory.pop();
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: () => {} });
+        expect(await pumped(w, o.makeRoom('vane parts', 3))).toBe(true);
+        expect(28 - w.inventory.length).toBe(3);
+        o.stop();
+    });
+
     test('takes nothing and reports when no slot can be freed', async () => {
         const w = world();
         for (const i of w.inventory) { i.id = 1265; i.name = 'Bronze pickaxe'; delete i.optionsWithIndex; }
