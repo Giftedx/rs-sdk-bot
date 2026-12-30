@@ -432,7 +432,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // (the 4 spawns nearest STRICT_IMP_CAMP) at the three imps south-west of Falador against the two seven-imp clusters
     // near Ardougne (killSpawns(1470)). Each case starts at its camp; the output is ticks per kill, so bead luck does not
     // hide the respawn waits. extra:imp-catcher-ardougne-east adds the hand-in at the Wizards' Tower.
-    ...([['falador', 3012, 3310], ['ardougne-south', 2606, 3126], ['ardougne-east', 2625, 3217], ['karamja', 2841, 3172]] as const).map(([camp, x, z]) => ({
+    ...([['falador', 3012, 3310], ['ardougne-south', 2606, 3126], ['ardougne-east', 2625, 3217], ['karamja-west', 2832, 3170], ['karamja-east', 2857, 3179]] as const).map(([camp, x, z]) => ({
       key: `extra:imp-camp-${camp}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
       scriptArgs: [`scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=${x},${z}`],
       output: /strict-imp-beads ticks=(\d+)/,
