@@ -19,6 +19,8 @@ import { heldAlchRecipe, itemMagicRecipe, runItemMagic } from '../bank-artisan/m
 import { withdrawFastOrBot } from '../combat/tick-combat';
 import { isStopFilePresent } from '../stop';
 import { LUNDAIL_SHELF, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, parseRunesHeld } from './lundail-shelf';
+import { boltsFor, FIRE_BOLT_CHAOS, readTreasure } from '../quest/treasure';
+import { clearShelfWaits, shelfWaitText } from '../../../core/src/wait-offline';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 
@@ -385,6 +387,25 @@ export function guildMissingCoins(lines: readonly { id: number; short: number; g
 
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
 export const LAW_REFILL_TICKS = 300;
+/** Ticks until the store has one more of a rune (magic_guild.inv). */
+const GUILD_REFILL: Readonly<Record<number, number>> = { 554: 18, 555: 18, 556: 18, 557: 18, 562: 100, [BLOOD_RUNE]: LAW_REFILL_TICKS };
+/** The runes of the fights in Desert Treasure: an order with chaos runes that a row cannot go on without. */
+const fightOrder = (o: GuildRunesOrder): boolean => o.needAll === true && (o.held[562] ?? 0) > 0;
+/** The chaos runes of a fight order. A bolt takes the place of each blast that the death runes do not pay, and an order with death runes keeps its count. */
+export const fightChaos = (o: Pick<GuildRunesOrder, 'held'>, deaths: number): number => o.held[DEATH_RUNE] ? o.held[562]!
+    : Math.min(o.held[562]!, FIRE_BOLT_CHAOS + Object.values(boltsFor(readTreasure(0, 0, 0), deaths)).reduce((a, b) => a + b, 0));
+/**
+ * The runes of a fight order that an empty shelf kept back: the count and the ticks that bring it back. The law altar gives the laws of the
+ * row and chaos runes take the place of death runes, so neither is waited for. The bolts hold a third for bad luck, and four fifths of them do.
+ */
+export function fightRunesShort(o: GuildRunesOrder, bought: readonly { id: number; short: number; got: number }[], chaos: number): { missing: number; every: number } | null {
+    if (!fightOrder(o)) return null;
+    const short = bought.flatMap(l => {
+        const missing = l.short - l.got - (l.id === 562 ? Math.floor(chaos / 5) : 0), every = GUILD_REFILL[l.id];
+        return every && missing > 0 ? [{ missing, every }] : [];
+    });
+    return short.sort((a, b) => b.missing * b.every - a.missing * a.every)[0] ?? null;
+}
 /** The looks without laws in a row that show a camped shelf. */
 const CAMPED_LOOKS = 5;
 /**
@@ -476,7 +497,8 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (item.count <= 0) left.shift();
         else if (r.casts < 1) break;
     }
-    const lines = guildRunesShort(id => banked(id) + held(id), order);
+    const chaos = fightOrder(o) ? fightChaos(o, own(DEATH_RUNE)) : 0;
+    const lines = guildRunesShort(id => banked(id) + held(id), chaos ? { ...order, held: { ...order.held, 562: chaos } } : order);
     const bought: Record<number, number> = {}, spentFrom = held(COINS);
     let missing: number | null = null;
     if (lines.length && !over() && await open()) {
@@ -499,7 +521,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
             if (carry.length && !(await withdrawManyFast(s, carry)).ok) console.log(`GUILD_RUNES_CARRY_SHORT ${JSON.stringify(carry)}`);
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
-    const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start, ...(missing === null ? {} : { missing }) };
+    const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start, ...(missing === null ? {} : { missing }), ...(chaos ? { chaos } : {}) };
     console.log('GUILD_RUNES ' + JSON.stringify(r));
     return r;
 }
@@ -513,9 +535,13 @@ export async function runGuildRunesCli(account: string | undefined, env: Readonl
     try {
         const r = await runGuildRunes(s, order, () => isStopFilePresent(account, holds));
         const missing = order.needAll && 'missing' in r ? r.missing : undefined;
-        ok = r.ok && !missing;
+        // The shelf refills while the account is logged out. After the last look the row goes on with what it has.
+        const key = `${account.toLowerCase()}:fight-runes`, short = missing ? null : fightRunesShort(order, r.bought, 'chaos' in r ? r.chaos ?? 0 : 0);
+        const wait = short && shelfWaitText(key, short);
+        if (!short && !missing) clearShelfWaits(key);
+        ok = r.ok && !missing && !wait;
         // plan-row-live.ts coinRepairStep reads the coins from this text.
-        detail = JSON.stringify(r) + (missing ? ` missing 995:${missing}` : '');
+        detail = JSON.stringify(r) + (missing ? ` missing 995:${missing}` : '') + (wait ? ` ${wait}` : '');
     } catch (e) { detail = String(e); }
     return await finish([s], ok, 'guild-runes ' + detail);
 }

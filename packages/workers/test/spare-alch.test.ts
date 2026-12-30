@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildMissingCoins, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, fightChaos, fightRunesShort, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildMissingCoins, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -244,4 +244,21 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     expect(guildRunesOrder({ LAWS: '45', KEEP_COINS: '900' })).toEqual({ alch: false, laws: 45, held: {}, keepCoins: 900 });
     expect(() => guildRunesOrder({ KEEP_COINS: '-5' })).toThrow('KEEP_COINS=-5');
     expect(() => guildRunesOrder({ CARRY: '563' })).toThrow('CARRY=563');
+});
+
+test('the runes of the Desert Treasure fights wait for an empty shelf, and other orders do not', () => {
+    const kit = guildRunesOrder({ NEED_ALL: '1', LAWS: '32', RUNES_HELD: '554:60,555:100,556:900,557:20,560:185,562:30,565:1' }), bolts = guildRunesOrder({ NEED_ALL: '1', RUNES_HELD: '562:280' });
+    const line = (id: number, short: number, got: number) => ({ id, short, got });
+    // Deaths and laws have another way, and one blood rune comes back in 300 ticks.
+    expect(fightRunesShort(kit, [line(560, 167, 24), line(563, 32, 0), line(562, 30, 30)], 30)).toBeNull();
+    expect(fightRunesShort(kit, [line(565, 1, 0), line(556, 497, 187)], 30)).toEqual({ missing: 310, every: 18 });
+    expect(fightRunesShort(kit, [line(565, 1, 0)], 30)).toEqual({ missing: 1, every: 300 });
+    // Each death rune saves bolts. Practice seed 8 had 42 death and 44 chaos runes, and the quest did not start.
+    expect(fightChaos(bolts, 0)).toBe(278);
+    const chaos = fightChaos(bolts, 42);
+    expect(chaos).toBe(222);
+    expect(fightRunesShort(bolts, [line(562, chaos - 30, 14)], chaos)).toEqual({ missing: 134, every: 100 });
+    expect(fightRunesShort(bolts, [line(562, chaos - 30, chaos - 74)], chaos)).toBeNull();
+    expect(fightRunesShort(guildRunesOrder({ NEED_ALL: '1', LAWS: '28', RUNES_HELD: '554:2,556:85' }), [line(556, 85, 0)], 0)).toBeNull();
+    expect(fightRunesShort(guildRunesOrder({ RUNES_HELD: '562:280' }), [line(562, 250, 0)], 280)).toBeNull();
 });
