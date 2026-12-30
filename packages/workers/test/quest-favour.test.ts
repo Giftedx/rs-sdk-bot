@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -25,6 +26,27 @@ describe('One Small Favour state', () => {
         expect(['marentill', 'harralander', 'bowl', 'cup'].filter(k => k in needs)).toEqual([]);
         expect(TEA_CUPS.every(id => teaHerbsLeft(id)!.length > 0)).toBe(true);
         expect(kit(FAVOUR.vaneParts, 1 << 22, pack(I.pillarFixed))).toEqual({ steel: 1, hammer: 1, pot: 1, cages: 5 });
+    });
+
+    test('the pickaxe for the ore follows the Mining level, and the one for the Slagilith the Attack level', () => {
+        const [RUNE, STEEL, BRONZE] = [1275, 1269, 1265];
+        const take = (held: number[], stock: number[], mining: number, attack = 60, mine = true, fight = true) =>
+            pickaxeTakes({ held: pack(...held), stock: pack(...stock), mine, fight, mining, attack });
+        expect(take([], [RUNE, BRONZE], 40)).toEqual([BRONZE]);
+        expect(take([], [RUNE, BRONZE], 41)).toEqual([RUNE]);
+        expect(take([RUNE], [STEEL], 40)).toEqual([STEEL]);
+        // No tool for the ore, but a weapon for the fight: any pickaxe in hand lifts the cut of two thirds.
+        expect(take([], [RUNE], 40)).toEqual([RUNE]);
+        expect(take([], [RUNE], 40, 60, true, false)).toEqual([]);
+        expect(take([], [RUNE, BRONZE], 41, 39, true, true)).toEqual([RUNE, BRONZE]);
+        expect(take([BRONZE], [RUNE], 1)).toEqual([]);
+    });
+
+    test('the Runecraft loop mines with a pickaxe that its levels allow', () => {
+        expect(usablePickaxe(pack(1275, 1271), { mining: 40 })).toBe(1271);
+        expect(usablePickaxe(pack(1275), { mining: 40 })).toBeUndefined();
+        expect(usablePickaxe(pack(1275, 1265), { mining: 99, attack: 1 })).toBe(1265);
+        expect(usablePickaxe(pack(1275, 1265), { mining: 99 })).toBe(1275);
     });
 
     test('a need counts each form, and the bank gives only what is short', () => {

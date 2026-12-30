@@ -14,7 +14,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { runEssenceGatherer } from '../../packages/workers/src/gather/mining';
-import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
+import { MINING_PICKAXES_DESC, usablePickaxe } from '../../packages/workers/src/gather/tools';
 import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { FAVOUR_MULTI_VARP, FAVOUR_VARP, lampXpToCome } from '../../packages/workers/src/quest/favour';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
@@ -27,6 +27,10 @@ const LAW_RUNE = 563, AIR_RUNE = 556, LAW_TALISMAN = 1458;
 /** Falador Teleport, from the essence bank to the bank of the Law altar route. */
 const FALADOR_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }];
 
+/** With the staff of water in hand the pickaxe mines from the pack. Without it the hand holds the pickaxe.
+ *  Case extra:rc-body-loop-mining-40. */
+const pickLevels = (s: Session, staff: boolean) => ({ mining: s.sdk.getSkill('Mining')?.baseLevel ?? 1, ...(staff ? {} : { attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 }) });
+
 /** The pack of a run that stopped between two banks: a worn pickaxe or staff of water, the talisman and the runes of a trip, and no other item. */
 function packReady(s: Session): boolean {
     const p = s.sdk.getState()?.player, inv = s.sdk.getInventory(), level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
@@ -35,7 +39,8 @@ function packReady(s: Session): boolean {
     if (inEssenceMine(p) || (insideRuneAltar(loopAltar(level), p) && count(ESSENCE) > 0)) return true;
     const staff = wearsWaterStaff(s), runes = tripRunes(staff);
     const kit = new Set([...Object.keys(LOOP_TRIP_RUNES).map(Number), ...(staff ? PICKAXES : []), loopAltar(1).talisman, loopAltar(20).talisman, loopAltar(20).rune, ESSENCE]);
-    return (staff ? inv : s.sdk.getEquipment()).some(e => PICKAXES.includes(e.id))
+    const held = staff ? inv : s.sdk.getEquipment();
+    return usablePickaxe(id => countById(held, id), pickLevels(s, staff)) !== undefined
         && inv.every(i => kit.has(i.id)) && count(loopAltar(level).talisman) > 0 && Object.entries(runes).every(([id, n]) => count(Number(id)) >= n);
 }
 
@@ -49,7 +54,7 @@ async function takeKit(s: Session, account: string, cap: number): Promise<'ready
         await depositAllExcept(q, new Set());
         const owned = bankCounts(s), level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
         if ((owned[LAW_RUNE] ?? 0) < LOOP_TRIP_RUNES[LAW_RUNE]!) return 'law';
-        const pick = PICKAXES.find(id => (owned[id] ?? 0) > 0), staff = (owned[WATER_STAFF] ?? 0) > 0;
+        const staff = (owned[WATER_STAFF] ?? 0) > 0, pick = usablePickaxe(id => owned[id] ?? 0, pickLevels(s, staff));
         const runes = Object.entries(tripRunes(staff)).map(([id, n]) => ({ id: Number(id), n }));
         const talismans = [...new Set([loopAltar(level).talisman, loopAltar(20).talisman])];
         const missing = [...(pick ? [] : ['pickaxe']), ...talismans.filter(id => !owned[id]).map(id => `talisman ${id}`), ...runes.filter(r => (owned[r.id] ?? 0) < r.n).map(r => `rune ${r.id}`)];
@@ -108,7 +113,7 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
         await fromBank(q, async () => { await castTeleport(s, FALADOR, () => false); });
     });
     const r = await runRuneBankCraft(s, 99, { altar, essenceTarget: essence, cap: left() });
-    if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : 'craft failed'}`);
+    if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : `craft failed ${JSON.stringify(r.ledger)}`}`);
     return essence;
 }
 
