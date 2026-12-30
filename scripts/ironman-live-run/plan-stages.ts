@@ -1822,7 +1822,7 @@ interface LateStock { laws: number; coins: number; heal: number; runes?: Readonl
 const LATE_SPARE_LAWS = 4;
 /** The laws and the runes of a visit from a full shelf cost about 2,000 coins. A dearer shelf fails the step, which names the coins. */
 const LATE_RUNE_COINS = 3_000;
-const CAKE_ID = 1891, CAKE_HEAL = 12;
+const CAKE_ID = 1891, CAKE_HEAL = 12, LUMBRIDGE_CAST = '563:2,556:6,557:2';
 /**
  * One stock for all late quests, in front of the first (cut `late-stock`). A run ends its last board with no law rune, 1,536 to 3,676
  * coins and what is left of its food (hosted probe 52661805609). No board is open, so the knights cost no score. Meals come back
@@ -1832,14 +1832,17 @@ function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: Lat
     const first = quests[0]!.steps.at(-1)!.quest!, sum = (of: (s: LateStock) => number) => quests.reduce((n, q) => n + of(q.stock), 0);
     const runes: Record<number, number> = {};
     for (const q of quests) for (const [id, n] of Object.entries(q.stock.runes ?? {})) runes[Number(id)] = (runes[Number(id)] ?? 0) + n;
-    const coins = sum(s => s.coins), heals = quests.map(q => q.stock.heal).sort((a, b) => b - a);
+    const coins = sum(s => s.coins), laws = sum(s => s.laws) + LATE_SPARE_LAWS, heals = quests.map(q => q.stock.heal).sort((a, b) => b - a);
     const cakes = Math.ceil(((heals[0] ?? 0) + (heals[1] ?? 0)) / CAKE_HEAL);
     const once = { quest: first, skipIfStarted: first, extra: true } as const;
     return [
         { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS },
         ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes} BANK_PACK=1`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
+        // Lundail first, by the lever beside the knights: 28 laws cost 1,563 coins on his full shelf of 250, the median of 88 live looks.
+        // The Guild had no law on 54 of 134 looks, and below about 700 laws it asks 240 coins each. It sells what Lundail lacks.
         // The pack keeps the runes of the teleport to Lumbridge, on the way to the desert.
-        { text: `${guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${LATE_SPARE_LAWS} KEEP_COINS=${coins} `, sum(s => s.laws) + LATE_SPARE_LAWS, runes)} CARRY=563:2,556:6,557:2`, ...once, needsLevel: GUILD_DOOR },
+        { text: `scripts/route/lundail-laws.ts ${laws} RUNES_HELD=${runeArg(runes)} PACK_KEEP=${LUMBRIDGE_CAST}`, ...once },
+        { text: `${guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${LATE_SPARE_LAWS} KEEP_COINS=${coins} `, laws, runes)} CARRY=${LUMBRIDGE_CAST}`, ...once, needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: laws - LATE_SPARE_LAWS },
     ];
 }
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */

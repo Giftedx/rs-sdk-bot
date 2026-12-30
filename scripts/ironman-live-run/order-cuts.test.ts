@@ -688,14 +688,18 @@ describe('the cuts of an account order', () => {
             const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = noLate(planCuts());
             const steps = (...cuts: string[]) => (planRowSpec(row, order, [...own, ...cuts]) as { steps: RowStep[] }).steps;
             const late = steps('late-stock', ...names).slice(steps().length);
-            expect(late.map(step => step.text.split(' ').slice(0, 2).join(' '))).toEqual(['scripts/aio-skiller.ts thieving', 'scripts/route/stall-cakes.ts 19', 'scripts/route/guild-runes.ts ALCH=1',
+            expect(late.map(step => step.text.split(' ').slice(0, 2).join(' '))).toEqual(['scripts/aio-skiller.ts thieving', 'scripts/route/stall-cakes.ts 19', 'scripts/route/lundail-laws.ts 23', 'scripts/route/guild-runes.ts ALCH=1',
                 ...['feud', 'golem', 'dwarfrock', 'roving'].map(quest => `scripts/aio-quester.ts ${quest}`)]);
-            const { env } = parseStep(late[2]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
+            const lundail = parseStep(late[2]!.text), { env } = parseStep(late[3]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
             expect(env).toMatchObject({ NEED_ALL: '1', LAW_SPARE: '4', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
+            expect(lundail.env).toMatchObject({ RUNES_HELD: env.RUNES_HELD, PACK_KEEP: env.CARRY });
             expect(Number(env.LAWS)).toBeGreaterThan(stocks.reduce((sum, stock) => sum + stock.laws, 0));
             const run = (over: Partial<AccountView>) => late.filter(step => stepDecision(step, { ...view(magic), ...over } as AccountView).run).length;
-            expect(run({ coins: 1_598 })).toBe(7);
-            expect(run({ coins: 8_000 })).toBe(6);
+            expect(run({ coins: 1_598 })).toBe(8);
+            expect(run({ coins: 8_000 })).toBe(7);
+            // The Guild visit is for the laws that Lundail did not have. The four spare laws are worth none.
+            expect(run({ coins: 8_000, ownedCounts: new Map([[563, 18]]) })).toBe(7);
+            expect(run({ coins: 8_000, ownedCounts: new Map([[563, 19]]) })).toBe(6);
             expect(run({ coins: 1_598, startedQuests: new Set(['the feud']) })).toBe(4);
             expect(run({ coins: 1_598, completeQuests: new Set(['the feud']) })).toBe(3);
         });
