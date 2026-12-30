@@ -293,7 +293,7 @@ describe('the optimized-order stage plan', () => {
             move('qp-early-late', 'fishing-contest');
             const cuts = ['first-quests-carry', 'early-lundail', 'river-fish', 'river-reserve', 'glass-relog', 'small-reserve',
                 'camp-99', 'bone-yard', 'horror-scorpion-late', 'trials-late', 'chompy-late', 'no-steel-kit', 'forging-laws',
-                'all-strings', 'pirate-early', 'sheep-herder-early', 'monks-friend-early', 'two-smithing-picks'];
+                'all-strings', 'pirate-early', 'sheep-herder-early', 'monks-friend-early', 'two-smithing-picks', 'curse-start'];
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: candidate, measurements, cuts });
             expect(planSchedule().unfinishedBoards).toBe(0);
             expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147);
@@ -312,7 +312,9 @@ describe('the optimized-order stage plan', () => {
             expect(() => planStages()).toThrow('distinct order cuts');
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements, cuts: ['no-such-cut'] });
             expect(() => planStages()).toThrow('unknown order cut');
-            const shilo = loadIronmanNextOrder()!.filter(row => row !== 'shilo-village' && row !== 'lundail-runes');
+            const shilo = loadIronmanNextOrder()!.filter(row => row !== 'shilo-village' && row !== 'lundail-runes' && row !== 'imp-catcher');
+            // With no cuts, Imp Catcher gives the Magic of the rows after it.
+            shilo.splice(shilo.indexOf('smith-15-unlock'), 0, 'imp-catcher');
             shilo.splice(shilo.indexOf('fish-3t-shilo'), 0, 'shilo-village');
             shilo.splice(shilo.indexOf('qp-early-late'), 0, 'lundail-runes');
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: shilo, measurements });

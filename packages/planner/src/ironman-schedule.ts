@@ -1714,6 +1714,14 @@ const early = (quest: string, qp: number, ticks: number, to: string): OrderCut =
 const EARLY_LUNDAIL_COINS = 14_054;
 /** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late: pooled 9-seed delta +41 t on fish-3t-shilo across runs 52277427238/52277432963, 52281247341/52281252473, and 52284935581/52284940779). */
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
+/** The 30 pickpockets of knight-coins with no imp hunt before them: 181, 247 and 165 ticks on seeds 7, 8 and 9 of run 52378149396. */
+const KNIGHT_COINS_ALONE_TICKS = { floor: 165, realistic: 198 };
+/** The casts to Magic 43 (extra:early-order-curse, run 52643634268, seeds 7 to 12: 243 to 329 ticks) with the longer buy. */
+const CURSE_START_TICKS = 288, CURSE_START_XP = xpForLevel(43);
+/** plan-stages.ts CURSE_START_RUNES above EARLY_LUNDAIL_BUY on a full shelf. */
+const CURSE_START_COINS = 3_208;
+/** The imp hunt with the combat levels of the late quests (extra:imp-catcher-late, run 52643806479, seeds 7 to 12: 373 to 1,455). */
+const IMP_HUNT_TICKS = 719;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
@@ -1721,6 +1729,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'bone-yard': {},
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
+    // Curse casts beside Ardougne give the Magic of the Smithing rows. Imp Catcher and its hunt wait for the late quests.
+    'curse-start': { rows: {
+        'knight-coins': ({ xp: { attack: _attack, hitpoints: _hitpoints, ...xp } = {}, calibration: _calibration, strict: _strict, ...row }) => ({ ...row, xp, ticks: { ...row.ticks!, ...KNIGHT_COINS_ALONE_TICKS } }),
+        'lundail-runes': row => work(CURSE_START_TICKS)(moreXp('magic', CURSE_START_XP)({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + CURSE_START_COINS } })),
+        'qp-free-late': work(IMP_HUNT_TICKS),
+    } },
     // The first rows take the kit of the later ones on their way.
     'first-quests-carry': {},
     // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on

@@ -971,7 +971,9 @@
       "river-fish",
       "river-reserve",
       "glass-relog",
-      "small-reserve"
+      "small-reserve",
+      "monks-friend-early",
+      "curse-start"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1028,7 +1030,6 @@
     "thieve-knights",
     "sea-slug",
     "lundail-runes",
-    "imp-catcher",
     "smith-15-unlock",
     "knights-sword",
     "druidic-ritual",
@@ -1084,6 +1085,7 @@
     "dwarf-cannon",
     "qp-mid-late",
     "fishing-contest",
+    "imp-catcher",
     "sheep-shearer",
     "qp-fenkenstrain",
     "herb-druids",
