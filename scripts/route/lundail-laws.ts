@@ -10,6 +10,7 @@
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 //   [LAPS_TO_AGILITY=<level>: laps of the Wilderness Agility course on the way out, less the Agility XP of open quests]
 //   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
+//   [LAWS_MIN=<laws>: a shelf that leaves fewer gets one logged-out wait in the cellar, one law for each 300 ticks]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
@@ -198,6 +199,14 @@ export function parseLapsToAgility(v: string | undefined): number | undefined {
     return n;
 }
 
+/** LAWS_MIN, or undefined when the trip takes what the shelf holds. */
+export function parseLawsMin(v: string | undefined): number | undefined {
+    if (v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isSafeInteger(n) || n < 0 || n > 250) throw Error(`LAWS_MIN=${v}: expected 0..250`);
+    return n;
+}
+
 export function parseLundailLawArgs(args: readonly string[]): { account: string; want: number } {
     const [account, want] = args;
     const n = Number(want);
@@ -214,6 +223,7 @@ if (import.meta.main) {
     let lapsTo: number | undefined;
     const late = parseLateQuests(process.env.LATE_QUESTS);
     let packKeep: ReturnType<typeof parsePackKeep>;
+    let minLaws: number | undefined;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
@@ -222,6 +232,7 @@ if (import.meta.main) {
         topUp = parseSuperheatTopUp(process.env);
         lapsTo = parseLapsToAgility(process.env.LAPS_TO_AGILITY);
         packKeep = parsePackKeep(process.env.PACK_KEEP);
+        minLaws = parseLawsMin(process.env.LAWS_MIN);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -319,6 +330,7 @@ if (import.meta.main) {
                         gundaiBank = info.bank;
                     },
                     ...(laps ? { laps } : {}),
+                    minLaws,
                 },
             );
             if (gundaiBank) {

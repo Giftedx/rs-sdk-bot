@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailLawWait } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -666,4 +666,17 @@ test('a trip that casts out of the cellar buys the runes of the cast above its o
     expect(lundailExitWaters([water, air], 0)).toEqual([water, air]);
     expect(lundailExitWaters([water, air], 2)).toEqual([air, { ...water, short: 6 }]);
     expect(lundailExitWaters([air], 2)).toEqual([air, { id: 555, pattern: /^water rune$/i, short: 2 }]);
+});
+
+test('a shelf that leaves fewer laws than LAWS_MIN asks for a logged-out wait in the cellar, one law for each 300 ticks', () => {
+    // The live shelf held 5 laws at the lowest of 57 visits.
+    expect(lundailLawWait(5, 15)).toBe(3_000);
+    expect(shouldWaitOffline(`RESULT fail wait_offline=${lundailLawWait(12, 15)}`, 0)).toBe(900);
+    expect(lundailLawWait(15, 15)).toBe(0);
+    expect(lundailLawWait(0, undefined)).toBe(0);
+    // One wait holds at most 20 minutes.
+    expect(lundailLawWait(0, 38)).toBe(3_000);
+    expect(parseLawsMin(undefined)).toBeUndefined();
+    expect(parseLawsMin('15')).toBe(15);
+    expect(() => parseLawsMin('-1')).toThrow('LAWS_MIN');
 });

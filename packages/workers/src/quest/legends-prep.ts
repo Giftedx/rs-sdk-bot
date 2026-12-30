@@ -642,6 +642,11 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
 }
+/** Mage_arena.inv: `stock9=lawrune,250,300` gives one law in this many ticks. */
+const LUNDAIL_LAW_RESTOCK_TICKS = 300;
+/** The logged-out wait in the cellar for the laws below `min`, or 0. No Wilderness zone holds the cellar, so no player attacks there. */
+export const lundailLawWait = (owned: number, min: number | undefined): number =>
+    Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_LAW_RESTOCK_TICKS);
 /** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
 export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
 /** The most a shop asks for a unit, in item costs (shop.rs2 calc_shop_value). */
@@ -983,6 +988,8 @@ export interface AcquireLundailOptions {
     onGundaiBanked?: (info: { bank: Record<number, number>; alchCasts: number; naturesBought: number }) => void;
     /** Laps of the Wilderness Agility course on the way out. */
     laps?: WildLaps;
+    /** The fewest laws to leave with. A shelf that gives fewer gets one logged-out wait: a trip that starts in the cellar goes on with what it finds. */
+    minLaws?: number;
 }
 
 /** The meals to take from `bank` for the laps, beyond those in the pack. */
@@ -1189,6 +1196,9 @@ export async function acquireCosmicRunes(
     } else if (wants) {
         await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
         await buyRunes(extraShort);
+        const laws = Math.max(0, (bank[LEGENDS_ITEMS.law] ?? 0) - (useArdyTele ? 2 : 0)) + q.cnt(LEGENDS_ITEMS.law);
+        const wait = here ? 0 : lundailLawWait(laws, opts.minLaws);
+        if (wait) await q.fail(`Lundail's law shelf is drained: ${laws} laws of ${opts.minLaws} (${waitOfflineText(wait)})`);
         if (opts.laps) {
             // A death on the course loses what the pack holds.
             await openGundaiBank(q);

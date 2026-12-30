@@ -299,6 +299,9 @@ const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> }
  *  at Lundail, and 38 there with 95 at Tutab cost 7,973. Lundail sells those that the rows up to Monkey Madness cast. The
  *  rows from there to magic-alch-lundail take 62, with 8 to spare. */
 export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
+/** The laws that such an order must bring to Monkey Madness: two runs cast 14 and 12 on the way, and 3 in it. A shelf with
+ *  fewer gets one logged-out wait (LAWS_MIN): the relog costs each open board 6 ticks, and a teleport of Heroes' Quest saves about 140. */
+export const TUTAB_CUT_LAWS_MIN = 15;
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
     const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
@@ -1895,7 +1898,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The laws come from Tutab, whose shop the zoo walk of Monkey Madness passes: live Haggisnt found 19 of 250 laws at Lundail
     // and walked the legs of six quests. The Runecraft row takes its laws from the same purchase.
     'tutab-laws': {
-        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS}`), skipIfOwnedMin: TUTAB_CUT_LUNDAIL_LAWS })) }),
+        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} LAWS_MIN=${TUTAB_CUT_LAWS_MIN}`), skipIfOwnedMin: TUTAB_CUT_LUNDAIL_LAWS })) }),
         'monkey-madness': spec => stepSetting(spec, 'aio-quester.ts mm ', `MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`),
         'magic-alch-lundail': spec => {
             const row = stepReplace(spec, `lundail-laws.ts ${ALCH_TRIP_LAWS} `, `lundail-laws.ts ${ALCH_TRIP_LAWS + RUNECRAFT_LAWS} `,
