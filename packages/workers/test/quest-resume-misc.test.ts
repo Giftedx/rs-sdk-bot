@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { miscCourted, miscJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { miscCourted, miscJournalStage, miscNeeds, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_misc';
@@ -93,6 +93,13 @@ describe('Throne of Miscellania resume', () => {
         expect(spent(81, 3897)).toEqual([2472, 841, 1635, 2351]);
         expect(spent(81, 3898)).toEqual([2472, 841, 1635, 2351, 1511]);
         expect(spent(71, 3897)).toEqual([2472, 841, 1635]);
+        // The coin farm of the row banks the pen, so the bank pass counts the pack and the bank.
+        const base = new Map([[2351, 1], [1511, 1], [995, 2700]]);
+        const needs = (stage: number | undefined, ...owned: number[]) => [...miscNeeds(base, stage, id => Number(owned.includes(id))).keys()];
+        expect(needs(81)).toEqual([2351, 1511, 995]);
+        expect(needs(81, 3897)).toEqual([1511, 995]);
+        expect(needs(81, 3898)).toEqual([995]);
+        expect(needs(undefined, 3898)).toEqual([2351, 1511, 995]);
     });
 
     test('a stop inside the courting goes on at the first step that the server did not count', () => {
