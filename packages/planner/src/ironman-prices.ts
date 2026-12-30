@@ -33,6 +33,9 @@ export interface IronmanPrices {
     /** The logged-in ticks of each row on each seed, in the order that the route played. A row can also have the seeds of another
      *  whole route behind them (tools/ironman-calibrate.ts --also). */
     rows: Record<string, number[]>;
+    /** The row that reached the 147 points of the score, and its ticks after that point on each seed. The later quests of the
+     *  row delay the next rows and not the board. */
+    scored?: { row: string; after: number[] };
     /** The live ticks to expect of a row: the route plus what the newest live run that finished the row took above the route
      *  of its own code. */
     live: Record<string, number>;
@@ -122,10 +125,18 @@ function priceRows(
     const played = bare(withQuestMoves(runOrder, activities, prices.cuts)), byId = new Map(played.map(row => [row.id, row]));
     const usual = usualPace(prices, luck);
     const steps = new Map<string, PlacedIronmanStep>(simulateIronmanSchedule(runOrder, played, NO_RANKS, 'realistic').order.map(step => [step.id, step]));
-    return asMoved(bare(withQuestMoves(order, activities, cuts)).map(row => {
+    const { scored } = prices, pointsBefore = (rows: readonly IronmanActivity[], list: readonly string[]) => {
+        const qp = new Map(rows.map(row => [row.id, row.qp ?? 0]));
+        return list.slice(0, list.indexOf(scored!.row)).reduce((sum, id) => sum + (qp.get(id) ?? 0), 0);
+    };
+    const own = bare(withQuestMoves(order, activities, cuts));
+    // The point falls at the same place of the row only when the row starts with the points that it had on the run.
+    const closes = scored && order.includes(scored.row) && pointsBefore(own, order) === pointsBefore(played, runOrder);
+    return asMoved(own.map(row => {
         const seeds = prices.rows[row.id], ran = byId.get(row.id), step = steps.get(row.id);
         const gate = late && row.id === 'qp-free-late' ? 'herb-druids' : !late && row.id === 'herb-druids' ? 'qp-free-late' : undefined;
         const out: IronmanActivity = gate ? { ...row, requires: [...row.requires ?? [], gate] } : { ...row };
+        if (closes && ran && row.id === scored.row) out.lateTicks = Math.max(0, Math.round(mean(scored.after)) + (row.lateTicks ?? 0) - (ran.lateTicks ?? 0));
         const shelves = [out.coins?.shelf ?? []].flat();
         if (shelves.length) out.coins = { ...out.coins!, shelf: shelves.map(s => s.id === 'lundail-nature' && s.stock ? { ...s, stock: s.stock + MORE_NATURES } : s) };
         if (!seeds || !ran || !step) return out;

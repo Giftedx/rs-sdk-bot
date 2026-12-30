@@ -1702,8 +1702,12 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 }, minLevel: { crafting: 20, thieving: 25 } },
 };
-/** The points of the late quests that `cuts` name. */
-export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
+/** The Quest Points of One Small Favour, which the cut favour-runecraft plays. */
+const FAVOUR_POINTS = 2;
+/** The points above SCORED_QUEST_POINTS of the quests that `cuts` name. */
+export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0) + (cut === 'favour-runecraft' ? FAVOUR_POINTS : 0), 0);
+/** The number of those quests. */
+export const lateQuestCount = (cuts: readonly string[]): number => cuts.filter(cut => cut === 'favour-runecraft' || Object.hasOwn(LATE_QUESTS, cut)).length;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1840,6 +1844,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         rows: {
             'rc-fire-yanille': row => ({
                 ...row,
+                // No planner row has this quest.
+                qp: (row.qp ?? 0) + FAVOUR_POINTS, extraQp: (row.extraQp ?? 0) + FAVOUR_POINTS,
                 train: {
                     ...row.train!,
                     xpPerTick: {

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
 import { LATE_QUESTS, SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
-import { priceAge } from '../src/ironman-cli';
+import { priceAge, publicQuestBoard } from '../src/ironman-cli';
 import { fitIronmanSeed, optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
 
@@ -43,6 +43,23 @@ test('an order without the cut for the law shelf pays its share of the quest leg
     expect(ticks(without, { luck: 'live' }) - ticks(prices.cuts, { luck: 'live' })).toBeCloseTo(loss, -1);
     const heroes = simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, { luck: 'live' }, stand), noRanks, 'realistic').order.find(step => step.id === 'heroes-quest')!;
     expect(heroes.workTicks + heroes.travelTicks + heroes.coinFarmTicks).toBeLessThan(prices.live['heroes-quest']! - rows['heroes-quest']! + 200);
+});
+
+test('the score closes Quest Points at the tick of the 147 points, and the public list at the last point', () => {
+    const plan = (scored?: { row: string; after: number[] }) => simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, {}, { ...prices, scored }), noRanks, 'realistic');
+    const after = [5_400, 5_600], exact = plan({ row: 'qp-fenkenstrain', after }), end = exact.order.find(step => step.id === 'qp-fenkenstrain')!.end;
+    expect(end - exact.qpFinish!).toBe(mean(after));
+    // The later quests still delay the rows behind them, and no other board moves.
+    const rowEnd = plan();
+    expect(exact.endTick).toBe(rowEnd.endTick);
+    expect(exact.boardTickSum - rowEnd.boardTickSum).toBe(exact.qpFinish! - rowEnd.qpFinish!);
+    const listed = publicQuestBoard(exact);
+    expect(listed).toEqual({ qp: SCORED_QUEST_POINTS + lateQuestPoints(prices.cuts), finish: end, boardTickSum: exact.boardTickSum + mean(after) });
+    expect(publicQuestBoard({ ...exact, qpFinish: null }).finish).toBeNull();
+    // An order that starts the row with other points does not close the board at that place.
+    const other = loadIronmanAccountOrder('NextQuests')!, cuts = loadIronmanAccountCuts('NextQuests');
+    const rows = (scored?: { row: string; after: number[] }) => pricedIronmanRows(other, cuts, {}, { ...prices, scored }).find(row => row.id === 'qp-fenkenstrain')!.lateTicks;
+    expect(rows({ row: 'qp-fenkenstrain', after })).toBe(rows());
 });
 
 test('the prices of one route hold on the order of another account', () => {

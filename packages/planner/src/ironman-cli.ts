@@ -79,12 +79,22 @@ export function priceAge({ run, also }: Pick<IronmanPrices, 'run' | 'also'>, lis
         : `Row prices: run ${run}, the last whole route that passed.`;
 }
 
+/**
+ * The Quest Points board of the public list. Our score closes it at the points of the routed quests, and the list moves on
+ * to the tick of the last point. `boardTickSum` is the sum of the 22 boards on that clock.
+ */
+export function publicQuestBoard(r: Pick<IronmanScheduleResult, 'order' | 'qp' | 'qpFinish' | 'boardTickSum'>): { qp: number; finish: number | null; boardTickSum: number | null } {
+    const finish = r.qpFinish === null ? null : r.order.findLast(step => step.qpGained > 0)?.end ?? null;
+    return { qp: r.qp, finish, boardTickSum: finish === null ? null : r.boardTickSum + finish - r.qpFinish! };
+}
+
 function summarize(name: string, r: IronmanScheduleResult) {
     return {
         name,
         mode: r.mode,
         overallFinish: r.overallFinish,
         qpFinish: r.qpFinish,
+        publicQuestBoard: publicQuestBoard(r),
         boardTickSum: r.boardTickSum,
         skillTickSum: r.skillTickSum,
         top21Count: r.top21Count,
@@ -159,7 +169,7 @@ if (import.meta.main) {
     const searched = priced && !args.includes('--any-place') ? placedRows(atPrice, order!) : atPrice;
     const { maxQp } = ironmanTarget(new Map(searched.map(a => [a.id, a])));
     const above = searched.reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
-    if (above) console.error(`Late quests give ${above} more Quest Points. The score closes the board at ${maxQp}.`);
+    if (above) console.error(`The quests outside the planner rows give ${above} more Quest Points. The score closes the board at ${maxQp}, and the public list moves on to the last point.`);
     const guideOrder = guideStaticOrder(activities);
     const guide = simulateIronmanSchedule(guideOrder, priced ? pricedIronmanRows(guideOrder, []) : activities, snapshot, mode);
     const wide = order ? ACCOUNT_SEARCH : undefined;
@@ -226,6 +236,9 @@ if (import.meta.main) {
     console.log(`| ${skills.length}-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signedDelta(guide.skillTickSum, optimized.skillTickSum)} |`);
     console.log(`| Overall (${fmt(skills.length * 99)}) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signedDelta(guide.overallFinish, optimized.overallFinish)} |`);
     console.log(`| Quest Points (${maxQp} QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signedDelta(guide.qpFinish, optimized.qpFinish)} |`);
+    const listed = { guide: publicQuestBoard(guide), optimized: publicQuestBoard(optimized) };
+    console.log(`| Quest Points on the public list (last point, ${listed.guide.qp} and ${listed.optimized.qp} QP) | ${fmt(listed.guide.finish)} | ${fmt(listed.optimized.finish)} | ${signedDelta(listed.guide.finish, listed.optimized.finish)} |`);
+    console.log(`| ${boards.length}-Board Tick Sum with the public Quest Points | ${fmt(listed.guide.boardTickSum)} | ${fmt(listed.optimized.boardTickSum)} | ${signedDelta(listed.guide.boardTickSum, listed.optimized.boardTickSum)} |`);
     console.log(`| Boards in Top 21 | ${guide.top21Count} / ${boards.length} | **${optimized.top21Count} / ${boards.length}** | ${signed(optimized.top21Count - guide.top21Count)} |`);
     console.log(`| Region Travel / Absorbed | ${fmt(guide.travelTicks)} / ${fmt(guide.absorbedTicks)} | ${fmt(optimized.travelTicks)} / ${fmt(optimized.absorbedTicks)} | - |`);
     const ga = auditBoardRules(guide);
