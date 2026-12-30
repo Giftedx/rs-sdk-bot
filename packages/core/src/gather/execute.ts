@@ -2,7 +2,7 @@
 import { accountOf } from '../bot';
 import type { Session } from '../inprocess';
 import { componentId } from '../logout';
-import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
+import { canFitGroundItem, canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { coldTripScope } from '../route-plan';
@@ -87,6 +87,8 @@ type GatherCtx = {
     spotters: Map<string, { tiles: Tile[]; spotter: ObjSpotter }>;
     // The pack count of each item id when the gather run started (gemToDrop).
     startPack: ReadonlyMap<number, number>;
+    /** The items that a full pack held one of and that a spawn was tried for once. */
+    fullTried: Set<number>;
 };
 
 // The uncut gems that a mining swing can add (mining.rs2 [proc,mining_gem_table], a roll of 1 in 256 a swing), cheapest
@@ -1330,6 +1332,13 @@ const SPAWN_WAIT_TICKS = 100;
 const SPAWN_VIEW_TILES = 10;
 async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean, floor = Infinity): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
+    // The server refuses each pickup of a full pack, so more tries only stand there. A stack in the pack takes one more.
+    const rows = (st()?.inventory ?? []).filter((i: any) => i.id === g.id).length;
+    if (!canFitGroundItem(st(), { id: g.id })) {
+        // One row of one item can be a stack, so it gets one try.
+        if (rows !== 1 || ctx.fullTried.has(g.id)) return fullPack(ctx, { error: `pack full: no slot for item ${g.id} (spawn)` });
+        ctx.fullTried.add(g.id);
+    }
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= SPAWN_VIEW_TILES);
     // A spare is the one in view: no respawn wait online or offline for it.
@@ -1541,7 +1550,7 @@ export async function gatherItems(
     };
     const startPack = new Map<number, number>();
     for (const i of st()?.inventory ?? []) startPack.set(i.id, (startPack.get(i.id) ?? 0) + (i.count ?? 1));
-    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack };
+    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack, fullTried: new Set() };
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!, floor = floors[i]!;

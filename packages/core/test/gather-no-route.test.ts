@@ -39,3 +39,29 @@ test('fartherSpawns gives one tile a cluster and none of a cluster already liste
     const t = (x: number, z: number) => ({ x, z, level: 0 });
     expect(fartherSpawns([t(0, 0), t(2, 0), t(200, 0), t(201, 1), t(400, 0)], [t(1, 1)])).toEqual([t(200, 0), t(400, 0)]);
 });
+
+// The full-pack start of smith-15-unlock: 30 refused pickups of one log at the Wizards' Tower, until the watchdog ended the run after 450 ticks.
+test('a full pack ends a spawn gather at the first item', async () => {
+    const LOG = 1511;
+    const run = async (inventory: { id: number; count: number; slot: number }[], id = LOG) => {
+        let tick = 0, sent = 0;
+        const refuse = async () => { sent++; tick += 4; return { success: true }; };
+        const s = {
+            sdk: {
+                getState: () => ({
+                    inventory, player: { worldX: 3209, worldZ: 3224, level: 2 }, nearbyLocs: [], gameMessages: [],
+                    groundItems: [{ id, name: 'Item', count: 1, x: 3209, z: 3224, level: 2, distance: 0 }],
+                }),
+                getEquipment: () => [], getSkill: () => ({ level: 30, baseLevel: 30 }), sendPickup: refuse,
+            },
+            tick: () => tick,
+            onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 0); return () => clearInterval(timer); },
+            bot: { pickupItem: refuse, dismissBlockingUI: async () => {} },
+        } as unknown as Session;
+        return { why: await gatherItems(s, {} as never, [{ id, count: 1, how: 'spawn' }], async () => ({ ok: true })), sent };
+    };
+    const full = (id: number, count = 1) => Array.from({ length: 28 }, (_, slot) => ({ id: slot ? 329 : id, count: slot ? 1 : count, slot }));
+    expect(await run(full(329))).toEqual({ why: 'pack full: no slot for item 1511 (spawn)', sent: 0 });
+    // One log in the pack can be a stack as far as the pack shows, so it gets one try.
+    expect(await run(full(LOG))).toEqual({ why: 'pack full: no slot for item 1511 (spawn)', sent: 1 });
+});
