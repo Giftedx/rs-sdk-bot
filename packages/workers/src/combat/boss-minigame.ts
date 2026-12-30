@@ -464,7 +464,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             tick: () => s.tick(),
             view: () => st() && {
                 attackers: dragons().map(n => ({ index: n.index, id: n.id })),
-                hits: breathAt === s.tick() ? [{ tick: breathAt, damage: 0 }] : [],
+                // The pulse can start after the breath: it skips the ones that it has.
+                hits: breathAt === undefined ? [] : [{ tick: breathAt, damage: 0 }],
                 protectOn: praying(),
                 points: points(),
                 dialogOpen: false,
