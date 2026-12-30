@@ -3424,7 +3424,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const behindPrep = !idle && !itemOnlySatisfied && !candidateResume ? inPlaceBehindPrep(info.spec.steps, startView) : undefined;
     let resumeSweep = candidateResume && (farm || QUEST_RESUME[candidateResume]?.inPlace) ? candidateResume : behindPrep;
     let resumeStage: number | undefined;
-    let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined;
+    let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number; prayer?: number } | undefined;
     if (resumeSweep) {
         try {
             const resume = QUEST_RESUME[resumeSweep]!;
