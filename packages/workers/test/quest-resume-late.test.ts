@@ -390,3 +390,15 @@ describe('the journal stage for a prep', () => {
         expect(await questPrepStage(handle(0xf80000), 'regicide', unread)).toBe(0);
     });
 });
+
+test('Troll Stronghold goes on in place from the first rocks to the arena', () => {
+    const boots = (id: number) => (id === 3105 ? 1 : 0), resume = QUEST_RESUME.troll!;
+    const start = (stage: number, x: number, z: number, held = boots) => resumeStart(resume, 'Troll Stronghold', stage, { here: { x, z, level: 0 }, held });
+    // Before the first rocks, on the pass above them, and in the arena.
+    for (const [x, z] of [[2880, 3596], [2856, 3611], [2856, 3613], [2877, 3622], [2864, 3621], [2896, 3618], [2912, 3618]] as const) {
+        expect(start(10, x, z)).toMatchObject({ kind: 'resume', from: trollFrom(10)!, inPlace: true });
+    }
+    expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
+    expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
+    expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
