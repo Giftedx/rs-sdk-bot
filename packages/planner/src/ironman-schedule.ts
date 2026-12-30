@@ -1694,6 +1694,8 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
+/** The Quest Points at which a run of `account` closes the board: all points of the planner rows, and those of the late quests in its cuts. */
+export const questPointTarget = (account: string | undefined): number => publicHiscores.maxQuestPoints + lateQuestPoints(loadIronmanAccountCuts(account));
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };

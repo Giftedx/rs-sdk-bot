@@ -8,7 +8,7 @@ import { liveRoot } from '../packages/core/src/practice-paths';
 import { prayerBonesTarget, QUEST_PRAYER_XP } from '../packages/core/src/prayer-bones';
 import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
-import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, questPointTarget } from '../packages/planner/src/ironman-schedule';
 import {
     bestRun, blockPasses, BOARD_COUNT, completeBoards, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle,
     type PlannedRow, type Race, type RowPass, type RowWork,
@@ -197,7 +197,7 @@ const openBoards = (closed: ReadonlySet<string>): number => BOARD_COUNT - closed
 /** The number of boards that were open when an account played `row`: no row that passed before it had closed them. */
 export function openBoardsAt(liveDir: string, account: string, row: string): number {
     const passed = [...passedRows(liveDir, account)], at = passed.find(([id]) => id === row)?.[1].at ?? Infinity;
-    return openBoards(new Set(closedBoards([], new Map(passed.filter(([id, p]) => id !== row && p.at <= at))).keys()));
+    return openBoards(new Set(closedBoards([], new Map(passed.filter(([id, p]) => id !== row && p.at <= at)), questPointTarget(account)).keys()));
 }
 
 /**
@@ -206,7 +206,7 @@ export function openBoardsAt(liveDir: string, account: string, row: string): num
  */
 function runPasses(account: string, log: JoinedLogs, rows: ReadonlyMap<string, PassedRow>, times: ReadonlyMap<string, number>): RowPass[] {
     const played = [...rows].map(([row, pass]) => ({ row, ...pass })).sort(inTime);
-    const stages = Map.groupBy(log.stages, ([id]) => rowOf(id)), closes = Map.groupBy(closedBoards([], rows), ([, stage]) => stage);
+    const stages = Map.groupBy(log.stages, ([id]) => rowOf(id)), closes = Map.groupBy(closedBoards([], rows, questPointTarget(account)), ([, stage]) => stage);
     const boardsOf = (stage: string) => (closes.get(stage) ?? []).map(([board]) => board);
     const confirmed = confirmedRows(played.map(p => ({ end: log.stages.get(p.stage)?.end ?? NaN, times: boardsOf(p.stage).filter(b => SKILLS.has(b)).flatMap(b => times.get(b) ?? []) })));
     const closed = new Set<string>();
@@ -260,13 +260,13 @@ export interface PassedRow { stage: string; at: number; state: Receipt | null }
  * The plan can name another row, because it guesses the XP: it gives Herblore to herb-druids, and Legends' Quest closes
  * it. A row after the newest receipt takes the word of the plan, and Quest Points then need every quest row.
  */
-export function closedBoards(order: readonly PlannedRow[], passed: ReadonlyMap<string, PassedRow>): Map<string, string> {
+export function closedBoards(order: readonly PlannedRow[], passed: ReadonlyMap<string, PassedRow>, questPoints: number = LIVE_MAX_QP): Map<string, string> {
     const out = new Map<string, string>(), close = (board: string, stage: string) => { if (!out.has(board)) out.set(board, stage); };
     let receiptAt = -Infinity;
     for (const { stage, at, state } of [...passed.values()].sort(inTime)) {
         if (!state) continue;
         receiptAt = at;
-        if (state.qp >= LIVE_MAX_QP) close(QUESTS, stage);
+        if (state.qp >= questPoints) close(QUESTS, stage);
         for (const [skill, xp] of Object.entries(state.skills)) if (xp >= XP_99) close(skill, stage);
     }
     const questsLeft = order.some(row => row.quests && !passed.has(row.id));
@@ -428,7 +428,7 @@ export function readRace(main: string, now: number): Race {
         const own = practice[r.account], ownOrder = loadIronmanAccountOrder(r.account);
         const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes, usualPace)]) : usual;
         const planned = plannedRows(r.account, expected), passed = new Set(file.rows.keys());
-        const closed = closedBoards(planned, file.rows);
+        const closed = closedBoards(planned, file.rows, questPointTarget(r.account));
         const { clock, stageTicks, endOf } = readClock(file.log, current, session, closed, seen);
         // The rows to play come last, in the order of play. The place of a passed row changes no number.
         const started = (row: string) => passed.has(row) || row === current;
