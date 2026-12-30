@@ -5,6 +5,7 @@ import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
+import { shouldWaitOffline } from '../../core/src/wait-offline';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
@@ -17,7 +18,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { SHELF_RESTOCK_TICKS, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -799,6 +800,39 @@ test('an owned kit skips the supply shop and a missing item needs observed stock
     inventory.shift();
     await expect(slayerSupplies(session, 'banshees', walk, () => false)).rejects.toThrow('stock');
     expect(walks).toBe(1);
+});
+
+test('each supply of a Slayer task asks for a logged-out wait when its shelf is empty', async () => {
+    const buys = async (name: Parameters<typeof slayerSupplies>[1], owned: number[], empty: number) => {
+        const pack = [{ id: 995, count: 90_000 }, ...owned.map(id => ({ id, count: 1 }))];
+        const shopItems = [954, 1854, 175, 4166, 4156, 4158].map(id => ({ id, count: id === empty ? 0 : 50, buyPrice: 432 }));
+        const session = { tick: () => 0, sdk: { getEquipment: () => [], getInventory: () => pack, getSkill: () => ({ level: 1, baseLevel: 1 }),
+            getState: () => ({ player: { worldX: 2946, worldZ: 3368, level: 0, hp: 99 }, shop: { isOpen: true, shopItems }, nearbyLocs: [] }) },
+            bot: { openShop: async () => ({ success: true }), closeShop: async () => {}, buyFromShop: async (item: { id: number }, count: number) => { pack.push({ id: item.id, count }); pack[0]!.count -= 432 * count; } } } as unknown as Session;
+        return slayerSupplies(session, name, async () => {}, () => false, 41).then(() => 'bought', e => e);
+    };
+    const cases = [['hellhounds', [1590, 1540], 175], ['cave crawlers', [], 175], ['kalphite', [], 954], ['kalphite', [954], 1854], ['fire giants', [295], 954],
+        ['banshees', [], 4166], ['basilisks', [], 4156], ['turoth', [], 4158]] as const;
+    for (const [name, owned, id] of cases) {
+        const e = await buys(name, [...owned], id);
+        expect(e).toBeInstanceOf(SlayerShelfEmpty);
+        expect(e.id).toBe(id);
+        const line = 'RESULT fail Slayer ' + String(e);
+        // The runner repeats a contested wait also when the result is the same word for word.
+        expect(shouldWaitOffline(line, 6, line)).toBe(SHELF_RESTOCK_TICKS[id]!);
+        expect(await buys(name, [...owned], 0)).toBe('bought');
+    }
+});
+
+test('the shelf wait is the restock time of the shop files', () => {
+    const scripts = join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts');
+    if (!existsSync(scripts)) return;
+    const every = (file: string, item: string) => Number(new RegExp(`^stock\\d+=${item},\\d+,(\\d+)`, 'm').exec(readFileSync(join(scripts, file), 'utf8'))![1]);
+    const slayer = 'skill_slayer/configs/slayershop.inv';
+    expect([every('areas/area_karamja/configs/karamja.inv', '3doseantipoison'), every('areas/area_catherby/configs/catherby.inv', 'rope'),
+        every(slayer, 'slayer_earmuffs'), every(slayer, 'slayer_mirror_shield'), every(slayer, 'slayer_leafbladed_spear')])
+        .toEqual([175, 954, 4166, 4156, 4158].map(id => SHELF_RESTOCK_TICKS[id]!));
+    expect(every('areas/area_desert/configs/shantaypass.inv', 'shantay_pass')).toBeLessThanOrEqual(SHELF_RESTOCK_TICKS[1854]!);
 });
 
 test('Slayer counts partial antidotes and ignores noted bottles and empty vials', () => {
