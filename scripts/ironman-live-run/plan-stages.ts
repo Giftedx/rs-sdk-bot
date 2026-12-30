@@ -1816,9 +1816,10 @@ export const MAGIC_99_STEP: RowStep = {
 /** Superheat Item for the bars of the nails, with the coal of the Mining Guild from Mining 60. */
 const NAIL_CASTS = 'GUILD_COAL=1 STEEL_SUPERHEAT=1';
 /** Almera's house, over White Wolf Mountain with Protect from Melee and the six earth runes of the quest. Without the runes the
- *  sweep goes to Betty first, so the walk would be lost. With the Book on baxtorian the quest is past the house. */
+ *  sweep goes to Betty first, so the walk would be lost. With the Book on baxtorian the quest is past the house. The walk
+ *  passes the bank of Seers' Village. The coins there pay for the next runes after a death in Glarial's tomb. */
 export const ALMERA_WALK_STEP: RowStep = {
-    text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
+    text: 'scripts/aio-logistics.ts walk-to 2523 3495 0 --leave=995:20@2725,3491', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
