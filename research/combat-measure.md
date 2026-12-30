@@ -360,7 +360,7 @@ Ranged it adds is not needed at that point.
 - **Claim.** A camp loses 8.8 arrows for each 10,500 Ranged XP on average, 14.7 in one camp of ten and 21.0 in the worst. The
   visit buys for 20, and the steel and mithril arrows count, because the camp shoots them first. With them in the count, no
   camp becomes short, and 33 of 63 keep 2,850 coins on average. **Conditions.** 97 camps of hosted whole routes, Ranged 89 to
-  94 to 99, 5 of them with the live crowd. **Evidence.** `RESULT ok ranged-dragons` (`ammoUsed`, `xpGain`) and `RANGED_DRAGONS_ARMOUR` in the
+  94 to 99, 6 of them with the live crowd. **Evidence.** `RESULT ok ranged-dragons` (`ammoUsed`, `xpGain`) and `RANGED_DRAGONS_ARMOUR` in the
   logs; the 63 have a save before the row. **Gap.** The coins are the plan of the visit, not a paired run.
 - **Claim.** Better arrows pay for themselves: a camp takes 109.6 ticks for each 10,500 XP with iron only (14 camps), 104.4 with
   steel (19) and 103.5 with steel and mithril (41). **Evidence.** The same logs, one-trip camps without a crowd.
