@@ -10,7 +10,7 @@ import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStr
 import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, MONKEY_EARLY_LAWS, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
@@ -761,10 +761,29 @@ describe('the cuts of an account order', () => {
         test('the two played orders of the next account differ from their run in the lamps of One Small Favour, the laws of Tutab, a second try and the late rune visits', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
-                expect(accounts[name]).toEqual(accounts[run]!);
+                if (name === 'NextQuests') expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', ...(name === 'NextSafe' ? ['monkey-early'] : [])]);
             }
+        });
+
+        test('monkey-early plays Monkey Madness before the Smithing rows, with the cheese from Draynor and the laws of those rows', () => {
+            const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
+            const moved = ['witchs-house', 'grand-tree', 'monkey-madness'], order = accounts.NextSafe!, old = accounts.Haggisnt!, own = cuts.NextSafe!, plain = own.filter(cut => cut !== 'monkey-early');
+            expect(order.filter(row => !moved.includes(row))).toEqual(old.filter(row => !moved.includes(row)));
+            expect(order.slice(order.indexOf('fish-3t-shilo') + 1, order.indexOf('wc-3t-draynor'))).toEqual([...moved, 'smith-15-unlock', 'knights-sword', 'druidic-ritual']);
+            expect(old.slice(old.indexOf('fish-3t-shilo') + 1, old.indexOf('wc-3t-draynor'))).toEqual(['smith-15-unlock', 'knights-sword', 'druidic-ritual', ...moved]);
+            // The cut changes two rows, and the place of a row changes none.
+            const spec = (row: string, of: readonly string[], by: readonly string[]) => JSON.stringify(planRowSpec(row, of, by));
+            expect(order.filter(row => spec(row, order, own) !== spec(row, old, plain))).toEqual(['fm-30-unlock', 'monkey-madness']);
+            const env = (row: string, script: string, by: readonly string[]) => parseStep((planRowSpec(row, order, by) as { steps: RowStep[] }).steps.map(s => s.text).find(t => t.includes(script))!).env;
+            expect(env('fm-30-unlock', 'fm-unlock.ts', own)).toEqual({ ...env('fm-30-unlock', 'fm-unlock.ts', plain), FM_UNLOCK_CHEESE: '1' });
+            // Monkey Madness starts with 7 laws more and ends with 7 more, so Tutab sells as many as before.
+            const laws = (by: readonly string[]) => Number(env('monkey-madness', ' mm ', by).MM_LAWS), buy = (want: number, owned: number) => tutabLawPlan({ want, owned, casts: 3, coins: 10_000, meals: MM_MEAL_COINS }).laws;
+            expect(laws(own) - laws(plain)).toBe(MONKEY_EARLY_LAWS);
+            expect(buy(laws(own), 26 + MONKEY_EARLY_LAWS)).toBe(buy(laws(plain), 26));
+            // No live account plays the cut.
+            expect(Object.keys(cuts).filter(name => cuts[name]!.includes('monkey-early'))).toEqual(['NextSafe']);
         });
 
         test('38 laws from Lundail carry both orders to Monkey Madness, whose coins buy the rest at Tutab', () => {

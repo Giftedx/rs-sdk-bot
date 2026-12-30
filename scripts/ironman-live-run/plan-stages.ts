@@ -299,6 +299,8 @@ const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> }
  *  at Lundail, and 38 there with 95 at Tutab cost 7,973. Lundail sells those that the rows up to Monkey Madness cast. The
  *  rows from there to magic-alch-lundail take 62, with 8 to spare. */
 export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
+/** The laws of smith-15-unlock (1) and knights-sword (6), which come after Monkey Madness with the cut monkey-early (hosted runs 52670562783 and 52670623080). */
+export const MONKEY_EARLY_LAWS = 7;
 /** The laws that such an order must bring to Monkey Madness: two runs cast 14 and 12 on the way, and 3 in it. A shelf with
  *  fewer gets one logged-out wait (LAWS_MIN): the relog costs each open board 6 ticks, and a teleport of Heroes' Quest saves about 140. */
 export const TUTAB_CUT_LAWS_MIN = 15;
@@ -1914,6 +1916,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // A thin nature shelf ends the alchs of the row early: with 77 natures of 250, Magic closed 58,000 ticks later (hosted run
     // 52670623080, seed 14). No board counts the logged-out ticks.
     'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
+    // Witch's House, The Grand Tree and Monkey Madness stand before The Knight's Sword, whose shop sold the cheese of Witch's
+    // House. The cheese then comes from Aggie's table between Ned and Betty, and Tutab sells the laws of the later rows too.
+    'monkey-early': {
+        'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', 'FM_UNLOCK_CHEESE=1'),
+        'monkey-madness': spec => stepReplace(spec, ` MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`, ` MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS + MONKEY_EARLY_LAWS}`),
+    },
     // The first rows take the kit of the later ones on their way: the gloves of Witch's House, the logs of the fires, the six
     // earth runes of Waterfall Quest and the arrow shafts of Fletching 10.
     'first-quests-carry': {

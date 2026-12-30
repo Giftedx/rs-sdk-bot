@@ -1782,6 +1782,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },
     // The first rows take the kit of the later ones on their way.
     'first-quests-carry': {},
+    // The cheese of Witch's House on the way from Ned to Betty: 25 ticks (hosted run 51768237742). With it Witch's House, The
+    // Grand Tree and Monkey Madness can stand before The Knight's Sword.
+    'monkey-early': { rows: { 'fm-30-unlock': row => ({ ...row, setupTicks: { floor: 25, realistic: 25, evidence: 'MEASURED', source: 'extra:kitchen-to-waterfall-cheese (hosted run 51768237742)' } }) } },
     // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on
     // the way from Lundail give the Agility XP in about an eighth of the ticks.
     'trials-late': {

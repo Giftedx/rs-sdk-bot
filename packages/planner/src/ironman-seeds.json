@@ -976,12 +976,12 @@
       "lundail-runes",
       "imp-catcher",
       "fish-3t-shilo",
-      "smith-15-unlock",
-      "knights-sword",
-      "druidic-ritual",
       "witchs-house",
       "grand-tree",
       "monkey-madness",
+      "smith-15-unlock",
+      "knights-sword",
+      "druidic-ritual",
       "wc-3t-draynor",
       "fletch-10-unlock",
       "dig-site",
@@ -1223,7 +1223,8 @@
       "nature-wait",
       "troll-meals",
       "horror-meals",
-      "slayer-scimitar"
+      "slayer-scimitar",
+      "monkey-early"
     ],
     "NextQuests": [
       "camp-99",
