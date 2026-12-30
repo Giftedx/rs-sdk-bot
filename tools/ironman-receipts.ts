@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
+import { npcThreat } from '../packages/knowledge/src/npc-threat';
 import { lateQuestCount, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock, QuestPointChange } from '../packages/practice/src/save-endpoint';
@@ -296,11 +297,49 @@ export function addDamage(sum: Record<string, number>, log: string): void {
   }
 }
 
-function checkPrayerGuards(log: string, traces: string[], group: string): void {
+/**
+ * Checks one `PRAYER_DAMAGE` record that the guard calls `spared` from its facts, not from its label. The prayer was off on
+ * the tick before because the highest hit of the attackers was under a tenth of the Hitpoints (`worthPoints` in
+ * packages/core/src/prayer-guard/choice.ts), and the hit was no higher than that.
+ */
+export function checkSparedHit(hit: any, where: string, maxHitOf = (id: number) => npcThreat(id)?.maxHit): void {
+  const b = hit.before, saw = b?.saw, at = `${where} spared hit at tick ${hit.tick}`;
+  ok(b && saw && hit.candidate, at + ' has no record of the tick before');
+  eq(b.at, hit.tick - 1, at + ' was not decided on the tick before');
+  ok(Number.isSafeInteger(b.hp) && b.hp > 0, at + ' has no Hitpoints');
+  eq(saw.index, hit.candidate.index, at + ' is of another NPC');
+  eq(b.manual, false, at + ' came while the guard was off');
+  deepStrictEqual([b.worn, b.needed], [-1, null], at + ' did not have the prayer off by the rule');
+  const top = maxHitOf(hit.candidate.id);
+  ok(top !== undefined && Number.isFinite(saw.incoming) && saw.incoming >= top, `${at} records a highest hit under ${top}`);
+  ok(saw.incoming * 10 < b.hp, `${at} could take ${saw.incoming} of ${b.hp} Hitpoints`);
+  ok(hit.damage <= saw.incoming, `${at} took ${hit.damage}, more than ${saw.incoming}`);
+}
+
+/** The damage of the checked `spared` hits by row, and by actor for the total of its guards. */
+export function sparedDamage(log: string, group: string, maxHitOf?: (id: number) => number | undefined) {
+  const byRow: Record<string, number> = {}, byActor: Record<string, number> = {};
+  let row = group;
+  for (const [line] of log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE) .*$/gm)) {
+    const started = /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line);
+    if (started) row = started[1]!;
+    const match = /^PRAYER_DAMAGE (\{.*\}) bot=(\S+)$/.exec(line);
+    if (!match) continue;
+    const hit = JSON.parse(match[1]!), actor = match[2]!.toLowerCase();
+    if (hit.reason !== 'spared') continue;
+    checkSparedHit(hit, `${group} ${row}`, maxHitOf);
+    byRow[row] = (byRow[row] ?? 0) + hit.damage;
+    byActor[actor] = (byActor[actor] ?? 0) + hit.damage;
+  }
+  return { byRow, byActor };
+}
+
+function checkPrayerGuards(log: string, traces: string[], group: string): Record<string, number> {
   // Each login stops its own guard. Match the suffix from the worker to the actor
   // in the trace so a second main report cannot stand in for a missing helper.
   const expected = traces.map(f => f.split('-')[0]!.toLowerCase()).sort();
   const reported: string[] = [];
+  const spared = sparedDamage(log, group), claimed: Record<string, number> = {};
   for (const [line] of log.matchAll(/^PRAYER_GUARD\b.*$/gm)) {
     const match = /^PRAYER_GUARD (\{.*\}) bot=(\S+)$/.exec(line);
     ok(match, group + ' invalid prayer guard');
@@ -308,9 +347,12 @@ function checkPrayerGuards(log: string, traces: string[], group: string): void {
     const guard = JSON.parse(match[1]!);
     ok(Number.isSafeInteger(guard?.taken) && guard.taken >= 0, group + ' invalid damage for ' + actor);
     eq(guard.protectableTaken, 0, group + ' protectableTaken for ' + actor);
+    if (guard.sparedTaken) claimed[actor] = (claimed[actor] ?? 0) + guard.sparedTaken;
     reported.push(actor);
   }
   deepStrictEqual(reported.sort(), expected, group + ' prayer guard count by actor');
+  deepStrictEqual(claimed, spared.byActor, group + ' spared damage without a checked hit');
+  return spared.byRow;
 }
 
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
@@ -751,6 +793,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     checkPublicRoute(order, groupedIds, stageIds);
   }
 
+  const spared: Record<string, number> = {};
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
   eq(report.seed, seed);
@@ -844,7 +887,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
       deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
       const frameAudit = auditSegmentFrames(dir, log, segment, name);
-      checkPrayerGuards(log, traces, name);
+      for (const [row, damage] of Object.entries(checkPrayerGuards(log, traces, name))) spared[row] = (spared[row] ?? 0) + damage;
       for (const s of frameAudit.sessions) {
         ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
       }
@@ -1010,6 +1053,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     reconnectOrTakeoverLogins,
     receipts: receiptIds.length,
     packetAudit: target ? 'verified' as const : 'not evaluated' as const,
+    // Damage under a tenth of the Hitpoints that the prayer guard let through, by row.
+    ...(target ? { spared: { total: Object.values(spared).reduce((sum, n) => sum + n, 0), byRow: spared } } : {}),
     damageByReason: Object.fromEntries(Object.entries(damage).sort((a, b) => b[1] - a[1])),
     boards: scored,
     timings,
