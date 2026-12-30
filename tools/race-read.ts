@@ -387,8 +387,13 @@ type Paces = Readonly<Record<string, { xp: number; kill: number; way: number }>>
 const taskPaces = (): Paces => (require('../packages/workers/src/combat/slayer-training') as typeof import('../packages/workers/src/combat/slayer-training')).TASK_PACE;
 /** The usual ticks of a task: the way to the master and to the camp, and its kills. */
 const usualTask = (paces: Paces, task: string, kills: number): number | null => Object.hasOwn(paces, task) ? Math.round(paces[task]!.way + kills * paces[task]!.kill) : null;
+/** The counted ticks of the last log of a row, when `ticks` is the time of the whole row: its earlier logs and the relogs of the last one do not count. */
+export function lastLogTicks(parts: Parameters<typeof boardTicks>[0], ticks: number): number {
+    const last = parts.at(-1);
+    return Math.max(0, ticks - boardTicks(parts) + (last?.ticks ?? 0));
+}
 /**
- * The Slayer task that runs and the one before it, each against its usual ticks. `ticks` are the counted ticks of the row now, and
+ * The Slayer task that runs and the one before it, each against its usual ticks. `ticks` are the counted ticks of its log now, and
  * `xp` is the live Slayer XP. The XP since the start of the task tells the kills: the log has a line only at the end of the task.
  */
 export function taskPace(slayer: SlayerCount, ticks: number, xp: number | undefined, paces: Paces): { task: RightNow['task']; last: TaskPace | null } {
@@ -459,7 +464,7 @@ export function readRace(main: string, now: number): Race {
         }] : [];
         const xpLeft = xpLeftOf(row, receipt?.skills, skills);
         const parts = [...file.log.stages].flatMap(([id, s]) => rowOf(id) === current ? [s] : []).sort((a, b) => a.from - b.from), slayer = parts.at(-1)?.slayer;
-        const steady = xpLeft !== undefined && slayer ? slayer : null, tasks = steady ? taskPace(steady, stageTicks, skills.find(s => s.name === 'Slayer')?.xp, taskPaces()) : { task: null, last: null };
+        const steady = xpLeft !== undefined && slayer ? slayer : null, tasks = steady ? taskPace(steady, lastLogTicks(parts, stageTicks), skills.find(s => s.name === 'Slayer')?.xp, taskPaces()) : { task: null, last: null };
         const pack = Array.isArray(status.inventory) ? status.inventory : [];
         const right: RightNow | null = r.online && session ? { ...tasks, others: status.progressionCrowding ?? 0, food: pack.reduce((n, i) => n + (allFoodIds().has(i?.id) ? i.count : 0), 0) } : null;
         return raceRun({

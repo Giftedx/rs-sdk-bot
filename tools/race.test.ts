@@ -9,7 +9,7 @@ import { boardIdOf, boardMax, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP 
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, ownRate, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, taskPace, usualTicks, withPracticeRows, xpLeftOf,
+    closedBoards, confirmedRows, lastLogTicks, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, ownRate, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, taskPace, usualTicks, withPracticeRows, xpLeftOf,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
@@ -687,4 +687,12 @@ test('the Slayer task of now: its kills from the XP, its ticks from the end of t
     expect(taskPace(slayer, 2_900, 309_000 + 22 * 1_110, paces)).toEqual({ task: { name: 'fire giants', ticks: 1_000, usual: 3_500, left: 28, of: 50 }, last: { name: 'trolls', ticks: 790, usual: 700 } });
     expect(taskPace(slayer, 2_900, undefined, {}).task).toEqual({ name: 'fire giants', ticks: 1_000, usual: null, left: null, of: 50 });
     expect(ownRate(slayer, 90_000)).toEqual({ share: 0.1, ticks: 790 });
+});
+
+test('a row with an earlier log counts the ticks of its task from the last log only', () => {
+    const log = (ticks: number, relogs: number) => ({ from: 0, ticks, relogs }) as never;
+    // 10,000 ticks in the log before with 1 relog, then 100 ticks in this log with 2 relogs.
+    expect(lastLogTicks([log(10_000, 1), log(100, 2)], 10_000 + 6 + 100 + 12)).toBe(100);
+    expect(lastLogTicks([log(100, 0)], 100)).toBe(100);
+    expect(lastLogTicks([], 0)).toBe(0);
 });
