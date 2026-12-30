@@ -1499,14 +1499,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_BANK_PASS .*"id":385,"count":21/m.test(s) },
     // The way out after Haunted Mine: a full bag with 33 banked laws gives one meal slot to a Law rune and the exit step
     // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus. After Legends' Quest the last
-    // law pays the way out too.
-    ...([['tele', 33], ['walk', 0], ['last-law', 1]] as const).map(([mode, laws]) =>
+    // law pays the way out too, and the way there from Ardougne leaves it.
+    ...([['tele', 33], ['walk', 0], ['last-law', 1], ['last-law-far', 1]] as const).map(([mode, laws]) =>
       ({ key: `extra:ironman-hauntedmine-exit-${mode}`, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 180_000,
         scriptArgs: ['scripts/aio-quester.ts sweep hauntedmine', 'scripts/route/morytania-prep.ts exit'],
-        presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
+        presetConfig: { ...PRESETS.quest_hauntedmine!, position: mode === 'last-law-far' ? { x: 2655, z: 3283, level: 0 } : { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
           bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: 37 },
-            { id: 385, count: 14 }, { id: 329, count: 20 }, ...(laws ? [{ id: 563, count: laws }] : [])],
-          ...(mode === 'last-law' ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
+            { id: 385, count: 14 }, { id: 329, count: 20 }, { id: 554, count: 5 }, ...(laws ? [{ id: 563, count: laws }] : [])],
+          ...(mode.startsWith('last-law') ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
         output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| MILESTONE 11 /m.test(s)
           && s.includes(`RESULT ok morytania-exit {"exited":true,"tele":${mode !== 'walk'}`)
