@@ -104,10 +104,12 @@ test('a cast that delays the player costs the walk no tick and sees no click bef
     for (const c of casts) expect(w.inputs.filter(i => i.tick >= c.tick && i.tick < c.tick + 5)).toEqual([]);
 });
 
-test('no cast starts beside a hunter, in a fight or before a shut door', async () => {
+test('no cast starts beside a hunter, in a fight, in the Wilderness, on tiles that cost Hitpoints or before a shut door', async () => {
     for (const block of [
         (d: PathDeps) => { d.hunters = () => [{ x: 3040, z: 3230, r: 3 }]; },
         (d: PathDeps) => { d.inCombat = () => true; },
+        (d: PathDeps) => { d.inWilderness = () => true; },
+        (d: PathDeps) => { d.danger = () => ({ verdict: 'clear', start: false, summary: { zone: 'trolls', damage: 12, need: 0, needHeal: 0 } }) as never; },
         (d: PathDeps) => { d.locs = () => [{ x: 3012, z: 3200, id: 1597, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }]; },
     ]) {
         const w = road();

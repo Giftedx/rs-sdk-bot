@@ -222,11 +222,11 @@ function legendsPrepCases(): BenchCase[] {
       pass: ok },
     // The trips of the prep for coal, arrows, the bow and limestone, without and with High Alchemy on the walks.
     ...(['plain', 'alch'] as const).map((mode): BenchCase => ({ key: `extra:regicide-prep-walk-${mode}`, script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide',
-      scriptArgs: mode === 'alch' ? ['WALK_ALCH=85'] : [], timeoutMs: 900_000,
+      scriptArgs: mode === 'alch' ? ['WALK_ALCH=40'] : [], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills!, Magic: 91 }, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
         bank: [{ id: 3206, count: 1 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 563, count: 20 },
           { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 554, count: 20 }, { id: 557, count: 20 }, { id: 385, count: 10 }, { id: 995, count: 5000 },
-          { id: 561, count: 85 }, { id: 847, count: 85 }, { id: 1387, count: 1 }] },
+          { id: 561, count: 40 }, { id: 847, count: 40 }, { id: 1387, count: 1 }] },
       pass: s => ok(s) && (mode === 'plain' || /^REGICIDE_WALK_ALCH .*"casts":[1-9]/m.test(s)) })),
     // The prep's 8 coal from the Mining Guild with the bronze pickaxe, a knife and one log, as the live Iron Man banks hold
     // them (FastHaggis plan-54: 606 ticks for 8 coal, 33 rocks clicked). The summons and the other items are banked.

@@ -325,15 +325,15 @@ describe('the cuts of an account order', () => {
 
     test('walk-alch leaves casts of the Lundail trip to the walks of the Regicide prep, and the rest are cast after it', () => {
         const cuts = ['walk-alch'], env = (row: string, script: string) => parseStep(texts(row, cuts).find(t => t.includes(script))!).env;
-        expect(env('magic-alch-lundail', 'lundail-laws.ts').ALCH_WALK_CASTS).toBe('85');
-        expect(env('regicide', 'regicide-prep.ts').WALK_ALCH).toBe('85');
+        expect(env('magic-alch-lundail', 'lundail-laws.ts').ALCH_WALK_CASTS).toBe('40');
+        expect(env('regicide', 'regicide-prep.ts').WALK_ALCH).toBe('40');
         // The alch steps after the trip leave the natures of the walks alone, and cast all when the trip bought none.
         const spec = planRowSpec('magic-alch-lundail', NEXT, cuts)!, alch = ('steps' in spec ? spec.steps : []).filter(s => s.text.includes('alch-train'));
         expect(alch.length).toBe(2);
         for (const step of alch) {
-            expect(shouldSkipPostSelfFundAlch(step, true, view({ Magic: 91 }, [[561, 85]]))).toBe(true);
-            expect(shouldSkipPostSelfFundAlch(step, true, view({ Magic: 91 }, [[561, 86]]))).toBe(false);
-            expect(shouldSkipPostSelfFundAlch(step, false, view({ Magic: 91 }, [[561, 85]]))).toBe(false);
+            expect(shouldSkipPostSelfFundAlch(step, true, view({ Magic: 91 }, [[561, 40]]))).toBe(true);
+            expect(shouldSkipPostSelfFundAlch(step, true, view({ Magic: 91 }, [[561, 41]]))).toBe(false);
+            expect(shouldSkipPostSelfFundAlch(step, false, view({ Magic: 91 }, [[561, 40]]))).toBe(false);
         }
         const regicide = texts('regicide', cuts);
         expect(regicide.findIndex(t => t.includes('alch-train'))).toBe(regicide.findIndex(t => t.includes('regicide-prep.ts')) + 1);

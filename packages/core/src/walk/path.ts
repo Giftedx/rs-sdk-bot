@@ -61,8 +61,8 @@ export interface PathDeps {
     // so then a walk to the tile the bot stands still on changes nothing. Absent or false: every walk is sent.
     idle?(): boolean;
     // Casts a spell that delays the player and keeps the walk queue (High Alchemy: OpHeldTHandler, then p_delay), while
-    // the last click still gives `left` ticks of movement before its end and before the edge of a map square. Returns the ticks to send nothing, because the server refuses
-    // each click of a delayed player, or 0 with no cast.
+    // the last click still gives `left` ticks of movement before its end and before the edge of a map square. Returns
+    // the ticks to send nothing, because the server refuses each click of a delayed player, or 0 with no cast.
     weave?(left: number): number;
 }
 export interface PathOptions {
@@ -541,6 +541,10 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             const harm = deps.danger?.(level, tiles.slice(Math.max(0, idx)));
             return harm?.verdict === 'clear' && harm.summary.damage > 0;
         };
+        // A delayed player takes no click, food or prayer for its ticks: a cast waits while the tiles up to the last click
+        // can cost Hitpoints.
+        const safeToCast = () => deps.inCombat?.() !== true && deps.inWilderness?.() !== true && !squares.length
+            && !((deps.danger?.(level, tiles.slice(Math.max(0, idx), target + 1)).summary.damage ?? 0) > 0);
         const clickAhead = (span: number) => {
             let i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look, holdsGoal);
             if (i < 0 && !sentThisTick && walksThrough()) i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, HOLD, look, holdsGoal);
@@ -869,7 +873,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     clickAhead(span);
                     return;
                 }
-                if (deps.weave && !sentThisTick && !crossed && still === 0 && ticks > 0 && target >= 0 && !squares.length && deps.inCombat?.() !== true) {
+                if (deps.weave && !sentThisTick && !crossed && still === 0 && ticks > 0 && target >= 0 && safeToCast()) {
                     const busy = deps.weave(Math.floor(freeTiles(p, tiles, idx, target) / (deps.runState?.()?.enabled === false ? 1 : 2)));
                     if (busy > 0) { sentThisTick = true; lastSendWalk = false; wovenUntil = ticks + busy; return; }
                 }

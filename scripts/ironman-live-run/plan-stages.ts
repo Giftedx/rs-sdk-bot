@@ -1804,8 +1804,9 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
-/** The casts of the Lundail trip that the walks of the Regicide prep take (cut walk-alch). */
-const WALK_ALCHS = 85;
+/** The casts of the Lundail trip that the walks of the Regicide prep take (cut walk-alch): those walks have room for 42 and
+ *  37 casts at seeds 7 and 8 (tick records of hosted run 52378149396). */
+const WALK_ALCHS = 40;
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
