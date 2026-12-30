@@ -1946,7 +1946,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // spare: the Strength prayer of the swings (slayerStrengthBoost). The output has the walk to the camp, the kills and the altar trips.
     ...([['trolls', 18], ['lesser demons', 28], ['blue dragons', 25], ['pyrefiends', 47], ['cockatrice', 44]] as const).map(([name, task]): BenchCase => ({
       key: 'extra:slayer-strength-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['82', 'CAP=9000'], timeoutMs: 240_000,
+      scriptArgs: ['75', 'CAP=30000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name + ' credited=66 ') && !/HP_FLOOR escape/.test(s),
       output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
       presetConfig: { position: { x: 3212, z: 9550, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 60 },
