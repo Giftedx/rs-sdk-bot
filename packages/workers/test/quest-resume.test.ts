@@ -1107,7 +1107,7 @@ describe('tbwt resume', () => {
         // No plank: a lost kit, unless the journal strikes the line of the bridge (horror_journal.rs2:37-41).
         expect([horror.held!(1, pack({ 3848: 1 })), horror.spent!(1, pack({ 3848: 1 }))]).toEqual([[3848], []]);
         const journal = (bridge: string) => horrorJournalStage(`@dbl@Larrissa is very worried about her boyfriend Jossik.|${bridge} leading to Rellekka.|`)!;
-        const open = journal('@dbl@I need to @dre@repair the bridge@dbl@'), stands = journal('@str@I need to repair the bridge');
+        const open = journal('@dbl@I need to @dre@repair the bridge@dbl@'), stands = journal('@str@@bla@I need to repair the bridge');
         expect([open, horrorFrom(stands), stands > 1 && stands < 2]).toEqual([1, 1, true]);
         for (const planks of [0, 2]) expect([horror.held!(stands, pack({ 3848: 1, 960: planks })), horror.spent!(stands, pack({ 3848: 1, 960: planks }))]).toEqual([[3848], [960, 1539, 2347]]);
         expect([horror.start!(stands, pack({}), yard), horror.start!(stands, pack({ 3848: 1 }), yard)]).toEqual([yard, undefined]);
