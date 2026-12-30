@@ -1647,8 +1647,9 @@ Ectofuntus, and 1 is for Toban alone. The rows with players hold 62 % of the blu
 The two stopped camps end after two attacks without an effect on a dragon that another player holds. The camp of 11 buries 20 or 21
 dragon bones (1,800 Prayer XP each) and the hunt 42 to 45 baby bones (750 each), which is about 4,300 Prayer XP less: 0.6 of a
 worship, or 33 ticks. Without the baby bones the arm takes 2,734 and 3,020 ticks, and about 33,000 Prayer XP is
-missing: 4.5 worships of 55 ticks and 38 ticks of camp for each bone. An account whose arrows do not reach the end (7 for
-5,000 XP with the pickup) stays at the camp. **Evidence.** `extra:ranged-dragons-whole*`, hosted runs 52735204351, 52736453762 and 52737228760.
+missing: 4.5 worships of 55 ticks and 38 ticks of camp for each bone. With 400 arrows the hunt picks its piles up
+(about 4.5 arrows for 5,000 XP) and the arm takes 3,071 ticks, and 3,441 beside the players (52738648814). The contested camp spends about 8 for that XP, so a
+small stock is no reason to stay there. **Evidence.** `extra:ranged-dragons-whole*`, hosted runs 52735204351, 52736453762 and 52737228760.
 
 **Claim.** The hill giants of the Edgeville dungeon do not replace the babies. **Conditions.** 223,000 XP from the Falador bank and back by
 teleport, big bones buried. The way through the trapdoor takes 222 ticks and needs no brass key. One giant fights at a time. The hunt eats
