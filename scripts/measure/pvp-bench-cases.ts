@@ -545,12 +545,14 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...([['none', 0, false], ['holds', 0, true], ['both3', 3, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => (['single', 'singlerun'] as const).flatMap(land => {
       const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
       const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : []), `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS=${land === 'single' ? '{"escapeAt":60}' : '{"flee":true}'}`];
-      return [teamCase(`extra:team-5v3-${land}-${arm}-x3`, five, three, 3, { x: 3058, z: 3883 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-${land}-${arm}-x3`, three, five, 3, { x: 3058, z: 3883 }, 3, [...profiles, ...plan('B')], 5)];
+      const cases = [teamCase(`extra:team-5v3-${land}-${arm}-x3`, five, three, 3, { x: 3058, z: 3883 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-${land}-${arm}-x3`, three, five, 3, { x: 3058, z: 3883 }, 3, [...profiles, ...plan('B')], 5)];
+      // A side that only runs makes no attack, and the meeting then prints RESULT fail.
+      return land === 'single' ? cases : cases.map(c => ({ ...c, pass: (text: string) => /^RESULT \w+ team .*wins=\d+/m.test(text) }));
     })),
     // The five against three that leave a larger team (finding 101): shared holds, Tele Block by one or three members first, and both;
     // `one` keeps the five on one enemy at a time.
-    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['block3f14', 3, false], ['one', 0, false], ['oneholds', 0, true], ['oneblock', 3, true], ['oneblockf14', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
-      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? arm.endsWith('f14') ? '-block-f14' : '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
+    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['one', 0, false], ['oneholds', 0, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
+      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
       const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : [])];
       return [teamCase(`extra:team-5v3-stop-${arm}-x3`, five, three, 3, { x: 3150, z: 3560 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-stop-${arm}-x3`, three, five, 3, { x: 3150, z: 3560 }, 3, [...profiles, ...plan('B')], 5)];
     }),

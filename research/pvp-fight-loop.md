@@ -3285,3 +3285,53 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     two tiles apart at 3150,3560, 20 sharks each, seeds 24 to 39 (24 to 30 and 32 to 39 for the first row). Evidence: hosted
     runs 52665966879, 52667401933 and 52669003696. Gap: both teams stand together at the start; the second row has one draw;
     single-way land, larger teams, and the cost of the levels of two more members are not measured.
+102. **Five members stop more of three that leave with three Tele Blocks first, one shared hold and one target.** Claim: in multi-way
+    combat at Wilderness level 6 the glory is the way out, so a hold alone does not stop a member that leaves and a Tele Block does.
+    The three play `champion`, which leaves a larger team. 90 meetings for each plan of the five:
+
+    | Plan of the five | Dead of the three (of 270) | Dead of the five (of 450) | Meetings won |
+    |---|---|---|---|
+    | none | 29 | 1 | 90 |
+    | shared holds | 59 | 1 | 89 |
+    | one target | 32 | 0 | 89 |
+    | one target, shared holds | 48 | 0 | 90 |
+    | 1 blocker | 48 | 33 | 75 |
+    | 1 blocker, shared holds | 56 | 38 | 71 |
+    | 3 blockers | 97 | 65 | 75 |
+    | 3 blockers, shared holds | 90 | 74 | 66 |
+    | 3 blockers, shared holds, one target | 117 | 50 | 82 |
+
+    A shared hold is one freeze clock for each enemy: the next member casts 2 ticks after the hold and its immunity end. It doubles
+    the dead of the three and costs no member. The last plan kills four times as many as no plan and loses one member for 2.3
+    kills: a meeting lasts 323 ticks and not 118, and the three fight on in that time. Fourteen sharks in place of 17, to
+    take off more plate before the cast, give 120 dead of the three and 81 of the five. Conditions: `extra:team-5v3-stop-*-x3` and
+    `extra:team-3v5-stop-*-x3`, places swapped, 3150,3560, both teams start two tiles apart, rune boots against ranger boots as in
+    finding 101, a blocker has 20 Tele Blocks for three sharks less, seeds 25 to 39. The standard error is 0.06 to 0.11 dead a
+    meeting, so the last plan (1.30) is ahead of 3 blockers with holds (1.00) and not clearly ahead of 3 blockers alone (1.08).
+    Evidence: hosted runs 52671575565, 52672356779 and 52673572026. Gap: nine plans on the same seeds, so the best number is a
+    little too high; dragon spears (finding 67) are not in this table; no live worker uses a plan (`SPAR_A_HOLDS`,
+    `SPAR_A_BLOCKERS`, `SPAR_A_ONE` of the team meeting).
+103. **At the rune rocks no plan helps the five.** Claim: the rocks at 3059,3885 lie in single-way land at Wilderness level 46, where
+    no teleport works and one member at a time can hit an enemy. 90 meetings for each cell:
+
+    | Plan of the five | The three fight: dead of 270, own dead of 450 | The three run at once: dead of 270 |
+    |---|---|---|
+    | none | 223, 53 | 20 |
+    | shared holds | 205, 44 | 9 |
+    | 3 blockers, shared holds | 161, 187 | 9 |
+    | 3 blockers, shared holds, one target | 180, 186 | 7 |
+
+    So the five play plain `champion` there. An enemy that stands dies in 8 of 10 cases after its food is gone, near tick 800. An
+    enemy that runs at once gets away in 9 of 10 cases, and holds it takes do not change that. The five lose nobody to a runner.
+    Conditions: `extra:team-*-single-*-x3` (the three run at 60 HP or less with no food) and `extra:team-*-singlerun-*-x3` (they
+    run from the first tick), start at 3058,3883, cap 900, kits of finding 102, seeds 25 to 39. Evidence: hosted runs 52676071243
+    and 52675701690. Gap: in about a fifth of the deaths of the standing meetings, of both sides together, no enemy was in a fight with the dead account at that
+    tick; the cause is not known. A guard at the ways out of the maze is not measured.
+104. **An account that runs from the rune rocks needs a routed path.** Claim: a click 14 tiles straight south seldom
+    gets an account out of the Lava Maze. `escapeStep` in `packages/workers/src/pvp/fight.ts` follows the path of the SDK pathfinder,
+    147 tiles from 3058,3883 to level 30, where a glory works. Of 72 runners on seed 24
+    (the four plans of finding 103), 4 got out and 57 died with the straight click; 66 got out and 6 died with the path. On seeds
+    25 to 39 with the path and no plan, 20 of 270 died. Conditions: a fight that starts above level 30 loads the
+    paths at its start; other fights keep the straight click. Evidence: hosted runs 52674470926 (straight), 52675344534 and
+    52675701690 (path); `packages/workers/test/pvp-escape-route.test.ts`. Gap: one seed for the straight click; why the clicks stick
+    is not shown, because clicks straight south leave the maze in the pathfinder model; live play is not tested.

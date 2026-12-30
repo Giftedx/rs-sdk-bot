@@ -163,9 +163,6 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     // The target kit with 20 Tele Blocks (a law, a chaos and a death rune each) for three sharks less.
     'late-whip-dagger-rune-boots-block': whipDagger({ worn: { ...LATE, weapon: 'abyssal_whip', feet: 'rune_armoured_boots' }, food: 17,
         carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ['lawrune', 20], ['chaosrune', 20], ['deathrune', 20], ...PRAYER_POTS] }),
-    // The same with 14 sharks: 4 free slots, so the strip before a Tele Block takes off up to four pieces that cut the magic roll.
-    'late-whip-dagger-rune-boots-block-f14': whipDagger({ worn: { ...LATE, weapon: 'abyssal_whip', feet: 'rune_armoured_boots' }, food: 14,
-        carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ['lawrune', 20], ['chaosrune', 20], ['deathrune', 20], ...PRAYER_POTS] }),
     // The same kit with an ice spell for the hold: the ancient book is bit 0 of varp 439 (alternate_spells).
     'late-whip-ice-blitz': lateIce('blitz'),
     'late-whip-ice-barrage': lateIce('barrage'),
