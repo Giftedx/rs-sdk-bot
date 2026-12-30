@@ -2892,6 +2892,17 @@ const AHOY_CASES: BenchCase[] = ([
     bank: [...FAVOUR_LIVE.bank, ...(one === 40 ? [] : [{ id: 526, count: 9 }]), ...(one ? [] : AHOY_KIT.map(id => ({ id, count: 1 }))), { id: 995, count: 20_000 }]
       .reduce<{ id: number; count: number }[]>((all, i) => { const row = all.find(r => r.id === i.id); if (row) row.count += i.count; else all.push({ ...i }); return all; }, []) },
 } as BenchCase));
+/** The same start with half of the hitpoints, no prayer points and no food. */
+const MEALS = [329, 333, 385];
+const noStrength = (c: BenchCase, key: string): BenchCase => ({ ...c, key, presetConfig: { ...c.presetConfig!, current: { Hitpoints: 47, Prayer: 0 },
+  inventory: c.presetConfig!.inventory!.filter(i => !MEALS.includes(i.id)), bank: c.presetConfig!.bank!.filter(i => !MEALS.includes(i.id)) } });
+const ahoyCase = (key: string) => AHOY_CASES.find(c => c.key === key)!;
+AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noStrength(ahoyCase('extra:ahoy-wreck'), 'extra:ahoy-wreck-weak'), {
+  // An order that ends at a Slayer task: from Varrock with the amulet of the last task on, and the amulet of ghostspeak in the bank.
+  ...ahoyCase('extra:ahoy-gather'), key: 'extra:ahoy-far',
+  presetConfig: { ...ahoyCase('extra:ahoy-gather').presetConfig!, position: { x: 3185, z: 3436, level: 0 }, equipment: FAVOUR_LIVE.equipment,
+    bank: [...ahoyCase('extra:ahoy-gather').presetConfig!.bank!, { id: 552, count: 1 }] },
+});
 
 // Mountain Daughter with the goods of a late strict solo account: the whole quest from the Camelot Teleport with the kit in the bank and
 // without it, then a start beside the tent of the Ancient Rock with half of it in the pack, on the north shore of the pool with the
@@ -2912,6 +2923,13 @@ const MDAUGHTER_CASES: BenchCase[] = ([
     inventory: [...MDAUGHTER_RUNES, ...pack.map(id => ({ id, count: 1 }))],
     bank: [...FAVOUR_LIVE.bank, ...bank.map(id => ({ id, count: 1 })), { id: 385, count: 20 }, { id: 995, count: 20_000 }] },
 } as BenchCase));
+const mdaughterCase = (key: string) => MDAUGHTER_CASES.find(c => c.key === key)!;
+MDAUGHTER_CASES.push(noStrength(mdaughterCase('extra:mdaughter-full'), 'extra:mdaughter-weak'), noStrength(mdaughterCase('extra:mdaughter-cave'), 'extra:mdaughter-cave-weak'), {
+  // The end of Ghosts Ahoy among the villagers and then this quest, as the late quests of an order follow each other.
+  ...ahoyCase('extra:ahoy-petition'), key: 'extra:mdaughter-after-ahoy', script: 'scripts/chain.ts',
+  scriptArgs: ['ahoy', 'mdaughter'].map(quest => `scripts/aio-quester.ts sweep ${quest} ${STRICT_SWEEP_CASE_ENV.join(' ')}`),
+  pass: (s: string) => ok(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) && /^CHAIN .* RESULT ok Mountain Daughter  /m.test(s),
+});
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,
