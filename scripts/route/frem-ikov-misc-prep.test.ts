@@ -6,7 +6,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -420,4 +420,14 @@ test('a refused attack of the hunt ends the wait for that fight', () => {
     expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 480) })).toBeNull();
     expect(huntRefusalStep({ ...at, messages: refusal('Oh dear, you are low on arrows.') })).toBeNull();
     expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 490, 'Someone') })).toBeNull();
+});
+
+test('a refused attack goes out again when the killed hobgoblin falls, not 8 ticks after its last hit', () => {
+    const at = { now: 914, until: 919, fallen: 5788 };
+    expect(waitsForAttack({ ...at, npcs: [{ index: 5788, hp: 6 }] })).toBe(true);
+    expect(waitsForAttack({ ...at, npcs: [{ index: 5788, hp: 0 }] })).toBe(false);
+    expect(waitsForAttack({ ...at, npcs: [{ index: 5790, hp: 29 }] })).toBe(false);
+    // The hit came from another NPC than a killed one: the 8 ticks hold.
+    expect(waitsForAttack({ ...at, fallen: undefined, npcs: [] })).toBe(true);
+    expect(waitsForAttack({ ...at, now: 919, npcs: [{ index: 5788, hp: 6 }] })).toBe(false);
 });
