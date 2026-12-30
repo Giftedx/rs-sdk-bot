@@ -327,6 +327,13 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
         inventory: items([294, 298, 954, 952, [563, 8], [555, 8], ...Array.from({ length: 14 }, () => 385)]),
     },
 
+    // Beside Ali Morrisane, north of Al Kharid (spawn 3304,3211). No quest is needed.
+    // Pack: coins, the runes of two Lumbridge and two Varrock Teleports, a pestle and mortar, a vial and a pickaxe.
+    quest_golem: {
+        position: { x: 3304, z: 3209, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 2000], [563, 4], [556, 12], [557, 2], [554, 2], 233, 229, 1265]),
+    },
+
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
     // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).
