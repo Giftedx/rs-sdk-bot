@@ -3214,6 +3214,20 @@ FAVOUR_CASES.push(...([['extra:favour-goods-banked', 3, 150, [2349, 2351, 2347, 
     inventory: [...FAVOUR_LIVE.runes, ...held.map(id => ({ id, count: 1 }))],
     bank: [...FAVOUR_LIVE.bank, ...goods.map(([id, count]) => ({ id, count }))] },
 } as BenchCase)));
+// A death took the item and the coins: its owner sells another one, paid by the bank (-bank) or by the knights of Ardougne.
+const FAVOUR_KIT = [425, 425, 425, 425, 425, 1931, 2353, 2349, 2351, 2347], FAVOUR_LIT = 510 | (1 << 25), FAVOUR_VANE = FAVOUR_LIT | (7 << 20);
+FAVOUR_CASES.push(...([
+  ['old-mattress', 130, FAVOUR_LIT, FAVOUR_KIT, 4425], ['mattress', 135, FAVOUR_LIT, FAVOUR_KIT, 4426],
+  ['vane-part', 180, FAVOUR_LIT, [...FAVOUR_KIT, 4429, 4431], 0], ['vane-parts-2', 180, FAVOUR_LIT, [...FAVOUR_KIT, 4429], 0], ['vane-parts-3', 180, FAVOUR_LIT, FAVOUR_KIT, 0],
+  ['salts', 240, FAVOUR_VANE, [4416, 1931, 425, 425, 425, 425, 425], 4442], ['mahogany', 275, FAVOUR_VANE, [], 4445],
+] as const).flatMap(([name, stage, multi, held, item]) => ['bank', 'knights'].map(payer => ({
+  ...FAVOUR_CASES[3]!, key: `extra:favour-lost-${name}-${payer}`, bankSeen: true,
+  pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s) && (!item || new RegExp(`^FAVOUR_LOST .*"item":${item},`, 'm').test(s))
+    && /^PICKPOCKET_RECEIPT .*"effect":"success"/m.test(s) === (payer === 'knights') && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[3]!.presetConfig!, varps: { ...FAVOUR_CASES[3]!.presetConfig!.varps, 416: stage, 417: multi },
+    inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...held.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...(payer === 'bank' ? [{ id: 995, count: 1000 }] : [])] },
+} as BenchCase))));
 // The fight with the Slagilith without prayer points or a meal: the whole quest, the state in which a lost fight ends (Varrock,
 // 22 hitpoints, the scroll in the pack), a fight that starts unready, so the account leaves it and comes back, and the gang.
 const FAVOUR_HURT_PACK = [2347, 4428, 424, 2349, 1231, 2351, 1931, 425, 4416, 424, 424, 2353, 424].map(id => ({ id, count: 1 }))
