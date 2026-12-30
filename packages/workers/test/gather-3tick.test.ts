@@ -136,6 +136,7 @@ test('runWcKnifeCycle performs 3-tick knife reset with T+1 closeModal and option
             { type: 'useItemOnItem', sourceSlot: 0, targetSlot: 1 },
             { type: 'clickComponent', componentId: 8892 },
             { type: 'interactLoc', x: 3085, z: 3235, locId: 1308, optionIndex: 1 },
+            { type: 'closeModal' },
         ],
     });
     expect(sentTicks[1]).toEqual({ tick: 1, acts: [{ type: 'closeModal' }] });
@@ -1357,7 +1358,8 @@ test('runRotationMining defers knife pre-arm until within 2 run-ticks of a dista
     // Departure tick (ticksTo=4) must not fire knife prematurely.
     expect(sent[0]).toEqual({ tick: 0, acts: ['interactLoc'] });
     // Mid-run at z=3229 (3 steps left, ticksTo=2), pre-arms knife + re-sends interactLoc so delay lands on op tick 5.
-    expect(sent[1]).toEqual({ tick: 2, acts: ['useItemOnItem', 'clickComponent', 'interactLoc'] });
+    // The close behind them clears only the queued cut (Player.ts closeModal), not the walk or the click.
+    expect(sent[1]).toEqual({ tick: 2, acts: ['useItemOnItem', 'clickComponent', 'interactLoc', 'closeModal'] });
     // Mined on op tick 5 (arrived tick 4, op tick 5), avoiding the 8-tick Bronze Pickaxe stall (tick 13).
     expect(out.ticks).toBeLessThanOrEqual(6);
 });

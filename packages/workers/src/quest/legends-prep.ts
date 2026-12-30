@@ -1240,7 +1240,7 @@ export async function acquireCosmicRunes(
         await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
         // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
         if (slashId !== LUNDAIL_KNIFE && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
-        else if (isWorn(fireStaffId)) await unequipAll(q);
+        else if (isWorn(fireStaffId)) await unequipAll(q, { open: () => openGundaiBank(q), keep: new Set([slashId, ...wantFood.map((f) => f.id)]) });
         await openGundaiBank(q);
         await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
         await takeLapMeals(q, opts.laps);
@@ -2128,7 +2128,7 @@ async function acquireDruidDrops(
     }
     if (order.length > 0 && taken.length === order.length && heldDrops() < wantCount) await q.fail(druidSitesTakenError(label, [...skippedContested, ...taken]));
 
-    await unequipAll(q);
+    await unequipAll(q, { open: () => openBankChecked(q, `post druid ${label} bank`, bank) });
     await openBankChecked(q, `post druid ${label} bank`, bank);
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);
@@ -2146,7 +2146,7 @@ export async function acquireIceDungeonLaws(
     await campKit(q, bank0);
     await q.travel('to asgarnian ice dungeon warriors', { x: ICE_DUNGEON_CAMP.home.x, z: ICE_DUNGEON_CAMP.home.z, tol: 3 }, { reserve: LAW_TRAVEL_RESERVE });
     await farmCampDrops(q, ICE_DUNGEON_CAMP, [LEGENDS_ITEMS.law], needLaws, 1500);
-    await unequipAll(q);
+    await unequipAll(q, { open: () => openBankChecked(q, 'post ice dungeon law bank', FALADOR_WEST_BANK, LAW_TRAVEL_RESERVE) });
     await q.travel('ice dungeon laws to falador west bank', { ...FALADOR_WEST_BANK, tol: 3 }, { reserve: LAW_TRAVEL_RESERVE });
     await openBankChecked(q, 'post ice dungeon law bank', FALADOR_WEST_BANK);
     await depositAllExcept(q, new Set());
@@ -2350,14 +2350,14 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
 
     if (miss.needRuneAxe) {
         await acquireRuneAxe(q, bank);
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post axe bank') });
         bank = await openBankChecked(q, 'post axe bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
     if (miss.needGoldBars > 0) {
         await acquireGoldBars(q, bank, miss.needGoldBars);
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post gold bank') });
         bank = await openBankChecked(q, 'post gold bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2431,7 +2431,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             slashId === 946 ? 946 : undefined,
             { useWatchtower, inlineRanarrNeed },
         );
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post yanille bank') });
         bank = await openBankChecked(q, 'post yanille bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2446,7 +2446,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         // The trip buys the quest's whole law budget (LEGENDS_LAWS), not only the 2 wall laws: the router keeps the
         // wall laws (LEGENDS_RUNE_WALL), so only the laws above them pay for a teleport on the way to the wall.
         await acquireCosmicRunes(q, bank, miss.needCosmic, guildLawTarget(bank[LEGENDS_ITEMS.law] ?? 0, false));
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE) });
         bank = await openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2460,7 +2460,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     if (miss.needCosmic > 0 && !cosmicDone) {
         await acquireCosmicRunes(q, bank, miss.needCosmic);
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post cosmic bank') });
         bank = await openBankChecked(q, 'post cosmic bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);

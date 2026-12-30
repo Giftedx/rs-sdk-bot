@@ -182,6 +182,8 @@ export async function runWcKnifeCycle(p: WcKnifeCycleParams): Promise<{
         ...prefix,
         ...cut,
         { type: 'interactLoc', x: p.tree.x, z: p.tree.z, locId: p.tree.locId, optionIndex: p.tree.optionIndex },
+        // The server refuses the click on a tree that fell in this tick, and without the close the queued cut takes the log.
+        { type: 'closeModal' },
     ]);
     await p.waitTicks(1);
     let modalClosed = false;

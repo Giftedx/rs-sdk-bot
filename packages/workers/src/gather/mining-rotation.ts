@@ -644,6 +644,9 @@ export async function runRotationMining(
                 } up=${rocks.map(r => (locAt(r) ? 1 : 0)).join('')} locs=${s.nearbyLocs.length} dlg=${!!s.dialog?.isOpen}/${!!s.interface?.isOpen}/${!!(s as any).modalOpen} acts=${actions.map(a => a.type).join(',')}`,
             );
         }
+        // Without the close, a rock that another player takes in this tick leaves the cut queued, and the cut takes the log.
+        // It goes last: past the packet limit it runs one tick later, and the cut runs two ticks later.
+        if (actions.some(a => a.type === 'useItemOnItem') && !actions.some(a => a.type === 'closeModal')) actions.push({ type: 'closeModal' });
         if (actions.length) await send(actions);
         await d.step();
     }

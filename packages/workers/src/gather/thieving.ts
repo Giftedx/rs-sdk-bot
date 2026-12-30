@@ -1830,7 +1830,10 @@ export const SAPPHIRE_ID = 1607;
  * Case extra:knight-coins-sapphires. The necklace row finds Herquin's shelf empty in two of three visits, and this stall held a sapphire each time before.
  */
 export const stallSapphires = (o: { slayer: number; owned: number; shelf: number; free: number }): number =>
-    o.slayer >= 99 ? 0 : Math.max(0, Math.min(2 - o.owned, o.shelf, o.free));
+    o.slayer >= 99 ? 0 : Math.max(0, Math.min(2 - o.owned, o.shelf, o.free - KEEP_FREE));
+/** The slots for food of a bank trip of the knight farm: KEEP_FREE stay free for the next step, also after the stall sold its `sapphires`. */
+export const knightFoodRoom = (o: { pack: number; coins: number; diamonds: number; sapphires: number }): number =>
+    28 - o.pack - KEEP_FREE - (o.diamonds > 0 ? Number(o.coins === 0) + o.sapphires : 0);
 export const diamondSaleCoins = (sold: number): number => Array.from({ length: sold }, (_, i) => 2000 * Math.max(0.1, 0.8 - 0.03 * i)).reduce((a, b) => a + Math.floor(b), 0);
 // The knight farm keeps coins and food in the pack. Quest items that earlier rows leave there take the food slots: with
 // 26 items held, the baker's shop sells one loaf a trip, and the farm then waits offline for a "bakery depleted" while
@@ -3356,8 +3359,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 );
             }
             const food0 = inv().length;
-            // The coins of the first diamond take a slot of their own, and the two sapphires need the two free ones.
-            const room = () => 28 - inv().length - KEEP_FREE - Number(diamondsToSell > 0 && coins() === 0);
+            // The coins of the first diamond and each sapphire take a slot of their own.
+            const sapphires = sapphiresWanted(2), room = () => knightFoodRoom({ pack: inv().length, coins: coins(), diamonds: diamondsToSell, sapphires });
+            const spare = diamondsToSell > 0 && room() < 0 ? inv().find(isFood) : undefined;
+            if (spare) await depositBatchFast(s as any, [{ id: spare.id, amount: -room() }], waitBank);
             if (needsOre()) {
                 const batch = Math.min(heatLeft(), room() - Math.max(0, KNIGHT_FOOD_ROOM - food()));
                 if (batch <= 0) end(false, 'no room for stun iron beside food');
@@ -3404,6 +3409,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
     };
 
+    const sapphiresWanted = (shelf: number, free = 28) => stallSapphires({
+        slayer: s.sdk.getSkill('Slayer')?.baseLevel ?? 99, shelf, free,
+        owned: [SAPPHIRE_ID, ...GAMES_NECKLACE_IDS].reduce((n, id) => n + countById(inv(), id) + countById(s.bankView?.() ?? [], id), 0),
+    });
+
     /** Sells the diamond notes of the first bank trip at the gem stall, on the way to the knights, and buys the sapphires that a later row needs. */
     const sellDiamonds = async () => {
         const note = certId(DIAMOND_ID), before = countById(inv(), note), c0 = coins(), t0 = clock();
@@ -3419,9 +3429,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     await waitUntil(s, () => countById(inv(), note) < row.count, { timeoutTicks: 3 });
                 }
                 earned = coins() - c0;
-                const owned = [SAPPHIRE_ID, ...GAMES_NECKLACE_IDS].reduce((n, id) => n + countById(inv(), id) + countById(s.bankView?.() ?? [], id), 0);
                 const gem = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === SAPPHIRE_ID);
-                const want = stallSapphires({ slayer: s.sdk.getSkill('Slayer')?.baseLevel ?? 99, owned, shelf: gem?.count ?? 0, free: 28 - inv().length });
+                const want = sapphiresWanted(gem?.count ?? 0, 28 - inv().length);
                 if (gem && want > 0 && !died && !stop()) {
                     const had = countById(inv(), SAPPHIRE_ID);
                     await s.bot.buyFromShop(gem, want);
