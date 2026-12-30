@@ -2064,6 +2064,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 556, count: 146 }, { id: 555, count: 42 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // The task ends with 64 Hitpoints and no food, and the laws are in the bank: the way out passes the Thrower Trolls on foot.
+    {
+      key: 'extra:slayer-trolls-hungry-exit', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['26', 'CAP=9000'], timeoutMs: 240_000, bankSeen: true,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=trolls credited=1 '),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2842, z: 3682, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        current: { Hitpoints: 60 }, varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: 1, 395: 18 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 556, count: 146 }, { id: 555, count: 42 }],
+        bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }, { id: 563, count: 52 }] },
+    },
     // Dagannoths below the lighthouse from Vannaka with a live-sized 47 kills left, after Horror from the Deep. The bank holds
     // salmon as DeadHaggis's does. -trout has the weakest food, so the pack runs out and refills at Seers Bank. -resume logs
     // in inside the cavern. -next takes the last kill and then a new task. -ladders does that with no teleport runes.
@@ -2106,6 +2118,40 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 66, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 60 }] },
+    },
+    // A hellhound task with no dose and too few coins for one: the spiders of the corridor poison on each way in, so Turael replaces it.
+    // The bank holds no coins, and 175 is what the antipoison of a row left on a practice run.
+    {
+      key: 'extra:slayer-hellhounds-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['63', 'CAP=6000'], timeoutMs: 120_000,
+      pass: s => ok(s) && /MILESTONE slayer skip=hellhounds left=57/.test(s) && /MILESTONE slayer task=(?!hellhounds)/.test(s) && !/antipoison|stock, cash/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2896, z: 3440, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 62 },
+        varps: { 43: 1, 394: 57, 395: 31 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 175 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 329, count: 30 }] },
+    },
+    // No laws: each altar trip leaves on foot and needs a dose for the way out and in. Four doses pay the first way only.
+    {
+      key: 'extra:slayer-hellhounds-purse', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['70', 'CAP=16000'], timeoutMs: 180_000, bankSeen: true,
+      pass: s => ok(s) && /SLAYER_PURSE \{/.test(s) && /MILESTONE slayer task=hellhounds credited=40/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2896, z: 3440, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
+        varps: { 43: 1, 394: 40, 395: 31 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 720 }, { id: 175, count: 1 }, { id: 179, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 }))],
+        bank: [{ id: 329, count: 30 }] },
+    },
+    // Turael does not replace his own cave crawlers, and 100 coins buy no antipoison.
+    {
+      key: 'extra:slayer-crawlers-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['65', 'CAP=9000'], timeoutMs: 120_000, bankSeen: true,
+      pass: s => ok(s) && /SLAYER_PURSE \{/.test(s) && /MILESTONE slayer task=cave crawlers credited=50/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
+        varps: { 43: 1, 394: 50, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 100 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })), { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 329, count: 30 }] },
     },
     // Poisoned from the start, one dose, four trout and slow kills: the dose is gone before the last kill, so the account
     // travels to Jiminua poisoned. Without a dose at the shop it does not live to come back. A lucky seed needs no trip.

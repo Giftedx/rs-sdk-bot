@@ -2211,3 +2211,28 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 **Claim:** the Slagilith needs the Smash style of a pickaxe. Its Crush defence is 5 and its Stab defence is 50 (`quest_favour.npc`). The server drops a style click while the scroll holds the player, so the script sets the style before the scroll and again in the fight. With Spike, 0 prayer points and no meal, 105 ticks took 78 hitpoints and left the Slagilith 2 of 60 (MEASURED live, one run). With the altar of the Ardougne church, meals from the north bank and Smash, the errand from Varrock at 22 hitpoints takes 172, 186 and 201 ticks and the fight costs no hitpoints. The gang of Hammerspike costs at most 11 hitpoints without prayer. Evidence: `extra:favour-resume-150-hurt`, `extra:favour-fight-again`, `extra:favour-gang-bare` (hosted run 52619364107) and `extra:favour-full-bare` (52618895454), seeds 7, 8, 9.
 
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
+
+### Roving Elves
+
+**Claim:** from Varrock with its kit in the bank, the quest takes 1,732, 1,758 and 1,706 logged-in ticks and one relog (MEASURED practice, seeds 7, 8, 9). From the end of Regicide it takes 1,759, 1,739 and 1,780. Conditions: the skills and goods of a late Iron Man account and six law runes. The two elves are at their camp for only a part of a cycle of 1,000 ticks. The script learns the phase from what it sees, and it waits offline when the wait is longer than 15 ticks. Evidence: `extra:roving-full` and `extra:roving-early`, hosted run 52644050771.
+
+**Claim:** six law runes save about 900 ticks. The three Ardougne Teleports out of Tirannwn cost six. Without them the bot walks to the gate of Arandar, and the quest takes 2,709, 2,672 and 2,666 ticks. A visit to the Magic Guild takes about 310. Evidence: `extra:roving-no-laws`, hosted run 52644913199, seeds 7, 8, 9 in no order.
+
+**Claim:** the way out of the waterfall is the barrel. It lands on 2527,3413, 188 tiles from the gate of Arandar. The landing of Ardougne Teleport is 311 tiles from it. The rest of the quest from the ledge takes 484 to 485 ticks with the barrel and 524 to 525 with the teleport. Evidence: `extra:roving-resume-ledge`, hosted runs 52644050771 and 52642908803.
+
+**Claim:** the tomb of Glarial admits no weapon, armour or rune. The script banks them, puts the runes for the way out on the ground at the tombstone, and fights the guardian with bare hands, Protect from Melee and food. The reward is 1 Quest Point, 250,000 Strength XP and a crystal bow or shield.
+
+**Claim:** a lost pebble comes back from Golrie. After Islwyn's word the ladder in the maze leads to his second cellar, where he stands on 2579,4451 (`roving_golrie.rs2`). Evidence: `extra:roving-lost-pebble`, hosted run 52644913199, 3 of 3.
+
+**Gap:** no live run. The Strength XP moves no board of the route, because the quest needs Regicide and Strength is at 99 long before it.
+
+### The Golem
+
+**Claim:** the quest takes 904, 904 and 902 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, the pestle and a vial in the bank, the runes of three city teleports. It gives 1 Quest Point, 25,000 Crafting XP and 25,000 Thieving XP at the rate of the server. Evidence: bench case `extra:golem-full`, hosted run 52640764624.
+
+- A start in the middle goes on without a second purchase: `extra:golem-resume-elissa` (531, 530, 523), `extra:golem-resume-turn` (61, 62, 63) and `extra:golem-resume-lost`, which has no quest item left (320, 317, 317).
+- One way south gives all goods: papyrus from Ali Morrisane, jugs of water and passes from Shantay, clay from the mine at 3418,3164 and the feather from the phoenix at 3414,3156.
+- The desert heat empties one jug at each end of its timer, so the script buys two more jugs than it has clay to wet.
+- With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
+
+**Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
