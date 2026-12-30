@@ -3178,7 +3178,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     alone is about 1.2 standard errors, so it is not shown. Conditions: `extra:spar-gear-*-x8`,
     both sides `champion`, cap 900, seeds 7 to 15, pair 0 left out, sides swapped on every second pair group. The crystal bow
     attacks each 5 ticks and each 4 on Rapid. Evidence: hosted runs 52647054661 and 52649238371. Gap: practice fights only;
-    the value of the armour and the ranger boots is not measured.
+    the value of the armour is not measured. Finding 100 has the ranger boots.
 94. **A guard that attacks the hunter first in single-way land cuts the damage of a runner, and saves no life against one
     hunter.** Claim: a player hit in the last 8 ticks can attack only the player who hit him last (`pvp_in_combat_check`), so
     the guard draws the hunter off. In 40 trips with the guard the walkers take 72 damage in total, and 383 in 40 trips
@@ -3210,11 +3210,13 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     No gain shows against `clone-sugma`, and no loss: the difference is 0.8 with a standard error of 2.4. The trick is in
     the champion (`scripts/pk-champion.json`); a kit with no staff does not change. An opponent that has the trick beats the
     champion without it by 8.94 (119 fights, t 4.83). With `contactMelee` (Protect from Melee at an adjacent opponent that
-    shows a staff) that loss reads 3.25 (112 fights, t 1.55), a difference of 2.0 standard errors, and with both options the
-    champion leads by 8.45 (56 fights, t 3.00). `contactMelee` stays off: that last row has no control on the same seeds.
+    shows a staff) and the trick, the champion leads an opponent that has the trick by 9.74 (112 fights, t 5.41). On the same
+    seeds, 24 to 39, the champion with the trick alone reads -3.45 (112 fights, t -1.51), so `contactMelee` is worth 13.2 with
+    a standard error of 2.9. The hits of the opponent that meet the right prayer rise from 6% to 37%. `contactMelee` stays off:
+    it prays wrong against an adjacent opponent that does cast, and that is not measured.
     The idea is that of notdiogenes (MIT, `ENCOUNTER.md`); the code is ours. Conditions: `extra:spar-x8` with `SPAR_A_OPTS`,
     `SPAR_SWAP=1`, `SPAR_OPTS_FROM=1`, cap 500, seeds 7 to 23, all opponents in the tribrid kit of the spar. Evidence: hosted
-    runs 52647054661, 52648557509, 52649704846 and 52655763828. Gap: the copies have the prayer and food habits of the rivals and
+    runs 52647054661, 52648557509, 52649704846, 52655763828, 52663359052 and 52663752679. Gap: the copies have the prayer and food habits of the rivals and
     not their levels or gear; squad fights are not measured.
 97. **Ice Barrage has no shown gain over Entangle as the hold, and loses as an attack.** Claim: on the whip kit against
     `late-whip-dagger`, with one hold cast a fight, Ice Blitz reads +1.46 (t 0.51, 25 kills to 29 deaths) and Ice Barrage
@@ -3235,3 +3237,20 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     leads by 20 or more wins 35 of 54, and the side that is behind by 20 or more still wins 21 of 54. So no leave rule uses it.
     Conditions: `lead40` of the cases of finding 93, a shark counts 20. Evidence: hosted runs 52647054661 and 52649238371. Gap: the
     two sides have different weapons in these fights.
+100. **Rune boots in place of ranger boots save 44.1M coins for each member, with no shown loss.** Claim: against
+    `late-whip-dagger`, net damage for each 100 ticks:
+
+    | Kit | Fights | Net | Standard error | Wins to losses | Sum of asks | Kits for 100M |
+    |---|---|---|---|---|---|---|
+    | `late-whip-dagger` against itself | 119 | +1.49 | 2.11 | 60 to 53 | 107.0M | 0.93 |
+    | `late-whip-dagger-rune-boots` | 119 | +4.32 | 2.30 | 53 to 59 | 62.9M | 1.59 |
+    | `late-whip-dagger-no-boots` | 119 | -3.12 | 2.21 | 44 to 69 | 62.0M | 1.61 |
+
+    Less the control, rune boots read +2.8 (standard error 3.1) and no boots -4.6 (standard error 3.1). No boots win 39% of the
+    decided fights and the control 53%, a difference of 2.1 standard errors, so a loss is likely and not shown. Rune boots
+    cost 0.9M and give 12 to 14 melee defence and Magic -3; ranger boots cost 45M and give Ranged +8 and Magic -10. Conditions:
+    `extra:spar-boots-*-x8`, both sides `champion`, cap 900, seeds 24 to 40, pair 0 left out, places swapped on every second
+    pair group. The second place leads the first by about 6 in the control, so a kit is read against the control and not
+    against 0. Evidence: hosted runs 52661902555, 52662256813 and 52662630519; asks from the market file of the main checkout.
+    Gap: the asks leave out six pieces with no ask and the Saradomin cape, for all three kits alike; the market shows 8 rune
+    boots, 6 ranger boots and 22 whips; the choice to run seeds 33 to 40 used the result of the first nine; group fights are not measured.
