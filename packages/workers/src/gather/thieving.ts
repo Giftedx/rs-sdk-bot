@@ -1771,6 +1771,11 @@ export const BANK_SPOT: Tile = { x: 2654, z: 3283 };
 export const KNIGHT = /^knight of ardougne$/i;
 export const COINS_RE = /^coins$/i;
 export const RANGE = 16;
+/** The first ticks of a coin farm, on which MIN_PACE judges it. */
+export const KNIGHT_PACE_TICKS = 1_000;
+/** True when a coin farm made fewer than `minPace` coins a tick by the end of its first KNIGHT_PACE_TICKS: a crowded market. */
+export const knightPaceSlow = (ticks: number, coins: number, minPace: number): boolean => ticks >= KNIGHT_PACE_TICKS && coins < minPace * ticks;
+
 export const KEEP_FREE = 2;
 /** A cut diamond: the Ardougne Gem Merchant pays 80 % of 2,000 coins, 3 % of the cost less a unit held (ardougne_east.npc). */
 export const DIAMOND_ID = 1601;
@@ -2883,7 +2888,15 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         pickedCoins = Math.max(pickedCoins, banked + packCoins() - coins0);
         return TARGET_COINS > 0 && pickedCoins >= TARGET_COINS;
     };
-    const targetReached = () => (TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL) || coinTargetReached();
+    // MIN_PACE ends a farm that a crowd keeps slow, once and at the end of its first KNIGHT_PACE_TICKS.
+    const MIN_PACE = Number(resolveSetting(cfg, 'MIN_PACE') ?? 0);
+    if (!Number.isFinite(MIN_PACE) || MIN_PACE < 0) throw Error('MIN_PACE must be coins a tick');
+    let slowPace: boolean | undefined;
+    const paceTooSlow = () => {
+        if (MIN_PACE > 0 && slowPace === undefined && now() >= KNIGHT_PACE_TICKS) slowPace = knightPaceSlow(now(), pickedCoins, MIN_PACE);
+        return !!slowPace;
+    };
+    const targetReached = () => (TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL) || coinTargetReached() || paceTooSlow();
 
     console.log(`KNIGHT_SPOT ${knightSpot.x},${knightSpot.z}`);
     await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
@@ -3850,7 +3863,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
         return end(
             !died && !ended && !stop(),
-            died ? 'died' : ended ? `session ended: ${ended}` : stop() ? 'stopped' : coinTargetReached() ? `target-coins picked=${pickedCoins}` : targetReached() ? 'target-level' : 'ticks',
+            died ? 'died' : ended ? `session ended: ${ended}` : stop() ? 'stopped' : coinTargetReached() ? `target-coins picked=${pickedCoins}` : slowPace ? `slow-pace picked=${pickedCoins}` : targetReached() ? 'target-level' : 'ticks',
         );
     } catch (e) {
         if (e instanceof GoldfarmEnd) {

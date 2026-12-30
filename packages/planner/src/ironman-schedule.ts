@@ -1714,7 +1714,23 @@ const early = (quest: string, qp: number, ticks: number, to: string): OrderCut =
 const EARLY_LUNDAIL_COINS = 14_054;
 /** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late: pooled 9-seed delta +41 t on fish-3t-shilo across runs 52277427238/52277432963, 52281247341/52281252473, and 52284935581/52284940779). */
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
+/** The Slayer row with a dragon scimitar and no dagger against the dagger: 64,007 and 74,460 ticks at one mix of monsters
+ *  (extra:slayer-row-lamps-runecraft and -scimitar, hosted runs 52645672342, 52652468642 and 52657721232). The trip to Daga is an estimate
+ *  from the walk of the quest in run 52624746112. */
+const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 220;
+/** The 100,000 coins of the scimitar less the 30,500 of the dagger. */
+export const SCIMITAR_EXTRA_COINS = 69_500;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
+    // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 69,500 coins more.
+    'slayer-scimitar': {
+        rows: {
+            'slayer-99': row => {
+                const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
+                return { ...row, setupTicks: { floor: SCIMITAR_TRIP_TICKS, realistic: SCIMITAR_TRIP_TICKS, evidence: 'ESTIMATE', source: 'the walk of Monkey Madness in hosted run 52624746112' }, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + SCIMITAR_EXTRA_COINS },
+                    train: { ...train, xpPerTick: { ...rest, floor: floor * SCIMITAR_PACE, realistic: realistic * SCIMITAR_PACE } } };
+            },
+        },
+    },
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
     // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
