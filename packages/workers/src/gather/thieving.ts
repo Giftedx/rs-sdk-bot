@@ -3362,7 +3362,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             // The coins of the first diamond and each sapphire take a slot of their own.
             const sapphires = sapphiresWanted(2), room = () => knightFoodRoom({ pack: inv().length, coins: coins(), diamonds: diamondsToSell, sapphires });
             const spare = diamondsToSell > 0 && room() < 0 ? inv().find(isFood) : undefined;
-            if (spare) await s.bot.depositItem(spare, -room());
+            if (spare) await depositBatchFast(s as any, [{ id: spare.id, amount: -room() }], waitBank);
             if (needsOre()) {
                 const batch = Math.min(heatLeft(), room() - Math.max(0, KNIGHT_FOOD_ROOM - food()));
                 if (batch <= 0) end(false, 'no room for stun iron beside food');
