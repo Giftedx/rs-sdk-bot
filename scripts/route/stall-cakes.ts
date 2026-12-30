@@ -100,7 +100,8 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
             // The knight farm in front of this step can end at half the Hitpoints. The thief eats what he steals, so only
             // an empty pack at a quarter stops him.
             hpLow: () => hp() <= floor && (cakes(s) > 0 || hp() <= floor / 2),
-            eat: () => deps.eat(s, floor),
+            // One cake can leave him under half. With the pack empty again he steals the next one above a quarter.
+            eat: async () => (await deps.eat(s, floor)) || (!cakes(s) && hp() > floor / 2),
             walkTo: t => walk(s, t, "baker's stall tucked tile"),
         });
         stolen += r.stolen;

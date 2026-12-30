@@ -66,6 +66,24 @@ test('a thief at half his Hitpoints steals first and eats a cake then', async ()
     expect(seen).toEqual([false, true, false, true]);
 });
 
+test('a thief whose only cake leaves him under half steals the next one', async () => {
+    let held = 1, hp = 28;
+    const s = { name: 'thief', tick: () => 100, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: hp }) } } as never;
+    const went: boolean[] = [];
+    const steal = async (_: never, o: { eat(): Promise<boolean> }) => {
+        went.push(await o.eat());
+        // A cake that he holds and cannot eat ends the visit.
+        held = 1; hp = 42; stuck = true;
+        went.push(await o.eat());
+        held = 10;
+        return { stolen: 11, refused: 0, guardTicks: 0, ticks: 1, why: 'done' };
+    };
+    let stuck = false;
+    const eat = async () => { if (!stuck) { held = 0; hp = 40; } return false; };
+    await stallCakes(s, 10, 1200, { steal, leave: async () => ({}), eat } as never);
+    expect(went).toEqual([true, false]);
+});
+
 test('a thief who is too hurt to steal buys the cakes that lift him over the line first', async () => {
     let held = 0, hp = 16;
     const s = { name: 'thief', tick: () => 100, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: hp }) } } as never;
