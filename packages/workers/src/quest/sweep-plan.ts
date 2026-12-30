@@ -1016,6 +1016,16 @@ export function dragonShipFirst(at: { x: number; z: number } | null, sails: bool
     return !!at && Math.abs(at.x - 2935) <= 40 && Math.abs(at.z - 3250) <= 40;
 }
 
+/** A surface tile of Crandor (map squares 44_50 and 44_51). The way from the crash to the hole goes round the north, 68 tiles from the crash. */
+export const onCrandor = (at: { x: number; z: number }): boolean => at.x >= 2816 && at.x < 2880 && at.z >= 3200 && at.z < 3328;
+
+/**
+ * Elvarg's fight starts with 210 effective Hitpoints and some prayer. A character that a lost connection left in the lair
+ * needs 120 and no prayer: with the shield she hits at most 10, one attack in 4 ticks, and the way back costs a new ship.
+ */
+export const elvargEntryShort = (o: { inLair: boolean; effective: number; prayer: number }): boolean =>
+    o.inLair ? o.effective < 120 : o.effective < 210 || o.prayer <= 0;
+
 // Elvarg's AP -> OP roll requires lineofwalk(npc_coord, coord) from the SW corner.
 // The skull at 2848,9634 blocks that ray to 2849,9634 despite valid melee contact.
 export function elvargApproach(
