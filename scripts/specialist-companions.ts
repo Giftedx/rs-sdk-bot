@@ -185,6 +185,7 @@ const COMPANION_STALL_TICKS = '3000';
 
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
 export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
+    if (board.toLowerCase() === 'ranged') return env.SWING_PLACE === 'duel' ? 'duel' : null;
     if (!MELEE_BOARD_NAMES.includes(board.toLowerCase())) return null;
     if (resolveSwingMode(resolveMeleeWeaponId(env.WEAPON_ID ?? ''), env.SWING_MODE ?? '') !== 'normal') return null;
     return resolveSwingPlace(env.SWING_PLACE ?? '');

@@ -111,6 +111,7 @@ export const MELEE_SCIM_SPECIALIST_SUPPLIES = (stage: string): readonly Speciali
 const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
 export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '15500' } as const;
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
+export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
     {
@@ -537,7 +538,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/hp-specialist.ts',
         defaultEnv: DUEL_MELEE_ENV,
-        planTicks: 14450,
+        planTicks: 12530,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Hitpoints'),
@@ -552,10 +553,34 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/defence-specialist.ts',
         defaultEnv: DUEL_DEFENCE_ENV,
-        planTicks: 6430,
+        planTicks: 5745,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Defence'),
+    },
+    {
+        account: 'haggisrange',
+        board: SPECIALIST_BOARDS.haggisrange!.name,
+        category: SPECIALIST_BOARDS.haggisrange!.category,
+        skill: 'ranged',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/ranged-specialist.ts',
+        defaultEnv: DUEL_RANGED_ENV,
+        planTicks: 4195,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(841, 'Shortbow', 1, 'Ranged'),
+            supply(884, 'Iron arrow', 500, 'Ranged'),
+            supply(857, 'Yew shortbow', 1, 'Ranged'),
+            supply(861, 'Magic shortbow', 1, 'Ranged'),
+            supply(892, 'Rune arrow', 1500, 'Ranged'),
+            supply(1731, 'Amulet of power', 1, 'Ranged'),
+            supply(2552, 'Ring of dueling(8)', 1, 'Ranged'),
+            supply(2444, 'Ranging potion(4)', 4, 'Ranged'),
+        ],
     },
 ];
 
