@@ -362,6 +362,8 @@ export interface DeathOptions {
     readonly player?: boolean;
     /** The goods that the death script drops are gone at once, as after a death whose pile nobody can reach in time. */
     readonly gone?: boolean;
+    /** No death: the hit leaves the account this many Hitpoints. */
+    readonly leave?: number;
 }
 /** The death script drops the goods some ticks after the hit. */
 const GONE_TICKS = 40;
@@ -370,18 +372,19 @@ const deaths = new Map<string, DeathOptions & { clock: number; asked?: PracticeD
 /** An account that escaped its killer meets him again this many logged-in ticks later, up to KILLER_TRIES times in all. */
 export const KILLER_BACK_TICKS = 50, KILLER_TRIES = 4;
 /** Kills the account at the first tick with this played time (cut-row.ts --cut-die). A new time replaces the old one. */
-export function armDeath(account: string, clock: number, { again, player, gone }: DeathOptions = {}): void {
-    if (!NAME.test(account) || !Number.isSafeInteger(clock) || clock < 0 || (again !== undefined && (!Number.isSafeInteger(again) || again < 1))) throw Error('invalid death');
-    deaths.set(account.toLowerCase(), { clock, escapes: 0, ...(again ? { again } : {}), ...(player ? { player } : {}), ...(gone ? { gone } : {}) });
+export function armDeath(account: string, clock: number, { again, player, gone, leave }: DeathOptions = {}): void {
+    if (!NAME.test(account) || !Number.isSafeInteger(clock) || clock < 0 || (again !== undefined && (!Number.isSafeInteger(again) || again < 1)) || (leave !== undefined && (!Number.isSafeInteger(leave) || leave < 1 || leave > 99))) throw Error('invalid death');
+    deaths.set(account.toLowerCase(), { clock, escapes: 0, ...(again ? { again } : {}), ...(player ? { player } : {}), ...(gone ? { gone } : {}), ...(leave ? { leave } : {}) });
 }
 /** The death of the account that was armed and came. */
 export const practiceDeath = (account: string): PracticeDeath | undefined => deaths.get(account.toLowerCase())?.asked;
 /** How often the armed account escaped its killer. */
 export const killerEscapes = (account: string): number => deaths.get(account.toLowerCase())?.escapes ?? 0;
-/** One call before each world tick. `strike` is one lethal hit of the server's own damage script, so its death script takes the goods.
+/** One call before each world tick. `strike` is one hit of the server's own damage script, so its death script takes the goods. The
+ *  hit is lethal, or takes the Hitpoints above `leave` of the armed account: that one comes at its first tick with more.
  *  `attack` lets another player do it, and `ended` is the end of that attack. Only an attack that kills is a death.
  *  `clear` takes the dropped goods of the account off the tile of its death. */
-export function deathTick(players: readonly MortalPlayer[], strike: (p: MortalPlayer) => void, attack: (p: MortalPlayer) => void = strike, ended: (p: MortalPlayer) => AttackEnd | null = () => null,
+export function deathTick(players: readonly MortalPlayer[], strike: (p: MortalPlayer, damage: number) => void, attack: (p: MortalPlayer) => void = p => strike(p, LETHAL), ended: (p: MortalPlayer) => AttackEnd | null = () => null,
     clear: (p: MortalPlayer, tile: PracticeDeath['tile']) => void = () => {}): void {
     for (const p of players) {
         const armed = deaths.get(p.username.toLowerCase());
@@ -399,10 +402,11 @@ export function deathTick(players: readonly MortalPlayer[], strike: (p: MortalPl
         if (first) {
             if (!armed.again || first.second || p.playtime < first.at + armed.again) continue;
             first.second = { at: p.playtime, tile };
-            strike(p);
-        } else if (p.playtime >= armed.clock && armed.escapes < KILLER_TRIES && (!armed.player || (p.level === 0 && inWilderness(p.z)))) {
+            strike(p, LETHAL);
+        } else if (p.playtime >= armed.clock && p.levels[HITPOINTS]! > (armed.leave ?? 0) && armed.escapes < KILLER_TRIES && (!armed.player || (p.level === 0 && inWilderness(p.z)))) {
             armed[armed.player ? 'coming' : 'asked'] = { clock: armed.clock, at: p.playtime, tile, save: p.save(false).slice() };
-            (armed.player ? attack : strike)(p);
+            if (armed.player) attack(p);
+            else strike(p, armed.leave ? p.levels[HITPOINTS]! - armed.leave : LETHAL);
         }
     }
 }
@@ -506,10 +510,10 @@ async function installFromEngine(engineRoot: string, port: number) {
         const { PlayerQueueType } = await load('src/engine/entity/PlayerQueueRequest.ts') as { PlayerQueueType: { STRONG: number } };
         const cycle = World.cycle!;
         World.cycle = function () {
-            if (deaths.size) deathTick(standing(World) as unknown as MortalPlayer[], p => {
+            if (deaths.size) deathTick(standing(World) as unknown as MortalPlayer[], (p, damage) => {
                 const hit = scripts.getByName('[queue,damage_player]');
                 if (!hit) throw Error('the engine has no queue script damage_player');
-                (p as unknown as { enqueueScript(script: unknown, type: number, delay: number, args: number[]): void }).enqueueScript(hit, PlayerQueueType.STRONG, 0, [LETHAL]);
+                (p as unknown as { enqueueScript(script: unknown, type: number, delay: number, args: number[]): void }).enqueueScript(hit, PlayerQueueType.STRONG, 0, [damage]);
             }, p => armAttacks(p.username, p.playtime, [killerAt(p)]), p => attackRuns(p.username).at(-1)?.end ?? null, (p, [x, z, level]) => {
                 const ground = World as unknown as { gameMap: { getZone(x: number, z: number, level: number): { getAllObjsUnsafe(): Iterable<{ x: number; z: number; receiver64: bigint; isActive: boolean }> } }; removeObj(obj: unknown, duration: number): void };
                 const own = (p as unknown as { hash64: bigint }).hash64;

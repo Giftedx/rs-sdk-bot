@@ -24,6 +24,12 @@ test('a row that ended with a death is not entered again, except after a planned
     expect([[failed, 'RESULT fail Error: PLAN_ROW_STEP_FAILED'], [failed, 'connect ETIMEDOUT 1.2.3.4:443']].map(l => endedByDeath(l))).toEqual([true, false]);
 });
 
+test('a planned hit has no death line, so each step that failed for good ends the play', () => {
+    const failed = 'RESULT fail Error: PLAN_ROW_STEP_FAILED plan-64-slayer-99: scripts/route/slayer-training.ts 99: RESULT fail Slayer Error: Slayer hunt stopped';
+    expect([{ kind: 'hit', leave: 1 } as const, undefined].map(how => endedByDeath([failed], how))).toEqual([true, false]);
+    expect(endedByDeath([failed, 'connect ETIMEDOUT 1.2.3.4:443'], { kind: 'hit', leave: 1 })).toBe(false);
+});
+
 describe('parseCutArgs', () => {
     test('splits the cut from the run-module arguments', () => {
         expect(parseCutArgs(['aiob_7', '--cut-tick', '120', '--cut-tasks', '2', ...row], bench))
@@ -174,6 +180,7 @@ describe('a death in a row', () => {
         const how = (...words: string[]) => parseCutArgs(['aiob_7', '--cut-tick', '90', ...words, '--row', 'waterfall'], env);
         expect(how('--cut-die', '--die-how', 'again:60').how).toEqual({ kind: 'again', ticks: 60 });
         expect(how('--cut-die', '--die-how', 'player').how).toEqual({ kind: 'player' });
+        expect(how('--cut-die', '--die-how', 'hit:1').how).toEqual({ kind: 'hit', leave: 1 });
         expect(how('--cut-die').how).toBeUndefined();
         expect(() => how('--cut-die', '--die-how', 'again')).toThrow('--die-how takes');
         expect(() => how('--die-how', 'stuck')).toThrow('needs --cut-die');

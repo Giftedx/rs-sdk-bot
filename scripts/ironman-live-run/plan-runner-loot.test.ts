@@ -1215,12 +1215,13 @@ describe('the first decision of a row after a session with no confirmed logout',
             expect(played.said('DEATH').map(l => JSON.parse(l.slice('DEATH row '.length)).end)).toEqual(['passed']);
         }, 20_000);
 
-        test('Monkey Madness and Rune Mysteries come again, because they go on after the quest', () => {
+        test('a quest comes again when its script goes on after the quest', () => {
             const done = (names: string[]) => ({ skills: {}, coins: 0, completeQuests: new Set(names) }) as AccountView;
             const quest = (name: string, text: string) => questOver({ quest: name, text } as RowStep, done([name.toLowerCase()]));
             expect(quest("Witch's Potion", 'scripts/aio-quester.ts cook-job hetty CAP=6000')).toBe(true);
             expect(quest('Monkey Madness', 'scripts/aio-quester.ts mm QUEST_X=1')).toBe(false);
             expect(quest('Rune Mysteries Quest', 'scripts/aio-quester.ts runemysteries')).toBe(false);
+            expect(quest('Desert Treasure', 'scripts/aio-quester.ts treasure')).toBe(false);
             expect(questOver({ quest: 'Romeo & Juliet', text: 'scripts/aio-quester.ts sweep rj' } as RowStep, done([]))).toBe(false);
         });
 

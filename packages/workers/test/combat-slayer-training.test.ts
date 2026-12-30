@@ -445,8 +445,10 @@ test('the cavern exit teleports with a law and five air runes, and the last kill
     expect(dagannothRestockDue(49, [], 1)).toBe(true);
     // The eat level is up while food is left beyond the way out, and low Hitpoints with food do not end the run.
     expect([[{ id: 329, count: 3 }], [{ id: 329, count: 2 }], []].map(dagannothEatAt)).toEqual([60, undefined, undefined]);
-    expect([17, 10, 9].map(hp => slayerHpSpent(hp, [{ id: 329, count: 1 }]))).toEqual([false, false, true]);
-    expect([20, 19].map(hp => slayerHpSpent(hp, []))).toEqual([false, true]);
+    expect([17, 10, 9].map(hp => slayerHpSpent(hp, [{ id: 329, count: 1 }], false))).toEqual([false, false, true]);
+    expect([20, 19].map(hp => slayerHpSpent(hp, [], false))).toEqual([false, true]);
+    // The HP floor of the session eats or leaves, so a hit that leaves 1 Hitpoint does not end the run.
+    expect([slayerHpSpent(1, [{ id: 329, count: 1 }], true), slayerHpSpent(1, [], true)]).toEqual([false, false]);
 });
 
 test('a camp with no food left is left at the line of the HP floor, and after an altar trip when the rest of the task needs food', () => {
