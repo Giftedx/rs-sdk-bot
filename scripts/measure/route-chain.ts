@@ -246,7 +246,7 @@ type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; end
 async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
-  process.env.BENCH_SEED = String(seed);
+  process.env.BENCH_SEED = process.env.RNG_SEED ?? String(seed);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';
   const setKeys = sets.map(kv => kv.split('=')[0]!);
@@ -426,7 +426,7 @@ export const traceEnv = (dir: string): Record<string, string> =>
 async function benchSegmentSubprocess(o: { deadline?: number; key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
   let pid: number | undefined;
   const read = async () => {
-    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
+    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', process.env.RNG_SEED ?? String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
       cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
       env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? traceEnv(resolve(root, o.traceDir)) : {}) },
     });
