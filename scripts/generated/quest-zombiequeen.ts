@@ -342,6 +342,8 @@ try {
         if (!upper()) await q.walk('to rubble up', [{ x: RUBBLE_DN.x + 1, z: RUBBLE_DN.z, tol: 1 }]);
         if (!upper()) await act('rubble up', () => { const r = rubble(); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() > 9340, 20, 4);
         await q.walk('to falls', [{ x: FALLS.x - 2, z: FALLS.z, tol: 2 }]);
+        // A fall into the river took 32 Hitpoints at once.
+        await q.feedTo(60, 'falls');
         q.planLowHp(true);
         try {
             await act('falls', () => q.opLoc(loc(FALLS), 2), [/follow the path/i], () => z() < 4000, 25, 4);

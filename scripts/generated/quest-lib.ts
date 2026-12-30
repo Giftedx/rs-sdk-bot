@@ -767,11 +767,13 @@ const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
     return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
 };
 
-export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number | ((maxHp: number) => number); food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
     const EAT_AT = opts.eatAt ?? defaultEatAt;
+    // feedTo lifts the line of the eater for the length of its wait.
+    let feedLine = 0;
     // Preferred food IDs come first; remaining edible foods act as fallback unless strictFood is set or food is empty.
     // quest-sweep marks the preset's edible ingredients on the session (questReserved), and reservedFood adds script reserves.
     const FOOD = resolveQuestFood(opts.food, opts.strictFood);
@@ -997,7 +999,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         else if (sustainAteAt === at) sustainAteAt = -100;
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
-    }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
+    }},{food:FOOD,eatAt:(max:number)=>Math.max(feedLine,typeof EAT_AT==='function'?EAT_AT(max):EAT_AT),reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
     // A give into a full pack drops the rest on the player's tile; talk() and step() take it back (overflow-pickup.ts).
     const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow() });
     let lastHp = hp();
@@ -1116,6 +1118,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // bread the sweep stages (sweep-plan MEALS) count as food even when the quest's list names only fish.
     const meal = () => selectQuestFood(st(), { food: FOOD, eatAt: Number.MAX_SAFE_INTEGER, reserved: reservedNow() });
     const foodLeft = (): boolean => !!meal();
+    // Before a step that can hit hard: eat to `goal` Hitpoints while the pack has food. It costs no tick at or above the goal.
+    const feedTo = async (goal: number, label: string): Promise<void> => {
+        const to = Math.min(goal, maxHp()), from = hp(), at = T(), done = () => stats.died || hp() >= to || !foodLeft();
+        if (done()) return;
+        feedLine = to - 1;
+        try { await waitUntil(s, done, { timeoutTicks: 40, signal: sustain.aborted }); } finally { feedLine = 0; }
+        console.log(`QUEST_FEED ${JSON.stringify({ label, from, to: hp(), goal: to, food: foodLeft(), ticks: T() - at })}`);
+    };
     let retreating = false, lastHitAt = -1;
     // A step whose content takes the bot to low hitpoints with no harm (Koschei in The Fremennik Trials ends at 0 hp
     // and the trial passes) switches the retreat off for its length.
@@ -2056,6 +2066,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, spareCast, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
+        feedTo,
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };
 }
