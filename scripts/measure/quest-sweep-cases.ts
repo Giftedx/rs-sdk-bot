@@ -10,7 +10,7 @@ import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
 import { DESERT_QUEST_CASES } from './desert-quest-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, planRowSpec, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -1813,17 +1813,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_LAW_PLAN .*"buy":95\b/m.test(s) && new RegExp(`^MM_TRAVEL_RUNES .* bought=${mode === 'empty' ? 0 : 95} `, 'm').test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
-    // The row of the `next` order at that start with no law, while other players hold Lundail's law shelf at 0: its law step
-    // waits logged out in the cellar for three laws (plan-stages.ts MM_LAW_STEP), and the quest leaves with them.
-    { key: 'extra:mm-row-law-fetch', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
-      engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:563=0' },
-      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness', 'IRONMAN_PLAN_ACCOUNT=NextSafe'],
+    // The law and quest steps of the row with the cut tutab-laws at that start with no law, on a Lundail shelf of three
+    // (plan-stages.ts MM_LAW_STEP). 'none' leaves the law step out: the way out is then the tunnel of the skeletons.
+    ...(['fetch', 'none'] as const).map((mode) => ({
+      key: `extra:mm-laws-${mode}`, script: 'scripts/chain.ts', preset: 'quest_mm', timeoutMs: 1_200_000, engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:563=3' },
+      scriptArgs: (planRowSpec('monkey-madness', ['lundail-runes', 'monkey-madness'], ['tutab-laws']) as { steps: { text: string }[] }).steps.map(step => step.text)
+        .filter(text => text.includes('aio-quester.ts mm ') || (mode === 'fetch' && text.includes('lundail-laws.ts'))),
       presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
         varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 }, coins: 0,
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
         bank: [[556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: s => /^PLAN_ROW_DONE /m.test(s) && /law shelf is drained: 0 laws of 3 \(wait_offline=900\)/.test(s) && /^LUNDAIL_LAWS .*"laws":3,"short":0,/m.test(s)
-        && (s.match(/QUEST_TELEPORT .*(varrock|lumbridge)_teleport/g) ?? []).length >= 3 },
+      pass: (s: string) => (mode === 'fetch' ? /ok=2 failed=0/ : /ok=1 failed=0/).test(s) && (mode === 'none' || (/LUNDAIL_LAWS .*"laws":3,"short":0,/.test(s)
+        && (s.match(/QUEST_TELEPORT .*(varrock|lumbridge)_teleport/g) ?? []).length >= 3)) }) as BenchCase),
     // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has 65 laws, 'none' has
     // the bank of live Haggisnt, who came there with 1.
     ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
