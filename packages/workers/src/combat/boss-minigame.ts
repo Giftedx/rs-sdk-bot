@@ -224,6 +224,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         let reason = '';
         let lastHp = hp();
         let hits = 0;
+        /** The last ticks before a large hit: tick, prayer, own tile, dragon and its animation. */
+        const trail: string[] = [];
         const off = s.onTick(() => {
             const curHp = hp();
             const p = me();
@@ -238,6 +240,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                     `${camp.label} hit t=${s.tick() - start} hp=${lastHp}->${curHp} at=${p?.worldX},${p?.worldZ} pray=${praying() ? 1 : 0} by=${JSON.stringify((st()?.nearbyNpcs ?? []).filter(n => Number.isInteger(own) && n.targetIndex === 32768 + own!).map(n => `${n.name}@${swTile(n).x},${swTile(n).z}`))}`,
                 );
             }
+            if (lastHp - curHp >= 10 && trail.length) console.log(`${camp.label} trail ${trail.join(' ')}`);
             lastHp = curHp;
             hpMin = Math.min(hpMin, curHp);
         });
@@ -448,6 +451,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 breathAt = s.tick();
             }
             breathing = on;
+            trail.push(`${s.tick() - start}:${praying() ? 'P' : '-'}${guarding ? 'g' : '-'}@${me()?.worldZ}/${n ? `${swTile(n).z}a${n.animId}` : 'none'}`);
+            if (trail.length > 12) trail.shift();
             if (on && breathAt === s.tick() && !praying() && camp.prayFight) console.log(`${camp.label} breath without the prayer t=${s.tick() - start} period=${period} points=${points()}`);
             // On each tick, also while the fight loop eats or drinks.
             if (guarding && pulse?.tick()) cut = true;
