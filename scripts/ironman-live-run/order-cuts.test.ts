@@ -12,7 +12,7 @@ import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, c
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { mostShopPrice } from '../../packages/workers/src/market/shop-price';
@@ -20,7 +20,6 @@ import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
 import { feudNeeds } from '../../packages/workers/src/quest/feud';
-import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
@@ -531,7 +530,7 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
-                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)![1]!)).toBe(true);
+                expect([s.text, resumableQuestOf(s.text) !== undefined]).toEqual([s.text, true]);
             }
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
@@ -543,6 +542,9 @@ describe('the cuts of an account order', () => {
         for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving', 'legends', 'dwarfcannon', 'sweep doric', 'sweep imp', 'cook-job hetty']) {
             expect([quest, afterFailure(step(quest), 1), afterFailure(step(quest), 2)]).toEqual([quest, 'again', 'stop']);
         }
+        // The Restless Ghost runs its own script, which reads the journal and the worn amulet.
+        const ghost = played.find(s => s.text.startsWith('scripts/generated/quest-priest.ts '))!;
+        expect([afterFailure(ghost, 1), afterFailure(ghost, 2)]).toEqual(['again', 'stop']);
         // A quest with no resume stage and the supply steps of a quest keep one try.
         for (const quest of ['arrav', 'hero', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
         expect(played.map(s => s.text)).toEqual(steps(without).map(s => s.text));

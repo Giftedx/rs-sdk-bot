@@ -972,7 +972,8 @@ export function crestPrepStageNeeds(stage: number, jewelleryMade = false): Crest
     if (stage >= 11) {
         return { complete: true, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 0 };
     }
-    const jewellery = stage < 6 && !jewelleryMade;
+    // Avan takes the ring and the necklace at 7 -> 8 (resume.ts crestSpent). A death before that takes them from the pack.
+    const jewellery = stage < 8 && !jewelleryMade;
     return {
         complete: false,
         needFish: stage < 3,

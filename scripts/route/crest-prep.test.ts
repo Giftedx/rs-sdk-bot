@@ -1521,7 +1521,10 @@ test('crestPrepStageNeeds skips already-spent items on resumed Family Crest stag
     expect(crestPrepStageNeeds(0)).toEqual({ complete: false, needFish: true, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
     expect(crestPrepStageNeeds(3)).toEqual({ complete: false, needFish: false, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
     expect(crestPrepStageNeeds(5, true)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 2 });
-    expect(crestPrepStageNeeds(6)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 2 });
+    // A death at 6 or 7 takes the ring and the necklace: the bars and the rubies are needed again.
+    for (const stage of [6, 7]) expect(crestPrepStageNeeds(stage)).toEqual({ complete: false, needFish: false, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
+    expect(crestPrepStageNeeds(8)).toMatchObject({ needBars: false, needRubies: false, needMoulds: false });
+    expect(crestPrepStageNeeds(6, true)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 2 });
     expect(crestPrepStageNeeds(10)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 1 });
     expect(crestPrepStageNeeds(11)).toEqual({ complete: true, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 0 });
 });

@@ -403,7 +403,8 @@ function goodsStart(save: string, seed: number, id: string): string {
   const goods = decodeGoods(process.env.ROUTE_GOODS ?? '', id);
   const raw = readFileSync(save);
   writeFileSync(copy, withGoods(raw, goods));
-  writeSeenGoods(copy, { quests: questsOfSave(raw), ...goods });
+  // As in seenStart: an account with an empty bank has seen none.
+  if (goods.bank.length) writeSeenGoods(copy, { quests: questsOfSave(raw), ...goods });
   // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
   writePracticeShops(copy, savedShops(existsSync(shops) ? shops : undefined));
@@ -425,7 +426,7 @@ export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
  *  and a row with no bank view plans other coin and shop steps. The save of a new account is empty. */
 export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'probes', `seed-${seed}`)): string {
   const raw = readFileSync(save), goods = raw.length ? goodsOfSave(raw) : null, shops = save + '.shops.json';
-  if (!goods) return save;
+  if (!goods?.bank.length) return save;
   const copy = join(out, 'seen-' + basename(save));
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, raw);

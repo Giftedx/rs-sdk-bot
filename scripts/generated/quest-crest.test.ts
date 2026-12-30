@@ -11,4 +11,16 @@ describe('Family Crest quest script', () => {
         expect(source).toContain('() => (q.pos()?.worldZ ?? 0) >= 9945, 8, 5');
         expect(source).not.toContain('(q.pos()?.worldZ ?? 0) >= 9944 || !q.shutAt(3105, 9944)');
     });
+
+    test('asks Caleb and Avan again for the pieces that a death took, before the pieces are joined', () => {
+        const source = readFileSync('scripts/generated/quest-crest.ts', 'utf8');
+        for (const [label, file] of [['caleb piece', 'crest_caleb'], ['avan piece', 'crest_man']] as const) {
+            const server = readFileSync(`vendor/rs-sdk/server/content/scripts/quests/quest_crest/scripts/${file}.rs2`, 'utf8');
+            const options = [.../@multi2\([^)]*I have lost[^)]*\)/.exec(server)![0].matchAll(/"([^"]*)"/g)].map(m => m[1]!);
+            const [, body, flags] = new RegExp(`q\\.talk\\('${label}', \\S+, \\[/((?:[^/])+)/(i)\\]`).exec(source)!;
+            expect(options.filter(o => new RegExp(body!, flags).test(o))).toEqual([options[1]!]);
+        }
+        const join = source.indexOf("q.step('join crest'");
+        expect(source.lastIndexOf('for (const lost of lostPieces()) await lost();', join)).toBeGreaterThan(source.indexOf("q.milestone('piece');"));
+    });
 });

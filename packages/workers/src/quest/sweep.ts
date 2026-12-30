@@ -276,6 +276,7 @@ import {
 import { TREUS_LONG_DAMAGE, treusMealsShort, treusTopUp } from './treus';
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
+import { regicideGathers } from './regicide-place';
 import { withOwnedCrestMoulds } from './sweep-needs';
 import { staffWieldable, withCastStaff } from './cast-staff';
 import { passingSlots, passingWithdraw } from './passing-stops';
@@ -2461,7 +2462,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withPassBow(withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged')), ownedAll, baseLevel);
-            if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'), resumed?.stage);
+            if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'), regicideGathers(resumed?.stage ?? 0, (id) => countItems(ownedAll, id)) ? 0 : resumed?.stage);
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
                 const spearPlan = withOwnedTbwtSpear(base, food, pack(), rows());

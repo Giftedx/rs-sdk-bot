@@ -3,7 +3,7 @@
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
 import { holdSessionEater } from '../sustain';
-import { waitTicks } from '../ticks';
+import { waitTicks, waitUntil } from '../ticks';
 import type { BankStock, TripPlan } from '../trip';
 import type { WalkOptions, Walker } from '../walk-leg';
 import type { Account, Tile, World } from '../world';
@@ -128,6 +128,30 @@ export function foodToTake(stock: BankStock, needHeal: number, freeSlots: number
         want[row.name] = take; left -= take * row.heal; room -= take;
     }
     return left <= 0 ? want : null;
+}
+
+// One Hitpoint comes back in 100 ticks (login.rs2 health_regen). A longer wait than REST_HP Hitpoints costs more than
+// other work of the account, so the walk stays refused.
+const REGEN_TICKS = 100, REST_HP = 2;
+
+// Waits until natural regeneration gives the `needHeal` Hitpoints that a refused walk is short of, for an account with
+// no food in reach: a 10 HP account that one rat bit stands before each walk past a bear with 9. False when the
+// maximum Hitpoints do not reach that far, or when a hit lands during the wait.
+export async function restBeforeWalk(s: Walker, needHeal: number, stop: () => boolean = () => false): Promise<boolean> {
+    const life = () => s.sdk.getState()?.player as { hp?: number; maxHp?: number } | undefined;
+    const from = life()?.hp ?? 0, target = from + needHeal;
+    if (from <= 0 || needHeal > REST_HP || target > (life()?.maxHp ?? 0)) return false;
+    console.log(`WALK_DANGER ${JSON.stringify({ action: 'rest', hp: from, until: target })}`);
+    const timeoutTicks = needHeal * REGEN_TICKS + 5, end = s.tick() + timeoutTicks;
+    let last = from, over = false;
+    // A lost connection ends waitUntil: no tick and no Hitpoint comes after it.
+    await waitUntil(s, () => {
+        const hp = life()?.hp ?? 0;
+        over = stop() || hp < last || s.tick() >= end;
+        last = hp;
+        return over || hp >= target;
+    }, { timeoutTicks });
+    return !over && last >= target;
 }
 
 // Takes food at the nearest bank that a walk reaches, then walks to `to`. `go` is goTo (walk/goto.ts); both walks run
