@@ -81,6 +81,20 @@ describe('Throne of Miscellania resume', () => {
         expect(resume.held!(81)).toEqual([3897, 3898]);
     });
 
+    test('a stop after Derrik asks for no item that the nib or the pen took', () => {
+        const misc = readFileSync(join(REPO_ROOT, DIR, 'scripts/derrik.rs2'), 'utf8') + readFileSync(join(REPO_ROOT, DIR, 'scripts/misc_quest.rs2'), 'utf8');
+        expect(misc).toMatch(/inv_del\(inv, iron_bar, 1\);\s+inv_add\(inv, misc_giant_nib, 1\);/);
+        expect(misc).toMatch(/inv_del\(inv, misc_giant_nib, 1\);\s+inv_setslot\(inv, last_useslot, misc_giant_pen, 1\);/);
+        const spent = (stage: number, ...held: number[]) => {
+            const r = resumeStart(QUEST_RESUME.misc!, '', stage, { here: { x: 2517, z: 3864, level: 0 }, held: id => Number(held.includes(id)), varp: () => 0 });
+            return r.kind === 'resume' ? r.spent : r;
+        };
+        expect(spent(81)).toEqual([2472, 841, 1635]);
+        expect(spent(81, 3897)).toEqual([2472, 841, 1635, 2351]);
+        expect(spent(81, 3898)).toEqual([2472, 841, 1635, 2351, 1511]);
+        expect(spent(71, 3897)).toEqual([2472, 841, 1635]);
+    });
+
     test('a stop inside the courting goes on at the first step that the server did not count', () => {
         const varbits = new Map<string, { varp: number; bit: number }>();
         const varps = { misc_varbit_1: 361, misc_varbit_3: 363 } as Record<string, number>;

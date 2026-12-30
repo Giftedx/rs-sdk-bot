@@ -401,11 +401,14 @@ export function miscCourted(step: keyof typeof MISC_COURT, varp: ReadVarp, n = 0
     const base = Math.floor((((varp(361) ?? 0) >>> 25) & 0x7f) / 10);
     return base > s.base || (base === s.base && s.bit !== undefined && (((varp(363) ?? 0) >>> (s.bit + n)) & 1) === 1);
 }
-// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty. Held:
+// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty.
+// At 80 the journal does not show Derrik's work, so the item tells it: the nib took the bar (derrik.rs2), and the pen the nib and the logs (misc_quest.rs2). Held:
 // the item that each peace stage hands on (prince_brand.rs2, advisor_ghrim.rs2, queen_sigrid.rs2, derrik.rs2).
-export function miscSpent(stage: number, _held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
+export function miscSpent(stage: number, held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
     if ((stage % 10 & MISC_AGREED) === 0) return varp ? [...(miscCourted('flowers', varp) ? [2472] : []), ...(miscCourted('bow', varp) ? [841] : [])] : [];
-    return stage >= 90 ? [2472, 841, 1635, 2351, 1511] : [2472, 841, 1635];
+    const has = (id: number) => stage >= 80 && (held?.(id) ?? 0) > 0;
+    const pen = stage >= 90 || has(3898);
+    return [2472, 841, 1635, ...(pen || has(3897) ? [2351] : []), ...(pen ? [1511] : [])];
 }
 export function miscHeld(stage: number): readonly number[] {
     const quest = stage - (stage % 10);
