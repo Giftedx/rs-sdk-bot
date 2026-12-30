@@ -24,7 +24,7 @@ import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
@@ -535,7 +535,15 @@ try {
             const walkMeals = dragonWalkMeals(top - q.hp(), heal);
             const meals = dragonSailingMeals(stock, occupied, walkMeals);
             if (walkMeals) walkFeed = { goal: q.hp() + walkMeals * heal };
-            if (!(await withdrawBatchFast(q.s, [...runes, ...meals], undefined, { requireObservation: true })).ok) await q.fail('Draynor meals unobserved');
+            const want = [...runes, ...meals], before = q.inv().map((i: any) => ({ id: i.id, count: i.count }));
+            const got = await withdrawBatchFast(q.s, want, undefined, { requireObservation: true });
+            if (!got.ok) {
+                // A late answer or a closed bank: look again and take what is missing. The healing check below decides if the ship sails.
+                await openDraynor();
+                const missing = sailingShort(want, before, q.inv(), q.s.sdk.getState()?.bank?.items ?? []);
+                const again = !missing.length || (await withdrawBatchFast(q.s, missing, undefined, { requireObservation: true })).ok;
+                console.log('DRAGON_SAIL_AGAIN ' + JSON.stringify({ want, first: got, missing, ok: again }));
+            }
             await q.s.bot.closeBank();
             const effective = q.hp() + totalAvailableHeal(q.inv(), food);
             console.log('DRAGON_SAIL ' + JSON.stringify({ meals, runes, effective, walkMeals }));
