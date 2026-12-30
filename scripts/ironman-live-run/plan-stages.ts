@@ -21,11 +21,13 @@ import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { CAMP_START_ARROWS } from '../../packages/workers/src/market/iron-arrow-supply';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_VARROCK_CASTS } from '../../packages/workers/src/quest/mm-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
+import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
@@ -76,6 +78,9 @@ export interface RowStep {
     /** The teleports that follow a rune visit, in their order (component names of teleports.json). Enough laws skip the visit
      *  only when the other runes pay these casts too (plan-row-live.ts castsLost). */
     casts?: readonly string[];
+    /** The elemental runes that the rows up to the next rune shop cast. The runner gives the step those that the account lacks
+     *  (plan-row-live.ts kitRunesStep). */
+    runesNeeded?: Readonly<Record<number, number>>;
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
@@ -176,6 +181,10 @@ export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_ar
  * Karamja for one: 746 ticks live (WeeHaggis), against 224 to 322 with the vial (run 51855714391).
  */
 export const SHILO_VIALS = 3;
+/** The empty vial of the Digsite Quest from Entrana, for an account that owns no vial, full or empty, and stands near Port
+ *  Sarim. It runs without a skip here, because a stopped trip can end on the island, which the walker cannot leave. */
+export const ENTRANA_VIAL_STEP: RowStep = { text: 'scripts/route/entrana-vial.ts', quest: 'Digsite Quest', skipIfStarted: 'Digsite Quest' };
+
 export const SHILO_VIAL_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Vial.of.water$ STOCK_TARGET=${SHILO_VIALS} STOP_AT_TARGET=1 MAX_ITEMS=${SHILO_VIALS} MAX_SPEND=60 FLOAT=60 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy obli 600`,
     skipIfQuest: 'Watch Tower', skipIfOwnedIds: [227], skipIfOwnedMin: SHILO_VIALS, needsCoins: 60,
@@ -223,9 +232,27 @@ export const ARROWS_OWN_GOAL = 1_000;
 const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
-/** The bars of an order that ends Magic with its quests and so smiths no splash kit: Death Plateau, Troll Romance and Throne
- *  of Miscellania take one each, and one is spare. */
-const QUEST_IRON_BARS = 4;
+/** The iron bars that a quest takes from the bank, by the worker of its step: the spikes of Death Plateau, the sled of Troll
+ *  Romance, the weather vane of One Small Favour and the pen nib of Throne of Miscellania. No shop sells a bar. Desert
+ *  Treasure and The Knight's Sword smelt their own (smith-unlock.ts). */
+const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
+    { step: / sweep death\b/, quest: 'Death Plateau', bars: 1 },
+    { step: / sweep trolllove\b/, quest: 'Troll Romance', bars: 1 },
+    { step: /\/quest-favour\.ts\b/, quest: 'One Small Favour', bars: 1 },
+    { step: / sweep misc\b/, quest: 'Throne of Miscellania', bars: 1 },
+];
+/** The bars that the Smithing row banks in an order that ends Magic with its quests and so smiths no splash kit. */
+const QUEST_IRON_BARS = IRON_BAR_QUESTS.reduce((n, q) => n + q.bars, 0);
+/** The iron bars that `row` and the rows after it in the order still take for quests. `done` holds quest names in lower case. */
+export function laterIronBars(row: string, order: readonly string[], cuts: readonly string[] = [], done?: ReadonlySet<string>): number {
+    const at = order.indexOf(row);
+    if (at < 0) return QUEST_IRON_BARS;
+    const texts = order.slice(at).flatMap(id => {
+        const spec = planRowSpec(id, order, cuts);
+        return spec && 'steps' in spec ? spec.steps.map(s => s.text) : [];
+    });
+    return IRON_BAR_QUESTS.filter(q => !done?.has(q.quest.toLowerCase()) && texts.some(t => q.step.test(t))).reduce((n, q) => n + q.bars, 0);
+}
 // Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
 const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
@@ -1102,6 +1129,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             // Digsite drops other items when the pack fills. Al Kharid is on the walk north from the desert.
             { text: 'scripts/aio-logistics.ts bank-all 3269 3167 0', quest: 'Digsite Quest', needsFreeSlots: 0, needsPackClearOf: [2347, BALL_OF_WOOL] },
+            ENTRANA_VIAL_STEP,
             sweep('dig', 'Digsite Quest', PASSING_STOPS),
         ],
         evidence: 'research/quest-points-board.md Digsite; redberry stop extra:dig-to-varrock-redberries against extra:dig-to-varrock-plain',
@@ -1205,7 +1233,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:arrows-own (the owned parts made into arrows, Lowe iron arrows bought for the rest; Draynor shafts, Gerrant or Lumbridge feathers and own iron bars for what the shelf or the coins leave short)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
-            if (arrows < IRON_ARROW_NEED) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
+            // With no bar to spare for arrowtips the row ends below the need, and the dragon camp buys the rest.
+            if (arrows < IRON_ARROW_NEED && (arrows < CAMP_START_ARROWS || bankedCount(after, IRON_BAR) > QUEST_IRON_BARS)) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
         },
     },
     'ranged-dragons': {
@@ -1886,6 +1915,32 @@ const LATE_CASTS: Readonly<Record<string, readonly string[]>> = {
     'qp-free-late': teleports('varrock varrock varrock varrock lumbridge lumbridge lumbridge lumbridge lumbridge ardougne'),
     'dwarf-cannon': teleports('camelot falador camelot ardougne falador camelot falador varrock lumbridge falador camelot falador camelot falador'),
 };
+/** The teleports of the rows between the kit step and craft-flax, whose TELEGRAB_AIR_STEP passes Betty, in the order of the plan
+ *  (hosted run 52701808460, seed 24; seeds 11, 17 and 21 cast the same 207 air runes). */
+const EARLY_CASTS: Readonly<Record<string, readonly string[]>> = {
+    'fish-3t-shilo': teleports('lumbridge lumbridge lumbridge'),
+    'smith-15-unlock': teleports('falador'),
+    'knights-sword': teleports('falador falador falador falador falador varrock'),
+    'grand-tree': teleports('varrock varrock varrock lumbridge'),
+    'monkey-madness': teleports('lumbridge lumbridge lumbridge'),
+    'wc-3t-draynor': teleports('lumbridge'),
+    'dig-site': teleports('varrock varrock varrock lumbridge'),
+    'mine-zoo-iron': teleports('camelot'),
+    'cook-catherby': teleports('camelot'),
+    'dragon-slayer': teleports('varrock falador falador falador lumbridge camelot camelot'),
+    'merlins-crystal': teleports('varrock falador falador camelot camelot'),
+    'holy-grail': teleports('falador falador lumbridge camelot camelot camelot camelot camelot'),
+    'qp-early-xp': teleports('varrock varrock varrock varrock varrock falador falador falador lumbridge camelot camelot'),
+    'qp-mid-skilling': teleports('varrock lumbridge camelot camelot'),
+};
+/** The runes that `order` casts from imp-catcher to craft-flax and that Betty sells, with the fires of the Superheat casts. */
+export function earlyRunesNeeded(order: readonly string[]): Record<number, number> {
+    const end = order.indexOf('craft-flax'), rows = order.slice(order.indexOf('imp-catcher') + 1, end < 0 ? undefined : end);
+    const need: Record<number, number> = rows.includes('knights-sword') ? { 554: 4 * EARLY_SMITHING_RUNES[561]! } : {};
+    for (const comp of rows.flatMap(row => EARLY_CASTS[row] ?? []))
+        for (const [id, n] of Object.entries(spellRunes(comp)!)) if (Number(id) !== LAW_RUNE) need[Number(id)] = (need[Number(id)] ?? 0) + n;
+    return need;
+}
 /** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
@@ -2301,6 +2356,9 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // Others buy at Lundail too: two of seven runs left him with 62 and 96 airs, and then walked the way of each later teleport.
+    if (row === 'imp-catcher' && cuts.includes('early-lundail') && order.slice(0, order.indexOf(row)).includes('lundail-runes'))
+        spec = { ...spec, steps: spec.steps.map(s => (s.text.includes(' FISH_KIT_ONLY=') ? { ...s, runesNeeded: earlyRunesNeeded(order) } : s)) };
     const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
     if (ends.length && row === lastRowOf(order, cuts)) {
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.

@@ -14,7 +14,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     for (const i of init.prayers ?? []) active[i] = true;
     let tick = 0, timer: number | null = active.some(Boolean) ? 5 : null;
     const w = {
-        plane: 0, dead: false,
+        plane: 0, dead: false, maxHp: undefined as number | undefined,
         active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
         interaction: null as string | null, ground: [] as { id: number; x: number; z: number }[], most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0, hp: undefined as number | undefined,
         holds: false, busyUntil: -1, lost: 0,
@@ -24,7 +24,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const listeners = new Set<() => void>();
     const client = { selfSlot: 7, executeBotAction(a: any) { inbox.push(a); return { success: true }; } };
     const state = () => ({ tick,
-        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, hp: w.hp, isDead: w.dead, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
+        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, hp: w.hp, maxHp: w.maxHp, isDead: w.dead, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
         nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, groundItems: w.ground, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
@@ -3185,6 +3185,78 @@ test('a meal that holds the player leaves no hit of three guards open after the 
         // The guards hit 30 times. The first bite can come before the prayer: at most the 3 hits of its delay are open.
         expect({ loopFirst, walk, shown, hits: r.hits, open: r.open <= 3, lost: r.lost }).toEqual({ loopFirst, walk, shown, hits: 30, open: true, lost: 0 });
     }
+});
+
+test('a potion or a crossing that holds the player starts behind the prayer when an NPC can come in reach meanwhile', () => {
+    const play = (gap: number, action: object, points = 98, targetIndex = -1): number[] => {
+        const { w, s, advance } = world({ level: 99, points });
+        w.holds = true;
+        w.hp = 90;
+        w.pack.push({ id: 2229, slot: 0, count: 9, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] } as any);
+        w.locs = [{ id: 3921, x: w.x - 1, z: w.z }, { id: 3922, x: w.x - 6, z: w.z }] as any;
+        const guard = startPrayerGuard(s, { npcThreats: new Map([[49, { maxHit: 11 }]]) as any, hunters: new Map([[49, { range: 6, wander: 5, level: 122, tooStrong: true }]]) });
+        w.npcs = [{ ...cow(targetIndex), id: 49, name: 'Hellhound', size: 1, combatLevel: 122, distance: gap, x: w.x + gap, z: w.z }];
+        advance(2);
+        expect(on(w)).toEqual([]);
+        s.client.executeBotAction(action);
+        advance();
+        guard.stop();
+        return on(w);
+    };
+    const drink = { type: 'useInventoryItem', slot: 0, optionIndex: 1 };
+    const cross = (x: number, locId: number) => ({ type: 'interactLoc', locId, x, z: 3200, optionIndex: 1 });
+    expect([play(4, drink), play(4, drink, 40, 32768 + 7), play(4, drink, 40), play(9, drink)]).toEqual([[PROTECT.melee], [PROTECT.melee], [], []]);
+    // A loc that is some steps away holds the player later, and the guard sees more ticks before it.
+    expect([play(4, cross(3199, 3921)), play(4, cross(3194, 3922)), play(9, cross(3199, 3921))]).toEqual([[PROTECT.melee], [], []]);
+});
+
+// Three hits of the Iron Man route at 10 of 10 Hitpoints with the prayer off (Waterfall Quest).
+const FRAIL_NPCS = { npcThreats: new Map([[87, { maxHit: 1, attackRate: 4 }], [78, { maxHit: 3, attackRate: 4 }], [73, { maxHit: 2, attackRate: 4 }]]) as any,
+    hunters: new Map([[87, { range: 1, wander: 6, level: 6, tooStrong: true }], [78, { range: 2, wander: 8, level: 27, tooStrong: true }], [73, { range: 1, wander: 9, level: 13, tooStrong: true }]]) };
+test('with less than 20 full Hitpoints a rat is worth the points, before its first strike and below half of the points', () => {
+    const play = (points: number, targetIndex: number, hp: number, maxHp: number, gap = 2): number[] => {
+        const { w, s, advance } = world({ level: 47, points });
+        w.hp = hp; w.maxHp = maxHp; w.combat = 9;
+        const guard = startPrayerGuard(s, FRAIL_NPCS);
+        w.npcs = [{ ...cow(targetIndex), index: 5057, id: 87, name: 'Giant rat', size: 1, combatLevel: 6, distance: gap, tileX: w.x + gap, tileZ: w.z }];
+        advance(2);
+        guard.stop();
+        return on(w);
+    };
+    const ME = 32768 + 7;
+    // Tick 1835: 40 points, a hunter with no target. Tick 1929: 43 points, the rat has the player as its target.
+    expect([play(40, -1, 10, 10), play(43, ME, 10, 10), play(5, -1, 10, 10), play(5, ME, 19, 19)]).toEqual(Array(4).fill([PROTECT.melee]));
+    // A rat out of reach takes no points, and from 20 full Hitpoints the points come first.
+    expect([play(43, ME, 10, 10, 5), play(43, ME, 20, 20), play(43, -1, 20, 20), play(43, ME, 10, 20)]).toEqual([[], [], [], []]);
+});
+
+test('a search of a crate one tick after the swing of a bat starts behind the prayer', () => {
+    // [player x, z, then x, z of the bats 1540, 1538 and 1541 and of the zombie], ticks 1998 to 2011 of the record. The bats 1538
+    // and 1541 turn to the player on the swing of tick 2005, and the click goes out on tick 2006. The zombie hunts no one, but
+    // it is the nearest NPC in reach on that tick, so the guard looks at its max hit and not at the bats behind the player.
+    const ME = 32768 + 7, ticks = [[2537, 9555, 2542, 9557], [2539, 9555, 2542, 9557], [2541, 9555, 2542, 9557], [2542, 9557, 2542, 9557, 2541, 9565, 2539, 9565],
+        [2543, 9559, 2542, 9557, 2542, 9565, 2540, 9565], [2543, 9561, 2542, 9557, 2543, 9565, 2541, 9565, 2550, 9568], [2543, 9563, 2542, 9557, 2543, 9565, 2541, 9564, 2550, 9567],
+        [2545, 9565, 2542, 9557, 2543, 9564, 2541, 9564, 2551, 9566], [2547, 9566, 2542, 9557, 2543, 9564, 2541, 9565, 2551, 9566], [2548, 9566, 2542, 9557, 2544, 9564, 2542, 9565, 2551, 9566],
+        [2548, 9566, 2542, 9557, 2545, 9564, 2543, 9565, 2551, 9566], [2548, 9566, 2542, 9557, 2545, 9565, 2543, 9565, 2551, 9566], [2548, 9566, 2542, 9557, 2545, 9566, 2543, 9565, 2551, 9566],
+        [2548, 9566, 2542, 9557, 2546, 9566, 2544, 9565, 2551, 9566]];
+    const { w, s, advance } = world({ level: 47, points: 40 });
+    w.holds = true;
+    w.hp = w.maxHp = 10; w.combat = 9;
+    w.locs = [{ id: 1990, x: 2548, z: 9565 }] as any;
+    const guard = startPrayerGuard(s, FRAIL_NPCS), worn: number[][] = [];
+    ticks.forEach(([x, z, ...bats], i) => {
+        w.x = x!; w.z = z!;
+        w.npcs = [1540, 1538, 1541, 1542].flatMap((index, k) => bats[2 * k] === undefined ? [] : [{ ...cow(k % 3 && i >= 7 ? ME : -1), index, ...(k < 3 ? { id: 78, name: 'Giant bat', combatLevel: 27 } : { id: 73, name: 'Zombie', combatLevel: 13 }), size: 1,
+            tileX: bats[2 * k], tileZ: bats[2 * k + 1], distance: Math.max(Math.abs(bats[2 * k]! - x!), Math.abs(bats[2 * k + 1]! - z!)) }]);
+        w.events = i === 7 ? [{ tick: s.tick() + 1, type: 'damage_taken', damage: 0, sourceType: 'npc', sourceIndex: -1, targetType: 'player', targetIndex: -1 }] : [];
+        advance();
+        worn.push(on(w));
+        if (i === 8) s.client.executeBotAction({ type: 'interactLoc', locId: 1990, x: 2548, z: 9565, optionIndex: 1 });
+        // The search holds the player for four ticks.
+        if (i === 9) w.busyUntil = s.tick() + 4;
+    });
+    guard.stop();
+    expect(worn.slice(9)).toEqual(Array(5).fill([PROTECT.melee]));
 });
 
 test('a refused meal adds no delay, and a prayer button of the script in a delay changes no belief', async () => {

@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { onlySlashInPack, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { onlySlashInPack, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailRuneReport, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -149,6 +149,12 @@ test('a trip for natures alone waits until the shelf can hold them (live Haggisn
         expect(pays(0, 240, empty + 90 * 300 * 400)).toBe(false);
         expect(pays(0, 240, empty + 101 * 300 * 400 * 1.2)).toBe(true);
     } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('the trip reports the runes that came and the ones that are still short', () => {
+    // Run 52710924730: the shelf held 62 of 199 air runes, and the bank had 8.
+    expect(lundailRuneReport([{ id: 556, short: 199 }, { id: 554, short: 129 }], { 556: 8 }, { 556: 70, 554: 129 })).toEqual([
+        { id: 556, want: 199, bought: 62, short: 137, banked: 70 }, { id: 554, want: 129, bought: 129, short: 0, banked: 129 }]);
 });
 
 test('the trip reports the laws that came, not the laws that it asked for', () => {

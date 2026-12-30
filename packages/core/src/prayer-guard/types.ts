@@ -81,6 +81,8 @@ export interface ThreatAssessment {
     npc: any | null;
     /** `npc` has the player as its target. False for a hunter that can choose the player next. */
     attacks?: boolean;
+    /** The ticks after the next one in which the player can turn on no prayer: a meal, a potion, a crossing. */
+    held?: number;
     /** The sum of the max hits that can land in the next tick. Undefined when it is not known. */
     incoming?: number;
 }

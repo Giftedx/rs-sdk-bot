@@ -8,11 +8,11 @@ import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-l
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
@@ -445,6 +445,21 @@ describe('the cuts of an account order', () => {
         } finally {
             if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
         }
+    });
+
+    test('a row keeps the iron bars of the quests after it, wherever the order plays them', () => {
+        const order = loadIronmanAccountOrder('NextSafe')!, cuts = loadIronmanAccountCuts('NextSafe');
+        const kept = (row: string, done: string[] = [], of = order) => laterIronBars(row, of, cuts, new Set(done));
+        // Death Plateau, Troll Romance, One Small Favour and Throne of Miscellania.
+        expect(kept('arrows-own')).toBe(4);
+        expect(kept('arrows-own', ['death plateau'])).toBe(3);
+        expect(kept('rc-fire-yanille')).toBe(2);
+        expect(kept('qp-mid-late')).toBe(1);
+        expect(kept('qp-fenkenstrain')).toBe(0);
+        // The Troll quests before the arrows take no bar after them.
+        const moved = order.filter(id => id !== 'qp-troll-chain');
+        moved.splice(moved.indexOf('arrows-own'), 0, 'qp-troll-chain');
+        expect(kept('arrows-own', [], moved)).toBe(2);
     });
 
     test('Runecraft stands before Slayer in both next orders, because its row is the shorter one', () => {
@@ -936,6 +951,18 @@ describe('the cuts of an account order', () => {
         const run = (meals: [number, number][]) => stepDecision(step, view({ Slayer: 0 }, meals)).run;
         expect([run([]), run([[329, 1]]), run([[329, 1], [385, 1]]), run([[379, 6]])]).toEqual([true, true, false, false]);
         expect(texts('slayer-99', [])).not.toContain(step.text);
+    });
+    // Seeds 25 and 14 left Lundail with 70 and 115 airs, seed 17 with 83 fires, and seeds 21, 24 and 11 with enough (52701789325,
+    // 52701808460, 52699423396, 52699455071).
+    test('the kit step buys the runes at Betty that the casts up to craft-flax lack', () => {
+        const kit = (cuts: string[]) => (planRowSpec('imp-catcher', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        const step = kit(loadIronmanNextCuts());
+        expect(step.runesNeeded).toEqual({ 554: 99, 555: 16, 556: 207, 557: 13 });
+        const runes = (air: number, fire = 129) => /FISH_KIT_RUNES=(\S+)/.exec(kitRunesStep(step, view({}, [[556, air], [554, fire], [555, 30], [557, 13]])).text)?.[1];
+        expect([runes(70), runes(115), runes(208, 83), runes(208), runes(219)]).toEqual(['556:137', '556:92', '554:16', undefined, undefined]);
+        expect(kitRunesStep(step, null)).toBe(step);
+        // Without the early trip Lundail comes after this row.
+        expect(kit(['river-fish']).runesNeeded).toBeUndefined();
     });
     test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
         expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);

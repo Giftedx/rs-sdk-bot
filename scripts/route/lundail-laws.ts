@@ -141,6 +141,9 @@ export function lundailLawsBought(before: number, after: number, want: number): 
     const short = Math.max(0, want - after);
     return { bought: Math.max(0, want - before - short), short };
 }
+/** The other runes of a trip. `asked`: what it went for (`short` at its start). `stock`: the account at that time. */
+export const lundailRuneReport = (asked: readonly { id: number; short: number }[], stock: Readonly<Record<number, number>>, bank: Readonly<Record<number, number>>) =>
+    asked.map(r => ({ id: r.id, want: r.short, ...lundailLawsBought(stock[r.id] ?? 0, bank[r.id] ?? 0, (stock[r.id] ?? 0) + r.short), banked: bank[r.id] ?? 0 }));
 
 /**
  * Whether a bank outside the cellar starts a trip for these runes. Fewer than LUNDAIL_TOPUP_MIN natures alone do not pay for
@@ -433,7 +436,7 @@ if (import.meta.main) {
             }
         }
         const laws = lundailLawsBought(parsed.want - rawLawShort, bank[LAW] ?? 0, parsed.want);
-        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: laws.bought, laws: bank[LAW] ?? 0, short: laws.short, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
+        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: laws.bought, laws: bank[LAW] ?? 0, short: laws.short, runes: lundailRuneReport(runes, stock, bank) })}`);
         // A trip that went on after a stop can bank at Gundai, and then no bank is open here.
         if (!q.st()?.bank?.isOpen && !inLundailCellar(q.pos()) && packKeep.some((k) => q.cnt(k.id) < Math.min(k.amount, bank[k.id] ?? 0))) {
             await openBankChecked(handle, 'lundail laws pack', ARDOUGNE_NORTH_BANK);
