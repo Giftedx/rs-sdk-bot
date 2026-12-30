@@ -1253,13 +1253,16 @@ export function needsCampArrowWalk(held: number, xpShort: number | undefined): b
     return held < 100 + 40 * kills;
 }
 
-// Keep the configured arrow floor (default 100) for full trips and bone goals, while allowing the final 1-2 kills
-// before targetXp to finish with the remaining quiver instead of aborting at 98 Ranged with 66-93 arrows left.
-export function campMinArrows(minArrows: number, xpShort: number | undefined): number {
+/**
+ * Arrows in the bank that start a trip. A full trip and a bone goal keep the configured floor (default 100). For the last
+ * kills before the target XP it is the usual use of a kill (CAMP_FILL_ARROWS_PER_KILL). `refilled`: a refill has emptied
+ * the shelf, so the next one buys a few arrows for 97 to 339 ticks, and the lower CAMP_COVER_ARROWS_PER_KILL is enough.
+ */
+export function campMinArrows(minArrows: number, xpShort: number | undefined, refilled = false): number {
     if (xpShort === undefined || !Number.isFinite(xpShort)) return minArrows;
     const kills = Math.ceil(Math.max(0, xpShort) / (BLUE_DRAGON.hp * 4 * XP_RATE));
     if (kills <= 0) return minArrows;
-    return Math.min(minArrows, Math.max(15, kills * 30));
+    return Math.min(minArrows, Math.max(CAMP_KILL_ARROWS, kills * (refilled ? CAMP_COVER_ARROWS_PER_KILL : CAMP_FILL_ARROWS_PER_KILL)));
 }
 
 /**
@@ -2494,6 +2497,7 @@ export async function runRangedDragons(
                 ironShelf,
             });
             if (!restockPlan || !await runEmergencyArrowRestock(restockPlan)) break;
+            if (!bonesShort() && !opts.explicitKillsPerTrip && !opts.keepAllHides) tripMinArrows = campMinArrows(opts.minArrows, targetXp - currentXp(), true);
             arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
             arrow = arrowChain[0];
         }
