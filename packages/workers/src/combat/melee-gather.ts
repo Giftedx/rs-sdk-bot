@@ -1,4 +1,4 @@
-import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from './open-board-kit';
+import { applyOpenBoardKitStyle, asksForBow, huntAmmoMin, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft } from './open-board-kit';
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -565,7 +565,7 @@ export function conf0Drops(target: string): RegExp {
 
 // The NPC ids of a generic combat target.
 export function genericCombatNpcIds(target: string): ReadonlySet<number> {
-    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):target==='ardougne_guard'?32:undefined;
+    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):target==='ardougne_guard'?32:target==='falador_guard'?9:undefined;
     return target === 'taverley_black_knight'
         ? new Set([178, 179])
         : target === 'dark_wizard'
@@ -2729,6 +2729,15 @@ export const CONFIGS: Record<
         drops: /^body talisman$/i,
         reconcileLoadout: true,
     },
+    // The 8 guards (guard1, id 9) inside and outside the north gate of Falador, 20 tiles from the west bank. The category
+    // guard gives them the drop table and the 22 HP of ardougne_guard.
+    falador_guard: {
+        npc: /^guard$/i,
+        spot: { x: 2961, z: 3386 },
+        bankSpot: { x: 2946, z: 3368 },
+        drops: /^body talisman$/i,
+        reconcileLoadout: true,
+    },
     giant: {
         npc: /^(?:hill )?giant$/i,
         spot: { x: 2545, z: 3144 },
@@ -3386,7 +3395,11 @@ export async function runGenericCombatSession(
         const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
             [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
-            effectiveTelegrab ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+            effectiveTelegrab ? ('melee' as const)
+                : asksForBow(env) && openRangedKit(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) ? ('ranged' as const)
+                : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+        const ammoMin = (bankItems?: readonly { id: number; count: number }[]) =>
+            asksForBow(env) ? huntAmmoMin(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) : undefined;
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
         if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
         const loadoutOn = () => loadoutStyle === 'ranged'
@@ -3435,7 +3448,7 @@ export async function runGenericCombatSession(
             let kitChanged = false;
             if (loadoutOn() || wasRanged) {
                 kitChanged = (await reconcileCombatLoadout(s as Session, {
-                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items)),
                     bankOpen: true,
                     leaveBankOpen: true,
                     stop: travelStop,
@@ -3481,7 +3494,7 @@ export async function runGenericCombatSession(
         }
         if (loadoutOn() && !stopCheck() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
-                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.bankObservation?.()?.items)),
                 stop: travelStop,
                 strict: false,
                 bankItems: s.bankObservation?.()?.items,
@@ -4047,7 +4060,11 @@ export async function runMeleeGatherCli(
         const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
             [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
-            effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+            effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const)
+                : asksForBow(env) && openRangedKit(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) ? ('ranged' as const)
+                : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+        const ammoMin = (bankItems?: readonly { id: number; count: number }[]) =>
+            asksForBow(env) ? huntAmmoMin(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) : undefined;
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
         if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
         const loadoutOn = () => loadoutStyle === 'ranged'
@@ -4083,7 +4100,7 @@ export async function runMeleeGatherCli(
             let kitChanged = false;
             if (loadoutOn() || wasRanged) {
                 kitChanged = (await reconcileCombatLoadout(s as Session, {
-                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items)),
                     bankOpen: true,
                     leaveBankOpen: true,
                     stop: travelStop,
@@ -4121,7 +4138,7 @@ export async function runMeleeGatherCli(
         let needInitLoadoutBank = false;
         if (loadoutOn() && !cowStop.stop() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
-                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.bankObservation?.()?.items)),
                 stop: travelStop,
                 strict: false,
                 bankItems: s.bankObservation?.()?.items,
