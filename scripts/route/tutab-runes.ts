@@ -4,7 +4,7 @@
 // Usage: bun scripts/route/tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=<rune id>:<bank count>,...] [KEEP_COINS=<count>]
 //   Runes that Tutab does not sell are left out. SCIMITAR=1 also buys a dragon scimitar from Daga beside him.
 //   LOOK=1 buys nothing: it opens both shops, which prints and records their shelves (SHOP_SEEN), and goes home.
-//   Practice: extra:tutab-runes, extra:atoll-look, extra:atoll-scimitar, extra:atoll-scimitar-last and extra:atoll-scimitar-empty.
+//   Practice: extra:tutab-runes, extra:atoll-look, extra:atoll-look-refused, extra:atoll-scimitar, extra:atoll-scimitar-last and extra:atoll-scimitar-empty.
 import { chainTick, latestSession } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -28,6 +28,14 @@ export function tutabOrder(own: (id: number) => number, o: Pick<GuildRunesOrder,
 export const scimitarOrder = (own: (id: number) => number, coins: number): { id: number; count: number }[] =>
     own(DRAGON_SCIMITAR) > 0 || coins < DRAGON_SCIMITAR_COINS ? [] : [{ id: DRAGON_SCIMITAR, count: 1 }];
 
+/** Why a look at the shelves cannot start, by what the account shows at its login, or null when it can. */
+export function lookRefusal(questDone: boolean, owns: (id: number) => boolean): string | null {
+    if (!questDone) return 'Monkey Madness is not complete';
+    const missing = [[GREEGREE, 'Monkey greegree'], [AMULET, "M'speak amulet"]] as const;
+    const names = missing.filter(([id]) => !owns(id)).map(([id, name]) => `${name} (${id})`);
+    return names.length ? `the account holds no ${names.join(' and no ')} in the pack, the bank or worn` : null;
+}
+
 if (import.meta.main) {
     const name = process.argv[2];
     if (!name) { console.error('RESULT fail usage: tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=...]'); process.exit(2); }
@@ -44,7 +52,7 @@ if (import.meta.main) {
     let handle = handleOf();
     try {
         const first = q.s, start = first.tick(), done = questFlags(q.s.client)?.some(f => f.name === 'Monkey Madness' && f.state === 'complete');
-        if (!done) await q.end(true, 'tutab-runes skipped: Monkey Madness is not complete');
+        if (!done) await q.end(!look, look ? `atoll look refused: ${lookRefusal(false, () => true)}` : 'tutab-runes skipped: Monkey Madness is not complete');
         else {
             await openBankChecked(handle, 'tutab kit');
             await depositAllExcept(handle, new Set());
@@ -54,7 +62,11 @@ if (import.meta.main) {
             const lines = look ? [LAW, DRAGON_SCIMITAR].map(id => ({ id, count: 0 })) : [...scimitar, ...tutabOrder(own, order)];
             const kit = [GREEGREE, AMULET].filter(id => !worn(id));
             const coins = look ? 0 : own(COINS) - (order.keepCoins ?? 0);
-            if (!lines.length || (!look && coins < TUTAB_RUNES[LAW]!) || kit.some(id => own(id) < 1)) {
+            const refusal = look ? lookRefusal(true, id => worn(id) || own(id) > 0) : null;
+            if (refusal) {
+                await q.s.bot.closeBank();
+                await q.end(false, `atoll look refused: ${refusal}`);
+            } else if (!lines.length || (!look && coins < TUTAB_RUNES[LAW]!) || kit.some(id => own(id) < 1)) {
                 await q.s.bot.closeBank();
                 await q.end(true, `tutab-runes skipped ${JSON.stringify({ lines, coins, missing: kit.filter(id => own(id) < 1) })}`);
             } else {
