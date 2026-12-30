@@ -16,6 +16,7 @@ import {
     gePlanEntry,
     geSaleRequest,
     geTripAudit,
+    fetchDays,
     lotValue,
     PROFILES,
     packShelf,
@@ -309,6 +310,16 @@ test('the scan ranks by what the shelf holds, from the last look plus the restoc
     expect(body(2503)).toEqual([0]);
     expect(scanProfiles(profiles, [bait, death], 50, full).map(r => r.profile)).toEqual(['betty', 'sarim']);
     expect(scanProfiles(profiles, [bait, death], 50, later).map(r => r.profile)).toEqual(['sarim', 'betty']);
+});
+
+test('the history of a resting price comes in days', async () => {
+    const asked: string[] = [];
+    const days = await fetchDays(227, (async (url: string) => {
+        asked.push(url);
+        return { item: 227, history: [{ time: 1, volume: 3, vwap: 100 }, { time: 2, volume: 0, vwap: 0 }] };
+    }) as never);
+    expect(asked[0]).toEndWith('/api/market/items/227/history?interval=86400000');
+    expect(days).toEqual([{ time: 1, volume: 3, vwap: 100 }]);
 });
 
 test('a resting price follows the median day, the days of stock and a step limit', () => {

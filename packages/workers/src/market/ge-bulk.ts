@@ -1412,10 +1412,11 @@ export async function fetchMarket(get: Get = marketGet, pause = (ms: number) => 
     return (await marketPages(get, pause)).filter((i: any) => Number.isSafeInteger(i?.id) && typeof i.name === 'string' && Number.isSafeInteger(i.basePrice)).map(toQuote);
 }
 
-/** One day of an item's fills (GET /api/market/items/<id>/history). */
+const DAY_MS = 86_400_000;
+/** One day of an item's fills (GET /api/market/items/<id>/history?interval=<ms>). */
 export interface MarketDay { time: number; volume: number; vwap: number }
 export async function fetchDays(item: number, get: Get = marketGet): Promise<MarketDay[]> {
-    const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items/${item}/history`));
+    const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items/${item}/history?interval=${DAY_MS}`));
     if (j?.item !== item || !Array.isArray(j.history)) throw Error(`invalid market history for ${item}`);
     return j.history.filter((d: any) => Number.isSafeInteger(d?.volume) && d.volume > 0 && Number.isFinite(d.vwap) && d.vwap > 0)
         .map((d: any) => ({ time: d.time, volume: d.volume, vwap: d.vwap }));
@@ -1433,7 +1434,7 @@ export const REST_STEP = 0.1;
  * stays within REST_STEP of the last price. Null with fewer than REST_MIN_DAYS days of fills.
  */
 export function restingPrice(o: { days: readonly MarketDay[]; stock: number; last?: number; now?: number }): { price: number; base: number; stockDays: number } | null {
-    const from = (o.now ?? Date.now()) - (REST_WINDOW_DAYS + 1) * 86_400_000;
+    const from = (o.now ?? Date.now()) - (REST_WINDOW_DAYS + 1) * DAY_MS;
     const days = o.days.filter(d => d.time >= from);
     if (days.length < REST_MIN_DAYS) return null;
     const prices = days.map(d => d.vwap).sort((a, b) => a - b), mid = prices.length >> 1;
@@ -1612,7 +1613,8 @@ export async function runShopToBid(
             console.log('LOT_STOP no item clears MIN_NET');
             break;
         }
-        const value = lotValue(PROFILES[key]!.items, qList, maxUnits, q => packShelf(q.id, shelf(key, q)));
+        // With WAIT_TICKS the run waits for the restock, so an empty shelf is no reason to skip the shop.
+        const value = lotValue(PROFILES[key]!.items, qList, maxUnits, q => wait > 0 ? undefined : packShelf(q.id, shelf(key, q)));
         if (value < minLot) {
             console.log(`LOT_SKIP ${key}: at most ${value} coins, under MIN_LOT ${minLot}`);
             empty++;
