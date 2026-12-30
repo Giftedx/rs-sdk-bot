@@ -5,7 +5,7 @@
 // It ends well with no trip when the account owns a vial or a vial of water, or stands far from the dock, and also when
 // the island gave none: the quest sweep then finds its own source.
 // Usage: bun scripts/route/entrana-vial.ts <account>   Practice: extra:dig-from-draynor-entrana against
-// extra:dig-from-draynor-sweep and extra:dig-from-draynor-sweep-jatix, and extra:dig-from-draynor-owned
+// extra:dig-from-draynor-sweep and extra:dig-from-draynor-sweep-jatix, extra:dig-from-draynor-owned and extra:dig-from-draynor-full
 import { accountOf, getWorld } from '../../packages/core/src/bot';
 import { disembark, sail } from '../../packages/core/src/boat';
 import { onEntrana } from '../../packages/core/src/danger';
