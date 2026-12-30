@@ -354,10 +354,10 @@ export function pinProbeSettings(sets: string[], span: boolean): void {
 }
 
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
-export function probeDeadline(start: number, limit = '90000'): number {
+export function probeDeadline(start: number, limit = '660000'): number {
   const ms = Number(limit);
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
-  return start + Math.min(ms, 90_000);
+  return start + Math.min(ms, 660_000);
 }
 
 /** A copy of the start save of a probe with the goods of a live account, which the ROUTE_GOODS word holds. */

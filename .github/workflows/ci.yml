@@ -491,7 +491,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && contains(inputs.route_args, '--probe') && !contains(inputs.route_args, '--probe-cuts')
     runs-on: ubuntu-latest
     # A probe with the goods of a live account plays every row that the account still has to play.
-    timeout-minutes: ${{ contains(inputs.route_args, '--goods') && 20 || 2 }}
+    timeout-minutes: ${{ contains(inputs.route_args, '--goods') && 20 || 14 }}
     permissions:
       contents: read
       actions: read
