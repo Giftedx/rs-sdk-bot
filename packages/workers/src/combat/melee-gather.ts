@@ -326,7 +326,7 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         if (requests.length) {
             await withdrawFastOrBot(s, requests, { timeoutTicks: 6 });
         }
-        return held();
+        return combatFoodFor(s);
     }
     for (const id of combatFoodByHeal()) {
         const before = held();
@@ -337,7 +337,7 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         if (!(await s.bot.withdrawItem(row, Math.min(need, row.count), { asNote: false })).success) continue;
         await waitUntil(s, () => held() > before, { timeoutTicks: 6 });
     }
-    return held();
+    return combatFoodFor(s);
 }
 
 export async function bankCombatLoot(s: CombatSession, drops: RegExp, extraIds: readonly number[] = []) {
