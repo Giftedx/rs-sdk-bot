@@ -8,7 +8,7 @@
 // packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
 import { openQuest } from './quest-lib';
 import {
-    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingLaws, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
 } from '../../packages/workers/src/quest/roving';
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
@@ -72,7 +72,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const { outOfPit, walkLeg } = tirannwnWalker(q);
         let stage = leg.stage ?? 0;
         const kit = () => rovingKit(stage, held);
-        const runes = () => rovingShort(rovingRunes(stage, held, place()), held);
+        const runes = (stock: (id: number) => number = () => Infinity) => rovingShort(rovingRunes(stage, held, place(), id => held(id) + stock(id)), held);
+        /** A trip of the quest: the router keeps the law runes of the teleports that follow. */
+        const go = (label: string, to: { x: number; z: number; tol: number }) => q.travel(label, to, { reserve: new Map([[ITEM.law, rovingLaws(stage, held, place())]]) });
         /** The bank has been asked for the runes: what is short now is not there. */
         let banked = leg.banked ?? false;
 
@@ -125,7 +127,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         };
         const buyRope = async () => {
             if (held(ITEM.rope) || !kit().some(n => n.id === ITEM.rope)) return;
-            await q.travel('to Aemad', { ...AEMAD, tol: 2 });
+            await go('to Aemad', { ...AEMAD, tol: 2 });
             await buyFromNpcShop(p, /^(aemad|kortan)$/i, [{ id: ITEM.rope, pattern: /^rope$/i, wantTotal: 1 }]);
             if (!held(ITEM.rope)) await q.fail(`no rope at Aemad ${waitOfflineText(100)}`);
         };
@@ -155,7 +157,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (potion !== undefined) take.push({ id: potion, amount: 1 });
             const boots = tombAhead() && !worn().some(i => i.slot === 10) && !held(ITEM.climbingBoots) && stock(ITEM.climbingBoots) > 0;
             if (boots) take.push({ id: ITEM.climbingBoots, amount: 1 });
-            for (const r of runes()) take.push({ id: r.id, amount: Math.min(r.count, stock(r.id)) });
+            for (const r of runes(stock)) take.push({ id: r.id, amount: Math.min(r.count, stock(r.id)) });
             const want = take.filter(t => t.amount > 0 && stock(t.id) >= t.amount);
             const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
             const slots = want.filter(t => !held(t.id)).length;
@@ -163,7 +165,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) - packHeal(), 26 - q.inv().length - slots, meals, stock));
             await withdrawIdsChecked(p, want);
             banked = true;
-            console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want, short: runes() })}`);
+            console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want, short: runes(stock) })}`);
             await closeBankChecked(p);
             if (boots) {
                 await q.s.bot.equipItem(q.inv().find((i: any) => i.id === ITEM.climbingBoots) as any);
@@ -198,7 +200,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const toCamp = async () => {
             if (place() !== 'tirannwn') {
                 await outside();
-                await q.travel('to Arandar', { x: 2385, z: 3336, tol: 1 });
+                await go('to Arandar', { x: 2385, z: 3336, tol: 1 });
                 await doorTo('Arandar gate', GATE, () => z() <= 3333 && z() > 3000);
                 await q.waitTicks(1);
             }
@@ -250,7 +252,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         };
 
         const golriePebble = async () => {
-            await q.travel('to Golrie', { x: GOLRIE_LADDER.x, z: GOLRIE_LADDER.z + 1, tol: 1 });
+            await go('to Golrie', { x: GOLRIE_LADDER.x, z: GOLRIE_LADDER.z + 1, tol: 1 });
             await q.climb('down to Golrie', () => q.locAt(GOLRIE_LADDER.x, GOLRIE_LADDER.z), /climb-down/i, () => z() > 4000);
             await q.talk('Golrie', /^golrie$/i, [/^Yes please/i, /^Goodbye Golrie/i], () => held(ITEM.pebble) > 0, GOLRIE_HOME, 40, true);
             await shut();
@@ -265,7 +267,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 // The bank held the seed and the amulet of an earlier run.
                 if ((stage !== ROVING.fetchSeed || held(ITEM.oldSeed)) && held(ITEM.amulet)) return;
                 if (!held(ITEM.pebble)) await golriePebble();
-                await q.travel('to the tombstone', { ...TOMB_STAND, tol: 1 });
+                await go('to the tombstone', { ...TOMB_STAND, tol: 1 });
                 await q.waitUntil(() => !q.st()?.player?.isMoving, 3);
                 const count = new Map(RUNES.map(id => [id, held(id)]));
                 dropped = [...count].filter(([, n]) => n > 0).map(([id, n]) => ({ id, n }));
@@ -329,7 +331,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const falls = async () => {
             if (!['raft island', 'tree island', 'ledge', 'falls', 'key room', 'raised room'].includes(place())) {
                 await outside();
-                await q.travel('to the raft', { x: 2511, z: 3494, tol: 1 });
+                await go('to the raft', { x: 2511, z: 3494, tol: 1 });
                 await doorTo('raft', RAFT, () => place() === 'raft island', 20);
             }
             if (place() === 'raft island') {

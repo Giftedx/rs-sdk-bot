@@ -76,10 +76,22 @@ export function rovingKit(stage: number, has: Count): RovingNeed[] {
     if (stage < ROVING.seedPlanted) out.push({ id: I.rope, count: 1 }, { id: I.spade, count: 1 });
     return out;
 }
-/** The runes of the teleports that are left. The air runes also cover a Camelot Teleport for each leg. */
-export function rovingRunes(stage: number, has: Count, place: RovingPlace): RovingNeed[] {
+/** The runes of Lumbridge, Camelot and Ardougne Teleport, the cheapest exit first. */
+const EXITS = [{ law: 1, water: 0, air: 3, earth: 1 }, { law: 1, water: 0, air: 5, earth: 0 }, { law: 2, water: 2, air: 0, earth: 0 }] as const;
+/**
+ * The runes of the teleports that are left. The air runes also cover a Camelot Teleport for each leg. The exit is the
+ * cheapest one that `owned`, the pack and the bank together, has the runes for.
+ */
+export function rovingRunes(stage: number, has: Count, place: RovingPlace, owned: Count = () => Infinity): RovingNeed[] {
     const { legs, exit } = rovingCasts(stage, has, place);
-    return [{ id: I.law, count: 2 * legs + exit }, { id: I.water, count: 2 * legs }, { id: I.air, count: 5 * legs + 3 * exit }, { id: I.earth, count: exit }].filter(r => r.count > 0);
+    const out = EXITS.find(e => owned(I.air) >= e.air && owned(I.earth) >= e.earth && owned(I.water) >= 2 * legs + e.water) ?? EXITS[0];
+    return ([['law', 2 * legs], ['water', 2 * legs], ['air', 5 * legs], ['earth', 0]] as const)
+        .map(([rune, n]) => ({ id: I[rune] as number, count: n + exit * out[rune] })).filter(r => r.count > 0);
+}
+/** The law runes that the teleports still need. The router of a trip must not spend them on a shorter way. */
+export function rovingLaws(stage: number, has: Count, place: RovingPlace): number {
+    const { legs, exit } = rovingCasts(stage, has, place);
+    return 2 * legs + exit;
 }
 export const rovingShort = (kit: readonly RovingNeed[], has: Count): RovingNeed[] =>
     kit.filter(n => has(n.id) < n.count).map(n => ({ id: n.id, count: n.count - has(n.id) }));

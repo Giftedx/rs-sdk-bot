@@ -58,6 +58,9 @@ describe('Roving Elves', () => {
         expect(rovingKit(ROVING.seedPlanted, held())).toEqual([]);
         expect(rovingRunes(ROVING.seedPlanted, held(), 'outside')).toEqual([{ id: I.law, count: 1 }, { id: I.air, count: 3 }, { id: I.earth, count: 1 }]);
         expect(rovingRunes(0, held(), 'outside')).toEqual([{ id: I.law, count: 5 }, { id: I.water, count: 4 }, { id: I.air, count: 13 }, { id: I.earth, count: 1 }]);
+        // No earth rune is owned: Camelot Teleport takes air runes alone. No air rune is owned: Ardougne Teleport takes two laws.
+        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside', id => id === I.earth ? 0 : 50)).toEqual([{ id: I.law, count: 1 }, { id: I.air, count: 5 }]);
+        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside', id => id === I.air ? 0 : 50)).toEqual([{ id: I.law, count: 2 }, { id: I.water, count: 2 }]);
         expect(rovingShort([{ id: I.law, count: 8 }, { id: I.rope, count: 1 }], id => id === I.law ? 3 : 1)).toEqual([{ id: I.law, count: 5 }]);
     });
 
