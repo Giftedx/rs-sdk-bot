@@ -46,6 +46,8 @@ import type { QuestPrepHandle } from './prep-utils';
 import { BARCRAWL_FULL_COST } from './barcrawl';
 
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
+/** Set by the order cut sarim-shops: the bar tour of Scorpion Catcher also buys for the quests after it. */
+export const SARIM_SHOPS_ENV = 'QUEST_SARIM_SHOPS';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
 
 const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781;
@@ -107,7 +109,7 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
     if (quest === 'scorpion') {
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
         const meals = mealSlots(flags, o) > 0 ? HORROR_MEAL_COINS : 0;
-        const purse = meals + sarimPurse(flags, o, env).coins + (hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
+        const purse = meals + sarimPurse(flags, o, env).coins + (hudoShort(flags, owned, env).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
         // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
         const coal = coalShort(flags, owned(COAL)) > 0;
         const pickaxe = coal && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
@@ -297,6 +299,14 @@ async function buyAll(q: StopHandle, items: ShopItems, ticks: number): Promise<s
     await q.waitUntil(() => missing().length === 0, ticks);
     return missing().length ? `not bought ${missing().join(',')}` : null;
 }
+/** The same for large counts: Buy 10 clicks for all items together (bettyTrade), so 300 runes take about seven ticks. */
+async function clickAll(q: StopHandle, items: ShopItems): Promise<string | null> {
+    const want = items.map(i => ({ id: i.id, count: q.cnt(i.id) + i.count })), missing = () => want.filter(i => q.cnt(i.id) < i.count).map(i => i.id);
+    const slot = (id: number) => ((q.st()?.shop?.shopItems ?? []) as { id: number; slot: number }[]).find(i => i.id === id)?.slot;
+    await Promise.all(items.flatMap(i => slot(i.id) === undefined ? [] : tickPackets(i.count, i.count).map(amount => q.s.direct({ type: 'shopBuy', slot: slot(i.id)!, amount, reason: 'SDK' }))));
+    await q.waitUntil(() => missing().length === 0, 15);
+    return missing().length ? `not bought ${missing().join(',')}` : null;
+}
 /** Buys the items at a shop on the way. */
 const shopStop = (q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems, ticks = 4): Promise<void> => atShop(q, stop, items[0]!.id, at, keeper, () => buyAll(q, items, ticks));
 
@@ -308,15 +318,21 @@ export const HUDO_COINS = 20;
  * engine (NumberOps.ts RANDOM truncates), so they always ask for the onion, the equa leaves and the tomato.
  */
 export const CHOMPY_SEASONINGS: readonly { id: number; name: RegExp }[] = [{ id: 2128, name: /^equa leaves$/i }, { id: ONION, name: /^onion$/i }, { id: 1982, name: /^tomato$/i }];
-/** The seasonings that Big Chompy Bird Hunting still needs and the account does not own. */
-export const hudoShort = (flags: Flags, owned: (id: number) => number): readonly { id: number; name: RegExp }[] =>
-    CHOMPY_SEASONINGS.filter(i => passingShort(flags, owned(i.id), [{ quest: 'Big Chompy Bird Hunting', count: 1 }]) > 0);
+/**
+ * The seasonings that Big Chompy Bird Hunting still needs and the account does not own. With the Port Sarim shops the row
+ * passes no onion field after The Fremennik Trials, whose stew takes an onion too: then Hudo sells two.
+ */
+export function hudoShort(flags: Flags, owned: CountOf, env: Readonly<Record<string, string | undefined>> = process.env): ShopItems {
+    const chompy: Use = { quest: 'Big Chompy Bird Hunting', count: 1 }, stew: Use = { quest: 'The Fremennik Trials', count: 1 };
+    if (!passingShort(flags, 0, [chompy])) return [];
+    return CHOMPY_SEASONINGS.map(i => ({ ...i, count: passingShort(flags, owned(i.id), i.id === ONION && env[SARIM_SHOPS_ENV] === '1' ? [chompy, stew] : [chompy]) })).filter(i => i.count > 0);
+}
 /** On the Barcrawl, after Blurberry: Hudo on the same floor of the Grand Tree. `keep` is what the bars left still cost. */
 export async function hudoStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
     const short = hudoShort(flagsOf(q), id => owned(q, id));
-    if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
-    await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
+    if (!short.length || freeSlots(q) < sumCounts(short) || q.cnt(COINS) < keep + HUDO_COINS) return;
+    await shopStop(q, 'hudo', HUDO, /^hudo$/i, short);
 }
 
 const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
@@ -340,7 +356,6 @@ export async function horrorMealStop(q: Handle, keep: number): Promise<void> {
     await shopStop(q, 'horror-meals', ALFONSE, /^alfonse the waiter$/i, short);
 }
 
-export const SARIM_SHOPS_ENV = 'QUEST_SARIM_SHOPS';
 /**
  * The runes of Horror from the Deep that Betty sells: what sweep.ts resolveHorrorCastRunes stages for 50 chaos casts, with
  * the elements of the teleports between Port Sarim and the lighthouse on top. Without them the quest's preparation went from
@@ -376,7 +391,7 @@ export async function sarimShopsStop(q: Handle, keep: number): Promise<void> {
     if (short.length && (freeSlots(q) < short.filter(i => !q.cnt(i.id)).length || purse() < horrorRuneCoins(short))) skipped('horror-runes', short[0]!.id, `${freeSlots(q)} free slots, ${purse()} coins`);
     else if (short.length) await atShop(q, 'horror-runes', short[0]!.id, BETTY, /^betty$/i, async () => {
         const cost = horrorRuneCoins(short, id => countById((q.st()?.shop?.shopItems ?? []) as { id: number; count: number }[], id));
-        return purse() < cost ? `the shelf asks ${cost} of ${purse()} coins` : buyAll(q, short, 15);
+        return purse() < cost ? `the shelf asks ${cost} of ${purse()} coins` : clickAll(q, short);
     });
     const feathers = feathersShort(flagsOf(q), id => owned(q, id));
     if (!feathers) return;

@@ -60,6 +60,10 @@ describe('passing stops', () => {
         const chompy = (state: string) => [{ name: 'Big Chompy Bird Hunting', state }], TOMATO = 1982, COINS = 995;
         expect(hudoShort(chompy('not started'), id => id === TOMATO ? 1 : 0).map(i => i.id)).toEqual([2128, 1957]);
         expect(hudoShort(chompy('complete'), () => 0)).toEqual([]);
+        // The stew of The Fremennik Trials takes an onion too, and a row with the Port Sarim shops passes no onion field after it.
+        const trials = [...chompy('not started'), { name: 'The Fremennik Trials', state: 'not started' }], onions = (env: Record<string, string>, own = 0) => hudoShort(trials, () => own, env).find(i => i.id === 1957)?.count;
+        expect([onions({}), onions({ [SARIM_SHOPS_ENV]: '1' }), onions({ [SARIM_SHOPS_ENV]: '1' }, 1), onions({}, 1)]).toEqual([1, 2, 1, undefined]);
+        expect(needs(presetFor('viking'), false, 'viking').get(1957)).toBe(1);
         const rich = [{ id: COINS, count: 2_000 }], pack: { id: number; count: number }[] = [];
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, ON)).toEqual([{ id: COINS, count: HUDO_COINS }]);
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: [{ id: COINS, count: 100 }], free: 19 }, ON)).toEqual([]);
