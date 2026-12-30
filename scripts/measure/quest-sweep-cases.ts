@@ -1,5 +1,7 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
 import { PRESETS } from '../../packages/practice/src/presets';
+import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
+import { AHOY } from '../../packages/workers/src/quest/ahoy';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
 import { UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
@@ -9,6 +11,7 @@ import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
+import { DESERT_QUEST_CASES } from './desert-quest-cases';
 import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
@@ -834,6 +837,29 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 170], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: ok },
+    // Big Chompy Bird Hunting after the Poison Spiders of Scorpion Catcher: 55 of 99 Hitpoints and four salmon. The bank pass
+    // draws meals and the account eats on its way (packages/workers/src/quest/entry-check.ts).
+    { key: 'extra:sweep-chompybird-hurt', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
+      presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, current: { Hitpoints: 55, Prayer: 32 },
+        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 1], [329, 1], [329, 1], [329, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 36], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^QUEST_SWEEP_FEED .*"eatTo":75/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
+    // An account with its kit and its meals in the pack at 65 of 99: no bank trip, and it eats to 75 on its way.
+    { key: 'extra:sweep-chompybird-stocked', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris'],
+      presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, current: { Hitpoints: 65 },
+        inventory: [...PRESETS.quest_chompybird!.inventory!, { id: 314, count: 200 }, { id: 1351, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))] },
+      pass: s => ok(s) && /^QUEST_SWEEP_FEED .*"eatTo":75,"bank":false/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
+    // The same account poisoned, with a dose in the bank: it drinks the dose behind the bank, before the walk.
+    { key: 'extra:sweep-chompybird-poisoned', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
+      presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, varps: { ...PRESETS.quest_chompybird!.varps, 102: 27 }, current: { Hitpoints: 55, Prayer: 32 },
+        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 1], [329, 1], [329, 1], [329, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 36], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200], [175, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^QUEST_SWEEP_CURE .*"cured":true/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
     // The same account stopped in the tour at Varrock, before the Seer (journal stage 1): the card signed by the Rising Sun
     // (%barcrawl 77 = 1 plus bit 11) and the cage with scorpion C (462). It goes on in place and still needs the Seer.
     { key: 'extra:sweep-scorpion-resume-tour', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
@@ -994,6 +1020,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: 31 },
         bank: [[3157, 2], [3142, 1], [401, 1], [3032, 1], [995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) },
+    // A stop inside Lubufu's talks (%tbwt_lubufu, varp 324): met without a journal line, 10 of his 20 karambwanji given, one
+    // of his three questions asked, and an apprentice without a vessel. The sweep goes on at 3 and the script in his talks.
+    ...([['met', 1, 0, 20], ['half', 15, 5, 20], ['asked', 26, 25, 3], ['lost', 31, 30, 3]] as const).map(([name, lubufu, from, fish]) => ({ key: `extra:tbwt-lubufu-${name}`,
+      script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000, scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2772, z: 3172, level: 0 }, coins: 1_200, equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: lubufu },
+        inventory: [303, 401, ...Array.from({ length: fish }, () => 3150)].map(id => ({ id, count: 1 })),
+        bank: [[3032, 1], [995, 15_000], [329, 166], [385, 4], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) && (from === 0 || s.includes(`TBWT_LUBUFU {"from":${from}}`)) } as BenchCase)),
     // Hosted run 51725882558 seed 8: Lubufu done, the account at the Shilo Village bank and fewer runes than the quest kit
     // names. No shop of Karamja sells a rune, and the sweep ended with "no seller within 800 tiles". The first case holds
     // the bank of a run with a bow, 7 air runes and no nature rune: the bow kills the monkey and the tinderbox burns the
@@ -1389,31 +1424,32 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_BANK_PASS .*"id":385,"count":21/m.test(s) },
     // The way out after Haunted Mine: a full bag with 33 banked laws gives one meal slot to a Law rune and the exit step
     // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus. After Legends' Quest the last
-    // law pays the way out too.
-    ...([['tele', 33], ['walk', 0], ['last-law', 1]] as const).map(([mode, laws]) =>
+    // law pays the way out too, and the way there from Ardougne leaves it.
+    ...([['tele', 33], ['walk', 0], ['last-law', 1], ['last-law-far', 1]] as const).map(([mode, laws]) =>
       ({ key: `extra:ironman-hauntedmine-exit-${mode}`, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 180_000,
         scriptArgs: ['scripts/aio-quester.ts sweep hauntedmine', 'scripts/route/morytania-prep.ts exit'],
-        presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
+        presetConfig: { ...PRESETS.quest_hauntedmine!, position: mode === 'last-law-far' ? { x: 2655, z: 3283, level: 0 } : { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
           bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: 37 },
-            { id: 385, count: 14 }, { id: 329, count: 20 }, ...(laws ? [{ id: 563, count: laws }] : [])],
-          ...(mode === 'last-law' ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
+            { id: 385, count: 14 }, { id: 329, count: 20 }, { id: 554, count: 5 }, ...(laws ? [{ id: 563, count: laws }] : [])],
+          ...(mode.startsWith('last-law') ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
         output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| MILESTONE 11 /m.test(s)
           && s.includes(`RESULT ok morytania-exit {"exited":true,"tele":${mode !== 'walk'}`)
           && /^ {2}\| QUEST_SWEEP_HAUNTED_EXIT_TELE .*"cutMeal":/m.test(s) === (mode !== 'walk') } as BenchCase)),
     // Haunted Mine from a started journal (resume.ts hauntedmineJournalStage), %hauntedmine is varp 382 and its bits
     // varp 383 (10 heard about the key, 22 the lift powered once). At 5 with nothing: no pickpocket and no valve, the
-    // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the boss key gives
+    // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the cart puzzle, then the boss key gives
     // another. At 10 with the reward key banked. Before the reader, the sweep refused any started Haunted Mine.
     ...([['5-lift', 5, [], []], ['6-fungus', 6, [4075], []], ['9-key', 9, [], []], ['10-door', 10, [], [4077]]] as const).map(([mode, stage, pack, banked]) => ({
       key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_hauntedmine!, varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) },
         inventory: [...(PRESETS.quest_hauntedmine!.inventory ?? []), ...pack.map(id => ({ id, count: 1 }))], bank: banked.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && /^MILESTONE 11 /m.test(s)
-        && !/^MILESTONE key /m.test(s) && (stage === 5) === /^MILESTONE cart sent /m.test(s) && (stage >= 9) === !/^MILESTONE 9 /m.test(s) } as BenchCase)),
+        && !/^MILESTONE key /m.test(s) && (stage !== 6) === /^MILESTONE cart sent /m.test(s) && (stage >= 9) === !/^MILESTONE 9 /m.test(s) } as BenchCase)),
     // Live HaggisBTW outside the boss door after the lost fight: a walk out of the mine for food, back in and the fight.
     // extra:sweep-hauntedmine-resume-8-room: a stop of the fight inside the boss room, which has no way to the west stairs.
-    ...([['8-boss', 2808, 4453], ['8-room', 2788, 4454]] as const).map(([mode, x, z]): BenchCase => ({
+    // extra:sweep-hauntedmine-resume-8-dark: a stop on the dark level, where the dark stairs lead without a fungus.
+    ...([['8-boss', 2808, 4453], ['8-room', 2788, 4454], ['8-dark', 2730, 4563]] as const).map(([mode, x, z]): BenchCase => ({
       key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'hauntedmine', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x, z, level: 0 }, coins: 0,
@@ -1625,12 +1661,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['80-low', 80, 90, [3897]],
         ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
-    ] as const).map(([name, quest, approval, bank, pack = []]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
+        // Stops inside the courting (varp 363: flowers bit 25, first answer 16; kiss 28, first answer of set 3 bit 22).
+        ['court-1', 10, 96, [], [{ id: 841, count: 1 }, { id: 1635, count: 1 }], 12, (1 << 25) | (1 << 16)],
+        ['court-3', 10, 96, [], [{ id: 1635, count: 1 }], 32, (1 << 28) | (1 << 22)],
+    ] as const).map(([name, quest, approval, bank, pack = [], affection = 40, answers = 0]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_misc', timeoutMs: 900_000, scriptArgs: ['sweep', 'misc', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_misc!, inventory: [...PRESETS.quest_misc_weed!.inventory!.filter(i => !pack.some(p => p.id === i.id)), ...pack],
-        varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (40 << 25) | (approval << 18), 362: (1 << 30) | (1 << 31) },
+        varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (affection << 25) | (approval << 18), 362: (1 << 30) | (1 << 31), 363: answers },
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
-      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + 1 + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + (affection === 40 ? 1 : 0) + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
     // Strict Ironman fire quests in melee: other bot farms empty the rune shops, so the strict account has no chaos,
     // death or blood runes. Each case starts at the lowest state the planner rows' gates allow (minLevel Attack and
     // Strength 83 and Prayer 43, `requires`), so a schedule order cannot reach the row weaker: Waterfall's Attack and
@@ -2586,6 +2625,18 @@ export function buildQuestSweepCases(): BenchCase[] {
       output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') && / trips=1 /.test(s)
         && /QUEST_SWEEP_WITHDRAW \{"id":995,"count":12000,/.test(s) } as BenchCase,
+    // The same chain with nine dragon bones for the Ectofuntus and the pots and buckets of hosted run 52378149396: without the
+    // Ectofuntus, with it before Shades of Mort'ton, and with it after. The LEDGER lines of the steps give the ticks.
+    ...(['none', 'before', 'after'] as const).map((arm): BenchCase => {
+      const ecto = 'scripts/route/ectofuntus.ts 99 PENDING_XP=quests', mortton = 'scripts/aio-quester.ts sweep mortton MORYTANIA_EXIT=1';
+      const steps = [...(arm === 'before' ? [ecto] : []), mortton, ...(arm === 'after' ? [ecto] : []), 'scripts/route/morytania-prep.ts exit'];
+      return { key: `extra:mortton-ectofuntus-${arm}`, script: 'scripts/chain.ts', preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: steps,
+        presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3440, z: 9896, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0, 107: 5, 5: 10 }, coins: 0,
+          skills: { ...PRESETS.quest_mortton!.skills, Prayer: 85, Agility: 99 }, inventory: [],
+          bank: [[2347, 1], [590, 1], [1511, 2], [592, 3], [995, 28_771], [329, 88], [563, 40], [556, 34], [554, 80], [1387, 1], [536, 9], [1931, 4], [1925, 6]].map(([id, count]) => ({ id: id!, count: count! })) },
+        pass: (s: string) => new RegExp(`^RESULT ok chain rounds=1 ok=${steps.length} failed=0$`, 'm').test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true')
+          && (arm === 'none' || /RESULT ok ectofuntus \{"worships":6,.*"stop":"target"/.test(s)) };
+    }),
     // The repair again after a stop in Varrock with an empty purse and one dose of serum (live HaggisNew plan-58).
     { key: 'extra:sweep-mortton-coins-again', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', 'MORYTANIA_EXIT=1', ...STRICT_SWEEP_CASE_ENV],
@@ -2680,6 +2731,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
     ...FAVOUR_CASES,
+    ...AHOY_CASES,
+    ...MDAUGHTER_CASES,
+    ...ROVING_CASES,
+    ...DESERT_QUEST_CASES,
   ];
 }
 
@@ -2884,6 +2939,128 @@ FAVOUR_CASES.push(
     inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
   [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
 );
+// Roving Elves with the levels, the worn kit and the bank of live Haggisnt in its Slayer row: no rope, weapon and robes worn, the
+// pebble and the key of the falls in the bank. The resume cases start with the quest items of the stage in the pack: at
+// the elves after Eluned's word, in the tomb with the old seed and no rune, at the ledge with the new seed and no key, in the
+// raised room after the planting, and at the elves for the gift with a full pack. extra:roving-early has the levels of the
+// `next` order after its Regicide row and starts where Regicide ends, and extra:roving-no-laws
+// starts there without a law rune, extra:roving-few-laws starts in Uzer after The Golem with four, and extra:roving-lost-pebble gets the pebble from Golrie. %roving_elves_quest is varp 402 and its bits are 403.
+const ROVING_RUNES = [{ id: 556, count: 286 }, { id: 563, count: 24 }, { id: 554, count: 25 }, { id: 557, count: 31 }, { id: 555, count: 24 }];
+const ROVING_BANK = [{ id: 563, count: 12 }, { id: 555, count: 40 }, ...FAVOUR_LIVE.bank.filter(i => i.id !== 329), { id: 294, count: 1 }, { id: 298, count: 1 }, { id: 292, count: 1 }, { id: 952, count: 1 }, { id: 2347, count: 1 },
+  { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 379, count: 12 }];
+const ROVING_PACK = [...ROVING_RUNES, ...[4155, 772, 177, 1590, 329, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 }))];
+const ROVING_TOMB_WORN = FAVOUR_LIVE.equipment.filter(i => i.slot === 2 || i.slot === 10);
+const rovingKitPack = (casts: number, ...ids: number[]) => [...(casts ? [{ id: 563, count: 2 * casts }, { id: 555, count: 2 * casts }] : []), ...ids.map(id => ({ id, count: 1 }))];
+const ROVING_CASES: BenchCase[] = ([
+  ['extra:roving-full', 0, 3185, 3436, ROVING_PACK, FAVOUR_LIVE.equipment],
+  ['extra:roving-resume-3', 3, 2290, 3146, rovingKitPack(4, 294, 298, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-tomb', 3, 2554, 9844, rovingKitPack(0, 294, 298, 954, 952, 4205, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-ledge', 4, 2511, 3463, rovingKitPack(2, 295, 954, 952, 4206, 329, 329, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-5', 5, 2603, 9914, rovingKitPack(2, 295, 298, 954, 952, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-gift', 5, 2290, 3146, rovingKitPack(1, ...Array.from({ length: 26 }, () => 329)), ROVING_TOMB_WORN],
+] as const).map(([key, stage, x, z, inventory, equipment]) => ({
+  key, script: 'scripts/generated/quest-roving.ts', scriptArgs: [], preset: 'fresh_lumbridge', timeoutMs: 1_200_000, offlineWait: true,
+  pass: (s: string) => ok(s) && new RegExp(`^ROVING_START .*"stage":${stage},`, 'm').test(s) && /Roving Elves complete qp=1 .*strength=250000/.test(s),
+  presetConfig: { position: { x, z, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: [...equipment],
+    varps: { ...completeQuestVarps([...FAVOUR_EXCEPT, 'roving_elves_quest']), 65: 10, 165: 30, 212: 14, 328: 15, 402: stage, 403: 0 }, inventory: [...inventory], bank: ROVING_BANK },
+} as BenchCase));
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-early',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Prayer: 70, Agility: 80, Herblore: 34, Runecraft: 20, Slayer: 18 } } });
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-no-laws',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, inventory: ROVING_PACK.filter(i => i.id !== 563), bank: ROVING_BANK.filter(i => i.id !== 563) } });
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-few-laws',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 3485, z: 3089, level: 0 }, inventory: ROVING_PACK.map(i => i.id === 563 ? { ...i, count: 1 } : i), bank: ROVING_BANK.map(i => i.id === 563 ? { ...i, count: 3 } : i) } });
+// After another quest: half the hitpoints and no prayer point.
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-weak', presetConfig: { ...ROVING_CASES[0]!.presetConfig!, current: { Hitpoints: 47, Prayer: 0 } } });
+// At the tombstone after a fight with the guardian, on the way to the wolves of Isafdar: 56 hitpoints and eight cakes, the only meals.
+ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-cakes',
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2559, z: 3441, level: 0 }, current: { Hitpoints: 56 },
+    inventory: rovingKitPack(3, 295, 298, 954, 952, 4205, ...Array.from({ length: 8 }, () => 1891)), bank: ROVING_BANK } });
+// Before the tripwire and the dire wolves of Isafdar near the line of the flee guard: 38 hitpoints and seven cakes.
+ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-wolves',
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2303, z: 3250, level: 0 }, current: { Hitpoints: 38 },
+    inventory: rovingKitPack(3, 295, 298, 954, 952, 4205, ...Array.from({ length: 7 }, () => 1891)), bank: ROVING_BANK } });
+ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
+
+// Ghosts Ahoy with the goods of a late strict solo account: the whole quest from Fenkenstrain's castle, the first
+// talks and then the kit from the shops and fields with the 40 ectotokens of eight worships waiting (the state after the cut ecto-bones), then a start in the hull
+// of the wreck, on Dragontooth Island and among the villagers with the petition. Varp 408 holds the stage in bits 28 to 31
+// (quest_ghostsahoy.varbit), and varp 409 the flag of the wreck: orange, red and green.
+const AHOY_WRECK_FLAG = (4 << 10) | (1 << 13) | (6 << 16);
+const AHOY_GATHER = (4 << 28) | (3 << 17) | (1 << 24);
+const AHOY_KIT = PRESETS.quest_ahoy!.inventory!.map(i => i.id);
+/** The late quests play with the ground rules of a strict solo run, so a pickup that the live run refuses fails here too. */
+const SOLO_SWEEP_ENV = [...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'];
+const AHOY_CASES: BenchCase[] = ([
+  ['extra:ahoy-full', 0, 0, [3549, 3552, 0], [], []],
+  ['extra:ahoy-gather', 40, 0, [3549, 3552, 0], [], []],
+  ['extra:ahoy-wreck', AHOY_GATHER, AHOY_WRECK_FLAG, [3617, 3543, 0], [4253, 950, 1733, 1734, 946, 1763, 1763, 1765, 1765, 1767, 952, 845, 1925], [[4278, 40], [995, 400]]],
+  ['extra:ahoy-island', AHOY_GATHER | (2 << 24) | (4 << 19) | (1 << 10), AHOY_WRECK_FLAG, [3791, 3560, 0], [4277, 952, 845, 4283, 4285, 1925, 1931, 1931], [[4278, 12], [995, 200]]],
+  ['extra:ahoy-petition', AHOY_GATHER | (2 << 24) | (8 << 19) | (4 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4283, 4285], [[4278, 4]]],
+  // A stop between the talk with Necrovarus and the pickup of his key: the pile is gone, and the next talk drops another.
+  ['extra:ahoy-key', AHOY_GATHER | (2 << 24) | (8 << 19) | (31 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4285], [[4278, 4]]],
+] as const).map(([key, one, two, [x, z, level], pack, stacks]) => ({
+  key, preset: 'quest_ahoy', timeoutMs: 1_200_000,
+  ...(one === 40 ? { script: 'scripts/chain.ts', scriptArgs: ['scripts/generated/quest-ahoy.ts AHOY_PART=talks IRONMAN_ELIGIBLE=1', `scripts/aio-quester.ts sweep ahoy ${SOLO_SWEEP_ENV.join(' ')}`] }
+    : { script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy', ...SOLO_SWEEP_ENV] }),
+  // The chain writes the results of its steps behind its own words, and the ticks of the two steps are in the case log.
+  pass: (s: string) => ok(s) && (one === 40 ? /^CHAIN .* RESULT ok Ghosts Ahoy talks /m.test(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) : /^RESULT ok Ghosts Ahoy /m.test(s)),
+  presetConfig: { ...PRESETS.quest_ahoy!, position: { x, z, level }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
+    varps: { ...PRESETS.quest_ahoy!.varps, 408: one, 409: two },
+    equipment: [...FAVOUR_LIVE.equipment.filter(i => i.slot !== 2), { id: 552, count: 1, slot: 2 }],
+    inventory: [...FAVOUR_LIVE.runes.filter(i => !one || one === 40 || i.id === 563 || i.id === 556), ...pack.map(id => ({ id, count: 1 })), ...stacks.map(([id, count]) => ({ id, count }))].filter(i => !one || one === 40 || i.id !== 995 || i.count < 1_000),
+    bank: [...FAVOUR_LIVE.bank, ...(one === 40 ? [] : [{ id: 526, count: 9 }]), ...(one ? [] : AHOY_KIT.map(id => ({ id, count: 1 }))), { id: 995, count: 20_000 }]
+      .reduce<{ id: number; count: number }[]>((all, i) => { const row = all.find(r => r.id === i.id); if (row) row.count += i.count; else all.push({ ...i }); return all; }, []) },
+} as BenchCase));
+/** The same start with half of the hitpoints, no prayer points and no food. */
+const noStrength = (c: BenchCase, key: string): BenchCase => ({ ...c, key, presetConfig: { ...c.presetConfig!, current: { Hitpoints: 47, Prayer: 0 },
+  inventory: c.presetConfig!.inventory!.filter(i => !MEALS.includes(i.id)), bank: c.presetConfig!.bank!.filter(i => !MEALS.includes(i.id)) } });
+const ahoyCase = (key: string) => AHOY_CASES.find(c => c.key === key)!;
+AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noStrength(ahoyCase('extra:ahoy-wreck'), 'extra:ahoy-wreck-weak'), {
+  // An order that ends at a Slayer task: from Varrock with the amulet of the last task on, and the amulet of ghostspeak in the bank.
+  ...ahoyCase('extra:ahoy-gather'), key: 'extra:ahoy-far',
+  presetConfig: { ...ahoyCase('extra:ahoy-gather').presetConfig!, position: { x: 3185, z: 3436, level: 0 }, equipment: FAVOUR_LIVE.equipment,
+    bank: [...ahoyCase('extra:ahoy-gather').presetConfig!.bank!, { id: 552, count: 1 }] },
+});
+// The goods of Haggisnt after Creature of Fenkenstrain (saves of the hosted run 52378149396): no bones, no ectotokens, no kit, few coins.
+const ECTO_GOODS = [...ECTO_BONES.flatMap(b => [b.bone, b.meal]), 1925, 1931, 4278, 4286, 995];
+AHOY_CASES.push({ ...ahoyCase('extra:ahoy-far'), key: 'extra:ahoy-no-bones',
+  presetConfig: { ...ahoyCase('extra:ahoy-far').presetConfig!, varps: { ...PRESETS.quest_ahoy!.varps, 408: 0, 409: 0 },
+    inventory: ahoyCase('extra:ahoy-far').presetConfig!.inventory!.filter(i => !ECTO_GOODS.includes(i.id)),
+    bank: [...ahoyCase('extra:ahoy-far').presetConfig!.bank!.filter(i => !ECTO_GOODS.includes(i.id)), { id: 1925, count: 6 }, { id: 1931, count: 4 }, { id: 995, count: 1_600 }] } });
+
+/** Without strict sources: the spawns of a rope and an axe cost about 240 ticks more than the shelf of Aemad. */
+const SHOP_SWEEP_ENV = SOLO_SWEEP_ENV.filter(e => e !== 'QUEST_SWEEP_STRICT_SOURCES=1');
+// Mountain Daughter with the goods of a late strict solo account: the whole quest from the Camelot Teleport with the kit in the bank and
+// without it, then a start beside the tent of the Ancient Rock with half of it in the pack, on the north shore of the pool with the
+// cave ahead, and on the island with a grave and three rocks. Varp 423 holds the state (quest_mdaughter.varbit).
+const MDAUGHTER_TASKS_DONE = (1 << 8) | (60 << 9) | (20 << 15) | (1 << 22);
+const MDAUGHTER_RUNES = [{ id: 563, count: 12 }, { id: 556, count: 60 }];
+const MDAUGHTER_CASES: BenchCase[] = ([
+  ['extra:mdaughter-full', 0, 2757, 3478, [], [954, 960, 1359, 1275, 1059]],
+  ['extra:mdaughter-gather', 0, 2820, 3486, [], []],
+  ['extra:mdaughter-rock', 20 | (1 << 8) | (40 << 9) | (10 << 15), 2799, 3666, [4487, 4494, 960, 1059, 1275, 1359], []],
+  ['extra:mdaughter-cave', 30 | MDAUGHTER_TASKS_DONE, 2774, 3698, [4494, 960, 1359], []],
+  // The pack of Haggisnt before the cairn (hosted run 52662636836): the leftovers of Ghosts Ahoy leave two free slots for three rocks.
+  ['extra:mdaughter-crowded', 60 | MDAUGHTER_TASKS_DONE, 2766, 3676,
+    [1925, 1925, 1923, 952, 4277, 590, 946, 592, 4284, 4251, 4272, 954, 1265, 1361, 1383, 1733, 960, 4278, 4492, 4492, 4502, 4488, 4489, 995], []],
+  ['extra:mdaughter-grave', (60 | MDAUGHTER_TASKS_DONE | (1 << 29)) >>> 0, 2783, 3692, [4494, 960, 4502, 4492, 4492, 4492], []],
+] as const).map(([key, word, x, z, pack, bank]) => ({
+  key, script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'mdaughter', ...SHOP_SWEEP_ENV], preset: 'quest_mdaughter', timeoutMs: 1_200_000,
+  pass: (s: string) => ok(s) && /^RESULT ok Mountain Daughter /m.test(s),
+  presetConfig: { ...PRESETS.quest_mdaughter!, position: { x, z, level: 0 }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
+    varps: { ...PRESETS.quest_mdaughter!.varps, 423: word, ...(key.endsWith('crowded') ? { 408: (AHOY.complete << 28) >>> 0 } : {}) }, equipment: FAVOUR_LIVE.equipment,
+    inventory: [...MDAUGHTER_RUNES, ...pack.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...bank.map(id => ({ id, count: 1 })), { id: 385, count: 20 }, { id: 995, count: 20_000 }] },
+} as BenchCase));
+const mdaughterCase = (key: string) => MDAUGHTER_CASES.find(c => c.key === key)!;
+MDAUGHTER_CASES.push(noStrength(mdaughterCase('extra:mdaughter-full'), 'extra:mdaughter-weak'), noStrength(mdaughterCase('extra:mdaughter-cave'), 'extra:mdaughter-cave-weak'), {
+  // The end of Ghosts Ahoy among the villagers and then this quest, as the late quests of an order follow each other.
+  ...ahoyCase('extra:ahoy-petition'), key: 'extra:mdaughter-after-ahoy', script: 'scripts/chain.ts',
+  scriptArgs: [`scripts/aio-quester.ts sweep ahoy ${SOLO_SWEEP_ENV.join(' ')}`, `scripts/aio-quester.ts sweep mdaughter ${SHOP_SWEEP_ENV.join(' ')}`],
+  pass: (s: string) => ok(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) && /^CHAIN .* RESULT ok Mountain Daughter  /m.test(s),
+});
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

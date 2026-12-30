@@ -16,7 +16,7 @@
 // each peace talk already done; a second weeding stops on the gardener's full-approval line. Benches:
 // extra:sweep-misc-resume-*.
 import { openQuest, readQuestJournalStage } from './quest-lib';
-import { MISC_SUPPORTED, miscJournalStage } from '../../packages/workers/src/quest/resume';
+import { MISC_AGREED, MISC_SUPPORTED, miscCourted, miscJournalStage } from '../../packages/workers/src/quest/resume';
 import { bankShut, ensureBankOpen, leaveBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
@@ -174,7 +174,8 @@ const q = await openQuest({ cap: 4000, burst: true });
 const RESUME = q.stageFrom('MI_STAGE');
 const QV = RESUME - (RESUME % 10);
 const supported = (RESUME % 10 & MISC_SUPPORTED) !== 0;
-const FROM = process.env.MI_FROM ?? (QV === 0 ? 'start' : QV < 20 ? 'weed' : QV < 70 ? 'peace' : 'pen');
+const courting = QV > 0 && (RESUME % 10 & MISC_AGREED) === 0;
+const FROM = process.env.MI_FROM ?? (QV === 0 || courting ? 'start' : QV < 20 ? 'weed' : QV < 70 ? 'peace' : 'pen');
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 const useFlower = shouldUseFlowerApproval(q.cnt(ITEM.coins), process.env);
 try {
@@ -267,14 +268,18 @@ try {
         await q.talk(label, /princess astrid/i, pats, ok, ASTRID, 80, false, []);
         await closeDlg();
     };
-    const astridSet = async (n: number, pats: RegExp[], replies: RegExp[], end?: RegExp) => {
-        for (const r of replies) await astrid(`astrid ${n} ${r.source}`, pats, () => q.sawText(r));
+    // A resume inside her sets skips each step that the server has counted.
+    const varp = (id: number): number | undefined => (q.s as any).client?.varServ?.[id];
+    const courted = (step: Parameters<typeof miscCourted>[0], n = 0) => courting && miscCourted(step, varp, n);
+    const astridSet = async (n: 1 | 2 | 3, pats: RegExp[], replies: RegExp[], end?: RegExp) => {
+        for (const [i, r] of replies.entries()) if (!courted(`answers${n}`, i)) await astrid(`astrid ${n} ${r.source}`, pats, () => q.sawText(r));
         if (end) await astrid(`astrid ${n} end`, pats, () => q.sawText(end));
     };
 
     if (from('start')) {
         // 1. The door guard grants the audience (misc_door_guard.rs2:24-30); King Vargas: "If I may be so bold..." (10).
         // The door op asks the guard within 1 tile (misc_door_guard.rs2:1-8).
+        if (!courting) {
         await q.walk('to throne door', [{ x: DOOR_N.x, z: DOOR_N.z + 1, tol: 0 }]);
         for (let i = 0; i < 4 && !q.sawText(/then you may pass/i); i++) {
             await q.guard('door guard');
@@ -287,22 +292,23 @@ try {
         await throne();
         await king('king 1', [/if i may be so bold/i], () => q.sawText(/convince my daughter/i));
         q.milestone(10);
+        } else await up();
         // 2. Princess Astrid (her room north of the throne room). Set 1: flowers, the dance, 3 answers (20).
         await leave(true);
         await q.walk('to astrid', [{ ...ASTRID, tol: 2 }]);
-        await astrid('astrid start', [], () => q.sawText(/if you impress me enough/i));
-        await give('flowers', ITEM.flowers, /they're lovely/i);
-        await emote('dance', EMOTE.dance, /you dance well/i);
-        await astridSet(1, [/archery is a noble art/i, /^hahahaha!?$/i, /he's been very helpful/i],
+        if (!courted('set1')) await astrid('astrid start', [], () => q.sawText(/if you impress me enough/i));
+        if (!courted('flowers')) await give('flowers', ITEM.flowers, /they're lovely/i);
+        if (!courted('dance')) await emote('dance', EMOTE.dance, /you dance well/i);
+        if (!courted('set2')) await astridSet(1, [/archery is a noble art/i, /^hahahaha!?$/i, /he's been very helpful/i],
             [/glad you agree/i, /wouldn't hit you as well/i, /wise decision/i], /call me 'princess'/i);
         q.milestone('astrid1');
         // Set 2: the bow, 3 answers (30).
-        await give('bow', ITEM.bow, /it's lovely/i);
-        await astridSet(2, [/quite fond of it myself/i, /sounds like a good idea/i, /what happened next/i],
+        if (!courted('bow')) await give('bow', ITEM.bow, /it's lovely/i);
+        if (!courted('set3')) await astridSet(2, [/quite fond of it myself/i, /sounds like a good idea/i, /what happened next/i],
             [/shares my interests/i, /that sounds like a good idea/i, /neither of us have an army/i], /onto the shortlist/i);
         q.milestone('astrid2');
         // Set 3: the blow kiss, 3 answers, the ring (40).
-        await emote('kiss', EMOTE.kiss, /you flatter me/i);
+        if (!courted('kiss')) await emote('kiss', EMOTE.kiss, /you flatter me/i);
         await astridSet(3, [/what a great bard he makes/i, /much opportunity to/i, /lovely little country/i],
             [/quite the bard, he is/i, /take me with you sometime/i, /glad you like it/i]);
         await give('ring', ITEM.ring, /thought you'd never ask/i);

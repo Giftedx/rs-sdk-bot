@@ -416,6 +416,8 @@ const BLOCKED_GATHER_AREAS = [
     { name: 'Crandor', x0: 2816, x1: 2879, z0: 3215, z1: 3319 },
     // No walk reaches the island. Its plank spawns ranked first from Morytania, and the rune plan of the trip found no route.
     { name: 'Ape Atoll', x0: 2688, x1: 2815, z0: 2688, z1: 2815 },
+    // No route passes the gate of the camp. Its bowl of water is the only one on the ground, and Shantay sells one.
+    { name: 'Desert Mining Camp', x0: 3276, x1: 3306, z0: 3014, z1: 3040 },
 ] as const;
 const gatherBlocked = (t: Tile) => BLOCKED_GATHER_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1);
 export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99, wearing: (id: number) => boolean = noneWorn): Tile[] =>

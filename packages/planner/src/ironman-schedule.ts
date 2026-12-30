@@ -148,6 +148,8 @@ export interface IronmanActivity {
     /** Foreground ticks a `train` step pays when it still has XP to gain (supply trips). A step with setup is never
      *  absorbed into an `inside` host, because its supplies arrive only after the host window. */
     setupTicks?: Range;
+    /** Ticks after the last board of the row (LATE_QUESTS). They delay the next rows and no board of this one. */
+    lateTicks?: number;
     evidence: Evidence;
     source: string;
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
@@ -1465,8 +1467,8 @@ export function trySimulate(
         t += ownRelogs * RELOG_PENALTY_TICKS;
 
         const start = t;
-        const end = start + workTicks;
-        t = end;
+        const end = start + workTicks, lateTicks = a.lateTicks ?? 0;
+        t = end + lateTicks;
         totalAbsorbed += absorbed;
 
         const xpBefore = annotate ? { ...xp } : xp;
@@ -1521,8 +1523,8 @@ export function trySimulate(
             kind: a.kind,
             place: a.place,
             start,
-            end,
-            workTicks,
+            end: t,
+            workTicks: workTicks + lateTicks,
             travelTicks,
             absorbedTicks: absorbed,
             qpGained: qpDelta,
@@ -1678,6 +1680,26 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
+export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>> }
+/** Quests that no planner row has. The cut of this name plays one at the end of lateQuestRow, and only an account order with the cut has its points.
+ *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
+export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
+    // From Varrock to the reward and out of Tirannwn: 1,760, 1,775 and 1,753 ticks (extra:roving-full, hosted run 52660643578, seeds 7, 8, 9).
+    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_763, xp: { strength: 250_000 } },
+    // From Varrock to the rune pickaxe and back to Camelot: 2,719, 2,783 and 2,836 ticks (extra:dwarfrock-full, hosted run 52660643578, seeds 7, 8, 9).
+    'between-a-rock': { quest: 'dwarfrock', qp: 2, ticks: 2_779, xp: { defence: 125_000, mining: 125_000, smithing: 125_000 } },
+    // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
+    // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
+    'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
+    // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
+    'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
+    // From Fenkenstrain's castle to the reward with the kit from the shops and fields: 2,268, 2,341 and 2,376 ticks (extra:ahoy-gather, hosted run 52651242720).
+    'ghosts-ahoy': { quest: 'ahoy', qp: 2, ticks: 2_330, xp: { prayer: 60_000, agility: 2_250 } },
+    // From Catherby to the reward, the kit from the shop and the spawn included: 1,919, 1,927 and 1,910 ticks (extra:mdaughter-gather, hosted run 52655670847).
+    'mountain-daughter': { quest: 'mdaughter', qp: 2, ticks: 1_919, xp: { prayer: 50_000, attack: 25_000 } },
+};
+/** The points of the late quests that `cuts` name. */
+export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1687,6 +1709,9 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+/** A quest that no planner row has, played at the end of this row. */
+const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
+    (Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp, lateTicks: (row.lateTicks ?? 0) + ticks });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1714,11 +1739,15 @@ const early = (quest: string, qp: number, ticks: number, to: string): OrderCut =
 const EARLY_LUNDAIL_COINS = 14_054;
 /** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late: pooled 9-seed delta +41 t on fish-3t-shilo across runs 52277427238/52277432963, 52281247341/52281252473, and 52284935581/52284940779). */
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
+/** extra:mortton-ectofuntus-before against -none (hosted run 52622729978): 461, 453 and 458 ticks more at seeds 7, 8 and 9. */
+const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
     // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
     'bone-yard': {},
+    // Eight dragon bones of the camp at the Ectofuntus, in the Morytania chain: 7,200 Prayer XP each instead of 1,800.
+    'ecto-bones': { rows: { 'qp-morytania-chain': row => work(ECTO_TICKS)(moreXp('prayer', ECTO_PRAYER_XP)(row)) } },
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The first rows take the kit of the later ones on their way.
@@ -1750,6 +1779,10 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // Tribal Totem's bank stop makes room for the lake, so the Agility potion of the next quest stays on Karamja.
+    'karamja-visit': {},
+    // One trip to the Law altar in front of the last quests, for an account that reaches them with few law runes.
+    'law-batch': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
     // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
     // 51772684753, new order). So the cut pays with up to five boards open at those quests.
@@ -1835,6 +1868,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // One visit for the laws, runes, coins and meals of all late quests, in front of the first (plan-stages.ts lateStockSteps). It costs no board a tick.
+    'late-stock': {},
+    // The stock takes its laws at Lundail first. The way crosses the Wilderness with no look for players: give a live account the cut when the trip has one.
+    'lundail-stock': {},
+    // Their row depends on the order (withQuestMoves).
+    ...Object.fromEntries(Object.keys(LATE_QUESTS).map(cut => [cut, {}])),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
@@ -1864,12 +1903,26 @@ export function questMoves(order: readonly string[], cuts: readonly string[] = [
     return [...own, ...skillsFirst].filter((m, i, all) => all.findIndex(o => o.quest === m.quest) === i);
 }
 
+/** The row that ends with the late quests of `order`: the last one that gives quest points or is the first way to 99 in a skill.
+ *  There all 22 boards are done, so a late quest delays none of them. */
+export function lateQuestRow(order: readonly string[], activities: readonly IronmanActivity[]): string | undefined {
+    const byId = new Map(activities.map(a => [a.id, a])), at99 = new Set<Skill>();
+    let last: string | undefined;
+    for (const id of order) {
+        const row = byId.get(id), skill = row?.train?.toLevel === 99 ? row.train.skill : undefined;
+        if ((row?.qp ?? 0) > 0 || (skill && !at99.has(skill))) last = id;
+        if (skill) at99.add(skill);
+    }
+    return last ?? order.at(-1);
+}
+
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
 /** `activities` with the points, ticks and XP of each moved quest in the row that plays it in `order`, and with the rows of its cuts. A second call changes nothing. */
 export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[], cuts: readonly string[] = []): readonly IronmanActivity[] {
     const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => (c.rows ? [c.rows] : []));
-    if ((!moves.length && !changed.length) || movedLists.has(activities)) return activities;
-    const out = activities.map(a => {
+    const late = cuts.flatMap(cut => (Object.hasOwn(LATE_QUESTS, cut) ? [LATE_QUESTS[cut]!] : []));
+    if ((!moves.length && !changed.length && !late.length) || movedLists.has(activities)) return activities;
+    const moved = activities.map(a => {
         const own = (row: IronmanActivity) => changed.reduce((r, c) => c[a.id]?.(r) ?? r, row);
         const here = moves.filter(m => m.to === a.id || m.from === a.id);
         if (!here.length) return own(a);
@@ -1886,6 +1939,8 @@ export function withQuestMoves(order: readonly string[], activities: readonly Ir
             ...(here.some(m => m.xp) ? { xp } : {}),
         });
     });
+    const end = late.length ? lateQuestRow(order, moved) : undefined;
+    const out = moved.map(a => (a.id === end ? late.reduce((row, q) => addQuest(q.qp, q.ticks, q.xp)(row), a) : a));
     movedLists.add(out);
     return out;
 }

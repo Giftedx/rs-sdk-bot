@@ -283,6 +283,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             flee: fleeOn ? {
                 hp: FLEE_HP,
                 plannedLowHp: () => hpFloorOf(s)?.isPlannedLowHp() ?? false,
+                holdsFood: () => hpFloorOf(s)?.holdsQuestFood() ?? false,
                 onSafe: detail => {
                     // A timeout or the loss of every flee tile also ends the session: it is a failed flee, not a safe one.
                     log(`FLEE_GUARD ${/^\S+ (timeout|no-tile) /.test(detail) ? 'fail' : 'safe'} ${detail} bot=${name}`);
@@ -297,7 +298,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             } : null,
         }));
     }
-    // Free prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
+    // Prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
     // turns the guard off, PRAYER_OFFENCE=0 turns its Strength and Attack prayers off.
     if (guardTables) {
         const rivalStyles = new prayerMod!.RivalStyles();

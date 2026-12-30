@@ -5,6 +5,7 @@
 // Server truth: areas/area_draynor/scripts/morgan.rs2, areas/area_varrock/scripts/harlow.rs2,
 // quests/quest_vampire/scripts/quest_vampire.rs2 (coffin loc_2614 spawns the Count), count_draynor.rs2.
 import { openQuest } from './quest-lib';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { questFlags, type QuestFlag } from '../../packages/core/src/quest-status';
 
 const MORGAN = { x: 3098, z: 3268 };
@@ -58,8 +59,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         if (!await q.waitUntil(() => state() !== 'unknown' && Array.isArray(q.st()?.inventory) && !!q.pos(), 20))
             throw Error('Vampire entry state unobserved within deadline');
         const opening = vampireOpening(state(), q.has(ITEM.stake));
-        if (!q.has(ITEM.hammer) || !q.has(ITEM.garlic) || (opening.harlow && !vampireHasBeerOrCoins(q.has(ITEM.beer), q.cnt(ITEM.coins))))
-            throw Error(`Vampire requires hammer, garlic${opening.harlow ? ' and beer (or 2 coins)' : ''}`);
+        if (!q.has(ITEM.hammer) || !q.has(ITEM.garlic)) throw Error('Vampire requires hammer and garlic');
+        if (opening.harlow && !vampireHasBeerOrCoins(q.has(ITEM.beer), q.cnt(ITEM.coins))) throw Error(coinsMissing('The beer for Dr Harlow', q.cnt(ITEM.coins), 2));
         let beer0 = q.cnt(ITEM.beer);
         const harlow = /^dr harlow$/i;
 
@@ -118,11 +119,13 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         // first hit (count_draynor.rs2:6-17); at 0 HP the stake and hammer finish him (:57-80).
         const done = () => state() === 'complete';
         const pPray = (q.s.sdk.getSkill('Prayer')?.level ?? 0) >= 43 && ((q.st() as any)?.prayers?.prayerPoints ?? 0) > 0;
-        const pm = pPray ? q.protectPrayer(14) : { release() {} };
+        let pm = pPray ? q.protectPrayer(14, 'steady') : { release() {} };
         try {
             if (pPray) await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[14], 4);
             await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
             q.milestone('count');
+            // The Count is the threat from here on, so the guard takes the prayer for his attacks only.
+            if (pPray) { pm.release(); pm = q.protectPrayer(14); }
             await fightCount(q, done);
         } finally {
             pm.release();

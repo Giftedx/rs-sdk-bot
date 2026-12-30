@@ -972,6 +972,16 @@
       "river-reserve",
       "glass-relog",
       "small-reserve",
+      "ecto-bones",
+      "late-stock",
+      "lundail-stock",
+      "ghosts-ahoy",
+      "mountain-daughter",
+      "the-feud",
+      "the-golem",
+      "between-a-rock",
+      "roving-elves",
+      "karamja-visit",
       "favour-runecraft"
     ],
     "HardRockCafe": [
@@ -1014,7 +1024,16 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late",
+      "late-stock",
+      "the-feud",
+      "the-golem",
+      "between-a-rock",
+      "roving-elves",
+      "ghosts-ahoy",
+      "mountain-daughter",
+      "karamja-visit",
+      "law-batch"
     ]
   },
   "next": [
