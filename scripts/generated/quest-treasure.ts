@@ -440,7 +440,8 @@ try {
         const ash = state().stage <= TREASURE.ingredients && ingredientsLeft(state()).some(n => n.id === ITEM.ashes) && !owned(ITEM.ashes);
         if (!mask && !sweet && !ash) return;
         const t0 = q.T();
-        if (ash) await load('logs for the ashes', [{ ids: [LOGS], count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }], 4);
+        // The steps before the quest leave their coins in the bank, and the cake, the spice and the passes are bought.
+        await load('market errand', [...(ash ? [{ ids: [LOGS], count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }] : []), { ids: [ITEM.coins], count: ash ? 1_000 : 100 }], 4);
         await go('market of Ardougne', { x: 2662, z: 3305, tol: 2 });
         const fire = ash ? await lightFire(q.s, () => false) : undefined;
         if (ash && !fire) await q.fail('no fire for the ashes');
