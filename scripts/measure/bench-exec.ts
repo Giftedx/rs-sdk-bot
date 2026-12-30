@@ -540,7 +540,7 @@ export async function runBenchCase(
   let saved: { playtime: number; fingerprint: string; settled: boolean } | undefined;
   const r = await proveInProcess(
     {
-      bot, script: c.script, runs: opts.runs, preset: presetName, scriptArgs: c.scriptArgs, pass: c.pass, timeoutMs: c.timeoutMs ?? opts.timeout,
+      bot, script: c.script, runs: opts.runs, preset: presetName, startSlack: startState ? 1 : 0, scriptArgs: c.scriptArgs, pass: c.pass, timeoutMs: c.timeoutMs ?? opts.timeout,
       // Exercise the login/display boundary on every stage and its co-op partners.
       nameSeparator: c.key.startsWith('extra:route:ironman-plan-stages:') ? '_' : 'x',
       ...(c.companions ? { companions: c.companions.map(k => ({ suffix: k.suffix, preset: k.preset })) } : {}),
@@ -633,7 +633,8 @@ export async function runBenchCase(
   const tail = r.results.map(x => x.tail).join('\n---\n');
   const ledgerTicks = [...tail.matchAll(/^LEDGER ticks=(\d+)/gm)].map(x => Number(x[1]));
   const xpGains = [...tail.matchAll(/^LEDGER .*? xpGain=(\d+)/gm)].map(x => Number(x[1]));
-  const result = tail.split(/\r?\n/).filter(l => /^RESULT /.test(l)).at(-1) ?? null;
+  // A run from the wrong tile fails with a worker that ends ok, so its result names the tile.
+  const result = /^preset not loaded: .*$/m.exec(tail)?.[0] ?? tail.split(/\r?\n/).filter(l => /^RESULT /.test(l)).at(-1) ?? null;
   const amount = c.output && result ? Number(c.output.exec(result)?.[1] ?? NaN) : NaN;
   const row = { case: c.key, ok, passes: r.passes, runs: opts.runs, elapsedMs, ledgerTicks,
     ...(saved ? { savedTicks: saved.playtime - startPlaytime, endPlaytime: saved.playtime, endFingerprint: saved.fingerprint, endSettled: saved.settled } : {}), rivalTicks: opts.rivalTicks?.(c.key) ?? null, output: Number.isFinite(amount) ? amount : null, xp: xpGains.at(-1) ?? null, result: result?.slice(0, 400) ?? null };

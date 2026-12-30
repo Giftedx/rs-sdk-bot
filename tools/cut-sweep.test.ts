@@ -89,6 +89,12 @@ describe('a finished cut', () => {
         expect(r.step).toContain('scripts/aio-quester.ts legends solo');
     });
 
+    test('a row that ended ok but failed a check of its saves names that check, not its last step', () => {
+        const log = 'PLAN_ROW_STEP {"stage":"plan-13-smith-15-unlock","step":"scripts/route/smith-unlock.ts","result":"RESULT ok"}\nRESULT ok live scripts/ironman-live-run/plan-row-live.ts complete\n[lite] x: session ended (logged-out)\n';
+        const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":13,"id":"smith-15-unlock","ok":false,"ticks":null,"result":"preset not loaded: START 3244 3244 0, preset 3247 3245 0"}', log, 9_000);
+        expect(r).toMatchObject({ ok: false, step: 'the check of the saves', line: 'preset not loaded: START 3244 3244 0, preset 3247 3245 0' });
+    });
+
     test('a row that ends before its cut is cut again at the same share of its real length', () => {
         const drop: Cut = { row: 'fire-talisman', at: 50, tick: 1_105, tasks: 0, uncut: 2_210 };
         expect(recut(drop, 'x\nRESULT fail row cut: the first entry ended with code 0 at tick 292, before its cut at 1105\n')).toEqual({ ...drop, tick: 146, uncut: 292 });

@@ -1,8 +1,13 @@
 import { expect, test } from 'bun:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { liveStagesOf } from '../scripts/measure/live-goods';
-import { ownWaits, sessionOf, stageQuests, stageStarts, stageTries } from './live-stages';
+import { linesOf } from './live-crowd';
+import { MEMORY_LIMIT, ownWaits, recordsOf, sessionOf, stageQuests, stageStarts, stageTries } from './live-stages';
 
-const xp = (n: number) => Array.from({ length: 21 }, () => ({ baseLevel: 10, experience: n }));
+const xp = (n: number, level = 10) => Array.from({ length: 21 }, () => ({ level, baseLevel: 10, experience: n }));
 const coins = (count: number) => [{ slot: 0, id: 995, name: 'Coins', count }];
 const state = (d: object) => JSON.stringify({ k: 's', t: 1, d });
 
@@ -10,11 +15,14 @@ test('a stage starts with the last items, bank and XP that the records show befo
     const starts = stageStarts([
         ['{"k":"meta","v":1,"row":"first"}', state({ skills: xp(5), inventory: coins(3), equipment: [] }), state({ bank: { items: coins(70) } }), state({ inventory: coins(9) })],
         ['{"k":"meta","v":1,"row":"plan-02-second"}', state({ tick: 1 }), state({ skills: xp(8), inventory: coins(1) })],
+        ['{"k":"meta","v":1,"row":"plan-03-drained"}', state({ skills: xp(8, 3) })],
         ['{"k":"m","row":"first"}', state({ inventory: coins(2) })],
     ]);
-    expect([...starts.keys()]).toEqual(['second']);
+    expect([...starts.keys()]).toEqual(['second', 'drained']);
     expect(starts.get('second')).toMatchObject({ pack: [[0, 995, 9]], bank: [[0, 995, 70]], worn: [] });
     expect(starts.get('second')!.skills[0]).toEqual([10, 5]);
+    // Prayer points and Hitpoints that the stage before spent are not back at the start of the next one.
+    expect(starts.get('drained')!.skills[5]).toEqual([3, 8]);
 });
 
 test('a stage starts with the quests of the stage that ended before it', () => {
@@ -65,4 +73,25 @@ test('an attack keeps the weapon of each hit and says if our prayer covered it',
         tick(20, armed(WHIP)), tick(22, hit(22, 12)), tick(24, armed(STAFF)), tick(25, { gameMessages: [frozen(25)] }), tick(26, prayers(12)),
         tick(27, { ...armed(WHIP), ...hit(27, 35) }), tick(34, { gameMessages: [{ text: 'Oh dear you are dead!', tick: 34 }] })]);
     expect(s.stages[0]!.attacks[0]).toMatchObject({ hits: [[15, 12, 0, 1], [20, 35, 0, 0]], holds: [[18, 1, 0]], w: [[13, WHIP, 17, STAFF, 20, WHIP]] });
+});
+
+test('a record is read one gzip member at a time, also with a line across two members and a torn end', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'live-stages-')), 'x.ticks.ndjson.gz');
+    const pack = (text: string) => gzipSync(text, { level: 1 }), whole = Buffer.concat([pack('{"k":"meta"}\n{"k":"s","t":1,'), pack('"d":{}}\n'), pack('{"k":"end","t":2}')]);
+    writeFileSync(file, whole);
+    expect([...linesOf(file)]).toEqual(['{"k":"meta"}', '{"k":"s","t":1,"d":{}}', '{"k":"end","t":2}']);
+    writeFileSync(file, whole.subarray(0, whole.length - 9));
+    expect([...linesOf(file)].slice(0, 2)).toEqual(['{"k":"meta"}', '{"k":"s","t":1,"d":{}}']);
+    // A reader that stops after the first member never unpacks the rest.
+    writeFileSync(file, Buffer.concat([pack('first\n'), Buffer.from('1f8b080000000000ffff', 'hex')]));
+    expect(linesOf(file).next().value).toBe('first');
+});
+
+test('the records open one after the other, and memory over the limit ends the tool', () => {
+    const opened: string[] = [], read = (file: string) => { opened.push(file); return [`${file} 1`, `${file} 2`]; };
+    const records = recordsOf(['a', 'b'], read, () => 0);
+    expect([...records.next().value as Iterable<string>]).toEqual(['a 1', 'a 2']);
+    expect(opened).toEqual(['a']);
+    expect([...records.next().value as Iterable<string>]).toEqual(['b 1', 'b 2']);
+    expect(() => [...recordsOf(['a'], read, () => MEMORY_LIMIT + 1)].map(r => [...r])).toThrow('over 1.5 GB of memory in a');
 });

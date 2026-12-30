@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parsePracticeSave } from '../../packages/core/src/player-save';
+import { levelForXp } from '../../packages/core/src/xp-curve';
 import type { Attack } from '../../packages/practice/src/live-attack';
 
 /** Slot, item and count. */
@@ -52,7 +53,7 @@ export function goodsStatusRow(goods: LiveGoods, name: string, server: string, a
   const held = (list: Item[]) => list.map(([slot, id, count]) => ({ id, name: itemName(id) ?? `item ${id}`, count, slot }));
   return {
     name, server, at, bankAt: at,
-    skills: goods.skills.map(([level, xp], i) => ({ name: SKILLS[i]!, level, currentLevel: level, xp })),
+    skills: goods.skills.map(([level, xp], i) => ({ name: SKILLS[i]!, level: levelForXp(xp), currentLevel: level, xp })),
     inventory: held(goods.pack), equipment: held(goods.worn), bank: held(goods.bank),
     ...(goods.quests ? { quests: goods.quests.map(quest => ({ name: quest, state: 'complete' })) } : {}),
   };
@@ -74,8 +75,9 @@ export interface LiveStage { ticks: number; goods: LiveGoods; tries?: LiveTries 
 export type LiveStages = Record<string, Record<string, LiveStage>>;
 /** tools/live-stages.ts writes this file from the live tick records. */
 export const LIVE_STAGES_FILE = resolve(import.meta.dir, 'live-stages.json.gz');
+export const readLiveStages = (): LiveStages => JSON.parse(new TextDecoder().decode(Bun.gunzipSync(readFileSync(LIVE_STAGES_FILE)))) as LiveStages;
 export function liveStagesOf(account: string): Record<string, LiveStage> {
-  const runs = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(readFileSync(LIVE_STAGES_FILE)))) as LiveStages;
+  const runs = readLiveStages();
   const stages = runs[account];
   if (!stages) throw Error(`${account} has no recorded stages, only ${Object.keys(runs).join(', ')}`);
   for (const s of Object.values(stages)) checkGoods(s.goods);

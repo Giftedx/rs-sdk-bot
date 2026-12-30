@@ -4,7 +4,8 @@
 // A practice game drifts from the live account: another stage made the nails, or luck gave other drops. From this file,
 // tools/cut-sweep.ts --live <account> starts each stage with what the live account held there.
 //
-// Usage: bun tools/live-stages.ts [--accounts WeeHaggis,HaggisNew] [--base <main checkout>] [--write]
+// Usage: bun tools/live-stages.ts [--accounts <account>,<account>] [--base <main checkout>] [--write]
+// It ends when it takes over 1.5 GB of memory. --write keeps the stages of each account that --accounts does not name.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -12,12 +13,12 @@ import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { wornWeaponStyle } from '../packages/core/src/opponent';
 import { PROTECT } from '../packages/core/src/prayer-guard';
 import { GONE, inWilderness, type Attack, type Style } from '../packages/practice/src/live-attack';
-import { goodsOf, LIVE_STAGES_FILE, type GoodsStatus, type LiveStage, type LiveStages, type LiveTries } from '../scripts/measure/live-goods';
+import { goodsOf, LIVE_STAGES_FILE, readLiveStages, type GoodsStatus, type LiveStage, type LiveStages, type LiveTries } from '../scripts/measure/live-goods';
 import { linesOf, part as partOf } from './live-crowd';
-import { addWorld, emptyWorld, stageName } from './live-parity';
+import { stageName } from './live-parity';
 
 type Held = GoodsStatus['inventory'];
-type Skill = { baseLevel: number; experience: number };
+type Skill = { level: number; experience: number };
 interface Seen { skills?: Skill[]; inventory?: Held; equipment?: Held; bank?: Held }
 
 /** The account at the start of each stage, from the lines of its records in the order of time. A stage counts once: a later try starts part-way. */
@@ -41,7 +42,7 @@ export function stageStarts(records: Iterable<Iterable<string>>): Map<string, Re
             fresh = false;
             tried.add(stage);
             if (now.bank) out.set(stage, goodsOf({
-                skills: now.skills.map(s => ({ currentLevel: s.baseLevel, xp: s.experience })),
+                skills: now.skills.map(s => ({ currentLevel: s.level, xp: s.experience })),
                 inventory: now.inventory, equipment: now.equipment ?? [], bank: now.bank, bankAt: 1,
             }));
         }
@@ -218,20 +219,42 @@ export function stageTries(sessions: readonly Session[], waits: ReadonlySet<stri
     return out;
 }
 
+/** This tool runs beside a live run, which logs out when the PC has too little memory. */
+export const MEMORY_LIMIT = 1.5 * 1024 ** 3;
+/** The lines of each record, one record at a time. A record is free before the next one opens, and memory over the limit ends the tool. */
+export function* recordsOf(files: readonly string[], read: (file: string) => Iterable<string> = linesOf, used: () => number = () => process.memoryUsage().rss): Generator<Generator<string>> {
+    const lines = function* (file: string): Generator<string> {
+        let n = 0;
+        for (const line of read(file)) {
+            if (n++ % 200 === 0 && used() > MEMORY_LIMIT) {
+                Bun.gc(true);
+                if (used() > MEMORY_LIMIT) throw Error(`stopped: over ${MEMORY_LIMIT / 1024 ** 3} GB of memory in ${file}. Nothing is written.`);
+            }
+            yield line;
+        }
+    };
+    for (const file of files) {
+        yield lines(file);
+        Bun.gc(true);
+    }
+}
+
 if (import.meta.main) {
     const { values } = parseArgs({ options: { accounts: { type: 'string', default: 'WeeHaggis,HaggisNew' }, base: { type: 'string', default: mainCheckout(resolve(import.meta.dir, '..')) }, write: { type: 'boolean', default: false } } });
     const root = join(values.base, '.practice', 'ticks'), all = readdirSync(root, { recursive: true }) as string[];
     const at = (f: string) => Number(/-(\d{13})\.ticks/.exec(f)?.[1] ?? 0);
-    const runs: LiveStages = {};
+    // One account at a time is enough: the others keep their stages.
+    const runs: LiveStages = readLiveStages();
     for (const account of values.accounts.split(',')) {
         const files = all.filter(f => new RegExp(`[\\\\/]${account}-\\d{13}\\.ticks`, 'i').test(f)).sort((a, b) => at(a) - at(b)).map(f => join(root, f));
-        const world = emptyWorld();
-        for (const f of files) try { addWorld(linesOf(f), world); } catch (e) { console.error(`${f}: ${String(e).slice(0, 100)}`); }
-        const starts = stageStarts(files.map(linesOf)), logs = join(values.base, '.practice', 'ironman-live-run', 'logs', account);
+        const starts = stageStarts(recordsOf(files)), logs = join(values.base, '.practice', 'ironman-live-run', 'logs', account);
         const texts = Object.fromEntries(existsSync(logs) ? readdirSync(logs).filter(f => f.endsWith('.log')).map(f => [stageName(f.slice(0, -4)), readFileSync(join(logs, f), 'utf8')]) : []);
-        const quests = stageQuests(Object.values(texts)), tries = stageTries(files.map(f => sessionOf(linesOf(f))), ownWaits(texts));
+        const sessions: Session[] = [], ticks = new Map<string, number>();
+        for (const lines of recordsOf(files)) sessions.push(sessionOf(lines));
+        for (const p of sessions.flatMap(s => s.stages)) ticks.set(p.stage, (ticks.get(p.stage) ?? 0) + p.ticks);
+        const quests = stageQuests(Object.values(texts)), tries = stageTries(sessions, ownWaits(texts));
         for (const [stage, t] of tries) console.log(`  ${stage}: ${t.stops.map(s => `${s.how} at ${s.at}, ${s.gap} ticks away`).join('; ')}${t.attacks.map(a => `; killed: ${a.hits.length} hits and ${a.holds.length} holds of ${a.p.length} players from ${a.at}`).join('')}`);
-        runs[account] = Object.fromEntries([...starts].flatMap(([stage, goods]): [string, LiveStage][] => stage && world.stageTicks.get(stage) ? [[stage, { ticks: world.stageTicks.get(stage)!, goods: { ...goods, ...(quests.has(stage) ? { quests: quests.get(stage)! } : {}) }, ...(tries.has(stage) ? { tries: tries.get(stage)! } : {}) }]] : []));
+        runs[account] = Object.fromEntries([...starts].flatMap(([stage, goods]): [string, LiveStage][] => stage && ticks.get(stage) ? [[stage, { ticks: ticks.get(stage)!, goods: { ...goods, ...(quests.has(stage) ? { quests: quests.get(stage)! } : {}) }, ...(tries.has(stage) ? { tries: tries.get(stage)! } : {}) }]] : []));
         const stages = Object.values(runs[account]!);
         console.log(`${account}: ${files.length} records, ${stages.length} stages, ${stages.reduce((n, s) => n + s.ticks, 0)} ticks`);
     }
