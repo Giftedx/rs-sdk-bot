@@ -366,15 +366,11 @@ const QUEST_COMPANIONS: Readonly<Record<string, { suffix: string; preset: string
   legends: [{ suffix: 'b', preset: 'quest_legends_kit_b' }, { suffix: 'c', preset: 'quest_legends_kit_c' }],
 };
 
-// The pack of Monkey Madness has no room for the food of three crossings: the return visits its bank, as the plan row does.
-const QUEST_BANKS: Readonly<Record<string, { id: number; count: number }[]>> = { mm: [{ id: 385, count: 30 }] };
-
 export function questCases(): BenchCase[] {
   return aioCatalog().categories.quester.questScripts.map(questSlug)
     .filter(s => !s.endsWith('-owned') && PRESETS[`quest_${s}`])
     .map(s => ({
       key: `quester:quest:${s}`, script: 'scripts/aio-quester.ts', preset: `quest_${s}`, scriptArgs: [s], pass: ok, timeoutMs: 900_000,
-      ...(QUEST_BANKS[s] ? { presetConfig: { ...PRESETS[`quest_${s}`]!, bank: QUEST_BANKS[s] } } : {}),
       ...(KNOWN_QUEST[s] ? { known: KNOWN_QUEST[s] } : {}), ...(QUEST_COMPANIONS[s] ? { companions: QUEST_COMPANIONS[s] } : {}),
     }));
 }
