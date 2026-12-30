@@ -255,6 +255,19 @@ export function dungeonStops(direction: keyof typeof dungeonPaths) {
         return { x: x!, z: z!, tol: 0 };
     });
 }
+/**
+ * The stops of the dungeon that are left from `at`. The way is one long corridor, so a session that starts in the middle goes
+ * on from the stop with the shortest walk. From the first stop on it walked the corridor twice and lost its food.
+ * `steps` is the walk between two tiles, or null for none.
+ */
+export function dungeonStopsFrom(direction: keyof typeof dungeonPaths, at: { x: number; z: number }, steps: (a: { x: number; z: number }, b: { x: number; z: number }) => number | null) {
+    const stops = dungeonStops(direction), walks = stops.map(s => steps(at, s) ?? Infinity);
+    const near = walks.indexOf(Math.min(...walks));
+    if (near <= 0 || walks[near] === Infinity) return stops;
+    const leg = stops[near + 1] && steps(stops[near]!, stops[near + 1]!);
+    // Past the nearest stop already: do not go back to it.
+    return stops.slice(leg && walks[near + 1]! < leg ? near + 1 : near);
+}
 export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number) {
     // The demon fight follows the zoo trip. The waiter sells the best meals first,
     // but plan for 10 HP each and check actual healing before wearing the sigil.
@@ -1045,6 +1058,11 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     if (within(2368, 2495, 3384, 3519)) return 'stronghold';
     return 'mainland';
 }
+
+/** The roof of the temple of Marimbo, between its two ladders (2794,2773 and 2805,2785): the 288 tiles of a flood fill.
+ *  Check: `tools/cut-sweep.ts monkey-madness`, a lost connection in the box of the trapdoor. */
+export const onTempleRoof = (p: { x: number; z: number; level: number }): boolean =>
+    p.level === 1 && p.x >= 2785 && p.x <= 2808 && p.z >= 2771 && p.z <= 2797;
 
 /** The prayer points in the village for a pass of the tunnel to Zooknock: the way there costs about 10 and the tunnel 20. */
 export const MM_TUNNEL_POINTS = 32;

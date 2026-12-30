@@ -70,6 +70,9 @@ import {
     templeMove,
     templeStepMealAt,
     mmPlace,
+    onTempleRoof,
+    dungeonStops as mmDungeonStops,
+    dungeonStopsFrom,
     mmStatueFirst,
     MM_CHILD_LENDS,
     MM_GATE_POINTS,
@@ -1107,4 +1110,34 @@ test('a step out of the temple goes before a meal, unless the next hit can kill'
     expect(templeStepMealAt(false, 0)).toBe(14);
     // Behind the prayer only a late hit lands.
     expect(templeStepMealAt(true, 3)).toBe(14);
+});
+
+test('the roof of the temple is its own place on level 1', () => {
+    // A lost connection at 2806,2785,1 entered the row again in the village. The walk there ended at 2785,2794,1 with no way down.
+    for (const [x, z] of [[2806, 2785], [2785, 2794], [2794, 2774]] as const) expect(onTempleRoof({ x, z, level: 1 })).toBe(true);
+    expect(onTempleRoof({ x: 2806, z: 2785, level: 0 })).toBe(false);
+    // The top of the ladder of the bridge.
+    expect(onTempleRoof({ x: 2803, z: 2734, level: 1 })).toBe(false);
+});
+
+test('a session that starts inside the dungeon goes on along the corridor', () => {
+    // Steps along the corridor itself, by the place of the nearest stop: a straight line would cut through the walls.
+    const alongOf = (dir: 'inward' | 'outward') => {
+        const stops = mmDungeonStops(dir), at = [0];
+        for (let i = 1; i < stops.length; i++) at.push(at[i - 1]! + Math.max(Math.abs(stops[i]!.x - stops[i - 1]!.x), Math.abs(stops[i]!.z - stops[i - 1]!.z)));
+        const along = (p: { x: number; z: number }) => {
+            const d = stops.map(s => Math.max(Math.abs(s.x - p.x), Math.abs(s.z - p.z))), i = d.indexOf(Math.min(...d));
+            return at[i]! + (d[i]! > 0 ? 3 : 0);
+        };
+        return (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(along(a) - along(b));
+    };
+    const out = mmDungeonStops('outward');
+    // The lost connection at 2782,9117 on the way out: 4 stops are left, not all 31.
+    expect(dungeonStopsFrom('outward', { x: 2782, z: 9117 }, alongOf('outward'))).toEqual(out.slice(out.findIndex(s => s.x === 2782 && s.z === 9117)));
+    // Past a stop, the next one: the bot does not go back.
+    const i = out.findIndex(s => s.x === 2720 && s.z === 9107);
+    expect(dungeonStopsFrom('outward', { x: 2721, z: 9110 }, alongOf('outward'))[0]).toEqual(out[i + 1]!);
+    // At the ladder the whole way stays, and with no walk to any stop too.
+    expect(dungeonStopsFrom('inward', { x: 2764, z: 9103 }, alongOf('inward'))).toEqual(mmDungeonStops('inward'));
+    expect(dungeonStopsFrom('outward', { x: 1, z: 1 }, () => null)).toEqual(out);
 });
