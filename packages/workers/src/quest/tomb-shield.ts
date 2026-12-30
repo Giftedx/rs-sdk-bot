@@ -1,7 +1,7 @@
-import { ownTileWalk } from '../../packages/core/src/bank-trip';
-import type { Session } from '../../packages/core/src/inprocess';
-import { waitTicks } from '../../packages/core/src/ticks';
-import { expandPath } from '../../packages/core/src/walk';
+import { ownTileWalk } from '../../../core/src/bank-trip';
+import type { Session } from '../../../core/src/inprocess';
+import { waitTicks } from '../../../core/src/ticks';
+import { expandPath } from '../../../core/src/walk';
 
 export interface TombTile { x: number; z: number }
 export interface TombSeen {
@@ -43,7 +43,7 @@ export function tombStep(seen: TombSeen, ahead: readonly TombTile[], steps: (to:
 
 type Path = (from: TombTile, to: TombTile) => TombTile[] | null;
 async function clientPath(): Promise<Path> {
-    const pf = await import('../../vendor/rs-sdk/sdk/pathfinding') as unknown as {
+    const pf = await import('../../../../vendor/rs-sdk/sdk/pathfinding') as unknown as {
         initPathfinding(): void; findLongPath(level: number, x: number, z: number, toX: number, toZ: number, max: number): TombTile[];
     };
     pf.initPathfinding();

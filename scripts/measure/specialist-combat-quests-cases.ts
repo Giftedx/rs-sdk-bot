@@ -52,7 +52,7 @@ import {
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
-import { tombShield } from '../generated/tomb-shield';
+import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
 import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND } from '../generated/waterfall';
 import type { BenchCase } from './bench-case-types';
 

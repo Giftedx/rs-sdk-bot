@@ -15,7 +15,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
-import { tombShield } from './tomb-shield';
+import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { tombShield, tombStep, TOMB_WAIT_TICKS, type TombTile } from './tomb-shield';
+import { tombShield, tombStep, TOMB_WAIT_TICKS, type TombTile } from '../src/quest/tomb-shield';
 
 const steps = (me: TombTile) => (t: TombTile) => Math.max(Math.abs(t.x - me.x), Math.abs(t.z - me.z));
 const me = { x: 2543, z: 9826 }, ahead = [{ x: 2543, z: 9824 }, { x: 2543, z: 9822 }, { x: 2543, z: 9820 }];
