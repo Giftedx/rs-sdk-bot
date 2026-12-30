@@ -50,6 +50,9 @@ test('--random plays each cut once for each random seed, and names the trouble o
     expect(cuts.map(c => c.tick)).toEqual([0]);
     expect(randomCuts(cuts, args.random).map(c => c.rng)).toEqual([100, 101, 102, 103]);
     expect(randomCuts(cuts)).toEqual(cuts);
+    // A step that failed and then passed is no clean pass, whichever way the row tried it again.
+    expect(troubleOf(['PLAN_ROW_STEP {"stage":"a","step":"sweep x","result":"RESULT fail quest-sweep x walk failed"}', 'PLAN_ROW_FIGHT_AGAIN {}',
+        'PLAN_ROW_STEP {"stage":"a","step":"sweep x","result":"RESULT ok qp=1"}'].join('\n'))).toBe('failed steps 1');
     expect(troubleOf('DEATH at=2531,9844,0 wild=0 hp=10/10 by=Moss_giant#1681 taken=10\nPLAN_ROW_STEP_AGAIN {}\nRESULT ok ticks=3 hpMin=9 eats=0\nRESULT ok hpMin=40'))
         .toBe('death 2531,9844,0 Moss_giant#1681, again 1, hpMin 9');
 });
