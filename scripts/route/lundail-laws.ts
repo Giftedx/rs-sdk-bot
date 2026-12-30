@@ -37,7 +37,7 @@ import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCell
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
-import { censusExclude, playersIn, playersInView, siteBox, type Mover, type RosterRow } from '../../packages/core/src/site-census';
+import { censusExclude, LUNDAIL_WAY_WORD, playersIn, playersInView, siteBox, type Mover, type RosterRow } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { inWilderness } from '../../packages/core/src/danger';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -338,7 +338,7 @@ if (import.meta.main) {
         const near = movers().filter((h) => !may(at, guard.inward, [h]));
         if (!near.length) return undefined;
         console.log(`LUNDAIL_HUNTERS ${JSON.stringify({ at, inward: guard.inward, near })}`);
-        return wildHunterError(near.map((h) => h.name), me()?.combatLevel);
+        return `${wildHunterError(near.map((h) => h.name), me()?.combatLevel)}${lapsTo !== undefined ? '' : ` ${LUNDAIL_WAY_WORD}`}`;
     };
     const guard: LundailGuard = { inward: true, blocked: (at) => closedBy(at, lundailMayStart) };
     // On the way the trip logs out before the first hit. An attack holds the logout, and then lundailEscape takes over.

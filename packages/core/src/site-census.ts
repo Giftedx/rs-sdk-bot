@@ -139,13 +139,12 @@ const HUNTER_LOGOUT_TICKS = 8;
  *  obstacle can hold the account. Both sides of the gap close at most 2 tiles a tick for him; the account is seen again each tick. */
 export const hunterTooNear = (h: Mover, at: Tile, age: number, busy = 0): boolean =>
     tileGap(h, at) <= HUNTER_REACH + 2 * (age + HUNTER_LOGOUT_TICKS + busy);
-/** The ends of the way between the levers of the Wilderness course (workers/src/quest/legends-prep.ts onLundailWay). */
-const LUNDAIL_WAY_ENDS: readonly Tile[] = [{ x: 3158, z: 3951 }, { x: 3090, z: 3956 }];
-/** The way that a stopped Lundail trip has before it, from the ` at=x,z,level` of its result, or undefined for another place. */
-export function lundailWayOf(result: string): readonly Tile[] | undefined {
-    const m = result.match(/\sat=(\d+),(\d+),0(?=\s|$)/), x = Number(m?.[1]), z = Number(m?.[2]);
-    return m && x >= 3085 && x <= 3165 && z >= 3915 && z <= 3965 ? [{ x, z }, ...LUNDAIL_WAY_ENDS] : undefined;
-}
+/** The word of a RESULT line of a trip that only walks the way between the levers of the course. A trip with laps does not say it. */
+export const LUNDAIL_WAY_WORD = 'lundail-way';
+/** That way, from the Deserted Keep lever over the two corners to Lundail's hut (workers/src/quest/legends-prep.ts onLundailWay). */
+const LUNDAIL_WAY_TILES: readonly Tile[] = [{ x: 3154, z: 3924 }, { x: 3158, z: 3951 }, { x: 3129, z: 3957 }, { x: 3090, z: 3956 }];
+export const lundailWayOf = (result: string): readonly Tile[] | undefined =>
+    result.split(/\s+/).includes(LUNDAIL_WAY_WORD) ? LUNDAIL_WAY_TILES : undefined;
 /** The looks at the hunters of a way: this many in a row with none who comes, this far apart. Two looks give a heading. */
 const WAY_LOOKS = 3;
 const WAY_LOOK_MS = 15_000;

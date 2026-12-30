@@ -112,20 +112,21 @@ test('an account on the way logs out while the hunter still needs longer than th
 });
 
 test('the login of a trip that stopped on the Lundail way waits for the hunters who come, not for each player of the box', async () => {
-    const result = (at: string) => `RESULT fail lundail: Goondelf near the Wilderness course wait_offline=75 contested ${siteToken('wild-course')} combat=80  xp= at=${at} ticks=10`;
-    expect(lundailWayOf(result('3127,3955,0'))?.[0]).toEqual({ x: 3127, z: 3955 });
-    expect([lundailWayOf(result('2998,3933,0')), lundailWayOf('RESULT fail')]).toEqual([undefined, undefined]);
-    const gate = async (at: string, tiles: [number, number][]) => {
+    const result = (word: string) => `RESULT fail lundail: Goondelf near the Wilderness course wait_offline=75 contested ${siteToken('wild-course')} combat=80${word}  xp= at=2535,4718,0 ticks=10`;
+    expect([lundailWayOf(result('')), lundailWayOf('RESULT fail')]).toEqual([undefined, undefined]);
+    const gate = async (word: string, tiles: [number, number][]) => {
         let i = 0;
-        const r = await gateRerunLogin({ result: result(at), account: 'Own', server: LIVE_SERVER, owned: () => [], sides: () => [], read: async () => [row('Goondelf', ...tiles[Math.min(i++, tiles.length - 1)]!)], ...clock() });
+        const r = await gateRerunLogin({ result: result(word), account: 'Own', server: LIVE_SERVER, owned: () => [], sides: () => [], read: async () => [row('Goondelf', ...tiles[Math.min(i++, tiles.length - 1)]!)], ...clock() });
         return [r!.end, r!.samples, r!.seen];
     };
     // He runs away to the south: his heading is known at the second look.
-    expect(await gate('3127,3955,0', [[3125, 3850], [3125, 3835], [3125, 3820]])).toEqual(['clear', 4, ['Goondelf 3125,3820 0.0,0.0']]);
+    expect(await gate(' lundail-way', [[3050, 3850], [3050, 3835], [3050, 3820]])).toEqual(['clear', 4, ['Goondelf 3050,3820 0.0,0.0']]);
+    // At the same height 80 tiles from the first lever of the way, he holds it.
+    expect((await gate(' lundail-way', [[3125, 3845]]))[0]).toBe('timeout');
     // He stands 60 tiles from the way: the login waits.
-    expect((await gate('3127,3955,0', [[3125, 3890]]))[0]).toBe('timeout');
-    // At the course each player of the box holds the laps.
-    expect((await gate('2998,3933,0', [[3125, 3835]]))[0]).toBe('timeout');
+    expect((await gate(' lundail-way', [[3125, 3890]]))[0]).toBe('timeout');
+    // A trip with laps does not name the way, and each player of the box holds it.
+    expect((await gate('', [[3125, 3835]]))[0]).toBe('timeout');
 });
 
 test('a feed failure ends the gate at once', async () => {
