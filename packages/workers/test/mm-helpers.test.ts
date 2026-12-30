@@ -601,24 +601,32 @@ describe('Monkey Madness pure helpers', () => {
         }
         expect(tutabTravelOrder(15, () => 100)).toEqual([]);
     });
-    test('bridgeStagingWaypoints stages at walkable (2791,2747) >=11 tiles west of Dugopul', () => {
+    test('bridgeStagingWaypoints stages at (2790,2749), 12 tiles west of Dugopul and an even number of steps from the ladder', () => {
         const dug = { x: 2802, z: 2746 };
         const fromWh = bridgeStagingWaypoints({ x: 2764, z: 2763 });
         expect(fromWh).toEqual([
             { x: 2786, z: 2758, tol: 1 },
-            { x: 2791, z: 2747, tol: 1 },
+            { x: 2790, z: 2749, tol: 0 },
         ]);
         for (const p of fromWh) {
             expect(Math.max(Math.abs(p.x - dug.x), Math.abs(p.z - dug.z))).toBeGreaterThanOrEqual(11);
         }
 
+        const { x, z } = fromWh.at(-1)!;
+        const steps = findLongPath(0, x, z, 2803, 2735).reduce((n: number, t: { x: number; z: number }, i: number, all: { x: number; z: number }[]) => {
+            const last = all[i - 1] ?? { x, z };
+            return n + Math.max(Math.abs(t.x - last.x), Math.abs(t.z - last.z));
+        }, 0);
+        expect(steps).toBe(14);
+
         const fromJail = bridgeStagingWaypoints({ x: 2771, z: 2796 });
-        expect(fromJail[fromJail.length - 1]).toEqual({ x: 2791, z: 2747, tol: 1 });
+        expect(fromJail[fromJail.length - 1]).toEqual({ x: 2790, z: 2749, tol: 0 });
 
         const fromGarden = bridgeStagingWaypoints({ x: 2746, z: 2800 });
         expect(fromGarden[0]).toEqual({ x: 2749, z: 2800, tol: 1 });
-        expect(fromGarden[fromGarden.length - 1]).toEqual({ x: 2791, z: 2747, tol: 1 });
+        expect(fromGarden[fromGarden.length - 1]).toEqual({ x: 2790, z: 2749, tol: 0 });
         expect(bridgeStagingWaypoints({ x: 2791, z: 2747 })).toEqual([]);
+        expect(bridgeStagingWaypoints({ x: 2790, z: 2749 })).toEqual([]);
     });
 
     test('planTempleEscape handles Seed 9 landing, ladder-only exits, diagonal blocks, boxed trapdoor, and wait', () => {

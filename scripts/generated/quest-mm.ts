@@ -1987,7 +1987,7 @@ try {
     };
     const toDungeon = async (label: string, tries = 0, reentry?: number): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`, reentry);
-        // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
+        // Stage at (2790,2749) outside Dugopul's 10-tile hunt zone (bridgeStagingWaypoints), then sprint directly onto
         // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
         const sprintLoc = async (subLabel: string, id: number, xLoc: number, zLoc: number, nameRe: RegExp, maxTicks: number, done: () => boolean): Promise<void> => {
             let lastX = -1, lastZ = -1, idleTicks = 0, sent = false;
@@ -2057,7 +2057,7 @@ try {
                 await returnToAtollViaVarrock('zooknock2 landing restock', 'tunnel');
             }
             if (!greegree()) { want = PFM; await setPfm(true); }
-            // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
+            // A guard that Dugopul's call put on this side of the ravine can still reach a human here: a knockout puts the
             // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
             await walkStop(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }], inCell);
             if (inCell() && tries < 4) {

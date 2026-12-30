@@ -425,13 +425,16 @@ const SLEEPING_GUARD_BYPASS: readonly Point2D[] = [
 ];
 
 /**
- * Walkable staging waypoints to (2791,2747) on the SW corridor outside Dugopul's 10-tile hunt range
- * (mm_dugopul.rs2:1-24, spawn 2802,2746) before sprinting straight to mm_bridge_ladder (2803,2734).
+ * Waypoints to 2790,2749 in the corridor outside Dugopul's 10-tile hunt range (mm_dugopul.rs2:1-24, spawn 2802,2746),
+ * for the sprint to the front of the bridge ladder (2803,2735). His call brings a guard 6 ticks later, at the bot's place
+ * and level. When he first sees the bot at most 10 steps from the ladder, the climb starts first: the guard comes on
+ * level 2, too far away to reach the bot. The sprint starts 14 steps from the ladder, because he then looks at the bot at
+ * 12, 10 and 8 steps. From an odd number of steps he looks at 11, which is one tick too early.
  */
 export function bridgeStagingWaypoints(from: { x: number; z: number }): Point2D[] {
-    if (from.z <= 2748 && from.x >= 2789) return [];
+    if (from.z <= 2749 && from.x >= 2789) return [];
     const prefix = from.x < 2760 ? [...SLEEPING_GUARD_BYPASS] : [];
-    return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2791, z: 2747, tol: 1 }];
+    return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2790, z: 2749, tol: 0 }];
 }
 
 // The eastern warehouse rope (quest_mm.rs2:1011-1016) lands within 2 tiles of 2764,2769, inside the sleeping guard's
