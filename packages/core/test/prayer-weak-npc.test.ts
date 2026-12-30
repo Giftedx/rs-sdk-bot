@@ -30,15 +30,15 @@ test('a hidden combat level gives no upper bound on an attackable NPC', () => {
     }
 });
 
-test('a level 5 Goblin can hit for one and needs protection alone', () => {
+test('a level 5 Goblin hits for one, which is worth no prayer point', () => {
     const npc = { ...chicken, id: 298, name: 'Goblin', combatLevel: 5 };
     const state = st(npc);
     const threat = { threatNow: true, rival: null, npc };
     expect(weakNpc(npc, state)).toBe(true);
     const options = { ...o, npcThreats: npcThreats() };
     expect(options.npcThreats.get(npc.id)?.maxHit).toBe(1);
-    expect(chooseWantedPrayers(state, prayers, options, threat, attack(npc))).toEqual([PROTECT.melee]);
-    expect(chooseWantedPrayers(state, { ...prayers, prayerLevel: 42 }, options, threat, attack(npc))).toEqual([]);
+    expect(chooseWantedPrayers(state, prayers, options, threat, attack(npc))).toEqual([]);
+    expect(chooseWantedPrayers(state, prayers, options, { ...threat, incoming: 1 }, attack(npc))).toEqual([]);
     expect(chooseWantedPrayers(st(chicken), prayers, options, { ...threat, npc: chicken }, attack(chicken))).toEqual([]);
 });
 
