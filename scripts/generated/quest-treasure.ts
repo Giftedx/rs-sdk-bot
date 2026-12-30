@@ -24,6 +24,7 @@ import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { sessionPoisoned } from '../../packages/core/src/sustain';
 import { LAW_REFILL_TICKS, runGuildRunes } from '../../packages/workers/src/market/spare-alch';
+import { crossTrollArena, TROLL_ARENA_WEST } from '../../packages/workers/src/combat/slayer-training';
 import { clearShelfWaits, shelfWaitText } from '../../packages/core/src/wait-offline';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
@@ -917,8 +918,13 @@ try {
             await load('ice kit', iceKit(), 12);
             // The five trolls take a whole bar and Kamil about 60 points: without a potion it is two trips, each with a full bar.
             await pray(!hasPotion());
-            // One law rune stays for the way out: with fewer than three the router goes on foot.
-            await go('troll child', TROLL_CHILD, new Map([[ITEM.lawRune, 1]]));
+            // One law rune stays for the way out. With fewer than three the way leads on foot through the arena of the trolls.
+            const wayOut = new Map([[ITEM.lawRune, 1]]);
+            if (held(ITEM.lawRune) < ICE_LAWS || !q.canCast('magic:trollheim_teleport')) {
+                await go('arena of the trolls', TROLL_ARENA_WEST, wayOut);
+                await crossTrollArena(q.s, () => q.stats.died);
+            }
+            await go('troll child', TROLL_CHILD, wayOut);
         }
         if (s.ice < ICE.treat) {
             await q.step('treat for the troll child', () => { const n = q.npc(NPC.child), sweet = SWEETS.find(id => held(id) > 0); return n && sweet !== undefined ? q.useOnNpc(sweet, n) : q.waitTicks(1); }, () => state().ice >= ICE.treat, 10, 4);
