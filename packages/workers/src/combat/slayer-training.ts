@@ -3416,7 +3416,9 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         return wait.others;
     };
     let lawVisits = 0;
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false, resumeTask = false;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false;
+    // A hunt that ended for food goes on with the same task.
+    let resumeTask = false;
     while (!done()) {
         // A relog gives a new floor.
         hpFloorOf(s)?.configure({ resumes: () => !done() });

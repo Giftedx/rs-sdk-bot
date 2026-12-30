@@ -446,6 +446,14 @@ test('the cavern exit teleports with a law and five air runes, and the last kill
     expect([20, 19].map(hp => slayerHpSpent(hp, []))).toEqual([false, true]);
 });
 
+test('a camp with no food left is left at the line of the HP floor, and after an altar trip when the rest of the task needs food', () => {
+    const due = (name: string, hp: number, food: number, floor: number, outside: boolean, left = 20) =>
+        slayerFoodTripDue(name, left, { hp, maxHp: 99 }, food ? [{ id: 329, count: food }] : [], floor, outside);
+    expect([due('fire giants', 66, 0, 66, false), due('fire giants', 67, 0, 66, false), due('fire giants', 48, 1, 66, false)]).toEqual([true, false, false]);
+    expect([due('fire giants', 53, 0, 0, true), due('fire giants', 54, 0, 0, true), due('fire giants', 54, 0, 0, true, 40), due('hellhounds', 40, 0, 0, true)]).toEqual([true, false, true, false]);
+    expect([due('dagannoth', 30, 0, 66, false), due('cave crawlers', 30, 0, 66, true)]).toEqual([false, false]);
+});
+
 test('a food stop also covers the HP already lost, so a few last kills need one trip', () => {
     const bank = [{ id: 329, count: 200 }];
     expect(dagannothFood(salmonPack(2), bank, 6)).toEqual([{ id: 329, amount: 3 }]);
@@ -2049,14 +2057,6 @@ test('the protection stays on when the food is out and the Hitpoints are below 6
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [])).toBe(true);
     expect(slayerHpCareful({ hp: 51, maxHp: 85 }, [])).toBe(false);
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [{ id: 329, count: 1 }])).toBe(false);
-});
-
-test('a camp with no food left is left at the line of the HP floor, and after an altar trip when the rest of the task needs food', () => {
-    const due = (name: string, hp: number, food: number, floor: number, outside: boolean, left = 20) =>
-        slayerFoodTripDue(name, left, { hp, maxHp: 99 }, food ? [{ id: 329, count: food }] : [], floor, outside);
-    expect([due('fire giants', 66, 0, 66, false), due('fire giants', 67, 0, 66, false), due('fire giants', 48, 1, 66, false)]).toEqual([true, false, false]);
-    expect([due('fire giants', 53, 0, 0, true), due('fire giants', 54, 0, 0, true), due('fire giants', 54, 0, 0, true, 40), due('hellhounds', 40, 0, 0, true)]).toEqual([true, false, true, false]);
-    expect([due('dagannoth', 30, 0, 66, false), due('cave crawlers', 30, 0, 66, true)]).toEqual([false, false]);
 });
 
 test('a low air rune stock is filled again, and the pack takes a law for each cast that the airs pay', async () => {
