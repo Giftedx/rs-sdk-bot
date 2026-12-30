@@ -942,7 +942,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 } } },
     // The 19 cakes of the late quests with 10 slots taken, as after Creature of Fenkenstrain: the pack goes to the bank first.
     { key: 'extra:stall-cakes-full-pack', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: ['scripts/route/stall-cakes.ts 19 BANK_PACK=1'], timeoutMs: 600_000,
-      output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(19|[2-9]\d)/m.test(s),
+      output: /RESULT ok stall-cakes .*"ticks":(\d+)/, pass: s => ok(s) && /RESULT ok stall-cakes .*"cakes":(19|[2-9]\d)/.test(s),
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
         inventory: [1231, 952, 1733, 1794, 2355, 590, 946, 233, 1755, 1265].map(id => ({ id, count: 1 })) } },
     // The Tai Bwo Wannai Agility potion step from live HaggisIron's logout state (plan-66): inside the Ardougne chaos druid
