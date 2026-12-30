@@ -156,7 +156,7 @@ export async function follow(s: Session, leader: Session, shared: { target: stri
         }
         // Under a plan with one target the member takes the army's enemy or none, also before the leader has a target.
         const want = shared.target ?? plan?.focus() ?? null, only = want !== null && plan?.one(want) === true;
-        const focus = only ? view.find(q => q.name.toLowerCase() === want.toLowerCase() && attackable({ x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel }, q)) : armyFocusTarget({
+        const focus = only ? view.find(q => q.name.toLowerCase() === want.toLowerCase() && attackable({ z: p.worldZ, combatLevel: p.combatLevel }, q)) : armyFocusTarget({
             me: { x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel },
             sharedTarget: shared.target,
             view,
