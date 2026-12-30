@@ -74,7 +74,7 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
         'qp-early-late': 'fc7381d5300a',
-        'qp-fenkenstrain': '54b10bbeee51',
+        'qp-fenkenstrain': '8603547542eb',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -804,9 +804,10 @@ describe('the cuts of an account order', () => {
         }
     });
 
-    test('desert-treasure makes its goods once, farms for its runes right before it buys them, and stands only in the order of the next account', () => {
+    test('desert-treasure makes its goods once, farms for its runes right before it buys them, and stands last in the orders of the next account and of Haggisnt', () => {
         expect(loadIronmanNextCuts().at(-1)).toBe('desert-treasure');
-        for (const account of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(account)).not.toContain('desert-treasure');
+        expect(loadIronmanAccountCuts('Haggisnt').at(-1)).toBe('desert-treasure');
+        expect(loadIronmanAccountCuts('HardRockCafe')).not.toContain('desert-treasure');
         // Eblis keeps what he was given, so no step makes his goods again once the quest runs.
         const goods = LATE_QUEST_STEPS['desert-treasure']!.steps.slice(0, -1);
         expect(goods.map(step => [step.quest, step.skipIfStarted, !!step.skipIfOwnedIds?.length])).toEqual(goods.map(() => ['Desert Treasure', 'Desert Treasure', true]));
