@@ -1,4 +1,5 @@
 // Consolidated unit tests for thieving gathering: blood chest, goldfarm knights, stable knights, pickpocketing, nature chest, and stalls.
+import { fakeSession } from '../../core/test/fake';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, spyOn, test } from 'bun:test';
@@ -117,6 +118,7 @@ import {
     knightPickSafe,
     knightFoodNeed,
     knightShopBackoff,
+    purchaseArrived,
     knightPackDepositDue,
     KNIGHT_FOOD_ROOM,
     KEEP_FREE,
@@ -3255,6 +3257,22 @@ test('a baker who does not open his shop locks him from this login, so the knigh
     expect(locked(177)).toBe(true);
     expect(locked(100 + 1519)).toBe(true);
     expect(locked(100 + 1520)).toBe(false);
+});
+
+test('a purchase that reaches the pack after the shop closed still counts', async () => {
+    // Live: the pack showed the 2 loaves one tick after the shop closed. The second case never gets its bread.
+    const trip = async (arrivesAt: number) => {
+        const s = fakeSession([{}]);
+        const got = () => (s.tick() >= arrivesAt ? 2 : 0);
+        const count = purchaseArrived(s as any, got, 2);
+        await s.run(8);
+        return { got: await count, tick: s.tick() };
+    };
+    expect((await trip(1)).got).toBe(2);
+    expect((await trip(99)).got).toBe(0);
+    const src = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
+    const buy = src.slice(src.indexOf('const shopTrip = async'), src.indexOf("console.log(`SHOP trip="));
+    expect(buy).toContain('await purchaseArrived(s, () => food() - before, ordered)');
 });
 
 test('the knight shop trip marks the baker locked when he refuses to trade', () => {
