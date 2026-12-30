@@ -21,6 +21,10 @@ import {
     LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
     LEGENDS_FOOD_PRIORITY,
+    LEGENDS_MEALS,
+    legendsGateWing,
+    legendsLeavesFinal,
+    legendsRoomMeal,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
@@ -118,7 +122,7 @@ const SOIL = { x: 2778, z: 2916 };
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 const helpers: Q[] = [];
-const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [...LEGENDS_FOOD_PRIORITY], burst: true, others: () => helpers.map(h => h.s) });
+const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [...LEGENDS_MEALS], burst: true, others: () => helpers.map(h => h.s) });
 try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
@@ -168,10 +172,10 @@ try {
     // A slot for the next item: rocks, logs and coins go first, then food.
     const room = async (n: number) => {
         await dropIds([ITEM.logs, ITEM.rock]);
-        for (let k = 0; k < 6 && free() < n; k++) {
+        for (let k = 0; k < 12 && free() < n; k++) {
             if (q.has(ITEM.coins)) await dropIds([ITEM.coins]);
             else {
-                const fid = LEGENDS_FOOD_PRIORITY.find(id => q.cnt(id) > 1);
+                const fid = legendsRoomMeal(q.cnt);
                 if (fid !== undefined) { await held1(fid); await q.waitTicks(3); }
             }
         }
@@ -179,7 +183,7 @@ try {
     };
     const topUp = async (hpFrac: number, prFrac: number) => {
         for (let k = 0; k < 10; k++) {
-            const fid = LEGENDS_FOOD_PRIORITY.find(id => q.has(id));
+            const fid = LEGENDS_MEALS.find(id => q.has(id));
             if (q.hp() < hpMax() * hpFrac && fid !== undefined) await held1(fid);
             else if (prayer() < prMax() * prFrac && pots()) await drinkPrayer();
             else return;
@@ -259,7 +263,7 @@ try {
     };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
     // Each NPC instance prints a LEGENDS_FIGHT_PHASE line when it leaves the view, and the fight a LEGENDS_FIGHT_END line.
-    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean; summonMark?: number } = {}) => withPfm(async () => {
+    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean; summonMark?: number; leave?: () => boolean } = {}) => withPfm(async () => {
             if (q.st()?.combatStyle?.currentStyle !== 1 && typeof q.s.sdk.sendSetCombatStyle === 'function') {
                 await q.s.sdk.sendSetCombatStyle(1);
             }
@@ -275,6 +279,7 @@ try {
             const npcFirstSeen = new Map<string, number>();
             for (let t = 0; t < ticks && !done(); t++) {
                 await q.guard(label);
+                if (o.leave?.()) return;
                 if (texts.length > refuseMark) {
                     const fresh = texts.slice(refuseMark);
                     refuseMark = texts.length;
@@ -839,29 +844,34 @@ try {
         }
         await summonFight();
     };
-    const trialsBack = async () => {
+    const trialsBack = async (spend = false) => {
         // A death wing hit closes every gate page, and each leaf answers only from its own tile.
         const me = () => {
             const slot = (q.s as any).client?.selfSlot;
             return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
         };
-        const wings = () => npcsOf([NPC.deathwing]).filter(w => w.distance <= 5 && w.z < 9314);
-        const gateWings = () => wings().filter(w => w.targetIndex === me() || w.distance <= 2);
-        for (let k = 0; k < 14 && z() < 9314; k++) {
-            await q.guard('str gate back');
-            // Every wing hit, even a 0, closes the page chain (7 pages), so any engaging/adjacent wing dies first.
-            let wing = -1;
-            for (let t = 0; t < 120 && (gateWings().length > 0 || (wings().length > 0 && tick() - lastHit < 10)); t++) {
-                await q.guard('death wing');
-                const w = (gateWings().find(k2 => k2.index === wing) ?? gateWings()[0] ?? wings().find(k2 => k2.index === wing) ?? wings()[0])!;
-                if (w.index !== wing || t % 4 === 0) { wing = w.index; await attack(w); }
-                await q.waitTicks(1);
+        const gateWing = (current = -1) => legendsGateWing(npcsOf([NPC.deathwing]), me(), current);
+        // The guard keeps the last quarter of the points for a fight that names its prayer. After the sacred water an altar
+        // comes before the next summon, so the wings may take those points.
+        const cover = spend ? coverPfm() : null;
+        try {
+            for (let k = 0; k < 14 && z() < 9314; k++) {
+                await q.guard('str gate back');
+                // Every wing hit, even a 0, closes the page chain (7 pages), so any engaging/adjacent wing dies first.
+                let wing = -1;
+                for (let t = 0; t < 240; t++) {
+                    const w = gateWing(wing);
+                    if (!w) break;
+                    await q.guard('death wing');
+                    if (w.index !== wing || t % 4 === 0) { wing = w.index; await attack(w); }
+                    await q.waitTicks(1);
+                }
+                const [leaf, tile] = k % 2 ? [LOC.strGate, { x: 2809, z: 9313 }] : [LOC.strGateL, { x: 2810, z: 9313 }];
+                if (q.cheb(tile.x, tile.z) > 0) await q.dash('str gate tile', tile.x, tile.z, 1, 15);
+                await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (!!gateWing() && !open()), 40, () => opL(leaf, 1), 8);
             }
-            const [leaf, tile] = k % 2 ? [LOC.strGate, { x: 2809, z: 9313 }] : [LOC.strGateL, { x: 2810, z: 9313 }];
-            if (q.cheb(tile.x, tile.z) > 0) await q.dash('str gate tile', tile.x, tile.z, 1, 15);
-            await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (gateWings().length > 0 && !open()), 40, () => opL(leaf, 1), 8);
-        }
-        if (z() < 9314) await q.fail('str gate back');
+            if (z() < 9314) await q.fail('str gate back');
+        } finally { cover?.release(); }
         for (const [b, zz] of [[LOC.boulder3, 9321], [LOC.boulder2, 9325], [LOC.boulder1, 9329]] as Array<[L, number]>) await opUntil('boulder back', b, 1, () => z() >= zz, [/^Yes, I'll try to climb out\.$/], 80, LEGENDS_BOULDER_RECLICK_TICKS);
         await walk('lock back', { x: 2810, z: 9331 }, 1);
         await opUntil('lock back', LOC.lockGateL, 1, () => z() >= 9332 && !open(), [], 60, 8);
@@ -871,7 +881,7 @@ try {
     // A run that logs in inside the trial cave walks out by the script's return path: the route data has no edge through
     // the quest locs between its parts (live HaggisIron plan-61: "no route" from 2788,9296, legendsCaveEscapeStep).
     // `stay`: only to the entry room, and not out of the shaman's octagram.
-    const escapeCave = async (stay = false) => {
+    const escapeCave = async (stay = false, spend = false) => {
         for (let k = 0; k < 9; k++) {
             const step = caveStep();
             if (step === 'none' || (stay && (step === 'exit' || step === 'octagram'))) return;
@@ -890,7 +900,7 @@ try {
                 await walk('escape jagged', { x: 2789, z: 9296 }, 0);
                 await opUntil('escape jagged', LOC.jagged, 2, () => z() <= 9295, [], 40, 8);
             } else if (step === 'trials') {
-                await trialsBack();
+                await trialsBack(spend);
             } else if (step === 'crevice') {
                 await walk('escape crevice', { x: 2800, z: 9340 }, 1);
                 await opUntil('escape crevice', LOC.crevice, 2, () => x() <= 2798, [/^Yes please!$/], 60, 6);
@@ -1178,7 +1188,7 @@ try {
             await walk('rope', { x: 2378, z: 4712 }, 1);
             await opUntil('rope up', LOC.rope, 1, () => z() > 9000, [], 30, 6);
         }
-        if (AT) await escapeCave();
+        if (AT) await escapeCave(false, true);
         else {
             await walk('magic gate back', { x: 2762, z: 9319 }, 1);
             await opUntil('magic gate back', LOC.magicGateN, 1, () => z() <= 9313, [], 30, 8);
@@ -1186,7 +1196,7 @@ try {
             await opUntil('wall back', LOC.markOut, 1, () => x() >= 2778, [], 40, 8);
             await walk('jagged back', { x: 2789, z: 9296 }, 0);
             await opUntil('jagged back', LOC.jagged, 2, () => z() <= 9295, [], 40, 10);
-            await trialsBack();
+            await trialsBack(true);
             await walk('cave exit', { x: 2773, z: 9341 }, 0);
             await opUntil('cave exit', LOC.caveExit, 1, () => z() < 4000, [], 40, 8);
         }
@@ -1295,19 +1305,26 @@ try {
                 return it ? q.s.bot.equipItem(it) : undefined;
             }, 3));
         }
-        if (SOLO && (foodCount() < 10 || !pots() || !summonPlan('final').covered)) {
-            await beltNorth('out final');
-            await (await loadPrep()).soloRestockE(q as any);
+        // The heroes that fell stay down (quest_legends.rs2 legends_bits), so a second visit goes on where the first one ended.
+        for (let visit = 0; visit < 4; visit++) {
+            if (SOLO && (visit > 0 || foodCount() < 10 || !pots() || !summonPlan('final').covered)) {
+                await shut();
+                await (await loadPrep()).soloRestockE(q as any, () => beltNorth('out final'));
+            }
+            await beltSouth('in final');
+            await q.feedTo(Math.ceil(hpMax() * 0.8), 'legends final');
+            await walk('pole', { x: 2792, z: 2909 }, 2);
+            await prepareSummon('final');
+            const m5 = mark(), won = () => seen(/Heard it all before|final killing blow/i, m5);
+            await withPfm(async () => {
+                await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
+                await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], won, 1500, { boost: true, summonMark: m5,
+                    leave: () => SOLO && legendsLeavesFinal(q.hp(), hpMax(), LEGENDS_MEALS.reduce((n, id) => n + q.cnt(id), 0), q.canCast('magic:ardougne_teleport') || q.canCast('magic:camelot_teleport')) });
+            }, 'steady');
+            if (won()) return;
+            console.log(`LEGENDS_FINAL_LEFT ${JSON.stringify({ visit, hp: q.hp(), points: prayer() })}`);
         }
-        await beltSouth('in final');
-        await topUp(0.8, 0);
-        await walk('pole', { x: 2792, z: 2909 }, 2);
-        await prepareSummon('final');
-        const m5 = mark();
-        await withPfm(async () => {
-            await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
-            await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true, summonMark: m5 });
-        }, 'steady');
+        await q.fail('final: the fight was left 4 times');
     };
 
     // ---- E: Radimus ----
