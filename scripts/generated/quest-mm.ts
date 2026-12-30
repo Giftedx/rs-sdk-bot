@@ -265,6 +265,9 @@ try {
     let nextBite = 0, sharks = -1, gardenReserve = 0;
     // The temple loop walks in this tick, so a meal waits (templeStepMealAt).
     let templeStepping = false;
+    // A meal in the tick of a walk click drops the walk (World.ts processClientsIn), so none goes out on the way from the
+    // rope to the warehouse door. The session's HP floor still eats at its line.
+    let ropeExit = false;
     const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     // True when an eat went out at or after `t`: each meal sets nextBite to its send tick plus EAT_TICKS.
@@ -288,7 +291,7 @@ try {
         if (hpFloorOf(q.s)?.mealInFlight()) floorMealSeen = q.T();
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
-        if (mealBusy() || locOpPending) return;
+        if (mealBusy() || locOpPending || ropeExit) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
         if (templeStepping && place() === 'temple') {
@@ -1856,7 +1859,8 @@ try {
         const p = q.pos();
         let hid = -1;
         if (p && inSleeperZone(p.worldX, p.worldZ) && !mealBusy()) {
-            const meal = (q.inv() ?? []).filter((i: any) => MEALS.includes(i.id) && (consumeInputDelayMap().get(i.id) ?? 0) >= 3).at(-1);
+            const meal = (q.inv() ?? []).filter((i: any) => MEALS.includes(i.id) && (consumeInputDelayMap().get(i.id) ?? 0) >= 3)
+                .sort((a: any, b: any) => MEALS.indexOf(b.id) - MEALS.indexOf(a.id))[0];
             if (meal) {
                 hid = meal.id;
                 nextBite = q.T() + EAT_TICKS;
@@ -1929,13 +1933,17 @@ try {
         await walk('to east rope', [{ x: 2797, z: 9169, tol: 0 }]);
         for (let i = 0; i < 6 && z() > 6400; i++) {
             await q.guard('east rope');
+            await mealFree();
+            ropeExit = true;
             await q.waitTicks(ropeClickWait(q.T(), patrolTick));
             const r = q.findLoc(l => l.x === 2798 && l.z === 9169 && /rope/i.test(l.name)) ?? { id: 4728, x: 2798, z: 9169 };
             await q.opLoc(r, 1);
             await q.waitUntil(() => z() < 6400, 10);
+            if (z() > 6400) ropeExit = false;
         }
         if (z() > 6400) await q.fail('east rope');
         await leaveSleeper();
+        ropeExit = false;
         const ropeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /^(duke|oipuis|uyoro|ouhai|uodai|monkey guard)$/i.test(n.name))
             .map((n: any) => ({ x: n.x, z: n.z }));
