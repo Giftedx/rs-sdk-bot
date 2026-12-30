@@ -25,6 +25,23 @@ interface ChurchIO {
     opLoc(l: any, op: number): Promise<unknown>;
     waitUntil(pred: () => boolean, ticks: number): Promise<unknown>;
 }
+/**
+ * Searches the fountain of Draynor Manor (quest_haunted.rs2:48-93). The gauge comes after two pages. With live piranhas the
+ * search says "I can't get the gauge out" and ends. `dead`: the fish are poisoned, so only the gauge ends the search. sawText
+ * keeps the text of an earlier search, which would end this one between its two pages.
+ */
+export async function searchGaugeFountain<L>(q: {
+    has(id: number): boolean;
+    dialogOpen(): boolean;
+    sawText(re: RegExp): boolean;
+    opLoc(l: L, op: number): Promise<unknown>;
+    step(label: string, act: () => Promise<unknown>, ok: () => boolean, ticks: number, tries: number): Promise<unknown>;
+    converse(pats: RegExp[], ok: () => boolean, maxTicks: number): Promise<unknown>;
+}, fountain: L, gauge: number, dead: boolean): Promise<void> {
+    await q.step('gauge', () => q.opLoc(fountain, 1), () => q.dialogOpen() || q.has(gauge), 8, 4);
+    await q.converse([], () => (q.has(gauge) || !dead && q.sawText(/can't get the gauge out/i)) && !q.dialogOpen(), 15);
+}
+
 export const LUMBRIDGE_CHURCH = { x: 3243, z: 3207 };
 export const VARROCK_CHURCH = { x: 3253, z: 3486 };
 export const ARDOUGNE_CHURCH = { x: 2617, z: 3309 };
