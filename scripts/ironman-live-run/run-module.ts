@@ -428,7 +428,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         const inWindow = droppedAt !== null && (drop!.now ?? Date.now)() - droppedAt < DROP_WINDOW_MS;
         if (inWindow) {
             s = await loginAfterDrop({
-                ...drop!,
+                ...drop!, name,
                 open: () => rawOpenBot(name, mergedOpts),
                 stopped: () => readAbortReason() ?? drop!.stopped(),
                 // Not in the stage log: its text would class a later failure of the row as a launch failure (isTransientStageFailure).

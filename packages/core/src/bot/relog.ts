@@ -16,7 +16,7 @@ import { currentHostedScope } from './host-scope';
 import { isLocalServer } from '../localserver';
 import { gameDialAddress } from '../websocket-proxy';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
-import { borrowedFrom, isRelogEnded, latestSession, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
+import { borrowedFrom, isRelogEnded, latestSession, loginWaitOf, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
 
 export { BORROWED_FROM, borrowedFrom, chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog-chain';
 
@@ -132,10 +132,12 @@ export const gameHostAnswers = (server: string, ask = async (url: string): Promi
 /**
  * Logs in after a lost connection, in the window above. Each try is the whole login with its own release gate and claim.
  * The game host must answer before a try: a login whose socket fails keeps its claim, and that claim then refuses each
- * login of the next 200 s. The stop is asked straight before each try, the first one included. `droppedAt` is read again
+ * login of the next 200 s. The stop is asked straight before each try, the first one included, and again between the claim
+ * and the socket, because a claim can take two minutes. `droppedAt` is read again
  * after each pause, so a login that got further ends the tries. The window limits the start of the last try.
  */
 export async function loginAfterDrop<T>(io: {
+    name: string;
     droppedAt: () => number | null;
     answers: () => Promise<boolean>;
     open: () => Promise<T>;
@@ -146,13 +148,15 @@ export async function loginAfterDrop<T>(io: {
     sleep?: (ms: number) => Promise<unknown>;
 }): Promise<T> {
     const now = io.now ?? Date.now, sleep = io.sleep ?? ((ms: number) => Bun.sleep(ms));
-    const droppedAt = io.droppedAt();
+    const droppedAt = io.droppedAt(), wait = loginWaitOf(io.name);
+    const goOn = () => { const stop = io.stopped(); if (stop) throw new Error(`login after a lost connection ended: ${stop}`); };
     let claims = 0;
     for (let attempt = 1; ; attempt++) {
         let failure: unknown, least = 0;
-        const answered = await io.answers(), stop = io.stopped();
-        if (stop) throw new Error(`login after a lost connection ended: ${stop}`);
+        const answered = await io.answers();
+        goOn();
         if (answered) {
+            setLoginWait(io.name, async () => { await wait?.(); goOn(); });
             try {
                 return await io.open();
             } catch (error) {
@@ -163,12 +167,14 @@ export async function loginAfterDrop<T>(io: {
                     if (claims >= DROP_CLAIM_PAUSES_MS.length) throw error;
                     least = DROP_CLAIM_PAUSES_MS[claims++]!;
                 }
+            } finally {
+                setLoginWait(io.name, wait ?? null);
             }
         } else failure = new Error('login: ECONNREFUSED the game host gives no answer after a lost connection');
-        const wait = droppedAt === null ? null : dropPauseMs(droppedAt, now(), least);
-        if (wait === null) throw failure;
-        io.log(`DROP_LOGIN_RETRY ${attempt} since=${Math.round((now() - droppedAt!) / 1000)}s next=${wait / 1000}s ${String(failure).slice(0, 160)}`);
-        await sleep(wait);
+        const pause = droppedAt === null ? null : dropPauseMs(droppedAt, now(), least);
+        if (pause === null) throw failure;
+        io.log(`DROP_LOGIN_RETRY ${attempt} since=${Math.round((now() - droppedAt!) / 1000)}s next=${pause / 1000}s ${String(failure).slice(0, 160)}`);
+        await sleep(pause);
         if (io.droppedAt() !== droppedAt) throw failure;
     }
 }

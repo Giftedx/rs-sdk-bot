@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { loginAfterDrop, releaseCheckPauseMs } from '../src/bot/relog';
 import { startInProcessSession, type Session } from '../src/inprocess';
+import { loginWaitOf } from '../src/relog-chain';
 import { beginSessionAttempt, droppedSessionAt } from '../src/session-lifecycle';
 import { rejection } from './fixtures/rejection';
 
@@ -20,7 +21,7 @@ afterEach(() => { for (const b of bases.splice(0)) rmSync(b, { recursive: true, 
 async function world() {
     const base = mkdtempSync(join(tmpdir(), 'login-after-drop-')), root = join(base, 'lifecycle');
     bases.push(base);
-    const w = { claims: 0, logins: 0, seconds: 0, claimError: (): string | null => null, socketFails: false, stop: null as string | null, answers: () => true, lines: [] as string[] };
+    const w = { claims: 0, givenBack: 0, logins: 0, seconds: 0, claimError: (): string | null => null, socketFails: false, stop: null as string | null, answers: () => true, lines: [] as string[] };
     const startSession = async (o: any) => {
         w.logins++;
         if (w.socketFails) throw { [Symbol.toStringTag]: 'WebSocket' };
@@ -35,7 +36,7 @@ async function world() {
         w.claims++;
         const error = w.claimError();
         if (error) throw Error(error);
-        return { nonce: `00000000-0000-4000-8000-00000000000${w.claims % 10}`, armNetwork() {}, abortBeforeNetwork() {}, releaseAfterLogout() {} };
+        return { nonce: `00000000-0000-4000-8000-00000000000${w.claims % 10}`, armNetwork() {}, abortBeforeNetwork() { w.givenBack++; }, releaseAfterLogout() {} };
     }) as any;
     const open = (): Promise<Session> => startInProcessSession({ name: NAME, password: SECRET, server: SERVER }, {
         startSession, sdk: new BotSDK({ botUsername: NAME, password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any), Actions: FakeActions as any,
@@ -52,6 +53,7 @@ async function world() {
     const login = (gate: () => void = () => {}) => {
         const from = droppedAt()!;
         return loginAfterDrop({
+            name: NAME,
             droppedAt, answers: async () => w.answers(), open: async () => { gate(); return open(); }, stopped: () => w.stop,
             log: l => w.lines.push(l), now: () => from + w.seconds * 1000, sleep: async ms => { w.seconds += ms / 1000; },
         });
@@ -155,13 +157,31 @@ test('a stop file in the pause ends the tries', async () => {
     w.claimError = () => { w.stop = 'stop file present'; return NO_NAME; };
     expect(String(await rejection(w.login()))).toContain('stop file present');
     expect([w.claims, w.logins]).toEqual([1, 0]);
-    // The stop is there before the first try, or it comes while the server is asked.
-    w.claims = 0;
-    expect(String(await rejection(w.login()))).toContain('stop file present');
-    w.stop = null;
+});
+
+test('a hold that is there before the first try lets no login start', async () => {
+    const w = await world();
+    await w.lose();
+    w.stop = 'held';
+    expect(String(await rejection(w.login()))).toContain('held');
+    expect([w.claims, w.logins]).toEqual([0, 0]);
+});
+
+test('a hold that comes while the game server is asked lets no login start', async () => {
+    const w = await world();
+    await w.lose();
     w.answers = () => { w.stop = 'stop file present'; return true; };
     expect(String(await rejection(w.login()))).toContain('stop file present');
     expect([w.claims, w.logins]).toEqual([0, 0]);
+});
+
+test('a hold that comes while the claim runs gives the claim back before the socket opens', async () => {
+    const w = await world();
+    await w.lose();
+    w.claimError = () => { w.stop = 'held'; return null; };
+    expect(String(await rejection(w.login()))).toContain('login after a lost connection ended: held');
+    expect([w.claims, w.givenBack, w.logins]).toEqual([1, 1, 0]);
+    expect(loginWaitOf(NAME)).toBeUndefined();
 });
 
 test('the release check of a runner waits 5 times 10 s, and after a drop to the end of the window', () => {

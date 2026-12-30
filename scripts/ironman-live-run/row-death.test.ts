@@ -235,11 +235,24 @@ describe('a death that the row sees only at the next login', () => {
     const course = seen(3092, 3957, 99, [[329, 26], [1329, 1], [1580, 1]]), kept: [number, number][] = [[1329, 1], [1580, 1], [329, 1]];
     test('the respawn tile, the Hitpoints of a respawn and lost goods together are a death', () => {
         // A kill by a player respawns with 1 Hitpoint, each other death with all of them (server death.rs2).
-        for (const hp of [1, 2, 99]) expect(deathAtLogin(course, seen(3219, 3218, hp, kept))).toEqual({ tick: 0, at: { x: 3092, z: 3957, level: 0 }, by: 'unknown', combat: 123, held: course.carried, respawnHp: hp, seen: 'at login' });
+        for (const hp of [1, 2, 6, 7, 99]) expect(deathAtLogin(course, seen(3219, 3218, hp, kept))).toEqual({ tick: 0, at: { x: 3092, z: 3957, level: 0 }, by: 'unknown', combat: 123, held: course.carried, respawnHp: hp, seen: 'at login' });
     });
     test('the respawn with 1 Hitpoint of a record from the logout names a player, whoever faced the account', async () => {
         const monster = { ...deathAtLogin(course, seen(3219, 3218, 1, kept))!, by: 'Skeleton#92' };
-        expect([1, 2, 99].map(respawnHp => killedByPlayer({ ...monster, respawnHp }))).toEqual([true, true, false]);
+        expect([1, 2, 6, 7, 8, 99].map(respawnHp => killedByPlayer({ ...monster, respawnHp }))).toEqual([true, true, true, true, false, false]);
+    });
+    test('few Hitpoints that no death took are no death', () => {
+        const small = (now: number, carried: [number, number][], x = 3222, z = 3218): LastSeen => ({ ...seen(x, z, now, carried), hp: { now, max: 10 }, combat: 3 });
+        const runes: [number, number][] = [[556, 3], [557, 1], [563, 1]];
+        // A level 3 account with 10 Hitpoints teleports to Lumbridge hurt, with a small pack. One Hitpoint can come back, and one more item can be gone.
+        for (const [before, now] of [[6, 6], [6, 7], [3, 4]] as const)
+            expect(deathAtLogin(small(before, [[1381, 1], [1580, 1], ...runes], 3092, 3957), small(now, [[1381, 1]]))).toBeUndefined();
+        // Hurt before the teleport landed, and only the runes are gone.
+        expect(deathAtLogin(small(10, [[1381, 1], ...runes], 3092, 3957), small(6, [[1381, 1]]))).toBeUndefined();
+        expect(deathAtLogin(seen(3092, 3957, 40, [[1381, 1], ...runes]), seen(3222, 3218, 5, [[1381, 1]]))).toBeUndefined();
+        // The same account, killed by a player: it was whole, and its goods are gone.
+        expect(deathAtLogin(small(10, [[1381, 1], [329, 12]], 3092, 3957), small(6, [[1381, 1]]))).toBeDefined();
+        expect(deathAtLogin(course, seen(3219, 3218, 8, kept))).toBeUndefined();
     });
     test('each sign alone, or two of them, is no death', () => {
         expect(deathAtLogin(course, seen(3092, 3957, 99, kept))).toBeUndefined();
