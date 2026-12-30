@@ -811,6 +811,11 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     return farm && !('error' in farm) ? farm.text : null;
 }
 
+/** A step can spend farmed coins and then lack a few, so it farms twice. A step that lacks coins a third time ends the row. */
+export const COIN_FARMS = 2;
+export const coinFarmAgain = (farms: number, text: string, result: string, view: AccountView | null, rowFloor = 0): string | null =>
+    farms >= COIN_FARMS ? null : coinRepairStep(text, result, view, rowFloor);
+
 function saleBows(view: AccountView, step: RowStep): number {
     const env = parseStep(step.text).env;
     return spareBows(view.ownedCounts?.get(847) ?? 0, env.KEEP_ALCH_BOWS === '1' ? {
@@ -2549,7 +2554,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
-    const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
+    const runStep = async (text: string, step: RowStep | null = null, farms = 0, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const rest = async (result: string, wait: number, rerun: number): Promise<() => void> => {
@@ -2592,18 +2597,18 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
-        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView(), questFloor());
+        const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
-            await runStep(farm, null, true);
-            return runStep(repeatedText(text), step, true, attempt);
+            await runStep(farm, null, COIN_FARMS);
+            return runStep(repeatedText(text), step, farms + 1, attempt);
         }
         const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
         if (nails.length) {
             nailTries++;
             emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
             for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
-            return runStep(text, step, repaired, attempt);
+            return runStep(text, step, farms, attempt);
         }
         const login = activeEnded ? null : activeSession;
         const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);
@@ -2617,7 +2622,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             const meals = retry.feed === false ? healStep(view()) : null;
             if (meals) await runStep(meals);
             if (retry.feed !== false) await feedForFight();
-            return runStep(text, step, repaired, attempt);
+            return runStep(text, step, farms, attempt);
         }
         const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
@@ -2633,7 +2638,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             // After a flee, the quest guard would retreat again at its first check.
             const meals = healStep(view());
             if (meals) await runStep(meals);
-            return runStep(text, step, repaired, attempt + 1);
+            return runStep(text, step, farms, attempt + 1);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };

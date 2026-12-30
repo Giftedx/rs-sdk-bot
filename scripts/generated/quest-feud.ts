@@ -10,7 +10,7 @@ import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import { openQuest } from './quest-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
-import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
@@ -92,7 +92,11 @@ try {
         if (inDesert() || (stage() > 0 && !n.disguise && !n.pass)) return;
         // The nearest bank first with a pack that has no room for the shops, and when only the walk leads to Lumbridge.
         const shops = stage() === 0 || n.disguise;
-        if (shops && (k.free() < PACK_ROOM || (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 100) && !q.near(ALI.x, ALI.z, 100) && !q.canCast('magic:lumbridge_teleport')))) await kitStop('feud start');
+        if (shops && (k.free() < PACK_ROOM || held(I.coins) < ALI_COINS || (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 100) && !q.near(ALI.x, ALI.z, 100) && !q.canCast('magic:lumbridge_teleport')))) {
+            await kitStop('feud start');
+            // That stop takes all coins that the quest needs, so a lack of them shows here and not behind the desert.
+            if (held(I.coins) < n.coins) await q.fail(coinsMissing('The Feud', held(I.coins), n.coins));
+        }
         if (shops) {
             await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
             await pray();
