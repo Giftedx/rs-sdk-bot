@@ -1438,3 +1438,9 @@ describe('Clock Tower resumes from a started journal', () => {
         expect(resumeStart(r, 'Clock Tower', 8).kind).toBe('refuse');
     });
 });
+
+test('the desert quests and Roving Elves go on from a started journal through the sweep', () => {
+    for (const [slug, name] of [['golem', 'The Golem'], ['feud', 'The Feud'], ['roving', 'Roving Elves']] as const) {
+        expect(questEntry(slug, name, 'started')).toEqual({ kind: 'run' });
+    }
+});

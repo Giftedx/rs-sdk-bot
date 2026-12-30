@@ -320,6 +320,27 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
         inventory: items([[995, 5000], [563, 90], [556, 400], [554, 40], [557, 50], [555, 50], 2353, 2353, 2353, 2353, 2349, 2351, 1931, 1931, 1755, 2347, 1265, 1923, 199, 201, 205]),
     },
 
+    // At the North Bank of East Ardougne. Regicide (328 = 15) and Waterfall Quest (65 = 10) done.
+    // Pack: Glarial's pebble, the key of the falls, a rope, a spade, the runes of four Ardougne teleports and 14 sharks.
+    quest_roving: {
+        position: { x: 2616, z: 3332, level: 0 }, skills: ALL_99, equipment: [], varps: { ...DONE, 65: 10, 165: 30, 328: 15 },
+        inventory: items([294, 298, 954, 952, [563, 8], [555, 8], ...Array.from({ length: 14 }, () => 385)]),
+    },
+
+    // Beside Ali Morrisane, north of Al Kharid (spawn 3304,3211). No quest is needed.
+    // Pack: coins, the runes of three Lumbridge Teleports, leather gloves for the cactus and 6 sharks.
+    quest_feud: {
+        position: { x: 3304, z: 3209, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 2000], [563, 3], [556, 9], [557, 3], 1059, 385, 385, 385, 385, 385, 385]),
+    },
+
+    // Beside Ali Morrisane as well. No quest is needed.
+    // Pack: coins, the runes of two Lumbridge and two Varrock Teleports, a pestle and mortar, a vial and a pickaxe.
+    quest_golem: {
+        position: { x: 3304, z: 3209, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 2000], [563, 4], [556, 12], [557, 2], [554, 2], 233, 229, 1265]),
+    },
+
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
     // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).
