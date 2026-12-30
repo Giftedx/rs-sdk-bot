@@ -4,7 +4,8 @@
 // The three words of the quest (varps 440 to 442) are transmitted, so a new login goes on where the last one stopped.
 // packages/workers/src/quest/treasure.ts reads them and names the next leg.
 // Bench: extra:treasure-live-rest plays it from the bank of a live account, extra:treasure-row-live the row with its goods, extra:treasure-dessous-bolts
-// the vampire with bolts and lobsters, and extra:treasure-damis-runes the last guardian after the runes ran out.
+// the vampire with bolts and lobsters, and extra:treasure-damis-runes the last guardian after the runes ran out. Law runes:
+// extra:treasure-live-rest-laws has 22 for the whole quest, extra:treasure-ice-law-shop buys them, extra:treasure-ice-no-laws walks.
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
@@ -23,7 +24,9 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { sessionPoisoned } from '../../packages/core/src/sustain';
-import { runGuildRunes } from '../../packages/workers/src/market/spare-alch';
+import { LAW_REFILL_TICKS, runGuildRunes } from '../../packages/workers/src/market/spare-alch';
+import { crossTrollArena, TROLL_ARENA_WEST } from '../../packages/workers/src/combat/slayer-training';
+import { clearShelfWaits, shelfWaitText } from '../../packages/core/src/wait-offline';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { componentId } from '../../packages/core/src/logout';
@@ -121,6 +124,14 @@ const PROTECT = { magic: 12, melee: 14 } as const;
 const RAPID_RESTORE = 6;
 /** The least Magic for a trip into the ice: the Trollheim Teleport wants 61, and the way to Kamil takes about six levels. */
 const ICE_MAGIC = 66;
+/** Law runes for one trip into the ice and out, and what the Magic Guild sells when they lack. */
+const ICE_LAWS = 3, LAWS_BOUGHT = 10;
+/** Ten law runes cost 414 coins from a full shelf and 1,978 from one with 609 left. */
+const LAW_PURSE = 600;
+/** Looks at an empty shelf. A look costs a relog and the visit, and the way on foot is open. */
+const LAW_LOOKS = 4;
+/** West of the gate, where the troll child stands. */
+const OUTSIDE_GATE: Spot = { x: 2833, z: 3739, tol: 1 };
 const PRAYER_POTIONS = [2434, 139, 141, 143];
 /** Weapons that the account can own, the best stab first: Dessous has almost no defence against it. */
 const WEAPONS = [1231, 1215, 1305, 4587, 1333, 1329];
@@ -205,7 +216,7 @@ try {
         await q.openDoor('curtain', CURTAIN.x, CURTAIN.z);
         await within('curtain passed', { x: inward ? 3184 : 3181, z: inward ? 2983 : 2984 });
     };
-    const go = async (label: string, to: Spot) => {
+    const go = async (label: string, to: Spot, reserve?: ReadonlyMap<number, number>) => {
         await shut();
         if (inHouse()) await curtain(false);
         if (at(to, to.tol ?? 2)) return;
@@ -214,7 +225,7 @@ try {
         const there = { x: to.x, z: to.z, level: to.level ?? 0 }, here = { x: x(), z: z(), level: q.lvl() };
         if (isMorytaniaTile(there) && (!isMorytaniaTile(here) || (here.z < 3458) !== (there.z < 3458))) await reachStart(q.s, await getWorld(), there);
         if (at(to, to.tol ?? 2)) return;
-        await q.travel(label, { ...there, tol: to.tol ?? 2 });
+        await q.travel(label, { ...there, tol: to.tol ?? 2 }, reserve ? { reserve } : {});
     };
     const goEblis = async () => {
         if (inHouse()) return;
@@ -296,6 +307,7 @@ try {
     // hitpoints last, and the leg starts again with a new kit: the server keeps the trolls, Kamil and the parents.
     class Cold extends Error {}
     const RESTORES = [131, 129, 127, 2430, ...SUPER_RESTORES];
+    const beyondGate = () => x() < 2944 && z() >= 3712 && z() < 3840 && (q.lvl() > 0 ? x() >= 2816 : x() >= 2838);
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
     /** The hitpoints at which a fight outside the cold gives up with its last meal. */
     let bailHp = 60;
@@ -316,6 +328,7 @@ try {
     const prayerLeft = () => q.st()?.prayers?.prayerPoints ?? 0;
     const hasPotion = () => PRAYER_DOSES.some(i => held(i) > 0);
     const HOMES = [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const;
+    let leftOnFoot = false;
     const leaveCold = async (why: string) => {
         for (const [comp, tx, tz] of HOMES) {
             if (!q.canCast(comp)) continue;
@@ -324,6 +337,33 @@ try {
             note('COLD', { why, hp: q.hp(), prayer: prayerLeft(), trolls: state().trolls, ice: state().ice });
             throw new Cold(why);
         }
+        // Without a teleport the gate of the ice is the way out. It opens from the inside at each stage (dt_ice.rs2 ice_gate), and beyond it nothing fights or freezes the account.
+        if (!beyondGate()) return;
+        note('ON_FOOT', { why, from: [x(), z(), q.lvl()], hp: q.hp(), laws: held(ITEM.lawRune) });
+        // The walk is the retreat. The next kit ends the plan for low hitpoints.
+        q.planLowHp(true);
+        await q.travel('out of the ice', { ...OUTSIDE_GATE });
+        protect(undefined);
+        if (beyondGate()) return;
+        leftOnFoot = true;
+        note('COLD', { why, hp: q.hp(), prayer: prayerLeft(), trolls: state().trolls, ice: state().ice, foot: true });
+        throw new Cold(why);
+    };
+    // The way out of the ice is a teleport of one law rune, and the Trollheim Teleport into it takes two. Without them each trip walks about 700 ticks
+    // both ways, so an account with coins buys them first. An empty shelf refills while the account is logged out.
+    const lawsForIce = async () => {
+        const key = `treasure-laws:${q.s.name.toLowerCase()}`;
+        if (owned(ITEM.lawRune) >= ICE_LAWS) return clearShelfWaits(key);
+        if (magicNow() >= 66 && owned(ITEM.coins) >= LAW_PURSE) {
+            const r = await runGuildRunes(q.s, { alch: false, laws: LAWS_BOUGHT, held: {}, keepCoins: PURSE });
+            note('LAWS', { bought: r.bought, coins: r.coins, ticks: r.ticks });
+            bank = await openBankChecked(p, 'after the laws');
+            await closeBankChecked(p);
+            if (owned(ITEM.lawRune) >= ICE_LAWS) return clearShelfWaits(key);
+            const wait = shelfWaitText(key, { missing: ICE_LAWS - owned(ITEM.lawRune), every: LAW_REFILL_TICKS }, LAW_LOOKS);
+            if (wait) await q.fail(`the ice wants ${ICE_LAWS} law runes and the account has ${owned(ITEM.lawRune)}, ${wait}`);
+        }
+        note('NO_LAWS', { laws: owned(ITEM.lawRune), coins: owned(ITEM.coins) });
     };
     interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; seek?: Spot; ticks?: number;
         /** Open floor: the caster runs over it in front of a slower foe, and stops only for each spell. */ room?: typeof DAMIS_HALL;
@@ -868,17 +908,24 @@ try {
     };
 
     // ---- The Diamond of Ice. Beyond the gate the cold takes one from each skill in ten ticks, and all run energy.
-    const beyondGate = () => x() >= 2838 && z() >= 3712 && z() < 3840 && !(q.lvl() === 0 && x() < 2838);
     const ice = async () => {
         const s = state();
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
-        if (!icy()) {
+        if (!icy() || leftOnFoot) {
+            leftOnFoot = false;
             await spikes();
             await regainMagic();
+            await lawsForIce();
             await load('ice kit', iceKit(), 12);
             // The five trolls take a whole bar and Kamil about 60 points: without a potion it is two trips, each with a full bar.
             await pray(!hasPotion());
-            await go('troll child', TROLL_CHILD);
+            // One law rune stays for the way out. With fewer than three the way leads on foot through the arena of the trolls.
+            const wayOut = new Map([[ITEM.lawRune, 1]]);
+            if (held(ITEM.lawRune) < ICE_LAWS || !q.canCast('magic:trollheim_teleport')) {
+                await go('arena of the trolls', TROLL_ARENA_WEST, wayOut);
+                await crossTrollArena(q.s, () => q.stats.died);
+            }
+            await go('troll child', TROLL_CHILD, wayOut);
         }
         if (s.ice < ICE.treat) {
             await q.step('treat for the troll child', () => { const n = q.npc(NPC.child), sweet = SWEETS.find(id => held(id) > 0); return n && sweet !== undefined ? q.useOnNpc(sweet, n) : q.waitTicks(1); }, () => state().ice >= ICE.treat, 10, 4);

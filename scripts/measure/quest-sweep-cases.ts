@@ -3444,8 +3444,9 @@ const treasureCase = (key: string, varps: readonly [number, number, number], at:
   key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: [...args, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 1_200_000, bankSeen: true,
   pass: s => ok(s) && pass.test(s),
   presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
+    // 318: Troll Stronghold keeps the first pass through Dad's arena and the open back door in varbits of their own.
     // 351: Horror from the Deep, whose stage is a part of its varp, so completeQuestVarps leaves it out.
-    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 351: 10 + (15 << 12) + (511 << 16), 440: varps[0], 441: varps[1], 442: varps[2] },
+    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 318: 31, 351: 10 + (15 << 12) + (511 << 16), 440: varps[0], 441: varps[1], 442: varps[2] },
     inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
 });
 const withVarps = (varps: Record<number, number>, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, ...varps } } });
@@ -3507,5 +3508,14 @@ const TREASURE_CASES: BenchCase[] = [
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
 ];
+// The same goods with four law runes fewer.
+{
+  const rest = TREASURE_CASES.find(c => c.key === 'extra:treasure-live-rest')!, start = rest.presetConfig!;
+  TREASURE_CASES.push({ ...rest, key: 'extra:treasure-live-rest-laws', presetConfig: { ...start, bank: start.bank!.map(i => (i.id === 563 ? { ...i, count: i.count - 4 } : i)) } });
+}
+// The ice with no law rune and no prayer potion: 100 coins leave the way on foot, 5,000 pay for the laws of the rune store.
+for (const [tag, coins, seen] of [['no-laws', 100, 'NO_LAWS'], ['law-shop', 5000, 'LAWS']] as const) TREASURE_CASES.push(
+  treasureCase(`extra:treasure-ice-${tag}`, [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [2725, 3491, 0], ['ONLY=ice'], new RegExp(`^TREASURE_${seen} [\\s\\S]*^MILESTONE .*ice diamond`, 'm'),
+    { inventory: treasureItems([[995, 100], [556, 200], [554, 60], [555, 60], [557, 20]]), bank: treasureItems([...TREASURE_BANK.filter(([id]) => ![995, 563, 2434].includes(id)), [995, coins]]) }));
 // The whole row again on the shelves and with the other players of the live server.
 TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' } });
