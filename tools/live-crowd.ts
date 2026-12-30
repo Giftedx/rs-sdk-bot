@@ -81,8 +81,10 @@ export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3, kind
     return Object.fromEntries([...stock].sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, s]) => {
         const k = s.full ? kinds.get(kind(key, s))! : undefined;
         if (!k || k.takes < minTakes || !k.empty) return [];
-        const rate = (s.takes + kindTicks * k.takes / k.fullTicks) / (s.fullTicks + kindTicks);
-        return [[key, [s.full, s.empty || k.empty, Math.round(100_000 * rate), Math.max(1, Math.round(k.emptyTicks / k.takes))] as const]];
+        const hold = Math.max(1, Math.round(k.emptyTicks / k.takes));
+        // A stump that stands for the whole watch shows no take, so the empty ticks give the takes when they stand for more.
+        const takes = Math.max(s.takes, s.emptyTicks / hold), rate = Math.min(1, (takes + kindTicks * k.takes / Math.max(1, k.fullTicks)) / (s.fullTicks + kindTicks));
+        return [[key, [s.full, s.empty || k.empty, Math.round(100_000 * rate), hold] as const]];
     }));
 }
 
