@@ -105,7 +105,7 @@ import {
     type Walked,
 } from './sweep-plan';
 import { castable } from './teleport-runes';
-import { countById } from '../../../core/src/inventory-count';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
 
 type Item = { id: number; count: number };
 
@@ -3076,7 +3076,7 @@ export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
  * coins in the pack that the quest does not need. The coins that stay over go on in the pack.
  */
 export const lowShelfTake = (buys: readonly { count: number; cost: number }[], take: number, free: number, planned: number, bank: number): number =>
-    Math.max(take, Math.min(buys.reduce((n, b) => n + b.count * mostShopPrice(b.cost), 0) - free, bank - planned));
+    Math.max(take, Math.min(sumCounts(buys.map(b => ({ count: b.count * mostShopPrice(b.cost) }))) - free, bank - planned));
 
 /**
  * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this
