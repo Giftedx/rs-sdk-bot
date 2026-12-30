@@ -46,8 +46,8 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest: the first stack of
 // FIGHT_ARROWS that large, shot from the magic shortbow when the pack holds one, else from the shortbow of the rope.
 // An account with every melee and the Ranged board complete casts instead when the pack casts a combat spell and the
-// Magic board is open (openBoardFocus): the bow then trains no board.
-const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
+// Magic board is open (openBoardFocus): the bow then trains no board. The rope alone needs 5 arrows, so 10 are a stack for fights.
+const RANGED_ARROWS = 10, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 // The quest sweep starts a started quest at an index of UPASS_ENTRIES (packages/workers/src/quest/resume.ts upassFrom):
 // 'koftik' once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in
 // Lathas's room. After a stop inside the pass the sweep names the block from the tile and the items held (upass-resume.ts
