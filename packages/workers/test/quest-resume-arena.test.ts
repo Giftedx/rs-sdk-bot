@@ -60,6 +60,13 @@ describe('Fight Arena resume', () => {
         expect(start(10, CELL)).toBe('start tile 10');
     });
 
+    test('the ogre fight finds Jeremy from the west side of the floor', () => {
+        const text = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-arena.ts'), 'utf8').replaceAll('\r\n', '\n');
+        expect(text).toContain("if (!seen() && inArena()) await q.dash('to Jeremy', JEREMY.x, JEREMY.z + 1, 2, 40);");
+        expect(text.match(/await jeremyNear\(\)/g)).toHaveLength(2);
+        expect(text).toContain('lowHpPlanned: arenaLockedNow(opts.session)');
+    });
+
     test('with the Servils free the account walks out, and a complete quest is refused', () => {
         for (const stage of [12, 13]) {
             for (const here of [FLOOR, OUTSIDE_DOOR, CORRIDOR, SERVIL]) expect(start(stage, here, none)).toBe('in place 12');

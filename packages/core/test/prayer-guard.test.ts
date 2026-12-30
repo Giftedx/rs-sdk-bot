@@ -42,7 +42,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
             for (const a of inbox.splice(0, 5)) {
                 // OpHeldHandler.ts and p_finduid: a player in the delay of a meal takes no input, and a prayer button is lost.
                 if (w.holds && tick < w.busyUntil) { if (a.type === 'togglePrayer') w.lost++; continue; }
-                if (w.holds && a.type === 'useInventoryItem') w.busyUntil = tick + opHeldActionInputDelay(a, published);
+                if (w.holds && a.type === 'useInventoryItem') w.busyUntil = tick + opHeldActionInputDelay(a, published as any);
                 if (a.type === 'togglePrayer') {
                     w.toggles++;
                     w.fish.mode = null;
@@ -327,9 +327,57 @@ test('after a prayer input from the script the guard keeps that prayer free and 
     expect(w.drains).toBe(0);
     expect(guard.stats()).toMatchObject({ manual: true, yielded: false, protects: 0 });
     client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.magic });
-    advance(30);
+    advance(15);
     expect(w.toggles % 2).toBe(0);
     expect(on(w)).toEqual([]);
+});
+
+// Two buttons at Daga left the guard off for the 85,000 ticks after them (hosted run 52677266127, seed 10).
+test('the guard protects again when the prayers of a script are off and some ticks have passed', () => {
+    for (const flick of [false, true]) {
+        const { w, s, client, advance } = world();
+        const guard = startPrayerGuard(s), press = () => client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+        advance(2);
+        press();
+        if (flick) { press(); press(); }
+        advance(5);
+        press();
+        advance(2);
+        expect(on(w)).toEqual([]);
+        expect(guard.stats()).toMatchObject({ manual: true, yielded: flick });
+        advance(60);
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        w.npcs = [cow(32768 + 7)];
+        advance(6);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        guard.stop();
+    }
+});
+
+test('a wrong record of a delay does not hold the protection back', () => {
+    const { w, s, advance } = world();
+    const guard = startPrayerGuard(s);
+    advance(2);
+    recordOpHeldInputDelay(s, 60_000, 4);
+    w.npcs = [cow(32768 + 7)];
+    advance(6);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    guard.stop();
+});
+
+test('a protection that a script asks for comes on at once after a button of a script', () => {
+    const { w, s, client, advance } = world();
+    const guard = startPrayerGuard(s);
+    advance(2);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+    advance(5);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+    advance(3);
+    const scope = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    scope.release();
+    guard.stop();
 });
 
 test('a script that sends a prayer input in each tick ends with the prayers it chose, at no cost', () => {
@@ -800,6 +848,36 @@ test('the prayers that a lost connection left on get the pulse of a fight, and g
     w.npcs = []; w.duel = null; w.interaction = null;
     advance(30);
     expect(w.active.some(Boolean)).toBe(false);
+});
+
+test('a login that the guard sees late, or that shows a prayer after a button of the guard, leaves no prayer on', () => {
+    const late = world({ level: 45, prayers: [10, PROTECT.melee] });
+    const { getState } = late.s.sdk;
+    let seen = false;
+    late.s.sdk.getState = (() => seen ? getState() : { ...getState(), player: null }) as any;
+    startPrayerGuard(late.s, { atLogin: true });
+    late.advance(12);
+    expect(late.w.active[10]).toBe(true);
+    seen = true;
+    late.advance(12);
+    expect(late.w.active.some(Boolean)).toBe(false);
+
+    const second = world({ level: 45 });
+    second.w.npcs = [cow(32768 + 7)];
+    second.w.hp = 40;
+    startPrayerGuard(second.s, { atLogin: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    second.advance(2);
+    expect(second.w.active[PROTECT.melee]).toBe(true);
+    second.w.active[10] = true;
+    second.advance(12);
+    expect(second.w.active[10]).toBe(false);
+
+    const held = world({ level: 45, prayers: [PROTECT.melee] });
+    const hold = startPrayerGuard(held.s, { atLogin: true }).hold();
+    held.advance(8);
+    hold.release();
+    held.advance(12);
+    expect(held.w.active[PROTECT.melee]).toBe(false);
 });
 
 test('the guard waits some ticks for the prayers of a login, and a login without prayers changes nothing', () => {

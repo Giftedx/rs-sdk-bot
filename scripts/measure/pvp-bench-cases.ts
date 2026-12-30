@@ -390,6 +390,27 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     gangCase('pvp:gang', 'tribrid-snare', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker']),
     gangCase('extra:kite-chase-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
     gangCase('extra:kite-chase-mage-x4', 'mage', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
+    // A maxed player who freezes his target waits at the first lever, on the way of a Lundail trip, or beside the shop. `-feed`: the trip
+    // reads the world feed, as on the live server. Without it the account sees him at 15 tiles.
+    ...([['lever', 3156, 3930, false], ['in', 3129, 3957, false], ['shop', 2537, 4717, false], ['out', 3129, 3957, true]] as const).flatMap(([at, x, z, inside]) => ['', '-feed'].map((feed): BenchCase => ({
+      key: `extra:lundail-hunted-${at}${feed}`, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', offlineWait: true, timeoutMs: 600_000,
+      engineEnv: feed ? { WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' } : {},
+      scriptArgs: ['{bot:b}', 'scripts/route/lundail-laws.ts', '40', 'RUNES_HELD=554:9,555:7,556:109', ...(feed ? ['PRACTICE_FEED=1'] : []), 'TARGET_PROFILE=champion', 'TARGET_SIGHT=15', 'TARGET_TRIES=3'],
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":40,.*"laws":4\d,/.test(s) && /^HUNTED \{"kills":0,/m.test(s), output: /^HUNTED .*"ticks":(\d+)/m,
+      presetConfig: { position: inside ? { x: 2536, z: 4719, level: 0 } : { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
+        inventory: inside ? [{ id: 995, count: 6000 }, { id: 1329, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 333, count: 1 }))] : [],
+        bank: [{ id: 995, count: 12_000 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 556, count: 20 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: kitFixture('tribrid-snare', x, z) }],
+    }))),
+    // The second try of a plan row after a death on the way (plan-stages.ts questsAgain): the pack is lost but for the weapon,
+    // and the account stands in Lumbridge with 2 hitpoints. The runner eats first (plan-row-live.ts healStep).
+    { key: 'extra:lundail-hunted-again', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: ['scripts/eat-to-full.ts AT=50 BANK=1', 'scripts/route/lundail-laws.ts 40 RUNES_HELD=554:9,555:7,556:109'],
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":40,"bought":40,"laws":4\d,/.test(s),
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 }, current: { Hitpoints: 2 },
+        inventory: [{ id: 1329, count: 1 }], bank: [{ id: 995, count: 10_216 }, { id: 333, count: 36 }, { id: 556, count: 20 }] } },
     { key: 'extra:hunt-death-rekit', engineEnv: sparEngine, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['{bot:b}', 'hunt', '900', 'PK_KIT={"melee":[1205]}', 'PK_TRIP=[{"id":385,"count":1}]', 'HUNT_FOOD=3', 'MIN_FOOD=1', 'ESCAPE_AT=0', 'HUNT_EXIT=0', 'HUNT_MAX_DEATHS=9', 'TARGET_PROFILE=champion'],
       pass: s => ok(s) && /\bhunt cap kills \d+ deaths [1-9]\d* rekits [1-9]\d*/.test(s), output: /deaths (\d+)/,

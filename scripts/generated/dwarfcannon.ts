@@ -9,6 +9,7 @@
 // (mcannon_broken_cannon.rs2:89-96). Each roll is retried until it lands.
 //   Falador teleport to Nulodion (154 tiles) and Camelot teleport back (265 tiles), or caller-provided travel hooks.
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
+import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -38,7 +39,6 @@ const RAILINGS = [
     { id: 18, x: 2559, z: 3462 }, { id: 19, x: 2564, z: 3460 }, { id: 20, x: 2572, z: 3460 },
 ];
 const ITEM = { remains: 0, toolkit: 1, notes: 3, mould: 4, railing: 14, lobster: 379 };
-const MEALS = [2301, 2303, 385, 373, 1897, 1899, 1901, 379, 365, 361, 333, 329, 1891, 1893, 1895, 2309];
 const PARTS = ['Pipe', 'Barrel', 'Axle', 'Shaft'];
 const LAWGOF = { x: 2571, z: 3463 };
 const NULODION = { x: 3011, z: 3453 };
@@ -246,15 +246,15 @@ try {
         }
         // At most half the base level: a 10-hitpoint account under EAT_AT 40 otherwise eats a meal each tick at full health.
         if (h > 0 && h <= Math.min(EAT_AT, Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2))) {
-            // Any held meal, best heal first (quest-sweep MEALS: shark, swordfish, lobster, ...): an account with sharks
+            // Any held meal, best heal first (meals.ts): an account with sharks
             // and no lobsters otherwise takes the railing cuts (up to 3 HP each at Crafting 1) unfed.
-            const food = MEALS.map(id => inv().find(i => i.id === id)).find(Boolean);
+            const food = mealIds().map(id => inv().find(i => i.id === id)).find(Boolean);
             if (food) { eats++; void s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' }); }
         }
     });
     // Nulodion's notes and mould drop on the floor from a full pack, and his next talk gives the notes again
     // (nulodion.rs2:22-23, 33-37): talk() and step() take the overflow back (overflow-pickup.ts).
-    const watch = overflow = watchQuestOverflow(s, { food: MEALS });
+    const watch = overflow = watchQuestOverflow(s, { food: mealIds() });
     const takeOverflow = async (label: string, skip?: ReadonlySet<number>): Promise<void> => {
         if (skip) watch.release(skip);
         if (dialogOpen() || !watch.pending().length) return;
@@ -456,7 +456,7 @@ try {
         const fixed = () => msgCount(OK_RAIL) > ok0;
         for (let i = 0; i < 60 && !fixed(); i++) {
             await guard(`railing ${r.x},${r.z}`);
-            const refusal = railingRefusal(hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, MEALS.some(id => has(id)));
+            const refusal = railingRefusal(hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, mealIds().some(id => has(id)));
             if (refusal) await fail(`railing ${r.x},${r.z}: ${refusal}`);
             const fails0 = msgCount(FAIL_RAIL);
             const search0 = msgCount(SEARCH);

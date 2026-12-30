@@ -33,7 +33,7 @@ export const RESOURCE_SITES = {
     // The Wilderness Agility course, the way from it to Lundail and the lever, and 110 tiles of land around the course: a
     // running player takes 55 ticks for them, and a safe logout takes about 30. A player at combat 126 killed an Iron Man
     // with 94 Hitpoints there in 10 s, twice.
-    'wild-course': { minX: 2880, maxX: 3250, minZ: 3820, maxZ: 3990, level: 0, minCombat: 70 },
+    'wild-course': { minX: 2880, maxX: 3250, minZ: 3820, maxZ: 3990, level: 0, minCombat: 70, wildLevel: 56 },
     // The Wilderness bone yard (workers/src/gather/bone-yard.ts BONE_YARD) and about 110 tiles of land around it, for the
     // same 55 ticks. The west side ends before 3078,3640, where the killers stand between two hunts. In the yard each
     // player counts: a bone that a player drops ends Iron Man status.

@@ -767,7 +767,7 @@ const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
     return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
 };
 
-export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean|string; cap?: number; eatAt?: number | ((maxHp: number) => number); food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -1086,7 +1086,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     void s.ended?.then(clearPacedPlan, () => {});
     // Fights in a closed room, which a stop of the session must not cut (packages/core/src/stop-hold.ts).
     const stopHolds = scriptStopHolds(s, () => fail('stopped'));
-    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined, questFood: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1111,7 +1111,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain and honors plannedLowHp.
     // A scene that locks input (opts.inputLocked) drops every eat, so three dropped eats there are no reason to flee: the
     // Underground Pass run that fled in the temple collapse had its next walk refused and failed (route run 51626594693).
-    hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned || opts.inputLocked?.(st() ?? {}, s.tick()) === true });
+    hpFloorOf(s)?.configure({ reserved: reservedNow, questFood: () => foodLeft(), plannedLowHp: () => lowHpPlanned || opts.inputLocked?.(st() ?? {}, s.tick()) === true });
     // Food is what the eater would eat: the quest's food list and its later forms, beyond the reserved counts. A shrimp in
     // the pack of a lobster-only quest is not food and does not hold the retreat back.
     // The meal the eater would take now at any hitpoints. A quest's own top-up and food count use it, so the cakes and
@@ -1200,7 +1200,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         await wieldWeaponBack();
     };
     const guard = async (label: string): Promise<void> => {
-        if(opts.stop?.())await fail(`stopped during ${label}`);
+        const asked=opts.stop?.();
+        if(asked)await fail(typeof asked==='string'?asked:`stopped during ${label}`);
         if (stats.died) await fail(`died during ${label}`);
         if (retreating) await retreat(label);
         if (sustain.failure()) await fail(`${sustain.failure()} during ${label}`);
@@ -1504,7 +1505,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             corridorArrived = true;
         };
         // The corridor walk; `signal` stops it when a plan with a travel leg comes while it walks (early-walk.ts).
-        const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure()||!!signal?.aborted,
+        const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!opts.stop?.()||!!sustain.failure()||!!signal?.aborted,
             near:(point,tolerance)=>{const p=pos();return atCorridorPoint(p&&{x:p.worldX,z:p.worldZ,level:p.level},point,tolerance);},walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge

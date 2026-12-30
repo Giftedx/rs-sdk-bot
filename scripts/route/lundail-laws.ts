@@ -13,6 +13,8 @@
 //   [LAWS_MIN=<laws>: a shelf that leaves fewer gets one logged-out wait in the cellar, one law for each 300 ticks]
 //   [LOOK=1 with 0 laws: walk in, record the shelf (SHOP_SEEN, LUNDAIL_LOOK), buy nothing and leave]
 //   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time]
+//   A player who can attack ends the walk between the levers with a logout before his first hit (site-census.ts wild-course),
+//   and the next login goes on from the same tile. PRACTICE_FEED=1 reads the feed of a practice world (extra:lundail-hunted-*).
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
@@ -26,18 +28,22 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCellar, lundailExitLaws, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay, wildHunterError } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCellar, lundailExitLaws, lundailStartBank, lundailTravelLaws, lundailWayOpen, onLundailWay, onWildLapsWay, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
-import { censusExclude, playersIn, playersInView, readWorldRoster, RESOURCE_SITES, watchSite } from '../../packages/core/src/site-census';
+import { censusExclude, playersIn, playersInView, siteBox, type RosterRow } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
+import { inWilderness } from '../../packages/core/src/danger';
+import type { Session } from '../../packages/core/src/inprocess';
+import { waitUntil } from '../../packages/core/src/ticks';
+import { connectRadar, planWildernessEscape, Radar, slashWebThrough } from '../../packages/workers/src/pvp/wild-rules';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shelfShortSinceSeen } from '../../packages/workers/src/quest/sweep-plan';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
-import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
+import { mealIds } from '../../packages/core/src/meals';
 import { lundailLawTrip } from './regicide-prep';
 import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
@@ -55,6 +61,10 @@ export function lundailRawLawShort(bank: Readonly<Record<number, number>>, want:
     if (!canSlashLundail(bank)) return 0;
     return Math.max(0, want - (bank[LAW] ?? 0));
 }
+
+/** After a death the pack holds the kept weapon, and it can be the only one that cuts the webs. The trip plans from the bank, so it banks the weapon first. */
+export const onlySlashInPack = (bank: Readonly<Record<number, number>>, worn: readonly { id: number }[], pack: readonly { id: number }[]): boolean =>
+    !canSlashLundail(bank) && !worn.some((i) => canSlashLundail({ [i.id]: 1 })) && pack.some((i) => canSlashLundail({ [i.id]: 1 }));
 
 /** Law runes to buy on a Lundail trip: full shortfall when cellar self-fund pays, else coin-gated lundailLawTrip. */
 export function lundailTripLawShort(bank: Readonly<Record<number, number>>, want: number, selfFundEligible: boolean): number {
@@ -224,6 +234,25 @@ export function parseLundailLawArgs(args: readonly string[]): { account: string;
     return { account, want: n };
 }
 
+/**
+ * The way out for an account that a player attacks on the trip: the lever within 35 tiles, whose far side is safe. An attack
+ * holds the logout for 16 ticks. With no lever near, the quest guard walks away from the attacker.
+ */
+export async function lundailEscape(s: Session): Promise<{ handled: boolean; how: string }> {
+    const at = () => { const p = s.sdk.getState()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0 }; };
+    const safe = () => !inWilderness(at().x, at().z);
+    const from = at(), plan = planWildernessEscape(from, { glory: false, teleport: false });
+    if (plan.kind !== 'lever' || !plan.loc) return { handled: false, how: '' };
+    const lever = plan.loc;
+    const webs = lever.x > 3150 ? (from.z > 3951 ? [{ x: 3158, z: 3951 }] : []) : [{ x: 3095, z: 3957 }, { x: 3093, z: 3957 }].filter((w) => w.x < from.x);
+    for (const web of webs) await slashWebThrough(s, { id: 733, option: 'Slash', ...web }, safe);
+    for (let i = 0; i < 6 && !safe() && !s.sdk.getState()?.player?.isDead; i++) {
+        await s.direct({ type: 'interactLoc', x: lever.x, z: lever.z, locId: lever.id, optionIndex: 1, reason: 'SDK' });
+        await waitUntil(s, safe, { timeoutTicks: 12 });
+    }
+    return { handled: safe(), how: safe() ? `pulled the ${lever.name}` : `no pull of the ${lever.name}` };
+}
+
 if (import.meta.main) {
     let parsed: ReturnType<typeof parseLundailLawArgs>;
     let naturesTo: number | undefined;
@@ -253,10 +282,32 @@ if (import.meta.main) {
         process.exit(0);
     }
     // The trip's food (acquireCosmicRunes takes 4 and tops HP up before the lever) is eaten at HP 50 in the Wilderness.
-    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...LEGENDS_FOOD_PRIORITY], strictFood: true, name: parsed.account });
-    const server = accountServer(parsed.account);
-    const wild = isLiveWorld(server) ? { site: 'wild-course' as const, exclude: censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) } : undefined;
-    const watch = wild && lapsTo !== undefined ? watchSite(wild) : undefined;
+    const server = accountServer(parsed.account), live = isLiveWorld(server);
+    const exclude = live ? censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) : new Set([parsed.account.toLowerCase()]);
+    // PRACTICE_FEED=1: the practice world of the bench serves the world feed too.
+    const radar = new Radar(), closeRadar = server && (live || process.env.PRACTICE_FEED === '1') ? connectRadar(server, radar) : undefined;
+    let q: Awaited<ReturnType<typeof openQuest>> | undefined;
+    const me = () => q?.st()?.player as { worldX: number; worldZ: number; level: number; combatLevel: number; combat?: { inCombat?: boolean } } | undefined;
+    /** The players near the way who can attack the account: the feed sees them all, the game only the nearest 15 tiles. */
+    const hunters = (): RosterRow[] => {
+        const rows: RosterRow[] = [...playersInView(q?.st() as any), ...(radar.fresh() ? [...radar.tracks.values()].map((t): RosterRow => [0, t.name, t.x, t.z, 0, t.combatLevel]) : [])];
+        const box = siteBox('wild-course', me()?.combatLevel), seen = new Set<string>();
+        return rows.filter((r) => !seen.has(r[1]) && seen.add(r[1]) && playersIn([r], box, exclude).length > 0);
+    };
+    const guard: LundailGuard = { inward: true, blocked: (at) => {
+        const near = hunters();
+        return lundailWayOpen(at, guard.inward, near.map(([, , x, z]) => ({ x, z }))) ? undefined : wildHunterError(near.map((r) => r[1]), me()?.combatLevel);
+    } };
+    // On the way the trip logs out before the first hit. An attack holds the logout, and then lundailEscape takes over.
+    const leave = (): string | boolean => {
+        const p = me();
+        return !!p && onLundailWay(p) && !p.combat?.inCombat && (guard.blocked({ x: p.worldX, z: p.worldZ }) ?? false);
+    };
+    q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...mealIds()], strictFood: true, name: parsed.account, stop: leave, wildernessThreat: true,
+        escapeThreat: async (_threat, s) => {
+            const away = await lundailEscape(s);
+            return away.handled ? { handled: true, how: `${away.how} ${wildHunterError(hunters().map((r) => r[1]), me()?.combatLevel)}` } : away;
+        } });
     try {
         const handle: QuestPrepHandle = {
             ...q,
@@ -270,10 +321,10 @@ if (import.meta.main) {
             return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
         };
         const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
-            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => [...new Set([...(watch?.others() ?? []), ...playersIn(playersInView(q.s.sdk.getState()), RESOURCE_SITES['wild-course'], wild?.exclude ?? new Set([parsed.account.toLowerCase()]))])] }
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => hunters().map((r) => r[1]), combat: () => me()?.combatLevel }
             : undefined;
         const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
-        let bank = await lundailStartBank(handle, laps);
+        let bank = await lundailStartBank(handle, laps, guard);
         const inCellar = inLundailCellar(q.pos());
         const worn = (): { id: number }[] => (q.st()?.equipment ?? []).filter((e: any) => typeof e?.id === 'number');
         const addCounts = (to: Readonly<Record<number, number>>, items: readonly { id: number; count?: number }[]) => {
@@ -293,36 +344,40 @@ if (import.meta.main) {
             await depositAllExcept(handle, new Set());
             // The trip goes on with what is worn: the staff of its casts, or the weapon that cut the webs.
             bank = addCounts(bankCounts(q.s), worn());
-        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0)) {
+        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0) || onlySlashInPack(bank, worn(), q.inv())) {
             if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
                 await unequipAll(handle);
             }
             await depositAllExcept(handle, new Set());
             bank = bankCounts(q.s);
         }
-        const rawLawShort = lundailRawLawShort(bank, parsed.want);
+        // A weapon in the hand cuts the webs too (legends-prep.ts lundailSlashSource), so the trip counts it with the bank.
+        const stock = addCounts(bank, worn().filter((i) => canSlashLundail({ [i.id]: 1 })));
+        const rawLawShort = lundailRawLawShort(stock, parsed.want);
         const flags = process.env.MAGIC_PENDING_XP === 'quests' ? questFlags(q.s.client) : null;
         const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp(questDone(), late) : 0);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         let runes = topUp
-            ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
-            : lundailTripRunes(bank, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
+            ? [...lundailHeldShort(stock, held), ...lundailSuperheatShort(stock, topUp.total, topUp.leave)]
+            : lundailTripRunes(stock, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
         const lawLine = rawLawShort + lundailExitLaws(cellarTeleportKnown(handle), !!laps);
         const selfFundOtherCost = (lawLine > 0 ? lundailShelfCost(LAW, lawLine + lundailTravelLaws(bank)) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
         const selfFund = !topUp && naturesTo !== undefined
             ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank: owned, otherRunesCost: selfFundOtherCost })
             : undefined;
-        if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(bank, funded), selfFund.endCoins));
-        const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
+        if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(stock, funded), selfFund.endCoins));
+        const lawShort = lundailTripLawShort(stock, parsed.want, Boolean(selfFund?.eligible));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
         const look = process.env.LOOK === '1';
         if (look) runes = [];
-        if (look || inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2), (natures) => lundailNatureShelfShort(parsed.account, natures))) {
-            // A look before the way out. A feed that fails holds no trip.
-            const near = wild && !inCellar ? playersIn(await readWorldRoster().catch(() => []), RESOURCE_SITES[wild.site], wild.exclude) : [];
-            if (near.length) await q.fail(wildHunterError(near));
+        // A stopped trip that came out has bought what its coins paid for. It starts no second one.
+        if (inCellar || (!resumed && (look || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2), (natures) => lundailNatureShelfShort(parsed.account, natures))))) {
+            // A look before the walk to the lever. The laps stay longer, so each hunter near the course holds them.
+            const near = inCellar || !laps ? [] : hunters().map((r) => r[1]);
+            const why = near.length ? wildHunterError(near, me()?.combatLevel) : inCellar ? undefined : guard.blocked({ x: 3154, z: 3924 });
+            if (why) await q.fail(why);
             let gundaiBank: Record<number, number> | undefined;
             await acquireCosmicRunes(
                 handle,
@@ -344,6 +399,8 @@ if (import.meta.main) {
                         gundaiBank = info.bank;
                     },
                     ...(laps ? { laps } : {}),
+                    guard,
+                    bankRunes: true,
                     minLaws,
                     natureWait,
                     ...(look ? { look: (shelf) => console.log(`LUNDAIL_LOOK ${JSON.stringify(Object.fromEntries(shelf.map((i) => [i.id, i.count])))}`) } : {}),
@@ -367,5 +424,5 @@ if (import.meta.main) {
         await withdrawPackKeep(q.s as any, packKeep);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}${laws.short ? ` short=${laws.short}` : ''}`);
     } catch (e) { await q.fail(String(e)); }
-    finally { watch?.stop(); }
+    finally { closeRadar?.(); }
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -395,6 +395,67 @@ test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle 
     const wireRuns = (counts: readonly [number, number][]) => stepDecision(steps[0]!, { ...late, ownedCounts: new Map(counts), questStages: new Map([['shilo village', SHILO_STAGE.dolmen]]) }).run;
     expect(wireRuns([[WIRE, wires - 1]])).toBe(true);
     expect(wireRuns([[WIRE, wires - 1], [BEADS, 1]])).toBe(false);
+});
+
+test('a farm with no way out of the Haunted Mine gives the turn to the started quest', () => {
+    const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
+    const steps = info.spec.steps, quest = steps.findIndex(s => s.text.startsWith('scripts/aio-quester.ts sweep hauntedmine'));
+    const inMine = { ...view(1_131, 2_985_027, ['Nature Spirit', 'In Search of the Myreque']), startedQuests: new Set(['haunted mine']) };
+    const noWay = 'PLAN_ROW_STEP_FAILED plan-73: scripts/aio-skiller.ts thieving knights: RESULT fail Error: travel to Ardougne from 2791,4454,0 failed: precondition no route to 2654,3283,0';
+    expect(quest).toBeGreaterThan(0);
+    expect(shutInQuestIndex(steps, inMine, noWay)).toBe(quest);
+    // Any other failure of the farm, and an account with no started quest in the row, end the row as before.
+    expect(shutInQuestIndex(steps, inMine, noWay.replace('no route to', 'no route (search over 45000 ms) to'))).toBe(-1);
+    expect(shutInQuestIndex(steps, { ...inMine, startedQuests: new Set() }, noWay)).toBe(-1);
+    expect(shutInQuestIndex(steps, null, noWay)).toBe(-1);
+});
+
+test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
+    const sweep = 'scripts/aio-quester.ts sweep hauntedmine';
+    const lost = [
+        'RESULT fail Treus healing reserve reached, exited boss room  xp= at=2808,4453,0 ticks=840 hpMin=46 eats=11 died=false',
+        'RESULT fail walk center to boss door: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  at=3215,3422,0 died=false',
+        'RESULT fail quest-sweep hauntedmine food short: 9 meals for the fight, 7 short',
+    ];
+    for (const result of lost) {
+        expect(fightAgain(sweep, result, false, 0)).toEqual({ prep: 'scripts/route/morytania-prep.ts fenk' });
+        expect(fightAgain(sweep, result, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain('scripts/aio-quester.ts sweep fenk', result, false, 0)).toBeNull();
+    }
+    expect(fightAgain(sweep, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', false, 0)).toBeNull();
+});
+
+test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
+    // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
+    const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
+    const walk = 'RESULT fail walk out final belt: quest corridor exhausted bounded retries; the routed walk to its start did not arrive';
+    for (const quest of ['scripts/aio-quester.ts legends solo LEG_SOLO=1', 'scripts/aio-quester.ts sweep arena']) {
+        expect(fightAgain(quest, floor, false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail retreat during wait: hp 24 of 99, no food, teleported by magic:camelot_teleport', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, true, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, false, 0)).toBeNull();
+        expect(fightAgain(quest, floor, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain(quest, 'RESULT fail worker finished: died', true, 0)).toBeNull();
+    }
+    expect(fightAgain('scripts/slayer.ts', floor, false, 0)).toBeNull();
+});
+
+test('the next try starts at three quarters of the hitpoints with meals for half of them', () => {
+    const view = (now: number, meals: [number, number][]) => ({ hp: { now, max: 99 }, ownedCounts: new Map(meals) });
+    expect(fightFeedStep(99)).toBe('scripts/eat-to-full.ts AT=75 CARRY=50 BANK=1');
+    expect(fightFoodLack(view(35, []))).toBe(90);
+    // 5 lobsters heal 60, a cake heals 12 over its three bites, and coins heal nothing.
+    expect(fightFoodLack(view(35, [[379, 5], [1891, 1], [995, 500]]))).toBe(18);
+    expect(fightFoodLack(view(75, [[379, 5]]))).toBe(0);
+    expect(fightFoodLack(null)).toBe(0);
+    // A full pack beside a bank with sharks: the meals of the bank do not start the fight.
+    const pack = (now: number, ids: number[]) => ({ hp: { now, max: 99 }, packIds: new Set(ids) });
+    expect(fightReady(pack(80, [385]))).toBe(true);
+    expect(fightReady(pack(80, [995]))).toBe(false);
+    expect(fightReady(pack(41, [385]))).toBe(false);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {

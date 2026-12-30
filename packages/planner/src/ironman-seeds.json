@@ -1135,8 +1135,13 @@
       "tutab-laws",
       "ecto-bones",
       "favour-runecraft",
+      "late-stock",
+      "lundail-stock",
+      "ghosts-ahoy",
+      "mountain-daughter",
       "the-feud",
       "the-golem",
+      "between-a-rock",
       "roving-elves",
       "quest-again",
       "late-casts",
@@ -1144,7 +1149,8 @@
       "troll-meals",
       "horror-meals",
       "slayer-scimitar",
-      "karamja-visit"
+      "karamja-visit",
+      "toad-legs-pass"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1187,9 +1193,13 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
+      "late-stock",
       "the-feud",
       "the-golem",
+      "between-a-rock",
       "roving-elves",
+      "ghosts-ahoy",
+      "mountain-daughter",
       "karamja-visit"
     ],
     "NextSafe": [
@@ -1218,12 +1228,14 @@
       "karamja-visit",
       "favour-runecraft",
       "tutab-laws",
+      "river-reserve",
       "quest-again",
       "late-casts",
       "nature-wait",
       "troll-meals",
       "horror-meals",
       "slayer-scimitar",
+      "toad-legs-pass",
       "monkey-early"
     ],
     "NextQuests": [
@@ -1254,7 +1266,8 @@
       "nature-wait",
       "troll-meals",
       "horror-meals",
-      "slayer-scimitar"
+      "slayer-scimitar",
+      "toad-legs-pass"
     ]
   },
   "next": [

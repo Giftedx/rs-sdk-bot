@@ -87,6 +87,8 @@ interface HunterSquare { x: number; z: number; r: number }
 export const DEFAULT_RUN_THRESHOLD = 20;
 const RUN_TOGGLE_COOLDOWN = 2;
 const DETOUR = 15, HOLD = 30, SHORT = 4;
+/** A walk that gains no tile for so many ticks ends, so its caller can take another way. The waits at a door, at an altar, before a monster's square and in a stun do not count. */
+export const NO_STEP_TICKS = 30;
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const tileKey = (x: number, z: number) => (x + 131072) * 262144 + (z + 131072);
 // Open chests and cupboards are not route edges. Legacy path adapters omit names;
@@ -516,7 +518,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         const doorAttempts = new Map<string, number>();
         const doorRefusals = new Map<string, number>();
         let last = { x: start.x, z: start.z };
-        let still = 0;
+        let still = 0, noStep = 0;
         let ticks = 0;
         let ranOn = false;
         let runClickedAt = -Infinity;
@@ -926,6 +928,8 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 last = { x: p.x, z: p.z };
                 still = moved ? 0 : still + 1;
                 if (ticks > 0 && !moved) res.still++;
+                noStep = moved || door || altarTry || (holdAt && held < HOLD && !inside) || deps.playerDelayed?.() ? 0 : noStep + 1;
+                if (noStep > NO_STEP_TICKS) return finish(false, `no step for ${NO_STEP_TICKS} ticks at ${p.x},${p.z}`);
 
                 // The run button does not count as the tick's input: the server takes 5 per tick.
                 // Send it AFTER continueDecide so MoveClick/OpLoc clears any deferred CloseModal (ModalState.SIDE from

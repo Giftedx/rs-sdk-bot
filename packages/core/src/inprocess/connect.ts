@@ -8,12 +8,13 @@ import { ironmanLoginRefusal, processEntry } from '../ironman-accounts';
 import { installIronmanGroundGate, isProtectedIronmanAccount, PROTECTED_IRONMAN_ACCOUNTS } from '../ironman-ground-gate';
 import { ironmanGroundRules } from '../ironman-ground';
 import { hasIronmanLossGate, installIronmanLossGate } from '../ironman-loss-gate';
+import { takeLiveAccountPlace } from '../live-account-cap';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
 import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../session-lifecycle';
 import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
-import { installShopBuyBatch, installShopTradeResend } from '../shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
@@ -123,7 +124,8 @@ export async function connectInProcess(opts: {
     }
     const planLock = (opts.lockPlan || ticket || opts.trade) ? (await import('../plan-lock')).planLockDir : undefined;
     const side = live ? (await import('../fleet')).mySide() : undefined;
-    return startInProcessSession(opts, {
+    const settlePlace = live ? await takeLiveAccountPlace(opts.name) : undefined;
+    const session = startInProcessSession(opts, {
         startSession,
         sdk,
         Actions: BotActions,
@@ -134,6 +136,8 @@ export async function connectInProcess(opts: {
         sharedAccount: live ? { root: repoRoot, side: side!, recover: !!opts.recoverSwarm, admission: opts.recoverSwarm, trade: opts.trade } : undefined,
         ...(opts.patientClaim ? { patientClaim: true } : {}),
     });
+    void session.then(() => settlePlace?.(true), () => settlePlace?.(false));
+    return session;
 }
 
 type SwarmClaimHandle = {
@@ -330,6 +334,7 @@ export async function startInProcessSession(
     };
     installShopTradeResend(result);
     installShopBuyBatch(result);
+    installShopBuyRecord(result);
     // Every session gets the HP floor (hp-floor.ts) here, before any script or guard holds it: a script that starts
     // no guard of its own still cannot fight on to a death. Only a local practice server can turn it off (hpFloorOff).
     const floorMod = await import('../hp-floor');

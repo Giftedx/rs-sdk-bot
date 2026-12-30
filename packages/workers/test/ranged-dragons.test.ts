@@ -65,6 +65,7 @@ import {
     shouldPrelootDragonEadgarRanarr,
     shouldPrelootDragonWatchtowerGuam,
     campLootGains,
+    campMayRestock,
     campResumeArrow,
     dropsFishForBone,
     shouldBuryExcessDragonBones,
@@ -522,6 +523,22 @@ describe('ranged-dragons camp idle', () => {
         const left = dragon({ hp: 40, inCombat: true, targetIndex: -1 });
         expect(selectCampTarget([fresh, left], profile, 1, undefined, new Set([1412]))?.index).toBe(1412);
         expect(selectCampTarget([fresh, left], profile, 1)?.index).toBe(1416);
+    });
+
+    test('a run that starts between the gate and the safespot with its kit walks on to the safespot', () => {
+        const inv = [{ id: ANTIDRAGON_SHIELD_ID, count: 1 }, { id: 373, count: 1 }];
+        const eq = [{ id: MAGIC_SHORTBOW_ID, count: 1, slot: 3 }, { id: 884, count: 400, slot: 13 }];
+        const from = (worldX: number, worldZ: number) => campResumeArrow({ arrow: 'iron_arrow', minArrows: 100 }, { worldX, worldZ, level: 0 }, inv, eq, 99);
+        for (const [x, z] of [[2904, 9803], [2923, 9803], [2913, 9803], [2904, 9808]] as const) expect(from(x, z)).toMatchObject({ id: 884, count: 400 });
+        // Before the gate, on the way from the ladder, and at the bank.
+        for (const [x, z] of [[2924, 9803], [2889, 9831], [2885, 9797], [2945, 3368]] as const) expect(from(x, z)).toBeUndefined();
+    });
+
+    test('a run that resumed at the camp buys arrows again after its first trip', () => {
+        expect(campMayRestock({ resumed: true, trips: 0, restocks: 0 })).toBe(false);
+        expect(campMayRestock({ resumed: true, trips: 1, restocks: 0 })).toBe(true);
+        expect(campMayRestock({ resumed: false, trips: 0, restocks: 5 })).toBe(true);
+        expect(campMayRestock({ resumed: false, trips: 2, restocks: 6 })).toBe(false);
     });
 
     test('a run that starts on the safespot with its kit resumes there', () => {
@@ -1612,12 +1629,14 @@ describe('dragon off-safespot loot melee protection', () => {
         })).toBeNull();
     });
 
-    test('runRangedCamp pre-swaps Anti-dragon shield and starts Protect from Melee during the dragon death animation before bones spawn', async () => {
+    test('runRangedCamp pre-swaps Anti-dragon shield and starts Protect from Melee during the dragon death animation, and walks to the death tile before bones spawn', async () => {
         let tick = 0;
         const callbacks = new Set<() => void>();
         const activePrayers: boolean[] = Array(20).fill(false);
         let shieldSwappedBeforeDrop = false;
         let meleeActiveBeforeDrop = false;
+        let onDeathTileBeforeDrop = false;
+        let shieldSentBeforeWalk = false;
         let dropTick = -1;
         let rangedXp = 1000;
         const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
@@ -1695,7 +1714,12 @@ describe('dragon off-safespot loot melee protection', () => {
                     }
                     return { success: true };
                 },
-                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendWalk: async (x: number, z: number) => {
+                    if (x === dragon.tileX && z === dragon.tileZ) shieldSentBeforeWalk = shieldSwappedBeforeDrop;
+                    player.worldX = x;
+                    player.worldZ = z;
+                    return { success: true };
+                },
                 sendCloseModal: async () => ({ success: true }),
             },
         };
@@ -1704,6 +1728,7 @@ describe('dragon off-safespot loot melee protection', () => {
             tick++;
             if (dropTick > 0 && tick === dropTick) {
                 meleeActiveBeforeDrop = activePrayers[PROTECT.melee] === true;
+                onDeathTileBeforeDrop = player.worldX === dragon.tileX && player.worldZ === dragon.tileZ;
                 ground.push({ id: 536, name: 'Dragon bones', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true });
             }
             for (const cb of [...callbacks]) cb();
@@ -1713,6 +1738,8 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(res.ok).toBe(true);
             expect(shieldSwappedBeforeDrop).toBe(true);
             expect(meleeActiveBeforeDrop).toBe(true);
+            expect(shieldSentBeforeWalk).toBe(true);
+            expect(onDeathTileBeforeDrop).toBe(true);
         } finally {
             clearInterval(timer);
             guard.stop();

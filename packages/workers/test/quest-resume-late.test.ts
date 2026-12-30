@@ -1,3 +1,4 @@
+import { caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,10 +9,22 @@ import {
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
+import { questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
+
+// A row asks a started quest whether it goes on where the account stands (QuestResume.inPlace) before its first walk to a
+// bank, a shop or the coin farm. A quest with a closed place and no answer strands the row there: that walk finds no route.
+// These quests give no answer. Whether each has a closed place is not checked. Remove a quest when it answers, and add none.
+const NO_ANSWER = new Set(('blackknight crest death demon druid druidspirit drunkmonk eadgar elena gobdip haunted hauntedmine horror itgronigen '
+    + 'itwatchtower merlin misc murder prince routequest sheep troll trolllove').split(' '));
+
+test('a quest that resumes says where it goes on in place', () => {
+    const silent = Object.keys(QUEST_RESUME).filter((quest) => !QUEST_RESUME[quest]!.inPlace && !NO_ANSWER.has(quest));
+    expect(silent).toEqual([]);
+});
 
 // The string literals of a server journal script in source order, as the client receives them: colour tags and |
 // line breaks included.
@@ -37,6 +50,20 @@ function scriptStages(slug: string, name = 'STAGES'): string[] {
     if (!m) throw Error(`quest-${slug}.ts has no ${name}`);
     return [...m[1]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!);
 }
+
+test('the bank pass before the start keeps a parrot that is caught already', () => {
+    const o = { journal: 'not started', wanted: () => false, tradeable: () => false };
+    expect(questLeftover('eadgar', 3266, { ...o, held: [3266] })).toBe(false);
+    expect(questLeftover('eadgar', 3266, { ...o, held: [] })).toBe(true);
+});
+
+test('a parrot that was caught before Eadgar\'s Ruse starts stays with the account', () => {
+    // The server makes no alco-chunks while the pack or the bank holds the parrot (eadgar_zoo_keeper_aviary.rs2:49-53).
+    const owns = (id: number) => (id === 3266 ? 1 : 0);
+    expect(caughtBeforeStart('eadgar', owns)).toEqual({ held: [3266], spent: [2116, 2015], start: { x: 2899, z: 3429, level: 0 } });
+    expect(caughtBeforeStart('eadgar', () => 0)).toBeUndefined();
+    expect(caughtBeforeStart('troll', owns)).toBeUndefined();
+});
 
 describe('regicide resume', () => {
     const F = 'quest_regicide/scripts/regicide_journal.rs2';
@@ -389,4 +416,16 @@ describe('the journal stage for a prep', () => {
         expect(await questPrepStage(handle(0xf8f800), 'regicide', unread)).toBe(1);
         expect(await questPrepStage(handle(0xf80000), 'regicide', unread)).toBe(0);
     });
+});
+
+test('Troll Stronghold goes on in place from the first rocks to the arena', () => {
+    const boots = (id: number) => (id === 3105 ? 1 : 0), resume = QUEST_RESUME.troll!;
+    const start = (stage: number, x: number, z: number, held = boots) => resumeStart(resume, 'Troll Stronghold', stage, { here: { x, z, level: 0 }, held });
+    // Before the first rocks, on the pass above them, and in the arena.
+    for (const [x, z] of [[2880, 3596], [2856, 3611], [2856, 3613], [2877, 3622], [2864, 3621], [2896, 3618], [2912, 3618]] as const) {
+        expect(start(10, x, z)).toMatchObject({ kind: 'resume', from: trollFrom(10)!, inPlace: true });
+    }
+    expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
+    expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
+    expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
 });

@@ -2,6 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    LEGENDS_LEAVE_PART,
+    legendsGateWing,
+    legendsLeavesFinal,
     legendsJournalEntry,
     legendsJournalStage,
     LEGENDS_FIRE_SUMMON_RE,
@@ -47,6 +50,7 @@ import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLe
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
+import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
 import { acquireUnpoweredOrb, soloOrbForCaves, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
@@ -2031,4 +2035,29 @@ test('a guard behind the fence is passed over for one that the player can reach'
     expect(legendsGuardToAsk([inside, outside])).toBe(outside);
     expect(legendsGuardToAsk([inside])).toBeUndefined();
     expect(legendsGuardToAsk([outside, { id: 398, distance: 2 }])?.id).toBe(398);
+});
+
+// Hosted route run 52677289004 seed 13: the Death wings took 84 Hitpoints, the bank held no fish, and the last fight began at 34 of 99.
+describe('the way to the last fight', () => {
+    test('a wing that hunts nobody and stands apart is left alone', () => {
+        const self = 32769;
+        const wing = (index: number, distance: number, targetIndex = -1, z = 9310) => ({ index, distance, targetIndex, z });
+        expect(legendsGateWing([wing(15, 5), wing(16, 5)], self, 19)).toBeUndefined();
+        expect(legendsGateWing([wing(15, 5), wing(19, 3, self)], self, -1)?.index).toBe(19);
+        expect(legendsGateWing([wing(15, 1), wing(19, 1, self)], self, 19)?.index).toBe(19);
+        expect(legendsGateWing([wing(20, 2, self, 9316)], self, -1)).toBeUndefined();
+    });
+    test('the last kit takes the pizzas, pies and cut cakes that a bank without fish holds', () => {
+        const bank = { 749: 1, 995: 5000, 563: 48, 556: 28, 2293: 1, 2327: 1, 1893: 6, 2323: 3 };
+        const kit = shiloSwapLoadout('E', bank, true);
+        for (const [id, amount] of [[2293, 1], [2327, 1], [1893, 6], [2323, 3]] as const) expect(kit).toContainEqual({ id, amount });
+        expect(shiloSwapLoadout('E', { ...bank, 385: 28 }, true).some(row => row.id === 1893)).toBe(false);
+    });
+    test('the last fight is left before the flee line, only without a meal and with a teleport', () => {
+        expect(legendsLeavesFinal(44, 99, 0, true)).toBe(true);
+        expect(legendsLeavesFinal(50, 99, 0, true)).toBe(false);
+        expect(legendsLeavesFinal(44, 99, 1, true)).toBe(false);
+        expect(legendsLeavesFinal(44, 99, 0, false)).toBe(false);
+        expect(99 * LEGENDS_LEAVE_PART).toBeGreaterThan(99 * FLEE_HP + 10);
+    });
 });

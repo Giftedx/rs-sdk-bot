@@ -941,6 +941,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:stall-cakes-tuck-15', script: 'scripts/route/stall-cakes.ts', preset: 'fresh_lumbridge', scriptArgs: ['15'], timeoutMs: 600_000,
       output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(1[5-9]|[2-9]\d)/m.test(s),
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 } } },
+    // The 19 cakes of the late quests with 10 slots taken, as after Creature of Fenkenstrain: the pack goes to the bank first.
+    { key: 'extra:stall-cakes-full-pack', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: ['scripts/route/stall-cakes.ts 19 BANK_PACK=1'], timeoutMs: 600_000,
+      output: /RESULT ok stall-cakes .*"ticks":(\d+)/, pass: s => ok(s) && /RESULT ok stall-cakes .*"cakes":(19|[2-9]\d)/.test(s),
+      presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
+        inventory: [1231, 952, 1733, 1794, 2355, 590, 946, 233, 1755, 1265].map(id => ({ id, count: 1 })) } },
     // The Tai Bwo Wannai Agility potion step from live HaggisIron's logout state (plan-66): inside the Ardougne chaos druid
     // tower with 2 Toadflax and 1 Vial of water, 4 empty vials in the bank. It leaves the tower, fills a banked empty vial
     // at an East Ardougne sink and brews, with no druid fight.
@@ -954,6 +959,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 995, count: 340 }, ...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 2998, count: 1 }, { id: 2998, count: 1 },
           { id: 227, count: 1 }, { id: 205, count: 1 }, { id: 203, count: 1 }, { id: 213, count: 1 }],
         bank: [{ id: 995, count: 26396 }, { id: 229, count: 4 }, { id: 385, count: 3 }] } },
+    // The potion step from the Ardougne bank with the legs and the water there: six tickets of the Brimhaven arena, then the
+    // brew. The line "arena tickets=6 ticks=" times the tickets alone.
+    { key: 'extra:tbwt-agility-potion-tickets', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
+      output: /arena tickets=6 ticks=(\d+)/, pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Herblore: 87, Agility: 99, Thieving: 99 },
+        varps: { 80: 4 },
+        inventory: [{ id: 995, count: 600 }],
+        bank: [{ id: 995, count: 9000 }, { id: 227, count: 2 }, { id: 2152, count: 2 }] } },
     // Live HaggisIron plan-66 retry 3: a dropped session left it in the agility arena (2785,9579,3) after the tbwt sweep
     // gave Tamayu the potion; the retry found no route out and would have brewed another potion.
     { key: 'extra:tbwt-agility-potion-arena', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
@@ -1903,6 +1917,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 394: 10, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 40 }] } },
+    // 40 fire giants with 45 of 60 Hitpoints, two salmon and no fish in the bank: the account leaves for Alfonse in Brimhaven before
+    // the HP floor takes the session, and goes on with the same task.
+    { key: 'extra:slayer-fire-giants-dry', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['62', 'CAP=9000'], timeoutMs: 180_000, bankSeen: true,
+      pass: (s: string) => ok(s) && /^SLAYER_FOOD_TRIP /m.test(s) && /^SLAYER_MEALS \{"bought":6,/m.test(s) && (s.match(/SLAYER_TASK_START \{"task":"fire giants"/g) ?? []).length >= 2,
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2575, z: 9863, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 40, Hitpoints: 60, Prayer: 60, Magic: 99, Agility: 99, Slayer: 41 }, current: { Hitpoints: 45 },
+        varps: { 43: 1, 65: 10, 165: 30, 394: 40, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 5200 }, { id: 329, count: 2 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 175, count: 1 }] } },
     // A login beside the lesser demons of an open task: they attack while the gem page opens, and the prayer flicks start.
     { key: 'extra:slayer-resume-under-attack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['35', 'CAP=1500'], timeoutMs: 90_000,
@@ -2374,6 +2398,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 }],
         bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 2 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
+    // The same trip with the full pack of a whole route. The bank was seen before, and the meals make room for the mould and the gold ore.
+    { key: 'extra:slayer-amulet-full-pack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', bankSeen: true, scriptArgs: ['44', 'CAP=4000', 'AMULET_XP=850000'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && /^SLAYER_AMULET .*"goldBar":false.*"mould":false,"made":true/m.test(s),
+      output: /SLAYER_AMULET .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2656, z: 3286, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Crafting: 99, Mining: 99, Smithing: 99, Runecraft: 99, Slayer: 43 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 212: 13, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 },
+          ...Array.from({ length: 15 }, () => ({ id: 333, count: 1 }))],
+        bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 3 }, { id: 1759, count: 1 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
     // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
     { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'nurmof'], timeoutMs: 60_000,
       pass: (s: string) => /^RESULT ok spare-alch .*"sold":1275,"coins":19[2-9]\d\d/m.test(s), output: /spare-alch .*"ticks":(\d+)/,
@@ -3397,12 +3432,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // SLAYER_SCIMITAR_STEP (plan-stages.ts) from the south bank of East Ardougne, where the knight farm of its coins ends.
     ...([
         ['atoll-scimitar', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"scimitar":1/],
+        // The laws of the last quests from the shop beside it, as the row asks for them.
+        ['atoll-scimitar-laws', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"laws":3[56],.*"scimitar":1/],
         // The last one of the shelf, at 106,000 coins.
         ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,[\s\S]*"spent":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
-        // A shelf that stays empty: four logged-out restocks, then the way home without the blade.
-        ['atoll-scimitar-empty', 'SCIMITAR=1', 0, /(?:NOTE relog scimitar restock from[\s\S]*){4}TUTAB_LAWS .*"scimitar":0/],
+        // A shelf that stays empty: four logged-out waits of one restock, two of three, then the way home without the blade.
+        ['atoll-scimitar-empty', 'SCIMITAR=1 SCIMITAR_WAITS=6', 0, /(?:offline=500 [\s\S]*){4}(?:offline=1500 [\s\S]*){2}TUTAB_LAWS .*"scimitar":0/],
+        // No logged-out wait is possible, as behind a closed release gate: the account looks again online, 14 times.
+        ['atoll-scimitar-online', 'SCIMITAR=1', 0, /(?:SCIMITAR_ONLINE_WAIT[\s\S]*){14}TUTAB_LAWS .*"scimitar":0/],
     ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [`scripts/route/tutab-runes.ts LAWS=0 ${args}`], timeoutMs: 600_000, offlineWait: true,
+      scriptArgs: [`scripts/route/tutab-runes.ts LAWS=${name === 'atoll-scimitar-laws' ? 36 : 0} ${args}`], timeoutMs: 600_000, offlineWait: name !== 'atoll-scimitar-online',
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
       pass: s => ok(s) && pass.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
@@ -3476,7 +3515,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // A look at the shelf before a run starts: nothing is bought, and the coins stay.
     { key: 'extra:lundail-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
       scriptArgs: ['scripts/route/lundail-laws.ts 0 LOOK=1'], timeoutMs: 600_000,
-      pass: s => ok(s) && /^LUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
+      pass: s => ok(s) && /\bLUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43 },
