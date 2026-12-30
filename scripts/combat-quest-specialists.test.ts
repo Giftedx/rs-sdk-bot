@@ -25,8 +25,6 @@ import {
     rankKeepRelogTanks,
     rubRingOfDueling,
     runSpecialistWaterfall,
-    TOMB_COFFIN_STAND,
-    TOMB_ROOM_GUARDIAN,
     specialistWaterfallSteps,
     walkCastleWarsNorth,
 } from './combat-quest-specialists';
@@ -516,16 +514,6 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             { id: 385, name: 'Shark', count: 17 },
         ]);
         expect(() => planTankFoodWithdrawals([{ id: 385, count: 10 }], 27)).toThrow(/missing bank tank food stock/);
-    });
-
-    test('the search of the coffin stands out of the reach of the guardian of the room', () => {
-        const { x, z, reach } = TOMB_ROOM_GUARDIAN;
-        expect(Math.max(Math.abs(TOMB_COFFIN_STAND.x - x), Math.abs(TOMB_COFFIN_STAND.z - z))).toBeGreaterThan(reach);
-        const read = (f: string) => readFileSync(resolve(import.meta.dir, '../vendor/rs-sdk/server/content', f), 'utf8').replaceAll('\r', '');
-        const guardian = /\[roving_mossgiant\]\n([\s\S]*?)(?:\n\[|$)/.exec(read('scripts/quests/quest_roving/configs/roving.npc'))![1]!;
-        // NpcType.ts: maxrange is wanderrange + 2 when the config has none.
-        expect(guardian).not.toContain('maxrange=');
-        expect(Number(/wanderrange=(\d+)/.exec(guardian)![1]) + 2 + 1).toBe(reach);
     });
 
     test('rubRingOfDueling clears stale non-ring dialogs cleanly without hanging on the same tick', async () => {

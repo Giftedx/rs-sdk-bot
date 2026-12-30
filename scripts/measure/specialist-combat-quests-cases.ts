@@ -715,7 +715,7 @@ const LAUNCH_EVENT_DUEL = 4;
 /** The steps of the Waterfall route in which the specialist loses its connection: two for each seed. */
 export const ROUTE_CUTS: readonly string[] = [
     'kit', 'castle wars to almera', 'almera', 'hudon', 'read book', 'talk golrie', 'castle wars to tomb', 'tomb coffin', 'pick up tomb drops',
-    'barrel', 'walk hadley to golrie cellar', 'golrie crate', 'drop banned items', 'ledge door', 'giant room', 'pillar 2562,9912 556', 'chalice', 'return barrel',
+    'barrel', 'walk hadley to golrie cellar', 'golrie crate', 'drop banned items', 'ledge door', 'giant room', 'pillar 2562,9912 556', 'statue', 'chalice',
 ];
 export const routeCutsOf = (seed: number): [string, string] => {
     const half = ROUTE_CUTS.length / 2, i = seed % half;
