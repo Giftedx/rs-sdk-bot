@@ -19,6 +19,7 @@ import { ROLL_PACK, refillTries, rollTries, statRandomChance } from '../../packa
 import { desertrescueStep } from '../../packages/workers/src/quest/resume';
 import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks, trapCoinTake, TRAP_GOODS_COINS, TRAP_PASS_COINS } from '../../packages/workers/src/quest/tourist-trap-picks';
 import { shopFailure } from '../route/errand-kit';
+import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { inMineJail, leaveMineJail } from '../../packages/core/src/walk';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
@@ -57,6 +58,7 @@ const ANA = { x: 3302, z: 9466 };
 const CART_TRIES = 24;
 
 const SHANTAY_PASS = 1854, COINS = 995;
+const SHANTAY_CHEST = { x: 3309, z: 3120, level: 0 };
 const SLAVE_CLOTHES = [ITEM.sShirt, ITEM.sRobe, ITEM.sBoots];
 // The steps of the way with Ana, from the empty barrel to Irena.
 const ANA_WAY = ['barrel', 'ana', 'load', 'ride', 'find', 'lift', 'exit', 'winch', 'cart', 'driver', 'irena'] as const;
@@ -386,28 +388,20 @@ try {
         await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
         await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
     };
-    // Each caller goes south again, so the pass comes before the goods: its 5 coins are not left for feathers to take. The
-    // chest beside Shantay holds the coins of the account. Without a pass the gate stays shut, so the script stops here with
-    // the words that make the row farm the coins and play the step again.
+    // Each caller goes south again, so the pass comes before the goods: its 5 coins are not left for feathers to take. A pack
+    // with fewer coins than the stop costs takes them from the chest beside Shantay. Its name is "Shantay chest", which
+    // bot.openBank does not know. Without a pass the gate stays shut, so the script stops here with the words that make the
+    // row farm the coins and play the step again.
+    const p = prepHandle(q);
     const shantayStock = async (itemId: number, want: number, shopPat?: RegExp, purse = TRAP_PASS_COINS) => {
         await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
-        if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
-            const inBank = (id: number) => (q.st()?.bank?.items ?? []).find((b: any) => b.id === id && b.count > 0);
-            const row = inBank(itemId);
-            if (row) {
-                await q.s.bot.withdrawItem(row, Math.min(want, row.count), { asNote: false });
-                await q.waitTicks(2);
-            }
-            const purchase = !q.has(SHANTAY_PASS) || (shopPat !== undefined && q.cnt(itemId) < want);
-            const coins = purchase ? inBank(COINS) : undefined, held = q.cnt(COINS);
-            const take = trapCoinTake(held, coins?.count ?? 0, purse);
-            if (coins && take > 0) {
-                await q.s.bot.withdrawItem(coins, take, { asNote: false });
-                await q.waitUntil(() => q.cnt(COINS) > held, 4);
-                console.log(`TRAP_COINS ${JSON.stringify({ held, took: q.cnt(COINS) - held, purse })}`);
-            }
-            await q.s.bot.closeBank();
-            await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+        const held = q.cnt(COINS);
+        if (held < purse) {
+            const bank = await openBankChecked(p, 'shantay restock', SHANTAY_CHEST);
+            const goods = Math.min(bank[itemId] ?? 0, want - q.cnt(itemId)), coins = trapCoinTake(held, bank[COINS] ?? 0, purse);
+            await withdrawIdsChecked(p, [{ id: itemId, amount: goods }, { id: COINS, amount: coins }]);
+            await closeBankChecked(p);
+            console.log(`TRAP_BANK ${JSON.stringify({ item: itemId, goods, coins, held, purse })}`);
         }
         if ((shopPat && q.cnt(itemId) < want) || !q.has(SHANTAY_PASS)) {
             const shopRes = await q.s.bot.openShop(/^shantay$/i);
