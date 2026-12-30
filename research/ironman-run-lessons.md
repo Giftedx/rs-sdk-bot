@@ -169,7 +169,6 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 
 | Id | Board ticks | State | What to do | Code place | Trap |
 |---|---:|---|---|---|---|
-| `start-split-beads` | 9,000 | open | Finish Attack 99 on the East Ardougne market guards, and hunt the imp beads after `slayer-99` | `melee-gather.ts`, row `knight-coins` | The guard rate is not measured, and above 450 ticks nothing is left. Witch's House loses Magic 44. It excludes the cut `early-lundail` |
 | `range-baby-dragons` | 7,000 | open | Shoot the three baby blue dragons at 2896,9766 | `ranged.ts`, `ranged-dragons.ts` | No bench case shoots them. About 2,000 is left with `camp-99` of [the next account](#the-order-of-the-next-account) |
 | `quests-mid-detours` | 5,200 | open | Mine the coal of Elemental Workshop in the zoo iron row, and pray on Entrana before Lost City | `zoo-iron.ts`, `coalStop`, `prayerWanted` | A coal at the zoo costs 14.5 ticks. About 800 is left in [the next account](#the-order-of-the-next-account): Lost City has no altar trip there, and the coal trip takes 132 to 171 ticks with its bank visit (51855714391, seeds 7, 8 and 10) |
 | `range-alch-on-walk` | 2,200 | open | Cast High Level Alchemy on the walks of later rows | `lundailSelfFundPlan`, `weaveWhileRunning` | The server refuses a new walk click during a cast. The loss is not measured |
@@ -196,6 +195,9 @@ Do not build these cuts, because the numbers refute them:
 - `start-black-scimitar`: the only door to it (`loc_2555` at 2572,3288) needs Thieving 61.
 - `quests-gobdip-late`: the goblins take 975 and 1,013 ticks beside Rune Mysteries and a mean of 790 in `qp-early-xp`. Monk's Friend must then come before Hero's Quest, where it takes 695 ticks on 12 boards and not 274 on 6 (51771321501).
 - Iron at the zoo rocks before the nail trip: 2,872/2,623/2,717 with it and 2,841/2,699/2,678 without it (51761747555).
+- `start-split-beads`, also built as `curse-start`: the market guards finish Attack 99, the Ardougne cows give Magic 43, and the imp hunt comes after `slayer-99`. ESTIMATE on the prices of run 52378149396 for the order `NextSafe`: -1,556 board ticks with a fight of 250 ticks, -88 with 320 and +1,591 with 400. The missing 25,000 Attack XP are about 12 guards, and the pickpocketing ends at 21 of 38 Hitpoints with no food (52662071711, seed 8). On the order `next` the 20 boards without Slayer and Overall gained 12,663, with an error of about 6,800. The late hunt meets the same wolves as the early one (52653096969). Only a new fact opens it again: a fight of less than 200 ticks with its food.
+- An imp hunt that waits on the tile where the next imp comes back: 20.3 ticks a kill with it and 19.9 without it, error 0.6 each, over about 500 kills each on seeds 10 to 15 (52663536754 and 52663883865).
+- A cap on the early imp hunt: no shop and no other NPC gives a bead. The hunt can only end at Attack 99, after about 34 kills, with the cow casts for Magic 43 and the missing colours after `slayer-99`. All four colours take 52.8 kills on average. ESTIMATE: -4,264 board ticks on average, -3,682 with one colour missing (42 % of the runs) and -9,082 or better with two or more (27 %). It needs an order that changes during the run.
 
 ## Checked, no gain
 
