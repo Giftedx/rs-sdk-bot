@@ -391,6 +391,15 @@ export function tutabLawPlan(o: { want: number; owned: number; casts: number; co
     const laws = tutabAffordable(563, short, TUTAB_SHELF, TUTAB_RUNES[563]!, o.coins - o.meals);
     return { laws, coins: tutabCoins(563, laws) };
 }
+/**
+ * The order of a resumed quest, whose process did not see the bank pass of chapter 1. The zoo walk passes Tutab until Garkor
+ * gives the sigil (120). `owned` and `coins` count the pack, and the bank too when it is open. Coins still there mean that
+ * the laws are not bought. The `meals` that the crossing lacks are paid first.
+ */
+export function tutabResumePlan(o: { from: number; want: number; owned: number; casts: number; coins: number; meals: number }): { laws: number; coins: number } {
+    if (o.from < 70 || o.from >= 120) return { laws: 0, coins: 0 };
+    return tutabLawPlan({ ...o, meals: Math.min(MM_MEAL_COINS, Math.max(0, CROSSING_TARGET - o.meals) * MEAL_PRICE) });
+}
 /** The laws of that plan as an order: a pack with no law needs one slot above the reserve. */
 export function tutabLawOrder(free: number, held: number, laws: number): { id: number; count: number }[] {
     return laws > 0 && (held > 0 || free > tutabReserve) ? [{ id: 563, count: laws }] : [];

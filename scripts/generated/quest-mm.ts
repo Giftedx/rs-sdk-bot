@@ -116,6 +116,7 @@ import {
     waitsForScimitar,
     tutabTravelBudget,
     tutabLawPlan,
+    tutabResumePlan,
     tutabLawOrder,
     atollRestock,
     atollPrayer,
@@ -658,6 +659,14 @@ try {
             ? 0
             : Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(id => q.cnt(id))) * MM_GLIDER_TOLL;
     let travelCoins = leg.travelCoins, travelLaws = leg.travelLaws;
+    const resumeLaws = (have: (id: number) => number, toll: number): void => {
+        const plan = tutabResumePlan({ from: FROM, want: Number(process.env.MM_LAWS ?? 0), owned: have(563), casts: mmCastsLeft(FROM), coins: have(995) - toll, meals: meals() });
+        travelLaws = plan.laws;
+        travelCoins = plan.coins;
+        if (plan.laws) console.log(`MM_LAW_PLAN ${JSON.stringify({ from: FROM, owned: have(563), coins: have(995), buy: plan.laws, cost: plan.coins })}`);
+    };
+    // A new process has no order of the bank pass. A leg that relogged brings its own.
+    if (leg.from === undefined) resumeLaws(id => q.cnt(id), tollReserve());
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
         const reserve = travelCoins + tollReserve();
@@ -841,8 +850,8 @@ try {
         const wantCasts = mmCastsLeft(FROM);
         const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const haveCasts = Math.max(mmVarrockCasts(held), magicLevel >= 31 ? mmLumbridgeCasts(held) : 0);
-        const castsShort = haveCasts < wantCasts;
-        if (!needs.length && !castsShort && meals() >= Math.min(food, 2)) return;
+        const castsShort = haveCasts < wantCasts, lawsShort = leg.from === undefined && FROM < 120 && !travelLaws && Number(process.env.MM_LAWS ?? 0) > held(563);
+        if (!needs.length && !castsShort && !lawsShort && meals() >= Math.min(food, 2)) return;
         await walk('to the resume bank', [{ ...bank, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN resume bank: ${o.message}`); return; }
@@ -859,7 +868,8 @@ try {
         const batch = [...needs, ...MM_QUEST_ITEMS.filter(id => !held(id))].filter(id => banked(id) > 0).map(id => ({ id, amount: 1 }))
             .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge), atollBankMeals(food - meals(), banked));
         const coinsNeed = (!food && meals() < 8 ? MEAL_COINS : 0) + gliderToll;
-        const coins = Math.min(banked(995), Math.max(0, coinsNeed - q.cnt(995)));
+        resumeLaws(totalHave, coinsNeed);
+        const coins = Math.min(banked(995), Math.max(0, coinsNeed + travelCoins - q.cnt(995)));
         if (coins > 0) batch.push({ id: 995, amount: coins });
         if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         await q.s.bot.closeBank();

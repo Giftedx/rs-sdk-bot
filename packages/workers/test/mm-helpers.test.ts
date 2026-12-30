@@ -105,7 +105,7 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
-    tutabLawPlan,
+    tutabLawPlan, tutabResumePlan,
     tutabLawOrder,
     atollBankMeals,
     atollRestock,
@@ -1374,5 +1374,27 @@ describe('pageCutWatch', () => {
 
     test('a script that moves the player is not cut', () => {
         expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
+    });
+});
+
+describe('the laws of a resumed quest', () => {
+    // The pack of a new process on the atoll after a stop: 3 laws, 7,117 coins and 12 meals (run 52775059040).
+    const at = (o: Partial<Parameters<typeof tutabResumePlan>[0]> = {}) => tutabResumePlan({ from: 110, want: 106, owned: 3, casts: 1, coins: 7_117, meals: 12, ...o });
+    test('a new process that still passes Tutab buys with the coins in its pack', () => {
+        expect(at().laws).toBeGreaterThanOrEqual(50);
+        expect(at().coins).toBeLessThanOrEqual(7_117 - 3 * 212);
+        // The Grand Tree bank pass plans the order of chapter 1 itself, and from 120 on the shop is behind.
+        for (const from of [0, 40, 69, 120, 140]) expect(at({ from }).laws).toBe(0);
+        for (const from of [70, 100, 115, 118]) expect(at({ from }).laws).toBeGreaterThan(0);
+        expect(at({ want: 0 }).laws).toBe(0);
+    });
+    test('an empty purse or enough laws make no way to the shop, and a pack that has bought pays only what is left', () => {
+        expect(at({ owned: 51, coins: 1_147 }).coins).toBeLessThanOrEqual(1_147 - 3 * 212);
+        expect(at({ coins: 35 })).toEqual({ laws: 0, coins: 0 });
+        expect(at({ owned: 107 })).toEqual({ laws: 0, coins: 0 });
+    });
+    test('the meals that the crossing still lacks come first', () => {
+        expect(at({ meals: 0 }).laws).toBeLessThan(at().laws);
+        expect(at({ meals: 0 }).coins).toBeLessThanOrEqual(7_117 - 2_800);
     });
 });
