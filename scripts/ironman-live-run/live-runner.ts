@@ -36,7 +36,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -1120,13 +1120,13 @@ async function main(): Promise<void> {
                     continue;
                 }
                 const transient = isTransientStageFailure(code, text);
-                // A server stall, a dropped session or a session stand has no repair: the stage runs again at once, and its
-                // finished steps are skipped. A third one in the same runner fails the stage.
-                const reruns = stallReruns.get(stage.id) ?? 0;
-                if (!transient && (isServerStall(code, text) || isDroppedSession(code, text) || isSessionStand(code, text)) && reruns < STALL_RERUNS) {
+                // A server stall, a dropped session or a session stand has no repair, and a stand of the script can end with
+                // a new login: the stage runs again at once, and its finished steps are skipped (stallRerunsOf).
+                const reruns = stallReruns.get(stage.id) ?? 0, allowed = transient ? 0 : stallRerunsOf(code, text);
+                if (reruns < allowed) {
                     stallReruns.set(stage.id, reruns + 1);
                     saveState(state);
-                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall, a dropped session or a session stand, not a stage fault`;
+                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${allowed}: ${stageFailureText(text, why).slice(0, 160)}`;
                     console.log(line);
                     appendLog(logPath, `${line}\n`);
                     idx--;

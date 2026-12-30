@@ -284,13 +284,18 @@ test('a dialog that shows the same words for the whole window is a stall, even w
     const { rows, stalls } = dialogRun(1300, t => ({ dialog: levelBox(t) }));
     expect(rows.every(r => r.kind === 'dialog')).toBe(true);
     // The first DIALOG_TICKS ticks of the same words count as progress, so the stall comes DIALOG_TICKS + 900 ticks in.
-    expect(DIALOG_TICKS).toBe(300);
+    expect(DIALOG_TICKS).toBe(10);
     expect(stalls.indexOf(true)).toBe(DIALOG_TICKS + 900 - 1);
     expect(stalls.slice(DIALOG_TICKS + 900 - 1).every(Boolean)).toBe(true);
     // A dialog that closes for a tick and opens again with the same words keeps its count.
     const blink = dialogRun(1300, t => ({ dialog: t % 10 === 0 ? undefined : levelBox(t) }));
     expect(blink.stalls.indexOf(true)).toBeGreaterThan(0);
     expect(blink.stalls.at(-1)).toBe(true);
+});
+
+test('a stand before an open page ends within 500 ticks of a 450-tick limit (live Haunted Mine stood 700)', () => {
+    const { stalls } = dialogRun(700, t => ({ dialog: t <= 597 ? levelBox(t) : undefined }), 450);
+    expect(stalls.indexOf(true)).toBe(DIALOG_TICKS + 450 - 1);
 });
 
 test('the same dialog beside xp, an item change or a long walk is not a stall', () => {
@@ -504,7 +509,8 @@ test("a session's stall check reads the limit of the stage it is in", async () =
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const src = readFileSync(join(import.meta.dir, '..', 'src', 'bot', 'open.ts'), 'utf8');
-    expect(src).toContain('stalled: () => stalled(led.rows, stallTicksNow()),');
+    expect(src).toContain('return s.tick() - stallFrom >= stallTicksNow() && stalled(led.rows, stallTicksNow());');
+    expect(src).toContain('if (declaredWait(name, s.tick())) stallFrom = s.tick();');
     const idle = Array.from({ length: 300 }, () => ({ kind: 'idle', at: '1,1,0' }) as any);
     expect(stalled(idle, 300)).toBe(true);
     expect(stalled(idle, 1200)).toBe(false);

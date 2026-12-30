@@ -1768,13 +1768,20 @@ export function assertStageGuards(env: Readonly<Record<string, string | undefine
     }
 }
 
+/**
+ * The ticks without progress (packages/core/src/ledger.ts stalled) that end a step of a solo row. The longest stretch in
+ * sound play is 318 ticks: a sheep on its way to the pen in Sheep Herder, on the live server. The check runs every 50 ticks, so a stand ends within 500. The runner then plays the step again once
+ * (stage-receipt.ts stallRerunsOf).
+ */
+export const ROW_STALL_TICKS = 450;
+
 export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, string | undefined>>, row?: string) {
     return {
         ...STAGE_GUARDS,
         ROUTE_SERVICE: env.ROUTE_SERVICE === '0' ? '0' : '1',
         Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0', SHOP: '1',
         STALL_TICKS: row === 'heroes-quest' ? String(heroQuestCap(env.HERO_CAP))
-            : needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
+            : needsAlt ? undefined : (env.STALL_TICKS ?? String(ROW_STALL_TICKS)),
         IRONMAN_LIVE_STAGE: '1',
     };
 }
