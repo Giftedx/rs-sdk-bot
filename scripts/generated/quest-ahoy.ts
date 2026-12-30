@@ -8,7 +8,7 @@
 import { errandKit, type Spot } from '../route/errand-kit';
 import { openQuest } from './quest-lib';
 import {
-    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, FARE, freeTile, GAME_COINS, gameCoins, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
+    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, FARE, freeTile, GAME_COINS, gameCoins, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys, mixedDyes,
     onDragontooth, PETITION, runeDraw, runeDrawPlan, RUNEDRAW_VARPS, signaturesLeft, tokenLoad, tokensReserved, worshipsWanted, type AhoyMove,
 } from '../../packages/workers/src/quest/ahoy';
 import { ECTO_BONES, ECTO_LOADS, ECTO_POTS, POT } from '../../packages/workers/src/gather/ectofuntus';
@@ -194,6 +194,7 @@ try {
         }
         const slots = (rows: { id: number; amount: number }[]) => rows.reduce((sum, r) => sum + (r.id === I.coins || r.id === I.tokens ? 1 : r.amount), 0);
         const finds = AHOY_FINDS.filter(id => bank(id) + q.cnt(id) > 0).map(id => ({ id, amount: 1 }));
+        finds.push(...mixedDyes(state(), owned));
         const supplies = kit.map(k => ({ id: k.id, amount: Math.min(k.count, bank(k.id) + q.cnt(k.id)) })).filter(r => r.amount > 0);
         const holds = ahoyKit(state(), () => 0).map(k => ({ id: k.id, amount: Math.min(k.count, q.cnt(k.id)) })).filter(r => r.amount > 0);
         for (const h of holds) if (!supplies.some(r => r.id === h.id)) supplies.push(h);

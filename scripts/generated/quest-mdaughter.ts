@@ -9,7 +9,7 @@ import { errandKit, type Spot } from '../route/errand-kit';
 import { openQuest } from './quest-lib';
 import {
     AXES, CAIRN_ROCKS, FOOD, GRAVE, inKendalCave, MDAUGHTER, MDAUGHTER_FINDS, MDAUGHTER_ITEM as I, MDAUGHTER_VARP, mdaughterKit, mdaughterMove, mdaughterState,
-    onIsland, onIslet, PEACE, PICKAXES, STAVES, THORN_GLOVES, type MdaughterMove,
+    onIsland, onIslet, PEACE, PICKAXES, rockPickaxe, STAVES, THORN_GLOVES, type MdaughterMove,
 } from '../../packages/workers/src/quest/mdaughter';
 import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { AHOY, AHOY_FLAG_VARP, AHOY_ITEM as A, AHOY_VARP, ahoyState } from '../../packages/workers/src/quest/ahoy';
@@ -54,7 +54,7 @@ try {
     const word = (): number => (q.s.client as { var?: number[] } | undefined)?.var?.[MDAUGHTER_VARP] ?? 0;
     const state = () => mdaughterState(word());
     const stage = () => state().stage;
-    const { wearing: worn, shut, wear, itemOp, talk, pickUp, drop } = errandKit(q, 'MDAUGHTER', (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, takeOff, itemOp, talk, pickUp, drop } = errandKit(q, 'MDAUGHTER', (label, to) => go(label, to));
     const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
     const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const journal = () => questFlags(q.s.client)?.find(f => f.name === 'Mountain Daughter')?.state;
@@ -252,8 +252,11 @@ try {
                 await go('to the tent of the rock', TENT);
                 await q.step('into the tent', () => q.opLoc(TENT_DOOR, 1), () => inRockTent(here()), 10);
             }
+            const pick = rockPickaxe(q.cnt, worn);
+            if (!pick) return q.fail('no pickaxe for the Ancient Rock');
+            if (pick.takeOff) await takeOff(pick.id);
             for (let k = 0; k < 5 && !q.has(I.halfRock); k++) {
-                await q.step('split the rock', () => q.useOnLoc(first(PICKAXES)!, ANCIENT_ROCK), () => q.dialogOpen() || q.has(I.halfRock), 12);
+                await q.step('split the rock', () => q.useOnLoc(pick.id, ANCIENT_ROCK), () => q.dialogOpen() || q.has(I.halfRock), 12);
                 await q.converse([], () => q.has(I.halfRock), 14);
             }
             if (!q.has(I.halfRock)) await q.fail('no half of the rock');
