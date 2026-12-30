@@ -190,6 +190,7 @@ import {
     scorpionShopBeforeBank,
     wydinBeforeBank,
     merlinBaker,
+    grailBankWeapons,
     REPEAT_CASTS,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
@@ -2362,7 +2363,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).
                     : quest === 'grandtree' ? { pack: pack(), bank: rows(), melee, reserve: fenkRuneHolds(baseLevel('Magic'), { QUEST_CHAIN_NEXT: process.env.QUEST_CHAIN_NEXT }) }
-                    : REPEAT_CASTS[quest] ? { pack: pack(), bank: rows(), reserve: new Map() }
+                    : REPEAT_CASTS[quest] || quest === 'grail' ? { pack: pack(), bank: rows(), reserve: new Map() }
                     : quest === 'scorpion' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')),
                         gliders: questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete' } : undefined);
             const lawBuyable = lawShopCanSupply(
@@ -2396,6 +2397,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (tbwtMonkey && tbwtMelee(ownedAll)) base = withTbwtMonkeyKit(base, [...pack(), ...rows()], s.sdk.getEquipment(), baseLevel('Ranged'));
             }
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
+            const bankWeapons = grailBankWeapons(quest, !!resumed, baseLevel('Magic'), new Map([...food, ...base]), (id) => countItems(ownedAll, id));
+            for (const id of bankWeapons) base.delete(id);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
                 // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
@@ -2956,6 +2959,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
+            for (const { id } of pack()) if (bankWeapons.includes(id) && !planDeposits.some((d) => d.id === id)) planDeposits.push({ id, count: -1 });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }

@@ -3970,6 +3970,34 @@ test('a leg casts only the teleport sets above the one that the last leg keeps',
     expect(castable(comp, countAboveKeep(pack(1)), [], 25)).toBe(true);
 });
 
+test('Holy Grail leaves its weapons in the bank when the account can cast each teleport', async () => {
+    const { grailBankWeapons } = await import('../src/quest/sweep-plan');
+    const kit = new Map([[563, 8]]);
+    const owned = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+    const full = { 35: 1, 1329: 1, 563: 11, 556: 67, 555: 8 };
+    expect(grailBankWeapons('grail', false, 63, kit, owned(full))).toEqual([35, 1329]);
+    // A resumed quest can hold the sword already, and a short account walks past the dock.
+    expect(grailBankWeapons('grail', true, 63, kit, owned(full))).toEqual([]);
+    expect(grailBankWeapons('grail', false, 44, kit, owned(full))).toEqual([]);
+    expect(grailBankWeapons('grail', false, 63, kit, owned({ ...full, 563: 7 }))).toEqual([]);
+    expect(grailBankWeapons('grail', false, 63, kit, owned({ ...full, 556: 20 }))).toEqual([]);
+    // Without Excalibur the Lady of the Lake gives it, which is work of its own.
+    expect(grailBankWeapons('grail', false, 63, kit, owned({ ...full, 35: 0 }))).toEqual([]);
+    expect(grailBankWeapons('hero', false, 63, kit, owned(full))).toEqual([]);
+});
+
+test('Holy Grail packs one owned earth rune for Lumbridge Teleport', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const staged = (earth: number, magic: number) => {
+        const base = new Map<number, number>();
+        stageQuestTeleRunes('grail', magic, 9, 1000, base, undefined, { pack: [], bank: [{ id: 557, count: earth }], reserve: new Map() });
+        return Object.fromEntries(base);
+    };
+    expect(staged(4, 45)).toEqual({ 557: 1 });
+    expect(staged(0, 45)).toEqual({});
+    expect(staged(4, 30)).toEqual({});
+});
+
 test('Romeo & Juliet starts at the door of Juliet, who starts the quest', () => {
     expect(presetFor('rj').position).toEqual({ x: 3161, z: 3441, level: 0 });
 });

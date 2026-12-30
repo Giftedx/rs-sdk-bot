@@ -175,6 +175,12 @@ export function stageQuestTeleRunes(
         return;
     }
 
+    if (quest === 'grail') {
+        // Lumbridge Teleport lands nearer to the gate of Draynor Manor than Falador Teleport. It takes one owned earth rune.
+        if (magicLevel >= (spellLevel('magic:lumbridge_teleport') ?? 99) && countItems(stock?.pack ?? [], 557) + countItems(stock?.bank ?? [], 557) > 0) add([[557, 1]]);
+        return;
+    }
+
     if (quest === 'fenk') {
         if (!stock || !base.has(2355)) return;
         const { pack, bank, reserve } = stock;
@@ -2914,6 +2920,21 @@ export function withOwnedWeapon(
     out.delete(wanted);
     out.set(best, Math.max(1, out.get(best) ?? 0));
     return out;
+}
+
+/** The weapons of Holy Grail: Excalibur, then the scimitars that quest-grail.ts wields. No weapon goes to Entrana. */
+export const GRAIL_WEAPONS = [35, 1333, 1331, 1329] as const;
+/**
+ * The weapons that Holy Grail leaves in the bank from its first step. The script casts Camelot Teleport on Entrana and
+ * takes them at the Seers bank, on the way to Galahad. The other way drops them on the Port Sarim dock, where another
+ * player can take the scimitar, and goes back there by ship. Empty when the account cannot cast each teleport of the quest.
+ */
+export function grailBankWeapons(quest: string, resumed: boolean, magic: number, kit: ReadonlyMap<number, number>, owned: (id: number) => number): number[] {
+    const casts = QUEST_TELEPORT_WALKS.grail!;
+    if (quest !== 'grail' || resumed || magic < casts.magic || owned(35) === 0) return [];
+    // Falador three times with one water rune each, Camelot five air runes.
+    if ((kit.get(563) ?? 0) < casts.law || owned(563) < casts.law || owned(556) < 29 || owned(555) < 3) return [];
+    return GRAIL_WEAPONS.filter(id => owned(id) > 0);
 }
 
 // Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
