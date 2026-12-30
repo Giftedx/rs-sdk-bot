@@ -805,9 +805,11 @@ describe('the cuts of an account order', () => {
             expect(order.filter(row => !moved.includes(row))).toEqual(old.filter(row => !moved.includes(row)));
             expect(order.slice(order.indexOf('fish-3t-shilo') + 1, order.indexOf('wc-3t-draynor'))).toEqual([...moved, 'smith-15-unlock', 'knights-sword', 'druidic-ritual']);
             expect(old.slice(old.indexOf('fish-3t-shilo') + 1, old.indexOf('wc-3t-draynor'))).toEqual(['smith-15-unlock', 'knights-sword', 'druidic-ritual', ...moved]);
-            // The cut changes two rows, and the place of a row changes none.
+            // The cut changes three rows, and the place of a row changes none.
             const spec = (row: string, of: readonly string[], by: readonly string[]) => JSON.stringify(planRowSpec(row, of, by));
-            expect(order.filter(row => spec(row, order, own) !== spec(row, old, plain))).toEqual(['fm-30-unlock', 'monkey-madness']);
+            expect(order.filter(row => spec(row, order, own) !== spec(row, old, plain))).toEqual(['fm-30-unlock', 'witchs-house', 'monkey-madness']);
+            // The log of the knife reset comes from Lumbridge Castle, before the row leaves it.
+            expect((planRowSpec('witchs-house', order, own) as { steps: RowStep[] }).steps[0]).toMatchObject({ skipIfOwnedIds: [1511], text: expect.stringContaining('spawn 1511 1') });
             const env = (row: string, script: string, by: readonly string[]) => parseStep((planRowSpec(row, order, by) as { steps: RowStep[] }).steps.map(s => s.text).find(t => t.includes(script))!).env;
             expect(env('fm-30-unlock', 'fm-unlock.ts', own)).toEqual({ ...env('fm-30-unlock', 'fm-unlock.ts', plain), FM_UNLOCK_CHEESE: '1' });
             // Monkey Madness starts with 7 laws more and ends with 7 more, so Tutab sells as many as before.

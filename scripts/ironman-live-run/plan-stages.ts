@@ -1964,6 +1964,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // House. The cheese then comes from Aggie's table between Ned and Betty, and Tutab sells the laws of the later rows too.
     'monkey-early': {
         'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', 'FM_UNLOCK_CHEESE=1'),
+        // The log of the knife reset, from the castle floor of the Lumbridge bank. smith-unlock.ts takes it only from near there, and
+        // without it the 71 iron ores before Mining 70 took 1,015 ticks and not 377 (hosted run 52692520594).
+        'witchs-house': spec => ({ ...spec, steps: [{ text: 'scripts/aio-skiller.ts foraging spawn 1511 1 TICKS=400 NEAR=3209,3224,2', skipIfOwnedIds: [1511] }, ...spec.steps] }),
         'monkey-madness': spec => stepReplace(spec, ` MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`, ` MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS + MONKEY_EARLY_LAWS}`),
     },
     // The first rows take the kit of the later ones on their way: the gloves of Witch's House, the logs of the fires, the six
