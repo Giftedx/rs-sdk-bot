@@ -1915,7 +1915,8 @@ const TBWT_KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
  * his apprentice another vessel (tbwt_lubufu.rs2 tbwt_lubufu_recover_karambwan_vessel). `loaded` is the vessel for Tiadeche and
  * `vessel` the one for Tinsay, who writes a lost manual again for another vessel (tbwt_tinsay.rs2 opnpcu).
  * Benches: extra:tbwt-lost-tamayu, extra:tbwt-lost-tinsay, extra:tbwt-lost-manual, extra:tbwt-lost-spear, and for the talks
- * that a stop cuts short extra:tbwt-lost-vow, extra:tbwt-lost-thinking.
+ * that a stop cuts short extra:tbwt-lost-vow, extra:tbwt-lost-thinking. A stop before the sandwich was made again:
+ * extra:tbwt-lost-corpse, extra:tbwt-lost-skin.
  */
 export function tbwtLost(stage: number, held: (id: number) => number): { corpse: boolean; bones: boolean; loaded: boolean; vessel: boolean } {
     const none = (...ids: readonly number[]) => ids.every((id) => held(id) === 0);

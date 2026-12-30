@@ -716,12 +716,11 @@ try {
             if (!q.has(ITEM.burntJogre)) await burnJogreBones();
             await marinateOnFire();
         }
-        if (lostItems.corpse) {
-            await monkeyCorpse();
-            if (late) await monkeySandwich();
-        }
+        if (lostItems.corpse) await monkeyCorpse();
         q.milestone('lost items');
     }
+    // A late start skips the sandwich step below. A stop can leave the corpse or the skin without the sandwich.
+    if (late && late <= TBWT_LATE.tinsaySandwich && !q.has(ITEM.sandwich)) await monkeySandwich();
 
     if (FROM < 4 || spearLost) {
     // Lubufu is done (the potion step's early part): the run comes from Brimhaven, so Musa Point is first.

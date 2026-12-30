@@ -1213,11 +1213,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Deaths after Tamayu's part (varps 321 Tiadeche, 322 Tinsay, 323 Tamayu): the quest items are gone, and the bank holds the
     // tools. Tiadeche not met, Tinsay asked for the bones, and the manual lost on the way to Tiadeche. -spear: Tamayu has the
     // potion (varp 325, bits 3 to 5) and waits for the spear. -vow and -thinking: a stop in a talk, before Tamayu's first
-    // hunt and before Tinsay asks for the sandwich.
+    // hunt and before Tinsay asks for the sandwich. -corpse and -skin: a stop before the sandwich was made again.
     ...([
       ['tamayu', 4, 0, 0, 30, [], /^TBWT_LOST /m], ['tinsay', 4, 4, 6, 43, [], /^TBWT_LOST /m], ['manual', 4, 5, 7, 45, [], /^TBWT_LOST /m],
       ['spear', 3, 0, 0, 20, [], /^TBWT_MONKEY /m], ['vow', 2, 0, 0, 3, [3032], /^TBWT_MONKEY /m],
       ['thinking', 4, 4, 3, 42, [3168, 3130, 3157], /^TBWT_LATE \{"from":42,"lost":\[\]\}/m],
+      ['corpse', 4, 4, 4, 42, [3166, 3130, 3157], /^TBWT_LATE \{"from":42,/m], ['skin', 4, 4, 4, 42, [3167, 3130, 3157], /^TBWT_LATE \{"from":42,/m],
     ] as const).map(([name, tamayu, tiadeche, tinsay, from, banked, line]) => ({ key: `extra:tbwt-lost-${name}`,
       script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000, scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2808, z: 3193, level: 0 }, coins: 370, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
