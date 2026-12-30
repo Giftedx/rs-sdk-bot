@@ -292,6 +292,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
             if (at >= 0) save.bank[at] = [save.bank[at]![0], Number(id), save.bank[at]![2] + n];
             else save.bank.push([Math.max(-1, ...save.bank.map(i => i[0])) + 1, Number(id), n]);
         }
+        save.bank = save.bank.filter(i => i[2] > 0);
         console.log(`TEA_ARM ${JSON.stringify({ seed, rng: cut.rng, more, herbs: save.bank.filter(i => [199, 201, 205, 249, 251, 255].includes(i[1])).map(i => [i[1], i[2]]) })}`);
         const goods = encodeGoods(save);
         const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods), ...(cut.live ? ['--cut-live', cut.live] : [])] : cut.tick ? ['--cut-tick', String(cut.tick)] : []), ...(crash ? ['--cut-crash'] : []), ...(args.die ? ['--cut-die'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
