@@ -2898,7 +2898,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const away = deathAway as { record: RowDeathRecord; carried: LastSeen['carried']; step: string } | undefined;
         if (!away && deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
         const died = !!away || stepDied(result, { ok: stepResultOk(step, result), ending: !!activeSession && !activeEnded && !!deathRecoveryOf(activeSession), record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
-        const cut = planCuts().includes('quest-again');
+        const cut = false;
         const follows = afterStepDeath({ cut, ok: stepResultOk(step, result), meal: !away && mealDeath(text, result), failure: afterFailure(step, attempt) });
         if (died && cut) {
             const login = activeSession;
