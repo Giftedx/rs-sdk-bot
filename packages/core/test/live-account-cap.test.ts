@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fleetAccounts, LIVE_ACCOUNT_CAP, liveAccountCapRefusal, takeLiveAccountPlace } from '../src/live-account-cap';
@@ -124,4 +124,50 @@ test('a live session renews its place, so a crashed process leaves a fresh one',
     ago(dir, 'ann', 600);
     await Bun.sleep(60);
     expect(Date.now() - statSync(join(dir, 'ann')).mtimeMs).toBeLessThan(5_000);
+});
+
+test('after a takeover the first session neither renews nor frees the place of the second one', async () => {
+    const dir = slots(), slot = join(dir, 'ann');
+    const endFirst = await online(dir, 'Ann'), endSecond = await online(dir, 'Ann');
+    const second = readFileSync(slot, 'utf8');
+    ago(dir, 'ann', 60);
+    await endFirst('connection lost');
+    expect(readFileSync(slot, 'utf8')).toBe(second);
+    expect(Date.now() - statSync(slot).mtimeMs).toBeGreaterThan(50_000);
+    await endSecond('logged-out');
+    expect(readdirSync(dir)).toEqual([]);
+
+    const endThird = await online(dir, 'Ann');
+    await online(dir, 'Ann');
+    await endThird('logged-out');
+    expect(readdirSync(dir)).toEqual(['ann']);
+});
+
+test('a session that was taken over does not bring the place back after the second one logged out', async () => {
+    const dir = slots();
+    (await takeLiveAccountPlace('Ann', { owned, dir, online: async () => [], renewMs: 10 }))({ ended: new Promise(() => {}) });
+    const endSecond = await online(dir, 'Ann');
+    await Bun.sleep(60);
+    await endSecond('logged-out');
+    await Bun.sleep(60);
+    expect(readdirSync(dir)).toEqual([]);
+});
+
+test('failed logins do not make the place of a lost connection last longer', async () => {
+    const dir = slots(), deps = { owned, dir, cap: 1, online: async () => ['Bob'] };
+    await (await online(dir, 'Ann'))('connection lost');
+    ago(dir, 'ann', 160);
+    for (let i = 0; i < 2; i++) (await takeLiveAccountPlace('Ann', deps))();
+    expect(Date.now() - statSync(join(dir, 'ann')).mtimeMs).toBeGreaterThan(155_000);
+    ago(dir, 'ann', 175);
+    await expect(takeLiveAccountPlace('Ann', deps)).rejects.toThrow('the cap is 1');
+});
+
+test('a second login that fails does not take the place of the session that came online beside it', async () => {
+    const dir = slots(), deps = { owned, dir, online: async () => [], renewMs: 10 };
+    const first = await takeLiveAccountPlace('Ann', deps), second = await takeLiveAccountPlace('Ann', deps);
+    first({ ended: new Promise(() => {}) });
+    second();
+    await Bun.sleep(60);
+    expect(readdirSync(dir)).toEqual(['ann']);
 });
