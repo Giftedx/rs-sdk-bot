@@ -1125,12 +1125,15 @@ describe('a stopped Monkey Madness goes on', () => {
         // On the atoll the Gorilla Statue serves: beside Garkor, in the cell, at the landing and below the temple.
         for (const [x, z] of [[2806, 2763], [2773, 2794], [2802, 2706], [2787, 9103]] as const) expect(altar(x, z)).toBeNull();
         const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
-        expect(src.indexOf('altar = mmSigilAltar(')).toBeGreaterThan(0);
+        // The escape took the runes of the way out. A pack with none leaves the arena on foot through the village.
+        const order = ['mmSigilAltar(tile)', 'await fillForDemon()', 'await resumeBank(bank, DEMON_MEALS)', "too few prayer points for the demon", "q.step('wear sigil'"].map(part => src.indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
     });
 
     test('a planned stop waits for the end of the demon fight and for the way out of its arena', () => {
         const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
-        const order = ['await mmFillPoints({', 'demonStop = await q.holdStop({ calm: true })', "q.step('wear sigil'", 'await kiteDemon(demon)', 'demonDown = true'].map(part => src.indexOf(part));
+        const order = ['await fillForDemon()', 'demonStop = await q.holdStop({ calm: true })', "q.step('wear sigil'", 'await kiteDemon(demon)', 'demonDown = true'].map(part => src.indexOf(part));
         expect(order.every(i => i > 0)).toBe(true);
         expect(order).toEqual(order.toSorted((a, b) => a - b));
         // Out of the arena, and at the Hitpoints of one wave, the stop goes on.

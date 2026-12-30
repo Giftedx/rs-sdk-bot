@@ -123,6 +123,7 @@ import {
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { OWN_NPCS, prayAtChurch } from '../../packages/workers/src/quest/helpers';
+import { behindKharidToll, nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { declarePlannedWait } from '../../packages/core/src/status';
@@ -142,6 +143,8 @@ const ITEM = {
 const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
 const MEALS = [...mealIds()];
+/** The meals of a second start of the demon fight: the entry needs almost full Hitpoints. */
+const DEMON_MEALS = 6;
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
 const TALK_PAGE_TICKS = 200;                           // a talkChoose try sends Talk-to for up to this many ticks
@@ -816,8 +819,9 @@ try {
     };
     // ---- A resume (mmResumeFrom) can start anywhere: a stopped run casts Varrock Teleport to log out.
     // The bank pass of a resume: the runes of the casts that are left (each saves the walk out of the dungeon), the quest
-    // items that are not in the pack and the coins for the waiter. The pack keeps the food that it has.
-    const resumeBank = async (bank: { x: number; z: number }): Promise<void> => {
+    // items that are not in the pack and the coins for the waiter. The pack keeps the food that it has. `food`: the banked
+    // meals to take, for a stop with no waiter after it.
+    const resumeBank = async (bank: { x: number; z: number }, food = 0): Promise<void> => {
         if (FROM < 70) return;   // the bank stop beside Daero (stageKit) packs chapter 1's kit
         const held = (id: number) => q.cnt(id) + wornCnt(id);
         const needs = mmResumeKit(FROM, journal!, held);
@@ -825,7 +829,7 @@ try {
         const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const haveCasts = Math.max(mmVarrockCasts(held), magicLevel >= 31 ? mmLumbridgeCasts(held) : 0);
         const castsShort = haveCasts < wantCasts;
-        if (!needs.length && !castsShort) return;
+        if (!needs.length && !castsShort && meals() >= Math.min(food, 2)) return;
         await walk('to the resume bank', [{ ...bank, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN resume bank: ${o.message}`); return; }
@@ -840,8 +844,8 @@ try {
             ? lumbridgeCasts * MM_GLIDER_TOLL
             : 0;
         const batch = [...needs, ...MM_QUEST_ITEMS.filter(id => !held(id))].filter(id => banked(id) > 0).map(id => ({ id, amount: 1 }))
-            .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge));
-        const coinsNeed = (meals() < 8 ? MEAL_COINS : 0) + gliderToll;
+            .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge), atollBankMeals(food - meals(), banked));
+        const coinsNeed = (!food && meals() < 8 ? MEAL_COINS : 0) + gliderToll;
         const coins = Math.min(banked(995), Math.max(0, coinsNeed - q.cnt(995)));
         if (coins > 0) batch.push({ id: 995, amount: coins });
         if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
@@ -3151,6 +3155,18 @@ try {
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
         // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
         if (q.dialogOpen()) await shutDialog();
+        // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too, and beside a church or a bank.
+        const at = q.pos()!, tile = { x: at.worldX, z: at.worldZ, level: at.level }, altar = inBattle() ? null : mmSigilAltar(tile);
+        const fillForDemon = () => mmFillPoints({
+            points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose,
+            statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(MM_SIGIL_POINTS, true); },
+        });
+        if (altar) {
+            // An escape took the points, the meals and the runes of the way out. The way out on foot goes through the village.
+            if (meleeFight) await fillForDemon();
+            const bank = nearestBanks(tile).find(b => !behindKharidToll(b));
+            if (bank) await resumeBank(bank, DEMON_MEALS);
+        }
         const maxHp = q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
         const entryHp = sigilEntryHp(maxHp, meleeFight);
         for (let e = 0; e < 8 && q.hp() < entryHp; e++) {
@@ -3163,13 +3179,7 @@ try {
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
             if (meleeFight && !inBattle()) {
-                // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too, and beside a church.
-                const at = q.pos()!, altar = mmSigilAltar({ x: at.worldX, z: at.worldZ, level: at.level });
-                const filled = await mmFillPoints({
-                    points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose,
-                    statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(MM_SIGIL_POINTS, true); },
-                });
-                if (!filled) await q.fail(`too few prayer points for the demon: ${points()}`);
+                if (!(await fillForDemon())) await q.fail(`too few prayer points for the demon: ${points()}`);
                 if (!q.prayerGuardOn() && !pmOn()) await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
             }
             // A planned stop waits until the demon is dead and the teleport took the account out (demonStopHolds). The hold is
