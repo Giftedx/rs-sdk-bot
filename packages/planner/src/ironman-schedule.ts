@@ -1831,8 +1831,6 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'the-feud': { rows: { 'fishing-contest': addQuest(1, FEUD_TICKS, { thieving: 375_000 }) } },
     // The Golem ends the last quest row: its XP comes after Crafting and Thieving 99, and one point moves the Quest Points board alone.
     'the-golem': { rows: { 'fishing-contest': addQuest(1, GOLEM_TICKS, { crafting: 25_000, thieving: 25_000 }) } },
-    // One trip for both: The Golem up to its statuette, the kit of The Feud, Uzer, then Pollnivneach.
-    'desert-trip': {},
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {

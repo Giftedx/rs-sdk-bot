@@ -4,10 +4,10 @@
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
 import { openQuest } from './quest-lib';
 import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
-import { GOLEM_ITEM } from '../../packages/workers/src/quest/golem';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
+import { shouldFireSlayerSpec } from '../../packages/workers/src/combat/slayer-training';
 import { componentId } from '../../packages/core/src/logout';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
@@ -28,7 +28,7 @@ const PICTURE = { id: 6276, x: 3374, z: 2974, level: 1 };
 const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
-const HANDS = 9;
+const HANDS = 9, WEAPON = 3;
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
     camel: /^Ali the Camel Man$/i, kebab: /^Ali the Kebab seller$/i, market: /^Market seller$/i, urchin: /^Street urchin$/i, villager: /^Villager$/i, hag: /^Ali the Hag$/i, snake: /^Desert snake$/i,
@@ -73,7 +73,7 @@ try {
             ]);
         }
         if (gloves || held(I.coins) < needs().coins || k.free() < 11) {
-            await k.bankStop('feud kit', [...Object.values(I), ...Object.values(GOLEM_ITEM), ...TELEPORT_RUNES, ...q.food, LEATHER_GLOVES, 1823, 1825, 1827, 1829],
+            await k.bankStop('feud kit', [...Object.values(I), ...TELEPORT_RUNES, ...q.food, LEATHER_GLOVES, 1823, 1825, 1827, 1829],
                 () => [[I.coins, 1000], [LEATHER_GLOVES, gloves ? 1 : 0], [1823, 1], [556, 30], [557, 20], [563, 6]], SHANTAY_CHEST);
             if (held(I.coins) < needs().coins) await q.fail(`The Feud needs ${needs().coins} coins`);
         }
@@ -223,11 +223,21 @@ try {
     const duel = async (leader: RegExp, at: Spot, foe: RegExp, after: number) => {
         await shut();
         await holdBlade();
+        // The special of a dragon dagger hits twice for a quarter of the energy.
+        let lastSpecial = -9;
+        const special = async () => {
+            const vars = (q.s.client as any)?.var, weapon = q.s.sdk.getEquipment().find((e: any) => e.slot === WEAPON)?.id;
+            const bar = shouldFireSlayerSpec(weapon, Number(vars?.[300] ?? 0) / 10, vars?.[301] === 1, undefined, q.T(), lastSpecial);
+            if (!bar) return;
+            lastSpecial = q.T();
+            await q.s.direct({ type: 'clickComponent', componentId: componentId(bar), reason: 'SDK' });
+        };
         const guard = q.protectPrayer(PROTECT_FROM_MELEE);
         try {
             while (stage() < after) {
                 const n = npcs(foe)[0];
                 if (!n) { await talk(`${foe.source}`, leader, at, [], () => npcs(foe).length > 0 || stage() >= after); await shut(); continue; }
+                await special();
                 await q.attackNpc(n, { keepTarget: true });
                 await q.waitTicks(1);
             }
@@ -325,17 +335,14 @@ try {
     if (step() !== 'done' && (q.s.sdk.getSkill('Thieving')?.level ?? 0) < FEUD_THIEVING) await q.fail(`The Feud needs Thieving ${FEUD_THIEVING}`);
     console.log(`FEUD_START ${JSON.stringify({ step: step(), ...state(), needs: needs() })}`);
     const key = () => { const s = state(); return `${step()} s${s.stage} g${s.asked}${s.paid} d${s.drinks} v${s.villager}`; };
-    // FEUD_UNTIL=south ends with the kit in the pack, before the way south (the row step of the desert trip).
-    const early = () => process.env.FEUD_UNTIL === 'south' && stage() > 0 && !needs().disguise && !needs().pass && held(I.coins) >= needs().coins;
-    await k.run(key, () => step() === 'done' || early(), async () => {
+    await k.run(key, () => step() === 'done', async () => {
         const next = step() as Exclude<FeudStep, 'done'>;
         if (next !== 'finish') await supplies();
-        if (early()) return;
         await errands[next]();
         q.milestone(next);
     });
     await shut();
-    await q.end(stage() >= FEUD_COMPLETE || early(), `The Feud ${stage()}`);
+    await q.end(stage() >= FEUD_COMPLETE, `The Feud ${stage()}`);
 } finally {
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();
