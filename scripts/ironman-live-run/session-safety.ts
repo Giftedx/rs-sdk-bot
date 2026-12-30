@@ -16,7 +16,7 @@ import { isDiskFull, noteWrite } from '../../packages/core/src/log-rotate';
 import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { stopBorrower } from '../../packages/core/src/worker-execution';
-import { leaveSkeletons } from '../../packages/workers/src/agility/courses';
+import { leaveSkeletons } from '../../packages/workers/src/agility/course-exit';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
 import { countWhere } from '../../packages/core/src/inventory-count';
 import { abortFlagPath } from './live-flags';
