@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, goOnInFalls, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
+import { installHpFloor } from '../../packages/core/src/hp-floor';
+import { watchRandomEvents } from '../../packages/core/src/randomevents';
 
 test('the flee guard leaves the way out of the falls alone, and only there and only with no food', () => {
     const at = (worldX: number, worldZ: number) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: 0 } });
@@ -11,6 +13,56 @@ test('the flee guard leaves the way out of the falls alone, and only there and o
     expect(fallsWayOut(at(2575, 9863), true)).toBe(false);
     expect(fallsWayOut(at(2511, 3463), false)).toBe(false);
     expect(fallsWayOut(at(2543, 9818), false)).toBe(false);
+});
+
+// Hosted route 52696001101 seed 14, ticks 2389-2396: the spiders took the last prayer point, a hit of 1, one bread left.
+async function spiderHit(goOn: boolean) {
+    const at = [[2572, 9875, 10, 1], [2570, 9875, 9, 1], [2568, 9875, 10, 0], [2566, 9877, 10, 0], [2564, 9879, 10, 0], [2564, 9880, 10, 0]] as const;
+    let i = 0;
+    const lines: string[] = [], sent: any[] = [], listeners = new Set<() => void>();
+    const state = () => {
+        const [worldX, worldZ, hp, bread] = at[i]!;
+        const spider = { index: 2685, id: 58, name: 'Shadow spider', combatLevel: 52, x: worldX + 1, z: worldZ, tileX: worldX + 1, tileZ: worldZ, distance: 1, reachable: true, targetIndex: i ? 32769 : -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        return {
+            tick: 2389 + i, player: { index: 1, worldX, worldZ, level: 0, hp, maxHp: 10, lifeId: 1, isDead: false, animId: -1 }, prayers: { prayerPoints: 0, prayerLevel: 47, activePrayers: [] },
+            skills: [{ name: 'Hitpoints', level: hp, baseLevel: 10 }, { name: 'Prayer', level: 0, baseLevel: 47 }],
+            inventory: bread ? [{ id: 2309, slot: 6, count: 1, name: 'Bread', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }] : [],
+            equipment: [], nearbyNpcs: [spider], nearbyPlayers: [], groundItems: [],
+        };
+    };
+    const client = { selfSlot: 1, executeBotAction(a: any) { sent.push(a); return { success: true }; } };
+    const s: any = {
+        name: 'x', bot: {}, client, tick: () => 2389 + i, sdk: { getState: state, send: () => {}, handleMessage: () => {} }, ended: new Promise(() => {}),
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); }, direct: async (a: any) => client.executeBotAction(a),
+    };
+    const floor = installHpFloor(s, { log: l => { lines.push(l); }, stop: () => {} });
+    if (goOn) goOnInFalls(s);
+    const watcher = watchRandomEvents(s, { pf: null, ifReader: null, danger: new Map(), events: false, log: l => { lines.push(l); }, flee: { hp: 0.3, plannedLowHp: () => floor.isPlannedLowHp(), onSafe: () => {} } });
+    try {
+        for (; ; i++) { for (const cb of [...listeners]) cb(); await new Promise(r => setTimeout(r, 0)); if (i === at.length - 1) break; }
+        // A guard that holds the script never answers this walk.
+        const walk = await Promise.race([s.direct({ type: 'walkTo', x: 2564, z: 9880, running: true, reason: 'SDK' }), new Promise(r => setTimeout(() => r({ success: false }), 20))]) as any;
+        return { lines, ate: sent.some(a => a.type === 'useInventoryItem'), turned: sent.some(a => a.type === 'walkTo' && a.reason !== 'SDK'), walk: walk.success as boolean };
+    } finally { watcher.stop(); floor.stop(); }
+}
+
+test('a spider hit in the falls at 0 prayer points and 10 of 10 Hitpoints eats the bread and goes on to the door', async () => {
+    const before = await spiderHit(false);
+    expect(before.lines.some(l => /^EVENT flee_guard flee t=\d+ hp=10\/10 /.test(l))).toBe(true);
+    expect(before.lines.some(l => /^HP_FLOOR escape hp=10\/10 floor=10 /.test(l))).toBe(true);
+    expect(before).toMatchObject({ turned: true, walk: false });
+    const now = await spiderHit(true);
+    expect(now.lines.filter(l => /flee_guard flee|HP_FLOOR (escape|stop|dead)/.test(l))).toEqual([]);
+    expect(now).toMatchObject({ ate: true, turned: false, walk: true });
+});
+
+test('the falls hand the low Hitpoints to the script on each way in and on the way out', () => {
+    const source = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    for (const name of ['coverHall = (): void', 'leaveHall = async ()']) {
+        const from = source.indexOf(`const ${name}`);
+        expect(from).toBeGreaterThan(0);
+        expect(source.slice(from, from + 160)).toContain('goOnInFalls(s)');
+    }
 });
 
 test('a hit in the tomb with no food left goes on under Protect from Melee, and stops the run anywhere else', () => {
