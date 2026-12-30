@@ -54,7 +54,12 @@ const FLOWER_GIRL = { npc: 1378, name: 'Flower Girl', tile: { x: 2514, z: 3866, 
 const GUNNHILD = { npc: 1398, name: 'Gardener Gunnhild', tile: { x: 2526, z: 3852, level: 0 } };
 // Falador Rising Sun Inn Barmaid sells Wizard's mind bomb for 2 coins (area_falador/scripts/barmaid.rs2:49-72, m46_52 0 13 42: 736).
 const RISING_SUN_BARMAID = { npc: 736, name: 'Barmaid', tile: { x: 2957, z: 3370, level: 0 } };
+// Father Urhney in the Lumbridge swamp hands an account that got the ghostspeak amulet in The Restless Ghost a new one when
+// its pack, bank and worn items hold none (area_lumbridge/scripts/father_urhney.rs2:5-6, m50_49 0 35 17: 458). A death
+// loses the worn amulet, and Nature Spirit, Creature of Fenkenstrain and Ghosts Ahoy need it.
+const URHNEY = { npc: 458, name: 'Father Urhney', tile: { x: 3235, z: 3153, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
+    552: { ...URHNEY, needs: [], coins: 0, yields: 1, choices: [/lost the amulet/i] },
     954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
     1793: { ...WYSON, needs: [], coins: 20, yields: 2, choices: [/looking for woad leaves/i, /how about 20 coins/i] },
     1763: { ...AGGIE, needs: [{ id: 1951, count: 3 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make red dye/i, /^okay, make me some red dye/i] },

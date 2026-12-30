@@ -1642,6 +1642,14 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
         && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
+    // A death took the ghostspeak amulet: Father Urhney gives another one (gather/sources.ts NPC_SOURCES), from a Catherby bank
+    // with the goods of the quest. `fresh` starts the quest, and `resume` goes on from the first talk with Filliman (10).
+    ...([['fresh', {}], ['resume', { 307: 10 }]] as const).map(([tag, varps]) => ({
+      key: `extra:sweep-druidspirit-no-amulet-${tag}`, script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_druidspirit!, position: { x: 2809, z: 3441, level: 0 }, varps: { ...PRESETS.quest_druidspirit!.varps, ...varps },
+        equipment: (PRESETS.quest_druidspirit!.equipment ?? []).filter(i => i.id !== 552), inventory: [],
+        bank: [...(PRESETS.quest_druidspirit!.inventory ?? []), { id: 995, count: 5_000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_NPC \{"item":552,"npc":"Father Urhney","held":1,/m.test(s) && /^MILESTONE 105 /m.test(s) } as BenchCase)),
     // The last two ghasts with a shortbow and 3 arrows: the bow comes off when the quiver is empty.
     { key: 'extra:sweep-druidspirit-empty-bow', script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: 95 },
