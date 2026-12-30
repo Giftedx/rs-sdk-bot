@@ -1107,7 +1107,7 @@ try {
                 const holy = new Set([...POT_IDS, ITEM.garlic, ITEM.garlicPowder, ITEM.spice, ITEM.pestle, ITEM.coins, ...RUNES, ...q.food]);
                 // Room first: a full pack keeps the last piece of armour worn, and the monk refuses it.
                 await depositAllExcept(p, holy);
-                await unequipAll(p);
+                await unequipAll(p, { keep: new Set([...holy].filter(id => !q.food.includes(id))) });
                 await depositAllExcept(p, holy);
                 bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
                 await walkFromBank(q.s, () => go('Entrana dock', { x: 3047, z: 3236, tol: 2 }));
