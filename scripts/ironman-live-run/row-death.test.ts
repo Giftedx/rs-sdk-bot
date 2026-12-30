@@ -87,6 +87,13 @@ describe('the deaths of one row entry', () => {
         // A death of an earlier step of the same login.
         expect(stepDied(nails, { record, before: record })).toBe(false);
     });
+    test('a step that ends well on a login that the death ends counts as a death, and a planned death does not', () => {
+        const done = 'RESULT ok ticks=303 boughtTotal=1 stop=stock-target targetMet=1', record = {} as never;
+        expect(stepDied(done, { ok: true, record, ending: true })).toBe(true);
+        expect(stepDied(done, { ok: true, record })).toBe(false);
+        expect(stepDied(done, { ok: true })).toBe(false);
+    });
+
     test('the death of a step in a child process keeps its tile and attacker, with unknown goods and ticks', async () => {
         const seen = deathLines();
         for (const piece of ['START 2658 3319 0\nDEATH at=2651,33', '18,0 wild=0 hp=30/44 by=Knight_of_Ardougne#23 taken=30 hits=1 script=aio-skiller.ts\nEVENTS {}']) seen.push(piece);

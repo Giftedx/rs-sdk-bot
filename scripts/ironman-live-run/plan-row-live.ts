@@ -2805,7 +2805,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         // The account is logged out, and the cause is not known: no rule below plays this step or the next one.
         if (isStopOverdue(result)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage.id}: ${text}: ${result.slice(0, 200)}`);
         if (deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
-        const died = !stepResultOk(step, result) && stepDied(result, { record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
+        const died = stepDied(result, { ok: stepResultOk(step, result), ending: !!activeSession && !activeEnded && !!deathRecoveryOf(activeSession), record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
         if (died && planCuts().includes('quest-again')) {
             const login = activeSession;
             await endStepDeath({
@@ -2832,6 +2832,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: text })}`);
                 throw new RowDeathAgain(stage.id, text);
             }
+        } else if (died && stepResultOk(step, result)) {
+            // Without that cut the row goes on. The next step gets a new login, because the death ends this one.
+            await settleForOfflineWait(ctx, activeSession!, stage.id);
+            activeSession = null;
+            activeEnded = false;
         }
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
