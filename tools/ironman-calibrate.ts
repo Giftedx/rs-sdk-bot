@@ -12,7 +12,7 @@
 // a chain that ran the account's own order (`-f plan_account=<account>`), and no calibration. The run log gives the mean
 // ticks of each row, and ironman-prices.json takes the ticks of each seed for the order search. --also <log> adds the seeds of
 // another whole route to the rows that both orders play first, in the same places. The folder with the artifacts of the run (`gh run download <run> --dir <folder>`) has the stage
-// receipts, and they give the row that closed each board.
+// receipts, and they give the row that closed each board. --without <cut,...> names the cuts that the account got after the run.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { IRONMAN_PRICES_FILE, LONG_ROW, loadIronmanPrices, newerRuns, type IronmanPrices } from '../packages/planner/src/ironman-prices';
@@ -114,10 +114,11 @@ export function routePrices(before: IronmanPrices, run: string, cuts: readonly s
         const share = mean(was) >= LONG_ROW || ticks < mean(was);
         return [row, Math.max(1, Math.round(share ? mean(is) * ticks / mean(was) : mean(is) + ticks - mean(was)))];
     }));
+    for (const { row, ticks = 0, share = 0 } of before.liveGaps ?? []) if (now[row]) live[row] = Math.round(mean(now[row]) * (1 + share) + ticks);
     const scored = logs && scoredPoint(logs, whole.map(([seed]) => seed));
     return {
         run, ...(also ? { also: also.run } : {}), cuts: [...cuts], seeds: whole.map(([seed]) => seed),
-        rows: now, ...(scored ? { scored } : {}), live, needs: before.needs, fights: before.fights, shortLaws: before.shortLaws, newer: before.newer.filter(n => later.has(n.run) || (n.cut !== undefined && !cuts.includes(n.cut))),
+        rows: now, ...(scored ? { scored } : {}), live, ...(before.liveGaps ? { liveGaps: before.liveGaps } : {}), needs: before.needs, fights: before.fights, shortLaws: before.shortLaws, newer: before.newer.filter(n => later.has(n.run) || (n.cut !== undefined && !cuts.includes(n.cut))),
     };
 }
 
@@ -198,7 +199,7 @@ export function chainCalibrations(
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const logArg = args.includes('--run') ? args[args.indexOf('--run') + 1] : undefined;
-    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write | --practice <account> --stages <folder> [--also <log>]]');
+    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write | --practice <account> --stages <folder> [--also <log>] [--without <cut,...>]]');
     const logPath = resolve(logArg);
     const run = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1]! : /run-(\d+)/.exec(logPath)?.[1];
     if (!run || !/^\d+$/.test(run)) throw new Error('No run id: give --run-id <GitHub Actions run>');
@@ -221,8 +222,9 @@ if (import.meta.main) {
             const known = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
             writeFileSync(file, JSON.stringify({ ...known, [account]: { run, ...entry } }, null, 2) + '\n');
         };
+        const unplayed = args.includes('--without') ? args[args.indexOf('--without') + 1]!.split(',') : [], played = loadIronmanAccountCuts(account).filter(cut => !unplayed.includes(cut));
         if (newerRuns(prices, [run]).length) {
-            writeFileSync(IRONMAN_PRICES_FILE, JSON.stringify(routePrices(prices, run, loadIronmanAccountCuts(account), chain, loadIronmanAccountOrder(account)!, also, logs), null, 2) + '\n');
+            writeFileSync(IRONMAN_PRICES_FILE, JSON.stringify(routePrices(prices, run, played, chain, loadIronmanAccountOrder(account)!, also, logs), null, 2) + '\n');
             console.log(`The order search now takes its row prices from run ${run}`);
         }
         store(PRACTICE_TICKS_FILE, { ticks });

@@ -113,7 +113,7 @@ test('a new whole route replaces the prices and the single rows that are older',
     const chain = (seed: number, cached = false): ChainRow[] => ['start', 'a', 'b'].map((row, i) => ({ seed, row, ticks: seed * 10 + i, logins: 0, cached }));
     const old = { ...prices, newer: [{ row: 'a', run: '5', source: 'x' }, { row: 'b', run: '20', source: 'y' }] };
     const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]), ['a', 'b']);
-    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, needs: prices.needs, fights: prices.fights, shortLaws: prices.shortLaws, newer: [{ row: 'b', run: '20', source: 'y' }] });
+    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, liveGaps: prices.liveGaps, needs: prices.needs, fights: prices.fights, shortLaws: prices.shortLaws, newer: [{ row: 'b', run: '20', source: 'y' }] });
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]), ['a', 'b'])).toThrow(/no seed/);
     // The price of a cut that the route did not have stays, and the live ticks keep what live took above its own route.
     const cut = { row: 'a', cut: 'river-fish', run: '5', saves: 9, source: 'x' };
@@ -122,6 +122,10 @@ test('a new whole route replaces the prices and the single rows that are older',
     // A trip of 832 ticks took 288 live. On a route where it takes 71 ticks, the 544 ticks less would leave none.
     const faster = routePrices({ ...old, rows: { a: [832], b: [80] }, live: { a: 288, b: 80 } }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
     expect(faster.live).toEqual({ a: 25, b: 72 });
+    // A measured gap goes before the gap of the last live run, and it stays for the next route.
+    const liveGaps = [{ row: 'a', ticks: 9, source: 'probe' }, { row: 'b', share: 0.5, source: 'probe' }];
+    const gaps = routePrices({ ...old, rows: { a: [70], b: [80] }, live: { a: 170, b: 80 }, liveGaps }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
+    expect([gaps.live, gaps.liveGaps]).toEqual([{ a: 80, b: 108 }, liveGaps]);
     // Another route adds its seeds to the rows in front of the first place where the orders differ.
     const other = new Map([[8, [...chain(8).slice(0, 2), { ...chain(8)[2]!, row: 'c' }]], [9, chain(9)]]);
     expect(routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b'], { run: '9', rows: other })).toMatchObject({ also: '9', rows: { a: [71, 81, 91], b: [72, 92] } });

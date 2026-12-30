@@ -39,6 +39,9 @@ export interface IronmanPrices {
     /** The live ticks to expect of a row: the route plus what the newest live run that finished the row took above the route
      *  of its own code. */
     live: Record<string, number>;
+    /** What a row takes live above the route when a later measurement is better than the last live run: `ticks`, or a `share` of the row.
+     *  Each new route sets `live` from it. */
+    liveGaps?: { row: string; ticks?: number; share?: number; source: string }[];
     /** `row` used goods or XP that `after` left, so its price holds only behind that row. */
     needs: { row: string; after: string; why: string }[];
     /** The quest rows with a fight, and the least combat levels at which an order that was played started each one: those of
@@ -76,8 +79,9 @@ const allXp = 998_458;
 
 /** The ticks of a row beside its work: travel, coin farm and the relogs of the farm. */
 type Beside = ReadonlyMap<string, number>;
-/** Rounds until the farm of each row fits the coins that the priced rows before it leave. */
-const PRICE_ROUNDS = 6;
+/** Rounds until the farm of each row fits the coins that the priced rows before it leave. A trip of 200 ticks can change its row
+ *  until round 7 (the NextSafe route). */
+const PRICE_ROUNDS = 8;
 
 /**
  * The rows of `order` with `cuts` at the measured ticks. The run gives the work of a row as its ticks less what the plan
