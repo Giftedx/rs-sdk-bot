@@ -1977,11 +1977,11 @@ export function earlyRunesNeeded(order: readonly string[]): Record<number, numbe
     return need;
 }
 /**
- * The purse at the start of imp-catcher. The rows up to Monkey Madness spend 6,200 coins (feathers and sardines 4,500, Grand Tree 1,100) and
- * cast 16 laws at most, and Monkey Madness spends 2,800 beside its laws. A full law shelf leaves enough. A shelf that others bought down took up to 8,600 coins more, and each farm
- * of Monkey Madness then cost about 300 ticks of way: lundail-runes ends at the bank beside the knights.
+ * The purse at the start of imp-catcher. The river kit costs 4,763 coins from a full shelf. After it a route with its 38 laws needs 8,778 coins to reach
+ * Monkey Madness with no farm there: each route that farmed lacked exactly the difference. Most accounts that bought from a full law shelf stand here with 13,000 to
+ * 14,800. A farm at Monkey Madness costs about 300 ticks of way, and lundail-runes ends at the bank beside the knights.
  */
-const EARLY_ROW_COINS = { coins: 9_000, laws: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, cast: 16 };
+const EARLY_ROW_COINS = { coins: 8_530, laws: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, cast: 16 };
 /** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),

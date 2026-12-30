@@ -803,11 +803,12 @@ describe('the cuts of an account order', () => {
             return coinFarmStep(stepOwnCoins(kit(), purse), purse);
         });
         expect(kit().text).toContain(' FISH_KIT_ONLY=');
-        // Whole routes: a full shelf leaves 14,038 coins or more beside 38 laws, and those routes made no farm at Monkey Madness. 85 laws left 5,878.
-        expect(farm(14_045, 38)).toBeNull();
+        // The river kit takes 4,763 coins, and Monkey Madness then makes no farm from 8,778. A shelf of 85 laws left 5,878.
+        expect(farm(4_763 + 8_778, 38)).toBeNull();
+        expect(farm(4_763 + 8_778 - 40, 38)).not.toBeNull();
         expect(farm(5_878, 38)).toMatchObject({ text: expect.stringContaining('thieving knights TARGET_COINS=') });
         const short = (laws: number) => (farm(5_878, laws) as { short: number }).short;
-        expect(short(38)).toBeGreaterThan(14_000 - 5_878 - 500);
+        expect(short(38)).toBeGreaterThanOrEqual(4_763 + 8_778 - 5_878);
         // The laws that the trip left out cost coins at Tutab.
         expect(short(22) - short(38)).toBe(tutabLawPlan({ want: 106, owned: 6, casts: 3, coins: Infinity, meals: 0 }).coins - tutabLawPlan({ want: 106, owned: 22, casts: 3, coins: Infinity, meals: 0 }).coins);
         // Knights want Thieving 99, and the way to them is short only from the lever.
