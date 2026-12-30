@@ -43,14 +43,20 @@ const KEPT = 4;
 /** The runes of one Lumbridge teleport: air, earth and law. */
 const TELEPORT_RUNES: ReadonlyMap<number, number> = new Map([[556, 3], [557, 1], [563, 1]]);
 /**
+ * The most Hitpoints that an account has at the login after a kill by a player. It respawns with 1. The server keeps a
+ * character without a connection for 500 ticks and heals 1 in 100 ticks (World.ts TIMEOUT_NO_CONNECTION, stat.rs2
+ * health_regen), so 5 come back. One more is for a logout that a fight delays.
+ */
+export const PLAYER_KILL_HP = 7;
+/**
  * The death of an account while no script watched it: in its logout, or alone in the world after a lost connection. All three
- * signs must be there: the respawn tile, the Hitpoints of a respawn (all of them, or 1 after a kill by a player) and a pack of
+ * signs must be there: the respawn tile, the Hitpoints of a respawn (all of them, or few after a kill by a player) and a pack of
  * which only the goods that a death keeps remain. A teleport to Lumbridge has the first two, and takes its runes.
  */
 export function deathAtLogin(before: LastSeen | undefined, now: LastSeen): RowDeathRecord | undefined {
     if (!before || !atRespawn(before.at, now.at)) return undefined;
-    // One Hitpoint can come back before the logout.
-    if (now.hp.now > 2 && now.hp.now < now.hp.max) return undefined;
+    // From 3 Hitpoints on, a small account that was not hurt has as many: there the death must have taken some.
+    if (now.hp.now < now.hp.max && now.hp.now > 2 && (now.hp.now > PLAYER_KILL_HP || now.hp.now >= before.hp.now)) return undefined;
     if ([...now.carried.values()].reduce((n, c) => n + c, 0) > KEPT) return undefined;
     if (![...goodsLost(before.carried, now.carried)].some(([id, n]) => n > (TELEPORT_RUNES.get(id) ?? 0))) return undefined;
     return { tick: 0, at: { ...before.at }, by: 'unknown', combat: before.combat || now.combat, held: before.carried, respawnHp: now.hp.now, seen: 'at login' };
@@ -110,10 +116,10 @@ export function hunterWait(record: RowDeathRecord): string | null {
     return site === 'bone-yard' ? yardHunterError([killer], record.combat) : site === 'wild-course' ? wildHunterError([killer], record.combat) : null;
 }
 
-/** A player killed the account, or something without a name in the Wilderness. A respawn with 1 Hitpoint names a player too, whoever
- *  faced the account; one more can come back before the login reads them. */
+/** A player killed the account, or something without a name in the Wilderness. A respawn with few Hitpoints names a player too, whoever
+ *  faced the account (PLAYER_KILL_HP). */
 export const killedByPlayer = (record: RowDeathRecord | undefined): boolean =>
-    !!record && (record.by.startsWith('player:') || (inWilderness(record.at.x, record.at.z) && (record.by === 'unknown' || (record.respawnHp ?? Infinity) <= 2)));
+    !!record && (record.by.startsWith('player:') || (inWilderness(record.at.x, record.at.z) && (record.by === 'unknown' || (record.respawnHp ?? Infinity) <= PLAYER_KILL_HP)));
 
 /** `again` with the logged-out wait that comes first (null for none), or why the row ends. */
 export type DeathVerdict = { again: true; wait: string | null } | { again: false; why: string };
