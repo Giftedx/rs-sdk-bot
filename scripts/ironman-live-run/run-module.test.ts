@@ -653,11 +653,11 @@ test('a row decides on the bank that the step before it left, before the status 
     const view = (row: unknown) => parseStatusView(row, account), now = () => view(readStatusFile(file)), disk = () => view(JSON.parse(readFileSync(file, 'utf8')));
     const chaos = TREASURE_GOODS.find(s => s.text.includes('RUNES_HELD=562:'))!, logs = TREASURE_GOODS.find(s => s.text.includes('TREE=magic'))!;
     try {
-        // Practice seed 13 owned 185 death runes, farmed 11,202 coins for chaos runes and bought none.
+        // The bank holds the death runes before the file does: the order for bolts is met, and the row farms no coins for it.
         obs = { generation: 2, at: 2, items: [{ id: 560, name, count: 185 }] };
         expect(stepShort(chaos, disk())).toEqual({ have: 18, of: 170 });
         expect(stepShort(chaos, now())).toBeNull();
-        // Practice seed 8 banked 12 magic logs, and the row ended with "have":0,"of":12.
+        // Logs that a step banked count at once, also while the file still shows none.
         obs = { generation: 3, at: 3, items: [{ id: 1513, name, count: 12 }] };
         expect(stepShort(logs, disk())).toEqual({ have: 0, of: 12 });
         expect(stepShort(logs, now())).toBeNull();
