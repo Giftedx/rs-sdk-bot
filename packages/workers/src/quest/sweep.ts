@@ -193,6 +193,7 @@ import {
     reservedEdible,
     returnToAmik,
     withFightMeals,
+    chainMealSurplus,
     keepsFightMeal,
     fullFightWithdrawal,
     withExitRunes,
@@ -2808,11 +2809,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.coins += routeShop.extraCoins;
             }
             const chainFight = fight || (jungle ? fightMeals('zombiequeen', baseLevel('Hitpoints')) : 0);
+            const chainMeals = chainMealSurplus(pack(), need, fight, chainFight), chainMealSlots = chainMeals.reduce((n, m) => n + m.count, 0);
             const vialTradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const vialJournal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const vialLeftover = (id: number) => vialJournal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && vialTradeable(id) === false;
             const vialKeep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || keepsItem(quest, id, vialTradeable, shop.coins) || keepsFightMeal(chainFight, id);
-            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id));
+            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id)) - chainMealSlots;
             const vials = laterVialBuys({
                 quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
                 freeSlots: 28 - vialStays - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
@@ -3014,7 +3016,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => questLeftover(quest, id, { journal, wanted: (x) => need.has(x) || toolIds.has(x), held, tradeable });
-            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id));
+            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id)) - chainMealSlots;
             let stays = staysNow();
             const extraSupplyItems = [
                 ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
@@ -3098,7 +3100,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
             const slots = hubBank.length || nextKit.length || heldKit.length || passing.length ? requiredSlots() : curSlots;
-            const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
+            const planDeposits = [...chainMeals, ...depositPlan(pack(), slots - chainMealSlots, keep, leftover, quest === 'horror')];
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
@@ -3317,14 +3319,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = lessMeals;
                 capacity = await reserve(true);
             }
-            const bankSurplusMeals = async () => {
-                const surplus = capacity?.startsWith('input capacity short') ? fightMealSurplus(pack(), p.withdraw, need, fight, capacity) : [];
-                if (!surplus.length) return;
+            const surplus = capacity?.startsWith('input capacity short') ? fightMealSurplus(pack(), p.withdraw, need, fight, capacity) : [];
+            if (surplus.length) {
                 console.log(`QUEST_SWEEP_FIGHT_MEAL_BANK ${JSON.stringify({ quest, capacity, deposit: surplus })}`);
                 const banked = await depositBatchFast(s, surplus.map((m) => ({ id: m.id, amount: m.count })), waitBank, { timeoutTicks: 10 });
                 capacity = banked.ok ? await reserve(true) : 'sweep meal deposit unobserved';
-            };
-            if (fight > 0) await bankSurplusMeals();
+            }
             let bulkLater = capacity?.startsWith('input capacity short')
                 ? bulkGathersLast(gather.gathers, (id) => !!(s.client as { objType?: (id: number) => { stackable: boolean } }).objType?.(id)?.stackable) : [];
             if (bulkLater.length) {
@@ -3337,8 +3337,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     bulkLater = [];
                 }
             }
-            // A quest without a fight can start with the full food of a coin farm.
-            if (fight <= 0) await bankSurplusMeals();
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;
                 await s.bot.closeBank();
