@@ -21,6 +21,8 @@ export type BenchCase = {
   // The worker waits for a world event logged out (packages/core/src/wait-offline.ts offlineClock): the engine gets the
   // save port, which runs the parked world.
   offlineWait?: boolean;
+  // The case plays with the Iron Man rules (soloRule): its workers attach the shop guard, or buy nothing.
+  solo?: true;
   // Why this case plays without the Iron Man rules (soloRule), for example a helper that trades.
   notSolo?: string;
 };
@@ -33,11 +35,11 @@ export const namesSoloRule = (c: Pick<BenchCase, 'script' | 'scriptArgs'>): bool
 /**
  * True when the bench gives the worker IRONMAN_ELIGIBLE=1, as the live run does: a case of a quest sweep or of a whole
  * plan row, unless it has a `notSolo` reason. Without the rule a case can pass with a ground pickup that live refuses.
- * Both attach the shop guard. Another worker does not, and there the rule refuses each shop buy, so such a case names
- * the rule itself. A route segment takes the rule from its route (route-chain.ts --set).
+ * Both attach the shop guard. A case of another worker that attaches it, or that buys nothing, has `solo`. Without the
+ * guard the rule refuses each shop buy. A route segment takes the rule from its route (route-chain.ts --set).
  */
-export const soloRule = (c: Pick<BenchCase, 'key' | 'script' | 'scriptArgs' | 'notSolo'>): boolean =>
-  !c.notSolo && !c.key.startsWith('extra:route:') && (c.script === 'scripts/aio-quester.ts' && c.scriptArgs[0] === 'sweep'
+export const soloRule = (c: Pick<BenchCase, 'key' | 'script' | 'scriptArgs' | 'notSolo' | 'solo'>): boolean =>
+  !c.notSolo && !c.key.startsWith('extra:route:') && (c.solo === true || c.script === 'scripts/aio-quester.ts' && c.scriptArgs[0] === 'sweep'
     || c.script === 'scripts/ironman-live-run/run-module.ts' && c.scriptArgs.includes('--row'));
 
 /** The rule for the worker process of a case. A value from the caller stays, so --set IRONMAN_ELIGIBLE=0 compares both. */

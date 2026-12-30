@@ -245,6 +245,7 @@ test('a sweep or row case that forgets the Iron Man rule plays with it, unless i
     expect(soloEnv(sweep, {})).toEqual({ IRONMAN_ELIGIBLE: '1' });
     expect(soloEnv(sweep, { IRONMAN_ELIGIBLE: '0' })).toEqual({ IRONMAN_ELIGIBLE: '0' });
     expect(soloEnv({ ...sweep, notSolo: 'a helper hands the item over' }, {})).toEqual({});
+    expect(soloEnv({ key: 'extra:atoll', script: 'scripts/chain.ts', scriptArgs: ['scripts/route/tutab-runes.ts'], solo: true }, {})).toEqual({ IRONMAN_ELIGIBLE: '1' });
     const row = { key: 'extra:row-ahoy', script: 'scripts/ironman-live-run/run-module.ts', scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'ghosts-ahoy'] };
     expect(soloEnv(row, {})).toEqual({ IRONMAN_ELIGIBLE: '1' });
     expect(soloEnv({ ...row, key: 'extra:route:ironman-plan-stages:64-slayer-99' }, {})).toEqual({});
@@ -253,7 +254,7 @@ test('a sweep or row case that forgets the Iron Man rule plays with it, unless i
 
 // The bench gives no rule to a chain or to one step of a plan row: such a worker attaches no shop guard, so the rule
 // would refuse each shop buy. A new case names IRONMAN_ELIGIBLE=1 itself or has a notSolo reason. The number only goes down.
-const STEP_CASES_WITHOUT_RULE = 615;
+const STEP_CASES_WITHOUT_RULE = 566;
 test('no new chain or step case of the Iron Man route plays without the rule and without a reason', () => {
     const words = (text: string) => text.replace(/"/g, '').split(/\s+/).filter(w => !/^[A-Z_0-9]+=/.test(w));
     const step = (text: string) => { const w = words(text); return /\/(?:aio(?:-\w+)?|chain)\.ts$/.test(w[0]!) ? w.slice(0, 3).join(' ') : w[0]!; };
