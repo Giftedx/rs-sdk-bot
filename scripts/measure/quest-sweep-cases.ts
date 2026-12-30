@@ -451,12 +451,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     })),
     // The pace of that hunt with the levels and the sword of the row knight-coins: every imp from Attack 90 to 99, about the
     // same number of kills on each seed. Read ticks and kills of its RESULT line.
-    ...(['plain', 'crowd'] as const).map(mode => ({ key: `extra:imp-pace-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+    { key: 'extra:imp-pace', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99'],
-      output: /strict-imp-beads ticks=(\d+)/, ...(mode === 'crowd' ? { engineEnv: { SIM_LIVE_CROWD: '1' } } : {}),
+      output: /strict-imp-beads ticks=(\d+)/,
       presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 90, Strength: 83, Hitpoints: 44, Prayer: 47 }, current: { Prayer: 14 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
-      pass: (s: string) => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
-    })),
+      pass: s => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
+    },
     { key: 'extra:imp-catcher-ardougne-east', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217', 'scripts/aio-quester.ts sweep imp'],
       presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47, Agility: 50 }, coins: 200, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },

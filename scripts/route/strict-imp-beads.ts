@@ -8,6 +8,7 @@
 // danger check refuses at combat 3), so the account stays on the mainland, outside the Wilderness and Al Kharid's toll
 // gate, and kills every free imp it sees (STRICT_IMP_MODE below picks where).
 // Usage: bun scripts/route/strict-imp-beads.ts <account>   Env: CAP (default 24000 ticks: hosted run 47182186000 took 9,368 and 13,156 ticks at seeds 9 and 8, and seed 7 held 2 beads at 16,042).
+// Ticks per kill of a change: bun tools/hosted-bench.ts 'extra:imp-pace' --seeds 1,2,3,4,5,6 --ref <branch>, against the base branch.
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { killSpawns, outsideWilderness } from '../../packages/core/src/gather';
 import { clientSteps } from '../../packages/core/src/reach';
