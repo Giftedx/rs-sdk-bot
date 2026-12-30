@@ -753,9 +753,9 @@ export const SCIMITAR_AIR_COINS = 2_250;
 /** The scimitar step of the row still runs once the coins are there. */
 const scimitarPays = (view: AccountView): boolean => stepDecision(SLAYER_SCIMITAR_STEP, { ...view, coins: DRAGON_SCIMITAR_COINS }).run;
 /** The coins a tick below which the farm for the scimitar does not pay. The scimitar saves 11,846 ticks of the grind and its trip takes
- *  401; at 9 coins a tick the farm of 70,400 more coins leaves 3,620, above twice the error of 1,562 (12 whole rows, run 52664235308).
+ *  401; at 10 coins a tick the farm of 78,650 more coins leaves 3,580, above twice the error of 1,562 (12 whole rows, run 52664235308).
  *  A bench case sets SCIMITAR_MIN_PACE to force the dagger. */
-export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 9);
+export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 10);
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
