@@ -14,10 +14,11 @@ import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../p
 import { mealTakes } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { SUPER_STRENGTH_IDS } from '../../packages/workers/src/combat/slayer-training';
+import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { offlineClock, waitOfflineText } from '../../packages/core/src/wait-offline';
-import { relogAllowed, relogSession } from '../../packages/core/src/bot';
+import { getWorld, relogAllowed, relogSession } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
@@ -173,6 +174,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             }
             await buyRope();
             if (lacks().length) await q.fail(`Roving Elves kit short ${JSON.stringify(lacks())}`);
+            // Two altars stand near this bank, and each way through Isafdar and both fights use Protect from Melee.
+            const unprayed = await prayBefore(q.s, await getWorld(), 'roving', new Map([[ITEM.law, rovingLaws(stage, held, place())]]), { x: GATE.x + 1, z: GATE.z + 2, level: 0 });
+            if (unprayed) console.log(`ROVING_PRAY ${JSON.stringify({ problem: unprayed })}`);
         };
         const outside = async () => {
             if (!ready()) return bankStop();

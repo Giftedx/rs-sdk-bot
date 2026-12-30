@@ -21,6 +21,8 @@ import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/susta
 
 const CAMELOT = { x: 2757, z: 3478 }, FALADOR = { x: 2965, z: 3378 };
 const SEERS_BANK = { x: 2725, z: 3492, level: 0 };
+/** The cave of loc 5008 in the cliff east of Rellekka. */
+const CAVE_MOUTH = { id: 5008, x: 2731, z: 3712 };
 const FERRY_SOUTH: Spot = { x: 2838, z: 10126 }, FERRY_NORTH: Spot = { x: 2855, z: 10143 };
 const DONDAKAN: Spot = { x: 2824, z: 10167 };
 const VEIN: Spot = { x: 2820, z: 10157, tol: 3 };
@@ -101,6 +103,12 @@ try {
     const toCamelot = async () => { await k.teleportNear('to Camelot', 'magic:camelot_teleport', CAMELOT); await supplies(); };
     const toFalador = () => k.teleportNear('to Falador', 'magic:falador_teleport', FALADOR);
 
+    // The router walks to the tile above the river, in the Troll country, before it turns to the cave mouth beside Rellekka: 400 ticks a trip.
+    const toRiver = async () => {
+        await toCamelot();
+        await go('cave mouth', { ...CAVE_MOUTH, tol: 3 });
+        await k.useLoc('into the cave', CAVE_MOUTH, 1, () => river() !== 'out');
+    };
     // No router knows the two ferries.
     const ferry = async (to: 'north' | 'south') => {
         const from = to === 'north' ? FERRY_SOUTH : FERRY_NORTH;
@@ -110,11 +118,11 @@ try {
         await q.waitUntil(() => !q.dialogOpen(), 2);
     };
     const toNorth = async () => {
-        if (river() === 'out') { await toCamelot(); await go('to the river', { ...FERRY_SOUTH, tol: 3 }); }
+        if (river() === 'out') await toRiver();
         if (river() !== 'north') await ferry('north');
     };
     const toEngineer = async () => {
-        if (river() === 'out') await toCamelot();
+        if (river() === 'out') await toRiver();
         if (river() === 'north') await ferry('south');
         await go('engineer', { ...ENGINEER, tol: 3 });
     };
@@ -189,10 +197,11 @@ try {
         if (!held(I.mould)) await q.fail('no ammo mould at Nulodion');
         await shut();
     };
-    const rolad = (label: string, pats: RegExp[], ok: () => boolean) => talk(label, NPC.rolad, ROLAD, pats, ok, 60);
-    const dondakan = async (label: string, pats: RegExp[], ok: () => boolean, max = 80) => {
+    // Rolad shuts the page for three ticks while he searches his papers. A new click then starts the talk again.
+    const rolad = (label: string, pats: RegExp[], ok: () => boolean) => talk(label, NPC.rolad, ROLAD, pats, ok, 60, true);
+    const dondakan = async (label: string, pats: RegExp[], ok: () => boolean, max = 80, hold = false) => {
         await toNorth();
-        await talk(label, NPC.dondakan, DONDAKAN, pats, ok, max);
+        await talk(label, NPC.dondakan, DONDAKAN, pats, ok, max, hold);
     };
     const FIRE = [/^Yes, I'm sure this will crack/i, /^So you want to\.\.\. fire me/i, /^I can't argue with that/i];
     const readBook = async () => {
@@ -363,7 +372,7 @@ try {
             await toNorth();
             await go('Dondakan', { ...DONDAKAN, tol: 4 });
             await helmetOn();
-            await dondakan('fly', [/^You may fire when ready/i], () => q.lvl() >= 2 || inside() || state().stage >= ROCK.inside);
+            await dondakan('fly', [/^You may fire when ready/i], () => q.lvl() >= 2 || inside() || state().stage >= ROCK.inside, 80, true);
             // The scene and the first words inside take about 150 ticks. The last page can be shut.
             await q.waitUntil(() => inside() && q.sawText(/about eight more minutes/i), 260);
         },
