@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { classifyTick, idleByDelta, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
+import { classifyTick, idleByDelta, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, LEDGER_KEEP, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
 
 test('a complete trace survives stall-window eviction, login, logout and repeated stop', () => {
     let tick = 2, send = () => {}, trace = '';
@@ -510,6 +510,8 @@ test("a session's stall check reads the limit of the stage it is in", async () =
     const { join } = await import('node:path');
     const src = readFileSync(join(import.meta.dir, '..', 'src', 'bot', 'open.ts'), 'utf8');
     expect(src).toContain('return s.tick() - stallFrom >= stallTicksNow() && stalled(led.rows, stallTicksNow());');
+    expect(src).toContain('Math.max(stallLimit, LEDGER_KEEP),');
+    expect(LEDGER_KEEP).toBeGreaterThanOrEqual(900);
     expect(src).toContain('if (declaredWait(name, s.tick())) stallFrom = s.tick();');
     const idle = Array.from({ length: 300 }, () => ({ kind: 'idle', at: '1,1,0' }) as any);
     expect(stalled(idle, 300)).toBe(true);
