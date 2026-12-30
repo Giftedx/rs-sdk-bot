@@ -1871,6 +1871,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 200 }, { id: 177, count: 1 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }],
         bank: [{ id: 995, count: 4000 }, { id: 175, count: 4 }] } },
+    // Four fire giants through the double gate in front of the raft (2513,3494), which is shut in a fresh world. -west starts beside
+    // the raft with no rope: it teleports out, buys one from Arhein and comes back to the gate from far away.
+    ...([['east', 2528], ['west', 2511]] as const).map(([side, x]): BenchCase => ({
+      key: 'extra:slayer-raft-gate-' + side, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['22', 'CAP=2400'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && !/Waterfall raft failed/.test(s) && /MILESTONE slayer task=fire giants credited=4 /.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"fire giants","ticks":(\d+)/,
+      presetConfig: { position: { x, z: 3494, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 65: 10, 394: 4, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 295, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4485 }, { id: 385, count: 10 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 },
+          ...(side === 'east' ? [{ id: 954, count: 1 }] : [])],
+        bank: [{ id: 954, count: 2 }, { id: 385, count: 20 }] },
+    })),
     // No fish in the pack or the bank and too few coins for Alfonse: the knights of Ardougne pay the meals.
     { key: 'extra:slayer-no-food-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['22', 'CAP=4500'], timeoutMs: 120_000, bankSeen: true,
