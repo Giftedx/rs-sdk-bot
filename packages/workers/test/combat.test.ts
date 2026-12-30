@@ -50,6 +50,7 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
         quests: {
             'Waterfall Quest': 'complete',
             'Nature Spirit': 'complete',
+            'Priest in Peril': 'complete',
             'Big Chompy Bird Hunting': 'complete',
             'Dwarf Cannon': 'complete',
             'Dragon Slayer': 'complete',
@@ -65,12 +66,18 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
                 379: 50, // Lobster
                 995: 50_000, // Coins
                 1540: 1, // Anti-dragon shield
+                861: 1, // Magic shortbow
+                952: 1, // Spade
+                1201: 1, // Rune kiteshield
+                884: 500, // Iron arrow
+                1387: 1, // Staff of fire
+                562: 200, // Chaos rune
                 1289: 1, // Rune sword
                 2448: 2, // Super antipoison(4)
                 2452: 2, // Antifire potion(4)
                 2434: 5, // Prayer potion(4)
                 563: 20, // Law rune
-                556: 30, // Air rune
+                556: 600, // Air rune
                 554: 20, // Fire rune
                 1590: 1, // Dusty key
                 837: 1, // Crossbow

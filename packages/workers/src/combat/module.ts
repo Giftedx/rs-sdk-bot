@@ -597,8 +597,8 @@ export async function runCombatModuleSession(
                 break;
             }
             case 'barrows': {
-                const { runBarrows } = await import('./barrows');
-                result = await runBarrows(session, { chests: cfg.maxKills ?? Number(env.CHESTS ?? 1), cap, stop: isStopped });
+                const { runBarrowsJob } = await import('./barrows');
+                result = await runBarrowsJob(session, { chests: cfg.maxKills ?? Number(env.CHESTS ?? 1), cap, stop: isStopped }, env);
                 break;
             }
             case 'black-dragon': {

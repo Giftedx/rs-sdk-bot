@@ -6,6 +6,7 @@ import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { isStopFilePresent } from '../stop';
+import { countById } from '../../../core/src/inventory-count';
 import { findAttackOp } from './tick-combat';
 import type { CombatSession } from './types';
 
@@ -176,6 +177,7 @@ const cryptOf = (p: Tile): Brother =>
 
 export const BARROWS_FOOD = [385, 373, 379] as const;
 const SPADE = 952;
+const RUNES = [562, 556, 554, 558, 560, 565] as const;
 /** One of these in the pack pays the fire runes of the casts. It takes the place of the bow, which needs both hands. */
 const FIRE_STAVES = [1387, 1393, 1401] as const;
 const WIELD = /^(wield|wear|equip)$/i;
@@ -184,6 +186,8 @@ const WIELD = /^(wield|wear|equip)$/i;
 const STALL_TICKS = 12;
 /** How long the player then does not go back to it. */
 const PASS_TICKS = 60;
+/** The food for one more chest. With less, the run ends at the chest that it has. */
+const CHEST_FOOD = 14;
 /** The prayer points that one fight with Karil takes. He does the most damage of the six, so the others do not get them. */
 const KARIL_PRAYER = 48;
 const CAST_TICKS = 5;
@@ -236,11 +240,13 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         ended = true;
     });
     const start = s.tick();
+    const runes0 = RUNES.map(id => countById(inv(), id));
     const alive = () => {
         const p = me();
         return !ended && !!p && !p.isDead && p.lifeId === p0.lifeId && hp() > 0;
     };
     let reason = '';
+    let leaving = '';
     const over = () => !alive() || !!reason || !!o.stop?.() || s.tick() - start >= o.cap;
     let hpMin = hp();
     let lastHp = hp();
@@ -291,6 +297,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     const shield = inv().find(i => /shield/i.test(i.name))?.id;
     const ammoLeft = () => s.sdk.getEquipment().find(i => i.slot === 13)?.count ?? 0;
     const ammo0 = ammoLeft();
+    const ammo = s.sdk.getEquipment().find(i => i.slot === 13)?.id;
     const setRapid = async () => {
         const rapid = st()?.combatStyle?.styles.find(v => /rapid/i.test(v.name));
         if (ammo0 > 0 && rapid && st()?.combatStyle?.currentStyle !== rapid.index) await s.sdk.sendSetCombatStyle(rapid.index);
@@ -408,8 +415,8 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         }
         const r = run();
         const others = BROTHERS.filter(k => k !== r.tunnel);
-        const enter = b === r.tunnel && others.every(k => r.killed.has(k));
-        if (enter || (!r.killed.has(b) && b !== r.tunnel)) {
+        const enter = !leaving && b === r.tunnel && others.every(k => r.killed.has(k));
+        if (enter || (!leaving && !r.killed.has(b) && b !== r.tunnel)) {
             const box = locNamed(/sarcophagus/i, /search/i);
             if (!box) throw Error('barrows: no sarcophagus in the crypt');
             // His first hit comes with him.
@@ -522,8 +529,9 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             console.log('BARROWS chest ' + JSON.stringify(chests.at(-1)));
             chestStart = s.tick();
             opens = 0;
-            if (chests.length >= o.chests) reason = 'chests met';
-            else if (foodCount() < 5) reason = 'food low';
+            // The ladder leads to a crypt and its staircase to the hills: the trip home starts there.
+            if (chests.length >= o.chests) leaving = 'chests met';
+            else if (foodCount() < CHEST_FOOD) leaving = 'food low';
             return;
         }
         await throughDoor(at, way[0]!);
@@ -542,6 +550,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             const t0 = s.tick();
             if (p.level === 3) await crypt();
             else if (p.worldZ > 9000) await tunnels();
+            else if (leaving) reason = leaving;
             else await surface();
             if (s.tick() === t0) await waitTicks(s, 1);
         }
@@ -558,9 +567,31 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     }
     const loot: Record<number, number> = {};
     for (const c of chests) for (const [id, n] of Object.entries(c.loot)) loot[Number(id)] = (loot[Number(id)] ?? 0) + n;
-    return { ok: !failure && alive() && chests.length > 0, chests, fights, loot, foods, hpMin, hpLost, reason, failure, ammoUsed: ammo0 - ammoLeft(), run: { ...run(), killed: [...run().killed], locked: [...run().locked] }, ticks: s.tick() - start };
+    // What the casts and the ghasts of the swamp took; the runes of the chests are in the loot.
+    const supplies: Record<number, number> = {};
+    RUNES.forEach((id, i) => {
+        const used = countById(inv(), id) - (loot[id] ?? 0) - runes0[i]!;
+        if (used) supplies[id] = used;
+    });
+    return { ok: !failure && alive() && chests.length > 0, ammo, supplies, drops: loot, chests, fights, loot, foods, hpMin, hpLost, reason, failure, ammoUsed: ammo0 - ammoLeft(), run: { ...run(), killed: [...run().killed], locked: [...run().locked] }, ticks: s.tick() - start };
 }
 
+
+/** The Barrows job of the worker and of the command line. STAGED=1 starts on the hills and has no bank trip. */
+export async function runBarrowsJob(s: CombatSession, o: { chests: number; cap: number; stop: () => boolean }, env: Record<string, string | undefined>) {
+    const run = (stop: () => boolean) =>
+        runBarrows(s, {
+            chests: o.chests,
+            cap: o.cap,
+            stop,
+            ...(env.SPELL ? { spell: env.SPELL } : {}),
+            ...(env.POTENTIAL ? { potential: Number(env.POTENTIAL) } : {}),
+            ...(env.MAX_OPENS ? { maxOpens: Number(env.MAX_OPENS) } : {}),
+        });
+    if (env.STAGED === '1') return run(o.stop);
+    const { combatTrip } = await import('./trip-kit');
+    return combatTrip(s, 'barrows', tripStop => run(() => tripStop() || o.stop()), { cap: o.cap, stop: o.stop });
+}
 
 export async function runBarrowsCli(args: readonly string[], env: Record<string, string | undefined> = process.env) {
     const name = args[0];
@@ -572,16 +603,13 @@ export async function runBarrowsCli(args: readonly string[], env: Record<string,
         },
     }).catch(e => finish([], false, `login: ${String(e)}`));
     try {
-        const r = await runBarrows(s, {
-            chests: Number(env.CHESTS ?? 1),
-            cap: Number(env.CAP ?? args[1] ?? 5000),
-            stop: () => stopped || isStopFilePresent(name),
-            ...(env.SPELL ? { spell: env.SPELL } : {}),
-            ...(env.POTENTIAL ? { potential: Number(env.POTENTIAL) } : {}),
-            ...(env.MAX_OPENS ? { maxOpens: Number(env.MAX_OPENS) } : {}),
-        });
-        console.log('BARROWS_RESULT ' + JSON.stringify(r));
-        await finish([s], r.ok, `barrows chests=${r.chests.length} ticks=${r.ticks} per=${r.chests.map(c => c.ticks).join('/')} foods=${r.foods} ammoUsed=${r.ammoUsed} hpMin=${r.hpMin} loot=${JSON.stringify(r.loot)} reason=${r.reason}${r.failure ? ' failure=' + r.failure : ''}`);
+        const result = await runBarrowsJob(s, { chests: Number(env.CHESTS ?? 1), cap: Number(env.CAP ?? args[1] ?? 5000), stop: () => stopped || isStopFilePresent(name) }, env);
+        console.log('BARROWS_RESULT ' + JSON.stringify(result));
+        const r = ('result' in result ? result.result : result) as Partial<Awaited<ReturnType<typeof runBarrows>>> | undefined;
+        const line = r?.chests
+            ? `barrows chests=${r.chests.length} ticks=${result.ticks} per=${r.chests.map(c => c.ticks).join('/')} foods=${r.foods} ammoUsed=${r.ammoUsed} supplies=${JSON.stringify(r.supplies)} hpMin=${r.hpMin} loot=${JSON.stringify(r.loot)} reason=${r.reason}`
+            : 'barrows chests=0';
+        await finish([s], result.ok, line + (result.failure ? ` failure=${result.failure}` : ''));
     } catch (e) {
         await finish([s], false, String(e));
     }

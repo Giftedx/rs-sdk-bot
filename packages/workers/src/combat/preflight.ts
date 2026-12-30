@@ -449,6 +449,7 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         family: 'combat',
         kind: 'gather',
         activityId: 'combat:barrows',
+        requiredQuests: ['Priest in Peril', 'Nature Spirit'],
         anchor: { x: 3565, z: 3290, level: 0 },
         membersOnly: true,
         minCombatStats: { Hitpoints: 70, Defence: 70, Ranged: 70, Magic: 35, Prayer: 43 },
@@ -587,6 +588,17 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
         }
         case 'black-dragon':
             return agility < 70 ? [{ itemId: 1590, itemName: 'Dusty key', required: 1 }] : [];
+        case 'barrows':
+            return [
+                { itemId: 861, itemName: 'Magic shortbow', required: 1 },
+                { itemId: 884, itemName: 'Iron arrow', required: 500 },
+                { itemId: 952, itemName: 'Spade', required: 1 },
+                { itemId: 1387, itemName: 'Staff of fire', required: 1 },
+                { itemId: 1201, itemName: 'Rune kiteshield', required: 1 },
+                { itemId: 562, itemName: 'Chaos rune', required: 150 },
+                { itemId: 556, itemName: 'Air rune', required: 500 },
+                { itemId: 385, itemName: 'Shark', required: 21 },
+            ];
         case 'blue-dragon': {
             const { DRAGONFIRE_SHIELD_ID } = loadSurvivabilityMod();
             return [
@@ -772,14 +784,16 @@ export function combatPreflight(acct: WorkerAccountView, cfg: CombatConfig, worl
         });
     }
 
+    // The gate of Mort Myre opens once Nature Spirit is started.
+    const swampMode = cfg.mode === 'shade' || cfg.mode === 'barrows';
     for (const quest of site.requiredQuests ?? []) {
         const state = acct.quests[quest] ?? 'not_started';
-        const allowed = cfg.mode === 'shade' && quest === 'Nature Spirit' ? state === 'started' || state === 'complete' : state === 'complete';
+        const allowed = swampMode && quest === 'Nature Spirit' ? state === 'started' || state === 'complete' : state === 'complete';
         if (!allowed) {
             blockers.push({
                 kind: 'quest_incomplete',
                 quest,
-                requiredState: cfg.mode === 'shade' && quest === 'Nature Spirit' ? 'started' : 'complete',
+                requiredState: swampMode && quest === 'Nature Spirit' ? 'started' : 'complete',
                 currentState: state,
                 message: `quest "${quest}" is ${state}`,
             });
