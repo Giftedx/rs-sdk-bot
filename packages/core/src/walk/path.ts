@@ -61,7 +61,7 @@ export interface PathDeps {
     // so then a walk to the tile the bot stands still on changes nothing. Absent or false: every walk is sent.
     idle?(): boolean;
     // Casts a spell that delays the player and keeps the walk queue (High Alchemy: OpHeldTHandler, then p_delay), while
-    // the last click still gives `left` ticks of movement. Returns the ticks to send nothing, because the server refuses
+    // the last click still gives `left` ticks of movement before its end and before the edge of a map square. Returns the ticks to send nothing, because the server refuses
     // each click of a delayed player, or 0 with no cast.
     weave?(left: number): number;
 }
@@ -88,6 +88,16 @@ interface HunterSquare { x: number; z: number; r: number }
 export const DEFAULT_RUN_THRESHOLD = 20;
 const RUN_TOGGLE_COOLDOWN = 2;
 const DETOUR = 15, HOLD = 30, SHORT = 4;
+// The tiles from path index `idx` to `end`, or to the last tile before the edge of a map square. The edge queues an
+// engine script ([mapzone] and [mapzoneexit], NetworkPlayer.ts), and a delayed player with a queued script does not move
+// (Player.ts updateMovement).
+function freeTiles(tiles: readonly PathTile[], idx: number, end: number): number {
+    const from = tiles[Math.max(0, idx)]!;
+    for (let i = Math.max(0, idx) + 1; i <= end; i++) {
+        if (tiles[i]!.x >> 6 !== from.x >> 6 || tiles[i]!.z >> 6 !== from.z >> 6) return i - 1 - idx;
+    }
+    return end - idx;
+}
 // The tiles left of the last click at which a weaving walk clicks again, so that the next cast has a full route.
 const WEAVE_RECLICK = 12;
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
@@ -861,7 +871,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     return;
                 }
                 if (deps.weave && !sentThisTick && still === 0 && ticks > 0 && target >= 0 && !squares.length && deps.inCombat?.() !== true) {
-                    const busy = deps.weave(Math.floor((target - idx) / (deps.runState?.()?.enabled === false ? 1 : 2)));
+                    const busy = deps.weave(Math.floor(freeTiles(tiles, idx, target) / (deps.runState?.()?.enabled === false ? 1 : 2)));
                     if (busy > 0) { sentThisTick = true; lastSendWalk = false; wovenUntil = ticks + busy; return; }
                 }
                 if (still >= 1 || target < 0 || target - idx <= (deps.weave ? Math.max(reclickAt, WEAVE_RECLICK) : reclickAt)) {

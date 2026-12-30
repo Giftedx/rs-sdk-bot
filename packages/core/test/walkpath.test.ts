@@ -97,7 +97,9 @@ test('a cast that delays the player costs the walk no tick and sees no click bef
     expect(r.ok).toBe(true);
     expect(r.ticks).toBe(plain.ticks);
     expect(r.still).toBe(0);
-    expect(casts.length).toBeGreaterThanOrEqual(14);
+    expect(casts.length).toBeGreaterThanOrEqual(11);
+    // The edge of a map square queues a script that holds a delayed player: 3008, 3072, 3136 and 3200 on this road.
+    for (const c of casts) expect(Math.floor((3000 + 2 * (c.tick + 5)) / 64)).toBe(Math.floor((3000 + 2 * c.tick) / 64));
     for (const c of casts) expect(w.inputs.filter(i => i.tick >= c.tick && i.tick < c.tick + 5)).toEqual([]);
 });
 
