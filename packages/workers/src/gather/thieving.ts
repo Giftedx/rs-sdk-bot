@@ -185,8 +185,10 @@ export function pocketEffect(
 
 /** A Hitpoint comes back each 100 ticks. */
 const POCKET_REST_TICKS = 110;
-/** The walks back to its site that one farm of a row makes. */
-const POCKET_RETURNS = 5;
+/** A farm of a row follows its targets this far from the tile where it began. */
+const POCKET_ROAM = 30;
+/** The sites that one farm of a row walks to after its own has no target left. */
+const POCKET_SITES = 5;
 
 export interface PocketOptions {
     successes: number;
@@ -315,7 +317,6 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     let ownTarget = -1;
     let damageBeforePick = -1;
     let missed = -1;
-    let returns = 0;
     let stop = 'target';
     let failure = '';
     void s.ended.then(() => {
@@ -376,14 +377,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             const ownPick = c0?.targetType === 'npc' && c0.targetIndex === ownTarget && c0.lastDamageTick <= Math.max(ownStunTick, damageBeforePick);
             const ownStun = ownStunTick >= 0 && c0?.targetType === 'none' && c0.lastDamageTick <= ownStunTick;
             const fight = !!c0?.inCombat && !ownPick && !ownStun;
-            const strayed = !!q && Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8;
-            if (!q || q.level !== p0.level || fight || (strayed && !o.rest)) throw Error('pickpocket site/combat changed');
-            if (strayed) {
-                // The targets of a long farm lead the thief off the site.
-                if (++returns > POCKET_RETURNS) throw Error('pickpocket site/combat changed');
-                await s.bot.walkTo(p0.worldX, p0.worldZ, 2);
-                continue;
-            }
+            const away = q ? Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) : Infinity;
+            if (!q || q.level !== p0.level || fight || (away > 8 && !o.rest)) throw Error('pickpocket site/combat changed');
             damageBeforePick = c0?.lastDamageTick ?? -1;
             if (hp() <= o.eatAt && o.food && (read().items[o.food] ?? 0) > o.foodReserve) {
                 const eatReady = s.tick() >= lastEatTick + 3;
@@ -428,20 +423,22 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             await s.bot.dismissBlockingUI();
             if (over()) break;
             // The NPC that the last pick did not reach comes last.
-            const target = () =>
+            const target = (reach = 5) =>
                 st()
                     ?.nearbyNpcs.filter(
                         n =>
                             p.npcs.includes(n.id) &&
                             n.reachable !== false &&
                             !n.inCombat &&
-                            n.distance <= 5 &&
+                            n.distance <= reach &&
                             n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
                     )
                     .sort((a, b) => Number(a.index === missed) - Number(b.index === missed) || a.distance - b.distance)[0];
             const npc = target();
             if (!npc) {
-                // A row waits for its targets to wander back.
+                // A row follows a target that walked off while the thief rested, or waits for one to come.
+                const far = o.rest && away <= POCKET_ROAM ? target(15) : undefined;
+                if (far && (await s.bot.walkTo(far.x, far.z, 2)).success && target()) continue;
                 if (o.rest && (await wait(() => !!target(), POCKET_REST_TICKS))) continue;
                 stop = 'target missing';
                 break;
@@ -554,6 +551,21 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
         ticks: s.tick() - start,
     };
 }
+
+type PocketResult = Awaited<ReturnType<typeof runPickpockets>>;
+/** One result for a farm that went on at another site: `b` ends it. */
+export const joinPockets = (a: PocketResult, b: PocketResult, ticks: number): PocketResult => ({
+    ...b,
+    ok: b.ok && a.kitPreserved,
+    successes: a.successes + b.successes,
+    failures: a.failures + b.failures,
+    attempts: a.attempts + b.attempts,
+    eaten: a.eaten + b.eaten,
+    xp: a.xp + b.xp,
+    loot: Object.fromEntries([...new Set([...Object.keys(a.loot), ...Object.keys(b.loot)])].map(id => [id, (a.loot[id] ?? 0) + (b.loot[id] ?? 0)])),
+    kitPreserved: a.kitPreserved && b.kitPreserved,
+    ticks,
+});
 
 // ---------------------------------------------------------------------------
 // 2. Bank-Staged Native Pickpocket Trip (`thieving:pickpocket`)
@@ -4733,7 +4745,7 @@ export async function runThievingSession(
                 rest: resolveSetting(cfg, 'REST') === '1',
                 stop: () => stop() || productionStopRequested(s.name),
             });
-            if (resolveSetting(cfg, 'WALK') === '1') {
+            const goToTargets = async () => {
                 await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
                 const hasTarget = (dist: number) =>
                     (s.sdk.getState()?.nearbyNpcs ?? []).find(
@@ -4769,8 +4781,17 @@ export async function runThievingSession(
                         }
                     }
                 }
+            };
+            const walks = resolveSetting(cfg, 'WALK') === '1';
+            if (walks) await goToTargets();
+            const start = s.tick();
+            let r = await runPickpockets(s, p, o);
+            // The targets of a site can walk away from it. A row goes on at the next site for the rest of its picks.
+            for (let site = 1; walks && o.rest && r.stop === 'target missing' && site < POCKET_SITES && r.attempts < o.attempts && s.tick() - start < o.cap; site++) {
+                await goToTargets();
+                const next = await runPickpockets(s, p, { ...o, successes: o.successes - r.successes, attempts: o.attempts - r.attempts, cap: o.cap - (s.tick() - start) });
+                r = joinPockets(r, next, s.tick() - start);
             }
-            const r = await runPickpockets(s, p, o);
             const line = 'PICKPOCKET_RESULT ' + JSON.stringify(r);
             console.log(line);
             return {
