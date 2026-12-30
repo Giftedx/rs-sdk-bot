@@ -631,7 +631,7 @@ export const OWN_NPCS = {
     /** viking_sigil.rs2 draugen_locate: "That is someone else's prey...". */
     draugen: { is: typed(1279) },
     /** route_cutscene.rs2 and routequest_myreque.rs2: "It's not after you...". */
-    hellhound: { is: named(/^skeleton hellhound$/i) },
+    hellhound: { is: named(/^skeleton hellhound$/i), spawn: { x: 3506, z: 9834, r: 2 } },
     /** mm_demon.rs2 spawn_jungle_demon: "That is not your enemy!". */
     jungleDemon: { is: named(/^jungle demon$/i) },
     /** arrg.rs2 trollromance_arrg_combat: each player gets an own Arrg in the same arena. */

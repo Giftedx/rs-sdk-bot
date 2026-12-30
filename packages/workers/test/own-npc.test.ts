@@ -51,7 +51,7 @@ describe('the own quest NPC beside the one of another player', () => {
     }
 
     test('an NPC that does not turn to the player at once is known by its spawn tile', () => {
-        for (const [rule, as] of [[OWN_NPCS.countDraynor, { name: 'Count Draynor' }], [OWN_NPCS.blackDemon, { name: 'Black demon' }], [OWN_NPCS.dagannothJunior, { id: 1344 }], [OWN_NPCS.dagannothMother, { id: 1348 }]] as const) {
+        for (const [rule, as] of [[OWN_NPCS.countDraynor, { name: 'Count Draynor' }], [OWN_NPCS.blackDemon, { name: 'Black demon' }], [OWN_NPCS.dagannothJunior, { id: 1344 }], [OWN_NPCS.dagannothMother, { id: 1348 }], [OWN_NPCS.hellhound, { name: 'Skeleton Hellhound' }]] as const) {
             const own = ownNpc(rule), at = rule.spawn, left = npc(1, as, at.x, at.z);
             own.wake([left]);
             own.see([left], ME);

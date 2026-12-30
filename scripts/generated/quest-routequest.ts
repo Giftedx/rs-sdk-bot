@@ -65,7 +65,7 @@ try {
         }
         return ok();
     };
-    const hellhound = q.ownNpc(OWN_NPCS.hellhound).find;
+    const ownHound = q.ownNpc(OWN_NPCS.hellhound), hellhound = ownHound.find;
     const ghast = () => strikingGhast(q.st()?.nearbyNpcs ?? []);
     const killGhast = async (label: string): Promise<void> => {
         const t0 = q.T();
@@ -258,6 +258,7 @@ try {
             for (const [label, re, seen, home] of MEMBERS) await talkChat(label, re, thanks, () => q.sawText(seen), home);
             q.milestone('members');
         }
+        ownHound.wake();
         if (FROM < 70) {
             await talkChat('veliaf weapons', /^veliaf hurtz$/i, [], () => q.sawText(/these weapons look great/i), { x: 3506, z: 9838 }, 40);
         } else if (FROM < 80) {
@@ -274,7 +275,7 @@ try {
             await q.guard('hellhound');
             const h = hellhound();
             await q.attack(h);
-            await q.waitTicks(1);
+            if (q.dialogOpen()) await q.waitTicks(1);
             // Its rubies fall beside its body, where the loot gate of a strict solo account expects nothing from this kill.
             let named = '';
             await q.waitUntil(() => {
