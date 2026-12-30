@@ -488,6 +488,9 @@ const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 const RUNECRAFT_SUPPLY_DONE = { skill: 'Runecraft', level: 99 };
 /** guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000. */
 export const BODY_TALISMAN_STEP: RowStep = { text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE };
+export const WATER_TALISMAN_STEP: RowStep = { text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"', skipAtLevel: CURSE_SUPPLY_DONE };
+/** The talismans of the own-rune Curse rows by item id. They play at Runecraft 99, where the Runecraft row needs no talisman. */
+export const CURSE_TALISMAN_STEPS: Readonly<Record<string, RowStep>> = { 1444: WATER_TALISMAN_STEP, 1446: { text: BODY_TALISMAN_STEP.text, skipAtLevel: CURSE_SUPPLY_DONE } };
 /** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
 const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
 export const threadOrder = (count: number): RowStep => ({
@@ -743,7 +746,9 @@ const ALCH_GUILD_NO_HORROR: RowStep = { ...ALCH_GUILD_STEP, text: guildRunes('AL
 // copy skips on the owned log. WOOD_GROVE=seers-magic: rival accounts camp the three trees, so the step waits logged
 // out while all three are stumps (gather/woodcutting.ts magicGroveWait). Bench: extra:wc-magic-log-1-grove.
 export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
-const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
+/** One bow string from the flax of Seers, for a dragon camp that lost its bow and has no string left (lostBowSteps). */
+export const BOW_STRING_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting bowstrings 2000 PICK_FLAX=1 PRODUCT_TARGET=1 RAW_RESERVE=0 DEPOSIT_CLUTTER=1', skipIfOwnedIds: [MAGIC_SHORTBOW, 1777] };
+export const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`,
     skipIfOwnedIds: [SNAPE_GRASS],
@@ -1428,7 +1433,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:guild-runes-glass (the law runes); extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99); extra:craft-entrana-glass-telegrab-99 (Telekinetic Grab of the two water seaweed spawns)',
     },
     'water-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"', skipAtLevel: CURSE_SUPPLY_DONE }], items: ['Water talisman'],
+        steps: [WATER_TALISMAN_STEP], items: ['Water talisman'],
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
     // The own-rune Curse rows splash at 107.5 Magic XP a tick in blue d'hide vambraces and a mean 71.1 without them
