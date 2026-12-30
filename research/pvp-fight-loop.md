@@ -3346,10 +3346,11 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     and opens doors; they aimed 20 to 48 tiles south of each new tile, and in the pathfinder model such a run is 13%
     to 66% longer from the rocks, and one that aims 20 tiles on never leaves the bone yard or the pit. The miners of the rune rocks go back along
     their own measured way in. No path leads south from the lever at 3154,3924 or the bank of Lundail: the way out there is a lever (`planWildernessEscape`).
-    An account whose glory rub gets no answer runs on after four rubs: at the ruins such accounts stood and rubbed 31 to 138 times.
+    An account that is still in the Wilderness after four rubs runs on. Finding 107 has the cause of a rub without an answer; the table is from the
+    loop without that repair.
     Conditions: bench `^extra:escape-`, seeds 25 and 26, cap 900. Evidence: hosted run 52683672631; seed 24 and four other
     plans at the rocks 52674470926 and 52675344534; `packages/workers/test/pvp-escape-route.test.ts`. Gap: the change in the roamer, the hunter and
-    the dragon worker is proved on the collision map only; why a rub gets no answer is not shown; live play is not tested.
+    the dragon worker is proved on the collision map only; live play is not tested.
 105. **The army worker with the plan kills three and a half times as many enemies that leave.** Claim: `ARMY_PLAN=auto` of
     `packages/workers/src/pvp/pk-army.ts` takes the plan from the land of the target in the zone data of the server (`isMulti`): in multi-way land three
     casters, shared holds and one target, in single-way land nothing. The default is off. Five members against three enemies that leave
@@ -3388,3 +3389,31 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     The best number is not clearly above no guard. A runner with a Tele Block goes on to the south edge on foot and gets there at tick 206 in the median
     with 99 HP. Conditions: bench `^extra:team-.*-guard-`, seeds 25 to 39, kits of finding 102. Evidence: hosted run 52684990541. Gap: with
     Tele Block the three chasers wait up to 20 ticks for the block, so a chase and a block at the same time is not measured.
+107. **A prayer click closes the glory's question, so the answer must be the first click of its tick.** Claim: each of the 15 prayer
+    scripts of the server starts with `if_close`. A prayer click between "You rub the amulet..." and the answer ends the paused script, and the
+    later click on "Edgeville." does nothing: no teleport, no message, no charge used. A meal, a potion and a walk close it too
+    (`clearPendingAction`). A flick each 4 ticks with a rub each 2 ticks put a prayer click before nearly each answer:
+
+    | Clicks before the answer in its tick | Teleported | Stayed |
+    |---|---|---|
+    | a prayer | 0 | 395 |
+    | none | 17 | 0 |
+
+    It was not the level (the server and the loop both read z 3757 as level 30, and no "mysterious force" line came), not Tele Block (no enemy had its runes) and not a dialog that
+    did not open (the state showed its five options). `fightPlayer` now answers first and sends nothing else in that tick, and it keeps its prayers on without a
+    flick at level 30 and below, because a flick can leave Protect Item off until the next tick. The survival helper of the squad
+    sends no prayer while the glory asks (`gloryChoiceOpen`). Path cases of finding 104, 18 runners for each cell, without and with the repair:
+
+    | Start | Out | Dead | Median tick out |
+    |---|---|---|---|
+    | rune rocks | 17, 16 | 1, 1 | 185, 126 |
+    | chaos temple | 12, 18 | 0, 0 | 170, 51 |
+    | scorpion pit | 10, 12 | 6, 6 | 241, 113 |
+    | demonic ruins | 11, 12 | 5, 6 | 203, 74 |
+    | green dragons | 17, 18 | 0, 0 | 59, 57 |
+
+    The deaths come above level 30, before a glory works. The other workers that rub a glory (roamer, hunter, army, green dragons, mining) send no prayer of their own
+    there, and the shared prayer guard sends none while a dialog is open (`packages/core/src/prayer-guard/guard.ts` `windowOpen`).
+    Conditions: bench `^extra:escape-.*-route-x3$`, seeds 25 and 26. Evidence: hosted runs 52692051082 (each click logged, rune rocks and ruins), 52683672631 without and 52692760495 with the repair;
+    `packages/workers/test/pvp-fight-prayer.test.ts`, `pvp-survival-prayer.test.ts`. Gap: a hit closes the question too, and the loop then rubs again; the
+    squad helper has a unit test only; live play is not tested.
