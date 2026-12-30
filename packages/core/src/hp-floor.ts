@@ -110,6 +110,8 @@ export interface HpFloorConfig {
     takeOver?: () => void;
     // True during intentional low-HP quest steps (e.g. Koschei 4th form); skips eating and escaping on that tick.
     plannedLowHp?: () => boolean;
+    // A quest session: true while the pack holds a meal that the quest eats, cakes and bread too.
+    questFood?: () => boolean;
 }
 
 export const FLOOR_HITS = 2;
@@ -243,6 +245,8 @@ export interface HpFloor {
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
+    /** True while a quest session holds a meal: the floor eats it, so the flee guard has no reason to end the run. */
+    holdsQuestFood(): boolean;
     /** True while the last loss of Hitpoints came from poison and not from a hit. */
     poisonHit(): boolean;
     stop(): void;
@@ -860,6 +864,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         feeds: () => !stopped && feeds(s.sdk.getState()),
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
+        holdsQuestFood: () => !stopped && Boolean(cfg.questFood?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,
         stop,
     };

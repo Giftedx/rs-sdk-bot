@@ -80,14 +80,21 @@ export function ectoPlace(p: { worldX: number; worldZ: number; level: number }):
 export const atEctofuntus = (p: { worldX: number; worldZ: number }): boolean =>
     p.worldX >= 3_645 && p.worldX <= 3_700 && (p.worldZ >= 3_505 && p.worldZ <= 3_535 || p.worldZ >= 9_870 && p.worldZ <= 9_905);
 
-/** The next move for the pack `count` with `shortXp` left. Each floor is left when its work for the pack is done. */
-export function ectoMove(place: EctoPlace, count: Count, shortXp: number): EctoMove {
-    const worships = worshipsNeeded(shortXp, count), slime = count(SLIME);
+/** The next move for `worships` more with the pack `count`. Each floor is left when its work for the pack is done.
+ *  `spare`: full buckets that stay in the pack. */
+export function worshipMove(place: EctoPlace, count: Count, worships: number, spare = 0): EctoMove {
+    const slime = count(SLIME) - spare;
     const meals = ECTO_BONES.reduce((n, b) => n + count(b.meal), 0), bones = ECTO_BONES.reduce((n, b) => n + count(b.bone), 0);
     if (place === 'cellar') return slime < worships && count(BUCKET) > 0 ? 'fill' : 'to-ground';
     if (place === 'loft') return meals < worships && count(POT) > 0 && bones > 0 ? 'grind' : 'to-ground';
-    if (!worships) return shortXp > 0 && bones > 0 ? 'bury' : 'done';
+    if (!worships) return slime < 0 ? count(BUCKET) > 0 ? 'to-cellar' : 'no-bucket' : 'done';
     if (meals > 0 && slime > 0) return 'worship';
-    if (!slime) return count(BUCKET) > 0 ? 'to-cellar' : 'no-bucket';
+    if (slime <= 0) return count(BUCKET) > 0 ? 'to-cellar' : 'no-bucket';
     return count(POT) > 0 ? 'to-loft' : 'no-pot';
+}
+
+/** The next move for the pack `count` with `shortXp` left: the worships that it needs, then the burial of the other bones. */
+export function ectoMove(place: EctoPlace, count: Count, shortXp: number): EctoMove {
+    const move = worshipMove(place, count, worshipsNeeded(shortXp, count));
+    return move === 'done' && shortXp > 0 && ECTO_BONES.some(b => count(b.bone) > 0) ? 'bury' : move;
 }

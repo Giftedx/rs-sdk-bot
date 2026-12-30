@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAKE, cakeOrder, cakeSource, hurtCakes, stallCakes } from './stall-cakes';
+import { bankForCakes, CAKE, cakeOrder, cakeSource, hurtCakes, stallCakes } from './stall-cakes';
 
 test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
     expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
@@ -44,4 +44,30 @@ test('a guard who catches the thief costs a walk, not the row', async () => {
     held = 0;
     const stop = async () => ({ stolen: 0, refused: 0, guardTicks: 0, ticks: 1, why: 'stop' });
     await expect(stallCakes(s, 15, 1200, { steal: stop, leave } as never)).rejects.toThrow('0 cakes of 15 (stolen 0, refused 0, stop)');
+});
+
+test('a thief at half his Hitpoints steals first and eats a cake then', async () => {
+    let held = 0, hp = 50;
+    const s = { name: 'thief', tick: () => 100, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: hp }) } } as never;
+    const seen: boolean[] = [];
+    const eat = async (_: never, line: number) => { expect(line).toBe(50); held--; hp = 62; return true; };
+    const steal = async (_: never, o: { hpLow(): boolean; eat(): Promise<boolean> }) => {
+        seen.push(o.hpLow());
+        held = 1;
+        seen.push(o.hpLow());
+        expect(await o.eat()).toBe(true);
+        seen.push(o.hpLow());
+        hp = 25;
+        seen.push(o.hpLow());
+        held = 15;
+        return { stolen: 16, refused: 0, guardTicks: 0, ticks: 1, why: 'done' };
+    };
+    await stallCakes(s, 15, 1200, { steal, leave: async () => ({}), eat } as never);
+    expect(seen).toEqual([false, true, false, true]);
+});
+
+test('a pack with a slot for each cake makes no bank trip', async () => {
+    const pack = (used: number) => ({ sdk: { getInventory: () => Array.from({ length: used }, () => ({ id: 946, count: 1 })) } }) as never;
+    expect(await bankForCakes(pack(9), 19)).toBe(false);
+    await expect(bankForCakes(pack(10), 19)).rejects.toThrow();
 });
