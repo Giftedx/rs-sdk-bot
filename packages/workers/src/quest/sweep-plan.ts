@@ -160,8 +160,8 @@ export function stageQuestTeleRunes(
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
     const repeat = REPEAT_CASTS[quest];
-    // The coins pay for missing runes in a shop. Fenkenstrain, the repeat casts and the Grand Tree take owned runes only.
-    const ownedOnly = quest === 'fenk' || quest === 'grandtree' || !!repeat;
+    // The coins pay for missing runes in a shop. Fenkenstrain, the Grand Tree, Holy Grail and the repeat casts take owned runes only.
+    const ownedOnly = quest === 'fenk' || quest === 'grandtree' || quest === 'grail' || !!repeat;
     if ((quest !== 'grandtree' && spendableLaws <= 0) || (!ownedOnly && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {

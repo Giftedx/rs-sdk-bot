@@ -3971,6 +3971,18 @@ test('an empty purse leaves no owned teleport rune of the Grand Tree in the bank
     expect(food.has(556)).toBe(false);
 });
 
+test('an empty purse leaves no owned earth rune of Holy Grail in the bank, and a missing one is not staged', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const kit: [number, number][] = [[563, 9], [556, 37], [555, 4]];
+    const staged = (bank: { id: number; count: number }[]) => {
+        const base = new Map(kit);
+        stageQuestTeleRunes('grail', 59, 18, 110, base, new Map(), { pack: [], bank, reserve: new Map() });
+        return [...base];
+    };
+    expect(staged([{ id: 557, count: 10 }])).toEqual([...kit, [557, 1]]);
+    expect(staged([])).toEqual(kit);
+});
+
 test('a quest that may have to buy its teleport runes stages none below 500 coins', async () => {
     const { stageQuestTeleRunes } = await import('../src/quest/sweep');
     for (const quest of ['blackknight', 'murder', 'hunt', 'viking', 'scorpion']) {
