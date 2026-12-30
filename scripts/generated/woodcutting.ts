@@ -1484,6 +1484,8 @@ try {
             await s.direct({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log, reason: 'SDK' });
             await s.direct({ type: 'clickComponent', componentId: make1, reason: 'SDK' });
             await s.direct({ type: 'interactLoc', x: cur.x, z: cur.z, locId: cur.id, optionIndex: cur.op, reason: 'SDK' });
+            // The server refuses the click on a tree that fell in this tick, and without the close the queued cut takes the log.
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
             cycles++;
             await waitTicks(s, 1);
             // A level-up dialog that opened after the cycle's inputs blocks the tree until it closes.

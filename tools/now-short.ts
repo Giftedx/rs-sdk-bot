@@ -1,9 +1,9 @@
 // The default text of `bun tools/now.ts`: what needs a hand (packages/core/src/needs.ts), then one line for each subject.
 // Pure: tools/now.ts reads the files, the processes and GitHub, and these functions turn them into facts and lines.
-// The first word of each line is fixed, because agents filter on it: ironman <name>, control, host, logins, heavy, stop, swarm, jobs.
+// The first word of each line is fixed, because agents filter on it: ironman <name>, proof, control, host, logins, heavy, stop, swarm, jobs.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { age, needs, needsTitle, runsInPlay, type NeedFacts, type NeedRun } from '../packages/core/src/needs';
-import { overallWords, type Race, type RaceRun } from '../packages/planner/src/race-splits';
+import { overallWords, type FailedTries, type Race, type RaceRun, type RightNow } from '../packages/planner/src/race-splits';
 import { runWords } from './progress';
 
 /** The whole text stays under this many characters in every state: each agent pays for it on each call. */
@@ -16,6 +16,8 @@ export interface ShortInput {
     facts: NeedFacts;
     /** Null when it could not be read. Its runs carry the extra facts of `facts.runs`. */
     race: (Omit<Race, 'runs'> & { runs: (RaceRun & NeedRun)[] }) | null;
+    /** For each run in play whose next rows have an old practice proof, one line (proofLine of tools/ready-proof.ts). It is a warning and no need. */
+    proofs?: readonly string[];
     /** The Iron Man boards that one of our accounts leads. */
     firsts: { board: string; name: string }[];
     /** The controllers with the age of their process, null when it does not run. The list is null when the process scan failed. */
@@ -62,6 +64,12 @@ export function githubFacts(answer: unknown, head: string): { waiting: { commits
     };
 }
 
+const triesWords = (t: FailedTries) => `${t.tries} failed tr${t.tries === 1 ? 'y' : 'ies'}, ${n(t.ticks)} ticks lost${t.reason ? `, last "${cut(t.reason.replaceAll('"', "'"), 80)}"` : ''}`;
+function nowWords({ task: t, others, food }: RightNow): string {
+    const task = t ? [`${t.name}, ${t.left === null ? `${t.of} kills` : `${t.left} of ${t.of} kills left`}, ${n(t.ticks)}${t.usual === null ? '' : ` of ${n(t.usual)}`} ticks`] : [];
+    return [...task, `${others || 'no'} other player${others === 1 ? '' : 's'}`, `${food || 'no'} food`].join(', ');
+}
+
 /** The same numbers as `bun tools/race.ts`, in one line. */
 function runLine(r: RaceRun & NeedRun, race: Race): string {
     const s = r.stage, overall = r.splits.find(x => x.id === 'overall');
@@ -73,6 +81,8 @@ function runLine(r: RaceRun & NeedRun, race: Race): string {
         parts.push(`Overall ${overall.state === 'done' ? 'at' : 'forecast at'} ${n(overall.ticks)}${r.miss === null ? '' : `, give or take ${n(r.miss)}`}${against && `: ${against}`}`);
     }
     parts.push(s ? `stage ${s.place}/${s.of} ${s.title} (${s.row}), ${n(s.ticks)}${s.planned ? ` of ${n(s.planned)}` : ''} ticks${s.idlePct === null ? '' : `, idle ${s.idlePct}%`}` : 'between two stages');
+    if (s?.tries) parts.push(triesWords(s.tries));
+    if (s?.now) parts.push(`now ${nowWords(s.now)}`);
     if (r.next.length) parts.push(`then ${r.next.join(', ')}`);
     return [...parts, ...r.waiting.map(w => w.replace(/\.$/, ''))].join('; ');
 }
@@ -107,7 +117,7 @@ function fleetLines({ swarm: sw, brain: b, facts, race }: ShortInput, now: numbe
 const treeText = (t: Tree, against: string) => `${t.branch} @ ${t.head}, ${t.behind === null ? 'not compared with' : `${t.behind} behind`} ${against}${t.ahead ? `, ${t.ahead} ahead` : ''}, ${t.dirty} changed files, SDK ${t.sdk}`;
 
 function subjectLines(i: ShortInput, now: number): string[] {
-    const { facts, control, heavy, prs, progress: p } = i, { host, page } = facts, out = raceLines(i), saved = facts.saves?.goodAt;
+    const { facts, control, heavy, prs, progress: p } = i, { host, page } = facts, out = [...raceLines(i), ...i.proofs ?? []], saved = facts.saves?.goodAt;
     out.push(control ? `control ${[...control.map(c => c.up === null ? `${c.name} DOWN` : `${c.name} up ${age(c.up)}`), page ? `dashboard ${page === 'up' ? 'answers' : page === 'slow' ? 'SLOW' : 'DOWN'}` : ''].filter(Boolean).join(', ')}${saved ? `; fleet data saved ${age(now - saved)} ago` : ''}`
         : 'control not known: the process scan failed');
     if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor${host.commitGB == null ? '' : `, commit ${host.commitGB.toFixed(1)} GiB free`}; cpu ${Math.round(host.cpu ?? 0)}%; ${host.drive ? `drive ${host.drive.name} ${Math.round(host.drive.freeGB)} GiB free; ` : ''}up ${age(i.up)}`);

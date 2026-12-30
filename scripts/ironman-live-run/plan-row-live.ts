@@ -38,7 +38,7 @@ import { readLogoutProof, type LogoutProof } from '../../packages/core/src/sessi
 import { optionalWrite } from '../../packages/core/src/log-rotate';
 import { componentId } from '../../packages/core/src/logout';
 import { isAnyWindowOpen } from '../../packages/core/src/windows';
-import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
+import { liveStopFile, readStatusFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
@@ -57,7 +57,7 @@ import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-prox
 import { REST_HP } from '../../packages/core/src/walk';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitedShelf, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
@@ -77,7 +77,7 @@ import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { deathReport, endStepDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type RowDeathRecord, type RowDeaths } from './row-death';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
@@ -93,7 +93,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { mostShopPrice, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
+import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildCoinsTooFew, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { buysAtHickton, campArrowsAtArmourVisit, inBlueDragonRoom, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
@@ -589,6 +589,8 @@ export async function playPastWaits(o: {
 }): Promise<string> {
     const from = Date.now();
     let result = await o.play(), previous: string | undefined;
+    // Each shelf has its own count, and starts it once.
+    const shelves = new Set([waitedShelf(result)]);
     const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
     for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous)) {
         const endHold = await o.rest(result, wait, reruns + 1);
@@ -598,7 +600,9 @@ export async function playPastWaits(o: {
             result = await o.play();
         } finally { endHold(); }
         if (previous.trim() === result.trim()) o.noProgress?.(reruns + 1);
-        if (contestedProgress(result, previous)) reruns = -1;
+        const next = waitedShelf(result);
+        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next))) reruns = -1;
+        if (next !== undefined) shelves.add(next);
     }
     return result;
 }
@@ -768,6 +772,10 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
     }
+    if (step.skipIfGuildTooDear && view.bankObserved && view.ownedCounts) {
+        const few = guildCoinsTooFew(guildRunesOrder(parseStep(step.text).env), { ...view, ownedCounts: view.ownedCounts });
+        if (few) return { run: false, why: `${view.coins} coins buy ${few.buys} of ${few.short} laws at the Magic Guild, and there is nothing to cast` };
+    }
     if (step.guildLaws && view.guildLaws !== undefined && view.ownedCounts) {
         const laws = view.ownedCounts.get(LAW_RUNE) ?? 0, airs = view.ownedCounts.get(556) ?? 0;
         const saves = Math.floor(guildLawTicks(step.guildLaws - laws, view.guildLaws, GLASS_GUILD_VISIT.perLaw));
@@ -841,8 +849,9 @@ export function coinFarmStep(cost: number, view: AccountView | null, menMax = EA
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
-/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay. */
-export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, '');
+/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay.
+ *  The runes of a fight (an order with chaos runes) still wait for an empty shelf. */
+export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, /\bRUNES_HELD=\S*\b562:/.test(text) ? ' NEED_ALL=paid' : '');
 
 /** The fares and antipoison of the rest of a Slayer row. The runner repairs a step once, so the farm covers all of them. */
 export const SLAYER_REPAIR_COINS = 3_000;
@@ -1312,6 +1321,12 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
     return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
 }
 /**
+ * The step that gives the Runecraft loop its body talisman again after a death took it (rc-body-loop.ts takeKit), or none: no
+ * shop or spawn has one. The row buys the runes itself, because a death starts it again from its first step.
+ */
+export const lostTalismanSteps = (text: string, result: string): RowStep[] =>
+    text.startsWith('scripts/route/rc-body-loop.ts 99 ') && /\bthe bank has no (?:pickaxe, |talisman 1438, )*talisman 1446\b/.test(result) ? [BODY_TALISMAN_STEP] : [];
+/**
  * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
  * quest without one fails the same way on each try. Before the quest starts, the empty bank is enough. After a start the
  * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one. The Knight's Sword has
@@ -1575,6 +1590,17 @@ export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf):
     if (!arenaLockedNow(s)) return false;
     floor(s)?.configure({ plannedLowHp: () => arenaLockedNow(s) });
     return true;
+}
+
+/**
+ * The live login of a row, or the next one. A refused login leaves the old one ended: relogSession tries again, and a
+ * try that finds the old login marked live gets a dead session (`session ended: logged-out`).
+ */
+export async function rowLogin(live: Session | null, open: () => Promise<Session>, hold: (s: Session) => void): Promise<Session> {
+    if (live) return live;
+    const next = await open();
+    hold(next);
+    return next;
 }
 
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
@@ -2476,8 +2502,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
     const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || guildShelf || rubySoldOut) ? { ...v, guildLaws, guildShelf, rubySoldOut } : v);
     const view = (): AccountView | null => {
-        if (!existsSync(statusPath)) return null;
-        try { return withShelf(parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account)); } catch { return null; }
+        try { return withShelf(parseStatusView(readStatusFile(statusPath), ctx.account)); } catch { return null; }
     };
     const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
@@ -2502,6 +2527,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         });
     };
     if (activeSession) watchSessionEnd(activeSession);
+    const login = (open: () => Promise<Session>) => rowLogin(activeEnded ? null : activeSession, open, s => {
+        activeSession = s;
+        activeEnded = false;
+        watchSessionEnd(s);
+    });
     // A session carried from a quest stage still has its eat guard held: a quest worker holds it with no release. A
     // stage with no quest gets the guard back, as a new login would (session-plan.ts canShareLiveSession).
     if (restoreGuardForStage(stage, activeSession?.sdk, restoreSessionEater)) {
@@ -2587,12 +2617,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                     if (tripRequest) tripRequest.unsafe = true;
                     return callRealOpenBot(name, openOpts);
                 }
-                if (!activeSession || activeEnded) {
-                    activeEnded = false;
-                    activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
-                    watchSessionEnd(activeSession);
-                }
-                const real = activeSession;
+                const real = await login(() => openRoutedSession(o => callRealOpenBot(name, o), openOpts));
                 const release = adoptStopRoute(real, openOpts);
                 const handle = borrowSession(real, { restoreEater: !stageUsesQuest(stage) });
                 const prevRelease = releaseStopRoute;
@@ -2808,10 +2833,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             await runStep(farm, null, COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result)];
         if (nails.length) {
             nailTries++;
-            emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
+            emit(`PLAN_ROW_GOODS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
             for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt);
         }
@@ -3017,12 +3042,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     }
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
     if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || checkWool)) {
-        if (!activeSession || activeEnded) {
-            abortIfFlagged();
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        if (!activeSession || activeEnded) abortIfFlagged();
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
@@ -3030,11 +3051,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     // that the pack already holds need no bank read.
     if (checkBank === 'nearest' && !curView) {
         abortIfFlagged();
-        if (!activeSession || activeEnded) {
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = observedView();
     }
     const heal = idle ? null : healStep(curView, !!deaths.first);
@@ -3345,13 +3362,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         emit(`PLAN_ROW_OFFLINE ${JSON.stringify({ stage: stage.id, skipped })}`);
         return { session: null, usedQuest, offline: true };
     }
-    if (!activeSession || activeEnded) {
-        activeEnded = false;
-        activeSession = await ctx.openBot(ctx.account);
-        watchSessionEnd(activeSession);
-    }
-    await waitForJournalIfNeeded(activeSession, 25);
-    return { session: activeSession, usedQuest };
+    const last = await login(() => ctx.openBot(ctx.account));
+    await waitForJournalIfNeeded(last, 25);
+    return { session: last, usedQuest };
 }
 
 export default run;

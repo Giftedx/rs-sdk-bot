@@ -47,5 +47,8 @@ describe('Tutab rune trip', () => {
         expect(tutabAffordable(563, 107, 1000, 40, 81)).toBe(2);
         expect(tutabAffordable(563, 107, 1000, 40, 80)).toBe(1);
         expect(tutabAffordable(563, 107, 0, 0, 80)).toBe(0);
+        // The view shows 40 for each shelf. Hosted plays paid 3,182 coins for 17 laws of 639, and 21,600 for 90 of 286.
+        expect(tutabAffordable(563, 132, 639, 40, 3_268)).toBe(17);
+        expect(tutabAffordable(563, 198, 286, 40, 21_668)).toBe(90);
     });
 });

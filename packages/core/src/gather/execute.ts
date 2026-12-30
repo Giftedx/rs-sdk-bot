@@ -2,12 +2,12 @@
 import { accountOf } from '../bot';
 import type { Session } from '../inprocess';
 import { componentId } from '../logout';
-import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
+import { canFitGroundItem, canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { coldTripScope } from '../route-plan';
 import { npcDead } from '../prayer-guard';
-import { gameTextWatch, messageCursor, pickLockAnswer, type PickLockOutcome } from '../game-messages';
+import { gameText, gameTextWatch, messageCursor, pickLockAnswer, type MessageLike, type PickLockOutcome } from '../game-messages';
 import { targetsMe } from '../randomevents';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { accountServer } from '../quest-complete';
@@ -87,6 +87,10 @@ type GatherCtx = {
     spotters: Map<string, { tiles: Tile[]; spotter: ObjSpotter }>;
     // The pack count of each item id when the gather run started (gemToDrop).
     startPack: ReadonlyMap<number, number>;
+    /** The items that the server refused for space while the pack held one of them: they do not stack. */
+    noStack: Set<number>;
+    /** The last game text that came with a missed pickup, by item. */
+    lastText: Map<number, string>;
 };
 
 // The uncut gems that a mining swing can add (mining.rs2 [proc,mining_gem_table], a roll of 1 in 256 a swing), cheapest
@@ -658,8 +662,12 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
                 nextCutTick = sentTick + 3;
             }
             actions.push({ type: 'interactLoc', x: liveRock.x, z: liveRock.z, locId: liveRock.id, optionIndex: op.opIndex, reason: 'SDK' });
+            const mineAt = actions.length - 1;
+            // OpLocHandler refuses a rock that another player took in this tick before it clears the queued cut, and the cut
+            // then takes the log. closeModal clears the weak queue after the packets of the tick and keeps the interaction.
+            if (!winOpen && actions.length > 1) actions.push({ type: 'closeModal', reason: 'SDK' });
             const replies = await Promise.all(actions.map(a => s.direct!(a as any)));
-            const mineReply: any = replies.at(-1);
+            const mineReply: any = replies[mineAt];
             if (mineReply && mineReply.success === false && mineReply.reason === 'cant_reach') {
                 console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: mineReply.message })}`);
                 return 'unreachable';
@@ -1328,7 +1336,31 @@ export function spareOnHand(g: Pick<Gather, 'id' | 'how'>, held: (id: number) =>
 
 const SPAWN_WAIT_TICKS = 100;
 const SPAWN_VIEW_TILES = 10;
+const NO_SPACE = /enough inventory space/i;
+
+/** One pickup at a spawn. The server refuses each pickup of a full pack, so a full pack ends the gather before the try. */
 async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean, floor = Infinity): Promise<StepOutcome> {
+    const { st, held } = ctx;
+    if (!canFitGroundItem(st(), { id: g.id })) {
+        // Only the spares lack a slot.
+        if (held(g.id) >= floor) return 'break';
+        // One row of one item can be a stack with room, until the server refuses it for space.
+        const rows = (st()?.inventory ?? []).filter((i: any) => i.id === g.id).length;
+        if (rows !== 1 || ctx.noStack.has(g.id)) return fullPack(ctx, { error: `pack full: no slot for item ${g.id} (spawn)` });
+    }
+    const before = held(g.id), messages = messageCursor(st()?.gameMessages);
+    const outcome = await takeSpawn(ctx, g, at, offlineRespawn, onArrival, rotate, floor);
+    const answers = gameText<MessageLike>(messages.next(st()?.gameMessages));
+    if (held(g.id) <= before && answers.length) {
+        const last = answers.at(-1)!.text ?? '';
+        if (ctx.lastText.get(g.id) !== last) console.log(`QUEST_SWEEP_SPAWN_MISSED ${JSON.stringify({ item: g.id, lastText: last })}`);
+        ctx.lastText.set(g.id, last);
+        if (answers.some(m => NO_SPACE.test(m.text ?? ''))) ctx.noStack.add(g.id);
+    }
+    return outcome;
+}
+
+async function takeSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean, floor: number): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= SPAWN_VIEW_TILES);
@@ -1541,7 +1573,7 @@ export async function gatherItems(
     };
     const startPack = new Map<number, number>();
     for (const i of st()?.inventory ?? []) startPack.set(i.id, (startPack.get(i.id) ?? 0) + (i.count ?? 1));
-    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack };
+    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack, noStack: new Set(), lastText: new Map() };
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!, floor = floors[i]!;
@@ -1711,7 +1743,7 @@ export async function gatherItems(
         await climbDownToGround(s, st, here);
         await leavePickedRoom(s);
         console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target, ...(floor < target ? { floor } : {}) })}`);
-        if (held(g.id) < floor) return `${nearBlocked ? `${NEAR_BLOCKED}: ` : ''}gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
+        if (held(g.id) < floor) return `${nearBlocked ? `${NEAR_BLOCKED}: ` : ''}gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})${ctx.lastText.has(g.id) ? `, last game text: ${ctx.lastText.get(g.id)}` : ''}`;
     }
     return null;
 }

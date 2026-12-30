@@ -174,7 +174,7 @@ describe('talk-plans.json integrity', () => {
         expect(wait.trim()).toEndWith('}, 15);');
         expect(src).toMatch(/if \(mealSentSince\(sentAt\) && !q\.dialogOpen\(\) && cleared < 4\) \{\s+cleared\+\+;\s+i--;/);
         // Every meal path stamps nextBite when it sends the eat.
-        expect(src.match(/nextBite = q\.T\(\) \+ EAT_TICKS/g)?.length).toBe(3);
+        expect(src.match(/nextBite = q\.T\(\) \+ EAT_TICKS/g)?.length).toBe(4);
     });
 
     test('a quest-mm loc op never goes out inside an eat delay, and the quest meals wait while one is pending', () => {

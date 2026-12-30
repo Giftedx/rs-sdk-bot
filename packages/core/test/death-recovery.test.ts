@@ -29,6 +29,16 @@ test('plan: a death tile on another level out of run reach is too far at once, a
     expect(deathPlan(near, 110, { x: at.x + 5, z: at.z, level: 0 })).toBeNull();
 });
 
+test('plan: the way into the essence mine goes past Aubury, not over the map', () => {
+    const mine = { ...death(), at: { x: 2890, z: 4847, level: 0 } };
+    expect(deathPlan(mine, 107, { x: 3222, z: 3218, level: 0 })).toBeNull();
+    // 60 ticks left give 120 tiles, and Aubury is 183 away.
+    expect(deathPlan(mine, 225, { x: 3222, z: 3218, level: 0 })).toBe('too-far');
+    // Inside the mine the goods count again.
+    expect(deathPlan(mine, 265, { x: 2925, z: 4850, level: 0 })).toBeNull();
+    expect(deathPlan(mine, 275, { x: 2925, z: 4850, level: 0 })).toBe('too-far');
+});
+
 test('death cause: missed hitsplats still count the Hitpoints lost and name the last attacker', () => {
     const log = damageLog();
     const knight = (target: number) => ({ index: 4, id: 179, name: 'Black Knight', distance: 1, targetIndex: target });
@@ -136,6 +146,25 @@ test('recovery: a far tile uses the planned walk', async () => {
     expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
 });
 
+test('recovery: Aubury sends the bot into the essence mine, and the goods lie there', async () => {
+    const w = world(), mine = { x: 2890, z: 4847, level: 0 }, walks: any[] = [];
+    for (const g of w.st.groundItems) { g.x = mine.x; g.z = mine.z; }
+    w.st.nearbyNpcs = [{ index: 7, id: 553, name: 'Aubury', x: 3253, z: 3402, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Trade', opIndex: 3 }, { text: 'Teleport', opIndex: 4 }] }];
+    const direct = w.s.direct;
+    w.s.direct = async (a: any) => {
+        if (a.type === 'interactNpc' && a.npcIndex === 7 && a.optionIndex === 4) w.st.player = { ...w.st.player, worldX: 2925, worldZ: 4850 };
+        return direct(a);
+    };
+    const result = recoverDeath(w.s, { ...death(0), at: mine }, {
+        // The planned walk can end two tiles from its goal.
+        walk: async to => { walks.push(to); w.st.player = { ...w.st.player, worldX: to.x, worldZ: to.z + 2 }; return { ok: true }; },
+        tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l),
+    });
+    for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
+    expect(walks).toEqual([{ x: 3253, z: 3401, level: 0 }, mine]);
+    expect(await result).toMatch(/^DEATH_RECOVERY ok at=2890,4847 .* picked=4 of=4 worn=3$/);
+});
+
 test('recovery: a runner drops its goods past the last tile with Hitpoints', async () => {
     const w = world();
     for (const g of w.st.groundItems) { g.x += 2; g.z -= 1; }
@@ -167,6 +196,14 @@ test('recovery: a walk that does not arrive ends it', async () => {
 test('recovery: a walk that never answers ends when the goods are out of reach', async () => {
     const w = world({ from: { x: 3200, z: 3218 } });
     const result = recoverDeath(w.s, death(0), { walk: () => new Promise(() => {}), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    for (let i = 0; i < 300 && !w.lines.length; i++) { await w.run(1); await Bun.sleep(0); }
+    expect(w.lines.length).toBe(1);
+    expect(await result).toMatch(/^DEATH_RECOVERY skip-walk .* reason=aborted /);
+});
+
+test('recovery: a walk to Aubury that never answers ends too', async () => {
+    const w = world();
+    const result = recoverDeath(w.s, { ...death(0), at: { x: 2890, z: 4847, level: 0 } }, { walk: () => new Promise(() => {}), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
     for (let i = 0; i < 300 && !w.lines.length; i++) { await w.run(1); await Bun.sleep(0); }
     expect(w.lines.length).toBe(1);
     expect(await result).toMatch(/^DEATH_RECOVERY skip-walk .* reason=aborted /);

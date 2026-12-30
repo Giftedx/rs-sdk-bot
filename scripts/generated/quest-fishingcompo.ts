@@ -41,6 +41,12 @@ try {
         q.milestone(1);
     }
 
+    // A death leaves the pass on the ground, and Morris lets nobody in without it. The dwarf has spares, and Bonzo has a spare
+    // trophy for the winner (mountain_dwarf.rs2 tunnel_dwarf_spare_pass, bonzo.rs2 bonzo_champ).
+    const trophyLost = FROM === 4 && !q.has(ITEM.trophy), passLost = (trophyLost || (FROM >= 1 && FROM < 4)) && !inside() && !q.has(ITEM.pass);
+    if (passLost) await q.talk('dwarf pass', dwarf, [/i need another competition pass/i], () => q.has(ITEM.pass), DWARF, 40);
+    const fromDwarf = FROM < 1 || passLost || trophyLost;
+
     if (FROM < 4) {
         // 2. McGrubor's Wood: in through the loose railing from its west side (2661,3500 is outside, 2662 inside), one red
         // vine worm (mcgrubors_wood.rs2:12-48), out again. The SDK plan treats the forester's gate (52/53 at 2649-2650,3469)
@@ -49,9 +55,9 @@ try {
         if (!q.blockDoor(0, 2649, 3469) || !q.blockDoor(0, 2650, 3469)) console.log('WARN mcgrubor gate not blocked');
     }
     // A run that goes on at 1 starts outside the railing (resume.ts), and one that holds the worm has nothing left in the wood.
+    if (fromDwarf) await q.spareCast('camelot teleport wood', CAMELOT_CAST.comp, CAMELOT_CAST, { x: 2731, z: 3484 });
     if (FROM < 4 && !inside() && !bait()) {
-        if (FROM < 1) await q.spareCast('camelot teleport wood', CAMELOT_CAST.comp, CAMELOT_CAST, { x: 2731, z: 3484 });
-        await q.walk('to railing', [...(FROM < 1 ? [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }] : []), { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
+        await q.walk('to railing', [...(fromDwarf ? [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }] : []), { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
         const inWood = () => (q.pos()?.worldX ?? 0) >= RAILING.x;
         await q.step('railing in', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), inWood, 8, 4);
         await q.walk('to vine', [{ x: 2667, z: 3485, tol: 2 }, { x: 2650, z: 3488, tol: 2 }, { x: VINE.x + 1, z: VINE.z, tol: 1 }]);
@@ -61,7 +67,7 @@ try {
         await q.step('railing out', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), () => !inWood(), 8, 4);
     }
 
-    if (FROM < 4 && !inside()) {
+    if ((FROM < 4 || trophyLost) && !inside()) {
         // 3. Hemenster: Morris lets the pass through the gate (quest_fishingcompo.rs2:22-44); Bonzo's fee (stage 1, then 2).
         const wood = q.near(2645, 3459, 12) ? [] : [{ x: 2660, z: 3505, tol: 2 }, { x: 2683, z: 3502, tol: 2 }, { x: 2679, z: 3472, tol: 2 }, { x: 2666, z: 3462, tol: 2 }];
         await q.walk('to gate', [...wood, { x: 2645, z: 3459, tol: 2 }, { x: GATE.x + 1, z: GATE.z, tol: 0 }]);
@@ -76,6 +82,11 @@ try {
         if (!inComp()) await q.fail('gate');
         await q.converse([], () => !q.dialogOpen(), 10);
         q.milestone('gate');
+    }
+    if (trophyLost) {
+        await q.talk('bonzo trophy', /^bonzo$/i, [], () => q.has(ITEM.trophy), BONZO, 40);
+        await q.converse([], () => !q.dialogOpen(), 15);
+        await returnFishingContestTrophy(q);
     }
 
     if (FROM < 2) {

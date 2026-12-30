@@ -894,6 +894,12 @@ export function huntRefusalStep(o: {
     return null;
 }
 /**
+ * The ticks that the refused target stays out of the choice. With two targets next to the player, both of which face it, the choice took the
+ * refused one again each turn, and the one that hit the player got no answer.
+ */
+export const refusedTargetTicks = (step: DruidRefusalStep): number =>
+    step.kind === 'block' ? step.ticks : step.kind === 'fight-attacker' ? COMBAT_WINDOW_TICKS : 0;
+/**
  * Whether the hunt still stands after a refused attack. The death of the NPC that fought the player ends the 8 ticks at once
  * (npc_death.rs2 sets %lastcombat to null), so the wait ends when `fallen` is gone or at 0 Hitpoints.
  */
@@ -962,8 +968,14 @@ export type IkovCombatJob = {
     /** Full hitpoints of a target: a bow hunt leaves a target that its fired arrows kill. */
     npcHitpoints?: (id: number) => number | undefined;
     wantLootId: (id: number) => boolean;
+    /** Bones that the hunt buries: in the wait after a kill, and the rest at its end. */
+    bury?: number;
+    /** Below this health the hunt eats, and leaves with no food. defaultEatAt without a value. */
+    eatAt?: number;
     /** The least arrows of an own pile that a bow hunt picks up again, HUNT_ARROW_PILE without a value, 0 for none. */
     arrowPile?: number;
+    /** Told of each meal that the hunt drops for room, for a caller that counts its food. */
+    onMealDropped?: (id: number) => void;
     expectsDropOnKill?: boolean;
     nearFinalDrop: () => boolean;
     goalMet: () => boolean;
@@ -999,7 +1011,7 @@ export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: b
 export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     let inPlace = job.inPlace === true;
     if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
-    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
+    let kills = 0, trips = 0, buried = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
@@ -1046,11 +1058,22 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
         const p0 = s.sdk.getState()?.player;
         const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
         const died = () => (born ? sessionDied(born, s.sdk.getState()?.player) : s.sdk.getState()?.player?.isDead === true);
+        const buryOne = async (): Promise<boolean> => {
+            const bone = job.bury === undefined ? undefined : inv(s).find(i => i.id === job.bury);
+            if (!bone) return false;
+            const before = held(s, bone.id);
+            await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
+            const gone = await waitUntil(s, () => died() || held(s, bone.id) < before, { timeoutTicks: 4 });
+            if (gone && !died()) buried++;
+            return gone;
+        };
         const freeFoodSlot = async (): Promise<boolean> => {
+            if (await buryOne()) return inv(s).length < 28;
             const food = inv(s).find(i => isMeal(i.id));
             if (!food) return false;
+            const before = held(s, food.id);
             await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
-            await waitTicks(s, 1);
+            if (await waitUntil(s, () => died() || held(s, food.id) < before, { timeoutTicks: 4 }) && !died()) job.onMealDropped?.(food.id);
             return inv(s).length < 28;
         };
 
@@ -1125,7 +1148,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
         while (!job.goalMet() && !died() && s.tick() < deadlineTick) {
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
             const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
-            if (hp <= defaultEatAt(maxHp)) {
+            if (hp <= (job.eatAt ?? defaultEatAt(maxHp))) {
                 const food = inv(s).find(i => isMeal(i.id));
                 if (!food) break;
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
@@ -1186,6 +1209,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             if (waitsForAttack({ now, until: attackAgainAt, fallen, npcs: st?.nearbyNpcs ?? [] })) {
                 const slot = mealWhileWaiting({ hp, maxHp, items: inv(s) });
                 if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
+                else if (await buryOne()) continue;
                 await waitTicks(s, 1);
                 continue;
             }
@@ -1276,8 +1300,9 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
                 });
                 if (refused) {
                     refusals++;
-                    if (refused.kind === 'block') failedNpcUntil.set(monster.index, s.tick() + refused.ticks);
-                    else if (refused.kind === 'wait') {
+                    const out = refusedTargetTicks(refused);
+                    if (out > 0) failedNpcUntil.set(monster.index, s.tick() + out);
+                    if (refused.kind === 'wait') {
                         attackAgainAt = s.tick() + refused.ticks;
                         // An older kill is not the fight that the game still counts.
                         if (s.tick() - fallenAt > COMBAT_WINDOW_TICKS) fallen = undefined;
@@ -1336,6 +1361,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             }
         }
 
+        while (!died() && s.tick() < deadlineTick && await buryOne()) { /* one bone a turn */ }
         if (job.stayAtEnd) break;
         await enterAndExit(false);
         await ensureBankOpen(s as any, { targetBank: job.bankTile, boundsRadius: 5 });
@@ -1347,7 +1373,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} refusals=${refusals} noTarget=${JSON.stringify(noTarget)}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot}${job.bury === undefined ? '' : ` buried=${buried}`} turnedBack=${turnedBack} refusals=${refusals} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 

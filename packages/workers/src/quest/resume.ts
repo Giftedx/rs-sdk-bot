@@ -1736,7 +1736,8 @@ export function itwatchtowerBrewed(stage: number, count?: (id: number) => number
 // (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
 export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
     const brewed = itwatchtowerBrewed(stage, count);
-    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    // Grew gives his crystal again on the island (grew.rs2), so an account that lost it crosses once more.
+    const crossed = (brewed || (stage >= 3 && (count?.(247) ?? 0) > 0)) && !(stage >= 3 && stage < 11 && count?.(2380) === 0);
     return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
         ...(brewed ? [249, 227, 2391, 247] : [])];
 }
@@ -2760,14 +2761,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
     },
     // The pass for Morris's gate at 1 to 3, and the red vine worm of a run that dug it or its giant carp; the trophy for the
-    // dwarf at 4, where the contest kit stays in the bank. From 1 the dwarf has nothing more to say: the run goes on outside
-    // the loose railing, or in the contest with its worm or carp outside the gate. Practice: extra:fishing-contest-resume-2,
+    // dwarf at 4, where the contest kit stays in the bank. A run without the pass gets another one from the dwarf
+    // (mountain_dwarf.rs2 tunnel_dwarf_spare_pass). With it the dwarf has nothing to say: the run goes on outside the loose
+    // railing, or in the contest with its worm or carp outside the gate. Practice: extra:fishing-contest-resume-2,
     // extra:fishing-contest-resume-3, extra:fishing-contest-resume-3-no-kit.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
         spent: (stage, count) => (stage >= 4 ? [952, 307, 313, 1550, 995] : stage >= 2 ? [995, ...(count && contestCatch(count).length ? [952] : []), ...(stage === 3 ? [1550] : [])] : []),
-        held: (stage, count) => (stage === 1 ? [27, ...(count && count(RED_VINE_WORM) > 0 ? [RED_VINE_WORM] : [])] : stage === 4 ? [26] : stage >= 2 ? [27, ...(count ? contestCatch(count) : [])] : []),
-        start: (stage, held) => (stage < 1 || stage > 3 ? undefined : stage >= 2 && contestCatch(held).length ? { x: 2645, z: 3459, level: 0 } : { x: 2660, z: 3505, level: 0 }),
+        held: (stage, count) => (stage === 1 ? [27, ...(count && count(RED_VINE_WORM) > 0 ? [RED_VINE_WORM] : [])] : stage === 4 ? [26, ...(count && count(26) === 0 ? [27] : [])] : stage >= 2 ? [27, ...(count ? contestCatch(count) : [])] : []),
+        start: (stage, held) => (stage < 1 || stage > 3 ? undefined : held(27) === 0 ? { x: 2820, z: 3487, level: 0 } : stage >= 2 && contestCatch(held).length ? { x: 2645, z: 3459, level: 0 } : { x: 2660, z: 3505, level: 0 }),
         inPlace: fishingcompoInPlace,
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion

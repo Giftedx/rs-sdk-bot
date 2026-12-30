@@ -68,7 +68,7 @@ import {
     cowTraining,
     createTaverleyTravel,
     ensureSurfaceGroundEntry,
-    genericCombatNpc,
+    genericCombatNpc, genericCombatNpcIds,
     doorBlockedCombatNpc,
     giantCredit,
     giantKillLimit,
@@ -2077,6 +2077,9 @@ test('generic combat skips a dead NPC at hp 0, which stays in the list until it 
 
 test('the market guard kit replaces a worn skilling staff in every quest order', () => {
     expect(CONFIGS.ardougne_guard?.reconcileLoadout).toBe(true);
+    expect(CONFIGS.falador_guard?.reconcileLoadout).toBe(true);
+    // guard1 and ardougne_guard: two NPC ids, one drop table.
+    expect([...genericCombatNpcIds('falador_guard'), ...genericCombatNpcIds('ardougne_guard')]).toEqual([9, 32]);
 });
 
 test('a free wizard behind a closed door is the walk target when no wizard is reachable', () => {

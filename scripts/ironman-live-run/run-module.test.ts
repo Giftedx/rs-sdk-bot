@@ -11,10 +11,11 @@ import { awaitStopHold, holdSessionStop } from '../../packages/core/src/stop-hol
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { questJournalNames } from '../../packages/core/src/quest-status';
-import { rowSkipsOffline, statusFileFor } from './plan-row-live';
+import { parseStatusView, rowSkipsOffline, statusFileFor, stepShort } from './plan-row-live';
 import { STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
-import { IRON_ARROW_GOAL, PLAN_ACCOUNT_ENV, planStageForRow, planStages } from './plan-stages';
+import { IRON_ARROW_GOAL, PLAN_ACCOUNT_ENV, planStageForRow, planStages, TREASURE_GOODS } from './plan-stages';
 import { heldItems, offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
+import { readStatusFile } from '../../packages/core/src/practice-paths';
 import { startStatus } from '../../packages/core/src/status';
 import { XP_99, evaluateStage } from './stage-receipt';
 
@@ -641,4 +642,24 @@ test('heldItems sees a same-ms lockstep bank deposit flushed before closeBank un
         else process.env.SIM_LOCKSTEP = prevLockstep;
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('a row decides on the bank that the step before it left, before the status file has it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'run-module-row-now-')), account = `RunModNow${Date.now().toString(36)}`, file = statusFileFor(account, root);
+    const name = 'x', inventory: { id: number; name: string; count: number }[] = [];
+    let obs = { generation: 1, at: 1, items: [{ id: 560, name, count: 18 }] };
+    const session: any = { name: account, sdk: { getState: () => ({ inventory, equipment: [], skills: [] }) }, tick: () => 1, onTick: () => () => {}, bankObservation: () => obs, bot: {} };
+    const handle = startStatus(session, 'w1.example', undefined, undefined, { dir: dirname(file) });
+    const view = (row: unknown) => parseStatusView(row, account), now = () => view(readStatusFile(file)), disk = () => view(JSON.parse(readFileSync(file, 'utf8')));
+    const chaos = TREASURE_GOODS.find(s => s.text.includes('RUNES_HELD=562:'))!, logs = TREASURE_GOODS.find(s => s.text.includes('TREE=magic'))!;
+    try {
+        // The bank holds the death runes before the file does: the order for bolts is met, and the row farms no coins for it.
+        obs = { generation: 2, at: 2, items: [{ id: 560, name, count: 185 }] };
+        expect(stepShort(chaos, disk())).toEqual({ have: 18, of: 170 });
+        expect(stepShort(chaos, now())).toBeNull();
+        // Logs that a step banked count at once, also while the file still shows none.
+        obs = { generation: 3, at: 3, items: [{ id: 1513, name, count: 12 }] };
+        expect(stepShort(logs, disk())).toEqual({ have: 0, of: 12 });
+        expect(stepShort(logs, now())).toBeNull();
+    } finally { handle.stop(); rmSync(root, { recursive: true, force: true }); }
 });

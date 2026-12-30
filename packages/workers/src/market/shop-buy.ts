@@ -28,9 +28,8 @@ import { waitOfflineText } from '../../../core/src/wait-offline';
 import { countById, countWhere } from '../../../core/src/inventory-count';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { elementalStaffRunes, hasNoTeleportCargo, spellLevel, spellRunes } from '../quest/teleport-runes';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { statusDirForServer } from '../../../core/src/practice-paths';
+import { readStatusFile, statusDirForServer } from '../../../core/src/practice-paths';
 import { accountServer } from '../../../core/src/quest-complete';
 
 export {
@@ -72,10 +71,10 @@ export function statusBankStock(row: unknown, targets: readonly { re: RegExp }[]
  * The status row that the account's own sessions write: the status folder of the server in its bot.env (sim for a
  * practice account, live for a fleet account), as openBot picks it. A row of another server does not count.
  */
-export function ownStatusRow(account: string, server = accountServer(account), read = (f: string) => readFileSync(f, 'utf8')): unknown {
+export function ownStatusRow(account: string, server = accountServer(account), read: (f: string) => unknown = readStatusFile): unknown {
     if (server === undefined) return undefined;
     try {
-        const row = JSON.parse(read(join(statusDirForServer(server), `${account}.json`))) as { server?: unknown };
+        const row = read(join(statusDirForServer(server), `${account}.json`)) as { server?: unknown };
         return row?.server === undefined || row.server === server ? row : undefined;
     } catch { return undefined; }
 }

@@ -1086,6 +1086,27 @@ describe('the row runner rules', () => {
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
     });
 
+    test('a run with few laws buys them at the Guild before the quests at the middle of the route', () => {
+        const [laws] = (PLAN_ROWS['qp-mid-skilling'] as { steps: RowStep[] }).steps;
+        const at = (n: number, magic = 66) => view({ skills: { Magic: xpForLevel(magic) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set(n ? [563] : []) });
+        const visits = (v: ReturnType<typeof at>) => laws!.text.startsWith('scripts/route/guild-runes.ts ') && stepDecision(laws!, v).run;
+        // An empty shelf at Lundail leaves the account under 12 laws. A normal purchase leaves 43.
+        expect([visits(at(0)), visits(at(11)), visits(at(12)), visits(at(43))]).toEqual([true, true, false, false]);
+        // The door of the Guild needs Magic 66.
+        expect(visits(at(0, 65))).toBe(false);
+        // The row has the coins of the visit before it starts.
+        const cost = (n: number) => purchaseCost('qp-mid-skilling', 1_000, { ...at(n), bankObserved: true, guildLaws: 22 });
+        expect(cost(43)).toBe(1_000);
+        expect(cost(0)).toBeGreaterThan(1_000 + 22 * 200);
+    });
+
+    test('the kills of a fighter step for one drop miss it in fewer than 1 of 100,000 runs', () => {
+        const drops = JSON.parse(readFileSync(new URL('../../knowledge/drops.json', import.meta.url), 'utf8')) as { trigger: string; rolls: { item: string; chance: number }[] }[];
+        const chance = drops.find(d => d.trigger === '_guard')!.rolls.find(r => r.item === 'body_talisman')!.chance;
+        const [guards] = (PLAN_ROWS['body-talisman'] as { steps: RowStep[] }).steps, kills = Number(/ardougne_guard .*MAX_KILLS=(\d+) "UNTIL_ITEM=body talisman"/.exec(guards!.text)?.[1]);
+        expect((1 - chance) ** kills).toBeLessThan(1 / 100_000);
+    });
+
     test('Heroes\' Quest starts with a second Guild visit when the laws ran out, and never inside the quest', () => {
         const [laws] = (PLAN_ROWS['heroes-quest'] as { steps: RowStep[] }).steps;
         expect(laws).toBe(HERO_LAW_STEP);
@@ -1337,6 +1358,14 @@ describe('the row runner rules', () => {
         const lawsAt = (n: number) => view({ skills: { Magic: xpForLevel(80) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
         expect(stepDecision(ALCH_GUILD_STEP, lawsAt(82)).run).toBe(true);
         expect(stepDecision(ALCH_GUILD_STEP, lawsAt(83)).run).toBe(false);
+        // Six of eight hosted visits had 1 to 66 coins and nothing to cast: 204 to 289 ticks for no law.
+        const guildAt = (coins: number, own: [number, number][] = [], text = ALCH_GUILD_STEP.text) => stepDecision({ ...ALCH_GUILD_STEP, text },
+            { ...lawsAt(80), coins, bankObserved: true, ownedCounts: new Map([[563, 80], [995, coins], ...own]) });
+        expect(guildAt(66)).toEqual({ run: false, why: '66 coins buy 1 of 27 laws at the Magic Guild, and there is nothing to cast' });
+        expect(guildAt(1_000).run).toBe(true);
+        // Willow longbows with a staff of fire and one nature rune pay by themselves, and an order that must be whole asks for its coins.
+        expect(guildAt(66, [[847, 30], [1387, 1], [561, 1]]).run).toBe(true);
+        expect(guildAt(66, [], `${ALCH_GUILD_STEP.text} NEED_ALL=1`).run).toBe(true);
         expect(TUTAB_LAW_STEP.text).toBe(`scripts/route/tutab-runes.ts LAWS=${ALCH_TRIP_LAWS + SLAYER_ROW_LAWS + LATE_QUEST_LAWS} RUNES_HELD=554:70,555:100,556:200,557:15`);
         expect(stepDecision(TUTAB_LAW_STEP, lawsAt(20)).run).toBe(true);
         expect(stepDecision(TUTAB_LAW_STEP, lawsAt(83)).run).toBe(false);

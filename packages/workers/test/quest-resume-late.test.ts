@@ -298,10 +298,12 @@ describe('fishing contest resume', () => {
         expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 338]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 338], extra: [] });
         expect(resumeStart(fc, 'Fishing Contest', 2, at(3222, 3218, []))).toEqual({ kind: 'resume', from: 2, spent: [995], held: [27], extra: [] });
         expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25]))).toMatchObject({ kind: 'resume', from: 2 });
+        // Morris lets nobody in without the pass, and the dwarf has another one.
+        expect([1, 2, 3].map(stage => fc.start!(stage, n => (n === 25 ? 1 : 0)))).toEqual(Array(3).fill({ x: 2820, z: 3487, level: 0 }));
         // With the worm or the carp the run goes to the gate, without them to the loose railing.
-        expect([25, 338, 0].map(id => fc.start!(3, n => (n === id ? 1 : 0)))).toEqual([{ x: 2645, z: 3459, level: 0 }, { x: 2645, z: 3459, level: 0 }, { x: 2660, z: 3505, level: 0 }]);
+        expect([25, 338, 0].map(id => fc.start!(3, n => (n === id || n === 27 ? 1 : 0)))).toEqual([{ x: 2645, z: 3459, level: 0 }, { x: 2645, z: 3459, level: 0 }, { x: 2660, z: 3505, level: 0 }]);
         const src = readFileSync('scripts/generated/quest-fishingcompo.ts', 'utf8');
-        const order = ['if (FROM < 4 && !inside() && !bait()) {', "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
+        const order = ['another competition pass', 'if (FROM < 4 && !inside() && !bait()) {', "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
         expect(order.map((text) => src.lastIndexOf(text)).every((at, i, all) => at > 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
     });
     test('a stage item that the way to the bank used makes the sweep read the journal again', () => {
@@ -328,7 +330,9 @@ describe('fishing contest resume', () => {
         expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
         // At 1 the run goes on outside the loose railing of McGrubor's Wood, with the worm that it dug.
         expect(fc.held!(1, (id) => (id === 25 ? 1 : 0))).toEqual([27, 25]);
-        expect([fc.start!(1, () => 0), fc.start!(4, () => 0)]).toEqual([{ x: 2660, z: 3505, level: 0 }, undefined]);
+        expect([fc.start!(1, (id) => (id === 27 ? 1 : 0)), fc.start!(4, () => 0)]).toEqual([{ x: 2660, z: 3505, level: 0 }, undefined]);
+        // Without the trophy the run needs the pass once more, for the spare one of Bonzo.
+        expect([fc.held!(4, () => 0), fc.held!(4, () => 1)]).toEqual([[26, 27], [26]]);
         expect(resumeStart(fc, 'Fishing Contest', 4)).toEqual({ kind: 'resume', from: 4, spent: [952, 307, 313, 1550, 995], held: [26], extra: [] });
     });
 });
