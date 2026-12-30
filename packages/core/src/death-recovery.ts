@@ -17,7 +17,9 @@ import { combatEventCursor } from './combat-event-cursor';
 
 export type Tile = { x: number; z: number; level: number };
 /** The last tick alive of a session that ended in a death: the tile, what the account held, and the source of the most damage. */
-export interface DeathRecord { readonly tick: number; readonly at: { readonly x: number; readonly z: number; readonly level: number }; readonly by: string; readonly combat: number; readonly held: ReadonlyMap<number, number> }
+export interface DeathRecord { readonly tick: number; readonly at: { readonly x: number; readonly z: number; readonly level: number }; readonly by: string; readonly combat: number; readonly held: ReadonlyMap<number, number>;
+    /** The Hitpoints after the respawn, when the login saw it. A kill by a player, or the mark of one, leaves 1 (server death.rs2). */
+    respawnHp?: number }
 export type DeathSnapshot = { tick: number; at: Tile; lifeId?: number; pack: { id: number; count: number }[]; worn: number[] };
 
 // Ticks the death drop stays on the ground, and the ticks kept back for the pickups at the end.

@@ -421,3 +421,10 @@ test('a login that is refused inside a row is transient, as one before the first
         expect(isTransientStageFailure(1, `${played}\n[run-module] Stage failed: ${step}${held}`)).toBe(false);
     }
 });
+
+// The server can log the account out in the same step that took its second life.
+test('the death that ends a row is no transient end, also when its step ended on a logout by the server', () => {
+    const logout = 'RESULT fail session ended: logged-out', step = `PLAN_ROW_STEP_FAILED plan-05-fight-arena: scripts/aio-quester.ts sweep arena: ${logout}`;
+    expect(isTransientStageFailure(1, `${logout}\n[run-module] Stage failed: ${step}`)).toBe(true);
+    expect(isTransientStageFailure(1, `${logout}\n[run-module] Stage failed: died in plan-05-fight-arena, the second death of this entry, after x: ${step}`)).toBe(false);
+});

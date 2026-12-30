@@ -474,7 +474,14 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
                 tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod!.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
             }))).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);
-            void run.then(() => { if (!isForcedOut(s)) stop(reason); });
+            void run.then(() => {
+                const record = deathRecords.get(s), now = s.sdk.getState()?.player;
+                if (record && now && !now.isDead && now.maxHp > 0) {
+                    record.respawnHp = now.hp;
+                    log(`DEATH_RESPAWN hp=${now.hp}/${now.maxHp} bot=${name}`);
+                }
+                if (!isForcedOut(s)) stop(reason);
+            });
         }
     });
     // A tick stream that stops arriving without a disconnect (tick-stall.ts) ends the session on the clock.

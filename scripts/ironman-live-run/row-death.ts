@@ -45,9 +45,13 @@ export class RowDeathAgain extends Error {
     constructor(stage: string, step: string) { super(`PLAN_ROW_DEATH_AGAIN ${stage}: ${step}`); }
 }
 
+/** The noted death of an older entry (repeat-failure.ts ROW_DEATH_ENV) as the first death of this one. The older entry reported it. */
+export const deathBefore = (step: string | undefined): RowDeath | null =>
+    step ? { step, record: undefined, lost: null, owned: new Map(), logins: [], reported: true } : null;
+
 /** Plays a row, and after a death that sends it back plays it once more from its first step, on a new login. */
-export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) => Promise<T>): Promise<T> {
-    const deaths: RowDeaths = { first: null };
+export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) => Promise<T>, before: RowDeath | null = null): Promise<T> {
+    const deaths: RowDeaths = { first: before };
     try {
         return await play(deaths, false).catch(error => {
             if (!(error instanceof RowDeathAgain)) throw error;
@@ -73,9 +77,10 @@ export function hunterWait(record: RowDeathRecord): string | null {
     return site === 'bone-yard' ? yardHunterError([killer], record.combat) : site === 'wild-course' ? wildHunterError([killer], record.combat) : null;
 }
 
-/** A player killed the account, or something without a name in the Wilderness. */
+/** A player killed the account, or something without a name in the Wilderness. A respawn with 1 Hitpoint names a player too, whoever
+ *  faced the account; one more can come back before the login reads them. */
 export const killedByPlayer = (record: RowDeathRecord | undefined): boolean =>
-    !!record && (record.by.startsWith('player:') || (record.by === 'unknown' && inWilderness(record.at.x, record.at.z)));
+    !!record && (record.by.startsWith('player:') || (inWilderness(record.at.x, record.at.z) && (record.by === 'unknown' || (record.respawnHp ?? Infinity) <= 2)));
 
 /** `again` with the logged-out wait that comes first (null for none), or why the row ends. */
 export type DeathVerdict = { again: true; wait: string | null } | { again: false; why: string };
@@ -139,5 +144,6 @@ export async function endStepDeath(o: StepDeath): Promise<void> {
     const verdict = afterDeath({ first, record, partner: o.partner });
     if (!verdict.again) throw end(verdict.why);
     o.deaths.first = death;
-    if (verdict.wait && !await o.waitFree(verdict.wait)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
+    // A monster hunts nobody: after its kill the row goes on when the census gives no clear answer.
+    if (verdict.wait && !await o.waitFree(verdict.wait) && killedByPlayer(record)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
 }

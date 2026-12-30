@@ -491,6 +491,8 @@ const lastResultLine = (text: string): string => text.match(/^RESULT .*$/gm)?.at
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
     // A stop that did not end (packages/core/src/bot/settle.ts) can do so again, whatever the log names besides it.
     if (exitCode === 0 || /\bstop overdue\b/.test(text)) return false;
+    // The death that ended a row (row-death.ts endStepDeath), also when its step ended on a logout by the server.
+    if (/^\[run-module\] Stage failed: died in /m.test(text)) return false;
     // Each can come after play, so the play markers below do not make it a gameplay failure.
     if (isReleaseHoldStageEnd(exitCode, text) || isRefusedLogin(exitCode, text) || isServerLogout(exitCode, text) || isLeaseEnd(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
