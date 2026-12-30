@@ -121,6 +121,8 @@ export interface RowStep {
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
     needsCoins?: number;
+    /** A visit to the Magic Guild that no farm pays for: it stays out when the coins and the casts bring too few laws (guildCoinsTooFew). */
+    skipIfGuildTooDear?: true;
     /** The step farms coins for the rows' shop trips: it is skipped when the account owns this many. */
     skipIfCoins?: number;
     /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps, or to its cost. */
@@ -700,7 +702,7 @@ const HORROR_TRIP_SETTING = `RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}`;
  *  extra:alch-row-farm, runs 51361072866 and its base). The shelf gains one rune in 300 ticks, and five runs take 107 each. */
 export const ALCH_GUILD_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
-    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
+    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24, skipIfGuildTooDear: true,
 };
 /** The alch row's visit to Tutab on Ape Atoll, between Lundail and the Guild: other buyers empty those two shelves (live
  *  Haggisnt found 1 and then 0 laws at the Guild, and 19 at Lundail). It needs the greegree that Monkey Madness leaves:

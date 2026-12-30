@@ -403,6 +403,13 @@ export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], n
         : shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now });
     return laws !== null && laws < o.laws / 4 ? laws : null;
 }
+/** The laws that the coins buy from a full shelf, when they are less than a quarter of those short and nothing owned pays by a cast, else null. */
+export function guildCoinsTooFew(o: GuildRunesOrder, view: SpareAlchView & { ownedCounts: ReadonlyMap<number, number> }): { buys: number; short: number } | null {
+    const own = (id: number) => view.ownedCounts.get(id) ?? 0, short = Math.max(0, o.laws - own(LAW_RUNE));
+    if (!short || o.needAll || (o.alch && SELF_FUND_FIRE_STAVES.some(id => own(id) > 0) && guildAlchPlan(own, spareGear(view)).length)) return null;
+    const buys = guildAffordable(LAW_RUNE, short, guildStock(LAW_RUNE), view.coins - (o.keepCoins ?? 0));
+    return buys < short / 4 ? { buys, short } : null;
+}
 /** The laws on the store's shelf now, by the store visits that the account's fleet recorded. Undefined with no visit. */
 export const guildLawShelf = (account: string): number | undefined =>
     shelfNow(readShopSeenFor(account, GUILD_STORE_TITLE), LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS }) ?? undefined;

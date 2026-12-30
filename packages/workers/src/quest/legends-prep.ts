@@ -26,7 +26,7 @@ import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
-import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, restockWait, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, restockWait, shelfText, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
@@ -1170,7 +1170,7 @@ export async function acquireCosmicRunes(
         const shelf = (await lookAtNpcShop(q, /^lundail$/i)).find((i) => i.id === LEGENDS_ITEMS.law)?.count ?? 0;
         const early = extras.filter((e) => e.first || LUNDAIL_CHEAP_RUNES.has(e.id)).reduce((n, e) => n + lundailShelfCost(e.id, e.short), 0);
         const wait = lundailLawLook(q.s.name, { owned: ownedLaws(), shelf, coins: q.cnt(LEGENDS_ITEMS.coins) - early, min: opts.minLaws, maxTicks: opts.natureWait });
-        if (wait) await q.fail(`Lundail's law shelf is low: ${ownedLaws()} laws of ${opts.minLaws}, ${shelf} on the shelf (${waitRestockText(wait)})`);
+        if (wait) await q.fail(`Lundail's law shelf is low: ${ownedLaws()} laws of ${opts.minLaws}, ${shelf} on the shelf ${shelfText('laws')} (${waitRestockText(wait)})`);
     };
     const isWorn = (id: number) => wornIds(q).includes(id);
     const gundaiBank = selfFund ? await openGundaiBank(q) : {};
@@ -1258,7 +1258,7 @@ export async function acquireCosmicRunes(
         const missing = magicLvl() < selfFund.toLevel && firstStock !== undefined && thinNatureShelf(stock, short) ? short : 0;
         const wait = opts.natureWait && missing >= NATURE_LOOK_LEAST
             ? restockWait(`${q.s.name}:lundail-natures`, { missing, found: firstStock!, left: Math.max(0, stock), every: LUNDAIL_RESTOCK_TICKS, maxTicks: opts.natureWait, least: NATURE_LOOK_LEAST }) : 0;
-        if (wait) await q.fail(`Lundail's nature shelf is drained: found ${firstStock}, ${missing} missing after ${alchCasts} casts (${waitRestockText(wait)})`);
+        if (wait) await q.fail(`Lundail's nature shelf is drained: found ${firstStock}, ${missing} missing after ${alchCasts} casts ${shelfText('natures')} (${waitRestockText(wait)})`);
         console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
         await awaitLaws(extraShort.filter((e) => e.id !== NATURE_RUNE));
         await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
