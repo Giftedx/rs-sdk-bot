@@ -839,7 +839,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 at: now, hp: p.hp, points: prayers.prayerPoints, worn: wornNow, needed, wanted, betweenHits, locked, manual: stats.manual,
                 saw: seen?.npc ? { index: seen.npc.index, id: seen.npc.id, attacks: seen.attacks, incoming: seen.incoming ?? null } : null,
                 chaser: chaser?.index ?? null,
-                attackers: (st.nearbyNpcs ?? []).filter((n: any) => n.targetIndex === me).map((n: any) => [n.index, n.id, n.distance]),
+                // Null on a calm tick: the guard saw nobody, and the read of the list costs time on each tick.
+                attackers: threatNow || chaser || hit ? (st.nearbyNpcs ?? []).filter((n: any) => n.targetIndex === me).map((n: any) => [n.index, n.id, n.distance]) : null,
             };
         }
 
