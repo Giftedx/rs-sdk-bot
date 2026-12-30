@@ -105,8 +105,8 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
     const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id);
     if (quest === 'scorpion') {
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
-        const meals = passingSlots(quest, flags, o, env) > 0 ? HORROR_MEAL_COINS : 0;
-        const purse = meals + (hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
+        const meals = mealSlots(flags, o) > 0 ? HORROR_MEAL_COINS : 0;
+        const purse = meals + horrorRunePurse(flags, o, env) + (hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
         // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
         const coal = coalShort(flags, owned(COAL)) > 0;
         const pickaxe = coal && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
@@ -122,9 +122,14 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
 }
 /** The pack slots that the stops of a quest fill, which its bank visit leaves free of the next quests' kit. */
 export function passingSlots(quest: string, flags: Flags, o: { pack: Rows; bank: Rows }, env: Readonly<Record<string, string | undefined>> = process.env): number {
-    if (quest !== 'scorpion' || !passingStopsOn(env) || countById(o.bank, COINS) < BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS) return 0;
-    return sumCounts(horrorMealsShort(flags, id => countById(o.pack, id) + countById(o.bank, id)));
+    if (quest !== 'scorpion' || !passingStopsOn(env)) return 0;
+    const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id);
+    const runes = horrorRunePurse(flags, o, env) ? horrorRunesShort(flags, owned).filter(i => !countById(o.pack, i.id)).length : 0;
+    return runes + mealSlots(flags, o);
 }
+/** The slots of the meals that the bar tour buys for Horror from the Deep, 0 when the bank cannot pay them and the bars. */
+const mealSlots = (flags: Flags, o: { pack: Rows; bank: Rows }): number => countById(o.bank, COINS) < BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS ? 0
+    : sumCounts(horrorMealsShort(flags, id => countById(o.pack, id) + countById(o.bank, id)));
 function glassWithdraw(flags: Flags, o: { pack: Rows; bank: Rows; free: number }): { id: number; count: number }[] {
     const owned = countById(o.pack, GLASS) + countById(o.bank, GLASS);
     // Slots: the bucket and the seaweed, then the glass and the four planks of the outpost stop.
@@ -286,11 +291,11 @@ async function atShop(q: StopHandle, stop: string, item: number, at: Tile, keepe
         try { return await trade(); } finally { await q.s.bot.closeShop(); }
     });
 }
-/** Buys the items at a shop on the way, all clicks in one tick. */
-const shopStop = (q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems): Promise<void> => atShop(q, stop, items[0]!.id, at, keeper, async () => {
+/** Buys the items at a shop on the way, all clicks in one tick. The server reads five clicks a tick: `ticks` is the wait. */
+const shopStop = (q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems, ticks = 4): Promise<void> => atShop(q, stop, items[0]!.id, at, keeper, async () => {
     const want = items.map(i => ({ id: i.id, count: q.cnt(i.id) + i.count })), missing = () => want.filter(i => q.cnt(i.id) < i.count).map(i => i.id);
     await Promise.all(items.map(i => q.s.bot.buyFromShop(i.name, i.count)));
-    await q.waitUntil(() => missing().length === 0, 4);
+    await q.waitUntil(() => missing().length === 0, ticks);
     return missing().length ? `not bought ${missing().join(',')}` : null;
 });
 
@@ -332,6 +337,38 @@ export async function horrorMealStop(q: Handle, keep: number): Promise<void> {
     if (!short.length) return;
     if (freeSlots(q) < sumCounts(short) + SCORPION_KEY_SLOTS || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
     await shopStop(q, 'horror-meals', ALFONSE, /^alfonse the waiter$/i, short);
+}
+
+export const HORROR_RUNES_ENV = 'QUEST_HORROR_RUNES';
+/**
+ * The runes of Horror from the Deep that Betty sells: what sweep.ts resolveHorrorCastRunes stages for 50 chaos casts, with
+ * the elements of the teleports between Port Sarim and the lighthouse on top. Without them the quest's preparation went from
+ * Thormac to Falador and Port Sarim and back north: 539 to 545 ticks in four practice runs.
+ */
+export const HORROR_RUNES: ShopItems = [{ id: 562, name: /^chaos rune$/i, count: 50 }, { id: 557, name: /^earth rune$/i, count: 105 }, { id: 555, name: /^water rune$/i, count: 105 }, { id: 556, name: /^air rune$/i, count: 230 }];
+/** The blood or death runes that make the chaos runes needless (presets-long.ts HD_ITEMS). */
+const HORROR_BETTER_CASTS = 40;
+/** The runes that the account lacks for the fight with the Dagannoth Mother, none when the quest is no longer to be started. */
+export const horrorRunesShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
+    !passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }]) || [565, 560].some(id => owned(id) >= HORROR_BETTER_CASTS) ? []
+        : HORROR_RUNES.map(i => ({ ...i, count: i.count - owned(i.id) })).filter(i => i.count > 0);
+/** What Betty asks for them with a full shelf, and a quarter more for runes that other players bought. */
+export const horrorRuneCoins = (short: ShopItems): number =>
+    Math.ceil(1.25 * sumCounts(short.map(i => ({ count: Array.from({ length: i.count }, (_, k) => bettyAsks(i.id, BETTY_SHOP.base - k)).reduce((a, b) => a + b, 0) }))));
+/** The coins that the bank visit of Scorpion Catcher takes for them, 0 when the bank cannot also pay the bars and the meals. */
+export function horrorRunePurse(flags: Flags, o: { pack: Rows; bank: Rows }, env: Readonly<Record<string, string | undefined>> = process.env): number {
+    if (env[HORROR_RUNES_ENV] !== '1') return 0;
+    const cost = horrorRuneCoins(horrorRunesShort(flags, id => countById(o.pack, id) + countById(o.bank, id)));
+    return countById(o.bank, COINS) >= cost + BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS ? cost : 0;
+}
+/** On the Barcrawl, after the Rusty Anchor: Betty, 38 tiles west. `keep` is what the bars left still cost. */
+export async function horrorRuneStop(q: Handle, keep: number): Promise<void> {
+    if (!passingStopsOn() || process.env[HORROR_RUNES_ENV] !== '1') return;
+    const short = horrorRunesShort(flagsOf(q), id => owned(q, id));
+    if (!short.length) return;
+    const coins = keep + horrorRuneCoins(short), slots = short.filter(i => !q.cnt(i.id)).length;
+    if (freeSlots(q) < slots || q.cnt(COINS) < coins) return skipped('horror-runes', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} of ${coins} coins`);
+    await shopStop(q, 'horror-runes', BETTY, /^betty$/i, short, 15);
 }
 
 const ROPE = 954, AEMAD: Tile = { x: 2613, z: 3293, level: 0 };
@@ -521,7 +558,7 @@ const WATERFALL_ROPE: Use = { quest: 'Waterfall Quest', count: 1 }, WATERFALL_RU
 /** Betty's shop (port_sarim.npc betty, port_sarim.inv magicshop): her multipliers, the default stock and the cost of each rune
  *  traded here. passing-stops.test.ts holds it equal to the content. */
 export const BETTY_SHOP: Readonly<{ sell: number; buy: number; delta: number; base: number; cost: Readonly<Record<number, number>> }> =
-    { sell: 1000, buy: 600, delta: 10, base: 1000, cost: { [AIR_RUNE]: 4, [EARTH_RUNE]: 4, [MIND_RUNE]: 3, [BODY_RUNE]: 3 } };
+    { sell: 1000, buy: 600, delta: 10, base: 1000, cost: { 555: 4, 562: 15, [AIR_RUNE]: 4, [EARTH_RUNE]: 4, [MIND_RUNE]: 3, [BODY_RUNE]: 3 } };
 /** What Betty asks for one rune with `stock` on the shelf: an earth rune costs 4 coins at 1,000, 8 at 876 and 24 at 500 or less. */
 export const bettyAsks = (id: number, stock: number): number => shopUnitPrice(BETTY_SHOP.cost[id]!, BETTY_SHOP.sell, BETTY_SHOP.delta, stock, BETTY_SHOP.base);
 /** What she pays for one (shop.rs2 adjusted_item_cost_selling). A low shelf pays no more, and a full one can pay 0. */
