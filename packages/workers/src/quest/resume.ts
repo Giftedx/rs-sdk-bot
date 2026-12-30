@@ -539,11 +539,13 @@ export function grailLaws(stage: number, here: { x: number; z: number }, held: (
 /**
  * quest-grail.ts goes on where the account stands when the pack holds the law runes of the rest of the route. Before
  * the titan it also needs Excalibur; on Entrana and on the dock the sword lies where the script dropped it. A bank pass
- * from the realm costs the way back over Ardougne and the ship, and one from Entrana the 300 ticks of the dropped sword.
+ * from Entrana costs the 300 ticks of the dropped sword. The realm has no road out: only a whistle leaves it, so there the
+ * script goes on without the law runes and walks or sails where it cannot cast.
  */
 export function grailInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     const from = grailFrom(stage), place = grailPlace(here);
-    if (from === undefined || stage < 2 || held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
+    if (from === undefined || stage < 2) return undefined;
+    if (place === 'realm' || place === 'restored' ? held(GRAIL_WHISTLE) === 0 : held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
     if (stage < 8 && held(EXCALIBUR) === 0 && place !== 'entrana' && place !== 'dock') return undefined;
     // King Arthur and Merlin stand in Camelot: a resume before Merlin goes on there only.
     if (stage === 2 && Math.max(Math.abs(here.x - 2764), Math.abs(here.z - 3508)) > 40) return undefined;
