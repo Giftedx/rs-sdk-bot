@@ -131,8 +131,6 @@ try {
             await q.step(`feed ${item.n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Sick-looking sheep (${item.n})` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
             await q.converse([], () => !q.dialogOpen(), 6);
             await q.waitUntil(() => !!ground(bones), 6);
-            // The suit puts the worn armour into the pack, so a full pack has no slot for the bones: food leaves it first.
-            await q.overflow.makeRoom(`bones ${item.n}`);
             await pickup(`bones ${item.n}`, bones);
             q.milestone(`fed${item.n}`);
         }
