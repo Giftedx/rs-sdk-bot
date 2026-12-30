@@ -1121,10 +1121,12 @@ async function main(): Promise<void> {
                 }
                 const transient = isTransientStageFailure(code, text);
                 // A server stall, a dropped session or a session stand has no repair, and a stand of the script can end with
-                // a new login: the stage runs again at once, and its finished steps are skipped (stallRerunsOf).
-                const reruns = stallReruns.get(stage.id) ?? 0, allowed = transient ? 0 : stallRerunsOf(code, text);
+                // a new login: the stage runs again at once, and its finished steps are skipped (stallRerunsOf). The two kinds
+                // count apart: a lost connection does not take the one rerun of a stand.
+                const allowed = transient ? 0 : stallRerunsOf(code, text), rerunKey = `${stage.id}:${allowed}`;
+                const reruns = stallReruns.get(rerunKey) ?? 0;
                 if (reruns < allowed) {
-                    stallReruns.set(stage.id, reruns + 1);
+                    stallReruns.set(rerunKey, reruns + 1);
                     saveState(state);
                     const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${allowed}: ${stageFailureText(text, why).slice(0, 160)}`;
                     console.log(line);
