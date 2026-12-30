@@ -1119,7 +1119,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     if (scriptQuest) {
         const { PRESETS } = await loadPresets();
         const preset = PRESETS[`quest_${scriptQuest}`];
-        if (preset) presetReserved = reservedEdible(needs(preset));
+        if (preset) presetReserved = reservedEdible(needs(preset), scriptQuest);
     }
     const reservedNow = (): Readonly<Record<number, number>> => ({ ...presetReserved, ...((s as { questReserved?: Record<number, number> }).questReserved ?? {}), ...((typeof opts.reservedFood === 'function' ? opts.reservedFood() : opts.reservedFood) ?? {}) });
     // lowHpPlanned: an account that logs in under the retreat floor rests first (planLowHp(false) ends it).
