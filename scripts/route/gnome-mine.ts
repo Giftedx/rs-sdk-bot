@@ -22,7 +22,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { HAMMER } from '../../packages/workers/src/bank-artisan/smithing';
 import { equipUsablePickaxeInPack, mineVisiblePack } from '../../packages/workers/src/gather/mining';
-import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
+import { fireMeleeWeapon, nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { castable, spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import { HAMMER_BUY_COINS, buyHammerAtStore, wireSite } from './bronze-wire';
 import { BRONZE_BAR, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, SUPERHEAT_MAGIC, mine, superheater, walk } from './smith-unlock';
@@ -64,12 +64,22 @@ export function treeGoals(bars: number, count: (id: number) => number) {
 /** The steel bars that the ores in the pack give. */
 export const steelCasts = (steel: number, iron: number, coal: number) => Math.min(steel, iron, Math.floor(coal / 2));
 
+/**
+ * The rows of the bank stop with the best melee weapon that the bank or the pack holds. The sweep of the Witch's House wields what the
+ * pack brings, and the adamant axe of the guild trip is not there yet.
+ */
+export function kitRows(keep: readonly PackKeepItem[], owned: readonly { id: number; count: number }[], worn: readonly { id: number; count: number }[], level: (skill: string) => number): PackKeepItem[] {
+    const weapon = fireMeleeWeapon([...owned, ...worn], level, { oneHanded: true });
+    return weapon === undefined || countById(worn, weapon) > 0 || keep.some(k => k.id === weapon) ? [...keep] : [...keep, { id: weapon, amount: 1 }];
+}
+
 async function bankKit(s: Session, keep: readonly PackKeepItem[]) {
     const start = s.tick();
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     if (!(await ensureBankOpen(s, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
     await depositPack(s);
-    await withdrawPackKeep(s as any, keep);
+    const worn = s.sdk.getEquipment().map(e => ({ id: e.id, count: 1 }));
+    await withdrawPackKeep(s as any, kitRows(keep, s.sdk.getState()?.bank?.items ?? [], worn, skill => s.sdk.getSkill(skill)?.baseLevel ?? 1));
     await s.bot.closeBank();
     return { kit: s.sdk.getInventory().length, ticks: s.tick() - start };
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { travelAllowed, loadTravel } from '../../packages/core/src/travel';
-import { NARNODE_SIDE, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, steelCasts, treeGoals } from './gnome-mine';
+import { NARNODE_SIDE, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, kitRows, steelCasts, treeGoals } from './gnome-mine';
 import { ADAMANTITE_ORE, ADAMANT_BAR, COAL, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { IRON_ORE } from './smith-unlock';
 
@@ -12,6 +12,13 @@ test('the trip asks for the ores of six steel bars and an adamant bar, less what
     expect(treeGoals(6, count({ [STEEL_BAR]: 4, [IRON_ORE]: 2, [COAL]: 5 }))).toEqual({ steel: 2, axe: 1, iron: 0, coal: 5, ore: 1 });
     expect(treeGoals(6, count({ [STEEL_BAR]: 6, [ADAMANTITE_ORE]: 1, [COAL]: 6 }))).toEqual({ steel: 0, axe: 1, iron: 0, coal: 0, ore: 0 });
     expect(treeGoals(6, count({ [STEEL_BAR]: 6, [ADAMANT_BAR]: 1 }))).toEqual({ steel: 0, axe: 0, iron: 0, coal: 0, ore: 0 });
+});
+
+test('the bank stop brings the best melee weapon for the Witch\'s House', () => {
+    const level = () => 60, keep = [{ id: 2132, amount: 1 }], owned = [{ id: 1351, count: 1 }, { id: 1353, count: 1 }, { id: 2132, count: 1 }];
+    expect(kitRows(keep, owned, [], level)).toEqual([...keep, { id: 1353, amount: 1 }]);
+    expect(kitRows(keep, owned, [{ id: 1357, count: 1 }], level)).toEqual(keep);
+    expect(kitRows(keep, [], [], level)).toEqual(keep);
 });
 
 test('a full pack casts only the steel bars that its ores give', () => {
