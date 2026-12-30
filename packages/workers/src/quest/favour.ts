@@ -157,3 +157,7 @@ export const FAVOUR_QUESTS: readonly string[] = ['Rune Mysteries Quest', 'Druidi
 export const FAVOUR_LEVELS: Readonly<Record<string, number>> = { Crafting: 25, Herblore: 18, Agility: 36, Smithing: 30 };
 /** favour_lamps.rs2: a lamp refuses a skill whose base level is under 30. */
 export const LAMP_MIN_LEVEL = 30;
+/** The XP of both lamps on a skill at the server rate of 25: 250,000 a lamp (extra:favour-lamps-runecraft). Slayer has rate 10. */
+export const LAMPS_XP = 500_000;
+/** The Runecraft XP that the lamps still bring: both before the end of the quest, and after it those that are not used. */
+export const lampXpToCome = (stage: number, multi: number): number => (stage < FAVOUR_COMPLETE ? 2 : lampsLeft(stage, multi)) * LAMPS_XP / 2;

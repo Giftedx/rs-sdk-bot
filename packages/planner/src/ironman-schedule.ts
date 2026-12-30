@@ -1678,6 +1678,8 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
+/** The Golem from the shore of Karamja to its last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898). */
+const GOLEM_TICKS = 904;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1687,26 +1689,29 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+/** A quest that no planner row has, played at the end of this row. */
+const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
+    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp }));
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
     ...row,
-    label: 'Loop C2: 3-Tick Fly Fishing and the fire at the Lumbridge river -> Fishing 99 and Cooking 99',
+    label: 'Loop C2: 3-Tick Fly Fishing and fires of its own at the Lumbridge river -> Fishing 99 and Cooking 99',
     place: 'lumbridge', minLevel: { fishing: 20, cooking: 25 }, requires: ['sea-slug'],
-    coins: { cost: 4412, source: 'extra:river-order-kit (hosted run 51752929176, seeds 7, 8 and 9): 20,708 coins before the kit and 16,296 after it, for the two boats to Port Sarim (60), the fly fishing rod and 596 feathers at Gerrant' },
+    coins: { cost: 4612, source: 'extra:river-order-kit at seeds 7, 8 and 9: 20,708 coins before the kit and 16,296 after it, for the two boats to Port Sarim (60), the fly fishing rod and 596 feathers at Gerrant (hosted run 51752929176), and 200 for the steel axe of Bob (hosted run 52640624325)' },
     train: {
         skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 },
         xpPerTick: {
-            floor: 211.87, realistic: 208.68, evidence: 'MEASURED',
-            source: "extra:river-order-kit, hosted lockstep run 51752929176: the fish step takes 4,036, 3,955 and 4,050 ticks at seeds 7, 8 and 9 from the Wizards' Tower, for 819,083 Fishing XP (74 to 99) and Cooking 30 to 99. Rate = train XP / (step ticks - 89 ticks of travel from Draynor to Lumbridge); realistic the pooled seeds, floor the best seed.",
+            floor: 204.72, realistic: 203.05, evidence: 'MEASURED',
+            source: "extra:river-order-kit, hosted lockstep run 52640624325: the fish step takes 4,096, 4,183 and 4,090 ticks at seeds 7, 8 and 9 from the Wizards' Tower, for 819,083 Fishing XP (74 to 99) and Cooking 30 to 99. Rate = train XP / (step ticks - 89 ticks of travel from Draynor to Lumbridge); realistic the pooled seeds, floor the best seed.",
         },
     },
     setupTicks: {
-        floor: 18, realistic: 20, evidence: 'MEASURED',
-        source: 'The kit on the way to Imp Catcher (hosted run 51752929176): the kit step and the Imp Catcher step of extra:river-order-kit take 370, 370 and 379 ticks, the Imp Catcher step of extra:river-order-plain 352, 352 and 354.',
+        floor: 30, realistic: 31, evidence: 'MEASURED',
+        source: 'The kit on the way to Imp Catcher (hosted runs 52640624325 and 52641524760): the kit step and the Imp Catcher step of extra:river-order-kit take 384, 387 and 384 ticks, the Imp Catcher step of extra:river-order-plain 354, 355 and 354.',
     },
     evidence: 'MEASURED',
-    source: 'extra:fish-cook-lumbridge-fire 4,143/4,068/4,102 ticks against extra:fish-cook-shilo-fire 4,277/4,246/4,216 at seeds 7/8/9 (hosted run 51752929176)',
+    source: 'extra:fish-cook-lumbridge-fire 4,125/4,127/4,130 ticks against extra:fish-cook-shilo-fire 4,265/4,135/4,283 at seeds 7/8/9 (hosted run 52640624325)',
 });
 /** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
@@ -1776,6 +1781,21 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             },
         },
     },
+    // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
+    'favour-runecraft': {
+        rows: {
+            'rc-fire-yanille': row => ({
+                ...row,
+                train: {
+                    ...row.train!,
+                    xpPerTick: {
+                        floor: 40.98, realistic: 40.63, evidence: 'MEASURED',
+                        source: 'extra:rc-row with the quest and both lamps inside (hosted run 52634466204, seeds 7, 8 and 9): 24,404, 24,575 and 24,366 ticks from Runecraft 1 to 99',
+                    },
+                },
+            }),
+        },
+    },
     // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
     'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and
@@ -1831,6 +1851,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // The Golem ends the last quest row: its XP comes after Crafting and Thieving 99, and one point moves the Quest Points board alone.
+    'the-golem': { rows: { 'fishing-contest': addQuest(1, GOLEM_TICKS, { crafting: 25_000, thieving: 25_000 }) } },
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
