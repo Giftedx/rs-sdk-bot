@@ -3,7 +3,7 @@ import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, emptySteps, inputsLeaveFirst, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, emptySteps, inputsLeaveFirst, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -1292,4 +1292,20 @@ test('buyFromShops asks no Fremennik seller before The Fremennik Trials is compl
     expect(sellerLocked(1282, flags('complete'))).toBe(false);
     expect(sellerLocked(873, flags('complete'))).toBe(true);
     expect(sellerLocked(571, null)).toBe(false);
+});
+
+test('with a full pack, the grain and the chickens of Eadgar\'s Ruse come after the potion, the chunks and the boots', () => {
+    // The grown stock lost in a death: two slots short beside the runes and the weapon.
+    const gathers = [
+        { id: 2116, count: 1, how: 'combine' as const }, { id: 1947, count: 10, how: 'pick' as const }, { id: 2138, count: 5, how: 'kill' as const },
+        { id: 590, count: 1, how: 'spawn' as const }, { id: 257, count: 1, how: 'identify' as const }, { id: 99, count: 1, how: 'combine' as const },
+        { id: 3105, count: 1, how: 'npc' as const },
+    ];
+    const none = () => false;
+    expect(bulkGathersLast(gathers, none).map((g) => g.id)).toEqual([1947, 2138]);
+    // Feathers stack, and a pass with bulk gathers only gains nothing.
+    expect(bulkGathersLast(gathers, (id) => id === 1947).map((g) => g.id)).toEqual([2138]);
+    expect(bulkGathersLast(gathers.filter((g) => g.count > 1), none)).toEqual([]);
+    // The herb of the potion is an input of another gather.
+    expect(bulkGathersLast([{ id: 227, count: 3, how: 'pick' }, { id: 99, count: 3, how: 'combine' }], none)).toEqual([]);
 });

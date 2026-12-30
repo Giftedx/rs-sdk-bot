@@ -1370,6 +1370,18 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
 }
+/** A gather of this many items that do not stack is a bulk gather. */
+const BULK_GATHER = 3;
+/**
+ * The gathers to do after all others when the inputs do not fit the pack: until then the small inputs become one potion, a
+ * bowl of chunks or worn boots, and leave their slots. Eadgar's Ruse with nothing in the bank needs 28 slots beside the
+ * runes and the weapon. An item that another gather uses up is not one of them.
+ */
+export function bulkGathersLast(gathers: readonly Gather[], stackable: (id: number) => boolean): Gather[] {
+    const used = new Set(gathers.flatMap((g) => [...(COMBINE_SOURCES[g.id] ?? []), ...(USE_SOURCES[g.id]?.uses ?? []), ...(NPC_SOURCES[g.id]?.needs ?? []).map((n) => n.id)]));
+    const bulk = gathers.filter((g) => (g.how === 'pick' || g.how === 'kill') && g.count >= BULK_GATHER && !stackable(g.id) && !used.has(g.id));
+    return bulk.length < gathers.length ? bulk : [];
+}
 // The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
 // so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
 // from Shantay at 6 coins each. A bucket spawn and the Falador fountain cost 156 to 236 ticks more (route-impact run

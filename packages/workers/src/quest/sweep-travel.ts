@@ -1251,6 +1251,12 @@ export async function leaveQuestGround(s: Session): Promise<{ ok: boolean; detai
     return { ok: true };
 }
 
+/** Mad Eadgar's cave, and the mountain between its mouth and the top door of the Troll Stronghold. */
+export const inEadgarCave = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 2 && p.worldX >= 2880 && p.worldX <= 2910 && p.worldZ >= 10060 && p.worldZ <= 10100;
+export const byEadgarCave = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 0 && p.worldX >= 2836 && p.worldX <= 2910 && p.worldZ >= 3661 && p.worldZ <= 3700;
+
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
@@ -1259,7 +1265,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     const onPlateau = (p: { worldX: number; worldZ: number; level: number }) =>
         p.level === 0 && p.worldX >= 2820 && p.worldX <= 2885 && p.worldZ >= 3596 && p.worldZ <= 3660;
     const p0 = pos();
-    if (!p0 || (!inCave(p0) && !onPlateau(p0))) return { ok: true };
+    if (!p0 || (!inCave(p0) && !onPlateau(p0) && !inEadgarCave(p0) && !byEadgarCave(p0))) return { ok: true };
     const walker = await sessionWalker(s);
     const corridor = async (pts: { x: number; z: number; level?: number; tol?: number }[], ticks = 120): Promise<{ ok: boolean; detail?: string }> => {
         const r = await walkPath(walker, pts, { maxTicks: ticks });
@@ -1275,6 +1281,28 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         }
         return done() ? { ok: true } : { ok: false, detail: `Troll Stronghold exit step failed: ${label}` };
     };
+    // Mad Eadgar's cave opens on the mountain, and the way down is through the stronghold (quest-eadgar.ts eadgarToL1).
+    if (inEadgarCave(pos()!)) {
+        const w = await corridor([{ x: 2893, z: 10073, level: 2, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Eadgar's cave exit approach: ${w.detail}` };
+        const out = await useLoc("Eadgar's cave exit", 3760, 2892, 10072, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!out.ok) return out;
+    }
+    // With the runes of a Falador Teleport the walker casts from the mountain. It knows no way down from there on foot.
+    const count = (id: number) => (st()?.inventory ?? []).filter((i) => i.id === id).reduce((n, i) => n + i.count, 0);
+    const casts = (accountOf(s).skills.magic ?? 1) >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
+    if (byEadgarCave(pos()!) && !casts) {
+        if ((pos()?.worldX ?? 0) >= 2880) {
+            const w = await corridor([{ x: 2887, z: 3662, level: 0, tol: 0 }]);
+            if (!w.ok) return { ok: false, detail: `Eadgar's rock approach: ${w.detail}` };
+            const rock = await useLoc("Eadgar's rock down", 3804, 2887, 3661, () => (pos()?.worldZ ?? 9999) < 3661);
+            if (!rock.ok) return rock;
+        }
+        const w = await corridor([{ x: 2841, z: 3689, level: 0, tol: 1 }], 200);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold door approach: ${w.detail}` };
+        const door = await useLoc('stronghold door', 3771, 2839, 3689, () => (pos()?.worldZ ?? 0) > 10000 && pos()?.level === 2);
+        if (!door.ok) return door;
+    }
     if (pos()?.level === 2 && inCave(pos()!)) {
         const w = await corridor([{ x: 2840, z: 10108, level: 2, tol: 1 }]);
         if (!w.ok) return { ok: false, detail: `Troll Stronghold l2 stairs approach: ${w.detail}` };

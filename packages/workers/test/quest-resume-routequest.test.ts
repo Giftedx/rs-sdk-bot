@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_RESUME, questEntry, resumeStart, ROUTEQUEST_MET, routequestJournalStage } from '../src/quest/resume';
-import { grottoWork, POUCH_SPAWN } from '../src/quest/prep-utils';
+import { grottoRestock, grottoWork, POUCH_SPAWN, POUCH_WAIT_TICKS } from '../src/quest/prep-utils';
 import { myrequeSickleNeeds } from '../src/quest/sweep-plan';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -105,4 +105,36 @@ test('the empty druid pouch lies in the grotto on both levels, and the quest tak
     expect(grottoWork({ blessed: true, silver: false, pouch: false })).toEqual({ bless: false, pouch: true });
     expect(grottoWork({ blessed: false, silver: true, pouch: false })).toEqual({ bless: true, pouch: true });
     expect(grottoWork({ blessed: true, silver: true, pouch: true })).toBeNull();
+});
+
+test('the grotto gives a lost kit again, also when another player took the pouch a moment ago', async () => {
+    const grotto = (kit: number[], pouchAt: number) => {
+        const pack = new Set(kit), log: string[] = [];
+        let tick = 0;
+        const q = {
+            has: (id: number) => pack.has(id), dialogOpen: () => false, converse: async () => true,
+            st: () => ({ groundItems: tick >= pouchAt ? [{ id: 2957, ...POUCH_SPAWN }] : [] }),
+            waitTicks: async (n: number) => { tick += n; },
+            useOnLoc: () => { pack.delete(2961); pack.add(2963); },
+            s: { direct: async (a: { type: string; itemId: number }) => { pack.add(a.itemId); } },
+            step: async (label: string, act: () => unknown, done: () => boolean, _ticks: number, tries: number) => {
+                for (let i = 0; i < tries && !done(); i++) await act();
+                if (!done()) throw Error(label);
+                log.push(label);
+            },
+        };
+        return { q, log, pack, ticks: () => tick };
+    };
+    const lost = grotto([2961], 100);
+    expect(await grottoRestock(lost.q, { id: 3520 })).toEqual({ bless: true, pouch: true });
+    expect(lost.log).toEqual(['bless the sickle', 'take the druid pouch']);
+    expect([[...lost.pack].sort(), lost.ticks()]).toEqual([[2957, 2963], 100]);
+    const whole = grotto([2963, 2958], 0);
+    expect(await grottoRestock(whole.q, { id: 3520 })).toBeNull();
+    expect(whole.log).toEqual([]);
+    // The respawn of the server: 100 ticks for an object that names no rate, fewer with more players.
+    const engine = join(REPO_ROOT, 'vendor/rs-sdk/server');
+    expect(readFileSync(join(engine, 'engine/src/cache/config/ObjType.ts'), 'utf8')).toMatch(/respawnrate = 100;/);
+    expect(readFileSync(join(engine, 'content/scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj'), 'utf8').split('[druid_pouch]')[0]).not.toMatch(/respawnrate/);
+    expect(POUCH_WAIT_TICKS).toBeGreaterThan(100);
 });
