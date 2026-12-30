@@ -2459,7 +2459,7 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     }
     let made = false, why: string | undefined;
     try {
-        const room = over > 0 ? () => depositPack(s, i => PLAIN_FOOD.includes(i.id)) : undefined;
+        const room = over > 0 ? () => depositPack(s, i => !PLAIN_FOOD.includes(i.id)) : undefined;
         if (!(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer amulet', room))) throw Error('withdrawal failed');
         made = await runAmuletTrip(s, plan.kind, to => walk(to, 1), s.tick() + 900);
         if (made) await equipBatchFastOrBot(s, [spec.product], { stop });
