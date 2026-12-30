@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pullFleetData, restoreAutostashes } from '../packages/fleet/src/fleet-worktree';
@@ -16,7 +16,12 @@ const SYNC_TEMPLATE_ENV = 'FLEET_SYNC_AS_TEMPLATE';
 const RECEIPT = 'fleet/receipts/xfer-1795731762768-1.from.json', OTHER_RECEIPT = 'fleet/receipts/xfer-1795731766838-1.from.json';
 const WITHDRAWN = 'fleet/orders/xfer-withdrawn.json';
 const CONFIG = (bare: boolean) => `[core]\n\trepositoryformatversion = 0\n\tbare = ${bare}\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n`;
-/** A repository on fleet-data whose commit "sync" holds two prepared receipts and an order. */
+// The stash list is shared with the code checkout: the entry of another repository stays, also when it holds a fleet/ path.
+const FOREIGN = 'On fleet-data: regenerated item-sources pre-launch';
+const BRANCH = join('refs', 'heads', 'fleet-data');
+const write = (repo: string, path: string, state: string) => writeFileSync(join(repo, path), `{"state":"${state}"}\n`);
+const read = (repo: string, path: string) => readFileSync(join(repo, path), 'utf8').replace(/\r/g, '');
+/** A repository on fleet-data. Its commit "sync" holds two prepared receipts and an order, its stash list the foreign entry. */
 type SyncTemplate = { root: string; repo: string };
 let ownedSyncTemplate: SyncTemplate | undefined;
 
@@ -25,12 +30,16 @@ function syncTemplate(): SyncTemplate {
     if (fromEnv) return JSON.parse(fromEnv) as SyncTemplate;
     if (!ownedSyncTemplate) {
         const root = mkdtempSync(join(tmpdir(), 'fleet-sync-as-tpl-')), repo = join(root, 'here');
-        syncGit(root, 'init', '-q', '-b', 'fleet-data', repo);
+        for (const dir of ['objects', 'refs/heads', 'logs/refs']) mkdirSync(join(repo, '.git', dir), { recursive: true });
+        writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/fleet-data\n');
         writeFileSync(join(repo, '.git', 'config'), CONFIG(false));
         for (const dir of ['receipts', 'orders']) mkdirSync(join(repo, 'fleet', dir), { recursive: true });
-        for (const path of [RECEIPT, OTHER_RECEIPT]) writeFileSync(join(repo, path), '{"state":"prepared"}\n');
+        for (const path of [RECEIPT, OTHER_RECEIPT]) write(repo, path, 'prepared');
         writeFileSync(join(repo, WITHDRAWN), '{}\n');
         syncGit(repo, 'add', '.'); syncGit(repo, 'commit', '-qm', 'sync');
+        write(repo, RECEIPT, 'foreign');
+        stashStore(repo, FOREIGN);
+        write(repo, RECEIPT, 'prepared');
         ownedSyncTemplate = { root, repo };
     }
     return ownedSyncTemplate;
@@ -52,7 +61,6 @@ const seedRepo = (dest: string, remote?: string) => {
     writeFileSync(join(dest, '.git', 'config'), `${CONFIG(false)}[remote "origin"]\n\turl = ${remote.replace(/\\/g, '/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
 };
 // These do the work of a git command without a process. On Windows the processes of the setup take most of the time.
-const BRANCH = join('refs', 'heads', 'fleet-data');
 const headOf = (repo: string) => readFileSync(join(repo, '.git', 'HEAD'), 'utf8').trim() === 'ref: refs/heads/fleet-data'
     ? readFileSync(join(repo, '.git', BRANCH), 'utf8').trim() : 'not on fleet-data';
 /** `git push` of fleet-data: the objects that the remote lacks, then its branch. */
@@ -60,108 +68,110 @@ const publish = (repo: string, remote: string) => {
     cpSync(join(repo, '.git', 'objects'), join(remote, 'objects'), { recursive: true, force: false });
     cpSync(join(repo, '.git', BRANCH), join(remote, BRANCH));
 };
+/** `git stash store -m <subject>` of a new stash commit with the changes of the worktree. The worktree keeps them. */
+const stashStore = (repo: string, subject: string) => {
+    const made = syncGit(repo, 'stash', 'create'), ref = join(repo, '.git', 'refs', 'stash');
+    const before = existsSync(ref) ? readFileSync(ref, 'utf8').trim() : '0'.repeat(40);
+    writeFileSync(ref, `${made}\n`);
+    appendFileSync(join(repo, '.git', 'logs', 'refs', 'stash'), `${before} ${made} t <t@localhost> 1700000000 +0000\t${subject}\n`);
+};
 /** `git stash list --format=%gs`: the subjects of the stash reflog, the newest first. */
 const stashSubjects = (repo: string) => {
     const log = join(repo, '.git', 'logs', 'refs', 'stash');
     return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').reverse().map(line => line.slice(line.indexOf('\t') + 1)) : [];
 };
 
+/** Runs a case in an empty folder, with the author that the git calls of fleet-worktree.ts take from the environment. */
+const inFolder = (play: (base: string) => void) => () => {
+    const base = mkdtempSync(join(tmpdir(), 'fleet-autostash-'));
+    const author = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' };
+    const saved = Object.keys(author).map(key => [key, process.env[key]] as const);
+    Object.assign(process.env, author);
+    try {
+        play(base);
+    } finally {
+        for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        rmSync(base, { recursive: true, force: true });
+    }
+};
+
 const AUTOSTASH_SETTLED = {
     id: 'autostash-settled',
     name: 'a settled receipt left in an autostash entry by a failed pull comes back, and newer content wins',
-    fn: () => {
-        // A pull that fails after `Created autostash` leaves the settled receipts in stash@{0}. The worktree and HEAD keep
-        // 'prepared', and the trade claims of both parties stay held.
-        const g = syncGit;
-        const base = mkdtempSync(join(tmpdir(), 'fleet-autostash-'));
-        const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
-        Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
-        try {
-            const remote = join(base, 'remote.git'), here = join(base, 'here');
-            seedRepo(here, remote);
-            const settled = join(here, RECEIPT), newer = join(here, OTHER_RECEIPT), gone = join(here, WITHDRAWN);
-            // Another repository's stash entry shares the list: it stays, also when it holds a fleet/ path.
-            const foreign = 'On fleet-data: regenerated item-sources pre-launch';
-            writeFileSync(settled, '{"state":"foreign"}\n');
-            g(here, 'stash', 'store', '-m', foreign, g(here, 'stash', 'create'));
-            for (const f of [settled, newer]) writeFileSync(f, '{"state":"settled"}\n');
-            rmSync(gone);
-            g(here, 'stash', 'store', '-m', 'autostash', g(here, 'stash', 'create'));
-            writeFileSync(settled, '{"state":"prepared"}\n'); writeFileSync(gone, '{}\n');
-            // A later sync commits a newer receipt of the second order.
-            writeFileSync(newer, '{"state":"failed"}\n'); g(here, 'commit', '-qam', 'sync 2'); publish(here, remote);
-            expect(readFileSync(settled, 'utf8').replace(/\r/g, '')).toBe('{"state":"prepared"}\n');
-            expect(pullFleetData(here).sort()).toEqual([WITHDRAWN, RECEIPT]);
-            expect(readFileSync(settled, 'utf8').replace(/\r/g, '')).toBe('{"state":"settled"}\n');
-            expect(readFileSync(newer, 'utf8').replace(/\r/g, '')).toBe('{"state":"failed"}\n');
-            expect(existsSync(gone)).toBe(false);
-            expect(stashSubjects(here)).toEqual([foreign]);
-            // Nothing is left to put back.
-            expect(restoreAutostashes(here)).toEqual([]);
-            // Another side rewrites a fleet/ path that this side changed too: the autostash apply conflicts. The newer
-            // commit keeps the path, the entry goes, and no conflict is left to stop the later syncs.
-            g(here, 'commit', '-qam', 'sync 3'); publish(here, remote);
-            const other = join(base, 'other');
-            cpSync(here, other, { recursive: true });
-            rmSync(join(other, '.git', 'refs', 'stash'), { force: true });
-            rmSync(join(other, '.git', 'logs', 'refs', 'stash'), { force: true });
-            writeFileSync(join(other, OTHER_RECEIPT), '{"state":"settled"}\n');
-            g(other, 'commit', '-qam', 'other side'); publish(other, remote);
-            writeFileSync(newer, '{"state":"reconcile"}\n');
-            expect(pullFleetData(here)).toEqual([]);
-            expect(headOf(here)).toBe(headOf(other));
-            expect(readFileSync(newer, 'utf8').replace(/\r/g, '')).toBe('{"state":"settled"}\n');
-            expect(g(here, 'diff', '--name-only', '--diff-filter=U')).toBe('');
-            expect(stashSubjects(here)).toEqual([foreign]);
-        } finally {
-            for (const [k, v] of [['GIT_AUTHOR_NAME', saved.name], ['GIT_AUTHOR_EMAIL', saved.email], ['GIT_COMMITTER_NAME', saved.cname], ['GIT_COMMITTER_EMAIL', saved.cemail]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
-            rmSync(base, { recursive: true, force: true });
-        }
-    },
+    // A pull that fails after `Created autostash` leaves the settled receipts in stash@{0}. The worktree and HEAD keep
+    // 'prepared', and the trade claims of both parties stay held.
+    fn: inFolder(base => {
+        const remote = join(base, 'remote.git'), here = join(base, 'here');
+        seedRepo(here, remote);
+        for (const path of [RECEIPT, OTHER_RECEIPT]) write(here, path, 'settled');
+        rmSync(join(here, WITHDRAWN));
+        stashStore(here, 'autostash');
+        write(here, RECEIPT, 'prepared'); writeFileSync(join(here, WITHDRAWN), '{}\n');
+        // A later sync commits a newer receipt of the second order.
+        write(here, OTHER_RECEIPT, 'failed'); syncGit(here, 'commit', '-qam', 'sync 2'); publish(here, remote);
+        expect(pullFleetData(here).sort()).toEqual([WITHDRAWN, RECEIPT]);
+        expect(read(here, RECEIPT)).toBe('{"state":"settled"}\n');
+        expect(read(here, OTHER_RECEIPT)).toBe('{"state":"failed"}\n');
+        expect(existsSync(join(here, WITHDRAWN))).toBe(false);
+        expect(stashSubjects(here)).toEqual([FOREIGN]);
+        // Nothing is left to put back.
+        expect(restoreAutostashes(here)).toEqual([]);
+    }),
+};
+
+const AUTOSTASH_CONFLICT = {
+    id: 'autostash-conflict',
+    name: 'a path that another side rewrites too keeps the newer commit, and the autostash entry goes',
+    // The autostash apply conflicts. No conflict is left to stop the later syncs.
+    fn: inFolder(base => {
+        const remote = join(base, 'remote.git'), here = join(base, 'here'), other = join(base, 'other');
+        seedRepo(here, remote);
+        seedRepo(other);
+        write(other, OTHER_RECEIPT, 'settled'); syncGit(other, 'commit', '-qam', 'other side'); publish(other, remote);
+        write(here, OTHER_RECEIPT, 'reconcile');
+        expect(pullFleetData(here)).toEqual([]);
+        expect(headOf(here)).toBe(headOf(other));
+        expect(read(here, OTHER_RECEIPT)).toBe('{"state":"settled"}\n');
+        expect(syncGit(here, 'diff', '--name-only', '--diff-filter=U')).toBe('');
+        expect(stashSubjects(here)).toEqual([FOREIGN]);
+    }),
 };
 
 const AUTOSTASH_TWO = {
     id: 'autostash-two',
     name: 'of two autostash entries that change one receipt, the newer one wins and both entries go',
-    fn: () => {
-        const g = syncGit;
-        const base = mkdtempSync(join(tmpdir(), 'fleet-autostash2-'));
-        const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
-        Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
-        try {
-            const here = join(base, 'here');
-            seedRepo(here);
-            const receipt = join(here, RECEIPT), other = join(here, OTHER_RECEIPT);
-            // The older entry holds 'reconcile' and a second receipt; the newer entry holds 'settled'.
-            writeFileSync(receipt, '{"state":"reconcile"}\n'); writeFileSync(other, '{"state":"settled"}\n');
-            g(here, 'stash', 'store', '-m', 'autostash', g(here, 'stash', 'create'));
-            writeFileSync(receipt, '{"state":"settled"}\n'); writeFileSync(other, '{"state":"prepared"}\n');
-            g(here, 'stash', 'store', '-m', 'autostash', g(here, 'stash', 'create'));
-            writeFileSync(receipt, '{"state":"prepared"}\n');
-            expect(restoreAutostashes(here).sort()).toEqual([RECEIPT, OTHER_RECEIPT]);
-            expect(readFileSync(receipt, 'utf8').replace(/\r/g, '')).toBe('{"state":"settled"}\n');
-            expect(readFileSync(other, 'utf8').replace(/\r/g, '')).toBe('{"state":"settled"}\n');
-            expect(stashSubjects(here)).toEqual([]);
-        } finally {
-            for (const [k, v] of [['GIT_AUTHOR_NAME', saved.name], ['GIT_AUTHOR_EMAIL', saved.email], ['GIT_COMMITTER_NAME', saved.cname], ['GIT_COMMITTER_EMAIL', saved.cemail]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
-            rmSync(base, { recursive: true, force: true });
-        }
-    },
+    fn: inFolder(base => {
+        const here = join(base, 'here');
+        seedRepo(here);
+        // The older entry holds 'reconcile' and a second receipt; the newer entry holds 'settled'.
+        write(here, RECEIPT, 'reconcile'); write(here, OTHER_RECEIPT, 'settled');
+        stashStore(here, 'autostash');
+        write(here, RECEIPT, 'settled'); write(here, OTHER_RECEIPT, 'prepared');
+        stashStore(here, 'autostash');
+        write(here, RECEIPT, 'prepared');
+        expect(restoreAutostashes(here).sort()).toEqual([RECEIPT, OTHER_RECEIPT]);
+        for (const path of [RECEIPT, OTHER_RECEIPT]) expect(read(here, path)).toBe('{"state":"settled"}\n');
+        expect(stashSubjects(here)).toEqual([FOREIGN]);
+    }),
 };
 
-if (syncChildCase === AUTOSTASH_TWO.id) {
+// The git calls block their process, so on Windows two of the cases run in processes of their own beside the first.
+const CHILD_CASES = [AUTOSTASH_CONFLICT, AUTOSTASH_TWO];
+const childCase = CHILD_CASES.find(c => c.id === syncChildCase);
+
+if (childCase) {
     afterAll(() => { cleanupSyncTemplate(); });
-    test(AUTOSTASH_TWO.name, AUTOSTASH_TWO.fn, 30_000);
+    test(childCase.name, childCase.fn, 30_000);
 } else if (process.platform === 'win32') {
     const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
-    let prelaunched: Promise<{ code: number; combined: string }> | undefined;
+    const prelaunched = new Map<string, Promise<{ code: number; combined: string }>>();
     const hasNameFilter = process.argv.some(a => a === '-t' || a === '--test-name-pattern' || a.startsWith('-t=') || a.startsWith('--test-name-pattern='));
 
-    const spawnAutostashTwo = async (): Promise<{ code: number; combined: string }> => {
+    const spawnCase = async (id: string): Promise<{ code: number; combined: string }> => {
         const tpl = syncTemplate();
         const spawned = Bun.spawn([process.execPath, 'test', '--timeout', '30000', import.meta.path], {
             cwd: resolve(import.meta.dir, '..'),
-            env: { ...process.env, FLEET_SYNC_AS_CASE: AUTOSTASH_TWO.id, [SYNC_TEMPLATE_ENV]: JSON.stringify(tpl) },
+            env: { ...process.env, FLEET_SYNC_AS_CASE: id, [SYNC_TEMPLATE_ENV]: JSON.stringify(tpl) },
             stdout: 'pipe', stderr: 'pipe', windowsHide: true,
         });
         activeChildren.add(spawned);
@@ -178,7 +188,7 @@ if (syncChildCase === AUTOSTASH_TWO.id) {
     beforeAll(() => {
         if (hasNameFilter) return;
         syncTemplate();
-        prelaunched = spawnAutostashTwo();
+        for (const { id } of CHILD_CASES) prelaunched.set(id, spawnCase(id));
     });
 
     afterAll(async () => {
@@ -195,14 +205,15 @@ if (syncChildCase === AUTOSTASH_TWO.id) {
     });
 
     test.concurrent(AUTOSTASH_SETTLED.name, AUTOSTASH_SETTLED.fn, 30_000);
-    test.concurrent(AUTOSTASH_TWO.name, async () => {
-        const { code, combined } = await (prelaunched ?? spawnAutostashTwo());
-        expect({ code, output: code ? combined : '' }).toEqual({ code: 0, output: '' });
-        expect(combined).toMatch(/\b1 pass\b/);
-        expect(combined).toMatch(/\b0 fail\b/);
-    }, 60_000);
+    for (const { id, name } of CHILD_CASES) {
+        test.concurrent(name, async () => {
+            const { code, combined } = await (prelaunched.get(id) ?? spawnCase(id));
+            expect({ code, output: code ? combined : '' }).toEqual({ code: 0, output: '' });
+            expect(combined).toMatch(/\b1 pass\b/);
+            expect(combined).toMatch(/\b0 fail\b/);
+        }, 60_000);
+    }
 } else {
     afterAll(() => { cleanupSyncTemplate(); });
-    test(AUTOSTASH_SETTLED.name, AUTOSTASH_SETTLED.fn, 30_000);
-    test(AUTOSTASH_TWO.name, AUTOSTASH_TWO.fn, 30_000);
+    for (const { name, fn } of [AUTOSTASH_SETTLED, ...CHILD_CASES]) test(name, fn, 30_000);
 }
