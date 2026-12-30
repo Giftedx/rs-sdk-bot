@@ -194,7 +194,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'attack-pvp-scim': { script: 'scripts/attack-specialist.ts', board: 'attack', kit: MELEE_PVP_SCIM_KIT, env: { VARIANT: 'pvp', WEAPON_ID: '1333' }, swingMode: 'normal' },
     strength: { script: 'scripts/strength-specialist.ts', board: 'strength', kit: STRENGTH_SPECIALIST_KIT, env: {} },
     'strength-scim': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' }, swingMode: 'normal' },
-    'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1', ROUTE_STEP_LOG: '1' }, swingMode: 'normal' },
+    'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1' }, swingMode: 'normal' },
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
     'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
