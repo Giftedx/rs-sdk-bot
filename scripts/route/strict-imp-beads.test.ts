@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { chooseImp, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+import { chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
 
 test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
     const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
@@ -21,6 +21,13 @@ test('the hunt goes on with the imp that a hit teleported away, and leaves the i
     expect(chooseImp([other])).toBeUndefined();
     // Eight hitpoints at 4 XP each and the server's rate: each kill in the records gives 800.
     expect(IMP_KILL_XP).toBe(800);
+});
+
+test('a standing account clicks again after a teleport at once, and beside an imp only when no swing comes', () => {
+    expect(fightStalled(12, 1, 1)).toBe(true);
+    expect(fightStalled(12, 0, 0)).toBe(false);
+    expect(fightStalled(1, 4, 9)).toBe(false);
+    expect(fightStalled(1, 6, 9)).toBe(true);
 });
 
 test('the spawns of a camp are the lines that follow each other in its map file', () => {

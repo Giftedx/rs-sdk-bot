@@ -111,6 +111,13 @@ export function chooseImp<T extends { index: number; distance: number; inCombat?
     return imps.filter(n => n.index === own || !n.inCombat).sort((a, b) => ticks(a) - ticks(b))[0];
 }
 
+// The bronze sword swings each 4 ticks. After a click that the server refused, the account stood 44 ticks beside an
+// imp (hosted bench 52690724957).
+export const SWING_LATE_TICKS = 6;
+/** Whether a standing account must click its imp again: the imp teleported away, or no swing came for `quiet` ticks. */
+export const fightStalled = (distance: number, quiet: number, ticks: number): boolean =>
+    (distance > 2 && ticks >= 1) || quiet >= SWING_LATE_TICKS;
+
 /** The spawns beside `camp` that follow each other in one map file. The server gives their NPCs following indices. */
 export function spawnRun<T extends { x: number; z: number; src: string }>(all: readonly T[], camp: T, reach: number): T[] {
     const at = (t: T) => { const m = /^(.*):(\d+)$/.exec(t.src); return { file: m?.[1], line: Number(m?.[2]) }; };
@@ -332,7 +339,7 @@ if (import.meta.main) {
                 continue;
             }
             if (own !== imp.index) { fights++; own = imp.index; fightXp = meleeXp(); }
-            let stood = here();
+            let stood = here(), quietFrom = 0;
             const gone = () => !(st()?.nearbyNpcs ?? []).some((n: any) => n.index === imp.index);
             let brokenIdle = 0;
             for (let ft = 0; ft < 45; ft++) {
@@ -356,7 +363,8 @@ if (import.meta.main) {
                 // A hit teleported the imp away, and the account stands (imp.rs2: 1 hit in 10).
                 const moved = tiles(stood, here()) > 0;
                 stood = here();
-                if (cur.distance > 2 && ft >= 1 && !moved) break;
+                if (st()?.player?.animId !== -1 || moved) quietFrom = ft;
+                if (!moved && fightStalled(cur.distance, ft - quietFrom, ft)) break;
                 if (ft >= 2 && (cur.reachable === false || (!cur.inCombat && st()?.player?.targetIndex !== imp.index && cur.distance > 2))) {
                     if (++brokenIdle >= 2) break;
                 } else {
