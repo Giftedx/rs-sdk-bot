@@ -24,7 +24,7 @@
 //        bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> --cut-die <run-module arguments>
 //   --cut-die    the account dies at the cut tick: one lethal hit, and the server's own death script takes the goods
 //                (POST /die/<account> of save-endpoint.ts). The row goes on as it does live, and an entry that fails is
-//                entered again, up to DIE_AGAIN times. ROW_DIED has the place, the goods held there and the goods owned at the end
+//                entered again, up to DIE_AGAIN times, but not one that ended with "died in". ROW_DIED has the place, the goods held there and the goods owned at the end
 //   --die-how    again:<n>: a second death n ticks after the first one, which ends the entry. player: another player kills the
 //                account, at its first tick in the Wilderness from the cut tick on (SIM_LIVE_CROWD=1). stuck: the item recovery of
 //                the first entry never ends, so the stop limit logs the account out
@@ -48,6 +48,14 @@ const RUN_MODULE = 'scripts/ironman-live-run/run-module.ts';
 const FIRST = '--first-entry';
 /** The controller enters a failed row again. */
 const DIE_AGAIN = 2;
+
+/**
+ * True when a death ended the entry of a row (row-death.ts endStepDeath). Live enters such a row again only with a repair
+ * mark (fleet live-repair.ts, kind `died`), so the play stops there too. A planned second death and a planned killer end the
+ * entry by design, and those plays show what the row does after the mark.
+ */
+export const endedByDeath = (lines: readonly string[], how?: DieHow): boolean =>
+    how?.kind !== 'again' && how?.kind !== 'player' && lines.some(l => /^RESULT fail Error: died in plan-/.test(l));
 
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
 export const CUT_GAP_TICKS = 120;
@@ -442,7 +450,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         // The entry begins at `played - away`, on the clock of the live ticks.
         for (const [i, h] of (first?.hp ?? []).entries()) { hp[played - away + i] = h; near[played - away + i] = first!.near[i] ?? 0; }
         const runs = tries.attacks.length ? await attack() : [], struck = runs.filter(r => r.end).length > answered;
-        const retry = !!first && !first.raised && !struck && code !== 0 && !stop && left > 0, again = retry || !!first && (first.raised || code !== 0 && struck);
+        const retry = !!first && !first.raised && !struck && code !== 0 && !stop && left > 0 && !endedByDeath(lines, cut.how), again = retry || !!first && (first.raised || code !== 0 && struck);
         if (retry) left--;
         // Only the entry that ends the row speaks to the receipt check.
         for (const line of lines) console.log(again ? firstEntryLine(line) : line);
