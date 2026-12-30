@@ -1,29 +1,24 @@
-// Practice only: a stage that stands in front of an open page, as the live stage before the boss of Haunted Mine did. It
-// runs through runInProcessStage of the live runner with the gameplay settings of a solo row, and stallRerunsOf decides on
-// the next play, as in the runner. Round 1 stands in the first play only: the second play answers the page and ends the
-// stage. Round 2 stands in each play: the stage stops after the second one.
+// Practice only: a stage whose step (stall-rerun-step.ts) stands in front of an open page. It runs through
+// runInProcessStage of the live runner with the gameplay settings of a solo row, and stallRerunsOf decides on the next
+// play, as in the runner. Round 1 stands in the first play only: the second play answers the page and ends the stage.
+// Round 2 stands in each play: the stage stops after the second one.
 // Usage: bun scripts/measure/stall-rerun.ts <bot>
 import { join, resolve } from 'node:path';
-import type { Session } from '../../packages/core/src/inprocess';
-import { waitTicks } from '../../packages/core/src/ticks';
 import { runInProcessStage } from '../ironman-live-run/live-runner';
+import { runStepInProcess } from '../ironman-live-run/plan-row-live';
 import { ROW_STALL_TICKS, stageGameplay } from '../ironman-live-run/plan-stages';
+import type { RunnerContext } from '../ironman-live-run/session-safety';
 import { stallRerunsOf, type StageDef } from '../ironman-live-run/stage-receipt';
 
 let stands = 0;
 
-/** The stage: it talks to the Cook and, while `stands` is above 0, does not answer his first page. */
-export async function run(ctx: { openBot(): Promise<Session>; settle(sessions: Session[], ok: boolean, detail: string): Promise<unknown> }, o: { onLine?: (line: string) => void } = {}): Promise<void> {
-    const s = await ctx.openBot();
-    const open = () => !!s.sdk.getDialog()?.isOpen;
-    const cook = s.sdk.getState()?.nearbyNpcs.find(n => /^cook$/i.test(n.name)), talk = cook?.optionsWithIndex.find(o => /talk/i.test(o.text));
-    if (!cook || !talk) throw Error('no Cook in view');
-    await s.direct({ type: 'interactNpc', npcIndex: cook.index, optionIndex: talk.opIndex, reason: 'SDK' });
-    for (let i = 0; i < 20 && !open(); i++) await waitTicks(s, 1);
-    if (!open()) throw Error('the Cook opened no page');
-    if (stands > 0) { stands--; o.onLine?.(`MILESTONE stand from ${s.tick()}`); while (true) await waitTicks(s, 1); }
-    for (let i = 0; i < 60 && open(); i++) { if (!s.sdk.getDialog()?.isWaiting) void s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
-    await ctx.settle([s], !open(), 'the page is answered');
+/** The stage: one step in the step host of the plan rows. It fails as a plan row does (plan-row-live.ts runStep). */
+export async function run(ctx: RunnerContext, opts: { onLine?: (line: string) => void } = {}): Promise<void> {
+    const mode = stands > 0 ? 'stand' : 'answer';
+    stands = Math.max(0, stands - 1);
+    const step = { script: 'scripts/measure/stall-rerun-step.ts', args: [mode], env: {}, text: `stall-rerun-step ${mode}` };
+    const { result } = await runStepInProcess({ account: ctx.account, step, open: ctx.openBot, out: opts.onLine });
+    if (!/^RESULT ok\b/.test(result)) throw Error(`PLAN_ROW_STEP_FAILED stall-rerun: ${step.text}: ${result.slice(0, 200)}`);
 }
 
 if (import.meta.main) {
