@@ -172,6 +172,25 @@ describe('a player sells to the shelf between the state and the purchase', () =>
         } finally { run.end(); }
     });
 
+    test('a ledger over the budget still lets the account buy at the normal price', async () => {
+        const alone = store({ players: [], saving: 949 }), seen = store({ saving: 949, sales: { 1: 200 } });
+        try {
+            expect((await alone.all([10, 10])).every(r => r.success)).toBe(true);
+            expect(alone.held()).toBe(20);
+            expect(alone.server()).toBe(949);
+            // 36 gp is the worst saving of one law, and 51 gp are left: one unit goes, and the race cannot end the status.
+            const replies = await seen.all([10]);
+            expect(seen.server()).toBeLessThanOrEqual(1_000);
+            expect(seen.held()).toBe(1);
+            expect(replies).toHaveLength(1);
+        } finally { alone.end(); seen.end(); }
+        const full = store({ saving: 990 });
+        try {
+            expect(full.buy(1).success).toBe(false);
+            expect(full.sent).toEqual([]);
+        } finally { full.end(); }
+    });
+
     test('a player in view who sells nothing costs a few ticks, and the whole amount comes', async () => {
         const run = store();
         try {

@@ -121,7 +121,8 @@ export function judgeIronmanShopBuy(
     const base = rule.stock.get(row.debugname);
     if (base === undefined || base <= 0) return { ok: false, why: 'unstocked', detail: `${rule.inv} does not stock ${row.debugname} by default` };
     const saving = overstockAdvantage(row.cost, rule, base, item.count, amount);
-    if (spent + saving > budget) {
+    // A buy with no saving adds nothing to the server's count, so a ledger over the budget does not stop it.
+    if (saving > 0 && spent + saving > budget) {
         return { ok: false, why: 'saving-budget', detail: `${row.debugname} at ${rule.inv}: saving ${saving} gp on ${spent} gp spent passes ${budget} gp` };
     }
     return { ok: true, inv: rule.inv, saving };
@@ -251,6 +252,13 @@ export function attachIronmanShopGuard(
             // those. A click at an empty shelf must be in when the unit restocks, so it never waits.
             if (part === 0 && (item.count <= 0 || !open.some(b => b.id === item.id))) part = 1;
             if (part === 0) return { sent: 0 };
+            // A ledger over the budget shows that a player filled a shelf before. A unit that can pass the limit is
+            // then refused until no player is in view.
+            if (spent > IRONMAN_SHOP_ADVANTAGE_BUDGET_GP && !fits(part)) {
+                const detail = `${row.debugname} at ${rule.inv}: a player is in view and ${spent} gp of ${IRONMAN_SHOP_ADVANTAGE_LIMIT_GP} gp are spent`;
+                log(`IRONMAN_SHOP_BLOCKED ${JSON.stringify({ why: 'saving-budget', detail, spent })}`);
+                return { sent: 0, reply: refused(`Iron Man shop guard: ${detail}`) };
+            }
         }
         const verdict = item
             ? judgeIronmanShopBuy(rules, shelf, item, part, spent, items)
