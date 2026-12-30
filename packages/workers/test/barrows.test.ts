@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BARROWS_KIT, combatKitTotals, validateCombatKit } from '../src/combat/trip-kit';
-import { doseDue, mustLeave, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
+import { classifyRawWorkerExit } from '../../brain/src/outcome-classifier';
+import { barrowsResultText, doseDue, mustLeave, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
 
 const CONTENT = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
 const read = (p: string) => readFileSync(resolve(CONTENT, p), 'utf8');
@@ -140,4 +141,14 @@ test('the bench run with Karil in the tunnel is one that the server can deal', (
     expect(run).toMatchObject({ tunnel: 'karil', ladder: 'a', collapsing: false, puzzleSolved: false });
     expect([...run.locked].sort()).toEqual(['b', 'c', 'd', 'i', 'j', 'l']);
     expect(tunnelRoute('a', 'chest', run.locked)).not.toBeNull();
+});
+
+test('the controller reads a trip without food as a missing supply, and a chest as one unit', () => {
+    const fight = { hpLost: 90, foods: 11, hpMin: 18, supplies: { 562: -24 }, loot: {}, ammoUsed: 14, failure: '' };
+    const early = barrowsResultText({ ticks: 550, failure: 'combat incomplete', banked: true, result: { ...fight, ok: false, chests: [], reason: 'out of food' } });
+    const exit = { activityId: 'combat:barrows', account: 'CombatTester', reason: early, durationMs: 220_000 };
+    expect(classifyRawWorkerExit({ ...exit, exitCode: 1, status: 'fail', stdout: `RESULT fail ${early}` }).kind).toBe('missing_supply');
+    const full = barrowsResultText({ ticks: 1441, failure: '', banked: true, result: { ...fight, ok: true, chests: [{ ticks: 838 }], reason: 'out of food' } });
+    expect(full).toContain('chests=1 units=1 ticks=1441 per=838');
+    expect(classifyRawWorkerExit({ ...exit, reason: full, exitCode: 0, status: 'ok', stdout: `RESULT ok ${full}` }).kind).toBe('target_met');
 });

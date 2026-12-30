@@ -660,6 +660,17 @@ export async function runBarrowsJob(s: CombatSession, o: { chests: number; cap: 
     return combatTrip(s, 'barrows', tripStop => run(() => tripStop() || o.stop()), { cap: o.cap, stop: o.stop });
 }
 
+/** The text of the RESULT line. The controller reads only this line: `units` is its count, and a run without food has to
+ *  name the missing supply, or the controller takes it for a defect of the worker. */
+export function barrowsResultText(result: { ticks?: number; failure?: string; banked?: boolean; result?: unknown }): string {
+    const r = (result.result ?? result) as Partial<Awaited<ReturnType<typeof runBarrows>>>;
+    const failure = result.failure ? ` failure=${result.failure}` : '';
+    if (!r.chests) return `barrows chests=0${failure}`;
+    // The status file cuts the line at 300 characters.
+    const missing = r.reason === 'out of food' && !r.chests.length ? 'missing supply: food ' : '';
+    return `barrows chests=${r.chests.length} units=${r.chests.length} ${missing}ticks=${result.ticks} per=${r.chests.map(c => c.ticks).join('/')} foods=${r.foods} ammoUsed=${r.ammoUsed} supplies=${JSON.stringify(r.supplies)} hpMin=${r.hpMin} banked=${result.banked ?? '-'} loot=${JSON.stringify(r.loot)} reason=${r.reason}${failure}`;
+}
+
 export async function runBarrowsCli(args: readonly string[], env: Record<string, string | undefined> = process.env) {
     const name = args[0];
     if (!name) throw Error('account required');
@@ -672,11 +683,7 @@ export async function runBarrowsCli(args: readonly string[], env: Record<string,
     try {
         const result = await runBarrowsJob(s, { chests: Number(env.CHESTS ?? 1), cap: Number(env.CAP ?? args[1] ?? 5000), stop: () => stopped || isStopFilePresent(name) }, env);
         console.log('BARROWS_RESULT ' + JSON.stringify(result));
-        const r = ('result' in result ? result.result : result) as Partial<Awaited<ReturnType<typeof runBarrows>>> | undefined;
-        const line = r?.chests
-            ? `barrows chests=${r.chests.length} ticks=${result.ticks} per=${r.chests.map(c => c.ticks).join('/')} foods=${r.foods} ammoUsed=${r.ammoUsed} supplies=${JSON.stringify(r.supplies)} hpMin=${r.hpMin} banked=${'banked' in result ? result.banked : '-'} loot=${JSON.stringify(r.loot)} reason=${r.reason}`
-            : 'barrows chests=0';
-        await finish([s], result.ok, line + (result.failure ? ` failure=${result.failure}` : ''));
+        await finish([s], result.ok, barrowsResultText(result));
     } catch (e) {
         await finish([s], false, String(e));
     }

@@ -504,6 +504,7 @@ Ranged it adds is not needed at that point.
   floor of the session acts (`mustLeave`), because the escape of the floor ends the job in the square. **Evidence (the same
   hosted run as the first claim, seeds 7 to 16, an account with 70 Hitpoints and Defence 45, which is too weak for a
   chest).** All ten trips banked without a chest and without a death, in 550 to 1,030 ticks. The lowest hitpoints are 18.
+  The controller reads such a trip as a missing supply (`barrowsResultText`).
 - **Estimate: coins a tick.** By the roll table in `barrows_chest.rs2` at the measured potentials, a chest holds 75 death,
   287 mind, 123 chaos and 38 blood runes and 1,130 coins. The table takes this chest, sells into the present bids by their
   depth, and takes off the 5% tax and the supplies at asks, with a full potion in 1 of 6 trips. Death runes have bids for
