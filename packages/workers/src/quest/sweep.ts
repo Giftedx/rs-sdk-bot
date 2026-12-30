@@ -190,6 +190,7 @@ import {
     scorpionShopBeforeBank,
     wydinBeforeBank,
     merlinBaker,
+    REPEAT_CASTS,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
     stageQuestTeleRunes,
@@ -2361,6 +2362,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).
                     : quest === 'grandtree' ? { pack: pack(), bank: rows(), melee, reserve: fenkRuneHolds(baseLevel('Magic'), { QUEST_CHAIN_NEXT: process.env.QUEST_CHAIN_NEXT }) }
+                    : REPEAT_CASTS[quest] ? { pack: pack(), bank: rows(), reserve: new Map() }
                     : quest === 'scorpion' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')),
                         gliders: questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete' } : undefined);
             const lawBuyable = lawShopCanSupply(

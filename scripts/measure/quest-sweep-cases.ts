@@ -2696,6 +2696,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, equipment: [], bank: [{ id: 1333, count: 1 }],
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
+    // The quests that cast one teleport more than once (sweep-plan.ts REPEAT_CASTS), from a bank with 30 laws or only one.
+    ...([['rj', 3185, 3436], ['fluffs', 3185, 3436], ['fishingcompo', 2946, 3368]] as const).flatMap(([quest, x, z]) => ([30, 1] as const).map((laws): BenchCase => {
+      const { inventory = [], coins = 0, ...preset } = PRESETS[`quest_${quest}`]!, runes: readonly number[] = [563, 556, 554, 555];
+      return { key: `extra:sweep-${quest}-laws-${laws}`, script: 'scripts/aio-quester.ts', preset: `quest_${quest}`, scriptArgs: ['sweep', quest], timeoutMs: 600_000,
+        presetConfig: { ...preset, position: { x, z, level: 0 }, coins: 0, inventory: [], bank: [...inventory.filter(i => !runes.includes(i.id)), { id: 563, count: laws }, { id: 556, count: 200 },
+          { id: 554, count: 40 }, { id: 555, count: 40 }, { id: 995, count: coins + 1000 }, { id: 329, count: 40 }] },
+        pass: s => ok(s) && /^MILESTONE (6|100) /m.test(s) };
+    })),
     ...FAVOUR_CASES,
   ];
 }

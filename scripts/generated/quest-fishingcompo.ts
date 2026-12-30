@@ -7,7 +7,8 @@
 // areas/area_seers/scripts/mcgrubors_wood.rs2, quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2,
 // hemenster_fishing.rs2 (a red vine worm at the pipes spot gives a giant carp, :26-36).
 import { openQuest } from './quest-lib';
-import { returnFishingContestTrophy } from '../../packages/workers/src/quest/helpers';
+import { CAMELOT_CAST, returnFishingContestTrophy } from '../../packages/workers/src/quest/helpers';
+import { castRunes } from '../../packages/workers/src/quest/barcrawl';
 
 const DWARF = { x: 2820, z: 3487 };
 const RAILING = { id: 51, x: 2662, z: 3500 };              // mcgruborlooserailing (west wall of its tile)
@@ -27,6 +28,8 @@ try {
     // 1 has the pass (the contest from McGrubor's Wood on), 4 has the trophy (the dwarf alone). 2 and 3 stand inside the
     // contest: 2 has the place beside the willow, 3 the place beside the pipes.
     const FROM = q.stageFrom('FC_FROM');
+    // The trophy leg saves more ticks than the way to the wood, so a pack with one set keeps it.
+    q.keepForQuest(castRunes([CAMELOT_CAST.comp]));
 
     if (FROM < 1) {
         // 1. The dwarf: the friend chain gives the pass and sets 1 (mountain_dwarf.rs2:8-71).
@@ -43,6 +46,7 @@ try {
     }
     // A run that goes on at 1 starts outside the railing (resume.ts), and one that holds the worm has nothing left in the wood.
     if (FROM < 2 && !q.has(ITEM.worm)) {
+        if (FROM < 1) await q.spareCast('camelot teleport wood', CAMELOT_CAST.comp, CAMELOT_CAST, { x: 2731, z: 3484 });
         await q.walk('to railing', [...(FROM < 1 ? [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }] : []), { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
         const inWood = () => (q.pos()?.worldX ?? 0) >= RAILING.x;
         await q.step('railing in', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), inWood, 8, 4);
@@ -97,7 +101,8 @@ try {
         await q.converse([], () => !q.dialogOpen(), 15);
         q.milestone(4);
 
-        // 6. Leave through Morris's gate, then return the trophy without a spell prerequisite.
+        // 6. Leave through Morris's gate, then return the trophy: a cast when the pack has the runes, else on foot.
+        q.keepForQuest();
         await returnFishingContestTrophy(q);
     }
     // The dwarf takes the trophy and queues completion (mountain_dwarf.rs2:91-101).

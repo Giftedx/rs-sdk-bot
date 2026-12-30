@@ -97,6 +97,10 @@ export function hasNoTeleportCargo(count: (id: number) => number): boolean {
     return NO_TELEPORT_CARGO_IDS.some(id => count(id) > 0);
 }
 
+/** The count of each item above the counts that a later step keeps (quest-lib keepForQuest). */
+export const countAboveKeep = (count: (id: number) => number, keep?: ReadonlyMap<number, number>) => (id: number): number =>
+    Math.max(0, count(id) - (keep?.get(id) ?? 0));
+
 export function castable(
     comp: string,
     count: (id: number) => number,

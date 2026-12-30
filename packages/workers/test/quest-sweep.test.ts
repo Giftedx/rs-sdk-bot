@@ -801,6 +801,18 @@ test('Clock Tower leaves the boats when the pack pays the Ardougne Teleport',()=
  expect(packSpellNear(acct({questStages:{},unlocks:[]}),start)).toBe(false);
 });
 
+test('a spare Camelot cast takes the trophy to the dwarf past every waypoint of the way on foot',async()=>{
+ let player={worldX:2642,worldZ:3444,level:0};
+ const walks:PathPoint[][]=[],casts:string[]=[];
+ await returnFishingContestTrophy({
+  pos:()=>player,dash:async()=>{},locAt:()=>undefined,opLoc:async()=>{player={worldX:2643,worldZ:3442,level:0};},
+  step:async(_label,act)=>{await act();},walk:async(_label,points)=>{walks.push(points);},
+  spareCast:async(_label,comp,landing,dest)=>{casts.push(comp);expect(landing).toMatchObject({x:2757,z:3478});expect(dest).toMatchObject({x:2820,z:3487});return true;},
+ });
+ expect(casts).toEqual(['magic:camelot_teleport']);
+ expect(walks).toEqual([[{x:2820,z:3487,tol:2}]]);
+});
+
 test('Magic1 trophy holder leaves the controlled contest gate before walking to the west dwarf',async()=>{
  let player={worldX:2642,worldZ:3444,level:0},cross=true;
  const actions:string[]=[];
@@ -3927,6 +3939,39 @@ test('stageQuestTeleRunes stages the Varrock Teleports of The Grand Tree from ow
     expect(staged(44, 24, runes(86, 0, 169)).size).toBe(0);
     expect(staged(44, 0, runes(0, 31, 169)).size).toBe(0);
     expect(staged(24, 24, runes(86, 31, 169)).size).toBe(0);
+});
+
+test('a quest that casts one teleport more than once stages each cast that spendable laws and owned runes cover', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const staged = (quest: string, magic: number, laws: number, owned: [number, number, number]) => {
+        const base = new Map<number, number>(), food = needs(presetFor(quest), true, quest);
+        const bank = [563, 556, 554].map((id, i) => ({ id, count: owned[i]! }));
+        // No coins: an owned rune costs none.
+        stageQuestTeleRunes(quest, magic, laws, 0, base, food, { pack: [], bank, reserve: new Map() });
+        return { base: Object.fromEntries(base), laws: (base.get(563) ?? 0) + (food.get(563) ?? 0) };
+    };
+    expect(staged('fluffs', 43, 9, [9, 50, 5])).toEqual({ base: { 563: 2, 556: 6, 554: 2 }, laws: 2 });
+    expect(staged('rj', 43, 9, [9, 50, 5])).toEqual({ base: { 563: 3, 556: 9, 554: 3 }, laws: 3 });
+    expect(staged('fishingcompo', 45, 9, [9, 50, 0])).toEqual({ base: { 563: 2, 556: 10 }, laws: 2 });
+    // The laws that a later row holds stay in the bank, and a short rune gives fewer casts instead of a shop trip.
+    expect(staged('rj', 43, 2, [40, 50, 5]).base).toEqual({ 563: 2, 556: 6, 554: 2 });
+    expect(staged('rj', 43, 9, [9, 4, 5]).base).toEqual({ 563: 1, 556: 3, 554: 1 });
+    expect(staged('fluffs', 43, 9, [9, 50, 0])).toEqual({ base: {}, laws: 1 });
+    expect(staged('fishingcompo', 44, 9, [9, 50, 0]).base).toEqual({});
+    expect(staged('fluffs', 43, 0, [40, 50, 5]).base).toEqual({});
+});
+
+test('a leg casts only the teleport sets above the one that the last leg keeps', async () => {
+    const { castable, countAboveKeep } = await import('../src/quest/teleport-runes');
+    const { castRunes } = await import('../src/quest/barcrawl');
+    const comp = 'magic:varrock_teleport', keep = castRunes([comp]);
+    const pack = (sets: number) => (id: number) => ({ 563: 1, 556: 3, 554: 1 } as Record<number, number>)[id]! * sets || 0;
+    expect([1, 2, 3].map(sets => castable(comp, countAboveKeep(pack(sets), keep), [], 25))).toEqual([false, true, true]);
+    expect(castable(comp, countAboveKeep(pack(1)), [], 25)).toBe(true);
+});
+
+test('Romeo & Juliet starts at the door of Juliet, who starts the quest', () => {
+    expect(presetFor('rj').position).toEqual({ x: 3161, z: 3441, level: 0 });
 });
 
 test('stageQuestTeleRunes moves the preset teleport runes out of food, so a reserved law rune stays in the bank', async () => {

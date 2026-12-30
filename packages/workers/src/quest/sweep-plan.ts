@@ -21,6 +21,7 @@ import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
+import { spellLevel } from './teleport-runes';
 import { antipoisonRequired } from './scorpion-poison';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
@@ -52,6 +53,8 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...p,
         position: { x: p.position.x, z: p.position.z, level: p.position.level ?? 0 },
         ...(inventory ? { inventory } : {}),
+        // Juliet starts the quest and gives the message (juliet.rs2), so the way from the bank ends at her door, not at Romeo.
+        ...(quest === 'rj' ? { position: { x: 3161, z: 3441, level: 0 } } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
         // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
         // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order. One rope:
@@ -123,6 +126,17 @@ export function scorpionBarcrawlNeeds(
 export const GRAND_TREE_CASTS = 2;
 
 /**
+ * Quests that cast one teleport more than once, with the casts that save ticks: Gertrude's Cat to the boys and back,
+ * Romeo & Juliet out of Juliet's room twice and from the church, Fishing Contest to the wood and to the dwarf. The script
+ * keeps the set of its last cast (quest-lib keepForQuest), so a pack with one set casts on the longest leg.
+ */
+export const REPEAT_CASTS: Readonly<Record<string, { comp: string; casts: number }>> = {
+    fluffs: { comp: 'magic:varrock_teleport', casts: 2 },
+    rj: { comp: 'magic:varrock_teleport', casts: 3 },
+    fishingcompo: { comp: 'magic:camelot_teleport', casts: 2 },
+};
+
+/**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
  * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress, Fremennik Trials
  * Lalli -> Poison Salesman Camelot leg), bounded by
@@ -138,7 +152,8 @@ export function stageQuestTeleRunes(
     food?: Map<number, number>,
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
-    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
+    const repeat = REPEAT_CASTS[quest];
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && !repeat && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -149,6 +164,16 @@ export function stageQuestTeleRunes(
     };
     const haveLaws = base.get(563) ?? 0;
     const extraLaws = Math.max(0, spendableLaws - haveLaws);
+
+    if (repeat) {
+        // Owned runes only, so no shop trip is made for a cast: with none, the preset's one optional set stays in `food`.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
+        const set = [...castRunes([repeat.comp])];
+        const casts = magicLevel < (spellLevel(repeat.comp) ?? 99) ? 0
+            : Math.min(repeat.casts, extraLaws, ...set.map(([id, n]) => Math.floor(owned(id) / n)));
+        if (casts > 0) add(set.map(([id, n]): [number, number] => [id, n * casts]));
+        return;
+    }
 
     if (quest === 'fenk') {
         if (!stock || !base.has(2355)) return;
@@ -196,9 +221,7 @@ export function stageQuestTeleRunes(
         if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
-    if (quest === 'fluffs' && magicLevel >= 25 && extraLaws >= 1) {
-        add([[563, 1], [556, 3], [554, 1]]);
-    } else if (quest === 'hunt') {
+    if (quest === 'hunt') {
         if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [554, 1], [555, 1]]);
         else if (magicLevel >= 25 && extraLaws >= 1) add([[563, 1], [556, 3], [554, 1]]);
     } else if (quest === 'murder' && magicLevel >= 45 && extraLaws >= 1) {
