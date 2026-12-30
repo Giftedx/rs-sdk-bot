@@ -72,8 +72,9 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
 }
 
 /**
- * A relog costs the 6-tick penalty and the login, and a guard or the Baker often stands there again after it: with 10 ticks
- * here a cake cost 42 ticks, with 30 it cost 26 (hosted probes 52687911322 and 52689398897). Only a long stand is worth it.
+ * A relog costs the 6-tick penalty and the login, and a guard or the Baker often stands there again after it. A cake
+ * cost 42 ticks with 10 here, 32 with 30, and 44 without a relog (three to six hosted rows each: 52687911322, 52689398897,
+ * 52689816224, 52688992188). Only a long stand is worth it.
  */
 const GUARD_TICKS = 30;
 /** World ticks that the guards get to walk on. They cost no board, because the account is logged out. */
