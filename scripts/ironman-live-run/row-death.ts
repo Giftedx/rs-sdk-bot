@@ -2,14 +2,14 @@
 // a quest step with a try left plays again (plan-stages.ts questsAgain), and for each other step the row starts again from its
 // first step, as a new entry does. So the account, its bank, the coins and the kit are read again, and each step decides on them.
 // The second death of the entry ends the row, and a repair mark starts it again (core/src/ironman-accounts.ts FAILED_STAGE_KINDS).
-import type { DeathRecord } from '../../packages/core/src/bot';
+import { namesDeath, type DeathRecord } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
 import { RESOURCE_SITES, type ResourceSite, type SiteBox } from '../../packages/core/src/site-census';
 import { yardHunterError } from '../../packages/workers/src/gather/bone-yard';
 import { wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 
-/** True for a result that names a death, and false for the reading `died=false`. */
-export const isDeath = (result: string): boolean => /\bdied\b(?!=false)/.test(result);
+/** True for a result that names a death, and false for the readings `died=false` and `"died":false`. */
+export const isDeath = namesDeath;
 /** True when a failed step died. The mining and Slayer workers name no death ("mining health or life changed", "Slayer hunt
  *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step. */
 export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean }): boolean =>

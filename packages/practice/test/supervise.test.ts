@@ -462,6 +462,37 @@ test('a failed run with a DEATH line ends as died even when its RESULT does not 
     expect(await supervise({ run: async () => ({ stdout: `${death}\nRESULT fail stop file`, exitCode: 1 }), stopped: () => false, pause: async () => {}, maxRestarts: 0 })).toEqual({ reason: 'stopped', runs: 1 });
 });
 
+test('a death in a row that passed after it does not name the end of a later row', async () => {
+    const { diedInRun, lineKeeper, supervisorStdoutMatch } = await import('../src/supervise');
+    const passed = (stage: string) => `[live-runner] <<< Stage ${stage} PASSED.`, logout = 'RESULT fail session ended: logged-out';
+    const end = async (...lines: string[]) => {
+        const keep = lineKeeper(supervisorStdoutMatch);
+        keep.push(`${lines.join('\n')}\n`);
+        expect(diedInRun(keep.text())).toBe(diedInRun(lines.join('\n')));
+        return (await supervise({ run: async () => ({ stdout: keep.text(), exitCode: 1 }), stopped: () => false, pause: async () => {}, maxRestarts: 0 })).reason;
+    };
+    // The lines of the two live WeeHaggis runs that were held after a death.
+    const lundail = 'plan-45-magic-alch-lundail', course = 'DEATH at=2998,3933,0 wild=52 hp=22/99 by=Skeleton#92 taken=122 hits=6 script=live-runner.ts bot=WeeHaggis';
+    const failed = `RESULT fail Error: PLAN_ROW_STEP_FAILED ${lundail}: scripts/route/lundail-laws.ts 107 NATURES_TO_LEVEL=99: RESULT fail died during wilderness course gate quest sustain: account life changed`;
+    const yard = 'DEATH at=3226,3745,0 wild=29 hp=35/99 by=player:Goondelf taken=62 hits=3 script=bone-yard.ts bot=WeeHaggis';
+    expect(await end(course, failed, `[live-runner] Stage ${lundail} failed (exited with code 1); trace and repair on practice before a retry.`)).toBe('died');
+    expect(await end(passed('plan-58-legends-quest'), yard, 'RESULT fail died')).toBe('died');
+    // The row passed after its death, and the server ended a later row.
+    expect(await end(course, passed(lundail), logout)).toBe('gave-up');
+    expect(await end(course, passed(lundail), yard, logout)).toBe('died');
+    // A step that passed after the death is not the row, and a second death ends the row.
+    const report = (how: string) => `DEATH row {"stage":"${lundail}","step":"a","at":"2998,3933,0","by":"Skeleton","lost":{},"again":{},"ticks":812,"end":"${how}"}`;
+    for (const how of ['passed', 'failed', 'died']) expect(await end(course, report(how), logout)).toBe('died');
+    expect(await end(course, 'PLAN_ROW_DONE {"stage":"plan-45"}', logout)).toBe('died');
+    // An escape at low hitpoints follows the same rule: the row plays its step again in the same process.
+    const escape = 'HP_FLOOR escape hp=21/99 floor=26 maxHit=13 food=0 refusedEats=0 by=Slagilith#1802 at=2616,9835,0 wild=0 bot=Haggisnt';
+    expect(await end(escape, logout)).toBe('blocked');
+    expect(await end(escape, passed('plan-64-slayer-99'), logout)).toBe('gave-up');
+    expect(await end(passed(lundail), escape, logout)).toBe('blocked');
+    expect(await end(course, escape, passed(lundail), escape, logout)).toBe('blocked');
+    expect(await end(escape, course, passed(lundail), logout)).toBe('gave-up');
+});
+
 test('a run that was idle for its whole session is not work: the same failure twice ends as blocked', async () => {
     const idleRun = (ticks: number) => out([`LEDGER ticks=${ticks} xp=0 inventory=0 move=0 anim=0 dialog=0 stun=0 idle=${ticks} idlePct=100.0 xpGain=0 longestIdle=${ticks}@t10(2945,3368) idleBy=after:closeModal:598,bank:303 bot=Magicwanda`,
         `RESULT fail ticks=${ticks} kills=0 looted=0 bankTrips=299 walkTicks=0 hp=60 actionsPer1kTicks=0.00 targetMet=false maximum=40`], 1);

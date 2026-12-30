@@ -75,7 +75,7 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
-import { deathReport, endStepDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type RowDeathRecord, type RowDeaths } from './row-death';
+import { deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type RowDeathRecord, type RowDeaths } from './row-death';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -543,7 +543,7 @@ export function shelfWait(account: string, step: RowStep | null, result: string,
     if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
     const why = whyOf(result);
     // "coins 10273" is a reading of the purse beside the empty shelf and not the cause.
-    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
+    if (isDeath(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
     const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
     if (!shelf || !every) return null;
     const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(`${looks}:${key}`, { missing: shelf.missing - (shelf.left ?? 0), every }, looks);
@@ -607,7 +607,7 @@ export async function playPastWaits(o: {
     return result;
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
-export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
+export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && isDeath(result);
 /** How often the walk to the meals at a bank plays again after a flee: each login goes on from where the flee ended. */
 const MEAL_FLEES = 3;
 export const mealFlee = (text: string, result: string, attempt: number): boolean =>
@@ -1289,12 +1289,15 @@ export function fledFromJungleDemon(result: string): boolean {
  */
 export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean; wait?: number } | null {
     const walk = text.startsWith('scripts/aio-logistics.ts walk-to');
-    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || /\bdied\b(?!=false)/.test(result)) return null;
+    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || isDeath(result)) return null;
     const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
     if (!walk && fledFromJungleDemon(result)) return { prep: null, feed: false, wait: NEZIKCHENED_STAY };
+    // A quest fight counts its own meals, and a death can leave fewer than it asks for.
+    const quest = sweepQuestName(text), meals = quest ? Number(new RegExp(`\\b${quest} food short: (\\d+) meals for the fight\\b`).exec(result)?.[1] ?? 0) : 0;
+    if (!fled && meals) return { prep: `scripts/route/stall-cakes.ts ${meals}`, feed: false };
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
 /**
@@ -1303,7 +1306,7 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
  */
 export function deathSupplySteps(step: RowStep | null, result: string, steps: readonly RowStep[]): RowStep[] {
     const quest = step?.quest, slug = step && resumableQuestOf(step.text);
-    if (!quest || !slug || !/\bdied\b(?!=false)/.test(result)) return [];
+    if (!quest || !slug || !isDeath(result)) return [];
     const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
     return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
@@ -1478,7 +1481,7 @@ const DEATH_SEEN_TICKS = 10;
  * items and then stops the session, so a step that starts on this login ends with `worker finished: died`.
  */
 export async function endDeadLogin(s: Session, result: string, logout: () => Promise<void>, recovery = deathRecoveryOf): Promise<boolean> {
-    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !/\bdied\b(?!=false)/.test(result)) return false;
+    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !isDeath(result)) return false;
     // A logout before the watch sees the death would skip the item recovery.
     await waitUntil(s, () => !!recovery(s), { timeoutTicks: DEATH_SEEN_TICKS }).catch(() => false);
     await logout();
