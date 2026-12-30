@@ -779,16 +779,17 @@ export function dragonFrom(stage: number): number | undefined {
 
 const MELZAR_KEY = 1542, DS_PART1 = 1535, DS_PART2 = 1536, DS_PART3 = 1537, DS_MAP = 1538, ANTIDRAGON_SHIELD = 1540;
 const DS_DOOR_ITEMS = [1907, 1791, 301, 950]; // wizard's mind bomb, unfired bowl, lobster pot, silk
-const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
+const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347, DS_SHIP_COINS = 2_000;
 
 // Quest items (quest_dragon.obj tradeable=no) that the account got before a stage and still needs. Oziach does not give
 // a second Melzar's key while one is in the bank (oziach.rs2:122). Pieces 1 and 3 and the shield come before the ship,
 // piece 2 and the map at 70 (Wormbrain, then the join, crandor_map.rs2:34-45); the map goes to Ned at 80. At 21-23 an
-// account can hold piece 1 or the shield in any order: the maze chest gives no piece while one is banked
-// (melzars_maze.rs2:160), so a banked one comes back to the pack.
+// account can hold each piece, the shield or the joined map in any order: Wormbrain can come before the ship. No chest
+// gives its piece while the piece or the map is banked (melzars_maze.rs2:160, magic_door.rs2:50), and the journal counts
+// the pack only, so a banked one comes back to the pack. Practice case: extra:sweep-dragon-chest-room-map.
 export function dragonHeld(stage: number): readonly number[] {
     if (stage === 20) return [MELZAR_KEY];
-    if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD];
+    if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD, DS_MAP, DS_PART2];
     if (stage === 30) return [DS_PART1, DS_PART3, DS_MAP, DS_PART2, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 80 || stage === 90) return [ANTIDRAGON_SHIELD];
@@ -808,13 +809,20 @@ export function dragonLost(from: number, held: (id: number) => boolean): number[
 // The magic door takes its four items (magic_door.rs2:10-16) and opens freely after (:24-26). Each plank takes 4 nails
 // (lady_lumbridge.rs2:77-78); at 90 the crash reset the hull and the second sail needs them again. Klarense takes 2,000
 // coins (klarense.rs2:91-96) and Wormbrain 10,000 (wormbrain.rs2:63-71).
-export function dragonSpent(stage: number): readonly number[] {
-    if (stage === 23 || stage === 30) return DS_DOOR_ITEMS;
-    if (stage === 70) return [...DS_DOOR_ITEMS, DS_PLANK, DS_NAILS];
+// Each of the two is asked for only by an account without its goods: piece 3 or the map for the door, piece 2 or the map
+// for Wormbrain.
+export function dragonSpent(stage: number, count: (id: number) => number = () => 0): readonly number[] {
+    const map = count(DS_MAP) > 0, wormbrain = map || count(DS_PART2) > 0 ? [995] : [];
+    if (stage >= 21 && stage <= 23) return [...(stage === 23 || map || count(DS_PART3) > 0 ? DS_DOOR_ITEMS : []), ...wormbrain];
+    if (stage === 30) return [...DS_DOOR_ITEMS, ...wormbrain];
+    if (stage === 70) return [...DS_DOOR_ITEMS, DS_PLANK, DS_NAILS, ...wormbrain];
     if (stage === 80) return [...DS_DOOR_ITEMS, DS_PLANK, DS_NAILS, 995];
     if (stage === 90) return [...DS_DOOR_ITEMS, 995];
     return [];
 }
+/** The coins for Klarense, when Wormbrain has his: the ship is bought after stage 23. */
+export const dragonExtra = (stage: number, count: (id: number) => number = () => 0): readonly { readonly id: number; readonly count: number }[] =>
+    stage >= 21 && stage <= 23 && (count(DS_MAP) > 0 || count(DS_PART2) > 0) ? [{ id: 995, count: DS_SHIP_COINS }] : [];
 
 export const DRAGON_DUKE_STAIRS = { x: 3206, z: 3210, level: 0 } as const;
 export const DRAGON_NED_DOOR = { x: 3102, z: 3258, level: 0 } as const;
@@ -2907,7 +2915,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
     chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, extra: chompybirdExtra, inPlace: chompybirdInPlace },
-    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
+    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, extra: dragonExtra, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
     // After Merlin the script starts from any tile: a bank pass does not go back to King Arthur.
     grail: {

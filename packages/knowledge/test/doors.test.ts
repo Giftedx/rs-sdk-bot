@@ -229,3 +229,10 @@ test('the doors of Tenzing\'s house let a player in at the front and out at the 
     expect(classifyDoor('death_sherpa_door', undefined, real)).toMatchObject({ kind: 'quest', need: { varp: 'death_equiproom', minimum: 80, whenAxis: false } });
     expect(classifyDoor('death_sherpa_backdoor', undefined, real)).toMatchObject({ kind: 'quest', need: { varp: 'death_equiproom', minimum: 80, whenAxis: true } });
 });
+
+test('the magic door of Dragon Slayer refuses the way in and lets a player out of the chest room', () => {
+    const file = 'scripts/quests/quest_dragon/scripts/magic_door.rs2';
+    const real = parseTriggers([{ file, text: readFileSync(resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content', file), 'utf8') }]);
+    // whenAxis is the check_axis value that refuses: false is a player west of the door.
+    expect(classifyDoor('dragon_slayer_magic_door', undefined, real)).toMatchObject({ kind: 'quest', need: { varp: 'dragon_oracle', whenAxis: false } });
+});
