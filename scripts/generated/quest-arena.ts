@@ -72,11 +72,11 @@ export const ARENA_ENTRY_POINTS = 25;
 export const arenaAltarFirst = (points: number, level: number, locked: boolean): boolean => !locked && points < Math.min(ARENA_ENTRY_POINTS, level);
 
 // A lost connection leaves the account in the fight for up to 25 ticks, and a prayer that is off then gives the ogre 4 free
-// hits. So the prayer stays on in the first two fights while the points also pay for Bouncer. His fight takes up to 404 ticks
-// and 23 points with the prayer on for each hit only. The scorpion takes up to 5 points that way.
+// hits. So the prayer stays on in his fight while the points also pay for the other two. Bouncer takes up to 404 ticks and 23
+// points with the prayer on for each hit only, and the scorpion up to 5.
 export type ArenaFight = 'ogre' | 'scorpion' | 'bouncer';
-const STEADY_POINTS: Readonly<Partial<Record<ArenaFight, number>>> = { ogre: 32, scorpion: 28 };
-export const arenaSteady = (fight: ArenaFight, points: number): boolean => points > (STEADY_POINTS[fight] ?? Infinity);
+const STEADY_POINTS = 32;
+export const arenaSteady = (fight: ArenaFight, points: number): boolean => fight === 'ogre' && points > STEADY_POINTS;
 
 export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
