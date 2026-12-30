@@ -85,22 +85,28 @@ async function restockBonesAtDraynor(
  }
 }
 
-async function buryAllBones(spec: Session, target: number, deadline: number): Promise<void> {
+/** The ticks from one bury click to the next that the server accepts. */
+const BURY_TICKS = 2;
+
+export async function buryAllBones(spec: Session, target: number, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   if (skillLevel(spec, 'Prayer') >= target) return;
   const bones = spec.sdk.getInventory().filter(i => i.id === ITEM_IDS.dragon_bones);
   if (!bones.length) return;
   const beforeCount = bones.length;
-  // OPHELD1 synchronously clears level-up dialogs via clearPendingAction(); bury_bone.rs2 runs p_delay(0)
-  // so after observing the bury on T+1 we wait 1 tick for p_delay(0) to clear in processPlayers().
+  // OPHELD1 synchronously clears level-up dialogs via clearPendingAction(). bury_bone.rs2 runs p_delay(0), so the server
+  // takes the next bone BURY_TICKS after this click. The pack can show this bury 1 or 2 ticks after the click, so the pace
+  // counts from the click and not from the sight of the bury.
+  const sentAt = spec.tick();
   await spec.direct({ type: 'useInventoryItem', slot: bones[0]!.slot, optionIndex: 1, reason: 'SDK' });
   await waitUntil(
    spec,
    () => spec.sdk.getInventory().filter(i => i.id === ITEM_IDS.dragon_bones).length < beforeCount || spec.tick() >= deadline,
    { timeoutTicks: 3 },
   );
-  if (spec.sdk.getInventory().some(i => i.id === ITEM_IDS.dragon_bones) && skillLevel(spec, 'Prayer') < target) {
-   await waitTicks(spec, 1);
+  const early = sentAt + BURY_TICKS - spec.tick();
+  if (early > 0 && spec.sdk.getInventory().some(i => i.id === ITEM_IDS.dragon_bones) && skillLevel(spec, 'Prayer') < target) {
+   await waitTicks(spec, early);
   }
  }
  throw Error('prayer burying exceeded cap');

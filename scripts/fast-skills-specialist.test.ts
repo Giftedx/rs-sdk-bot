@@ -21,7 +21,7 @@ import {
 import { HERBLORE_BANK_HELPER_SPOT, HERBLORE_DROP_SUPPLY_BILL, HERBLORE_SUPPLY_BILL } from './herblore-specialist';
 import { MAGIC_SUPPLY_BILL } from './magic-specialist';
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES } from './measure/specialist-fast-skills-cases';
-import { PRAYER_BONES_NEEDED, PRAYER_SUPPLY_BILL } from './prayer-specialist';
+import { buryAllBones, PRAYER_BONES_NEEDED, PRAYER_SUPPLY_BILL } from './prayer-specialist';
 import { RUNECRAFT_SUPPLY_BILL } from './runecraft-specialist';
 import { SMITHING_RUNNER_QUEUE, SMITHING_SUPPLY_BILL } from './smithing-specialist';
 import {
@@ -377,4 +377,27 @@ test('burstTradeInner gates main-screen onConfirmSend on closed helper trade or 
         onConfirmSend: async () => { confirmCalls++; },
     });
     expect(confirmCalls).toBe(0);
+});
+
+test('the Prayer route buries one bone in each 2 ticks, whether the pack shows a bury 1 or 2 ticks after the click', async () => {
+ for (const seenAfter of [1, 2]) {
+  let tick = 0, freeAt = 0;
+  const clicks: number[] = [], shown: number[] = [], listeners = new Set<() => void>();
+  const held = () => 5 - shown.filter(at => at <= tick).length;
+  const inventory = () => Array.from({ length: held() }, (_, i) => ({ id: 536, name: 'Dragon bones', count: 1, slot: 27 - i }));
+  const s = {
+   tick: () => tick,
+   onTick(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+   sdk: { getState: () => ({ tick, player: {}, inventory: inventory() }), getInventory: inventory, getSkill: () => ({ level: 50, baseLevel: 50 }), getSkillXp: () => 0 },
+   direct: async () => { clicks.push(tick); if (tick >= freeAt) { freeAt = tick + 2; shown.push(tick + seenAfter); } return { success: true }; },
+  };
+  let done = false;
+  const run = buryAllBones(s as any, 99, 100).then(() => { done = true; });
+  for (let i = 0; i < 40 && !done; i++) {
+   for (let k = 0; k < 20; k++) await Promise.resolve();
+   if (!done) { tick++; for (const l of [...listeners]) l(); }
+  }
+  await run;
+  expect(clicks).toEqual([0, 2, 4, 6, 8]);
+ }
 });
