@@ -46,6 +46,7 @@ import { prayerRobes, reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { reclaimAntiDragonShieldFromDuke } from './ranged-dragons';
 import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -1761,6 +1762,29 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     if (!canTele && (inLegendsBasement(s.sdk.getState()?.player) || inLegendsHall(s.sdk.getState()?.player) || inLegendsYard(s.sdk.getState()?.player))) {
         await leaveLegendsBasement(s, stop);
     }
+}
+
+/** Slayer XP to the goal from which a new shield pays its trip: a row of 998,458 XP meets about 2 blue dragon and 3 hellhound
+ *  tasks, and each one that goes to Turael loses about 200 and 800 ticks (nine whole routes). */
+export const SHIELD_TRIP_XP = 150_000;
+/** The missing Anti-dragon shield is the only reason to skip this task, and the way to Duke Horacio pays. He gives a new one
+ *  for free after Dragon Slayer (duke_horacio.rs2). A death on an earlier row can take the shield. */
+export const shieldTripDue = (name: string, opts: Parameters<typeof shouldSkipSlayerTask>[1], packed: number): boolean =>
+    TAVERLEY_TASKS.has(name) && opts.hasAntiDragonShield === false && packed < 28 && (opts.remainingXp ?? 0) >= SHIELD_TRIP_XP &&
+    shouldSkipSlayerTask(name, opts) && !shouldSkipSlayerTask(name, { ...opts, hasAntiDragonShield: true });
+
+/** Gets the shield. False after a failed trip: the row then skips the task as without this trip. */
+export async function regainDragonShield(s: Session, walk: Walk, stop: () => boolean,
+    deps: { leave?: typeof leaveCamp; reclaim?: typeof reclaimAntiDragonShieldFromDuke } = {}): Promise<boolean> {
+    const from = s.tick();
+    let why: string | undefined;
+    try {
+        await (deps.leave ?? leaveCamp)(s, walk, stop, false, true);
+        await (deps.reclaim ?? reclaimAntiDragonShieldFromDuke)(s, stop, { walk: to => walk(to, 2) });
+    } catch (error) { why = String(error).slice(0, 160); }
+    const ok = countById(s.sdk.getInventory(), ANTI_DRAGON_SHIELD) > 0;
+    console.log('SLAYER_SHIELD ' + JSON.stringify({ ok, ticks: s.tick() - from, ...(why ? { why } : {}) }));
+    return ok;
 }
 
 /** The points that protect a walk of about 60 ticks past other monsters: a prayer that stays on takes one each 5 ticks. */
@@ -3577,7 +3601,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         return wait.others;
     };
     let lawVisits = 0, airPurses = 0;
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false, shieldTried = false;
     // A hunt that ended for food goes on with the same task.
     let resumeTask = false, shelfKey = '';
     while (!done()) {
@@ -3701,6 +3725,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             antipoisonPaid: houndDosesPaid(task.left, countById(inv, 995) + countById(bank, 995), [...inv, ...bank]),
             atCamp, left: task.left, remainingXp,
         };
+        if (!shieldTried && shieldTripDue(task.name, skipOpts, inv.length)) {
+            shieldTried = true;
+            skipOpts.hasAntiDragonShield = await regainDragonShield(s, walk, stop);
+        }
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
             console.log('MILESTONE slayer skip=' + task.name + ' left=' + task.left);
