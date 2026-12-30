@@ -66,6 +66,7 @@ import {
     shouldPrelootDragonWatchtowerGuam,
     campLootGains,
     campResumeArrow,
+    dropsFishForBone,
     shouldBuryExcessDragonBones,
     excessDragonBonesCount,
     selectBlueDragonExtraWorn,
@@ -1525,6 +1526,16 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(excessDragonBonesCount(4, 1, 1, 61)).toBe(4);
         // Never bury at Prayer 99 (no Prayer XP gained).
         expect(excessDragonBonesCount(4, 1, 1, 99)).toBe(0);
+    });
+
+    test('a full pack drops a fish, not a bone that KEEP_BONES wants, and keeps five fish', () => {
+        expect(dropsFishForBone(10, 8, 0, 11)).toBe(true);
+        expect(dropsFishForBone(6, 11, 0, 11)).toBe(true);
+        expect(dropsFishForBone(5, 8, 0, 11)).toBe(false);
+        // The twelfth bone is not wanted. Without KEEP_BONES the camp wants one bone, for Toban, and buries.
+        expect(dropsFishForBone(10, 12, 0, 11)).toBe(false);
+        expect(dropsFishForBone(10, 2, 0, 1)).toBe(false);
+        expect(dropsFishForBone(10, 1, 1, 1)).toBe(false);
     });
 
     test('selectBlueDragonExtraWorn upgrades d-hide chaps/vambraces by level and passes combat-kit validation', () => {
