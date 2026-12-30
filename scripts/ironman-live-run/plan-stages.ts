@@ -2663,6 +2663,40 @@ export function planRowInfo(stageId: string): PlanRowInfo | undefined {
     return cachedInfo!.get(stageId);
 }
 
+/** The job setting with which a person puts steps before one row, once (personSteps). */
+export const PERSON_STEPS_ENV = 'PLAN_ROW_FIRST';
+export interface PersonSteps { setting: string; stage: string; steps: RowStep[] }
+/** The settings of the ore step, which no row of an order plays by itself. */
+const PERSON_STEP_KEYS = ['ORE_PROFILE', 'ORE_SITE', 'NO_ORE_TICKS'];
+/** Each script and each setting that a step names, also in the step that a wrapper starts (route/retry-safe-stop.ts). */
+const scriptsIn = (text: string): string[] => text.match(/scripts\/[\w./-]+\.ts/g) ?? [];
+const settingsIn = (text: string): string[] => [...text.matchAll(/(?:^|[\s"'])([A-Z][A-Z0-9_]*)=/g)].map(m => m[1]!);
+
+/**
+ * The steps that a person asks for before a row: `<stage>:<n>|<good> <step>|<good> <step>`. A good is `<item id>:<count>`, or
+ * `free:<slots>` for room in the pack. A new number asks again. The steps come only from the scripts and settings that the rows of
+ * the order use, so no guard of the run can be set. Throws, with the reason, on anything else.
+ */
+export function personSteps(setting: string | undefined): PersonSteps | null {
+    if (!setting) return null;
+    const no = (why: string): never => { throw Error(`${PERSON_STEPS_ENV}: ${why}`); };
+    const [word = '', ...texts] = setting.split('|').map(t => t.trim()), [, stage = word, n] = /^(.*):(\d+)$/.exec(word) ?? [];
+    const stages = planStages();
+    if (!stages.some(s => s.id === stage)) no(`${stage} is no stage of this order`);
+    if (!n) no('no number after the stage');
+    if (!texts.length) no('no step');
+    const known = stages.flatMap(s => { const spec = planRowInfo(s.id)!.spec; return 'steps' in spec ? spec.steps.map(x => x.text) : []; });
+    const scripts = new Set(known.flatMap(scriptsIn)), keys = new Set([...known.flatMap(settingsIn), ...PERSON_STEP_KEYS]);
+    const steps = texts.map((part): RowStep => {
+        const [, what, count, text] = /^(free|\d+):(\d+)\s+(.+)$/.exec(part) ?? no(`no good before the step: ${part.slice(0, 80)}`);
+        if (!scriptsIn(text!).length || !text!.startsWith('scripts/')) no(`no script: ${text!.slice(0, 80)}`);
+        for (const script of scriptsIn(text!)) if (!scripts.has(script)) no(`no row of this order plays ${script}`);
+        for (const key of settingsIn(text!)) if (!keys.has(key)) no(`no step of this order sets ${key}`);
+        return { text: text!, ...(what === 'free' ? { needsFreeSlots: Number(count) } : { skipIfOwnedIds: [Number(what)], skipIfOwnedMin: Number(count) }) };
+    });
+    return { setting, stage, steps };
+}
+
 /** The plan stage that runs a planner row. */
 export function planStageForRow(row: string): StageDef | undefined {
     return planStages().find(s => s.args?.[1] === row);
