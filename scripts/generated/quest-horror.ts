@@ -9,6 +9,7 @@
 // Agility 99 the value is 256, above every roll (engine PlayerOps.ts STAT_RANDOM), so no jump fails.
 // HD_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -259,7 +260,7 @@ try {
     if (from('mother')) {
         // 8. Jossik's talk at 4 ends by calling a junior Dagannoth (horror_lighthousekeeper.rs2:1-18, 258-301); its death
         // sets 5 and calls the mother (horror_dagannoth.rs2:15-36, 230-256).
-        const npcId = (ids: number[]) => (q.st()?.nearbyNpcs ?? []).find((n: any) => ids.includes(n.id));
+        const junior = q.ownNpc(OWN_NPCS.dagannothJunior), mother = q.ownNpc(OWN_NPCS.dagannothMother);
         let motherProt: { release(): void } | null = null;
         let motherProtIdx = -1, steady = false;
         const releaseMotherProt = () => {
@@ -278,16 +279,15 @@ try {
             steady = entry;
         };
         try {
-            const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
             if (FROM !== 'mother') {
                 await q.feedTo(FIGHT_START_HP, 'mother');
                 setMotherProt(14);
+                junior.wake();
                 await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
-                await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
-                if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
+                await q.waitUntil(() => !!junior.find(), 12);
+                if (!junior.find()) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
                 // The guard covers junior's melee and the mother's double missiles.
                 if (!q.prayerGuardOn()) await prayer(true);
-                const JR_IDS = [NPC.junior, 1344, 1345, 1346];
                 const attackLvl = q.s.sdk.getSkill('Attack')?.baseLevel ?? q.s.sdk.getSkill('Attack')?.level ?? 1;
                 const strengthLvl = q.s.sdk.getSkill('Strength')?.baseLevel ?? q.s.sdk.getSkill('Strength')?.level ?? 1;
                 const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
@@ -301,13 +301,13 @@ try {
                 };
                 const jrCutscene = createJuniorCutsceneGate(), jrOver = createJuniorFight();
                 let jrAtkAt = -10;
-                for (let k = 0; k < 360 && !jrOver(npcId(JR_IDS), q.st()); k++) {
+                for (let k = 0; k < 360 && !jrOver(junior.find(), q.st()); k++) {
                     await q.guard('junior');
-                    const n = npcId(JR_IDS);
+                    const n = junior.find();
                     const jrReady = jrCutscene.ready(n, q.T());
                     if (juniorDefeated(n, q.st())) {
                         setMotherProt(13, true);
-                    } else if (n && jrReady && !q.dialogOpen()) {
+                    } else if (n && jrReady) {
                         const spell = jrSpell();
                         const inCombat = q.fighting(n);
                         if (spell && q.T() - jrAtkAt >= 5) {
@@ -321,17 +321,18 @@ try {
                     }
                     await q.waitTicks(1);
                 }
-                if (npcId(JR_IDS)) await q.fail('junior alive');
+                if (junior.find()) await q.fail('junior alive');
                 q.milestone(5);
                 setMotherProt(13, true);
+                mother.wake();
                 // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1).
-                await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+                await q.converse([], () => !!mother.find() && !q.dialogOpen(), 60);
             } else {
                 setMotherProt(13, true);
-                if (!npcId(MOTHER)) {
+                if (!mother.find()) {
                     await q.feedTo(FIGHT_START_HP, 'mother');
-                    await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/one of its babies|not the creature/i) || !!npcId(MOTHER), JOSSIK, 80);
-                    await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+                    await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/one of its babies|not the creature/i) || !!mother.find(), JOSSIK, 80);
+                    await q.converse([], () => !!mother.find() && !q.dialogOpen(), 60);
                 }
                 if (!q.prayerGuardOn()) await prayer(true);
             }
@@ -358,13 +359,14 @@ try {
             for (let k = 0; k < 900 && !questDone; k++) {
                 await q.guard('mother');
                 if (q.dialogOpen()) { await closeDlg(); continue; }
-                const n: any = npcId(MOTHER);
+                const n: any = mother.find();
                 if (!n) {
                     await q.waitTicks(1);
                     if (++absent < 15 || questDone) continue;
                     if (++recalls > 3) break;
                     console.log(`WARN mother absent; Jossik again at ${q.T()}`);
                     const j = q.npc(/^jossik$/i);
+                    mother.wake();
                     if (j) await q.talkTo(j);
                     await q.waitUntil(() => q.dialogOpen(), 10);
                     await q.converse([], () => !q.dialogOpen(), 40);
@@ -416,7 +418,7 @@ try {
                     lastCast = q.T(); casts++;
                     if (await q.wieldCastStaff(spell.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
                 } else if (n.id === NPC.melee) {
-                    if ((!inCombat || q.T() - lastCast >= 4) && !q.dialogOpen()) {
+                    if (!inCombat || q.T() - lastCast >= 4) {
                         lastCast = q.T();
                         await q.wieldWeaponBack();
                         await q.attack(n);

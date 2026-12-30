@@ -212,7 +212,8 @@ export const IRON_ARROW_GOAL = 750;
 /** Steel nails and warhammers that rows after smith-superheat-shop-99 use: 8 nails for Horror from the Deep (steel-nails.ts 8),
  *  30 nails and a warhammer for In Search of the Myreque (morytania-prep.ts). Both steps skip their trip for banked goods. */
 export const LATER_STEEL_KIT = '38,1';
-const STEEL_NAILS = 1539, HORROR_NAILS = 8;
+export const STEEL_NAILS = 1539;
+const HORROR_NAILS = 8;
 // The bow hunt for the 20 limpwurt roots of qp-frem-ikov-misc fires about 7 arrows a kill and gives 3,290 Ranged XP
 // (live NotHaggis: 420 arrows, 190,700 XP, 58 kills), at the kill speed of the sword. Below 50 arrows it goes back to
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
@@ -2098,7 +2099,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         watchtower: spec => ({ ...spec, steps: [...spec.steps, MAGIC_99_STEP] }),
     },
     // One Small Favour ends the Runecraft row: the loop stops at the XP that both lamps leave, with the laws of its own batch
-    // for the quest, so an empty rune shop cannot stop it. The last step finishes the level when the quest could not run.
+    // for the quest, so an empty rune shop cannot stop it. The last step finishes the level when the quest could not run. A quest
+    // that fails stops the row: its points are an output of the row, and the last loop takes the XP of the lamps in 13,000 ticks.
     'favour-runecraft': {
         // The herbs of the guam tea come from druids that the row kills in any case.
         'herb-34-unlock': spec => stepReplace(spec, ' 34 CAP=30000', ` 34 CAP=30000 HERB_RESERVE=${TEA_HERB_RESERVE}`),
@@ -2107,8 +2109,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return {
                 ...spec,
                 steps: [{ ...guild, text: LAMP_GUILD_STEP }, { ...loop, text: `${loop.text.replace(`KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, `KEEP_LAWS=${LAMP_KEEP_LAWS}`)} LAMP_XP=${LAMPS_XP}` },
-                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, coins: FAVOUR_COINS }, loop],
-                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-low-coins the row that farms the coins of the quest, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
+                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, mustPass: true, coins: FAVOUR_COINS }, loop],
+                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-low-coins the row that farms the coins of the quest, extra:favour-lights-no-coins the lights with gems that break and no coins, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
             };
         },
         'slayer-99': spec => ({

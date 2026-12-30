@@ -5,6 +5,7 @@ import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { waitUntil } from '../../../core/src/ticks';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
+export { OWN_NPCS, ownNpc, type OwnNpcRule, type SeenNpc } from './own-npc';
 
 /** The Lumbridge knife (maps/m50_50.jm2). Its house is about 38 tiles off each road that passes it. */
 export const LUMBRIDGE_KNIFE = { x: 3224, z: 3202, id: 946 };

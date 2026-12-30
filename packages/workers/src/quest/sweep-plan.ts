@@ -1033,9 +1033,18 @@ export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
 export const DRAGON_STALL_SKIP_FISH = DRAGON_FISH.filter(id => id !== 333);
 export const DRAGON_STALL_SKIP_MIN = 22;
 
-export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
+/** The two pack slots that the Crandor planks take (passing-stops.ts crandorPlankStop). */
+const CRANDOR_SLOTS = 2;
+/** The meals that the player eats on the walk to the ship: they fill the two slots of the Crandor planks until then, and a meal costs no tick of a walk. */
+export const dragonWalkMeals = (missingHp: number, heal: number): number => heal > 0 ? Math.min(CRANDOR_SLOTS, Math.floor(Math.max(0, missingHp) / heal)) : 0;
+/** What the Draynor bank takes to free slots for meals: the runes of the other teleports when the pack holds a Camelot Teleport, and the coins that no dye stop spends. */
+export const dragonSpareItems = (o: { magic: number; pack: readonly Item[]; dyes: boolean }): number[] => [
+    ...(o.magic >= 45 && countItems(o.pack, 563) >= 1 && countItems(o.pack, 556) >= 5 ? [554, 555, 557] : []),
+    ...(o.dyes ? [] : [995]),
+];
+export function dragonSailingMeals(bank: readonly Item[], occupied: number, walkMeals = 0) {
     const requests: { id: number; amount: number }[] = [];
-    let free = 26 - occupied;
+    let free = 28 - CRANDOR_SLOTS + walkMeals - occupied;
     for (const id of [...DRAGON_GNOME_MEALS, 1891, ...DRAGON_FISH]) {
         const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
         if (amount > 0) {

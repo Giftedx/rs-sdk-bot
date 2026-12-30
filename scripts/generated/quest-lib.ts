@@ -12,7 +12,8 @@ import { startQuestSustain, selectQuestFood, defaultEatAt, resolveQuestFood } fr
 export { resolveQuestFood } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, routesMidRun, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import { classifyLegendsFightRefusal } from '../../packages/workers/src/quest/own-npc';
+import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, ownNpc as followOwnNpc, routesMidRun, type OwnNpcRule, type SeenNpc, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
@@ -819,14 +820,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const checkEngagement = createQuestEngagement();
     const engaged = (n: DropFightTarget) => {
         const state = s.sdk.getState();
-        return !bowEmpty() && checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+        return checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick()) && !bowEmpty() && !dialogOpen();
     };
     const bowEmpty = (): boolean => !!emptyBow(s.sdk.getEquipment?.() ?? [], [], 1);
     // The account has this NPC as its target, with a weapon that can hit it. A foe that hits back keeps the target of an
-    // empty bow in the client (StateCollector.ts), but the server sends no shot: the script must click again.
+    // empty bow in the client (StateCollector.ts), but the server sends no shot: the script must click again. An open chat
+    // is the same: the server swings only while no chat is open (Player.ts canAccess), and the next attack click closes it.
     const fighting = (n: { index: number }): boolean => {
         const c = s.sdk.getState()?.player?.combat;
-        return !!c?.inCombat && c.targetIndex === n.index && !bowEmpty();
+        return !!c?.inCombat && c.targetIndex === n.index && !bowEmpty() && !dialogOpen();
     };
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -957,7 +959,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         const done: any = await (arrows ? s.bot.equipItem(arrows as any) : s.bot.unequipItem(bow as any));
         console.log(`QUEST_EMPTY_BOW ${JSON.stringify({ bow: bow.id, arrows: arrows?.id ?? null, ok: done?.success ?? null, tick: s.tick() })}`);
     };
+    let lastNpcOp: number | undefined;
     const guardedDirect = ((a: any) => {
+        if (a?.type === 'interactNpc' || a?.type === 'spellOnNpc') lastNpcOp = a.npcIndex;
         if (isDyingNpcAttackAction(a, st())) return Promise.resolve({ success: false, message: 'npc dying' });
         const empty = emptyBowAt(a);
         return empty ? rearm(empty).then(() => rawDirect.call(s, a)) : rawDirect.call(s, a);
@@ -1023,6 +1027,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let wildyPassKey = '';
     let questEndSaid = false;
     const off = s.onTick(() => {
+        for (const see of ownSeers) see();
         tally.pull();
         questEnd.pull();
         if (!questEndSaid && questEnd.quest() && tally.count(/quest complete/i) === 0) {
@@ -1246,6 +1251,35 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const locAt = (x: number, z: number, re?: RegExp): any => findLoc(l => l.x === x && l.z === z && (!re || re.test(l.name)));
     const opIndex = (l: any, re: RegExp): number => l?.optionsWithIndex?.find((o: any) => re.test(o.text))?.opIndex ?? 1;
     const npc = (re: RegExp): any => (st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name)).sort((a: any, b: any) => a.distance - b.distance)[0];
+    // The own NPC of a quest among the ones of other players (helpers.ts ownNpc). Call `wake` at each action that calls the
+    // NPC. With no player slot in the client, `find` gives the nearest one.
+    const ownSeers: (() => void)[] = [];
+    const ownNpc = (rule: OwnNpcRule) => {
+        const own = followOwnNpc(rule);
+        const all = () => (st()?.nearbyNpcs ?? []) as any[];
+        const me = (): number | undefined => { const self = lite?.selfSlot; return Number.isSafeInteger(self) && self >= 0 ? 32768 + self : undefined; };
+        const refusals = () => tally.count(NPC_REFUSED);
+        let known = refusals();
+        const see = () => {
+            const now = refusals();
+            if (now > known && lastNpcOp !== undefined) {
+                const text = (st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && NPC_REFUSED.test(m.text)).sort((a: any, b: any) => (b.observationId ?? b.tick) - (a.observationId ?? a.tick))[0]?.text;
+                const ticks = text ? classifyLegendsFightRefusal(text) : null;
+                if (ticks !== null) own.refuse(lastNpcOp, s.tick() + ticks);
+            }
+            known = now;
+            own.see(all(), me());
+        };
+        ownSeers.push(see);
+        return {
+            wake: (): void => own.wake(all()),
+            find: (): any => {
+                if (me() === undefined) return all().filter((n: SeenNpc) => rule.is(n)).sort((a: any, b: any) => a.distance - b.distance)[0];
+                see();
+                return own.find(all(), s.tick());
+            },
+        };
+    };
     // One attack click, with no wait. bot.attack waits for the fight to start, and after a click that the engine
     // refuses (a knockback or a placement holds the player for a tick) it waited about 110 ticks while the bot stood
     // idle. A fight loop calls this again every few ticks.
@@ -2076,7 +2110,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         waitNpcContact: waitContact,
         s, st, pos, engaged, fighting, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
-        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
+        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, ownNpc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, spareCast, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
@@ -2084,6 +2118,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };
 }
+
+/** The answers of the server to an attack on the NPC of another player (own-npc.ts classifyLegendsFightRefusal). */
+const NPC_REFUSED = /not after you|not your (?:opponent|enemy|chompy bird)|someone else's prey|someone else is (?:already )?fighting that/i;
 
 /** A spot farther than this many tiles gets no wait for its NPC to show (talk's bound before waitNpcContact). */
 export const NPC_SHOW_TILES = 15;

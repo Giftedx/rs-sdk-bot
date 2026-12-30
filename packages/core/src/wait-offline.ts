@@ -152,15 +152,23 @@ export function nextWait(key: string, max: number): number {
 /** Ends the count of `key`: the step has its resource. */
 export const clearWaits = (key: string): void => { waitsAsked.delete(key); };
 
+/** The longest wait that growingWait reaches by itself: 30 minutes at the live tick. */
+export const GROWING_WAIT_TICKS = 4_500;
+/**
+ * Wait number `n` for a shelf whose units need `restock` ticks: 1, 2, 4, 8, ... times `restock`, up to GROWING_WAIT_TICKS. Logged-out time
+ * costs nothing and each wait costs one relog, so the same relogs outlast a player who empties the shelf for some minutes.
+ */
+export const growingWait = (restock: number, n: number): number => Math.max(restock, Math.min(restock * 2 ** (n - 1), GROWING_WAIT_TICKS));
+
 /**
  * The next logged-out wait for an item that a step cannot go on without, as the text for its RESULT line: the restock of
- * the units that are missing. Null after `looks` waits: the step then ends with its own reason. The waits are of the kind
+ * the units that are missing, longer at each look (growingWait). Null after `looks` waits: the step then ends with its own reason. The waits are of the kind
  * that the runner repeats RESTOCK_MAX_RERUNS times.
  */
 export const SHELF_LOOKS = RESTOCK_MAX_RERUNS;
 export function shelfWaitText(key: string, o: { missing: number; every: number }, looks = SHELF_LOOKS): string | null {
     const look = nextWait(`shelf:${key}`, looks);
-    const ticks = Math.max(1, o.missing) * o.every + RESPAWN_MARGIN_TICKS;
+    const ticks = growingWait(Math.max(1, o.missing) * o.every + RESPAWN_MARGIN_TICKS, look);
     return look ? `${waitRestockText(Math.min(ticks, RESTOCK_LOOK_TICKS))} look=${look}/${looks}` : null;
 }
 export const clearShelfWaits = (key: string): void => clearWaits(`shelf:${key}`);

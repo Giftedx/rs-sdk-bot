@@ -41,16 +41,14 @@ import { hasPlainFood, PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
-import { meleeGap, PROTECT, protectSessionPrayer, pulseCoversMelee } from './prayer-guard';
+import { CHROMATIC_DRAGON_IDS, meleeGap, PROTECT, protectSessionPrayer, pulseCoversMelee, wearsDragonShield } from './prayer-guard';
 import { allFoodIds, consumeInputDelayMap, noteSessionPoison, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
 const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
 // Fire-breathing dragons from npc.pack: dragon.rs2 (chromatic), metal_dragon.rs2, king_black_dragon.rs2, quest_dragon.rs2 (Elvarg 742).
 // Unshielded dragonfire hits up to 50 (dragon.rs2:110-122); metal/KBD/Elvarg ignore Protect from Magic (metal_dragon.rs2:28).
-const CHROMATIC_DRAGON_IDS = new Set([53, 54, 55, 941]); // red, black, blue, green
 const UNBLOCKABLE_DRAGONFIRE_IDS = new Set([50, 742, 1590, 1591, 1592]); // KBD, Elvarg, bronze, iron, steel
-const ANTIDRAGON_SHIELD_ID = 1540;
 
 /**
  * An estimate of an NPC's max hit from its combat level, for the flee line (randomevents/combat.ts) and the floor:
@@ -191,6 +189,12 @@ export const ELVARG_GATE = { x: 2847, z: 9636 } as const;
 const CRANDOR_ROPE = { x: 2833, z: 9657, id: 2610 } as const;
 // Shared with the random-event flee guard. Both guards must agree when to yield the fight.
 export const FLEE_HP = 0.3;
+/**
+ * The floor in the lair with no food. On foot it allows the approach from the far wall, the gate delay and another breath
+ * after crossing. A teleport lands in 3 ticks and took 3 Hitpoints (hosted run 52699455071 seed 12): 35 keeps three hits
+ * of 10, one of them for a cast that the server drops, and stays above the retreat line of a quest (quest-lib.ts RETREAT_AT).
+ */
+export const LAIR_FLOOR = 60, LAIR_TELEPORT_FLOOR = 35;
 const insideLair = (p: Tile) => p.level === 0 && p.x >= ELVARG_GATE.x && p.x <= 2863 && p.z >= 9628 && p.z <= 9646;
 
 type Tile = { x: number; z: number; level: number };
@@ -618,7 +622,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 );
             const stylesMap = getAttackStyles();
             const threatsMap = getNpcThreats();
-            const hasAntiDragon = (st?.equipment ?? []).some((e: any) => e?.id === ANTIDRAGON_SHIELD_ID);
+            const hasAntiDragon = wearsDragonShield(st);
             for (const n of att.npcs) {
                 const id = typeof n.id === 'number' ? n.id : undefined;
                 if (id !== undefined && KNOCKOUT_ONLY_GUARDS.has(id)) continue;
@@ -649,8 +653,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         curMaxHit = Math.max(biggest, estimate);
         const elvarg = insideLair(me) && att.npcs.find((n: any) => n.id === 742);
         const lair = !!elvarg;
-        // Allow the approach from the far wall, gate delay and another breath after crossing.
-        curFloor = Math.max(floorLine(curMaxHit), lair && !food ? 60 : 0);
+        curFloor = Math.max(floorLine(curMaxHit), lair && !food ? (teleportFor(st, me, false) ? LAIR_TELEPORT_FLOOR : LAIR_FLOOR) : 0);
         // Poison still lets the floor eat; only an attacker's hit starts an escape (hitLanded below).
         const attacked = now - lastDropTick <= ATTACK_TICKS || now - lastPoisonTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
 

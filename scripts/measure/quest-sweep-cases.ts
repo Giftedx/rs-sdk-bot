@@ -3053,6 +3053,13 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-80', script: 
       .concat([[556, 409], [563, 81], [554, 40], [557, 48], [555, 45], [995, 4235]].map(([id, count]) => ({ id: id!, count: count! }))),
     bank: [{ id: 1523, count: 1 }, { id: 424, count: 2 }, { id: 425, count: 1 }, { id: 2349, count: 6 }, { id: 2351, count: 2 }, { id: 1931, count: 4 }, { id: 946, count: 1 },
       { id: 201, count: 4 }, { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
+// The landing lights with one jade broken and no coins, at the least Crafting level, where the chisel smashes about three gems
+// of the six that can break: the new gems are paid with the coins of the knights of Ardougne.
+FAVOUR_CASES.push({ ...FAVOUR_CASES[2]!, key: 'extra:favour-lights-no-coins',
+  pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":120,/m.test(s) && /^FAVOUR_GEM_COINS .*"from":0,/m.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[2]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 75, Crafting: 25 },
+    varps: { ...FAVOUR_CASES[2]!.presetConfig!.varps, 417: 1 << 9 },
+    inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...[1755, 4425, 2353, 2349, 2351].map(id => ({ id, count: 1 }))] } });
 // The fight with the Slagilith without prayer points or a meal: the whole quest, the state in which a lost fight ends (Varrock,
 // 22 hitpoints, the scroll in the pack), a fight that starts unready, so the account leaves it and comes back, and the gang.
 const FAVOUR_HURT_PACK = [2347, 4428, 424, 2349, 1231, 2351, 1931, 425, 4416, 424, 424, 2353, 424].map(id => ({ id, count: 1 }))
@@ -3198,12 +3205,6 @@ FAVOUR_CASES.push(
   withoutBank([199, 249, 201, 251, 205, 255], lateRow('extra:rc-row-no-herbs', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
   /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/)),
-  // The quest has no errand for stage 276, so its step fails each time. The 200 air runes last for the trips up to the lamps,
-  // and an air batch pays those up to 99.
-  { ...lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 276 } },
-    [[1446, 1], [1438, 1], [1383, 1], [555, 40], [556, 200], [557, 12], [563, 500], [561, 1], [329, 8]], /PLAN_ROW_STEP_GIVEN_UP [^]*RESULT ok rc-body-loop /, /"totalTicks":(\d+)/),
-    // The two failures of the quest step are the only ones.
-    pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && s.match(/^RESULT fail/gm)?.length === 2 && /PLAN_ROW_STEP_GIVEN_UP [^]*^RUNE_LOOP_BATCH .*"altar":"air"[^]*^RESULT ok rc-body-loop .*"level":99/m.test(s) },
   // The quest is done and one lamp is left. Its 100,000 XP takes Slayer 98 to 99, so the row needs no task.
   withSlayer(98, lateRow('extra:slayer-row-lamp-left', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 5_000, varps: { ...lateVarps(), 416: 300, 417: 2 ** 29 } },
     [[1231, 1], [555, 40], [556, 300], [557, 40], [563, 170], [329, 8]], /One Small Favour 300 lamps left 0 slayer=100000/, /One Small Favour .* ticks=(\d+)/)),

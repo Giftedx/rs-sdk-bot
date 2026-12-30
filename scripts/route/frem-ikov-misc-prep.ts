@@ -34,8 +34,10 @@ import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knif
 import { lastUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
 import { WATCHTOWER_PREP_ITEMS } from '../../packages/workers/src/quest/watchtower-prep';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
+import { shelfStop } from '../../packages/core/src/shop-seen';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
@@ -368,7 +370,7 @@ async function makeMagicShortbow(s: Session, deadlineTick: number): Promise<bool
 async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: number, what: string) {
     await openShopNpc(s, npcRe, what);
     const item = s.sdk.getState()?.shop?.shopItems?.find((i: any) => i.id === itemId && i.count > 0);
-    if (!item) throw Error(`${what} out of stock`);
+    if (!item) throw Error(shelfStop(s.name, itemId, count, `${what} out of stock`));
     const before = held(s, itemId);
     const r = await s.bot.buyFromShop(item, count);
     if (!r.success) throw Error(`${what} buy refused: ${r.message}`);
@@ -440,7 +442,7 @@ export async function prepSharks(s: Session, deadlineTick: number) {
         if (hasHarpoon && held(s, HARPOON) === 0) await withdrawOneOf(s, [HARPOON], 'harpoon');
         else if (!hasHarpoon && !needCoins() && held(s, COINS) < 50) {
             const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
-            if (!coinRow || coinRow.count < 50 - held(s, COINS)) throw Error('missing coins for harpoon');
+            if (!coinRow || coinRow.count < 50 - held(s, COINS)) throw Error(coinsMissing('The harpoon', held(s, COINS) + bankedCoins, 50));
             if (!(await s.bot.withdrawItem(coinRow, 50 - held(s, COINS))).success) throw Error('coins withdraw refused');
             await waitUntil(s, () => held(s, COINS) >= 50, { timeoutTicks: 4 });
         }
@@ -797,6 +799,9 @@ async function fletchAllLogs(s: Session, logId: number, slot: 'a' | 'b', deadlin
 /** The price of the last candle on the shelf of the Candle Shop (catherby.inv candleshop: 10 candles at 130%, 3% for each one sold). */
 export const CANDLE_PRICE = lastUnitPrice(3, { sell: 1300, delta: 30 }, 10);
 
+/** The failure for too few coins, in the words that the row repairs with a coin farm (plan-row-live.ts coinRepairStep). */
+export const candleLack = (coins: number): string => coinsMissing('The candle for the Temple of Ikov', coins, CANDLE_PRICE);
+
 /** The coins to take from the bank for the candle: 20, or all of a smaller purse that still pays for it. Undefined: too few coins. */
 export function candleCoins(heldCoins: number, bankCoins: number): number | undefined {
     if (heldCoins + bankCoins < CANDLE_PRICE) return undefined;
@@ -812,7 +817,7 @@ async function ensureLitCandle(s: Session): Promise<number> {
     }
     await depositPack(s, i => i.id === COINS || i.id === TINDERBOX);
     const take = candleCoins(held(s, COINS), banked(s, COINS));
-    if (take === undefined) throw Error(`missing coins for ikov candle: ${held(s, COINS) + banked(s, COINS)} of ${CANDLE_PRICE}`);
+    if (take === undefined) throw Error(candleLack(held(s, COINS) + banked(s, COINS)));
     if (take > 0) {
         const want = held(s, COINS) + take;
         const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);

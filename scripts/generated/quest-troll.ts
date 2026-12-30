@@ -11,7 +11,7 @@
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { exitsToArdougne, nextSweep, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { countById } from '../../packages/core/src/inventory-count';
-import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
+import { OWN_NPCS, trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
@@ -80,7 +80,7 @@ try {
     // knock-back stops it, troll_champion.rs2:42-82).
     // The NPC list covers about 15 tiles: a route that leaves it (the stronghold door to the west hall goes south by
     // 2839,10057, 29 tiles from the generals) ends with no target, so the bot walks back to `home`.
-    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
+    const fight = async (label: string, foe: RegExp | (() => any), done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
         await q.strengthStyle(label);
         const t1 = q.T();
         let lastAtk = -10;
@@ -88,7 +88,7 @@ try {
         while (!done() && q.T() - t1 < maxTicks) {
             await q.guard(label);
             if (q.dialogOpen()) { await closeDlg(); continue; }
-            const n = q.npc(re);
+            const n = typeof foe === 'function' ? foe() : q.npc(foe);
             if (!n) {
                 if (home && trollMissingTargetAction(q.pos(), home) === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
                 else await q.waitTicks(1);
@@ -158,14 +158,15 @@ try {
         if (from('arena') || R === 10) {
             // The entrance adds Dad only on the first entry (%troll_told, quest_troll.rs2:76-84); the exit adds him while
             // %troll_quest < 20 (:89-99). A resumed run that sees no Dad opens the exit.
-            if (R === 10 && !(await q.waitUntil(() => !!q.npc(/^dad$/i), 4))) {
+            const dad = q.ownNpc(OWN_NPCS.dad).find;
+            if (R === 10 && !(await q.waitUntil(() => !!dad(), 4))) {
                 await q.walk('to arena exit for dad', [{ x: ARENA_OUT.x, z: ARENA_OUT.z - 1, tol: 0 }]);
                 await q.opLoc(loc(ARENA_OUT), 1);
-                await q.waitUntil(() => !!q.npc(/^dad$/i), 6);
+                await q.waitUntil(() => !!dad(), 6);
                 await closeDlg();
             }
             await pfm(true);
-            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
+            await fight('dad', dad, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
             await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
             await pfm(false);
             q.milestone(20);

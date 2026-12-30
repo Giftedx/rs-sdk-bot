@@ -72,7 +72,7 @@ import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP } from './plan-stages';
@@ -518,20 +518,77 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/** How often a step plays again for a shelf that nobody could buy from in between. */
+export const SHELF_REPLAYS = 3;
+/** The failure of a result without the readings that finish() adds. */
+const whyOf = (result: string): string => result.split(/\s{2}xp=/)[0]!;
 /**
  * A step that ended because a shelf held too few of an item it needs: the result with a logged-out wait for the restock, and
- * the step that buys the rest at the same counter. Null when the result asks for its own wait, names coins or a death, or
- * when the row goes on without the step: a useful item never waits. After SHELF_LOOKS waits the result names the shelf.
+ * the step that buys the rest at the same counter. Null when the result asks for its own wait, names a lack of coins or a
+ * death, or when the row goes on without the step: a useful item never waits. `looks` waits at most, then the result names
+ * the shelf: SHELF_LOOKS for the cheap look at the counter, SHELF_REPLAYS for the whole step.
  */
-export function shelfWait(account: string, step: RowStep | null, result: string, since: number): { result: string; buy: string | null; key: string } | null {
+export function shelfWait(account: string, step: RowStep | null, result: string, since: number, looks = SHELF_REPLAYS): { result: string; buy: string | null; key: string } | null {
     if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
-    const why = result.split(/\s{2}xp=/)[0]!;
-    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b/i.test(why)) return null;
+    const why = whyOf(result);
+    // "coins 10273" is a reading of the purse beside the empty shelf and not the cause.
+    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
     const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
     if (!shelf || !every) return null;
-    const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(key, { missing: shelf.missing, every });
-    if (!wait) return { result: result.replace(/^RESULT fail /, `RESULT fail ${shelf.shop} had no ${shelf.name} on ${SHELF_LOOKS} looks: `), buy: null, key };
+    const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(`${looks}:${key}`, { missing: shelf.missing - (shelf.left ?? 0), every }, looks);
+    if (!wait) return { result: result.replace(/^RESULT fail /, `RESULT fail ${shelf.shop} had no ${shelf.name} on ${looks} looks: `), buy: null, key };
     return { result: `${result} ${wait}`, buy: `scripts/route/shelf-buy.ts SHELF_SHOP=${shelf.shop} SHELF_ITEM=${shelf.id} SHELF_COUNT=${shelf.missing}`, key };
+}
+/** The play of a step whose next play first buys what the last one found no units of, at the counter where it stopped. */
+export function playWithShelf(o: { account: string; step: RowStep | null; play: () => Promise<string>; buy: (text: string) => Promise<string>; line: (buy: string | null) => void }): () => Promise<string> {
+    let shelf: { buy: string; key: string } | null = null;
+    const asked = (result: string, since: number, looks: number): string => {
+        const wait = shelfWait(o.account, o.step, result, since, looks);
+        shelf = wait?.buy ? { buy: wait.buy, key: wait.key } : null;
+        if (wait) o.line(wait.buy);
+        return wait?.result ?? result;
+    };
+    const clear = (key: string) => { for (const looks of [SHELF_LOOKS, SHELF_REPLAYS]) clearShelfWaits(`${looks}:${key}`); };
+    let last: string | null = null;
+    return async () => {
+        if (shelf) {
+            const { key, buy } = shelf, from = Date.now(), bought = await o.buy(buy);
+            if (stepResultOk(null, bought)) { clear(key); shelf = null; }
+            else {
+                const short = asked(bought, from, SHELF_LOOKS);
+                if (short !== bought) return short;
+            }
+        }
+        const from = Date.now(), played = await o.play(), result = asked(played, from, SHELF_REPLAYS);
+        if (last && stepResultOk(o.step, played)) clear(last);
+        last = (shelf as { key: string } | null)?.key ?? last;
+        return result;
+    };
+}
+/**
+ * Plays a step, and plays it again after each logged-out wait that its result asks for (core/src/wait-offline.ts). The same
+ * result again ends the waits, but a shelf that is still short gets SHELF_REPLAYS plays. `rest` waits logged out and returns the end of its hold.
+ */
+export async function playPastWaits(o: {
+    account: string;
+    play: () => Promise<string>;
+    rest: (result: string, ticks: number, rerun: number) => Promise<() => void>;
+    beforePlay?: () => Promise<void>;
+    noProgress?: (rerun: number) => void;
+}): Promise<string> {
+    const from = Date.now();
+    let result = await o.play(), previous: string | undefined;
+    const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
+    for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous)) {
+        const endHold = await o.rest(result, wait, reruns + 1);
+        previous = result;
+        try {
+            await o.beforePlay?.();
+            result = await o.play();
+        } finally { endHold(); }
+        if (previous.trim() === result.trim()) o.noProgress?.(reruns + 1);
+    }
+    return result;
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
@@ -1135,6 +1192,18 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
+}
+const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
+/**
+ * The supply steps that a row plays again for a quest that lost its steel nails, or none. A sail to Crandor takes the 12
+ * nails and wrecks the ship (dragonslayer_ned.rs2), so a lost Elvarg fight needs a second set, and no shop or spawn has
+ * them. The other supply steps of the quest go with it, each by its own skip rule: the first fight took their food too.
+ */
+export function lostNailSteps(text: string, result: string, steps: readonly RowStep[]): RowStep[] {
+    if (!sweepQuestName(text) || !new RegExp(`\\bmissing (?:\\d+:\\d+,\\s*)*${STEEL_NAILS}:\\d`).test(result)) return [];
+    const at = steps.findIndex(s => sweepQuestName(s.text) === sweepQuestName(text)), quest = steps[at]?.quest;
+    const supply = quest ? steps.slice(0, at).filter(s => s.quest === quest && !sweepQuestName(s.text)) : [];
+    return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
 }
 /**
  * What the account lacks for the next try, in hitpoints: three quarters of its hitpoints (entry-check.ts ENTRY_HP) and
@@ -2457,6 +2526,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
     let fightTries = 0;
+    let nailTries = 0;
     /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
     const dropEndedLogin = async (): Promise<void> => {
         if (!activeSession || !activeEnded) return;
@@ -2482,29 +2552,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
-        let shelf: { buy: string; key: string } | null = null;
-        const asked = (result: string, since: number): string => {
-            const wait = shelfWait(ctx.account, step, result, since);
-            shelf = wait?.buy ? { buy: wait.buy, key: wait.key } : null;
-            if (wait) emit(`PLAN_ROW_SHELF_WAIT ${JSON.stringify({ stage: stage.id, step: text, buy: wait.buy })}`);
-            return wait?.result ?? result;
-        };
-        const execute = async (): Promise<string> => {
-            if (shelf) {
-                const { key, buy } = shelf, from = Date.now(), bought = await runOnce(buy);
-                if (stepResultOk(null, bought)) { clearShelfWaits(key); shelf = null; }
-                else {
-                    const short = asked(bought, from);
-                    if (short !== bought) return short;
-                }
-            }
-            const from = Date.now();
-            return asked(await recoverTrip(() => runOnce(text), step?.trains), from);
-        };
-        let result = await execute();
-        // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
-        let previous: string | undefined;
-        for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns, previous)) {
+        const rest = async (result: string, wait: number, rerun: number): Promise<() => void> => {
             abortIfFlagged();
             if (activeSession && !activeEnded) {
                 await settleForOfflineWait(ctx, activeSession, stage.id);
@@ -2513,28 +2561,33 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             }
             // Another player keeps the resource, and the runner has a row that does not need it (contested-defer.ts).
             const lostSite = isContestedWait(result) ? parseSiteToken(result) : null;
-            if (lostSite && leavesLostRace(process.env[DEFER_SITE_ENV], lostSite, reruns)) throw rowContestedError(stage.id, lostSite);
-            emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
-            let endHold = () => {};
+            if (lostSite && leavesLostRace(process.env[DEFER_SITE_ENV], lostSite, rerun - 1)) throw rowContestedError(stage.id, lostSite);
+            emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun })}`);
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
                 const { start, tick } = await practiceOfflineWait(port, wait, fetch, lostSite ? RESOURCE_SITES[lostSite] : undefined);
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
+                return () => {};
             } else {
                 if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
-                endHold = await restOffline(result, offlineWaitMs(wait));
+                return restOffline(result, offlineWaitMs(wait));
             }
-            previous = result;
-            try {
-                // A hunter can kill the account before its logout: the step would retreat at each check with 1 hitpoint.
+        };
+        const result = await playPastWaits({
+            account: ctx.account, rest,
+            play: playWithShelf({
+                account: ctx.account, step, buy: runOnce, play: () => recoverTrip(() => runOnce(text), step?.trains),
+                line: buy => emit(`PLAN_ROW_SHELF_WAIT ${JSON.stringify({ stage: stage.id, step: text, buy })}`),
+            }),
+            // A hunter can kill the account before its logout: the step would retreat at each check with 1 hitpoint.
+            beforePlay: async () => {
                 const meals = healStep(view());
                 if (meals) await runStep(meals);
-                result = await execute();
-            } finally { endHold(); }
-            if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
-        }
+            },
+            noProgress: rerun => emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun })}`),
+        });
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
@@ -2544,6 +2597,13 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
             await runStep(farm, null, true);
             return runStep(repeatedText(text), step, true, attempt);
+        }
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
+        if (nails.length) {
+            nailTries++;
+            emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
+            for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
+            return runStep(text, step, repaired, attempt);
         }
         const login = activeEnded ? null : activeSession;
         const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);

@@ -581,7 +581,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         if (melee) {
             const switched = n.index !== lastTarget;
             lastTarget = n.index;
-            if (!q.dialogOpen() && (switched || (!q.fighting(n) && q.T() - last >= 2))) {
+            if (switched || (!q.fighting(n) && q.T() - last >= 2)) {
                 last = q.T();
                 const atkOp = (n.optionsWithIndex ?? []).find((op: any) => /attack/i.test(op.text))?.opIndex ?? 2;
                 void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: atkOp, reason: 'SDK' });

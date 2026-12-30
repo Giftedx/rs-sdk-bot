@@ -471,7 +471,7 @@ test('stop puts the client input function back', () => {
     expect(client.executeBotAction).toBe(original);
 });
 
-const styles = new Map<number, readonly AttackStyle[]>([[66, ['ranged']], [13, ['magic']], [54, ['melee', 'magic']]]);
+const styles = new Map<number, readonly AttackStyle[]>([[66, ['ranged']], [13, ['magic']], [173, ['melee', 'magic']]]);
 const npc = (id: number, distance: number, size = 1) => ({ ...cow(32768 + 7), id, distance, size });
 
 test('a ranged NPC turns Protect from Missiles on; a magic NPC turns Protect from Magic on', () => {
@@ -488,10 +488,10 @@ test('a ranged NPC turns Protect from Missiles on; a magic NPC turns Protect fro
 test('an NPC with melee and magic: magic from a distance, melee next to the player', () => {
     const { w, s, advance } = world();
     const guard = startPrayerGuard(s, { protect: protectByStyle(styles) });
-    w.npcs = [npc(54, 7, 4)];
+    w.npcs = [npc(173, 7, 4)];
     advance(20);
     expect(w.active[PROTECT.magic]).toBe(true);
-    w.npcs = [{ ...npc(54, 3, 4), x: w.x - 4, z: w.z }];
+    w.npcs = [{ ...npc(173, 3, 4), x: w.x - 4, z: w.z }];
     advance(8);
     expect(w.active.flatMap((on, i) => (on ? [i] : []))).toEqual([PROTECT.melee]);
     expect(w.drains).toBe(0);
@@ -1291,11 +1291,11 @@ test('no auto-retaliate attack from the guard when the NPC does not target the p
 
 test('an NPC whose spell binds: magic protection next to it too', () => {
     const { w, s, advance } = world();
-    startPrayerGuard(s, { protect: protectByStyle(new Map<number, readonly AttackStyle[]>([[181, ['magic', 'melee']], [54, ['melee', 'magic']]])) });
+    startPrayerGuard(s, { protect: protectByStyle(new Map<number, readonly AttackStyle[]>([[181, ['magic', 'melee']], [173, ['melee', 'magic']]])) });
     w.npcs = [{ ...cow(32768 + 7), id: 181, distance: 1, size: 1 }];
     advance(6);
     expect(on(w)).toEqual([PROTECT.magic]);
-    w.npcs = [{ ...cow(32768 + 7), id: 54, distance: 1, size: 1 }];
+    w.npcs = [{ ...cow(32768 + 7), id: 173, distance: 1, size: 1 }];
     advance(6);
     expect(on(w)).toEqual([PROTECT.melee]);
 });
@@ -1478,7 +1478,13 @@ test('protectByStyle picks Protect from Melee for dragons when Anti-dragon shiel
     // Blue dragon (size=4) SW corner (2583, 9444) has distance=4 but NE edge is adjacent to (2587, 9447)
     expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 4, x: 2583, z: 9444 }, dfsState)).toBe(PROTECT.melee);
     expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, dfsState)).toBe(PROTECT.melee);
-    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfsState)).toBe(PROTECT.magic);
+    // Without the shield Protect from Magic caps the breath at 10 of 50 (dragon.rs2 dragon_fire). The dragon breathes only
+    // from the next tile, so a far one needs no prayer.
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 1 }, noDfsState)).toBe(PROTECT.magic);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 5 }, noDfsState)).toBe(PROTECT.magic);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfsState)).toBe(PROTECT.melee);
+    // The breath of a metal dragon ignores Protect from Magic (metal_dragon.rs2).
+    expect(protectByStyle(new Map<number, readonly AttackStyle[]>([[1590, ['melee', 'magic']]]))({ id: 1590, name: 'Bronze dragon', size: 4, distance: 1 }, noDfsState)).toBe(PROTECT.melee);
     // KBD keeps Protect from Magic outside melee range even with DFS, switches to Melee inside range
     expect(chooser({ id: 50, name: 'King black dragon', size: 5, distance: 7, x: 2575, z: 9447 }, dfsState)).toBe(PROTECT.magic);
     expect(chooser({ id: 50, name: 'King black dragon', size: 5, distance: 3, x: 2582, z: 9445 }, dfsState)).toBe(PROTECT.melee);
@@ -2385,13 +2391,27 @@ test('cant_reach interactLoc does not hold protection and size-2 tileX/tileZ kee
     guard.stop();
 });
 
-test('dragon without DFS switches to melee by meleeGap<=6 and in-flight ranged projectile after melee guard is not protectableTaken', () => {
+test('a blue dragon beside an account with no Anti-dragon shield gets Protect from Magic before its first breath', () => {
+    const chooser = protectByStyle(new Map<number, readonly AttackStyle[]>([[55, ['melee', 'magic']]]));
+    const npcThreats = new Map([[55, { maxHit: 10 }]]), hunters = new Map([[55, { range: 4, wander: 4, level: 111, tooStrong: true }]]);
+    const play = (equipment: any[], targetIndex: number): number[] => {
+        const { w, s, advance } = world({ level: 99, points: 85, equipment });
+        w.hp = 83;
+        const guard = startPrayerGuard(s, { protect: chooser, npcThreats, hunters });
+        w.npcs = [{ ...cow(targetIndex), id: 55, name: 'Blue dragon', size: 4, combatLevel: 111, distance: 4, x: w.x - 4, z: w.z }];
+        advance(3);
+        guard.stop();
+        return on(w);
+    };
+    expect(play([], 32768 + 7)).toEqual([PROTECT.magic]);
+    // It has not chosen the player: its melee hit of 10 alone is worth no points, its breath of 50 is.
+    expect(play([], -1)).toEqual([PROTECT.magic]);
+    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([]);
+});
+
+test('an in-flight ranged projectile after the melee guard is not protectableTaken', () => {
     const stylesMap = new Map<number, readonly AttackStyle[]>([[55, ['melee', 'magic']], [112, ['ranged']]]);
     const chooser = protectByStyle(stylesMap);
-    const noDfs = { equipment: [], player: { worldX: 2894, worldZ: 9776 } };
-    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, tileX: 2886, tileZ: 9776, distance: 4 }, noDfs)).toBe(PROTECT.melee);
-    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfs)).toBe(PROTECT.magic);
-
     const lines: string[] = [];
     const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
     const guard = startPrayerGuard(s, { protect: chooser, log: line => lines.push(line) });
