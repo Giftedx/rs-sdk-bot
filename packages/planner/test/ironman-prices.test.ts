@@ -65,7 +65,7 @@ test('the score closes Quest Points at the tick of the 147 points, and the publi
 test('the prices of one route hold on the order of another account', () => {
     const run = practice.NextQuests.ticks as Record<string, number>, other = Object.keys(run).filter(row => row !== 'start');
     // The route of NextQuests wielded the dagger in the Slayer row.
-    const cuts = [...prices.cuts.filter(cut => cut !== 'slayer-scimitar'), 'favour-at-batch'];
+    const cuts = prices.cuts.filter(cut => cut !== 'slayer-scimitar');
     const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, cuts, { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
     const played = Object.values(run).reduce((a, b) => a + b, 0);
     expect(Math.abs(plan.endTick / played - 1)).toBeLessThan(0.02);

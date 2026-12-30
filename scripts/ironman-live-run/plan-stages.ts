@@ -2153,18 +2153,6 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:slayer-row plays the row from Slayer 1 and the bank of a whole run, extra:slayer-row-lamp-left a lamp that the row before left, and extra:slayer-row-sale-bare the kit of its start',
         }),
     },
-    // One Small Favour right after the law batch, not at the end of the Runecraft row. Its points are the last ones of an order
-    // with the late quests before Runecraft, so the public Quest Points board closes there. The lamps want Runecraft 30, and the
-    // Law altar wants 54. The last loop makes the same trips, with the laws that the quest left.
-    'favour-at-batch': {
-        'rc-fire-yanille': spec => {
-            const [guild, loop, quest, rest] = spec.steps as RowStep[];
-            if (quest?.text !== FAVOUR_RUNECRAFT_STEP || !rest) throw new Error('order cut: favour-at-batch needs favour-runecraft before it');
-            const keep = (step: RowStep) => step.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${LAMP_KEEP_LAWS - FAVOUR_LAWS}`);
-            return { ...spec, steps: [guild!, { ...loop!, text: `${loop!.text} UNTIL_BATCH=1`, skipAtLevel: { skill: 'Runecraft', level: 60 } }, quest, { ...rest, text: keep(rest) }],
-                evidence: 'extra:rc-row-favour-at-batch plays the row from the bank of a whole run' };
-        },
-    },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,
     // and from the Goblin Village, where the row starts, the two walks cost the same.

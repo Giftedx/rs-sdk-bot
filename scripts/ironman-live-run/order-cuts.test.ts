@@ -454,20 +454,6 @@ describe('the cuts of an account order', () => {
         }
     });
 
-    test('favour-at-batch plays One Small Favour right after the law batch, and only in NextQuests', () => {
-        const steps = (own: readonly string[]) => (planRowSpec('rc-fire-yanille', loadIronmanAccountOrder('NextQuests')!, own) as { steps: RowStep[] }).steps;
-        const at = ['favour-runecraft', 'favour-at-batch'], [guild, loop, quest, rest] = steps(at), today = steps(at.slice(0, 1));
-        expect([guild, quest]).toEqual([today[0]!, today[2]!]);
-        // The loop sizes its batch as today, stops there, and does not run again after it: the batch ends at Runecraft 72.
-        expect(loop!.text).toBe(`${today[1]!.text} UNTIL_BATCH=1`);
-        expect([53, 54, 72, 93].map(level => stepDecision(loop!, view({ Runecraft: xpForLevel(level) })).run)).toEqual([true, true, false, false]);
-        // The quest casts 29 of the 192 laws, so the last loop keeps the others for Slayer and makes no batch for the missing ones.
-        expect(rest).toEqual({ ...today[3]!, text: today[3]!.text.replace('KEEP_LAWS=100', 'KEEP_LAWS=163') });
-        expect(() => steps(['favour-at-batch'])).toThrow('needs favour-runecraft before it');
-        const { cuts } = seeds as unknown as { cuts: Record<string, string[]> };
-        expect(Object.keys(cuts).filter(name => cuts[name]!.includes('favour-at-batch'))).toEqual(['NextQuests']);
-    });
-
     test('troll-meals makes the river step of the troll row look at the meals too', () => {
         const river = (own: string[]) => (planRowSpec('qp-troll-chain', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes('river-trout.ts'))!;
         const trout = view({}, [[333, 288]]);
@@ -840,7 +826,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
             }
         });
 
