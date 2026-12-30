@@ -1,4 +1,4 @@
-// Declarative Campaign manifests for Haggis (Overall) and all 19 reserved Specialists.
+// Declarative Campaign manifests for Haggis (Overall) and all reserved Specialists.
 // Reads launch manifests, rehearsal proofs, hiscore margins, staging holders, and owner stops,
 // and emits finite item shortfall GoalDemands for unfulfilled campaign supplies.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

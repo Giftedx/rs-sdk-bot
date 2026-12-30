@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { SPECIALIST_SPECS_BY_ACCOUNT } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, resolveSegmentSuppliers } from '../../packages/practice/src/rehearse';
 import { CRAFTING_SUPPLY_BILL } from '../crafting-specialist';
 import { HERBLORE_SUPPLY_BILL } from '../herblore-specialist';
@@ -18,6 +19,7 @@ import {
     FIREMAKING_SPECIALIST_KIT,
     FISHING_SPECIALIST_KIT,
     FLETCHING_SPECIALIST_LIVE_KIT,
+    MELEE_PVP_SCIM_KIT,
     MINING_SPECIALIST_LIVE_KIT,
     parseKitArg,
     resolveBaseId,
@@ -44,7 +46,7 @@ function countSupplyMap(items: readonly { id: number; count: number }[]): Record
     return out;
 }
 
-test('all 15 ready specialists construct valid --specialist segments matching board expectations and supply bills', () => {
+test('all ready specialists construct valid --specialist segments matching board expectations and supply bills', () => {
     expect(READY_SPECIALIST_ACCOUNTS).toEqual([
         'StickyFinger',
         'TipMyShaft',
@@ -65,6 +67,8 @@ test('all 15 ready specialists construct valid --specialist segments matching bo
         'RockSolid',
         'BigSwinger',
         'FullBlooded',
+        'HaggisMelee',
+        'HaggisDef',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -87,6 +91,8 @@ test('all 15 ready specialists construct valid --specialist segments matching bo
         RockSolid: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         BigSwinger: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         FullBlooded: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMelee: MELEE_PVP_SCIM_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisDef: MELEE_PVP_SCIM_KIT.map(k => ({ id: k.id, count: k.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -109,9 +115,11 @@ test('all 15 ready specialists construct valid --specialist segments matching bo
         RockSolid: 3937,
         BigSwinger: 3222,
         FullBlooded: 5263,
+        HaggisMelee: 15532,
+        HaggisDef: 6855,
     };
 
-    const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded']);
+    const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisDef']);
 
     for (const account of READY_SPECIALIST_ACCOUNTS) {
         const seg = resolveSpecialistSegment(account);
@@ -216,6 +224,15 @@ test('account lookup is case-insensitive and rejects unknown accounts or invalid
     expect(resolveSpecialistSegment('RockSolid').suppliers).toHaveLength(3);
     expect(resolveSpecialistSegment('BigSwinger').suppliers).toHaveLength(3);
     expect(resolveSpecialistSegment('FullBlooded').suppliers).toHaveLength(3);
+
+    for (const name of ['HaggisMelee', 'HaggisDef']) {
+        const duel = resolveSpecialistSegment(name);
+        const spec = SPECIALIST_SPECS_BY_ACCOUNT.get(name.toLowerCase())!;
+        expect(duel.suppliers).toHaveLength(2);
+        // The launch plays what the rehearsal played.
+        expect([duel.script, duel.env, duel.plan!.ticks] as unknown[]).toEqual([spec.script, spec.defaultEnv, spec.planTicks]);
+        expect(spec.requiredSupplies.map(s => [s.itemId, s.count])).toEqual(MELEE_PVP_SCIM_KIT.map(k => [k.id, k.count]).sort((a, b) => a[0]! - b[0]!));
+    }
 
     expect(() => resolveSpecialistSegment('Haggis')).toThrow('unknown specialist');
     expect(() => resolveSpecialistSegment('StickyFinger', { planTicks: 0 })).toThrow('invalid planTicks');

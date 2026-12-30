@@ -1,4 +1,5 @@
-// The specialist accounts and the skill board each one runs a fresh clock for. Every account here stays offline until
+// The specialist accounts and the skill board each one runs a fresh clock for. Two
+// accounts can have one board: each has its own route. Every account here stays offline until
 // its scored launch (packages/core/src/specialist-launch.ts). This leaf module has no imports, so controller code can
 // read the reservation list without loading the launch gate.
 export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:number}>> = {
@@ -21,6 +22,9 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     polevaulter: {name:'Agility', category:17},
     stickyfinger: {name:'Thieving', category:18},
     pouchstuffed: {name:'Runecraft', category:21},
+    // Its board is the last one of its run. It takes Strength first (FIRST_BOARDS).
+    haggismelee: {name:'Hitpoints', category:4},
+    haggisdef: {name:'Defence', category:2},
 };
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the

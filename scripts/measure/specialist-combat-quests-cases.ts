@@ -58,6 +58,8 @@ import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV } from '../../packages/planner/src/specialists';
+
 const SELF = 'scripts/measure/specialist-combat-quests-cases.ts';
 
 const ok = (s: string) => /^RESULT ok\b/m.test(s);
@@ -191,11 +193,6 @@ interface CombatModeSpec {
     readonly place?: SwingPlace;
 }
 
-// The duel runs of the launch. No tank brings potions, so the only stock is the kit of the holder and the food of the tanks.
-const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
-export const DUEL_HITPOINTS_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength,defence', CAP: '15000' } as const;
-export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
-
 export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec>> = {
     hp: { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: HP_SPECIALIST_KIT, env: {} },
     'hp-pvp': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: HITPOINTS_PVP_SPECIALIST_KIT, env: { HP_MODE: 'pvp' } },
@@ -207,7 +204,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1' }, swingMode: 'normal' },
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
     'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
-    'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_HITPOINTS_ENV, swingMode: 'normal', place: 'duel' },
+    'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_MELEE_ENV, swingMode: 'normal', place: 'duel' },
     'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
