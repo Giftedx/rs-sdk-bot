@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { tutabAffordable, waitsForScimitar } from '../../packages/workers/src/quest/mm-helpers';
-import { scimitarOrder, tutabOrder } from './tutab-runes';
+import { lookRefusal, scimitarOrder, tutabOrder } from './tutab-runes';
 
 describe('Tutab rune trip', () => {
     const own = (bank: Record<number, number>) => (id: number) => bank[id] ?? 0;
@@ -25,6 +25,13 @@ describe('Tutab rune trip', () => {
         const blade = { id: 4587, count: 1 };
         expect([0, 3, 4].map(waits => waitsForScimitar(blade, 0, waits))).toEqual([true, true, false]);
         expect([waitsForScimitar(blade, 1, 0), waitsForScimitar({ id: 4587, count: 0 }, 0, 0), waitsForScimitar({ id: 563, count: 20 }, 0, 0)]).toEqual([false, false, false]);
+    });
+
+    test('a look names what the account lacks', () => {
+        expect(lookRefusal(true, () => true)).toBeNull();
+        expect(lookRefusal(false, () => true)).toBe('Monkey Madness is not complete');
+        expect(lookRefusal(true, id => id === 4021)).toBe('the account holds no Monkey greegree (4031) in the pack, the bank or worn');
+        expect(lookRefusal(true, () => false)).toContain("Monkey greegree (4031) and no M'speak amulet (4021)");
     });
 
     test('the coins and the shelf cap the buy', () => {
