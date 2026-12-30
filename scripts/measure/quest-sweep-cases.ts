@@ -2258,18 +2258,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...Array.from({ length: 14 }, () => ({ id: 329, count: 1 })), { id: 563, count: 1 }, { id: 556, count: 5 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 16 /m.test(s) && !/^HP_FLOOR (?:escape|dead)/m.test(s) }) as BenchCase),
     // Piece 2 of the Dragon Slayer map at the jail of Port Sarim: for 10,000 coins, or by a kill through the railings and
-    // Telekinetic Grab. A full pack has no room for the piece, so 'full' pays. In full rune armour a Wind Bolt at Magic 33 never
+    // Telekinetic Grab. In a full pack one meal makes room for the piece, and with no meal 'full' pays. In full rune armour a Wind Bolt at Magic 33 never
     // hits: 'miss' pays after the casts.
-    ...(['pay', 'kill', 'full', 'miss'] as const).map((mode) => ({ key: `extra:dragon-wormbrain-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon_s12', timeoutMs: 180_000,
+    ...(['pay', 'kill', 'meal', 'full', 'miss'] as const).map((mode) => ({ key: `extra:dragon-wormbrain-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon_s12', timeoutMs: 180_000,
       scriptArgs: ['dragon', 'DS_FROM=12', 'DS_STOP=13', 'IRONMAN_LIVE_STAGE=1', ...(mode === 'pay' ? [] : ['DS_WORMBRAIN_KILL=1'])],
       presetConfig: { ...PRESETS.quest_dragon_s12!, position: { x: 3011, z: 3202, level: 0 }, coins: mode === 'kill' ? 2_000 : 12_000,
         skills: { ...PRESETS.quest_dragon_s12!.skills, Magic: mode === 'miss' ? 33 : 70, Ranged: 1 },
         equipment: mode === 'miss' ? [[1163, 0], [1127, 4], [1201, 5], [1079, 7]].map(([id, slot]) => ({ id: id!, count: 1, slot: slot! })) : [{ id: 1329, count: 1, slot: 3 }],
         inventory: [{ id: 563, count: 5 }, { id: 556, count: 23 }, { id: 1535, count: 1 }, { id: 1537, count: 1 }, { id: 1540, count: 1 }, ...(mode === 'pay' ? [] : [{ id: 562, count: 5 }]),
-          ...Array.from({ length: mode === 'full' ? 21 : 10 }, () => ({ id: 329, count: 1 }))] },
+          ...Array.from({ length: mode === 'full' || mode === 'meal' ? 21 : 10 }, () => ({ id: mode === 'full' ? 1925 : 329, count: 1 }))] },
       pass: (s: string) => {
         const why = /^DRAGON_WORMBRAIN .*"why":"([^"]+)"/m.exec(s)?.[1];
-        return ok(s) && /^MILESTONE 13 /m.test(s) && why === { pay: undefined, kill: 'taken', full: 'no free slot', miss: 'no piece' }[mode];
+        return ok(s) && /^MILESTONE 13 /m.test(s) && why === { pay: undefined, kill: 'taken', meal: 'taken', full: 'no free slot', miss: 'no piece' }[mode];
       } } as BenchCase)),
     { key: 'extra:elvarg-escape', script: 'scripts/measure/elvarg-escape.ts', preset: 'quest_dragon_s15', scriptArgs: [], timeoutMs: 90_000,
       presetConfig: { position: { x: 2849, z: 9634, level: 0 }, varps: PRESETS.quest_dragon_s15!.varps,

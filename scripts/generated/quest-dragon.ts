@@ -487,6 +487,12 @@ try {
         const room = (): boolean => (q.st()?.inventory ?? []).length < 28;
         const report = (why: string): void => console.log(`DRAGON_WORMBRAIN ${JSON.stringify({ why, piece: q.has(ITEM.part2), casts: chaos0 - q.cnt(562), ticks: q.T() - t0, coins: q.cnt(ITEM.coins) })}`);
         if (!wormbrainKill(magic(), q.cnt)) return;
+        // Draynor packs the meals of the fight behind the jail, so one of these gives its slot to the piece.
+        const meal = room() ? undefined : (q.st()?.inventory ?? []).find((i: any) => food.includes(i.id));
+        if (meal) {
+            await q.s.direct({ type: 'dropItem', slot: meal.slot, reason: 'room for the piece of the map' });
+            await q.waitUntil(room, 3);
+        }
         if (!room()) return report('no free slot');
         for (let cast = 0; cast < 2 * chaos0 && !piece() && q.has(562) && q.cnt(556) >= 3 && q.T() - t0 < WORMBRAIN_KILL_TICKS; cast++) {
             await q.guard('wormbrain kill');
