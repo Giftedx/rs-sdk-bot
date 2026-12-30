@@ -23,3 +23,13 @@ test('no stop at a Karamja shop, another quest or a sweep without the flag buys 
     expect(at({ quest: 'scorpion' }).buys).toEqual([]);
     expect(at({ wanted: false }).buys).toEqual([]);
 });
+
+test('the stop buys the loaf of Merlin\'s Crystal while that quest waits and the account owns no bread', () => {
+    const loaf = (o: Parameters<typeof at>[0]) => at(o).buys.filter((b) => b.id === 2309).map((b) => [b.count, b.npc, b.atLeast]);
+    expect(loaf({ merlinWaits: true })).toEqual([[1, 'Jiminua', 0]]);
+    expect(loaf({ merlinWaits: true, buys: [{ ...jiminua, npcId: 516, npc: 'Obli' }] })).toEqual([[1, 'Obli', 0]]);
+    expect(loaf({ merlinWaits: false })).toEqual([]);
+    expect(loaf({ merlinWaits: true, bank: [{ id: 2309, count: 1 }] })).toEqual([]);
+    // The vials come first: both slots hold vials of water.
+    expect(loaf({ merlinWaits: true, freeSlots: 2 })).toEqual([]);
+});
