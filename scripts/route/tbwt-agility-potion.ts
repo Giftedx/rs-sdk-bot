@@ -154,6 +154,16 @@ function edgeKey(ax: number, az: number, bx: number, bz: number): string {
     return ax < bx || (ax === bx && az < bz) ? `${ax},${az}-${bx},${bz}` : `${bx},${bz}-${ax},${az}`;
 }
 
+/**
+ * The next platform on the way to the centre while the arrow stands still, or undefined to stay. An arrow lasts 98 ticks and the
+ * centre is at most four platforms from each pillar. A failed trap or handhold costs 3 to 15 ticks of a wait of about 50, but an
+ * account that waits at 0,2, where each way out is one of them, can miss the next pillar. That ends the ticket chain: about 200 ticks.
+ * Bench case: extra:tbwt-agility-potion-tickets.
+ */
+export function idlePlatform(gx: number, gz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
+    return Math.abs(gx - 2) + Math.abs(gz - 2) >= 2 ? bfsNextPlatform(gx, gz, 2, 2, blocked) : undefined;
+}
+
 export function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
     if (sx === tx && sz === tz) return undefined;
     const dist = new Map<string, number>([[`${sx},${sz}`, 0]]);
@@ -658,7 +668,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
 
         const seenMsgs = new Set<string>();
         const tagRe = /more than one pillar|received an Agility Arena Ticket|only get one ticket at a time/i;
-        const arenaDeadline = s.tick() + 6500;
+        const arenaStart = s.tick(), arenaDeadline = arenaStart + 6500;
         let lastLog = s.tick();
         while (s.tick() < arenaDeadline && held(s, AGILITY_TICKET) < needTickets && !stop()) {
             if (s.tick() - lastLog >= 100) {
@@ -721,18 +731,13 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 }
                 await stepToward(hx!, hz!);
             } else {
-                // Idle between hints: step closer to central platform (2, 2) only via 99-100% safe non-handhold edges.
+                // Idle between hints: step closer to the central platform.
                 const pIdle = s.sdk.getState()!.player!;
                 const gIdle = toGrid(pIdle.worldX, pIdle.worldZ);
-                if (Math.abs(gIdle.gx - 2) + Math.abs(gIdle.gz - 2) >= 2 && pIdle.animId === -1) {
-                    const nxt = bfsNextPlatform(gIdle.gx, gIdle.gz, 2, 2, activeBlockedEdges());
-                    if (nxt) {
-                        const idleEk = edgeKey(gIdle.gx, gIdle.gz, nxt.nx, nxt.nz);
-                        if (TRAP_EDGE_COST[idleEk] === undefined && !HANDHOLDS_EDGES.has(idleEk)) {
-                            await stepToward(xs[nxt.nx]!, zs[nxt.nz]!);
-                            continue;
-                        }
-                    }
+                const nxt = pIdle.animId === -1 ? idlePlatform(gIdle.gx, gIdle.gz, activeBlockedEdges()) : undefined;
+                if (nxt) {
+                    await stepToward(xs[nxt.nx]!, zs[nxt.nz]!);
+                    continue;
                 }
                 await waitTicks(s, 2);
             }
@@ -740,6 +745,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
         if (held(s, AGILITY_TICKET) < needTickets) {
             throw Error(`earned ${held(s, AGILITY_TICKET)}/${needTickets} Agility Arena tickets`);
         }
+        console.log(`[TBWT_POT] arena tickets=${needTickets} ticks=${s.tick() - arenaStart}`);
 
         const exitDeadline = s.tick() + 400;
         while (s.tick() < exitDeadline && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!))) {

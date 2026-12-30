@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
 import { ARENA_RETRIGGER_TICKS, arenaPostKillDialog } from '../generated/quest-arena';
-import { bfsNextPlatform } from './tbwt-agility-potion';
+import { bfsNextPlatform, idlePlatform } from './tbwt-agility-potion';
 
 // Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
 // ticks while Bouncer held the fight.
@@ -74,4 +74,11 @@ test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER
     expect(arenaPostKillDialog(true, false)).toBe(true);
     expect(ARENA_RETRIGGER_TICKS).toBeGreaterThanOrEqual(10);
     expect(ARENA_RETRIGGER_TICKS).toBeLessThanOrEqual(15);
+});
+
+test('an idle player leaves a platform whose ways out are all traps or handholds, and stays beside the centre', () => {
+    // 0,2 has a handhold to 0,1, floor spikes to 0,3 and no bridge to 1,2.
+    expect(idlePlatform(0, 2)).toEqual({ nx: 0, nz: 1 });
+    expect(idlePlatform(0, 2, new Set(['0,1-0,2']))).toEqual({ nx: 0, nz: 3 });
+    for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) expect(!!idlePlatform(x, z)).toBe(Math.abs(x - 2) + Math.abs(z - 2) >= 2);
 });
