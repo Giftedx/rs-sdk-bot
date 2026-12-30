@@ -1351,9 +1351,13 @@ export function lotValue(items: readonly { re: RegExp }[], quotes: readonly Quot
     return total;
 }
 
+/** The looks at a shelf that say how full it gets, and the fewest that say it. */
+const SHELF_LOOKS = 5, MIN_SHELF_LOOKS = 3;
+
 /**
  * The shelves of the live shops now: the last count that an account saw plus the restock since then, or the default stock
- * with no look on record. Other buyers are not in this count, so it is an upper limit.
+ * with no look on record. Other buyers empty some shelves as fast as they fill, so a shelf holds no more than the best of
+ * its last SHELF_LOOKS looks. The count is still an upper limit.
  */
 export function profileShelf(profiles: Record<string, Pick<ShopProfile, 'npc' | 'npcSpot'>>, now = Date.now(), seen: (title: string) => readonly ShopSeen[] = title => readShopSeen('live', title)): ShelfCosts {
     const byId = new Map((loadItems() as readonly { id: number; debugname: string; cost?: number }[]).map(i => [i.id, i]));
@@ -1366,8 +1370,11 @@ export function profileShelf(profiles: Record<string, Pick<ShopProfile, 'npc' | 
         if (!rule) return [0];
         const base = rule.stock.get(item.debugname)!;
         const seller = shopSellers().get(item.debugname)?.find(x => x.shop === rule.inv);
-        const known = seller?.title && seller.restockTicks ? shelfNow(seen(seller.title), q.id, { stock: base, refillTicks: seller.restockTicks, now }) : null;
-        return shelfCosts(item.cost ?? q.basePrice, rule, base, known ?? base);
+        const looks = seller?.title ? seen(seller.title) : [];
+        const known = seller?.restockTicks ? shelfNow(looks, q.id, { stock: base, refillTicks: seller.restockTicks, now }) : null;
+        const last = looks.slice(-SHELF_LOOKS).map(r => r.items.find(i => i.id === q.id)?.count ?? 0);
+        const most = last.length >= MIN_SHELF_LOOKS ? Math.max(...last) : Infinity;
+        return shelfCosts(item.cost ?? q.basePrice, rule, base, Math.min(known ?? base, most));
     };
 }
 

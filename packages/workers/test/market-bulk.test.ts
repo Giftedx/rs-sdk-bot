@@ -295,6 +295,10 @@ test('the scan ranks by what the shelf holds, from the last look plus the restoc
     const full = profileShelf(profiles, at, () => []), later = profileShelf(profiles, at + 600 * 400, look);
     expect(full('betty', death)).toHaveLength(1001);
     expect(later('betty', death)!.length).toBeLessThan(10);
+    // Three looks that all found the shelf empty: other buyers take each restock, so hours of restock do not fill it.
+    const drained = (t: string) => [3, 2, 1].flatMap(h => look(t).map(r => ({ ...r, at: at - h * 3_600_000 })));
+    expect(profileShelf(profiles, at + 24 * 3_600_000, drained)('betty', death)).toEqual([0]);
+    expect(profileShelf(profiles, at + 24 * 3_600_000, look)('betty', death)).toHaveLength(1001);
     // Oziach sells the green Dragonhide body (1135), not the black one (2503) of the same name.
     const body = (id: number) => profileShelf(PROFILES, at, () => [])('oziach', { id, name: 'Dragonhide body', basePrice: 13_480, bid: 20_024, buyQuantity: 1047, buyValue: 20_000_000 });
     expect(body(1135)!.length).toBe(3);
