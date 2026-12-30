@@ -2604,12 +2604,27 @@ const DR_HAMMER = 2347, DR_BAR = 2349, DR_FEATHER = 314, DR_GATE_KEY = 1839, DR_
 const DR_STAGE_ITEM: Readonly<Record<number, number>> = { 11: 1852, 12: 1850, 13: 1850, 14: 1853, 15: 1849 };
 const desertrescueStageItem = (stage: number): readonly number[] => (DR_STAGE_ITEM[stage] === undefined ? [] : [DR_STAGE_ITEM[stage]!]);
 
-export function desertrescueSpent(stage: number): readonly number[] {
-    return [...(stage >= 8 ? DR_DESERT_CLOTHES : []), ...(stage >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(stage >= 15 ? [DR_FEATHER] : [])];
+/**
+ * The step from 11 to 15 that the quest items still allow. The anvil and the chest check items and not the stage
+ * (quest_desertrescue.rs2:344, 582-676), and Al Shabim gives another key to an account with neither the key nor the plans
+ * (al_shabim.rs2:17-23). So a lost dart is made again from the tip, a lost tip from the plans, and lost plans from the key.
+ */
+export function desertrescueStep(stage: number, count: (id: number) => number): number {
+    if (stage < 12 || stage > 15 || count(DR_STAGE_ITEM[stage]!) > 0) return stage;
+    if (stage === 15 && count(DR_STAGE_ITEM[14]!) > 0) return 14;
+    return stage > 12 && count(DR_STAGE_ITEM[13]!) > 0 ? 13 : 11;
 }
-export function desertrescueHeld(stage: number): readonly number[] {
+export function desertrescueSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    // The slave trades his clothes again for another desert set (mining_slave.rs2:16-23).
+    const clothes = stage >= 8 && !(count && stage < 27 && DR_SLAVE_CLOTHES.some((id) => count(id) === 0));
+    const step = count ? desertrescueStep(stage, count) : stage;
+    return [...(clothes ? DR_DESERT_CLOTHES : []), ...(step >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(step >= 15 ? [DR_FEATHER] : [])];
+}
+export function desertrescueHeld(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 27) return [];
-    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage),
+    const lost = count !== undefined && desertrescueStep(stage, count) < stage;
+    const making = lost ? [11, 12, 14, 15].map((s) => DR_STAGE_ITEM[s]!).filter((id) => id !== DR_STAGE_ITEM[stage]) : [];
+    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage), ...making,
         ...(stage === 16 ? [DR_PINEAPPLE] : stage === 19 ? [DR_ANA] : [])];
 }
 

@@ -1772,6 +1772,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
           { id: 995, count: 15_000 }, ...(kind ? [{ id: 329, count: 11 }] : [])] },
       pass: (s: string) => ok(s) && (kind ? /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90,"take":\[\{"id":329/m : /^QUEST_SWEEP_(?:EAT_FIRST .*"eatTo":90\}|FEED .*"take":\[\{"id":329)/m).test(s) && !/flee_guard flee/.test(s) })),
+    // A death at 10 took the slave clothes, and one at 14 or 15 the dart tip or the dart with the plans and the key.
+    ...([[10, []], [14, [1844, 1845, 1846]], [15, [1844, 1845, 1846]]] as const).map(([stage, pack]): BenchCase => ({ key: `extra:sweep-desertrescue-lost-${stage}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue'], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3122, level: 0 }, varps: { ...PRESETS.quest_desertrescue!.varps, 197: stage },
+        inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }], bank: [...(PRESETS.quest_desertrescue!.inventory ?? []), ...[1833, 1835, 1837, 1839, ...pack].map(id => ({ id, count: 1 })), { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && (stage < 14 || /^TRAP_AGAIN /m.test(s)) })),
     // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8).
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
