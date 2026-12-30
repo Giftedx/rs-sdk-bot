@@ -60,17 +60,12 @@ describe('hits that prayer could have stopped', () => {
     expect(audit()).toEqual({ byRow: {}, byActor: {} });
   });
 
-  test('a hit without Hitpoints for its tick fails, and the state of its tick can name them', () => {
-    const late = { ...spared, reason: 'protectable', observedAt: 140, hpAfter: undefined, hp: 60, before: null };
-    expect(() => audit(late)).toThrow(/at tick 100 has no Hitpoints/);
-    expect(() => audit({ ...late, observedAt: 100, hp: undefined })).toThrow(/no Hitpoints/);
-    const states = (fall: string) => prayableHits(rowStart + fall + line(late), 'segment').byRow;
-    expect(states('HIT 37->30 t=99 at=2804,9129,0 near=Monkey Zombie\n')).toEqual({ slayer: { protectable: { hits: 1, damage: 7, lowest: 30 } } });
-    expect(() => states('HIT 26->19 t=99 at=2804,9129,0 near=Monkey Zombie\n')).toThrow(/at 19 Hitpoints/);
-    // Two sessions of one row have the same tick.
-    const two = ['HIT 22->15 t=99 at=1,1,0 near=\n', 'HIT 67->60 t=99 at=1,1,0 near=\n'];
-    for (const falls of [two, two.toReversed()]) expect(() => states(falls.join(''))).toThrow(/at 15 Hitpoints/);
-    expect(() => states('HIT 37->30 t=98 at=2804,9129,0 near=Monkey Zombie\n')).toThrow(/no Hitpoints/);
+  test('a hit without the Hitpoints of its own tick fails, whatever other lines say', () => {
+    const late = { ...spared, reason: 'protectable', observedAt: 140, hpAfter: null, hp: 60, before: null };
+    for (const hit of [late, { ...late, hpAfter: undefined }, { ...late, observedAt: 100, hpAfter: undefined }]) expect(() => audit(hit)).toThrow(/at tick 100 has no Hitpoints/);
+    // A script counts its ticks from its own start, so a fall of that tick can come from another session.
+    const falls = ['HIT 22->15 t=99 at=1,1,0 near=\n', 'HIT 52->45 t=99 at=1,1,0 near=\n'];
+    for (const all of [falls, falls.toReversed()]) expect(() => prayableHits(rowStart + all.join('') + line(late), 'segment')).toThrow(/no Hitpoints/);
   });
 });
 

@@ -327,36 +327,21 @@ export interface HitSum { hits: number; damage: number; lowest: number }
 export type HitReport = Record<string, Record<string, HitSum>>;
 
 /**
- * The Hitpoints after a hit, from the state of its tick. `states` holds the falls that a script printed for its row
- * (`HIT 46->42 t=277`, one tick behind the event), for a hit that the guard read later and whose record has no Hitpoints.
- * A meal in the same tick does not raise the number: the Hitpoints before the hit, less its damage, count too.
+ * The Hitpoints after a hit, as the guard saw them on the tick of the hit. A meal in the same tick does not raise the
+ * number: the Hitpoints before the hit, less its damage, count too.
  */
-function hitpointsAfter(hit: any, states: ReadonlyMap<string, number>, row: string): number | null {
-  // A record without `hpAfter` has the Hitpoints of the tick that read the hit.
-  const recorded = hit.hpAfter ?? (hit.observedAt === hit.tick ? hit.hp : undefined);
-  const hp = recorded ?? states.get(`${row} ${hit.tick - 1}`);
-  if (!Number.isSafeInteger(hp) || hp! < 0 || !Number.isSafeInteger(hit.damage)) return null;
-  const b = hit.before;
-  return b?.at === hit.tick - 1 && Number.isSafeInteger(b.hp) ? Math.min(hp!, b.hp - hit.damage) : hp!;
+function hitpointsAfter(hit: any): number | null {
+  const hp = hit.hpAfter, b = hit.before;
+  if (!Number.isSafeInteger(hp) || hp < 0 || !Number.isSafeInteger(hit.damage)) return null;
+  return b?.at === hit.tick - 1 && Number.isSafeInteger(b.hp) ? Math.min(hp, b.hp - hit.damage) : hp;
 }
 
 /** Checks each hit of a segment that prayer could have stopped, and returns their sums by row and by actor. */
 export function prayableHits(log: string, group: string, maxHitOf?: (id: number) => number | undefined) {
   const byRow: HitReport = {}, byActor: Record<string, { spared: number; missed: number }> = {};
-  const rowOf = (line: string) => /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line)?.[1];
-  const lines = [...log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE|HIT) .*$/gm)].map(m => m[0]);
-  const states = new Map<string, number>();
   let row = group;
-  for (const line of lines) {
-    row = rowOf(line) ?? row;
-    const fall = /^HIT \d+->(\d+) t=(\d+) /.exec(line);
-    // The ticks start again in each session of a row, so the lowest value of a tick counts.
-    const key = `${row} ${fall?.[2]}`;
-    if (fall) states.set(key, Math.min(states.get(key) ?? Infinity, Number(fall[1])));
-  }
-  row = group;
-  for (const line of lines) {
-    row = rowOf(line) ?? row;
+  for (const [line] of log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE) .*$/gm)) {
+    row = /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line)?.[1] ?? row;
     if (!line.startsWith('PRAYER_DAMAGE ')) continue;
     const match = /^PRAYER_DAMAGE (\{.*\}) bot=(\S+)$/.exec(line);
     ok(match, group + ' invalid prayer damage');
@@ -364,7 +349,7 @@ export function prayableHits(log: string, group: string, maxHitOf?: (id: number)
     if (!PRAYABLE.has(hit.reason)) continue;
     const where = `${group} ${row}`;
     if (hit.reason === 'spared') checkSparedHit(hit, where, maxHitOf);
-    const hp = hitpointsAfter(hit, states, row);
+    const hp = hitpointsAfter(hit);
     ok(hp !== null, `${where} hit at tick ${hit.tick} has no Hitpoints`);
     ok(hp >= HIT_HP_FLOOR, `${where} hit at tick ${hit.tick} left ${actor} at ${hp} Hitpoints, below ${HIT_HP_FLOOR}`);
     addHits(byRow, { [row]: { [hit.reason]: { hits: 1, damage: hit.damage, lowest: hp } } });
