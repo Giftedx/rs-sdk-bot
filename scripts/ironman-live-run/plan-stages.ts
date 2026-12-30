@@ -179,9 +179,9 @@ export const PRAYER_DRAGON_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 
 /** The same camp to Ranged 99 alone. It buries what falls and keeps Toban's bone. */
 export const CAMP_99_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow';
 const CAMP_ARROW_STEP = 'scripts/route/arrows-own.ts camp CAP=1500';
-/** The dragon bones of the camp that the Ectofuntus takes: 6 to 8 worships close Prayer 99 after three Legends picks, and one bone more
- *  covers a camp of one kill less. */
-export const ECTO_BONES_KEPT = 9;
+/** The dragon bones of the camp that the Ectofuntus takes: 6 to 8 worships close Prayer 99 after three Legends picks, and two bones
+ *  more cover a camp that keeps one or two less. */
+export const ECTO_BONES_KEPT = 10;
 export const ECTO_STEP: RowStep = { text: 'scripts/route/ectofuntus.ts 99 PENDING_XP=quests', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536, orOwnedId: 4261 };
 // Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
 // tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
