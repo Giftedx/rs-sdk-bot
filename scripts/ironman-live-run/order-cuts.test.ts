@@ -129,10 +129,10 @@ describe('the cuts of an account order', () => {
 
     test('ecto-bones keeps dragon bones of the camp and worships them between Priest in Peril and Shades of Mort\'ton', () => {
         for (const cuts of [['ecto-bones'], ['camp-99', 'bone-yard', 'ecto-bones']]) {
-            expect(texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'))).toEqual([`${CAMP_99_STEP} KEEP_BONES=10`]);
+            expect(texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'))).toEqual([`${CAMP_99_STEP} KEEP_BONES=11`]);
             expect(texts('ranged-dragons', cuts).filter(t => t.includes('arrows-own.ts camp')).every(t => t.match(/CAMP_BONES=0/g)?.length === 1)).toBe(true);
-            // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the ten before.
-            expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('9');
+            // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the eleven before.
+            expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('10');
             const chain = texts('qp-morytania-chain', cuts), ecto = chain.indexOf(ECTO_STEP.text);
             expect([chain[ecto - 1], chain[ecto + 1]].map(t => /sweep (\w+)/.exec(t!)?.[1])).toEqual(['priestperil', 'mortton']);
             expect(chain.at(-1)).toBe('scripts/route/morytania-prep.ts exit');
