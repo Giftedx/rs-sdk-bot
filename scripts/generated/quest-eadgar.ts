@@ -246,8 +246,11 @@ try {
         await op('l2 stairs', L2_STAIRS_N, () => lv() === 1);
     };
     const eadgar = async (label: string, pats: RegExp[], ok: () => boolean) => {
-        await q.talk(label, /^eadgar$/i, [...pats, /no thanks, eadgar/i], ok, EADGAR, 100);
-        await closeDlg();
+        // The menu about the scarecrow, which Eadgar opens after he gives the parrot back, has no goodbye: More leads to
+        // the menu that has it (quest_eadgar.rs2 eadgar_scarecrow_tree). Bench '^extra:sweep-eadgar-cave-lost-parrot'.
+        const bye = [/no thanks, eadgar/i, /^more$/i];
+        await q.talk(label, /^eadgar$/i, [...pats, ...bye], ok, EADGAR, 100);
+        if (q.dialogOpen()) await q.converse(bye, () => !q.dialogOpen(), 20);
     };
     const toRack = async () => {
         await q.walk('to rack', [{ x: RACK.x, z: RACK.z - 1, tol: 1 }]);

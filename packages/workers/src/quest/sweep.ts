@@ -222,6 +222,7 @@ import {
     sweepBankView,
     bankPassWork,
     besideGathers,
+    bulkGathersLast,
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
@@ -3296,6 +3297,18 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const banked = await depositBatchFast(s, surplus.map((m) => ({ id: m.id, amount: m.count })), waitBank, { timeoutTicks: 10 });
                 capacity = banked.ok ? await reserve(true) : 'sweep meal deposit unobserved';
             }
+            let bulkLater = capacity?.startsWith('input capacity short')
+                ? bulkGathersLast(gather.gathers, (id) => !!(s.client as { objType?: (id: number) => { stackable: boolean } }).objType?.(id)?.stackable) : [];
+            if (bulkLater.length) {
+                const all = gather.gathers;
+                gather.gathers = all.filter((g) => !bulkLater.includes(g));
+                capacity = await reserve(true);
+                console.log(`QUEST_SWEEP_BULK_LAST ${JSON.stringify({ quest, later: bulkLater.map((g) => ({ id: g.id, count: g.count })), capacity })}`);
+                if (capacity) {
+                    gather.gathers = all;
+                    bulkLater = [];
+                }
+            }
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;
                 await s.bot.closeBank();
@@ -3491,7 +3504,21 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const why = await trainFishing(s, world, training.level);
                 if (why) return fail(why);
             }
-            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
+            const wornEarly: number[] = [];
+            if (bulkLater.length) {
+                const ready = wornKit.wear.filter((i) => countItems(pack(), i.id) > 0);
+                const on = await wearQuestKit(s, ready);
+                wornEarly.push(...ready.map((i) => i.id));
+                if (on) return fail(on);
+                const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
+                const rest = bulkLater.flatMap((g) => { const m = short.find((i) => i.id === g.id); return m ? [{ ...g, count: m.count }] : []; });
+                const iron = process.env.IRONMAN_LIVE_STAGE === '1';
+                const why = rest.length
+                    ? await gatherItems(s, world, rest, (to) => walkFar(s, world, to, 100, { reserve: stageReserve }), { destination: prepEnd, offlineRespawn: iron, offlineTravel: iron })
+                    : null;
+                if (why) return fail(why);
+            }
+            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon, wornEarly);
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {

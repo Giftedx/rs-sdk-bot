@@ -1763,6 +1763,22 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
       pass: (s: string) => ok(s) && !/flee_guard flee/.test(s) },
+    // A stop in Mad Eadgar's cave at stage 50 with the parrot lost and the kit in the bank: out of the cave, with the runes of
+    // a Falador Teleport or on foot through the stronghold, back with the kit, and the parrot again from Eadgar.
+    ...(['', '-no-runes'] as const).map((kind): BenchCase => ({
+      key: `extra:sweep-eadgar-cave-lost-parrot${kind}`, script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2894, z: 10087, level: 2 }, coins: 0,
+        inventory: kind ? [] : [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }],
+        varps: { ...PRESETS.quest_eadgar!.varps, 335: 50, 336: 1 | (1 << 11) },
+        bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 2116 && i.id !== 2015), { id: 995, count: (PRESETS.quest_eadgar!.coins ?? 0) + 500 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":50[,}]/m.test(s) && /^MILESTONE resume 50 [\s\S]*^MILESTONE 60 [\s\S]*^MILESTONE 70 /m.test(s) })),
+    // A death took the whole stock of Eadgar's Ruse. The bank holds what the shops do not, and the grain and the chickens
+    // come last, when the potion, the chunks and the worn boots have left their slots.
+    { key: 'extra:sweep-eadgar-no-stock', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 3269, z: 3167, level: 0 }, inventory: [{ id: 1329, count: 1 }, { id: 563, count: 100 }], equipment: [], coins: 0,
+        bank: [{ id: 1511, count: 2 }, { id: 556, count: 117 }, { id: 555, count: 56 }, { id: 207, count: 1 }, { id: 946, count: 1 }, { id: 2114, count: 1 },
+          { id: 227, count: 1 }, { id: 557, count: 20 }, { id: 329, count: 3 }, { id: 995, count: 14_100 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BULK_LAST .*"id":1947,"count":10.*"capacity":null/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
     // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
     // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
     { key: 'extra:sweep-eadgar-resume-15', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,

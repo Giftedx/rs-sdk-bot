@@ -572,9 +572,10 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
 }
 
 // A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
-export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number) {
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number, wornEarly: readonly number[] = []) {
     // A bank pass with no free slot wears a weapon of the kit at once (sweep.ts earlyWeapon), so it is not in the pack.
-    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon) && kit.some(k => k.id === i.id));
+    // So is a kit item put on before the bulk gathers (`wornEarly`).
+    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon || wornEarly.includes(i.id)) && kit.some(k => k.id === i.id));
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
@@ -1369,6 +1370,19 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
             !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
+}
+/** A gather of this many items that do not stack is a bulk gather. */
+const BULK_GATHER = 3;
+/**
+ * The gathers to do after all others when the inputs do not fit the pack: until then the small inputs become one potion, a
+ * bowl of chunks or worn boots, and leave their slots. Eadgar's Ruse with nothing in the bank needs 28 slots beside the
+ * runes and the weapon. An item that another gather uses up is not one of them.
+ * Bench extra:sweep-eadgar-no-stock.
+ */
+export function bulkGathersLast(gathers: readonly Gather[], stackable: (id: number) => boolean): Gather[] {
+    const used = new Set(gathers.flatMap((g) => [...(COMBINE_SOURCES[g.id] ?? []), ...(USE_SOURCES[g.id]?.uses ?? []), ...(NPC_SOURCES[g.id]?.needs ?? []).map((n) => n.id)]));
+    const bulk = gathers.filter((g) => (g.how === 'pick' || g.how === 'kill') && g.count >= BULK_GATHER && !stackable(g.id) && !used.has(g.id));
+    return bulk.length < gathers.length ? bulk : [];
 }
 // The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
 // so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
