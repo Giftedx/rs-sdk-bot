@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DRUID_FOOD_MIN, DRUID_IGNORE_NON_HARRA_IDS, druidLeanIgnore, druidRoomDrop } from '../../packages/workers/src/quest/hero-herb';
+import { DRUID_FOOD_MIN, DRUID_IGNORE_NON_HARRA_IDS, druidIgnore, druidLeanIgnore, druidRoomDrop } from '../../packages/workers/src/quest/hero-herb';
 import { HERO_ARMOUR, HERO_BLACKARM, HERO_RUNE_PRICE_MAX, heroRowCoins, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { shopRules } from '../../packages/workers/src/market/shop-price';
 import { unitsWithin } from '../../packages/workers/src/quest/prep-utils';
@@ -311,4 +311,17 @@ test('the harralander hunt takes the herbs that herb-druids brews and leaves gua
     const left = new Set<number>(DRUID_IGNORE_NON_HARRA_IDS);
     for (const herb of [203, 205, 207, 209, 211, 213, 215, 217, 219]) expect(left.has(herb)).toBe(false);
     for (const herb of [199, 201]) expect(left.has(herb)).toBe(true);
+});
+
+test('the harralander hunt takes the guam and marrentill that later quests lack', () => {
+    const before = process.env.HERB_RESERVE;
+    try {
+        delete process.env.HERB_RESERVE;
+        expect(druidIgnore([{ id: 227 }])).toEqual([...DRUID_IGNORE_NON_HARRA_IDS, 227]);
+        process.env.HERB_RESERVE = '249:2,251:1';
+        expect(druidIgnore([{ id: 199 }])).not.toContain(199);
+        expect(druidIgnore([{ id: 199 }, { id: 199 }, { id: 201 }])).toEqual([...DRUID_IGNORE_NON_HARRA_IDS]);
+    } finally {
+        if (before === undefined) delete process.env.HERB_RESERVE; else process.env.HERB_RESERVE = before;
+    }
 });

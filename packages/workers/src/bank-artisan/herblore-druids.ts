@@ -40,12 +40,15 @@ import {
     PESTLE_AND_MORTAR,
     PVP_DECANT_FAMILIES,
     RECIPES,
+    herbReserve,
+    herbReserveShort,
     effectiveSecondaryCount,
     selectStrictBrewCandidate,
     type BrewRecipe,
     type DecantFamily,
     type Stock,
 } from './herblore-recipes';
+export { herbReserveShort, parseHerbReserve } from './herblore-recipes';
 import type { Session } from './types';
 import { countById } from '../../../core/src/inventory-count';
 import {
@@ -179,23 +182,7 @@ const TARROMIN_CLEAN_ID = 253;
 const TARROMIN_DIRTY_ID = 203;
 const TARROMIN_RESERVE_MIN = 2;
 
-/** Herbs that a later quest takes, by clean id. HERB_RESERVE=<clean id>:<count>,... keeps them beside the Tarromin. */
-export function parseHerbReserve(value: string | undefined): ReadonlyMap<number, number> {
-    const out = new Map<number, number>();
-    for (const part of value ? value.split(',') : []) {
-        const m = /^(\d+):(\d+)$/.exec(part);
-        if (!m || !HERB_CLEAN_SPECS.some(h => h.clean === Number(m[1]))) throw Error(`invalid HERB_RESERVE ${value}`);
-        out.set(Number(m[1]), Number(m[2]));
-    }
-    return out;
-}
-// Read at each use: a host gives each bot its own process.env, but loads this module once for all of them.
-const herbReserve = () => parseHerbReserve(process.env.HERB_RESERVE);
 const cleanHerbId = (id: number): number => HERB_CLEAN_BY_DIRTY.get(id)?.clean ?? id;
-/** The reserved herbs, clean or not, that `counts` does not hold yet. */
-export function herbReserveShort(counts: (id: number) => number, reserve = herbReserve()): Map<number, number> {
-    return new Map([...reserve].map(([clean, want]) => [clean, Math.max(0, want - counts(clean) - (counts(HERB_CLEAN_SPECS.find(h => h.clean === clean)!.dirty)))]));
-}
 /** Says for each pack herb in turn whether the reserve still takes it. */
 function reserveTaker(short: ReadonlyMap<number, number>): (id: number) => boolean {
     const left = new Map(short);

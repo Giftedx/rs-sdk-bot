@@ -30,7 +30,7 @@ import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { withdrawItemsBatchFast } from '../bank-artisan/burst';
-import { HERB_CLEAN_SPECS, spareHerbLoot } from '../bank-artisan/herblore-recipes';
+import { HERB_CLEAN_SPECS, reservedHerbLoot, spareHerbLoot } from '../bank-artisan/herblore-recipes';
 import { BLUE_DRAGON_RANGED_XP, COINS_AFTER_ARROWS } from '../market/iron-arrow-supply';
 import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 
@@ -1534,6 +1534,8 @@ export async function campBlueDragonKills(
         prelootTbwtSpear?: boolean;
         prelootWatchtowerGuam?: boolean;
         prelootEadgarRanarr?: boolean;
+        /** The herbs of the bank at the start of the trip, for HERB_RESERVE. */
+        bankedHerbs?: Readonly<Record<number, number>>;
         /** Ordered arrow IDs carried on this trip (strongest first, e.g. mithril -> steel -> iron). */
         arrowChain?: readonly number[];
         /** Asked in a wait for a free dragon, with the ticks waited in this session: true ends the fight here, and the
@@ -1821,6 +1823,8 @@ export async function campBlueDragonKills(
                 ...(wantBonusSpear ? [MITHRIL_SPEAR_ID] : []),
                 ...(wantBonusGuam ? [UNIDENTIFIED_GUAM_ID] : []),
                 ...(wantBonusRanarr ? [UNIDENTIFIED_RANARR_ID] : []),
+                // The herbs of later quests need only the slot rule of the guam. The herbs for Herblore XP leave one slot more.
+                ...(o.bankedHerbs && freeSlots >= (hidesRemaining > 0 ? 3 : 2) ? reservedHerbLoot(id => (o.bankedHerbs![id] ?? 0) + (drops[id] ?? 0)) : []),
                 ...dragonHerbLoot({ herblore: s.sdk.getSkill('Herblore')?.baseLevel ?? 99, freeSlots, hidesRemaining }),
             ];
             const campOpts = {
@@ -2712,6 +2716,7 @@ export async function runRangedDragons(
                     prelootTbwtSpear,
                     prelootWatchtowerGuam,
                     prelootEadgarRanarr,
+                    ...(resumeTrip ? {} : { bankedHerbs: stock }),
                     ...(arrowChain.length > 1 ? { arrowChain: arrowChain.map(a => a.id) } : {}),
                     crowdRest,
                 });
