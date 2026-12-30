@@ -57,7 +57,7 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 16, x: 3107, z: 3359, level: 2, radius: 3, playerPrivate: true, untradeable: true, label: 'magic_whistle_obj_add' },
     { id: 17, x: 2762, z: 4694, level: 0, radius: 3, playerPrivate: true, untradeable: true, label: 'grail_bell_obj_add' },
     { id: 35, playerPrivate: true, untradeable: true, label: 'excalibur_own_drop' },
-    { id: 730, x: 2765, z: 9297, level: 0, radius: 3, playerPrivate: true, label: 'legends_book_of_binding' },
+    { id: 730, x: 2765, z: 9297, level: 0, radius: 3, playerPrivate: true, untradeable: true, label: 'legends_book_of_binding' },
     { id: 740, playerPrivate: true, label: 'legends_viyeldi_hatchet' },
     { id: 2412, playerPrivate: true, label: 'mage_arena_saradomin_cape' },
     { id: 2413, playerPrivate: true, label: 'mage_arena_guthix_cape' },

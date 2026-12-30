@@ -37,6 +37,7 @@ export const LEGENDS_ITEMS = {
     heartGlow: 745,
     dagger: 746,
     daggerDone: 747,
+    holyforce: 748,
     totem: 749,
     gift: 750,
     machete: 975,
@@ -720,7 +721,7 @@ export const legendsRunesShort = (count: (id: number) => number): { water: numbe
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
-    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'E',
+    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'TREE' | 'E',
     bank: Readonly<Record<number, number>>,
     altarTrip = false,
     magicLevel = 56,
@@ -738,6 +739,7 @@ export function shiloSwapLoadout(
         // A started quest owns these two already, and then the guild has nothing more to give (legendsGuildDone).
         addIfAvail(out, bank, LEGENDS_ITEMS.map, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.gift, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
@@ -790,8 +792,7 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         const bowl = (bank[bowlId] ?? 0) > 0;
         addIfAvail(out, bank, bowlId, 1);
-        // A death can take the bowl: the account makes another one on the way.
-        if (!bowl) out.push(...shiloSwapLoadout('B_BOWL', { ...bank, [LEGENDS_ITEMS.bar]: Math.min(4, bank[LEGENDS_ITEMS.bar] ?? 0) }));
+        if (!bowl) out.push(...bowlGold(bank));
         addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
         addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
         addIfAvail(out, bank, pickId, 1);
@@ -809,7 +810,7 @@ export function shiloSwapLoadout(
         // What the caves gave before a teleport out of them. A hero gives no second crystal while the first one is in the
         // bank (obj_gettotal).
         const pieces = [LEGENDS_ITEMS.crystalA, LEGENDS_ITEMS.crystalB, LEGENDS_ITEMS.crystalC, LEGENDS_ITEMS.heart, LEGENDS_ITEMS.heartGlow,
-            LEGENDS_ITEMS.dagger, LEGENDS_ITEMS.daggerDone].filter(id => (bank[id] ?? 0) > 0);
+            LEGENDS_ITEMS.dagger, LEGENDS_ITEMS.daggerDone, LEGENDS_ITEMS.holyforce].filter(id => (bank[id] ?? 0) > 0);
         for (const id of pieces) addIfAvail(out, bank, id, 1);
         // Leave the last potion at Shilo for the final summon.
         if (LEGENDS_PRAYER_POTS.reduce((n, id) => n + (bank[id] ?? 0), 0) > 1) addPrayerPot(out, bank, 1);
@@ -821,6 +822,7 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.book, 1);
         const bowl = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
         addIfAvail(out, bank, bowl, 1);
+        if (!bank[bowl]) out.push(...bowlGold(bank));
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
@@ -834,6 +836,13 @@ export function shiloSwapLoadout(
         }
         addFood(out, bank, 27 - out.reduce((sum, it) => sum + (it.id === LEGENDS_ITEMS.coins || it.id === LEGENDS_ITEMS.air || it.id === LEGENDS_ITEMS.law || it.id === LEGENDS_ITEMS.water ? 1 : it.amount), 0));
         return out;
+    }
+    // The Yommi tree after a death (soloSwapTree): the kit of the last fight, with the seeds and the bowl in place of the totem.
+    if (seg === 'TREE') {
+        const bowl = [LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless].find(id => (bank[id] ?? 0) > 0);
+        out.push(...(bowl ? [{ id: bowl, amount: 1 }] : bowlGold(bank)));
+        addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
+        addIfAvail(out, bank, LEGENDS_ITEMS.seeds, 3);
     }
     // Seg E (Final Nezikchened + Camelot turn-in)
     addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
@@ -852,9 +861,15 @@ export function shiloSwapLoadout(
     // one slot and leave room for the gift even before eating.
     const boost = LEGENDS_SUPER_STRENGTH.find(id => (bank[id] ?? 0) > 0);
     if (boost) addIfAvail(out, bank, boost, 1);
-    addFood(out, bank, 27 - out.length);
+    // The reed and the totem take the last two slots of the tree's kit.
+    if (seg === 'TREE') addFood(out, bank, 25 - out.length - out.reduce((n, it) => n + (LEGENDS_RUNE_STACKS.has(it.id) ? 0 : it.amount - 1), 0));
+    else addFood(out, bank, 27 - out.length);
     return out;
 }
+const LEGENDS_RUNE_STACKS: ReadonlySet<number> = new Set([LEGENDS_ITEMS.law, LEGENDS_ITEMS.air, LEGENDS_ITEMS.water, LEGENDS_ITEMS.coins]);
+/** A death can take the bowl: the account makes another one on the way. */
+const bowlGold = (bank: Readonly<Record<number, number>>): ItemAmount[] =>
+    shiloSwapLoadout('B_BOWL', { ...bank, [LEGENDS_ITEMS.bar]: Math.min(4, bank[LEGENDS_ITEMS.bar] ?? 0) });
 
 export const LEGENDS_BLESS_MAX_PRAYER = 57;
 
@@ -887,22 +902,24 @@ export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolea
     LEGENDS_KIT_NEEDS[seg].every(need => typeof need === 'number' ? has(need) : need.some(id => has(id)));
 
 /**
- * What a death took of the trials' supplies: the lockpick of the lock gate, the bars of a new golden bowl, the orb of the
- * magic gate and the runes of its charge, and the runes that the rune wall takes in segment B. Null with none of them lost.
+ * What a death took of the trials' supplies: the lockpick of the lock gate, the bars of a new golden bowl, the rune axe, the orb
+ * of the magic gate and the runes of its charge, and the runes that the rune wall takes in segment B. Null with none of them
+ * lost. The Yommi tree asks for the axe and the bowl alone (yommitree_adult takes no lower axe).
  * The kit of segment B has no orb, so a lost orb alone waits for segment C, and so does the charge: the trips of segment B
  * can still spend its water runes.
  */
-export function legendsTrialGoodsLost(seg: 'B' | 'C', count: (id: number) => number, magicLevel = 56): { lockpick: boolean; bars: number; orb: boolean; charge: boolean; soul: number; mind: number } | null {
+export function legendsTrialGoodsLost(seg: 'B' | 'C' | 'TREE', count: (id: number) => number, magicLevel = 56): { lockpick: boolean; bars: number; axe: boolean; orb: boolean; charge: boolean; soul: number; mind: number } | null {
     const bowl = [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure].some(id => count(id) > 0);
     const lost = {
-        lockpick: count(LEGENDS_ITEMS.lockpick) === 0,
+        lockpick: seg !== 'TREE' && count(LEGENDS_ITEMS.lockpick) === 0,
         bars: bowl ? 0 : Math.max(0, 2 - count(LEGENDS_ITEMS.bar)),
-        orb: count(LEGENDS_ITEMS.orb) === 0,
+        axe: count(LEGENDS_ITEMS.axe) === 0,
+        orb: seg !== 'TREE' && count(LEGENDS_ITEMS.orb) === 0,
         charge: seg === 'C' && !legendsOrbSpell(count, magicLevel),
         soul: seg === 'B' && count(LEGENDS_ITEMS.soul) === 0 ? 1 : 0,
         mind: seg === 'B' && count(LEGENDS_ITEMS.mind) === 0 ? 1 : 0,
     };
-    return lost.lockpick || lost.bars > 0 || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
+    return lost.lockpick || lost.bars > 0 || lost.axe || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
 }
 
 /** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */
@@ -951,7 +968,7 @@ export function shouldBurnLegendsBlessPrayer(points: number): boolean {
 }
 
 export const LEGENDS_FIRE_SUMMON_RE = /Your faith will help you little here|sense of hopelessness fills your body/i;
-export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|rock is motionless and impossible to budge/i;
+export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|Nezikchened: Perish, Vacu!|rock is motionless and impossible to budge/i;
 
 // The caller supplies only the current fight's NPCs, nearest first. Single combat refuses a
 // different instance while the aggressor keeps hitting us (player_combat.rs2 player_in_combat_check).
@@ -1154,6 +1171,26 @@ const LEGENDS_JOURNAL_ENTRIES: ReadonlyArray<readonly [number, LegendsJournalEnt
     [12, { from: 'C' }], [11, { from: 'B', env: 'LEG_B2' }], [10, { from: 'B' }], [8, { from: 'B', env: 'LEG_B_BOWL' }], [5, { from: 'B' }], [0, { from: 'A' }],
 ];
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry => LEGENDS_JOURNAL_ENTRIES.find(([first]) => stage >= first)![1];
+
+/** Viyeldi fell to the dagger (journal of stage 20). He comes to his hat no more, and a second dagger never glows. */
+export const legendsViyeldiDead = (body: string): boolean => /I've killed Viyeldi with a dagger/i.test(journalText(body));
+/**
+ * The next step of stage 20, from what the account holds. `spirit`: the spirit under the boulder gives a dagger to an account
+ * without one. `viyeldi`: the dagger goes into Viyeldi. `shaman`: with Viyeldi dead, Ungadulu trades the dark dagger for the
+ * Holy Force spell. `boulder`: the glowing dagger or the spell brings the demon out.
+ */
+export function legendsDaggerStep(viyeldiDead: boolean, has: (id: number) => boolean): 'spirit' | 'viyeldi' | 'shaman' | 'boulder' {
+    if (has(LEGENDS_ITEMS.daggerDone) || has(LEGENDS_ITEMS.holyforce)) return 'boulder';
+    if (!has(LEGENDS_ITEMS.dagger)) return 'spirit';
+    return viyeldiDead ? 'shaman' : 'viyeldi';
+}
+/** The crystals that the furnace of the caves holds, from the journal of stage 16. The journal has one line for two or more. */
+export function legendsFurnaceCrystals(body: string): 0 | 1 | 2 {
+    const text = journalText(body);
+    return /I've place some crystal chunks/i.test(text) ? 2 : /I've placed a crystal chunk/i.test(text) ? 1 : 0;
+}
+/** The heroes (0 to 2) that still owe a crystal. A hero gives none while the account holds it or the furnace has it, and the furnace takes them in order. */
+export const legendsHeroesToFight = (held: readonly boolean[], inFurnace: number): number[] => held.flatMap((has, k) => has || k < inFurnace ? [] : [k]);
 
 // boulder_legends is a size=2 NPC with blockwalk=all occupying [bx..bx+1, bz..bz+1] (quest_legends.npc:444-455).
 // LiteClient local pathfinding ignores NPC collision, so walking directly from (2387,4691) to pushStand (2388,4689)
