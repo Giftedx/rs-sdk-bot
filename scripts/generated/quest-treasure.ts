@@ -20,7 +20,7 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
-import { stockSlayerMeals } from '../route/morytania-prep';
+import { mealsOwned, stockSlayerMeals } from '../route/morytania-prep';
 
 type Spot = { x: number; z: number; level?: number; tol?: number };
 type Fixed = { id: number; x: number; z: number };
@@ -306,8 +306,6 @@ try {
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
         let casts = 0, blow = -9, gone = 0, lastCast = q.T(), beside = 0;
-        // The guard flicks no prayer while this one is on.
-        await rapid(false);
         try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
@@ -384,7 +382,7 @@ try {
         }
         // A step before the quest can leave the weapon in the bank: the glass trip to Entrana does.
         mainHand ??= WEAPONS.find(id => held(id) > 0 || stock(id) > 0);
-        const keep = new Set<number>([...RUNES, ITEM.coins, ITEM.shantayPass, ITEM.etchings, ITEM.translation, ITEM.ring, ITEM.cross, ITEM.fireKey, ITEM.garlicPowder, ...POT_IDS,
+        const keep = new Set<number>([...RUNES, ITEM.coins, ITEM.shantayPass, ITEM.etchings, ITEM.translation, ITEM.ring, ITEM.cross, ITEM.fireKey, ITEM.garlic, ITEM.garlicPowder, ...POT_IDS,
             ...Object.values(OBELISKS).map(o => o.diamond), ...takes.flatMap(t => [...t.ids, ...(t.note ? [t.note] : [])]), ...(mainHand === undefined ? [] : [mainHand])]);
         await depositAllExcept(p, keep);
         bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
@@ -429,26 +427,32 @@ try {
         note('PRAY', { ok: done.ok, before: done.before, after: done.after, ticks: done.ticks });
     };
     // The Trollheim Teleport wants Magic 61, and the cold takes a level in 10 ticks. A level comes back in 100 ticks, with Rapid Restore
-    // in 50 (rapidrestore.rs2). So an account that the cold sent home too weak plays the blood first, with the prayer on.
-    const weak = () => magicNow() < Math.min(ICE_MAGIC, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1);
+    // in 50 (rapidrestore.rs2), so an account that the cold sent home too weak rests before it takes the next kit.
+    const weak = (margin = 0) => magicNow() < Math.min(ICE_MAGIC + margin, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1);
     const rapidOn = () => Boolean(q.st()?.prayers?.activePrayers?.[RAPID_RESTORE]);
     const rapid = async (on: boolean) => {
         if (rapidOn() === on || (on && prayerLeft() === 0)) return;
-        await q.step(`rapid restore ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: RAPID_RESTORE, reason: 'SDK' }), () => rapidOn() === on, 3, 3);
+        // A button without the hold turns the prayer guard to manual for the rest of the quest, and no fight has a protection then.
+        const hold = q.holdPrayer();
+        try { await q.step(`rapid restore ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: RAPID_RESTORE, reason: 'SDK' }), () => rapidOn() === on, 3, 3); }
+        finally { hold.release(); }
     };
-    // What still lacks comes back at the bank.
-    const regainMagic = async (least: number, goal: number) => {
-        const top = Math.min(goal, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1), from = magicNow(), t0 = q.T();
-        if (from >= Math.min(least, top)) return rapid(false);
+    const regainMagic = async () => {
+        if (!weak(4)) return;
+        const top = Math.min(ICE_MAGIC + 9, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1), from = magicNow(), prayer = prayerLeft(), t0 = q.T();
         await shut();
         for (let sip = RESTORES.find(i => held(i) > 0); sip !== undefined && magicNow() < top; sip = RESTORES.find(i => held(i) > 0)) {
             await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' });
             await q.waitTicks(3);
         }
-        if (magicNow() < top) await rapid(true);
-        while (magicNow() < top && q.T() - t0 < 800) await q.waitTicks(10);
+        for (let round = 0; magicNow() < top && round < 6; round++) {
+            await rapid(true);
+            // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
+            if (round > 0 || top - magicNow() > 15) await stockSlayerMeals(q.s, mealsOwned(q.s) + 14);
+            else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
+        }
         await rapid(false);
-        note('MAGIC', { from, to: magicNow(), ticks: q.T() - t0 });
+        note('MAGIC', { from, to: magicNow(), ticks: q.T() - t0, prayer: [prayer, prayerLeft()] });
     };
     const spells = (staff: number): Take[] => {
         const need = runesFor(state());
@@ -757,8 +761,8 @@ try {
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
         if (!icy()) {
             await spikes();
+            await regainMagic();
             await load('ice kit', iceKit(), 12);
-            await regainMagic(ICE_MAGIC, ICE_MAGIC + 9);
             // The five trolls take a whole bar and Kamil about 60 points: without a potion it is two trips, each with a full bar.
             await pray(!hasPotion());
             await go('troll child', TROLL_CHILD);
@@ -814,6 +818,8 @@ try {
         }
         // The trolls stay dead, so the account comes back with a full bar instead of meeting the wolves and Kamil without points.
         if (!state().kamilDead && !hasPotion() && prayerLeft() < Math.min(60, (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) * 0.8)) await leaveCold('prayer');
+        // Kamil takes about 20 blasts of Magic 59. Below that only bolts are left, and the cold ended such a fight with him alive.
+        if (!state().kamilDead && weak()) await leaveCold('magic');
         protect(PROTECT.melee);
         const cave = () => x() >= 2872 || z() >= 3748 || q.lvl() > 0;
         if (!cave()) {
@@ -939,7 +945,6 @@ try {
             const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
             await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
                 { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }], 16, CANIFIS_BANK);
-            await regainMagic(FIRE_BLAST.level + 3, FIRE_BLAST.level + 3);
             await wear(STRENGTH_AMULET);
             if (mainHand !== undefined) await wear(mainHand);
             const dessous = () => npcs(/^dessous$/i)[0];
@@ -1014,10 +1019,8 @@ try {
         q.milestone(leg);
         stuck = print() === before ? stuck + 1 : 0;
         if (stuck >= (leg === 'pyramid' ? 12 : leg === 'chest' ? 9 : 3)) await q.fail(`leg ${leg} does not move`);
-        leg = nextLeg(state(), owned, !only && weak());
-        if (leg !== 'ice' && weak() && state().ice < ICE.parentsFree) await rapid(true);
+        leg = nextLeg(state(), owned);
     }
-    await rapid(false);
     protect(undefined);
     note('END', { stage: state().stage, next: leg, magicXp: q.xp('Magic') - xp0 });
     await q.end(!!only || state().stage >= TREASURE.complete, `Desert Treasure ${state().stage} next=${leg}`);
