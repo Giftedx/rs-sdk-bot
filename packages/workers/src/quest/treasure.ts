@@ -119,8 +119,15 @@ export function potStep(held: Counts): PotStep {
 }
 
 /** Fareed takes only water spells, Kamil only fire spells (dt_fareed.rs2, dt_kamil.rs2). None of the four has a Magic level. */
-export const WATER_BLAST = { comp: 'magic:water_blast', maxHit: 14, runes: [[555, 3], [556, 3], [560, 1]] } as const;
-export const FIRE_BLAST = { comp: 'magic:fire_blast', maxHit: 16, runes: [[554, 5], [556, 4], [560, 1]] } as const;
+/** `key` is the rune that no staff gives: a cast shows in its count. */
+export interface GuardianSpell { comp: string; level: number; maxHit: number; key: number; runes: readonly (readonly [number, number])[] }
+export const WATER_BLAST: GuardianSpell = { comp: 'magic:water_blast', level: 47, maxHit: 14, key: 560, runes: [[555, 3], [556, 3], [560, 1]] };
+export const FIRE_BLAST: GuardianSpell = { comp: 'magic:fire_blast', level: 59, maxHit: 16, key: 560, runes: [[554, 5], [556, 4], [560, 1]] };
+/** For the ice, whose cold takes a level of Magic in ten ticks: it goes on where Fire Blast ends. */
+export const FIRE_BOLT: GuardianSpell = { comp: 'magic:fire_bolt', level: 35, maxHit: 12, key: 562, runes: [[554, 4], [556, 3], [562, 1]] };
+export const FIRE_BOLT_CHAOS = 30;
+/** The first spell that the Magic level of now and the runes allow. */
+export const spellFor = (spells: readonly GuardianSpell[], magic: number, held: Counts): GuardianSpell | undefined => spells.find(sp => magic >= sp.level && held(sp.key) > 0);
 const GUARDIAN_HP = { fareed: 130, kamil: 130, damis: 90, damisBare: 200, iceTroll: 80 } as const;
 /** The ice trolls that open the cave to Kamil (drop tables/scripts/ice_troll.rs2). */
 export const ICE_TROLLS = 5;

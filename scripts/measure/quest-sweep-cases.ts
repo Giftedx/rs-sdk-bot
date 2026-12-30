@@ -2865,7 +2865,7 @@ export const rivalTicks = (key: string): number | undefined => RIVAL_QUEST_TICKS
 // a case of its own from the start of the hunt; the resume cases start in the middle of the ingredients and at the open pyramid.
 const TREASURE_GIVEN = (12 << 6) | (6 << 18) | (6 << 24) | (1 << 30) | (1 << 31);
 const TREASURE_HUNT = 11 | (1 << 20);
-const TREASURE_BANK = [[995, 5000], [1513, 12], [2353, 6], [1775, 6], [526, 1], [592, 1], [973, 1], [565, 1], [560, 220], [556, 900], [554, 400], [555, 400], [557, 100], [563, 40],
+const TREASURE_BANK = [[995, 5000], [1513, 12], [2353, 6], [1775, 6], [526, 1], [592, 1], [973, 1], [565, 1], [560, 220], [562, 40], [556, 900], [554, 400], [555, 400], [557, 100], [563, 40],
   [1506, 1], [590, 1], [1383, 1], [1387, 1], [385, 60], [2434, 6], [1823, 4], [1854, 6], [1523, 1], [2448, 1], [3107, 1], [2323, 1], [2355, 1], [1550, 1], [2007, 1], [233, 1]] as const;
 const TREASURE_RUNES = [[995, 1500], [556, 200], [563, 20], [554, 100], [555, 100], [557, 40]] as const;
 const treasureItems = (rows: readonly (readonly [number, number])[]) => rows.map(([id, count]) => ({ id, count }));
@@ -2873,7 +2873,7 @@ const treasureCase = (key: string, varps: readonly [number, number, number], at:
   key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: args, timeoutMs: 1_200_000, bankSeen: true,
   pass: s => ok(s) && pass.test(s),
   presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
-    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 440: varps[0], 441: varps[1], 442: varps[2] },
+    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 440: varps[0], 441: varps[1], 442: varps[2] },
     inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
 });
 const treasureEnd = (stage: number | string) => new RegExp(`^TREASURE_END \\{"stage":${stage},`, 'm');

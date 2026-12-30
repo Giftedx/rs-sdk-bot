@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { TREASURE, TREASURE_ITEM as I, blastCasts, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, type TreasureState } from '../src/quest/treasure';
+import { TREASURE, TREASURE_ITEM as I, blastCasts, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -72,5 +72,12 @@ describe('Desert Treasure state', () => {
         expect(fresh.death).toBeGreaterThan(late.death);
         expect(fresh.air).toBe(4 * fresh.death);
         expect(runesFor(hunt({ fareedDead: true, kamilDead: true, shadow: 5 }))).toEqual({ death: 0, air: 0 });
+        expect(runesFor(hunt({ fareedDead: true, shadow: 5, trolls: 5 })).death).toBeLessThan(runesFor(hunt({ fareedDead: true, shadow: 5, trolls: 0 })).death);
+        // The cold drains Magic: the bolt goes on below 59, and nothing below 35.
+        const spells = [FIRE_BLAST, FIRE_BOLT], all = () => 5;
+        expect(spellFor(spells, 59, all)).toBe(FIRE_BLAST);
+        expect(spellFor(spells, 58, all)).toBe(FIRE_BOLT);
+        expect(spellFor(spells, 90, id => id === 562 ? 5 : 0)).toBe(FIRE_BOLT);
+        expect(spellFor(spells, 34, all)).toBeUndefined();
     });
 });

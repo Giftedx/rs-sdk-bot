@@ -7,7 +7,7 @@
 import { openQuest } from './quest-lib';
 import {
     BLOOD, DAMIS_SAFESPOT, DAMIS_SPAWN, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
-    bestPot, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, type Diamond, type Leg,
+    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { questSail } from '../../packages/workers/src/quest/helpers';
@@ -87,7 +87,7 @@ const NPC = {
     rasool: /^rasool$/i, child: /^(troll child|fourdiamonds_troll_child)$/i, malak: /^malak$/i, ruantun: /^ruantun$/i, priest: /^high priest$/i,
     bandit: /^bandit$/i, iceTroll: /^ice troll$/i, iceBlock: /^(ice block|troll_block_[12])$/i, azzanadra: /^azzanadra$/i, stranger: /^stranger$/i,
 };
-const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune];
+const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
 const PROTECT = { magic: 12, melee: 14 } as const;
 const PRAYER_POTIONS = [2434, 139, 141, 143];
 const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];
@@ -102,7 +102,7 @@ if (only && !ONLY_LEGS[only]) throw Error(`ONLY=${only} is not one of ${Object.k
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-treasure';
-const q = await openQuest({ cap: 14_000, eatAt: 50, burst: true, lowHpPlanned: true });
+const q = await openQuest({ cap: 14_000, eatAt: 50, burst: true, lowHpPlanned: true, lumbridgeOk: true });
 const p = prepHandle(q);
 try {
     const word = (n: number): number => (q.s.client as { var?: number[] } | undefined)?.var?.[n] ?? 0;
@@ -194,12 +194,14 @@ try {
         prayed = index === undefined ? undefined : { index, hold: q.protectPrayer(index, 'steady') };
     };
     let castReady = 0;
-    const cast = async (n: any, spell: typeof FIRE_BLAST | typeof WATER_BLAST): Promise<boolean> => {
+    const magicNow = () => q.s.sdk.getSkill('Magic')?.level ?? 1;
+    const ready = (spells: readonly GuardianSpell[]) => { const sp = spellFor(spells, magicNow(), held); return sp && q.castsWith(sp.runes) ? sp : undefined; };
+    const cast = async (n: any, spell: GuardianSpell): Promise<boolean> => {
         if (q.T() < castReady || !await q.wieldCastStaff(spell.runes)) return false;
-        const deaths = held(ITEM.deathRune), sent = q.T();
+        const runes = held(spell.key), sent = q.T();
         await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
-        await q.waitUntil(() => held(ITEM.deathRune) < deaths, 2);
-        if (held(ITEM.deathRune) >= deaths) return false;
+        await q.waitUntil(() => held(spell.key) < runes, 2);
+        if (held(spell.key) >= runes) return false;
         castReady = sent + 5;
         return true;
     };
@@ -217,13 +219,13 @@ try {
     const RESTORES = [131, 129, 127, 2430, ITEM.superRestore, 3026, 3028, 3030];
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
     const coldBail = async () => {
-        const magic = q.s.sdk.getSkill('Magic')?.level ?? 1, fed = q.inv().some((i: any) => q.food.includes(i.id));
+        const magic = magicNow(), fed = q.inv().some((i: any) => q.food.includes(i.id));
         if (!icy()) return;
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
         const sip = magic < 60 ? RESTORES.find(i => held(i) > 0) : undefined;
         if (sip !== undefined) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' }); await q.waitTicks(1); return; }
-        // Below Magic 45 the way out by a teleport closes too.
-        if (magic > 47 && (q.hp() > 35 || fed)) return;
+        // Below Magic 25 the last way out, the Varrock teleport, closes too.
+        if (magic > 30 && (q.hp() > 35 || fed)) return;
         for (const [comp, tx, tz] of [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const) {
             if (!q.canCast(comp)) continue;
             protect(undefined);
@@ -232,11 +234,11 @@ try {
             throw new Cold('cold');
         }
     };
-    interface Fight { label: string; foe: () => any; over: () => boolean; spell?: typeof FIRE_BLAST | typeof WATER_BLAST; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
+    interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
         let casts = 0, blow = -9, gone = 0;
-        while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
+        try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
             const n = f.foe();
@@ -248,13 +250,13 @@ try {
             if (q.dialogOpen()) { await shut(); continue; }
             if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
             if (!n || n.hp === 0) { await q.waitTicks(1); continue; }
-            const spell = f.spell && held(ITEM.deathRune) > 0 && q.castsWith(f.spell.runes) ? f.spell : undefined;
+            const spell = ready(f.spells ?? []);
             if (spell) { if (await cast(n, spell)) casts++; else await q.waitTicks(1); continue; }
             await q.wieldWeaponBack();
             if (!q.engaged(n) && q.T() - blow > 3) { blow = q.T(); await q.attack(n); }
             await q.waitTicks(1);
         }
-        note('FIGHT', { foe: f.label, won: f.over(), ticks: q.T() - t0, casts, deaths: deaths0 - held(ITEM.deathRune), hp: [hp0, q.hp()], food: food0 - q.inv().filter((i: any) => q.food.includes(i.id)).length, prayer: q.st()?.prayers?.prayerPoints });
+        } finally { note('FIGHT', { foe: f.label, won: f.over(), ticks: q.T() - t0, casts, deaths: deaths0 - held(ITEM.deathRune), magic: magicNow(), hp: [hp0, q.hp()], food: food0 - q.inv().filter((i: any) => q.food.includes(i.id)).length, prayer: q.st()?.prayers?.prayerPoints }); }
         return f.over();
     };
     const npcs = (re: RegExp): any[] => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name)).sort((a, b) => a.distance - b.distance);
@@ -456,7 +458,7 @@ try {
             }
             if (state().fareedDead) {
                 await takeDrop(ITEM.smokeDiamond, { x: 3316, z: 9377 });
-            } else await fight({ label: 'Fareed', foe: () => npcs(/^fareed$/i)[0], over: () => held(ITEM.smokeDiamond) > 0, spell: WATER_BLAST, guard: () => PROTECT.melee });
+            } else await fight({ label: 'Fareed', foe: () => npcs(/^fareed$/i)[0], over: () => held(ITEM.smokeDiamond) > 0, spells: [WATER_BLAST], guard: () => PROTECT.melee });
         }
         protect(undefined);
         if (!held(ITEM.smokeDiamond)) await q.fail('no Diamond of Smoke');
@@ -554,7 +556,7 @@ try {
                 await within('hall edge', { x: 2737, z: 5086, tol: 1 });
                 await q.step('call Damis', () => q.s.direct({ type: 'walkTo', x: 2737, z: 5089, running: true, reason: 'SDK' }), () => !!foe(), 6, 4);
             }
-            await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spell: FIRE_BLAST, stand: DAMIS_SAFESPOT, ticks: 700,
+            await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST], stand: DAMIS_SAFESPOT, ticks: 700,
                 guard: n => !n || n.distance > 2 || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
         }
         protect(undefined);
@@ -571,7 +573,7 @@ try {
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
         if (!icy()) {
             await spikes();
-            await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, { ids: RESTORES, count: 1 }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 12);
+            await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, { ids: RESTORES, count: 1 }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }, { ids: PRAYER_POTIONS, count: 2 }], 12);
             await pray();
             await go('troll child', TROLL_CHILD);
         }
@@ -609,8 +611,8 @@ try {
                 if (!n) {
                     if (!at(TROLL_FIELD, 1)) await q.s.direct({ type: 'walkTo', x: TROLL_FIELD.x, z: TROLL_FIELD.z, running: true, reason: 'SDK' });
                     await q.waitTicks(2);
-                } else if (held(ITEM.deathRune) && q.castsWith(FIRE_BLAST.runes)) {
-                    if (await cast(n, FIRE_BLAST)) casts++; else await q.waitTicks(1);
+                } else if (ready([FIRE_BLAST, FIRE_BOLT])) {
+                    if (await cast(n, ready([FIRE_BLAST, FIRE_BOLT])!)) casts++; else await q.waitTicks(1);
                 } else {
                     const dead = state().trolls;
                     await fight({ label: 'ice troll', foe: pick, over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 120 });
@@ -635,7 +637,7 @@ try {
             }
             // Under Protect from Magic he comes beside the player and casts no more (dt_kamil.rs2 kamil_attack); his blows then
             // want Protect from Melee, which leaves one cast in three, of 5.
-            await fight({ label: 'Kamil', foe: kamil, over: () => state().kamilDead, spell: FIRE_BLAST, seek: KAMIL_REACH, guard: n => !n ? (attacker() ? PROTECT.melee : undefined) : n.distance > 1 ? PROTECT.magic : PROTECT.melee, ticks: 300 });
+            await fight({ label: 'Kamil', foe: kamil, over: () => state().kamilDead, spells: [FIRE_BLAST, FIRE_BOLT], seek: KAMIL_REACH, guard: n => !n ? (attacker() ? PROTECT.melee : undefined) : n.distance > 1 ? PROTECT.magic : PROTECT.melee, ticks: 300 });
         }
         if (!state().kamilDead) await q.fail('Kamil stands');
         await pages(() => true, 15);
@@ -662,19 +664,20 @@ try {
         }
         if (q.lvl() !== 2) await q.fail(`ice path ends at ${x()},${z()},${q.lvl()}`);
         await within('ice blocks', { x: 2828, z: 3809, tol: 1 });
-        // An empty block looks whole again, but its troll is free: the father's block stands south, the mother's north.
-        const block = () => npcs(NPC.iceBlock).find(n => n.id === (state().dadFree ? 1945 : 1943));
-        for (let k = 0; k < 40 && state().ice < ICE.parentsFree; k++) {
+        // The first option of a frozen troll is Talk-to and the second Smash-ice, and a freed troll has no second one. The block
+        // refuses a spell (npc_is_attackable_opt), and a blow with the main hand breaks its 10 hitpoints.
+        const smash = (n: any) => n.optionsWithIndex?.find((o: any) => /^smash/i.test(o.text));
+        const t1 = q.T();
+        await q.wieldWeaponBack();
+        for (let blow = -9; state().ice < ICE.parentsFree && q.T() - t1 < 400;) {
             await q.guard('ice blocks');
             await coldBail();
-            if (q.dialogOpen()) { await pages(() => true, 15); continue; }
-            const n = block();
-            if (!n) { await q.waitTicks(1); continue; }
-            if (!held(ITEM.deathRune) || !await cast(n, FIRE_BLAST)) {
-                if (!held(ITEM.deathRune)) { await q.wieldWeaponBack(); if (!q.engaged(n)) await q.attack(n); }
-                await q.waitTicks(1);
-            }
+            if (q.dialogOpen()) { await pages(() => true, 15); blow = -9; continue; }
+            const n = npcs(NPC.iceBlock).find(smash);
+            if (n && !q.engaged(n) && q.T() - blow > 4) { blow = q.T(); await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: smash(n).opIndex, reason: 'SDK' }); }
+            await q.waitTicks(1);
         }
+        note('BLOCKS', { ticks: q.T() - t1, dad: state().dadFree, mum: state().mumFree });
         if (state().ice < ICE.parentsFree) await q.fail('the ice blocks hold');
         await q.converse([], () => held(ITEM.iceDiamond) > 0 && !q.dialogOpen(), 120);
         if (!held(ITEM.iceDiamond)) await talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
