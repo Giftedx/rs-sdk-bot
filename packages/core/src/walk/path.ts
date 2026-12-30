@@ -88,14 +88,12 @@ interface HunterSquare { x: number; z: number; r: number }
 export const DEFAULT_RUN_THRESHOLD = 20;
 const RUN_TOGGLE_COOLDOWN = 2;
 const DETOUR = 15, HOLD = 30, SHORT = 4;
+const sameSquare = (a: PathTile, b: PathTile) => a.x >> 6 === b.x >> 6 && a.z >> 6 === b.z >> 6;
 // The tiles from path index `idx` to `end`, or to the last tile before the edge of a map square. The edge queues an
 // engine script ([mapzone] and [mapzoneexit], NetworkPlayer.ts), and a delayed player with a queued script does not move
 // (Player.ts updateMovement).
-function freeTiles(tiles: readonly PathTile[], idx: number, end: number): number {
-    const from = tiles[Math.max(0, idx)]!;
-    for (let i = Math.max(0, idx) + 1; i <= end; i++) {
-        if (tiles[i]!.x >> 6 !== from.x >> 6 || tiles[i]!.z >> 6 !== from.z >> 6) return i - 1 - idx;
-    }
+function freeTiles(from: PathTile, tiles: readonly PathTile[], idx: number, end: number): number {
+    for (let i = Math.max(0, idx); i <= end; i++) if (!sameSquare(tiles[i]!, from)) return Math.max(0, i - 1 - idx);
     return end - idx;
 }
 // The tiles left of the last click at which a weaving walk clicks again, so that the next cast has a full route.
@@ -510,6 +508,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         let sentThisTick = false;
         let lastSendWalk = false;
         let replanning = false;
+        let crossed = false;  // the last step entered a new map square, whose script is still queued
         let wovenUntil = 0;   // the first tick at which the server takes a click after a woven cast
         let movementEpoch = 0, rejectedWalks = 0, movementRepaths = 0;
         let rejectionReplan = false, rejectionReplanned = false;
@@ -870,8 +869,8 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     clickAhead(span);
                     return;
                 }
-                if (deps.weave && !sentThisTick && still === 0 && ticks > 0 && target >= 0 && !squares.length && deps.inCombat?.() !== true) {
-                    const busy = deps.weave(Math.floor(freeTiles(tiles, idx, target) / (deps.runState?.()?.enabled === false ? 1 : 2)));
+                if (deps.weave && !sentThisTick && !crossed && still === 0 && ticks > 0 && target >= 0 && !squares.length && deps.inCombat?.() !== true) {
+                    const busy = deps.weave(Math.floor(freeTiles(p, tiles, idx, target) / (deps.runState?.()?.enabled === false ? 1 : 2)));
                     if (busy > 0) { sentThisTick = true; lastSendWalk = false; wovenUntil = ticks + busy; return; }
                 }
                 if (still >= 1 || target < 0 || target - idx <= (deps.weave ? Math.max(reclickAt, WEAVE_RECLICK) : reclickAt)) {
@@ -905,6 +904,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 if (ticks > maxTicks) return finish(false, `budget ${maxTicks} ticks at ${p.x},${p.z}`);
                 const moved = p.x !== last.x || p.z !== last.z;
                 if (moved) { movementEpoch++; rejectedWalks = 0; movementRepaths = res.repaths; rejectionReplan = false; rejectionReplanned = false; }
+                crossed = !sameSquare(last, p);
                 last = { x: p.x, z: p.z };
                 still = moved ? 0 : still + 1;
                 if (ticks > 0 && !moved) res.still++;

@@ -87,19 +87,20 @@ test('walkPath clicks ahead before the route runs out, so the bot gains 2 tiles 
 test('a cast that delays the player costs the walk no tick and sees no click before the delay ends', async () => {
     const plain = await run(road(), 3200);
     const w = road();
-    const casts: { tick: number; left: number }[] = [];
+    const casts: { tick: number; x: number }[] = [];
     w.deps.weave = left => {
         if (left < 6) return 0;
-        casts.push({ tick: w.tick(), left });
+        casts.push({ tick: w.tick(), x: w.at() });
         return 5;
     };
     const r = await run(w, 3200);
     expect(r.ok).toBe(true);
     expect(r.ticks).toBe(plain.ticks);
     expect(r.still).toBe(0);
-    expect(casts.length).toBeGreaterThanOrEqual(11);
-    // The edge of a map square queues a script that holds a delayed player: 3008, 3072, 3136 and 3200 on this road.
-    for (const c of casts) expect(Math.floor((3000 + 2 * (c.tick + 5)) / 64)).toBe(Math.floor((3000 + 2 * c.tick) / 64));
+    expect(casts.length).toBeGreaterThanOrEqual(10);
+    // The edge of a map square queues a script that holds a delayed player, from the tick of the crossing on. The edges
+    // of this road stand at 3008, 3072 and 3136.
+    for (const c of casts) expect(new Set([c.x - 2, c.x, c.x + 10].map(x => x >> 6)).size, `cast at ${c.x}`).toBe(1);
     for (const c of casts) expect(w.inputs.filter(i => i.tick >= c.tick && i.tick < c.tick + 5)).toEqual([]);
 });
 
