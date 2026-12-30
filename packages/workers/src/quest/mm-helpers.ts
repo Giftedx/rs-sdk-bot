@@ -1054,6 +1054,24 @@ export function canAttackNazastarool(
     return tick - seenAt >= NAZASTAROOL_SPAWN_DELAY_TICKS;
 }
 
+/** Ticks with no page after which a page of a loc or an item counts as closed by a hit. The next page of a script opens in
+ *  the tick of the answer. */
+export const PAGE_CUT_TICKS = 2;
+/**
+ * Tells, tick by tick, that a hit closed the page of an action: npc_combat.rs2 queues the damage with strongqueue, and
+ * Player.ts processQueues closes the page before a strong script runs. A page was open, none is open for PAGE_CUT_TICKS
+ * and the player stands where the page opened: a script that went on has moved the player or given its item by then.
+ */
+export function pageCutWatch(o: { tick: () => number; open: () => boolean; at: () => string }): () => boolean {
+    let opened: string | undefined, closedAt: number | undefined;
+    return () => {
+        if (o.open()) { opened ??= o.at(); closedAt = undefined; return false; }
+        if (opened === undefined) return false;
+        closedAt ??= o.tick();
+        return o.tick() - closedAt >= PAGE_CUT_TICKS && o.at() === opened;
+    };
+}
+
 /** The part of the world that a Monkey Madness session stands in. */
 export type MMPlace =
     | 'battle' | 'dungeon' | 'cellar' | 'fire' | 'temple' | 'cell' | 'village' | 'landing'

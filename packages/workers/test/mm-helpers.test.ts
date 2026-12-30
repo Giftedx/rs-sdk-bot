@@ -100,7 +100,7 @@ import {
     battleGuideApproach,
     waiterTrading,
     tutabTravelOrder,
-    tutabBananas,
+    tutabBananas, pageCutWatch
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
@@ -1182,4 +1182,25 @@ test('a scorpion behind the rocks of Crash Island is no pest', () => {
     const free = { name: 'Scorpion', x: 2899, z: 2724, reachable: true }, near = { name: 'Scorpion', x: 2898, z: 2727 };
     expect(nearestPest([behind, free, near, { name: 'Monkey Guard', x: 2899, z: 2727 }], /scorpion|monkey/i, at, 3)).toBe(near);
     expect(nearestPest([{ ...free, z: 2723 }], /scorpion/i, at, 3)).toBeUndefined();
+});
+
+describe('pageCutWatch', () => {
+    const play = (ticks: { open: boolean; at?: string }[]) => {
+        let t = 0;
+        const cut = pageCutWatch({ tick: () => t, open: () => ticks[t]!.open, at: () => ticks[t]!.at ?? '5,5' });
+        return ticks.map((_, i) => { t = i; return cut(); });
+    };
+
+    test('a page that closes with the player on the same tile is cut after two ticks', () => {
+        expect(play([{ open: false }, { open: false }, { open: false }, { open: true }, { open: false }, { open: false }, { open: false }]))
+            .toEqual([false, false, false, false, false, false, true]);
+    });
+
+    test('the next page of the script ends the count', () => {
+        expect(play([{ open: true }, { open: false }, { open: true }, { open: false }, { open: false }])).toEqual([false, false, false, false, false]);
+    });
+
+    test('a script that moves the player is not cut', () => {
+        expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
+    });
 });
