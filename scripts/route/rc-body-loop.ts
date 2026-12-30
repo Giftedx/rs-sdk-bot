@@ -134,6 +134,8 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     const left = () => cap - (s.tick() - start);
     const total = { trips: 0, essence: 0, xp: 0, batches: 0 };
     let result: Awaited<ReturnType<typeof runTeleportLoop>> | undefined, failure: string | undefined, atBatch = false;
+    /** The pack now, so ask again after a bank visit: the first kit brings the talisman. */
+    const lampTalisman = () => maxTrips === undefined && goalXp < xpForLevel(level) && countById(s.sdk.getInventory(), loopAltar(1).talisman) > 0;
     /** True when that batch gave laws and ends this step. */
     const batch = async (runes: 'law' | 'air' = 'law'): Promise<boolean> => {
         const laws = runes === 'law' && (s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) >= 54, essence = await bankBatch(s, account, left(), keepLaws, goalXp, runes);
@@ -142,8 +144,7 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     };
     try {
         while ((s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) {
-            const lampTalisman = maxTrips === undefined && goalXp < xpForLevel(level) && countById(s.sdk.getInventory(), loopAltar(1).talisman) > 0;
-            const kit = !(lampTalisman && parkTalisman(s, goalXp, level)) && packReady(s) ? 'ready' : await takeKit(s, account, left());
+            const kit = !(lampTalisman() && parkTalisman(s, goalXp, level)) && packReady(s) ? 'ready' : await takeKit(s, account, left());
             if (kit !== 'ready') {
                 if (await batch(kit)) break;
                 continue;
@@ -152,7 +153,7 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
             const p = s.sdk.getState()?.player, xp = s.sdk.getSkillXp('Runecraft') ?? 0;
             const held = (id: number) => countById(s.sdk.getInventory(), id);
             // Each trip up to the body altar ends in Ardougne, where the bank takes the air talisman.
-            const toBody = lampTalisman && (s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) < 20;
+            const toBody = lampTalisman() && (s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) < 20;
             const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, held(LAW_RUNE), keepLaws, goalXp);
             const inTrip = held(ESSENCE) > 0 || inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
             if (topUp && !inTrip) {
