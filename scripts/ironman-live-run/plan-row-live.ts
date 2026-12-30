@@ -1623,7 +1623,6 @@ export async function rowLogin(live: Session | null, open: () => Promise<Session
 export async function closeLentDialog(real: Session): Promise<void> {
     if (!real.sdk?.getDialog?.()?.isOpen) return;
     await real.bot?.dismissBlockingUI?.().catch(() => undefined);
-    throwIfExecutionAborted();
     await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
 }
 
@@ -2855,7 +2854,6 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             }
         }
         const stalled = stepResultOk(step, result) ? null : stalledRow(stage.id, text, result);
-        if (stalled) throw stalled;
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
