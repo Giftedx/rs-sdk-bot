@@ -3053,12 +3053,12 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-80', script: 
       .concat([[556, 409], [563, 81], [554, 40], [557, 48], [555, 45], [995, 4235]].map(([id, count]) => ({ id: id!, count: count! }))),
     bank: [{ id: 1523, count: 1 }, { id: 424, count: 2 }, { id: 425, count: 1 }, { id: 2349, count: 6 }, { id: 2351, count: 2 }, { id: 1931, count: 4 }, { id: 946, count: 1 },
       { id: 201, count: 4 }, { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
-// The landing lights at the least Crafting level, where the chisel smashes about three gems of the six that can break, and no
-// coins: the new gems are paid with the coins of the knights of Ardougne.
+// The landing lights with one jade broken and no coins, at the least Crafting level, where the chisel smashes about three gems
+// of the six that can break: the new gems are paid with the coins of the knights of Ardougne.
 FAVOUR_CASES.push({ ...FAVOUR_CASES[2]!, key: 'extra:favour-lights-no-coins',
-  pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":120,/m.test(s) && /^FAVOUR_GEM_COINS .*"from":\d{1,2},/m.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":120,/m.test(s) && /^FAVOUR_GEM_COINS .*"from":0,/m.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
   presetConfig: { ...FAVOUR_CASES[2]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 75, Crafting: 25 },
-    varps: { ...FAVOUR_CASES[2]!.presetConfig!.varps, 417: 0 },
+    varps: { ...FAVOUR_CASES[2]!.presetConfig!.varps, 417: 1 << 9 },
     inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...[1755, 4425, 2353, 2349, 2351].map(id => ({ id, count: 1 }))] } });
 // The fight with the Slagilith without prayer points or a meal: the whole quest, the state in which a lost fight ends (Varrock,
 // 22 hitpoints, the scroll in the pack), a fight that starts unready, so the account leaves it and comes back, and the gang.
