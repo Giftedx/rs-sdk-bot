@@ -2226,6 +2226,8 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Claim:** a lost pebble comes back from Golrie. After Islwyn's word the ladder in the maze leads to his second cellar, where he stands on 2579,4451 (`roving_golrie.rs2`). Evidence: `extra:roving-lost-pebble`, hosted run 52644913199, 3 of 3.
 
+**Claim:** the walks before and in Isafdar pass with cakes alone. From the tombstone with 56 hitpoints and eight cakes, and from before the tripwire with 42 hitpoints and seven cakes, 12 of 12 seeds pass each. Evidence: `extra:roving-cakes` and `extra:roving-wolves`, hosted run 52676595892, seeds 7 to 18. Gap: the code without the earlier meals also passes these cases, so they do not prove the flee rule. Its unit test does.
+
 **Gap:** no live run. The Strength XP moves no board of the route, because the quest needs Regicide and Strength is at 99 long before it.
 
 ### The Golem

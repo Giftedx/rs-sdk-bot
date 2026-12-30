@@ -8,7 +8,7 @@ import { getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { leaveCombat } from '../../packages/core/src/combat-end';
-import { eatBeforeWalk } from '../../packages/core/src/walk/harm';
+import { eatBeforeWalk } from '../../packages/core/src/walk';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import type { Session } from '../../packages/core/src/inprocess';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
