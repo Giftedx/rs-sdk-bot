@@ -34,7 +34,7 @@ import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEnv, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
-import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
+import { RETRY_REPEAT_FLAG, ROW_DEATH_ENV, noteRowDeath, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type RowDeathNotes, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
     type SourceRevision, type StageDef, type StageReceipt,
@@ -305,6 +305,8 @@ interface RunnerState {
     stages: Record<string, StageRecord>;
     /** The last failure streak of each stage (repeat-failure.ts); a pass clears it. */
     failures?: Record<string, FailureStreak>;
+    /** The first death of a row that ended for a cause outside it, for its next entry (row-death.ts). A pass or a held failure clears it. */
+    deaths?: RowDeathNotes;
 }
 
 function flagValue(args: readonly string[], flag: string): string | undefined {
@@ -1005,7 +1007,7 @@ async function main(): Promise<void> {
             };
             saveState(state);
 
-            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv, [DEFER_SITE_ENV]: deferSite, [STAGE_OUTPUTS_ENV]: stageOutputsEnv(stage, plan[idx]!) };
+            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv, [DEFER_SITE_ENV]: deferSite, [ROW_DEATH_ENV]: state.deaths?.[stage.id], [STAGE_OUTPUTS_ENV]: stageOutputsEnv(stage, plan[idx]!) };
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
@@ -1113,6 +1115,7 @@ async function main(): Promise<void> {
                     receipt,
                     error: `${why}; see ${logPath}`,
                 };
+                noteRowDeath(state.deaths ??= {}, stage.id, text);
                 // The respawn race went to another player: play another row now. This is no fault and no repeat.
                 if (isRowContested(text)) {
                     lostRace.add(stage.id);
@@ -1145,6 +1148,7 @@ async function main(): Promise<void> {
                     retryRepeatMark(args, stage.id),
                 );
                 if (streak) (state.failures ??= {})[stage.id] = streak;
+                if (!transient) delete state.deaths[stage.id];
                 saveState(state);
                 if (!transient && isRepeatFailure(streak)) {
                     const line = repeatFailureResult(stage.id, streak!);
@@ -1169,6 +1173,7 @@ async function main(): Promise<void> {
                 receipt,
             };
             if (state.failures) delete state.failures[stage.id];
+            if (state.deaths) delete state.deaths[stage.id];
             saveState(state);
             console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);
         }
