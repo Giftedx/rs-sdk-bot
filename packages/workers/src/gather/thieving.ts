@@ -1829,8 +1829,8 @@ export const SAPPHIRE_ID = 1607;
  * The sapphires to buy while the gem stall is open: one for Legends' Quest and one for the games necklace of the Slayer row.
  * Case extra:knight-coins-sapphires. The necklace row finds Herquin's shelf empty in two of three visits, and this stall held a sapphire each time before.
  */
-export const stallSapphires = (o: { slayer: number; owned: number; shelf: number }): number =>
-    o.slayer >= 99 ? 0 : Math.max(0, Math.min(2 - o.owned, o.shelf));
+export const stallSapphires = (o: { slayer: number; owned: number; shelf: number; free: number }): number =>
+    o.slayer >= 99 ? 0 : Math.max(0, Math.min(2 - o.owned, o.shelf, o.free));
 export const diamondSaleCoins = (sold: number): number => Array.from({ length: sold }, (_, i) => 2000 * Math.max(0.1, 0.8 - 0.03 * i)).reduce((a, b) => a + Math.floor(b), 0);
 // The knight farm keeps coins and food in the pack. Quest items that earlier rows leave there take the food slots: with
 // 26 items held, the baker's shop sells one loaf a trip, and the farm then waits offline for a "bakery depleted" while
@@ -3356,7 +3356,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 );
             }
             const food0 = inv().length;
-            const room = () => 28 - inv().length - KEEP_FREE;
+            // The coins of the first diamond take a slot of their own, and the two sapphires need the two free ones.
+            const room = () => 28 - inv().length - KEEP_FREE - Number(diamondsToSell > 0 && coins() === 0);
             if (needsOre()) {
                 const batch = Math.min(heatLeft(), room() - Math.max(0, KNIGHT_FOOD_ROOM - food()));
                 if (batch <= 0) end(false, 'no room for stun iron beside food');
@@ -3420,7 +3421,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 earned = coins() - c0;
                 const owned = [SAPPHIRE_ID, ...GAMES_NECKLACE_IDS].reduce((n, id) => n + countById(inv(), id) + countById(s.bankView?.() ?? [], id), 0);
                 const gem = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === SAPPHIRE_ID);
-                const want = stallSapphires({ slayer: s.sdk.getSkill('Slayer')?.baseLevel ?? 99, owned, shelf: gem?.count ?? 0 });
+                const want = stallSapphires({ slayer: s.sdk.getSkill('Slayer')?.baseLevel ?? 99, owned, shelf: gem?.count ?? 0, free: 28 - inv().length });
                 if (gem && want > 0 && !died && !stop()) {
                     const had = countById(inv(), SAPPHIRE_ID);
                     await s.bot.buyFromShop(gem, want);

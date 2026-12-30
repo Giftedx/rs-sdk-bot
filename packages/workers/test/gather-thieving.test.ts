@@ -3634,7 +3634,7 @@ test('MIN_PACE ends a coin farm that a crowd keeps slow after its first 1,000 ti
 });
 
 test('the open gem stall gives the sapphires of the later rows, until Slayer 99', () => {
-    expect(stallSapphires({ slayer: 1, owned: 0, shelf: 2 })).toBe(2);
-    expect(stallSapphires({ slayer: 60, owned: 1, shelf: 2 })).toBe(1);
-    expect([stallSapphires({ slayer: 1, owned: 0, shelf: 0 }), stallSapphires({ slayer: 1, owned: 3, shelf: 2 }), stallSapphires({ slayer: 99, owned: 0, shelf: 2 })]).toEqual([0, 0, 0]);
+    expect(stallSapphires({ slayer: 1, owned: 0, shelf: 2, free: 2 })).toBe(2);
+    expect([stallSapphires({ slayer: 60, owned: 1, shelf: 2, free: 2 }), stallSapphires({ slayer: 1, owned: 0, shelf: 2, free: 1 })]).toEqual([1, 1]);
+    expect([stallSapphires({ slayer: 1, owned: 0, shelf: 0, free: 2 }), stallSapphires({ slayer: 1, owned: 3, shelf: 2, free: 2 }), stallSapphires({ slayer: 99, owned: 0, shelf: 2, free: 2 })]).toEqual([0, 0, 0]);
 });
