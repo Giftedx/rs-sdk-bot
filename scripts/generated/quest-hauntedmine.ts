@@ -450,13 +450,26 @@ try {
         };
         const ghostPfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
         const rounds = 6;
+        const forceFile = `.practice/treus-force-${q.s.name}`, fs = await import('node:fs'), forced = fs.existsSync(forceFile) ? Number(fs.readFileSync(forceFile, 'utf8')) : 0;
+        if (forced < 2) {
+            fs.mkdirSync('.practice', { recursive: true });
+            fs.writeFileSync(forceFile, String(forced + 1));
+            const { questFoodDefinitions } = await import('../../packages/core/src/sustain');
+            for (let k = 0; k < 28; k++) {
+                const meal = q.inv().find((i: any) => questFoodDefinitions().has(i.id));
+                if (!meal) break;
+                await q.s.direct({ type: 'dropItem', slot: meal.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+            console.log(`FORCED_LOSS ${JSON.stringify({ forced, hp: q.hp(), food: q.inv().filter((i: any) => questFoodDefinitions().has(i.id)).length })}`);
+        }
         try {
             for (let round = 0; round < rounds && !q.has(ITEM.rewardKey); round++) {
                 seenT = q.T(); zeroT = -1;
                 let stuckGhost = false;
                 for (let i = 0; i < 900 && !killed(); i++) {
                     await q.guard('boss');
-                    if (reserve(false).leave) {
+                    if (forced !== 1 && reserve(false).leave) {
                         await leaveBossRoom();
                         await q.fail('Treus healing reserve reached, exited boss room');
                     }
