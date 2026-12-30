@@ -1815,7 +1815,7 @@ const ROVING_RUNES_STEP: RowStep = {
 const TREASURE_QUEST = 'Desert Treasure';
 export const TREASURE_GOODS: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis. Nine city teleports.
-    { text: guildRunes(`ALCH=1 KEEP_COINS=1500 `, 14, { 554: 60, 555: 60, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170 },
+    { text: guildRunes(`ALCH=1 KEEP_COINS=1500 `, 14, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170 },
     { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
     { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
     { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },

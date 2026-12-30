@@ -92,6 +92,9 @@ test('the Guild prices match the shop script and the store file', () => {
     expect(inv).toContain('=lawrune,1000,300'); // guildLawsTooFew
     expect(inv).not.toContain('cosmicrune');
     // The first law costs its base price, and 100 laws take the shelf 10% down: twice the base price.
+    // magic_guild.inv stock15: the store sells the blood rune, and Lundail does not.
+    expect(guildRunesOrder({ RUNES_HELD: '565:1' }).held).toEqual({ 565: 1 });
+    expect(guildRunesCost([{ id: 565, short: 1 }])).toBe(50);
     const one = guildRunesCost([{ id: 563, short: 1 }]);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeGreaterThan(107 * one);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeLessThan(lundailShelfCost(563, 107));

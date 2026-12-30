@@ -72,6 +72,7 @@ const LAHEEB_CHEST: Fixed = { id: 6448, x: 3169, z: 2967 };
 const SHADOW_LADDER: Fixed = { id: 6560, x: 2547, z: 3421 };
 const ICE_GATE: Fixed = { id: 5043, x: 2838, z: 3739 };
 const ICE_CAVE: Fixed = { id: 6440, x: 2868, z: 3718 };
+const KAMIL_WAY: readonly Spot[] = [{ x: 2895, z: 3728, tol: 2 }, { x: 2896, z: 3740, tol: 2 }, { x: 2897, z: 3751, tol: 2 }, { x: 2889, z: 3760, tol: 2 }];
 const KAMIL_ZONE: Spot = { x: 2875, z: 3756, tol: 1 };
 // Kamil waits at 2855,3757. The wolves stand east of the zone that calls him and come back after 20 ticks.
 const KAMIL_REACH: Spot = { x: 2864, z: 3757 };
@@ -221,8 +222,29 @@ try {
     let castReady = 0;
     const magicNow = () => q.s.sdk.getSkill('Magic')?.level ?? 1;
     const ready = (spells: readonly GuardianSpell[]) => { const sp = spellFor(spells, magicNow(), held); return sp && q.castsWith(sp.runes) ? sp : undefined; };
+    // Whoever strikes or casts at Fareed from right beside him loses the weapon and the cast (dt_fareed.rs2 dt_fareed_disarm), and with
+    // an empty hand nothing happens. So the staff goes away once and the runes pay, or without them he is met from a distance.
+    let emptyHanded = false;
+    const besideFareed = (n: any) => /^fareed$/i.test(n.name) && Math.abs(n.x - x()) + Math.abs(n.z - z()) === 1;
+    const FAREED_ROOM = [{ x: 3315, z: 9377 }, { x: 3310, z: 9369 }, { x: 3310, z: 9385 }, { x: 3321, z: 9377 }];
+    const awayFromFareed = async (n: any): Promise<boolean> => {
+        if (held(ITEM.waterRune) >= 3 && q.inv().length < 28) {
+            const staff = worn().find((i: any) => i.slot === 3);
+            if (staff) await q.step('empty hand', () => q.s.bot.unequipItem(staff as any), () => !worn().some((i: any) => i.slot === 3), 4);
+            emptyHanded = true;
+            return true;
+        }
+        const far = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - n.x), Math.abs(t.z - n.z));
+        const to = FAREED_ROOM.reduce((a, b) => far(b) > far(a) ? b : a);
+        await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+        await q.waitTicks(2);
+        return false;
+    };
     const cast = async (n: any, spell: GuardianSpell): Promise<boolean> => {
-        if (q.T() < castReady || !await q.wieldCastStaff(spell.runes)) return false;
+        if (q.T() < castReady) return false;
+        if (besideFareed(n) && !(emptyHanded && held(ITEM.waterRune) >= 3) && !await awayFromFareed(n)) return false;
+        if (emptyHanded && held(ITEM.waterRune) < 3) emptyHanded = false;
+        if (!emptyHanded && !await q.wieldCastStaff(spell.runes)) return false;
         const runes = held(spell.key), sent = q.T();
         await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
         await q.waitUntil(() => held(spell.key) < runes, 2);
@@ -246,17 +268,24 @@ try {
     const coldBail = async () => {
         const magic = magicNow(), fed = q.inv().some((i: any) => q.food.includes(i.id));
         if (!icy()) return;
+        // Without points and without a potion each blow lands.
+        if (prayerLeft() === 0 && !hasPotion() && q.hp() < 60 && attacker()) await leaveCold('prayer');
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
         const sip = magic < 60 ? RESTORES.find(i => held(i) > 0) : undefined;
         if (sip !== undefined) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' }); await q.waitTicks(1); return; }
         // Below Magic 25 the last way out, the Varrock teleport, closes too.
         if (magic > 30 && (q.hp() > 35 || fed)) return;
+        await leaveCold('cold');
+    };
+    const prayerLeft = () => q.st()?.prayers?.prayerPoints ?? 0;
+    const hasPotion = () => [...PRAYER_POTIONS, ITEM.superRestore].some(i => held(i) > 0);
+    const leaveCold = async (why: string) => {
         for (const [comp, tx, tz] of [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const) {
             if (!q.canCast(comp)) continue;
             protect(undefined);
             await q.teleport('out of the cold', comp, tx, tz);
-            note('COLD', { hp: q.hp(), trolls: state().trolls, ice: state().ice });
-            throw new Cold('cold');
+            note('COLD', { why, hp: q.hp(), prayer: prayerLeft(), trolls: state().trolls, ice: state().ice });
+            throw new Cold(why);
         }
     };
     interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
@@ -355,9 +384,9 @@ try {
         const lack = takes.filter(t => t.must && short(t) > 0);
         if (lack.length) await q.fail(`${label} lacks ${lack.map(t => `${itemName(t.ids[0]!) ?? t.ids[0]} x${short(t)}`).join(', ')}`);
     };
-    const pray = async () => {
+    const pray = async (full = false) => {
         const points = q.st()?.prayers?.prayerPoints ?? 0, base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-        if (points >= Math.min(60, base * 0.8)) return;
+        if (points >= (full ? base * 0.95 : Math.min(60, base * 0.8))) return;
         const done = await rechargePrayerNearest(q.s, await getWorld(), { legTimeoutTicks: 150 });
         note('PRAY', { ok: done.ok, before: done.before, after: done.after, ticks: done.ticks });
     };
@@ -491,7 +520,7 @@ try {
 
     // ---- The Diamond of Smoke.
     const smokeKit = (): Take[] => state().fareedDead ? [{ ids: MASKS, count: 1, must: true }]
-        : [{ ids: MASKS, count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }, { ids: PRAYER_POTIONS, count: 1 }, ...spells(ITEM.staffWater)];
+        : [{ ids: MASKS, count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }, { ids: PRAYER_POTIONS, count: 1 }, { ids: [ITEM.waterRune], count: 75 }, ...spells(ITEM.staffWater)];
     const inSmoke = () => z() >= 9344 && z() < 9408 && x() >= 3200 && x() < 3328;
     const smoke = async () => {
         if (!inSmoke()) {
@@ -653,7 +682,8 @@ try {
         if (!icy()) {
             await spikes();
             await load('ice kit', iceKit(), 12);
-            await pray();
+            // The trolls take about 75 points and Kamil about 60, and the cold one in ten ticks: a full bar for each when no potion is there.
+            await pray(!hasPotion());
             await go('troll child', TROLL_CHILD);
         }
         if (s.ice < ICE.treat) {
@@ -702,6 +732,8 @@ try {
             if (state().trolls < 5) await q.fail(`ice trolls ${state().trolls} of 5`);
             q.milestone('ice trolls');
         }
+        // The trolls stay dead, so the account comes back with a full bar instead of meeting the wolves and Kamil without points.
+        if (!state().kamilDead && !hasPotion() && prayerLeft() < Math.min(60, (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) * 0.8)) await leaveCold('prayer');
         protect(PROTECT.melee);
         const cave = () => x() >= 2872 || z() >= 3748 || q.lvl() > 0;
         if (!cave()) {
@@ -712,7 +744,9 @@ try {
         for (let k = 0; k < 4 && !state().kamilDead; k++) {
             if (!kamil()) {
                 if (k > 0) await within('west of the call', { x: 2866, z: 3756, tol: 1 });
-                await within('Kamil', KAMIL_ZONE);
+                // West of x 2888 a valley without a way out lies on the straight line to him, and a walk that a meal stops goes on into it.
+                if (x() > 2876) await q.walk('Kamil', [...KAMIL_WAY.filter(p => p.z > z() || (x() < 2889 && z() < 3745)), KAMIL_ZONE]);
+                else await within('Kamil', KAMIL_ZONE);
             }
             // Under Protect from Magic he comes beside the player and casts no more (dt_kamil.rs2 kamil_attack); his blows then
             // want Protect from Melee, which leaves one cast in three, of 5.

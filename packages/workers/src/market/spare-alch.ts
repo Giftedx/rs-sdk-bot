@@ -262,7 +262,7 @@ export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<R
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
     if (!Number.isSafeInteger(laws) || laws < 0 || laws > 500) throw Error(`LAWS=${env.LAWS}: expected 0..500`);
-    const held = { ...parseRunesHeld(env.RUNES_HELD), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
+    const held = { ...parseRunesHeld(env.RUNES_HELD, [BLOOD_RUNE]), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
     // The store sells no cosmic runes. Lundail does.
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
     const keepCoins = Number(env.KEEP_COINS ?? 0);
@@ -318,8 +318,10 @@ export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesO
 /** The default count of a rune in the store (magic_guild.inv magicguildshop): laws, natures, deaths and chaos 1,000, the others 3,000. */
 /** The store's staff of water pays the water runes of the Runecraft loop. */
 const GUILD_STAFF: Readonly<Record<number, { cost: number; base: number }>> = { 1383: { cost: 1500, base: 2 } };
-const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000);
-const guildPrice = (id: number, stock: number) => shopUnitPrice((GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost, 1000, 10, stock, guildStock(id));
+/** The store sells the blood rune (magic_guild.inv stock15) and Lundail does not. */
+const BLOOD_RUNE = 565, BLOOD_COST = 50;
+const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, BLOOD_RUNE, 560, 562].includes(id) ? 1000 : 3000);
+const guildPrice = (id: number, stock: number) => shopUnitPrice((id === BLOOD_RUNE ? BLOOD_COST : (GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost), 1000, 10, stock, guildStock(id));
 
 /** The low end of the shelves that live visits emptied in part: 774 to 3,000 water runes, 1,305 to 3,000 earth runes. Live
  *  HaggisNew paid 24 coins for each of 27 water runes, found no coins for 3 laws and lost about 450 ticks in the Runecraft loop. */

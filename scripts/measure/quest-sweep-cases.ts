@@ -2892,6 +2892,10 @@ const TREASURE_CASES: BenchCase[] = [
     script: 'scripts/chain.ts', scriptArgs: [...TREASURE_GOODS.map(step => step.text), 'scripts/aio-quester.ts treasure'], timeoutMs: 1_800_000 },
   // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
   treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
-    inventory: treasureItems([[995, 1500], [563, 14], [554, 60], [555, 60], [557, 20]]),
+    inventory: treasureItems([[995, 1500], [563, 14], [554, 60], [555, 100], [557, 20]]),
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
+  // The same goods with the diamonds of smoke and ice placed: blood, the chest, the ring, Damis and the pyramid are left.
+  treasureCase('extra:treasure-resume-11', [TREASURE_HUNT | (1 << 15) | (1 << 17), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [2725, 3491, 0], [], treasureEnd(15), {
+    inventory: treasureItems([[995, 1500], [563, 14], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
 ];
