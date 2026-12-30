@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798305054705,
+ "at": 1798670337467,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -302,6 +302,46 @@
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis, FastHaggis and HaggisAgain: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
+  },
+  {
+   "account": "YewGotWood",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:supply_chain:377 BATCH_UNITS=81 -- fishing cage cage"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:377",
+   "role": "auto"
+  },
+  {
+   "account": "Shaftsinker",
+   "script": "scripts/aio-market.ts",
+   "args": [
+    "shop-buy",
+    "fancyclothesstore",
+    "3000"
+   ],
+   "env": {
+    "ITEM_ID": "1059",
+    "ITEMS": "Leather gloves",
+    "MAX_ITEMS": "1",
+    "COIN_RESERVE": "1000",
+    "FLOAT": "20000",
+    "NO_BUY_TICKS": "25",
+    "STOP_AT_TARGET": "1",
+    "BANK_PACK": "1",
+    "DEMAND_ID": "campaign:haggis:item:1059",
+    "BATCH_UNITS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1059",
+   "role": "auto"
   }
  ],
  "army": [
