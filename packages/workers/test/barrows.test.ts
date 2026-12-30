@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BARROWS_KIT, combatKitTotals, validateCombatKit } from '../src/combat/trip-kit';
-import { doseDue, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
+import { doseDue, mustLeave, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
 
 const CONTENT = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
 const read = (p: string) => readFileSync(resolve(CONTENT, p), 'utf8');
@@ -112,6 +112,13 @@ test('the potion is for Karil in the tunnel, and only when the points run out', 
     expect(doseDue('karil', { tunnel: 'karil' }, 40)).toBe(false);
     expect(doseDue('karil', { tunnel: 'ahrim' }, 0)).toBe(false);
     expect(doseDue('dharok', { tunnel: 'dharok' }, 0)).toBe(false);
+});
+
+test('without food the run leaves before the floor of the session acts', () => {
+    // The floor escapes at two hits of 24 or less, for an account with 99 hitpoints.
+    expect(mustLeave(64, 99, 0)).toBe(true);
+    expect(mustLeave(65, 99, 0)).toBe(false);
+    expect(mustLeave(30, 99, 1)).toBe(false);
 });
 
 test('the chest opens without Karil when the pack does not cover him', () => {

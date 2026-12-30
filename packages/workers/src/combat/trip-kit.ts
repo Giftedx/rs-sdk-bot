@@ -475,7 +475,8 @@ export async function combatTrip(
         mark('walk ' + x + ',' + z);
         const r = await walkPath(await sessionWalker(sess), [{ x, z, tol: 1 }], {
             maxTicks: 500,
-            stop: () => !alive() || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35 || (!cleanup && over()) || !!until?.(),
+            // After the teleport home nothing attacks, and the way to the bank is the way to food.
+            stop: () => !alive() || (!escaped && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) || (!cleanup && over()) || !!until?.(),
         });
         if (!r.ok && !until?.()) throw Error('combat route ' + r.detail);
     };
@@ -792,7 +793,9 @@ export async function combatTrip(
                         locAt: (x, z, name) => state()?.nearbyLocs.find(l => l.x === x && l.z === z && name.test(l.name))?.id,
                     });
                 }
-                if (!near(home.square.x, home.square.z, 5) && state()!.player!.worldZ > 4000) {
+                // Hurt and without food, the hills are no place to walk from: the ghasts of the swamp are on the way.
+                const hurt = kind === 'barrows' && (result as { reason?: string } | undefined)?.reason === 'out of food';
+                if (!near(home.square.x, home.square.z, 5) && (hurt || state()!.player!.worldZ > 4000)) {
                     if (!combatTeleportAllowed(state()!.player!)) throw Error('combat return blocked in high Wilderness; use observed exit');
                     if (!(await homeTeleport(s, o.home ?? 'varrock', () => !alive()))) throw Error('combat emergency return missing');
                     escaped = true;

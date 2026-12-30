@@ -1,5 +1,6 @@
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { finish, openBot } from '../../../core/src/bot';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { holdSessionEater } from '../../../core/src/sustain';
@@ -188,8 +189,19 @@ const WIELD = /^(wield|wear|equip)$/i;
 const STALL_TICKS = 12;
 /** How long the player then does not go back to it. */
 const PASS_TICKS = 60;
-/** The food for one more chest. With less, the run ends at the chest that it has. */
+/** The food and the prayer points for one more chest. The points of the altar are gone after the first one: three runs
+ *  that began a second chest with 11 to 17 sharks and no points ran out of food before it. */
 const CHEST_FOOD = 14;
+const CHEST_POINTS = 90;
+/** Without food the run leaves below this part of the hitpoints. The floor of the session acts at two hits of the
+ *  brother, 48 for most of them, and its escape ends the job before the bank. */
+const LEAVE_HP = 0.65;
+/** The floor stands back for the teleport out, and for the walk to the bank after it. */
+const LEAVE_TICKS = 15;
+const WALK_HOME_TICKS = 90;
+
+/** Whether the run has to leave: no food is left and the next hits can reach the floor of the session. */
+export const mustLeave = (hp: number, base: number, food: number): boolean => food === 0 && hp < base * LEAVE_HP;
 /** The prayer points that one fight with Karil takes. He does the most damage of the six, so the others do not get them. */
 const KARIL_PRAYER = 48;
 
@@ -283,12 +295,16 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     let failure = '';
     const chests: BarrowsChest[] = [];
     const fights: { npc: number; ticks: number; hpLost: number; foods: number; prayed: boolean; killed: boolean }[] = [];
+    let leftAt = -1;
     const off = s.onTick(() => {
         const v = hp();
         if (v < lastHp) hpLost += lastHp - v;
         lastHp = v;
         hpMin = Math.min(hpMin, v);
+        if (!reason && v > 0 && mustLeave(v, baseHp(), foodCount())) reason = 'out of food';
+        if (reason === 'out of food' && leftAt < 0) leftAt = s.tick();
     });
+    hpFloorOf(s)?.configure({ plannedLowHp: () => leftAt >= 0 && s.tick() - leftAt <= ((me()?.worldZ ?? 0) > 9000 ? LEAVE_TICKS : WALK_HOME_TICKS) });
     const points = () => st()?.prayers?.prayerPoints ?? 0;
     const praying = (i: number) => !!st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (want: number | null) => {
@@ -311,6 +327,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     };
     const potion = () => inv().filter(i => (PRAYER_DOSES as readonly number[]).includes(i.id)).sort((a, b) => b.id === 2434 ? -1 : a.id === 2434 ? 1 : b.id - a.id)[0];
     const doses = () => inv().reduce((n, i) => { const at = PRAYER_DOSES.indexOf(i.id as never); return at < 0 ? n : n + PRAYER_DOSES.length - at; }, 0);
+    const perDose = Math.floor((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) / 4) + 7;
     const drink = async () => {
         const row = potion();
         if (!row || s.tick() - ateAt < 3) return false;
@@ -323,10 +340,6 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     const targetsMe = (n: NearbyNpc) => Number.isInteger(own) && n.targetIndex === 32768 + own!;
     const attackers = (ids: ReadonlySet<number>) =>
         (st()?.nearbyNpcs ?? []).filter(n => ids.has(n.id) && n.hp !== 0 && targetsMe(n)).sort((a, b) => a.distance - b.distance);
-    const lowHp = () => {
-        if (hp() * 2 < baseHp() && !food()) reason = 'out of food';
-        return !!reason;
-    };
 
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 3)?.id;
     const bow = worn();
@@ -375,7 +388,6 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
                 await waitTicks(s, 1);
                 continue;
             }
-            if (lowHp()) break;
             if (!data && s.tick() - Math.max(began, gained) >= STALL_TICKS) {
                 passed.set(first.index, s.tick());
                 break;
@@ -407,7 +419,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             await waitTicks(s, 1);
         }
         if (brother) {
-            killed = await waitUntil(s, () => run().killed.has(brother) || !alive(), { timeoutTicks: 4 });
+            killed = await waitUntil(s, () => run().killed.has(brother) || !!reason || !alive(), { timeoutTicks: 4 });
             await setPrayer(null);
         }
         fights.push({ npc: first.id, ticks: s.tick() - began, hpLost: hpLost - lost0, foods: foods - foods0, prayed, killed });
@@ -460,7 +472,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             // His first hit comes with him.
             if (!enter && mayPray(b)) await setPrayer(BROTHER_DATA[b].protect);
             await useLoc(box, /search/i);
-            await waitUntil(s, () => attackers(BROTHER_NPCS).length > 0 || !!st()?.dialog?.isOpen || !alive(), { timeoutTicks: 14 });
+            await waitUntil(s, () => attackers(BROTHER_NPCS).length > 0 || !!st()?.dialog?.isOpen || over(), { timeoutTicks: 14 });
             if (!enter) return;
             for (let i = 0; i < 12 && me()?.level === 3 && !over(); i++) {
                 const d = st()?.dialog;
@@ -498,7 +510,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         lost = 0;
         await useLoc(door, /open/i);
         const puzzle = () => (st()?.interface?.isOpen ? puzzleAnswer(st()!.interface!.options) : null);
-        await waitUntil(s, () => node() !== from || puzzle() !== null || attackers(BROTHER_NPCS).length > 0 || !alive(), { timeoutTicks: 40 });
+        await waitUntil(s, () => node() !== from || puzzle() !== null || attackers(BROTHER_NPCS).length > 0 || over(), { timeoutTicks: 40 });
         const answer = puzzle();
         if (answer !== null) {
             await s.sdk.sendClickComponent(answer);
@@ -539,7 +551,6 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             return;
         }
         await eatBelow(55);
-        const perDose = Math.floor((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) / 4) + 7;
         const ready = !tunnelFits(r, { points: points(), doses: doses(), perDose, food: foodCount() }) || (r.killed.size === 6 && r.potential >= wantPotential) || opens >= maxOpens;
         const way = tunnelRoute(at, 'chest', r.locked);
         if (!way) throw Error('barrows: no open way to the chest');
@@ -571,6 +582,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             // The ladder leads to a crypt and its staircase to the hills: the trip home starts there.
             if (chests.length >= o.chests) leaving = 'chests met';
             else if (foodCount() < CHEST_FOOD) leaving = 'food low';
+            else if (points() + doses() * perDose < CHEST_POINTS) leaving = 'prayer low';
             return;
         }
         await throughDoor(at, way[0]!);
@@ -584,7 +596,6 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         }
         await setRapid();
         while (!over()) {
-            if (lowHp()) break;
             const p = me()!;
             const t0 = s.tick();
             if (p.level === 3) await crypt();
@@ -646,7 +657,7 @@ export async function runBarrowsCli(args: readonly string[], env: Record<string,
         console.log('BARROWS_RESULT ' + JSON.stringify(result));
         const r = ('result' in result ? result.result : result) as Partial<Awaited<ReturnType<typeof runBarrows>>> | undefined;
         const line = r?.chests
-            ? `barrows chests=${r.chests.length} ticks=${result.ticks} per=${r.chests.map(c => c.ticks).join('/')} foods=${r.foods} ammoUsed=${r.ammoUsed} supplies=${JSON.stringify(r.supplies)} hpMin=${r.hpMin} loot=${JSON.stringify(r.loot)} reason=${r.reason}`
+            ? `barrows chests=${r.chests.length} ticks=${result.ticks} per=${r.chests.map(c => c.ticks).join('/')} foods=${r.foods} ammoUsed=${r.ammoUsed} supplies=${JSON.stringify(r.supplies)} hpMin=${r.hpMin} banked=${'banked' in result ? result.banked : '-'} loot=${JSON.stringify(r.loot)} reason=${r.reason}`
             : 'barrows chests=0';
         await finish([s], result.ok, line + (result.failure ? ` failure=${result.failure}` : ''));
     } catch (e) {
