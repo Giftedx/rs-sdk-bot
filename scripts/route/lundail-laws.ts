@@ -30,6 +30,7 @@ import { censusExclude, playersIn, playersInView, readWorldRoster, RESOURCE_SITE
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { shelfShortSinceSeen } from '../../packages/workers/src/quest/sweep-plan';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
@@ -109,16 +110,35 @@ export function lundailTripRunes(
 /** The laps that pay for a trip with no runes to buy: a death on the course leaves the laws of the trip in the bank. */
 const LAPS_ALONE_MIN = 3;
 
+/** Mage_arena.inv restocks one nature in this many ticks. */
+const NATURE_RESTOCK_TICKS = 300;
+/** The natures that pay for a trip of 286 ticks alone, also when more are short. */
+const NATURES_ALONE = 100;
+
+/**
+ * Whether Lundail's shelf cannot have restocked `natures` (at most NATURES_ALONE) since the account last saw it. Live
+ * Haggisnt went back for 35 natures 59 minutes after it had bought the shelf empty: 286 ticks, and the shelf held 5.
+ */
+export const lundailNatureShelfShort = (account: string, natures: number, now = Date.now(), base?: string): boolean =>
+    shelfShortSinceSeen(account, "Lundail's Arena-side Rune Shop", NATURE, Math.min(natures, NATURES_ALONE), NATURE_RESTOCK_TICKS, now, base);
+
+/** The laws of a trip, from the bank before and after it: the ones that came, and the ones still short of `want`. */
+export function lundailLawsBought(before: number, after: number, want: number): { bought: number; short: number } {
+    const short = Math.max(0, want - after);
+    return { bought: Math.max(0, want - before - short), short };
+}
+
 /**
  * Whether a bank outside the cellar starts a trip for these runes. Fewer than LUNDAIL_TOPUP_MIN natures alone do not pay for
  * one: 16 natures are 26,000 Magic XP, the trip is about 430 ticks from Lumbridge, and the teleports of the quest rows
  * (875 to 1,525 XP each) train the same XP. An element or mind rune starts a trip only when the step names it in
  * `ordered` (RUNES_HELD, RUNES_IF_FUNDED): Aubury and Betty sell them, and the sweep of the preset buys them there. The
  * trip takes 284 to 351 ticks. `lapsDue` laps of the Wilderness course start one from LAPS_ALONE_MIN: a lap takes 62 ticks
- * live, and the gnome course takes about 226 for its XP.
+ * live, and the gnome course takes about 226 for its XP. `shelfShort` says that the shelf cannot hold so many natures yet
+ * (lundailNatureShelfShort).
  */
-export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[], ordered: Readonly<Record<number, number>> = {}, lapsDue = 0): boolean {
-    return lawShort > 0 || lapsDue >= LAPS_ALONE_MIN || runes.some((r) => r.id === NATURE ? r.short >= LUNDAIL_TOPUP_MIN : !TOWN_RUNES.has(r.id) || (ordered[r.id] ?? 0) > 0);
+export function lundailTripPays(lawShort: number, runes: readonly { id: number; short: number }[], ordered: Readonly<Record<number, number>> = {}, lapsDue = 0, shelfShort: (natures: number) => boolean = () => false): boolean {
+    return lawShort > 0 || lapsDue >= LAPS_ALONE_MIN || runes.some((r) => r.id === NATURE ? r.short >= LUNDAIL_TOPUP_MIN && !shelfShort(r.short) : !TOWN_RUNES.has(r.id) || (ordered[r.id] ?? 0) > 0);
 }
 
 /**
@@ -274,7 +294,7 @@ if (import.meta.main) {
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
-        if (inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2))) {
+        if (inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2), (natures) => lundailNatureShelfShort(parsed.account, natures))) {
             // A look before the way out. A feed that fails holds no trip.
             const near = wild && !inCellar ? playersIn(await readWorldRoster().catch(() => []), RESOURCE_SITES[wild.site], wild.exclude) : [];
             if (near.length) await q.fail(wildHunterError(near));
@@ -310,13 +330,14 @@ if (import.meta.main) {
                 bank = bankCounts(q.s);
             }
         }
-        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: lawShort, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
+        const laws = lundailLawsBought(parsed.want - rawLawShort, bank[LAW] ?? 0, parsed.want);
+        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: laws.bought, laws: bank[LAW] ?? 0, short: laws.short, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
         // A trip that went on after a stop can bank at Gundai, and then no bank is open here.
         if (!q.st()?.bank?.isOpen && !inLundailCellar(q.pos()) && packKeep.some((k) => q.cnt(k.id) < Math.min(k.amount, bank[k.id] ?? 0))) {
             await openBankChecked(handle, 'lundail laws pack', ARDOUGNE_NORTH_BANK);
         }
         await withdrawPackKeep(q.s as any, packKeep);
-        await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
+        await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}${laws.short ? ` short=${laws.short}` : ''}`);
     } catch (e) { await q.fail(String(e)); }
     finally { watch?.stop(); }
 }

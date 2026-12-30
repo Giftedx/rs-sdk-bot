@@ -54,7 +54,8 @@ import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
-import { mmBankMeals, GRAND_TREE_BANK, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
+import { TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
+import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -63,7 +64,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -592,7 +593,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfCoins !== undefined && view.coins >= step.skipIfCoins) return { run: false, why: `${view.coins} coins >= ${step.skipIfCoins}` };
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+    if (step.needsOwnedId !== undefined && view.ownedCounts && !(step.orOwnedId && view.ownedCounts.get(step.orOwnedId))) {
         const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
@@ -748,18 +749,30 @@ export const SLAYER_DAGGER_COINS = 30_500, SLAYER_DAGGER_XP = 150_000;
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
+/** The coins of the Monkey Madness kit and meals. At the Grand Tree the bar, wool, three return teleports and food are already paid for. */
+function mmKitCost(cost: number, view: AccountView | null): number {
+    if (!view?.bankObserved || !view.ownedCounts || view.startedQuests?.has('monkey madness')) return cost;
+    const have = (id: number) => view.ownedCounts!.get(id) ?? 0, magic = view.skills.Magic ?? 0;
+    if (!have(2357) || !have(1759) || !((magic >= xpForLevel(25) && mmVarrockCasts(have) >= MM_VARROCK_CASTS)
+        || (magic >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) return cost;
+    const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
+    return plan ? Math.min(cost, plan.coins) : cost;
+}
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
-    if (row === 'monkey-madness' && view?.bankObserved && view.ownedCounts && !view.startedQuests?.has('monkey madness')) {
-        const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
-        // At the Grand Tree the bar, wool, three return teleports and food are already paid for.
-        if (have(2357) && have(1759) && (((view.skills.Magic ?? 0) >= xpForLevel(25) && mmVarrockCasts(have) >= MM_VARROCK_CASTS)
-            || ((view.skills.Magic ?? 0) >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) {
-            const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
-            if (plan) return Math.min(cost, plan.coins);
-        }
+    // The order cut tutab-laws: the row also buys laws at Tutab, on top of its kit and meals. A started quest can be past
+    // the shop, so it gets no coins for them.
+    const lawOrder = row === 'monkey-madness' && planCuts().includes('tutab-laws') ? TUTAB_QUEST_LAWS + RUNECRAFT_LAWS : 0;
+    if (lawOrder && view?.bankObserved && view.ownedCounts) {
+        const kit = cost - TUTAB_LAWS_MM_COINS;
+        const laws = tutabLawPlan({ want: lawOrder, owned: view.ownedCounts.get(LAW_RUNE) ?? 0, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+        const started = view.startedQuests?.has('monkey madness'), rest = mmKitCost(kit, view);
+        // quest-mm.ts keeps MM_MEAL_COINS and the glider tolls before it buys a law.
+        return started || !laws ? rest : Math.max(rest, MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL) + laws;
     }
+    if (row === 'monkey-madness') return mmKitCost(cost, view);
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
         // Price only the arrows the owned parts do not make. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.

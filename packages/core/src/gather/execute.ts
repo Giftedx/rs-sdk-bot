@@ -1282,7 +1282,7 @@ async function openDoorTo(
 }
 
 // Steps onto an opened door tile from outside, or one orthogonal tile inside toward `target` when already in the doorway.
-// Prevents table spawns behind a wall (e.g. Aggie's Tomato 3087,3261 behind door 3088,3258) from triggering
+// Prevents table spawns behind a wall (e.g. Aggie's tomato 3085,3261 behind door 3088,3258) from triggering
 // pickupItem's distance<=2 shortcut across the wall after opening the door from outside.
 export function doorThresholdStep(
     here: { x: number; z: number },
@@ -1390,7 +1390,7 @@ async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: bo
         await waitUntil(s, state => ctx.held(g.id) > before || isAnyWindowOpen(state), { timeoutTicks: 4 });
         return 'continue';
     }
-    // An item on a table indoors behind a shut door (the cheese at 3084,3261 or tomato at 3087,3261 in Draynor, door
+    // An item on a table indoors behind a shut door (the cheese at 3083,3260 or tomato at 3085,3261 in Draynor, door
     // 3088,3258) has no route: open the door and step through the threshold before pickup so pickupItem's distance<=2
     // check cannot click into the wall from outside.
     const triedDoors = new Set<string>();

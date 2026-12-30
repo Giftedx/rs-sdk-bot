@@ -30,6 +30,13 @@ export function goodsOf(status: GoodsStatus): LiveGoods {
   });
 }
 
+/** The goods in a save, as the account would know them after a visit to its bank. Null for a save with an empty bank. */
+export function goodsOfSave(raw: Uint8Array): LiveGoods | null {
+  const save = parsePracticeSave(raw);
+  const [pack, worn, bank] = CONTAINERS.map(([, id]) => (save.inventories[id] ?? []).map((i): Item => [i.slot, i.id, i.count]));
+  return bank!.length ? checkGoods({ skills: save.skills.map(s => [s.level, s.xp]), pack: pack!, worn: worn!, bank: bank! }) : null;
+}
+
 function checkGoods(goods: LiveGoods): LiveGoods {
   const int = (n: unknown, low: number, high: number) => Number.isSafeInteger(n) && (n as number) >= low && (n as number) <= high;
   if (goods.skills?.length !== 21 || !goods.skills.every(([level, xp], i) => int(level, i === 3 ? 1 : 0, 255) && int(xp, 0, 200_000_000)))
