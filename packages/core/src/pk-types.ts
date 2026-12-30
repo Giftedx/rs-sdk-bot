@@ -2,6 +2,8 @@ export const SPELLS = {
     fireStrike: 1158, fireBolt: 1169, fireBlast: 1181, fireWave: 1189,
     saradominStrike: 1190, clawsOfGuthix: 1191, flamesOfZamorak: 1192, charge: 1193, ibanBlast: 1539,
     bind: 1572, snare: 1582, entangle: 1592, teleBlock: 12445,
+    // Ancient Magicks: the server takes them only with the ancient book open (magic_zaros:com_15 and com_35).
+    iceBlitz: 12871, iceBarrage: 12891,
     // Teleports work up to Wilderness level 20 (skill_magic/scripts/spells/teleport.rs2:17); Varrock costs 1 law, 3 air, 1 fire.
     varrockTeleport: 1164, lumbridgeTeleport: 1167, faladorTeleport: 1170, camelotTeleport: 1174,
 } as const;
@@ -30,6 +32,8 @@ export type FightOptions = {
     // The freeze spell as for this Magic level at most: 78 casts Snare at most (4 earth, 4 water, 3 nature runes), 49
     // Bind (3, 3, 2), against Entangle's 5, 5, 4 (freezeSpell). Default the account's level.
     freezeMagicCap?: number;
+    // Hold with this ice spell in place of the earth and nature spells. The account needs the ancient book.
+    iceFreeze?: 'blitz' | 'barrage';
     // With 'low': at most this many freeze casts on a target that has not run (default no limit). Each cast takes a
     // turn of 5 ticks, and against a target that stands and fights the turns cost more than the freeze gives.
     freezeEarlyMax?: number;

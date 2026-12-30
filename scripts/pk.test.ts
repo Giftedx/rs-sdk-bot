@@ -65,6 +65,15 @@ test('the freeze is the best one the Magic level allows', () => {
     expect(freezeSpell(19)).toBeNull();
 });
 
+test('castableIce needs the level and the runes of the spell, and its hold is as long as the server says', async () => {
+    const { castableIce, IMPACT_SPELL } = await import('../packages/workers/src/pvp/fight');
+    const runes = (death: number, blood: number, water: number) => [{ id: 560, count: death }, { id: 565, count: blood }, { id: 555, count: water }];
+    expect([castableIce('barrage', 94, runes(4, 2, 6)), castableIce('barrage', 93, runes(4, 2, 6)), castableIce('barrage', 99, runes(3, 2, 6))]).toEqual([SPELLS.iceBarrage, null, null]);
+    expect([castableIce('blitz', 82, runes(2, 2, 3)), castableIce('blitz', 81, runes(9, 9, 9))]).toEqual([SPELLS.iceBlitz, null]);
+    expect([freezeDuration(SPELLS.iceBlitz, false), freezeDuration(SPELLS.iceBarrage, false), freezeDuration(SPELLS.iceBarrage, true)]).toEqual([24, 32, 16]);
+    expect([IMPACT_SPELL[363], IMPACT_SPELL[369]]).toEqual([SPELLS.iceBlitz, SPELLS.iceBarrage]); // spotanim.pack
+});
+
 test('castableFreeze and freezeDuration respect runes and Protect from Magic halving', () => {
     const runes = (earth: number, water: number, nature: number) => [
         { id: ITEMS.earthRune, count: earth },

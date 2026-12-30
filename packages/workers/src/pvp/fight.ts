@@ -410,7 +410,7 @@ export const STUNNED_SHOVE_SPOTANIM = 254;
 // tele_block_impact, on the target of a Tele Block that landed.
 const TELE_BLOCK_IMPACT = 345;
 // The hold spell of each impact graphic (magic_combat_spells.dbrow spotanim_target): its freeze_time sets the hold.
-export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind };
+export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind, 363: SPELLS.iceBlitz, 369: SPELLS.iceBarrage };
 export function observePlayer(client: unknown, index: number): Observed | null {
     const p = (client as { players?: ({ headicons?: number; appearance?: ArrayLike<number>; health?: number; totalHealth?: number; spotanimId?: number } | null)[] } | undefined)?.players?.[index];
     if (!p) return null;
@@ -764,7 +764,13 @@ export function attackable(me: { z: number; combatLevel: number }, other: { z: n
 // The freeze spell the magic level allows: Entangle 79, Snare 50, Bind 20.
 export const freezeSpell = (magic: number) => (magic >= 79 ? SPELLS.entangle : magic >= 50 ? SPELLS.snare : magic >= 20 ? SPELLS.bind : null);
 const FREEZE_RUNES: Record<number, [number, number, number]> = { [SPELLS.entangle]: [5, 5, 4], [SPELLS.snare]: [4, 4, 3], [SPELLS.bind]: [3, 3, 2] };
-const FREEZE_TICKS: Record<number, number> = { [SPELLS.entangle]: 24, [SPELLS.snare]: 16, [SPELLS.bind]: 8 };
+const FREEZE_TICKS: Record<number, number> = { [SPELLS.entangle]: 24, [SPELLS.snare]: 16, [SPELLS.bind]: 8, [SPELLS.iceBlitz]: 24, [SPELLS.iceBarrage]: 32 };
+// The ice spells for a hold: the Magic level, then the death, blood and water runes (ancient_combat_spells.dbrow).
+const ICE_FREEZE = { blitz: { spell: SPELLS.iceBlitz, magic: 82, runes: [2, 2, 3] }, barrage: { spell: SPELLS.iceBarrage, magic: 94, runes: [4, 2, 6] } } as const;
+export function castableIce(ice: 'blitz' | 'barrage', magic: number, carried: readonly { id: number; count: number }[]): number | null {
+    const { spell, magic: level, runes } = ICE_FREEZE[ice];
+    return magic >= level && [ITEMS.deathRune, ITEMS.bloodRune, ITEMS.waterRune].every((id, i) => countCarried(carried, id) >= runes[i]!) ? spell : null;
+}
 const SPELL_KEY_BY_ID = new Map<number, string>(Object.entries(Spells).map(([k, id]) => [id, `magic:${k.toLowerCase()}`]));
 function countCarried(carried: readonly { id: number; count: number }[], id: number): number {
     let total = 0;
@@ -1770,7 +1776,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // account toward the target to find one. CollisionFlag.PLAYER is the engine's BLOCK_NPC_AND_PLAYERS (0x100000).
             const foe = target, sight = (from: { x: number; z: number }) => kiteLos!.hasLineOfSight(level, from.x, from.z, foe.x, foe.z, 1, 1, 1, 1, kiteLos!.CollisionFlag.PLAYER);
             kiteCast = !held && now >= freezeReady && now >= nextAttack && gap <= 10 && sight(at)
-                && (kiteRunes ? castableFreeze(kiteMagic, inv) : hasStyle(o.kit, 'magic') ? freezeSpell(kiteMagic) : null) !== null;
+                && (o.iceFreeze ? castableIce(o.iceFreeze, kiteMagic, inv) : kiteRunes ? castableFreeze(kiteMagic, inv) : hasStyle(o.kit, 'magic') ? freezeSpell(kiteMagic) : null) !== null;
             // A spell click while the account still runs is re-pathed and mostly never cast (Player.ts tryInteract: the
             // ap trigger runs only within the approach distance after movement). So the account stops first, and casts on
             // the next tick, stood still.
@@ -1804,7 +1810,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const magicLevel = state.skills.find(k => k.name === 'Magic')?.level ?? 1;
         const hasFreezeRunes = inv.some(i => i.id === ITEMS.natureRune || i.id === ITEMS.earthRune || i.id === ITEMS.waterRune);
         const freezeMagic = Math.min(magicLevel, o.freezeMagicCap ?? magicLevel);
-        const freeze = freezeRule ? (hasFreezeRunes ? castableFreeze(freezeMagic, inv) : freezeSpell(freezeMagic)) : null;
+        const freeze = freezeRule ? (o.iceFreeze ? castableIce(o.iceFreeze, freezeMagic, inv) : hasFreezeRunes ? castableFreeze(freezeMagic, inv) : freezeSpell(freezeMagic)) : null;
         const belowFreezeFloor = freezeRule === 'low' && o.freezeFloor !== undefined && now >= fleeingUntil && adjacent(at, target)
             && !!seen && seen.totalHealth > 0 && seen.health > 0 && seen.health / seen.totalHealth <= o.freezeFloor;
         const smiteBurstNow = !!o.smiteBurst?.();

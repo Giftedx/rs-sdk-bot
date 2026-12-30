@@ -944,7 +944,8 @@ async function rescueRun(
 // them (Obj.REVEAL). So the nearest member with no fight goes there for the second half. One member takes each death.
 // The idea is `looterNext` of Rs-harness kq.ts (Apache-2.0); this code is ours.
 export type MemberDrop = { name: string; x: number; z: number; tick: number; kit: readonly number[]; taken?: string };
-export const DROP_PUBLIC_TICKS = 100, DROP_GONE_TICKS = 200, DROP_REACH = 20;
+// The items fall 4 ticks after the Hitpoints reach 0 (death.rs2 player_death), so the member waits past the 100.
+export const DROP_PUBLIC_TICKS = 100, DROP_GONE_TICKS = 200, DROP_REACH = 20, DROP_WAIT_TICKS = 115;
 export class MemberDrops {
     private drops: MemberDrop[] = [];
     private ready = new Map<string, { x: number; z: number; tick: number }>();
@@ -2314,7 +2315,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
                     const before = s.tick(), stop = () => o.stopped() || fallbackDue() || radarMove() || (me()?.hp ?? 99) <= 65
                         || (s.sdk.getState()?.nearbyPlayers ?? []).some(q => allTargets.has(q.name.toLowerCase()));
                     await locs.withLocs(() => walkPath(walker, [{ x: left.x, z: left.z, tol: 1 }], { maxTicks: 40, idleMs: 9000, stop }));
-                    const got = stop() ? {} : await pickUp(s, new Set([...wanted, ...left.kit]), { radius: 3, maxTicks: 60, wait: Math.max(0, DROP_PUBLIC_TICKS + 3 - (o.drops!.clock() - left.tick)), stop });
+                    const got = stop() ? {} : await pickUp(s, new Set([...wanted, ...left.kit]), { radius: 3, maxTicks: 60, wait: Math.max(0, DROP_WAIT_TICKS - (o.drops!.clock() - left.tick)), stop });
                     if (stop() && !Object.keys(got).length) left.taken = undefined; // a fight came first: any member may go again
                     for (const [id, n] of Object.entries(got)) stats.picked[id] = (stats.picked[id] ?? 0) + n;
                     o.log(`[${s.name}] SQUAD picks up what ${left.name} lost: ${JSON.stringify(got)}`);

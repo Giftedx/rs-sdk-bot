@@ -34,7 +34,7 @@ export type KitSpec = {
     foodItem?: string;
     // Switch weapons for each style the build fights with, by name.
     switches: Partial<Record<Style, string[]>>;
-    options?: Pick<FightOptions, 'rotation' | 'damageSpell' | 'charge' | 'castArmour' | 'freezeWear' | 'comboFood' | 'comboAt' | 'zeroDrainFlick' | 'offensiveFlick' | 'fakieSwitch' | 'stepUnderFrozen' | 'burstOnStun' | 'spec'>;
+    options?: Pick<FightOptions, 'rotation' | 'damageSpell' | 'charge' | 'castArmour' | 'freezeWear' | 'comboFood' | 'comboAt' | 'zeroDrainFlick' | 'offensiveFlick' | 'fakieSwitch' | 'stepUnderFrozen' | 'burstOnStun' | 'spec' | 'iceFreeze'>;
     // Base levels of the build (default: 99 in the seven combat skills) and the varps it needs besides Lost City,
     // Dragon Slayer and full special energy.
     skills?: Record<string, number>;
@@ -51,6 +51,7 @@ export const MAXED = { Attack: 99, Strength: 99, Defence: 99, Ranged: 99, Magic:
 export const RUNE = { hat: 'rune_full_helm', torso: 'rune_platebody', legs: 'rune_platelegs', cape: 'cape_of_legends', amulet: 'amulet_of_glory_4', feet: 'boots_ranger' } as const;
 export const WAVE: [string, number][] = [['airrune', 500], ['bloodrune', 100]];
 export const FREEZE: [string, number][] = [['earthrune', 200], ['waterrune', 200], ['naturerune', 100]];
+export const ICE: [string, number][] = [['deathrune', 100], ['bloodrune', 100], ['waterrune', 200]];
 export const PRAYER_POTS = ['4doseprayerrestore', '4doseprayerrestore'];
 export const BOOSTS = ['4dose2attack', '4dose2strength', '4doserangerspotion'];
 
