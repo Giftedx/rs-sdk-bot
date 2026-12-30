@@ -101,6 +101,8 @@ export const SCORPION_OUTPOST_WEST = { x: 2538, z: 3570, level: 0 } as const;
 export const SCORPION_SEERS = { x: 2702, z: 3473, level: 0 } as const;
 export const SCORPION_CAGE_EMPTY = 456;
 const SCORPION_CAGE_FULL = 463;
+/** Every Scorpion Catcher cage: empty 456, with any of the scorpions A, B and C 457-462, full 463. */
+export const SCORPION_CAGES: readonly number[] = [456, 457, 458, 459, 460, 461, 462, 463];
 
 export type ScorpionPlace = 'ladder' | 'cell' | 'gate' | 'room';
 /**
@@ -2639,9 +2641,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: scorpionInPlace,
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
-        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY] : []),
+        // Without a cage, any banked cage comes along from stage 2 on. With none left, Thormac beside the Seers gives an empty
+        // one (thormac.rs2 thormac_lost_cage), and the three scorpions are caught again.
+        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY]
+            : stage > 1 && count && !SCORPION_CAGES.some((id) => count(id) > 0) ? SCORPION_CAGES : []),
         start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
-            : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
+            : stage === 1 || !SCORPION_CAGES.some((id) => held(id) > 0) ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
     // On the quest ground the script goes on where the account stands: the prep has its kit, and the way to a bank is
     // longer than the rest of most stages. Montai takes the six logs at 2 (commander_montai.rs2). The chest gives the orb

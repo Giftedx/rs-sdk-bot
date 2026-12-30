@@ -1042,6 +1042,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 1 },
         bank: [{ id: 456, count: 1 }, { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"quest":"scorpion","stage":1/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[456\]/m.test(s) },
+    // A death at stage 2 took the cage with scorpion C: Thormac gives an empty one.
+    { key: 'extra:sweep-scorpion-lost-cage', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 2 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && /^SCORPION_CAGE_AGAIN /m.test(s) } as BenchCase,
     // Scorpion Catcher stopped after scorpion B (journal stage 2, cage 460 in the pack), west of the outpost gate. The
     // finished Barcrawl (%barcrawl 77 = 2) does not reach the client, so the sweep staged the Barcrawl kit (268 coins and
     // 17 runes) and the script went back through the outpost. A cage with B now shows both done (barcrawl.ts).

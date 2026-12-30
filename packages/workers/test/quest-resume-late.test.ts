@@ -7,7 +7,7 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    morttonOilLost, morttonSpent, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -475,4 +475,13 @@ test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mort
     expect(morttonOilLost(65, has(3436))).toBe(true);
     expect(morttonOilLost(65, has(3434))).toBe(false);
     expect(morttonOilLost(75, has(3438))).toBe(false);
+});
+
+test('a Scorpion Catcher resume without any cage goes to Thormac, and a banked cage comes along', () => {
+    const r = QUEST_RESUME.scorpion!, none = () => 0, has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(r.held!(2, none)).toEqual([456, 457, 458, 459, 460, 461, 462, 463]);
+    expect(r.held!(2, has(462))).toEqual([]);
+    expect(r.held!(1, none)).toEqual([456]);
+    expect(r.start!(2, none, undefined as never)).toEqual(SCORPION_SEERS);
+    expect(r.start!(2, has(456), undefined as never)).toEqual(SCORPION_OUTPOST_WEST);
 });
