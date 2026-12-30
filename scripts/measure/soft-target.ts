@@ -39,13 +39,14 @@ try {
         inBounds: n => n.x >= minX && n.x <= maxX && n.z >= minZ && n.z <= maxZ,
         npcHitpoints: id => site.hp[id],
         idleRecenterRadius: 4,
-        wantLootId: (id, drop) => PICK > 0 && id === IRON_ARROW && (drop?.count ?? 0) >= PICK && (drop?.distance ?? 99) <= 8,
+        wantLootId: () => false,
+        arrowPile: PICK,
         nearFinalDrop: () => false,
         goalMet: () => s.tick() >= end || arrows() === 0,
     }, end);
     const ticks = s.tick() - start, gain = xp() - xp0;
     const p = s.sdk.getState()?.player;
-    await finish([s], kills > 0 && ticks >= TICKS, `soft-target ${name} kills=${kills} xpPerTick=${(gain / ticks).toFixed(1)} xpGain=${gain} ticks=${ticks} arrows=${arrows0 - arrows()} hpMin=${hpMin} level=${s.sdk.getSkill('Ranged')?.baseLevel} at=${p?.worldX},${p?.worldZ}`);
+    await finish([s], kills > 0 && (ticks >= TICKS || arrows() === 0), `soft-target ${name} kills=${kills} xpPerTick=${(gain / ticks).toFixed(1)} xpGain=${gain} ticks=${ticks} arrows=${arrows0 - arrows()} hpMin=${hpMin} level=${s.sdk.getSkill('Ranged')?.baseLevel} at=${p?.worldX},${p?.worldZ}`);
 } catch (e) {
     await finish([s], false, String(e));
 }
