@@ -47,8 +47,9 @@ async function runCompanionMain([tank, specialist, post = '0', cap = '4000', sto
     await finish([res.session], res.ok || stopped, res.detail);
 }
 
+// The live host ends a worker when the script body ends, so the body waits for the whole role.
 if (import.meta.main) {
-    runCompanionMain(process.argv.slice(2)).catch(err => {
+    await runCompanionMain(process.argv.slice(2)).catch(err => {
         console.log(`RESULT fail ${String(err instanceof Error ? err.message : err)}`);
         process.exit(1);
     });
