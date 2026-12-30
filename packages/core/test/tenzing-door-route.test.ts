@@ -16,3 +16,13 @@ test('the way through Tenzing\'s house is open after Death Plateau and shut befo
     // The front door opens for a player inside, so a visitor of the quest walks out.
     expect(world.route(inside, burthorpe, acct([])).ok).toBe(true);
 }, 120_000);
+
+// magic_door.rs2:2-28: a player in the chest room of Dragon Slayer has opened the door, and it opens from inside for ever.
+// From the west it asks for the four items again after each talk with the Oracle, and the client does not get that state.
+test('a route leaves the chest room behind the magic door and does not go in', async () => {
+    const world = createWorld({ pathLength: await rsPathLength() });
+    const chest = { x: 3056, z: 9841, level: 0 }, mine = { x: 3050, z: 9840, level: 0 }, seers = { x: 2727, z: 3493, level: 0 };
+    expect(world.route(chest, mine, acct([])).ok).toBe(true);
+    expect(world.route(chest, seers, acct([])).ok).toBe(true);
+    expect(world.route(mine, chest, acct([])).ok).toBe(false);
+}, 120_000);

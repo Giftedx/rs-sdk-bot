@@ -134,6 +134,12 @@ export function classifyDoor(loc: string, category: string | undefined, t: Trigg
     // (quest_itgronigen.rs2, _observatory_dungeon_gate). The gate is a wall on the north edge of its tile (shape 0,
     // angle 1), so the refused player is not on the gate's own tile: whenAxis is false. The way out to the north stays open.
     if(/^keepgate_closed(?:_left)?$/.test(loc)&&/%itkeepgatelock\s*=\s*0\s*&\s*coordz\(coord\)\s*>\s*coordz\(loc_coord\)/.test(body))return {kind:'quest',need:{varp:'itkeepgatelock',minimum:1,whenAxis:false},trigger:src};
+    // The magic door of Dragon Slayer (magic_door.rs2:2-28) refuses only a player on its west side, who is not on the
+    // door's own tile (a wall of shape 0, angle 0), until the four items have opened it once. The client gets no
+    // %dragon_oracle, so the way in stays shut for a route and the way out of the chest room is open.
+    if (loc === 'dragon_slayer_magic_door' && /\$entering = false & %dragon_oracle\s*<\s*\^quest_dragon_gone_through_oracle_door/.test(body)) {
+        return { kind: 'quest', need: { varp: 'dragon_oracle', whenAxis: false }, trigger: src };
+    }
     // Tenzing's house (quest_death.rs2:46-79) stands between Burthorpe and the stile to Death Plateau. He opens the front
     // door for a visitor (~death_get_map >= 2) and the back door for one with his map (>= 7). Those stages are bits of
     // varp death_map, and the quest list shows only the finished quest, so the gate asks for that. Both are walls of

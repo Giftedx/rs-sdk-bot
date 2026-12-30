@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtLost, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { bankedStage, crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtLost, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -715,8 +715,8 @@ describe('dragon', () => {
 
         test('held quest items and spent preset items follow the server scripts', () => {
             expect(dragonHeld(10)).toEqual([]);
-            expect(dragonHeld(22)).toEqual([1542, 1537, 1535, 1540]);
-            expect(dragonHeld(21)).toEqual([1542, 1537, 1535, 1540]);
+            expect(dragonHeld(22)).toEqual([1542, 1537, 1535, 1540, 1538, 1536]);
+            expect(dragonHeld(21)).toEqual([1542, 1537, 1535, 1540, 1538, 1536]);
             expect(dragonHeld(70)).toEqual([1535, 1536, 1537, 1538, 1542, 1540]);
             // A death on the ship: the journal shows stage 70, and the pack holds no piece, no map and no shield.
             expect(dragonLost(12, id => id === 1536)).toEqual([1535, 1537, 1540]);
@@ -737,8 +737,25 @@ describe('dragon', () => {
             expect(dragonSpent(90)).not.toContain(1539);
         });
 
+        // A death beside the ship after the join: the nails step banked the map, and the journal counts the pack only.
+        test('a banked map or piece comes back, and the account pays neither the door nor Wormbrain again', () => {
+            const door = [1907, 1791, 301, 950], none = () => 0;
+            const at = (stage: number, id: number) => bankedStage(QUEST_RESUME.dragon!, stage, none, [{ id, count: 1 }]);
+            const map = at(21, 1538);
+            expect(map.held).toContain(1538);
+            expect(map.spent).toEqual([...door, 995]);
+            expect(map.extra).toEqual([{ id: 995, count: 2000 }]);
+            expect(at(22, 1537)).toMatchObject({ spent: door, extra: [] });
+            expect(at(21, 1536)).toMatchObject({ spent: [995], extra: [{ id: 995, count: 2000 }] });
+            expect(at(21, 1535)).toMatchObject({ spent: [], extra: [] });
+            // The ship is bought at 30 and 70.
+            for (const stage of [30, 70]) for (const id of [1536, 1538]) expect(at(stage, id)).toMatchObject({ extra: [] });
+            for (const stage of [30, 70]) for (const id of [1536, 1538]) expect(at(stage, id).spent).toContain(995);
+            for (const stage of [30, 70]) expect(at(stage, 1537).spent).not.toContain(995);
+        });
+
         test('the sweep resumes at the stage that live runs left, and refuses a complete journal', () => {
-            expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 22)).toEqual({ kind: 'resume', from: 3, spent: [], held: [1542, 1537, 1535, 1540], extra: [] });
+            expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 22)).toEqual({ kind: 'resume', from: 3, spent: [], held: [1542, 1537, 1535, 1540, 1538, 1536], extra: [] });
             expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 90)).toEqual({ kind: 'resume', from: 15, spent: [1907, 1791, 301, 950, 995], held: [1540], extra: [] });
             const hasShield = (id: number) => (id === 1540 ? 1 : 0);
             const noShield = () => 0;

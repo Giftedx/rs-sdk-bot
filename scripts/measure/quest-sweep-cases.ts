@@ -1591,6 +1591,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
+    // The stand of an account that looked for piece 3 with the joined map in its bank: the way out is the magic door, the
+    // map comes from the bank, and 3,000 coins buy the ship with no coins for Wormbrain.
+    { key: 'extra:sweep-dragon-chest-room-map', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3056, z: 9841, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 3, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 3_000 }, { id: 1542, count: 1 }, { id: 1538, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[1542,1538\]/m.test(s) && /^DS_FROM 2$/m.test(s) && /^MILESTONE 11 /m.test(s)
+        && /^MILESTONE 16 /m.test(s) && !/^MILESTONE [3-9] /m.test(s) },
     // The Ironman `next` order reaches Dragon Slayer with the fish rows' cooked fish banked and no stall cakes
     // (plan-stages.ts dragon-slayer skips stall-cakes then). The row's live stage repacks fish at Draynor and kills
     // Elvarg. run-module.ts attaches the loot guard that approves the rat's red key, as on a live stage. The 12 nails and
