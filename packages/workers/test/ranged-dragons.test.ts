@@ -2338,8 +2338,8 @@ describe('dragon off-safespot loot melee protection', () => {
 
         // Coins pay before the bows, and COINS_AFTER_ARROWS stay in the bank.
         const rich = visit({ stock: { ...stock, [COINS_ID]: 20_000 } });
-        expect(rich.qty(884)).toBe(500);
-        expect(rich.qty(884) + rich.qty(886)).toBeGreaterThanOrEqual(campArrowsFor(356_400));
+        expect(rich.qty(884)).toBeGreaterThan(300);
+        expect(rich.qty(884) + rich.qty(886) + rich.qty(888)).toBeGreaterThanOrEqual(campArrowsFor(356_400));
         expect(rich.plan.arrowCoins).toBeLessThanOrEqual(20_000 - rich.armour.coinsToWithdraw - 400);
         // Enough iron arrows in the bank: only the upgrade from the bows.
         const owned = visit({ stock: { ...stock, 884: 900 } });
@@ -2358,6 +2358,34 @@ describe('dragon off-safespot loot melee protection', () => {
         const poor = { rangedLevel: 92, defenceLevel: 99, magicLevel: 99, targetXpShort: 356_400, home: 'falador' as const };
         expect(campArrowsAtArmourVisit({ ...poor, stock: { ...stock, [WILLOW_LONGBOW_ID]: 40 } })).toBe(0);
         expect(campArrowsAtArmourVisit({ ...poor, stock: { ...stock, 1133: 1, 1097: 1, 1169: 1, 1063: 1 } })).toBe(0);
+    });
+
+    test('better arrows take the place of iron ones, and every spare longbow goes for coins', () => {
+        const visit = (stock: Record<number, number>, targetXpShort: number) => {
+            const o = { stock: { 563: 95, 556: 200, 555: 100, ...stock }, targetXpShort, magicLevel: 94, home: 'falador' as const };
+            const armour = planRangingGuildArmourTrip({ ...o, rangedLevel: 93, defenceLevel: 99 })!;
+            const plan = planDargaudArrowUpgrade({ ...o, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+                armourBowsToSell: armour.bowsToSell, preferredArrow: 'iron_arrow' })!;
+            const arrows = plan.buys.reduce((n, b) => n + b.qty, 0) + (stock[884] ?? 0);
+            return { armour, plan, arrows, funds: dargaudWillowSellProceeds(plan.totalBowsToSell) + armour.coinsToWithdraw + plan.arrowCoins };
+        };
+        // Hosted camp of 27 kills: the 200 steel and 130 mithril arrows count for the camp, so 500 iron ones are too many.
+        const rich = visit({ [COINS_ID]: 8_523, [WILLOW_LONGBOW_ID]: 255, 884: 48 }, 295_900);
+        expect(rich.arrows).toBeGreaterThanOrEqual(campArrowsFor(295_900));
+        expect(rich.arrows).toBeLessThan(campArrowsFor(295_900) + 10);
+        expect(rich.plan.buys.filter(b => b.id !== 884).reduce((n, b) => n + b.qty, 0)).toBeGreaterThanOrEqual(300);
+        expect(rich.plan.arrowCoins).toBeLessThan(3_000);
+        expect(rich.funds).toBeGreaterThanOrEqual(rich.armour.totalCost + rich.plan.plannedArrowCost);
+        // The bows alone pay here: those that the arrows do not need are sold too.
+        const bowsOnly = visit({ [COINS_ID]: 580, [WILLOW_LONGBOW_ID]: 240, 884: 278 }, 381_000);
+        expect(bowsOnly.arrows).toBeLessThan(campArrowsFor(381_000) + 10);
+        expect(bowsOnly.plan.arrowCoins).toBe(0);
+        expect(bowsOnly.plan.totalBowsToSell).toBe(240 - WILLOW_LONGBOW_RESERVE_HIGH_MAGIC);
+        expect(bowsOnly.funds - bowsOnly.armour.totalCost - bowsOnly.plan.plannedArrowCost).toBeGreaterThan(1_000);
+        // A camp that cannot pay for all its arrows gives none of them up.
+        const poor = visit({ [COINS_ID]: 4, [WILLOW_LONGBOW_ID]: 60 }, 397_800);
+        expect(poor.arrows).toBeLessThan(campArrowsFor(397_800));
+        expect(poor.arrows).toBeGreaterThan(300);
     });
 
     test('a camp held by three other players asks for a logged-out rest that the runner reads', () => {

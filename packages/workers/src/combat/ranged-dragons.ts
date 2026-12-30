@@ -630,7 +630,7 @@ export const campArrowsFor = (targetXpShort: number, perKill = CAMP_FILL_ARROWS_
  * First the arrows that the camp is short of (campArrowsFor): iron from the coins above COINS_AFTER_ARROWS and the surplus
  * Willow longbows, then steel when his iron shelf ends. A camp with ARROW=steel_arrow buys no iron. A camp that runs out pays 106 to 547 ticks for the refill and about
  * 260 for a second way in and out (live Haggisnt: two refills and two more trips). The bows left over buy a Mithril + Steel
- * upgrade.
+ * upgrade, and each of these arrows takes the place of an iron one.
  */
 export function planDargaudArrowUpgrade(o: {
     stock: StockMap;
@@ -678,7 +678,7 @@ export function planDargaudArrowUpgrade(o: {
         spent += c;
         short -= CHUNK;
     }
-    const arrowCoins = Math.min(spareCoins, spent);
+    let arrowCoins = Math.min(spareCoins, spent);
 
     // Greedy 10-arrow chunk allocator maximizing marginal maxHit gain per gp across Mithril (+2) and Steel (+1).
     const MAX_PER_TIER = 200;
@@ -704,6 +704,16 @@ export function planDargaudArrowUpgrade(o: {
         qtyByTier[bestIdx]! += CHUNK;
         costByTier[bestIdx]! += bestChunkCost;
         spent += bestChunkCost;
+        short -= CHUNK;
+    }
+    // The camp shoots the better arrows first and loses as many of them for each kill: they replace the dearest iron arrows.
+    while (iron > 0 && short + CHUNK <= 0) {
+        iron -= CHUNK;
+        const c = dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock - iron, CHUNK);
+        ironCost -= c;
+        spent -= c;
+        arrowCoins = Math.max(0, arrowCoins - c);
+        short += CHUNK;
     }
 
     const buys: DargaudArrowBuy[] = iron > 0 ? [{ ...DARGAUD_IRON_ARROW, qty: iron, estCost: ironCost }] : [];
@@ -721,13 +731,8 @@ export function planDargaudArrowUpgrade(o: {
     }
     if (buys.length === 0) return null;
 
-    // Withdraw only the bows needed to fund armour + planned arrows (plus 2 spare bows if available for live shop variance).
-    const needProceeds = Math.max(0, o.armourTotalCost + spent - o.armourCoinsToWithdraw - arrowCoins);
-    let totalBowsToSell = Math.max(o.armourBowsToSell, 0);
-    while (totalBowsToSell < maxTotalBows && dargaudWillowSellProceeds(totalBowsToSell) < needProceeds) {
-        totalBowsToSell++;
-    }
-    if (needProceeds > 0 && totalBowsToSell < maxTotalBows) totalBowsToSell = Math.min(maxTotalBows, totalBowsToSell + 2);
+    // Every bow above the reserve goes: he pays 32 coins at the least, and one tick sells 40 of them.
+    const totalBowsToSell = maxTotalBows;
 
     return {
         totalBowsToSell,
@@ -2168,7 +2173,7 @@ export async function runRangedDragons(
                             if (bowWalk.ok && !stop()) {
                                 const opened = await openGuildShop(/^bow and arrow salesman$/i);
                                 if (opened) {
-                                    for (let pass = 0; pass < 14 && heldCount(s, COINS_ID) < sellCoinTarget && heldBows() > 0 && !stop(); pass++) {
+                                    for (let pass = 0; pass < 14 && (arrowUpgrade || heldCount(s, COINS_ID) < sellCoinTarget) && heldBows() > 0 && !stop(); pass++) {
                                         const bowItem = findBowItem();
                                         if (!bowItem) break;
                                         const beforeBows = heldBows();
