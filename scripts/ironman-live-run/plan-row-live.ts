@@ -139,8 +139,11 @@ export const KNIGHT_COINS_PER_TICK = 11.95;
 export const KNIGHT_TRIP_MIN_COINS = 500;
 /** Small pre-99 coin shortfalls picked from Man/Woman NPCs without waiting for Thieving 99. */
 export const EARLY_MEN_COIN_MAX = 90;
-/** The same for a step that has stopped for want of coins: without the farm the row ends. */
-export const REPAIR_MEN_COIN_MAX = 160;
+/**
+ * The same for a step that has stopped for want of coins: without the farm the row ends. The 18 runes of Waterfall Quest cost
+ * 432 coins at three shelves that other players have emptied to a half.
+ */
+export const REPAIR_MEN_COIN_MAX = 450;
 export const MAN_COINS_PER_PICK = 3;
 const COINS = 'coins';
 
