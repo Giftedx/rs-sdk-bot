@@ -161,6 +161,8 @@ export function nextWait(key: string, max: number): number {
     waitsAsked.set(key, n);
     return n;
 }
+/** The waits of `key` that the count holds now. */
+export const waitsOf = (key: string): number => waitsAsked.get(key) ?? 0;
 /** Ends the count of `key`: the step has its resource. */
 export const clearWaits = (key: string): void => { waitsAsked.delete(key); };
 

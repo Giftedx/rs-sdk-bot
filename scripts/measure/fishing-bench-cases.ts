@@ -192,9 +192,9 @@ const riverStopAtFire: BenchCase = {
 };
 
 // Gerrant's shelf is short (river-short-shelf.ts), with the coins of HaggisNew. A second account holds the shelf at 300
-// feathers in the first login and empty in the next three. The kit-only run buys the 300, waits logged out two times and
-// ends ok without the rest. The fish row waits once more, buys the rest when the second account has left, and goes on to
-// Fishing 99 and Cooking 99.
+// feathers in the first login and empty in the next three. The kit-only run waits logged out once
+// before it buys, finds the shelf empty and ends ok without the feathers. The fish row waits at a contested shelf, buys them
+// when the second account has left, and goes on to Fishing 99 and Cooking 99.
 const riverShortShelf: BenchCase = {
   ...fishCookLumbridge,
   key: 'extra:river-short-shelf',
@@ -202,7 +202,7 @@ const riverShortShelf: BenchCase = {
   scriptArgs: ['{bot:b}', 'SHELF=300,0,0,0', `${RIVER_STEP} FISH_UNTIL_LEVEL=99 FISH_KIT_ONLY=3109/3167`, `${RIVER_STEP} FISH_UNTIL_LEVEL=99`],
   offlineWait: true,
   pass: s => /^RESULT ok river-short-shelf \{"logins":5,"waits":\[\d+,\d+,\d+\]/m.test(s) && riverDone(s)
-    && /^RESULT ok lumbridge_kit .* unmet=Gerrant's shelf is short after 2 waits/m.test(s) && /^RESULT fail lumbridge_fly .* contested \(wait_offline=/m.test(s),
+    && /^RESULT ok lumbridge_kit .* unmet=Gerrant's shelf is short after 1 waits/m.test(s) && /^RESULT fail lumbridge_fly .* contested \(wait_offline=/m.test(s),
   output: /"boardTicks":(\d+)/,
   presetConfig: {
     position: {x: 3029, z: 3217, level: 0},
