@@ -2947,10 +2947,10 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "so why we got level 99 prayer banked and not completed but are running about wasting time that could of been finished that hiscore run", source: "owner, 1 messages on 1 days; owner-ideas audit" }],
         words: ["finish a board as soon as its finish is ready", "ironman-route"],
         scope: "Every board of every Iron Man run.",
-        served: "`packages/core/src/prayer-bones.ts` and RowStep.prayerBones in `scripts/ironman-live-run/plan-stages.ts`; the pray-finish row.",
-        modules: ["packages/core/src/prayer-bones.ts", "scripts/ironman-live-run/plan-stages.ts"],
+        served: "`packages/core/src/prayer-bones.ts` and RowStep.prayerBones in `scripts/ironman-live-run/plan-stages.ts`; the pray-finish row. `scripts/ironman-live-run/board-gap.ts` closes Magic with owned teleport runes before a row, behind the cut edge-gap.",
+        modules: ["packages/core/src/prayer-bones.ts", "scripts/ironman-live-run/plan-stages.ts", "scripts/ironman-live-run/board-gap.ts"],
         places: [
-            { place: "no general check for a banked finish of another board (searched bankedXp/readyToFinish/banked.*finish: no planner or audit code)", kind: "stage-row", files: [] },
+            { place: "the edge of each row, for Magic: `boardGapStep` in the row runner. No other skill was a small gap from its finish at a row edge in five whole routes", kind: "stage-row", files: ["scripts/ironman-live-run/board-gap.ts"] },
         ],
         check: "bun tools/brief.ts OI-221", next: "A banked-XP check in tools/ironman-stage-audit.ts.",
     },

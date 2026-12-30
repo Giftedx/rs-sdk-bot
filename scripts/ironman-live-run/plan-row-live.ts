@@ -60,7 +60,7 @@ import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
-import { TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanActivities, TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
 import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
@@ -70,6 +70,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
+import { boardGapStep } from './board-gap';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -2754,6 +2755,26 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (inspected !== 'RESULT ok') throw Error(inspected.slice('RESULT fail '.length));
         curView = fundingView ?? sessionView();
         if (!curView?.bankObserved) throw Error(`PLAN_ROW_BANK ${stage.id}: missing funding observation`);
+        quote = price(curView);
+    }
+    // Cut edge-gap: Magic a few casts short closes here when the row that trains it is far away (board-gap.ts). A quest under way
+    // keeps its place.
+    const underWay = info.spec.steps.some(s => s.quest && curView?.startedQuests?.has(s.quest.toLowerCase()));
+    const gap = idle || underWay || arenaLocked(curView?.pos) || !planCuts().includes('edge-gap') ? null : boardGapStep(row, curView, {
+        order, rowTicks: planRowTicks, activities: loadIronmanActivities(),
+        heldLaws: runeHolds(row, order, planHolds().filter(h => h.until !== 'rc-fire-yanille')).lawrune ?? 0,
+        delay: quote.farm && !('error' in quote.farm) ? quote.farm.short / KNIGHT_COINS_PER_TICK : 0,
+    });
+    if (gap) {
+        const { text: step, ...why } = gap;
+        emit(`PLAN_ROW_BOARD_GAP ${JSON.stringify({ stage: stage.id, ...why, step })}`);
+        try {
+            await runStep(step);
+        } catch (error) {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            emit(`PLAN_ROW_BOARD_GAP_FAILED ${JSON.stringify({ stage: stage.id, error: error.message.slice(0, 200) })}`);
+        }
+        curView = observedView() ?? curView;
         quote = price(curView);
     }
     // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
