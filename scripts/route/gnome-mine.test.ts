@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, steelCasts, treeGoals } from './gnome-mine';
+import { travelAllowed, loadTravel } from '../../packages/core/src/travel';
+import { NARNODE_SIDE, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, steelCasts, treeGoals } from './gnome-mine';
 import { ADAMANTITE_ORE, ADAMANT_BAR, COAL, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { IRON_ORE } from './smith-unlock';
 
@@ -23,6 +24,14 @@ test('the coal and the adamantite of the trip stand in the east tunnel behind th
     expect(TREE_COAL).toHaveLength(10);
     expect(TREE_ADAMANTITE).toHaveLength(3);
     for (const t of [...TREE_COAL, ...TREE_ADAMANTITE]) expect(t.x > ROOT_DOOR_SIDE.x && t.z > 9900).toBe(true);
+});
+
+test('the trip ends on the side of the root door where the next quest starts', () => {
+    const out = loadTravel().filter(t => t.id.startsWith('loc:grandtree_rootdoor@') && t.from.z === ROOT_DOOR_SIDE.z);
+    expect(out.length).toBeGreaterThan(0);
+    for (const t of out) expect(t.to.z >= NARNODE_SIDE.z && t.to.z < ROOT_DOOR_SIDE.z).toBe(true);
+    const account: any = { skills: {}, varps: {}, items: [], counts: {}, coins: 0, unlocks: ['grandtree-glider'] };
+    expect(out.every(t => travelAllowed(t, account))).toBe(true);
 });
 
 test('Varrock smiths only with every bar; a short bank goes to the guild', () => {

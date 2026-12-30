@@ -38,6 +38,8 @@ export const IRON_FIELD = { x: 2438, z: 9902, tiles: 6 }, ORE_FIELD = { x: 2490,
 const IRON_STAND = { x: 2438, z: 9903, level: 0 }, ORE_STAND = { x: 2487, z: 9914, level: 0 };
 /** The tile in the mine before the root door. The casts run on the walk to it. */
 export const ROOT_DOOR_SIDE = { x: 2467, z: 9905, level: 0 };
+/** The tunnel of King Narnode. The step ends here, because a click on him does not open the root door. */
+export const NARNODE_SIDE = { x: 2466, z: 9901, level: 0 };
 const inField = (f: typeof IRON_FIELD) => (t: { x: number; z: number }) => Math.max(Math.abs(t.x - f.x), Math.abs(t.z - f.z)) <= f.tiles;
 export const TREE_COAL = MINE_SOURCES[COAL]!.tiles.filter(inField(ORE_FIELD));
 export const TREE_ADAMANTITE = MINE_SOURCES[ADAMANTITE_ORE]!.tiles.filter(inField(ORE_FIELD));
@@ -195,6 +197,7 @@ if (import.meta.main) {
                 if (/rocks bare, wait \d/.test(String(err))) throw err;
                 return { short: String(err) };
             });
+        if (step === 'mine') await walk(s, NARNODE_SIDE, 'Grand Tree root door');
         const text = `gnome-mine ${JSON.stringify({ step, ...receipt })}`, ok = await settle([s], true, text);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${text}`);
         if (!ok) process.exitCode = 1;
