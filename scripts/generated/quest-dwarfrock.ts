@@ -8,7 +8,7 @@
 import { openQuest } from './quest-lib';
 import { errandKit, shopFailure, TELEPORT_RUNES, type LocAt, type Spot } from '../route/errand-kit';
 import {
-    AVATAR_ORE, CENTRE_FLAMES, COPPER_ROCKS, DWARFROCK_LEVELS, DWARFROCK_QUESTS, DWARFROCK_VARP, GOLD_ROCKS, ROCK, ROCK_ITEM as I, ROCK_QUEST_ITEMS, avatarPrayer, bestPickaxe, chamberAt, goldLeft, inRock,
+    AVATAR_ORE, CENTRE_FLAMES, COPPER_ROCKS, DWARFROCK_LEVELS, DWARFROCK_QUESTS, DWARFROCK_VARP, GOLD_ROCKS, ROCK, ROCK_ITEM as I, ROCK_QUEST_ITEMS, avatarPrayer, bestPickaxe, chamberAt, goldLeft, goldTrips, inRock,
     pagesLeft, pickaxeToBuy, rockRunes, rockState, rockStep, schematicPresses, sheetOf, type RockStep,
 } from '../../packages/workers/src/quest/dwarfrock';
 import { groundSteps } from '../../packages/workers/src/quest/tirannwn-walk';
@@ -198,7 +198,7 @@ try {
         await mine('vein beside the river', GOLD_ROCKS, () => held(I.ore) > n, 260);
     };
     const guildGold = async (left: number) => {
-        if (goldLeft(state(), held) <= left || (q.s.sdk.getSkill('Mining')?.level ?? 0) < 60) return;
+        if (goldLeft(state(), held) <= left || pickRate() === undefined || (q.s.sdk.getSkill('Mining')?.level ?? 0) < 60) return;
         await go('Mining Guild gold', GUILD_ROCKS);
         await mine('guild gold', GOLD_ROCKS, () => goldLeft(state(), held) <= left);
     };
@@ -213,8 +213,18 @@ try {
     };
     /** Gold for `bars` bars, from the Mining Guild when the trips to the rock have not given it. */
     const gold = async (bars: number) => {
-        if (held(I.bar) + held(I.ore) < bars) await guildGold(0);
-        if (held(I.bar) + held(I.ore) < bars) { await toNorth(); while (held(I.bar) + held(I.ore) < bars) await vein(); }
+        const short = () => held(I.bar) + held(I.ore) < bars;
+        // A trip without a pickaxe gives no gold. Nurmof sells one, and no router leaves the north bank for him.
+        if (short() && pickRate() === undefined) {
+            await toFalador();
+            await pickaxe();
+            if (pickRate() === undefined) await q.fail(shopFailure('no pickaxe for the gold', held(I.coins), 50));
+        }
+        if (short()) await guildGold(0);
+        if (short()) {
+            await toNorth();
+            if (!await goldTrips(short, () => held(I.ore), vein)) await q.fail('the vein beside the river gives no gold');
+        }
         if (held(I.bar) < bars) await smelt();
     };
     const pickaxe = async () => {
@@ -360,8 +370,8 @@ try {
             await dondakan('Dondakan book', [/^I'll be back later/i], () => state().stage >= ROCK.toldDondakan);
         },
         'cast ball': async () => {
+            await toFalador();         // no router leaves the north bank for Nulodion
             await mould();
-            await toFalador();
             await gold(1);
             await smelt();
             await go('furnace', FURNACE_STAND);
