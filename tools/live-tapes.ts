@@ -2,16 +2,17 @@
 // (SIM_LIVE_CROWD), from the live tick records (.practice/ticks): where each player in view stood on each tick, which
 // monster it fought, and whether that monster died.
 // The file holds map tiles, monster ids and combat levels, and no player name.
-// Usage: bun tools/live-tapes.ts [--write] [--base <checkout with the live records>] [--ticks 1500] [--square 45_153]
+// Usage: bun tools/live-tapes.ts [--write] [--base <checkout with the live records>] [--ticks 1500] [--square 45_153] [--feed <file.jsonl>]
 //   --ticks   the ticks that each spot keeps. A camp where an account stays for hours needs 6000 to show each live crowd
+//   --feed    puts the tapes of tools/live-crowd-feed.ts over those near the same places and keeps the others
 //   --square  fits the tapes of that map square alone and keeps the others of the file, so no other place of a route changes
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { shelfRandom } from '../packages/practice/src/live-shelves';
-import { readTapes, spotKey, TAPE_FILE, TAPE_TICKS, type Tape, type TapeFight, type TapePlayer } from '../packages/practice/src/live-tapes';
+import { readTapes, spotKey, TAPE_FILE, TAPE_REACH, TAPE_TICKS, type Tape, type TapeFight, type TapePlayer } from '../packages/practice/src/live-tapes';
 import { linesOf, part } from './live-crowd';
 
 const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":(\d+),"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
@@ -21,7 +22,7 @@ const TICK = /"t":(\d+)/;
 /** A tape needs the view of a whole room: a shorter look at a place is a walk past it. */
 const MIN_TICKS = 20;
 /** Players in view leave it at 15 tiles. */
-const VIEW = 15;
+export const VIEW = 15;
 
 interface Track { nth: number; path: number[]; at: [number, number]; seen: number }
 /** Cuts one live record into tapes of at most TAPE_TICKS ticks, each from one place. */
@@ -125,11 +126,23 @@ export const withSquare = (file: readonly Tape[], square: string, tapes: readonl
     return [...file.filter(t => !inside(t)), ...tapes.filter(inside)];
 };
 
+/** The tapes of one pass of the feed, with the hour (UTC) in which it ran. */
+export const feedTapes = (pass: { at: string; tapes: readonly Tape[] }): Tape[] => pass.tapes.map(t => ({ ...t, h: new Date(pass.at).getUTCHours() }));
+/** The ticks of a place that the feed must show before its tapes replace those of the file. */
+const FEED_TICKS = 1_000;
+/** The tapes of `file` with those near each place of `feed` replaced, so the old and the new crowd never play at one place. */
+export function withFeed(file: readonly Tape[], feed: readonly Tape[]): Tape[] {
+    const ticks = new Map<string, number>(), key = (t: Tape) => `${t.x} ${t.z} ${t.l}`;
+    for (const t of feed) ticks.set(key(t), (ticks.get(key(t)) ?? 0) + t.n);
+    const fresh = feed.filter(t => ticks.get(key(t))! >= FEED_TICKS), places = [...new Map(fresh.map(t => [key(t), t])).values()];
+    return [...file.filter(t => !places.some(p => p.l === t.l && Math.max(Math.abs(p.x - t.x), Math.abs(p.z - t.z)) <= TAPE_REACH)), ...fresh];
+}
+
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..');
-    const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) }, ticks: { type: 'string', default: '1500' }, part: { type: 'string' }, square: { type: 'string' } } });
+    const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) }, ticks: { type: 'string', default: '1500' }, part: { type: 'string' }, square: { type: 'string' }, feed: { type: 'string' } } });
     const dir = join(values.base, '.practice', 'ticks');
-    const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort().map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
+    const files = values.feed ? [] : (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort().map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
     if (values.part) {
         const [k, of] = values.part.split('/').map(Number) as [number, number], tapes: Tape[] = [];
         let torn = 0;
@@ -142,18 +155,18 @@ if (import.meta.main) {
         process.stdout.write(JSON.stringify({ torn, tapes }));
     } else {
         const PARTS = 3;
-        const parts = await Promise.all(Array.from({ length: PARTS }, async (_, k) => {
+        const parts = values.feed ? [{ torn: 0, tapes: readFileSync(values.feed, 'utf8').split('\n').filter(Boolean).flatMap(l => feedTapes(JSON.parse(l) as { at: string; tapes: Tape[] })) }] : await Promise.all(Array.from({ length: PARTS }, async (_, k) => {
             const proc = Bun.spawn([process.execPath, import.meta.path, '--part', `${k}/${PARTS}`, '--base', values.base], { stdout: 'pipe', stderr: 'inherit', windowsHide: true });
             return JSON.parse(await new Response(proc.stdout).text()) as { torn: number; tapes: Tape[] };
         }));
         const all = parts.flatMap(p => p.tapes), fair = sample(all, Number(values.ticks), shelfRandom('live tapes'));
-        const kept = values.square ? withSquare(readTapes(), values.square, fair) : fair;
+        const kept = values.feed ? withFeed(readTapes(), fair) : values.square ? withSquare(readTapes(), values.square, fair) : fair;
         const sum = (list: readonly Tape[]) => {
             const ticks = list.reduce((n, t) => n + t.n, 0), seen = list.reduce((n, t) => n + t.p.reduce((m, p) => { let s = 0; for (let i = 4; i < p.length; i += 3) s += p[i]!; return m + s; }, 0), 0);
             return `${list.length} tapes, ${ticks} ticks, ${(seen / ticks).toFixed(2)} players in view, ${list.reduce((n, t) => n + t.f.length, 0)} fights`;
         };
         const zip = gzipSync(JSON.stringify(kept), { level: 9 });
-        console.log(`${files.length} records, ${parts.reduce((n, p) => n + p.torn, 0)} not readable: ${sum(all)}`);
+        console.log(`${values.feed ?? `${files.length} records`}, ${parts.reduce((n, p) => n + p.torn, 0)} not readable: ${sum(all)}`);
         console.log(`Kept: ${sum(kept)}, ${new Set(kept.map(t => spotKey(t.x, t.z, t.l))).size} spots, ${(zip.length / 1024).toFixed(0)} KB`);
         if (values.write) writeFileSync(TAPE_FILE, zip);
     }
