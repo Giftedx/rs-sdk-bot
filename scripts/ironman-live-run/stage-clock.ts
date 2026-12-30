@@ -123,7 +123,7 @@ function countPlay(count: LogCount, line: string): void {
     }
     const failed = FAILED.exec(line);
     if (failed) {
-        if (now) { now.step = failed[1] ?? null; now.reason = reasonOf(failed[2]!); now.end = countedTicks(count); }
+        if (now) { now.step = failed[1] ?? null; now.reason = reasonOf(failed[2]!); }
         slayer.open = null;
         return;
     }
@@ -259,6 +259,9 @@ export function countLog(count: LogCount, text: string): void {
             if (spans.length === count.step.spans && count.step.last?.first !== undefined) startStep();
         }
     }
+    // The last lines of a session can come after the line that tells its failure.
+    const now = count.tries.at(-1);
+    if (now) now.end = countedTicks(count);
 }
 
 /** The ticks that the lines of one log cover. */

@@ -665,6 +665,9 @@ test('the failed tries of a stage lose the ticks after the last step or task tha
     expect(at(SLAYER_LOG + THIRD_TRY + FAVOUR)).toMatchObject({ tries: 2, open: false });
     // The last try tells its failure before its last line, and it counts at once.
     expect(at(SLAYER_LOG)).toMatchObject({ tries: 2, reason: 'no guam', open: true });
+    // The ledger of the session can come after the failure, and it tells the last ticks.
+    const [before, after] = SLAYER_LOG.trimEnd().split(/(?=LEDGER ticks=300)/).slice(-2) as [string, string];
+    expect(at(before.replace('tick=300', 'tick=100') + after.replace('ticks=300', 'ticks=1500') + '\n')).toMatchObject({ tries: 2, ticks: 1_900 });
     expect(at(THIRD_TRY)).toBeNull();
     const counted = { ...emptyCount() };
     for (const part of (SLAYER_LOG + THIRD_TRY).match(/[\s\S]{1,97}/g)!) countLog(counted, part);

@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { proofCommit, proofLine, proofWords, rowChanges, stepReader, type RowProof } from './ready-proof';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { git, proofCommit, proofLine, proofWords, READY_LIST, rowChanges, rowProofs, stepReader, type RowProof } from './ready-proof';
 
 const proof = (over: Partial<RowProof> = {}): RowProof => ({ row: 'slayer-99', commit: 'a9ad6b2e0e', sdkBehind: 0, own: 0, ownFiles: [], shared: 0, ...over });
 
@@ -8,6 +11,18 @@ describe('the proof of a ready row', () => {
         expect(proofCommit('hosted route chain 502 (master c07337324d, seeds 7/8/9): 2 ticks; restamped on Qual 507 (master 336eb410b9, SDK c67c6f8c0e): 2 ticks')).toBe('336eb410b9');
         expect(proofCommit('hosted route chain 523 (commit a9ad6b2e0e, seeds 7/8/9)')).toBe('a9ad6b2e0e');
         expect(proofCommit('hosted run 52378149396, seed 7')).toBeNull();
+    });
+
+    test('the proofs are those of the checkout that plays, and not of the checkout of the tool', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'ready-proof-'));
+        try {
+            git(root, 'init', '-q');
+            git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'proof');
+            const commit = git(root, 'rev-parse', '--short=10', 'HEAD')!.trim();
+            mkdirSync(dirname(join(root, READY_LIST)), { recursive: true });
+            writeFileSync(join(root, READY_LIST), JSON.stringify({ rows: { 'slayer-99': { reviews: ['#1'], practice: `hosted route chain 1 (commit ${commit}, seed 7)`, method: 'm' } } }));
+            expect(await rowProofs('Haggis', ['slayer-99', 'rune-axe'], 'HEAD', root)).toMatchObject([{ row: 'slayer-99', commit }, { row: 'rune-axe', commit: null }]);
+        } finally { rmSync(root, { recursive: true, force: true }); }
     });
 
     test('a commit counts as own when it changed a file that few rows use, and as shared when it changed only the others', () => {

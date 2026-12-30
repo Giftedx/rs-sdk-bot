@@ -18,9 +18,11 @@ import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { readyOrderKey, type ReadyOrder, type ReadyRow } from '../packages/core/src/ironman-ready-rows';
 import { ironmanOrderName, loadIronmanAccountCuts } from '../packages/planner/src/ironman-schedule';
 import { accountPlanSchedule, planRowSpec } from '../scripts/ironman-live-run/plan-stages';
-import { loadReadyRows, READY_ROWS_FILE } from '../scripts/ironman-live-run/ready-gate';
+import { loadReadyRows } from '../scripts/ironman-live-run/ready-gate';
 
 const ROOT = resolve(import.meta.dir, '..');
+/** The ready list of a checkout. A live run plays the main checkout, so its proofs come from there. */
+export const READY_LIST = 'scripts/ironman-live-run/ready-rows.json';
 /** The rows that now.ts names for each run. */
 export const NEXT_ROWS = 3;
 /** A file that a larger share of the rows use is shared code. */
@@ -109,7 +111,7 @@ export function git(cwd: string, ...args: string[]): string | null {
 }
 
 /** The age of the proof of each of some rows of an account, for the code of commit `head`, which the checkout `root` holds. */
-export async function rowProofs(account: string, rows: readonly string[], head: string, root = ROOT, ready: ReadonlyMap<string, ReadyRow | ReadyOrder> = loadReadyRows()): Promise<RowProof[]> {
+export async function rowProofs(account: string, rows: readonly string[], head: string, root = ROOT, ready: ReadonlyMap<string, ReadyRow | ReadyOrder> = loadReadyRows(join(root, READY_LIST))): Promise<RowProof[]> {
     // Only this work needs the bench, and it takes 0.3 s to load.
     const { resolveCaseEntries } = await import('../scripts/measure/bench-exec');
     const order = accountPlanSchedule(account).order.map(r => r.id), cuts = loadIronmanAccountCuts(account), filesOf = stepReader(resolveCaseEntries, sourceReader(root));
@@ -154,7 +156,7 @@ export async function rowProofs(account: string, rows: readonly string[], head: 
 export async function nextRowProofs(main: string, account: string, rows: readonly string[]): Promise<RowProof[]> {
     const head = git(main, 'rev-parse', 'HEAD')?.trim();
     if (!head) throw Error(`git cannot read the commit of ${main}`);
-    const file = join(main, '.practice', 'ready-proof', `${account}.json`), key = [head, rows.join(), ...[READY_ROWS_FILE, import.meta.path].map(f => Bun.hash(readFileSync(f)).toString(36))].join(' ');
+    const file = join(main, '.practice', 'ready-proof', `${account}.json`), key = [head, rows.join(), ...[join(main, READY_LIST), import.meta.path].map(f => Bun.hash(readFileSync(f)).toString(36))].join(' ');
     try {
         const kept = JSON.parse(readFileSync(file, 'utf8')) as { key: string; proofs: RowProof[] };
         if (kept.key === key) return kept.proofs;
