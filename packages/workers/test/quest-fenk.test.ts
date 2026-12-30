@@ -1,9 +1,8 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { acquireExperiment, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, parted, type FrontDoorsIO, type WallDoor } from '../src/quest/fenk';
+import { acquireExperiment, castleDoorsBetween, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type CastleIO, type FrontDoorsIO } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -77,69 +76,87 @@ test('only a complete load on the castle side can skip the outbound Paterdomus t
     expect(stageOnCastleSide('fenk', p, wornKitPlan('fenk', needs, pack, [], [amulet]).need, food, pack, 0)).toBe(true);
 });
 
-test('the east library door is out of scan range from the marble bookcase until the gallery crossing', async () => {
-    let x = 3542, z = 3557;
-    const path: string[] = [];
-    await crossLibraries({
-        async openDoor(_, dx, dz) {
-            expect(Math.max(Math.abs(x - dx), Math.abs(z - dz))).toBeLessThanOrEqual(15);
-            path.push(`open ${dx},${dz}`);
-        },
-        async dash(_, dx, dz) {
-            x = dx; z = dz;
-            path.push(`walk ${x},${z}`);
-        },
-    });
-    expect(path).toEqual(['open 3539,3554', 'walk 3555,3549', 'open 3558,3554']);
-});
-
-test('both castle stairs cross each closed door in order and come back through the lab passage', async () => {
-    for (const east of [false, true]) {
-        const path: string[] = [];
-        let level = 0;
-        const io = {
-            async openDoor(_: string, x: number, z: number) { path.push(`${level}:${x},${z}`); },
-            async climb(l: { id: number; x: number; z: number }, to: number) {
-                path.push(`${level}:${l.x},${l.z}#${l.id}`);
-                level = to;
-            },
-        };
-        await castleStairs(io, true, east);
-        await castleStairs(io, false, east);
-        expect(path).toEqual(east ? [
-            '0:3548,3551', '0:3552,3555', '0:3557,3555', '0:3559,3551#5206', '1:3558,3554',
-            '1:3558,3554', '1:3559,3552#5207', '0:3557,3555', '0:3552,3555', '0:3548,3551',
-        ] : [
-            '0:3548,3551', '0:3545,3555', '0:3540,3555', '0:3537,3551#5206', '1:3539,3554',
-            '1:3539,3554', '1:3537,3552#5207', '0:3540,3555', '0:3545,3555', '0:3548,3551',
-        ]);
-    }
-});
-
-test('each click names the door that can shut on the way, and the bot opens it only from the other side', async () => {
-    // Hosted run 52595307781 seed 7: the landing door shut 500 ticks after it opened, one step before the bot.
-    for (const [east, landing, stairs] of [[false, 3539, 3540], [true, 3558, 3557]] as const) {
-        const hall = east ? 3552 : 3545, doors: unknown[] = [], parts: WallDoor[] = [];
-        const see = (past?: WallDoor) => { doors.push(past?.x); if (past) parts.push(past); };
-        const io = { async openDoor(_l: string, _x: number, _z: number, past?: WallDoor) { see(past); }, async climb(_l: unknown, _to: number, past?: WallDoor) { see(past); } };
-        await castleStairs(io, true, east);
-        expect(doors.splice(0)).toEqual([undefined, 3548, hall, stairs, undefined]);
-        await castleStairs(io, false, east);
-        expect(doors.splice(0)).toEqual([undefined, landing, undefined, stairs, hall]);
-        await castleStairs(io, false, east, false);
-        expect(doors.splice(0)).toEqual([undefined, undefined, stairs, hall]);
-        // The wall of each door, from its angle in the map: 0 west, 1 north, 2 east.
-        const angles = new Map([...readFileSync('vendor/rs-sdk/server/content/maps/m55_55.jm2', 'utf8').matchAll(/^([01]) (\d+) (\d+): (?:1530|5183|5172) 0(?: ([0-3]))?\r?$/gm)]
-            .map(m => [`${m[1]}:${3520 + Number(m[2])},${3520 + Number(m[3])}`, Number(m[4] ?? 0)]));
-        for (const d of parts) {
-            const angle = angles.get(`${d.x === landing ? 1 : 0}:${d.x},${d.z}`)!;
-            const walls: [WallDoor['axis'], number][] = [['x', d.x - 0.5], ['z', d.z + 0.5], ['x', d.x + 0.5]];
-            expect([d.axis, d.wall]).toEqual(walls[angle]!);
+/** A castle of one path: the bot runs 2 tiles a tick, a shut door stops it, and a click behind a shut door does nothing. */
+function castleSim(path: readonly (readonly [number, number])[], level: number, doors: Record<string, { shutsAt?: number; open?: boolean }>) {
+    let at = 0, tick = 0, up = level;
+    const log: string[] = [], key = (x: number, z: number) => `${x},${z}`;
+    const isShut = (k: string) => !!doors[k] && !(doors[k]!.open && tick < (doors[k]!.shutsAt ?? Infinity));
+    const here = () => ({ x: path[at]![0], z: path[at]![1], level: up });
+    const tile = ([x, z]: readonly [number, number]) => ({ x, z });
+    const blocked = (from: number, to: number) => castleDoorsBetween(tile(path[from]!), tile(path[to]!), level).some(d => isShut(key(d.x, d.z)));
+    async function run(goal: number, done: () => boolean, arrive: () => void) {
+        if (done()) return;
+        const routed = !blocked(at, goal);
+        for (let still = 0; !done(); tick++) {
+            if (still >= 25) throw Error(`stand: 25 ticks at ${here().x},${here().z} after ${log.at(-1)}`);
+            const from = at;
+            for (let step = 0; step < 2 && routed && at !== goal && !blocked(at, at + Math.sign(goal - at)); step++) at += Math.sign(goal - at);
+            still = at === from ? still + 1 : 0;
+            if (at === goal) arrive();
         }
     }
-    // Hosted run 52652555263 seed 9: the stairwell door shut with the bot west of it, and the hall door had no route.
-    const stairwell: WallDoor = { x: 3540, z: 3555, axis: 'x', wall: 3539.5 };
-    expect([3538, 3539, 3540, 3541].map(x => parted(stairwell, { x, z: 3555 }, { x: 3545, z: 3555 }))).toEqual([true, true, false, false]);
+    const nearest = (x: number, z: number, among = path.map((_, i) => i)) =>
+        among.reduce((a, b) => Math.hypot(path[b]![0] - x, path[b]![1] - z) < Math.hypot(path[a]![0] - x, path[a]![1] - z) ? b : a);
+    const io: CastleIO = {
+        here, shutAt: (x, z) => isShut(key(x, z)),
+        openDoor: async (x, z, done) => {
+            log.push(`open ${key(x, z)}`);
+            // Behind another shut door the click goes for the far side, so it has no route.
+            const routed = path.map((_, i) => i).filter(i => !blocked(at, i)), beside = nearest(x, z, routed);
+            const behind = castleDoorsBetween(here(), tile(path.at(-1)!), level).find(d => isShut(key(d.x, d.z)));
+            await run(!behind || key(behind.x, behind.z) === key(x, z) ? beside : path.length - 1, done, () => { doors[key(x, z)] = { open: true, shutsAt: tick + 500 }; });
+        },
+        climb: async (l, done) => { log.push(`climb ${l.id}`); await run(path.length - 1, done, () => { up = l.id === 5206 ? 1 : 0; }); },
+        walk: async (to, done) => { log.push(`walk ${key(to.x, to.z)}`); await run(nearest(to.x, to.z), done, () => {}); },
+    };
+    return { io, log, here, tick: () => tick };
+}
+// From the garden shed through the hall and the west corridor to the stairs.
+const GARDEN_TO_STAIRS = [[3550, 3562], [3550, 3561], [3550, 3560], [3549, 3559], [3549, 3558], [3548, 3557], [3548, 3556], [3547, 3555], [3546, 3555], [3545, 3555],
+    [3544, 3555], [3543, 3555], [3542, 3555], [3541, 3555], [3540, 3555], [3539, 3555], [3538, 3554], [3537, 3553], [3537, 3552]] as const;
+
+test('two doors that shut in front of the bot open again, the near one first', async () => {
+    // Hosted run 52683589079 seed 9: the hall door shut at tick 7415 and the stairwell door at 7419, 499 ticks after each opened.
+    // The bot stood at 3545,3555 and clicked the stairwell door through the shut hall door until the row ended.
+    const HALL = 'open 3545,3555', STAIRS = 'open 3540,3555';
+    for (const [hall, stairs, opened] of [[4, 6, [HALL, STAIRS]], [4, 4, [HALL, STAIRS]], [3, 5, [HALL, STAIRS]], [6, 4, [STAIRS]], [100, 6, [STAIRS]], [4, 100, [HALL]]] as const) {
+        const { io, log, here } = castleSim(GARDEN_TO_STAIRS, 0, { '3548,3558': { open: true }, '3548,3551': {}, '3545,3555': { open: true, shutsAt: hall }, '3540,3555': { open: true, shutsAt: stairs } });
+        await castleStairs(io, true, false, false);
+        expect(here().level).toBe(1);
+        expect(log.filter(l => l.startsWith('open'))).toEqual([...opened]);
+    }
+});
+
+test('the way through the castle names each door in walking order', () => {
+    const doors = (from: readonly [number, number], to: readonly [number, number], level = 0) =>
+        castleDoorsBetween({ x: from[0], z: from[1] }, { x: to[0], z: to[1] }, level).map(d => `${d.x},${d.z}`);
+    const lab = [3551, 3550] as const, west = [3537, 3551] as const, east = [3559, 3551] as const, garden = [3550, 3562] as const;
+    expect(doors(lab, west)).toEqual(['3548,3551', '3545,3555', '3540,3555']);
+    expect(doors(west, lab)).toEqual(['3540,3555', '3545,3555', '3548,3551']);
+    expect(doors(lab, east)).toEqual(['3548,3551', '3552,3555', '3557,3555']);
+    expect(doors(east, lab)).toEqual(['3557,3555', '3552,3555', '3548,3551']);
+    expect(doors(garden, west)).toEqual(['3548,3558', '3545,3555', '3540,3555']);
+    expect(doors([3545, 3555], west)).toEqual(['3545,3555', '3540,3555']);
+    expect(doors([3544, 3555], west)).toEqual(['3540,3555']);
+    expect(doors([3548, 3557], [3551, 3547])).toEqual(['3548,3551']);
+    // Upstairs a door closes each library. The stairheads, the south gallery and the balcony are one room.
+    expect(doors([3537, 3552], [3541, 3555], 1)).toEqual(['3539,3554']);
+    expect(doors([3542, 3557], [3555, 3549], 1)).toEqual(['3539,3554']);
+    expect(doors([3555, 3549], [3556, 3555], 1)).toEqual(['3558,3554']);
+    expect(doors([3548, 3544], [3537, 3552], 1)).toEqual([]);
+});
+
+test('the walk between the libraries looks for the east door from the gallery, inside the 15 tiles of the scan', async () => {
+    const path = [[3542, 3557], [3540, 3554], [3539, 3554], [3539, 3550], [3544, 3548], [3555, 3549], [3558, 3550], [3558, 3554], [3557, 3554]] as const;
+    const { io, log, here } = castleSim(path, 1, { '3539,3554': {}, '3558,3554': {} });
+    const shutAt = io.shutAt;
+    io.shutAt = (x, z) => {
+        expect(Math.max(Math.abs(here().x - x), Math.abs(here().z - z))).toBeLessThanOrEqual(15);
+        return shutAt(x, z);
+    };
+    await crossLibraries(io);
+    expect(log.filter(l => l.startsWith('open'))).toEqual(['open 3539,3554', 'open 3558,3554']);
+    expect(here().x).toBe(3557);
 });
 
 const title = 'Creature of Fenkenstrain';
