@@ -2145,6 +2145,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [],
         bank: [...LEGENDS_STRICT_BANK],
       } },
+    // The wall runes come from the Magic Guild, one of each, and the druids for the ranarr come right after it. The fire runes
+    // travel in the pack, so it holds the runes of a Fire Strike there. Without a lockpick in the bank the way from the guild
+    // to the druids passes no bank. The case ends at the guild gate, where the pack or the bank must hold the mind rune.
+    { key: 'extra:legends-wall-runes-bought', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], timeoutMs: 900_000,
+      pass: s => ok(s) && / gate=true .* mind=1\b/.test(s),
+      presetConfig: {
+        ...PRESETS.quest_legends!,
+        position: { level: 0, x: 2725, z: 3493 },
+        skills: { ...LEGENDS_PLANNER_LEVELS },
+        inventory: [{ id: 554, count: 4 }],
+        bank: [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.soul && i.id !== LEGENDS_ITEMS.mind && i.id !== LEGENDS_ITEMS.earth && i.id !== LEGENDS_ITEMS.lockpick),
+            { id: LEGENDS_ITEMS.earth, count: 60 }, { id: 554, count: 80 }],
+      } },
     // The Ironman account's restart before the first Nezikchened (LEG_B2=1): its own levels and worn kit (rune axe, iron
     // platebody, dragonfire shield) and its salmon, not the rune set and sharks of the other Legends cases.
     { key: 'extra:legends-b2-fight-iron-kit', script: 'scripts/aio-quester.ts', preset: 'quest_legends_b2',

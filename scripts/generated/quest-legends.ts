@@ -1345,7 +1345,9 @@ try {
         // 4 tiles (Chebyshev) from 2728,3346 as arrived (quest-lib travel), and segA talks to the guard from there.
         await segA();
         const atGate = Math.max(Math.abs(x() - 2728), Math.abs(z() - 3346)) <= 4 && z() < 3349;
-        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)}`);
+        // The loadout of a later segment takes the mind rune from the bank, so the count holds both.
+        const minds = q.cnt(ITEM.mind) + (q.s.bankView?.() ?? []).reduce((n, i) => n + (i.id === ITEM.mind ? i.count : 0), 0);
+        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)} mind=${minds}`);
     } else {
         // Without LEG_FROM, a started quest reads its journal, and the segment of that stage goes on from there.
         if (process.env.LEG_FROM === undefined) {
