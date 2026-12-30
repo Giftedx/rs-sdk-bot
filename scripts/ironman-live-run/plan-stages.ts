@@ -1831,7 +1831,7 @@ function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: Lat
     const once = { quest: first, skipIfStarted: first, extra: true } as const;
     return [
         { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS },
-        ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes}`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
+        ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes} BANK_PACK=1`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
         // The pack keeps the runes of the teleport to Lumbridge, on the way to the desert.
         { text: `${guildRunes(`ALCH=1 NEED_ALL=1 KEEP_COINS=${coins} `, sum(s => s.laws) + LATE_SPARE_LAWS, runes)} CARRY=563:2,556:6,557:2`, ...once, needsLevel: GUILD_DOOR },
     ];
