@@ -1204,7 +1204,7 @@ describe('tbwt resume', () => {
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
-            { kind: 'resume', from: 5, held: [3690, 3712, 3713] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [3689] },
+            { kind: 'resume', from: 5, held: [3690, 3712, 3713, 3711, 3714] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [] },
         ]);
     });
 });
