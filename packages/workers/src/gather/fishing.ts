@@ -5393,7 +5393,7 @@ export function gerrantThinWait(feathers: number, shelf: number): number {
     return gerrantCoins(feathers, false, shelf) - gerrantCoins(feathers, false) < GERRANT_LOOK_COINS ? 0 : Math.max(0, GERRANT_SHELF - shelf);
 }
 /** The logged-out waits of a kit-only run for Gerrant's shelf. After them it takes what the shelf holds, and the fish row buys the rest. */
-const GERRANT_KIT_WAITS = 1;
+const GERRANT_KIT_WAITS = 2;
 /** The two boats from Ardougne to Port Sarim, for an account west of Musa Point. */
 const RIVER_BOAT_COINS = 60;
 const boatCoins = (x: number) => (x < 2960 ? RIVER_BOAT_COINS : 0);

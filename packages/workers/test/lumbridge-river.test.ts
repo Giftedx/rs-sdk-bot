@@ -391,27 +391,27 @@ describe('Gerrant', () => {
         expect(w.held(314)).toBe(WANT);
     });
 
-    test('after the one wait a shortfall that costs fewer ticks than a relog is bought in game, and no tick goes to spare feathers', async () => {
+    test('after the last wait a shortfall that costs fewer ticks than a relog is bought in game, and no tick goes to spare feathers', async () => {
         const short = atShop({ feathers: 550 });
-        expect(parseWaitOffline((await short.login()).line)).not.toBeNull();
+        for (const _ of [1, 2]) expect(parseWaitOffline((await short.login()).line)).not.toBeNull();
         const first = await short.login();
         expect(first.line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(short.held(314)).toBeGreaterThanOrEqual(LEAST);
         expect(short.held(314)).toBeLessThan(LEAST + 5);
         const enough = atShop({ feathers: 575 });
-        expect(parseWaitOffline((await enough.login()).line)).not.toBeNull();
+        for (const _ of [1, 2]) expect(parseWaitOffline((await enough.login()).line)).not.toBeNull();
         const { line, ticks } = await enough.login();
         expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(ticks).toBeLessThan(30);
         expect(enough.held(314)).toBeLessThan(WANT);
     });
 
-    test('a kit-only run ends ok after one wait for a shelf that another player keeps empty, and names what is left', async () => {
+    test('a kit-only run ends ok after two waits for a shelf that another player keeps empty, and names what is left', async () => {
         const logins = await atShop({ feathers: 0, rival: true }).play();
-        expect(logins.map(l => parseWaitOffline(l.line) !== null)).toEqual([true, false]);
-        const end = logins[1]!.line;
+        expect(logins.map(l => parseWaitOffline(l.line) !== null)).toEqual([true, true, false]);
+        const end = logins[2]!.line;
         expect(end).toStartWith('RESULT ok lumbridge_kit ok=true');
-        expect(end).toContain(`unmet=Gerrant's shelf is short after 1 waits, still short {"rod":false,"feathers":598}`);
+        expect(end).toContain(`unmet=Gerrant's shelf is short after 2 waits, still short {"rod":false,"feathers":598}`);
         expect(isContestedWait(end)).toBe(false);
         for (const l of logins) expect(l.ticks).toBeLessThan(12);
     });
