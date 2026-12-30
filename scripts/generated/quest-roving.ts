@@ -430,8 +430,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (stage < ROVING.complete && (open.length || agility < ROVING_AGILITY)) await q.fail(`Roving Elves needs ${[...open, ...(agility < ROVING_AGILITY ? [`Agility ${ROVING_AGILITY}`] : [])].join(', ')}`);
         }
         console.log(`ROVING_START ${JSON.stringify({ hp: q.hp(), heal: packHeal(), stage, place: place(), relogs: leg.relogs, short: rovingShort(kit(), held) })}`);
-        // Eluned makes another seed only when the bank holds none.
-        if (stage === ROVING.seedEnchanted && !held(ITEM.seed)) await bankStop();
+        // Eluned makes another seed only when the bank holds none. A leg after a wait beside the elves goes on from there.
+        if (stage === ROVING.seedEnchanted && !held(ITEM.seed) && !banked) await bankStop();
         let stuck = 0;
         const done = () => (questFlags(q.s.client) ?? []).some((f: any) => /^Roving Elves/i.test(f.name) && f.state === 'complete');
         let gained = 0;
