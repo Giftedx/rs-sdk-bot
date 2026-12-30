@@ -264,13 +264,6 @@ describe('the cuts of an account order', () => {
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
     });
 
-    test('sarim-shops buys the goods of the later quests on the bar tour of the same row', () => {
-        const scorpion = (cuts: string[]) => texts('qp-mid-late', cuts).find(t => t.includes(' sweep scorpion'));
-        expect(parseStep(scorpion(['horror-scorpion-late', 'sarim-shops'])!).env).toMatchObject({ QUEST_PASSING_STOPS: '1', QUEST_SARIM_SHOPS: '1' });
-        expect(scorpion(['horror-scorpion-late'])).not.toContain('QUEST_SARIM_SHOPS');
-        expect(texts('qp-mid-late', ['sarim-shops'])).toEqual(texts('qp-mid-late', []));
-    });
-
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
         const cuts = ['small-reserve'];
         const smith = texts('smith-superheat-shop-99', cuts).find(t => t.includes('smith-iron-furnace.ts'))!;
@@ -287,6 +280,13 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', superheatReserve)).toEqual({ bars: 119, tips: 750 });
         expect(asAccount('HardRockCafe', superheatReserve)).toEqual({ bars: 4, tips: 100 });
         expect(bars('HaggisNew') - bars('HardRockCafe')).toBe(73);
+    });
+
+    test('sarim-shops buys the goods of the later quests on the bar tour of the same row', () => {
+        const scorpion = (cuts: string[]) => texts('qp-mid-late', cuts).find(t => t.includes(' sweep scorpion'));
+        expect(parseStep(scorpion(['horror-scorpion-late', 'sarim-shops'])!).env).toMatchObject({ QUEST_PASSING_STOPS: '1', QUEST_SARIM_SHOPS: '1' });
+        expect(scorpion(['horror-scorpion-late'])).not.toContain('QUEST_SARIM_SHOPS');
+        expect(texts('qp-mid-late', ['sarim-shops'])).toEqual(texts('qp-mid-late', []));
     });
 
     test('the gnome course can open The Grand Tree before the desert, carrying the scimitar to the demon', () => {
