@@ -145,6 +145,17 @@ export const LUNDAIL_WAY_WORD = 'lundail-way';
 const LUNDAIL_WAY_TILES: readonly Tile[] = [{ x: 3154, z: 3924 }, { x: 3158, z: 3951 }, { x: 3129, z: 3957 }, { x: 3090, z: 3956 }];
 export const lundailWayOf = (result: string): readonly Tile[] | undefined =>
     result.split(/\s+/).includes(LUNDAIL_WAY_WORD) ? LUNDAIL_WAY_TILES : undefined;
+/** The lever of Ardougne ends on the way (content wilderness_lever.rs2). It moves a player 7 ticks after the click. */
+const ARDOUGNE_LEVER = { from: { x: 2561, z: 3311 }, to: LUNDAIL_WAY_TILES[0]!, ticks: 7 };
+/** The players who hunt in the Wilderness and count at Ardougne too. Many strong players use its bank, and they hunt nobody. */
+export const LEVER_HUNTERS: ReadonlySet<string> = new Set(['goondelf', 'ligma', 'sugma']);
+/** The tile of `h` for the Lundail way: a hunter near the Ardougne lever stands as many tiles east of its end as he must run. */
+export function throughLever(name: string, h: Mover): Mover {
+    if (!LEVER_HUNTERS.has(name.toLowerCase()) || tileGap(h, ARDOUGNE_LEVER.from) > HUNTER_COMES_WITHIN) return h;
+    const x = (at: Tile) => ARDOUGNE_LEVER.to.x + tileGap(at, ARDOUGNE_LEVER.from) + 2 * ARDOUGNE_LEVER.ticks, { vx, vz } = h;
+    const tile = { x: x(h), z: ARDOUGNE_LEVER.to.z };
+    return vx === undefined || vz === undefined ? tile : { ...tile, vx: (x({ x: h.x + 10 * vx, z: h.z + 10 * vz }) - tile.x) / 10, vz: 0 };
+}
 /** The looks at the hunters of a way: this many in a row with none who comes, this far apart. Two looks give a heading. */
 const WAY_LOOKS = 3;
 const WAY_LOOK_MS = 15_000;
@@ -221,7 +232,11 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
     for (;;) {
         if (o.stop?.()) return { end: 'stopped', samples, waitedMs: now() - start, others };
         try {
-            const rows = await read();
+            let rows = await read();
+            if (o.way) rows = rows.map(([slot, name, x, z, level, combat]): RosterRow => {
+                const at = level === 0 ? throughLever(String(name), { x, z }) : { x, z };
+                return [slot, name, at.x, at.z, level, combat];
+            });
             others = playersIn(rows, siteBox(o.site, o.combat), o.exclude);
             if (o.way) others = comers(rows, others, o.way);
             errors = 0;
