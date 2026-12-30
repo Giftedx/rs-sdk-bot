@@ -439,6 +439,19 @@ test('Grand Tree carries the banked bar and wool for Monkey Madness without crow
     expect(take(5)).toEqual([]);
 });
 
+test('a sweep brings the kit of the step after it, with its runes on top of those of the quest', async () => {
+    const { nextStepKit } = await sweep();
+    const kit = [{ id: 1275, alts: [1265], amount: 1 }, { id: 946, amount: 1 }, { id: 561, amount: 7 }, { id: 554, amount: 28 }];
+    const bank = [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 561, count: 9 }, { id: 554, count: 40 }];
+    const fires = [{ id: 554, count: 3 }];
+    expect(nextStepKit(kit, [], bank, fires, 3)).toEqual([{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 561, count: 7 }, { id: 554, count: 28 }]);
+    // The quest keeps its slots and its runes: without room or runes for all of it, no part of the kit comes.
+    expect(nextStepKit(kit, [], bank, fires, 2)).toEqual([]);
+    expect(nextStepKit(kit, [], bank, [{ id: 554, count: 13 }], 9)).toEqual([]);
+    expect(nextStepKit(kit, [{ id: 1265, count: 1 }, { id: 946, count: 1 }], bank, fires, 1).map(i => i.id)).toEqual([561, 554]);
+    expect(nextStepKit([], [], bank, fires, 9)).toEqual([]);
+});
+
 test('worn arrows that the quest needs in the pack come off at the bank, so the plan buys no second stack: Underground Pass', async () => {
     const { wornStacksToPack, plan } = await sweep();
     // The live Underground Pass sweep owned 332 iron arrows, none in the pack or the bank, and bought 5 for the cloth arrow.

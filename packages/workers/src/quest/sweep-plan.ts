@@ -1,5 +1,6 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { PASS_ORBS } from './upass-bow';
+import type { PackKeepItem } from '../../../core/src/bank-fast';
 import { isMeal, mealIds } from '../../../core/src/meals';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -3657,6 +3658,24 @@ export const POTION_STEP_COINS = 600;
 const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {
     tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
+
+/**
+ * QUEST_SWEEP_NEXT_KIT=<item id>[|<item id>...]:<count>,...: what the step after this quest takes from the bank stop of the
+ * quest. A rune count comes on top of the runes of the quest. The kit comes whole or not at all: the next step then does
+ * without it, and the quest keeps its slots.
+ */
+export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[], taken: readonly Item[], free: number): Item[] {
+    const out: Item[] = [];
+    for (const want of kit) {
+        const ids = [want.id, ...(want.alts ?? [])];
+        if (!STACKS.has(want.id) && ids.some(id => countItems(pack, id) + countItems(taken, id) >= want.amount)) continue;
+        const id = ids.find(i => countItems(bank, i) - countItems(taken, i) >= want.amount);
+        if (id === undefined) return [];
+        out.push({ id, count: want.amount });
+    }
+    const slots = out.reduce((n, i) => n + (STACKS.has(i.id) ? Number(countItems(pack, i.id) + countItems(taken, i.id) === 0) : i.count), 0);
+    return slots <= free ? out : [];
+}
 
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
