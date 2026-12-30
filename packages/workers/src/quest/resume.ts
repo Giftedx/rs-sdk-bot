@@ -1680,6 +1680,7 @@ export function tbwtJournalStage(body: string): number | undefined {
 /**
  * %tbwt_lubufu as the journal tells it (quest_tbwt.constant): 0 not met or met without a line, 2 asked about him, 4 help
  * offered, 5 wants his 20 karambwanji, 25 has them, 29 asks for an apprentice, 30 has one.
+ * Benches: extra:tbwt-lubufu-met, extra:tbwt-lubufu-half, extra:tbwt-lubufu-asked, extra:tbwt-lubufu-lost.
  */
 export function tbwtLubufuStage(body: string): number | undefined {
     const text = journalText(body);
