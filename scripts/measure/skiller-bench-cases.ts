@@ -2317,7 +2317,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 212: 13, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 },
-          ...Array.from({ length: 17 }, () => ({ id: 333, count: 1 }))],
+          ...Array.from({ length: 15 }, () => ({ id: 333, count: 1 }))],
         bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 3 }, { id: 1759, count: 1 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
     // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
     { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'nurmof'], timeoutMs: 60_000,
