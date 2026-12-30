@@ -615,7 +615,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
  * live-runner invocation over those rows plays them: the same stage edges (session-plan.ts carriesSessionInto and
  * keepsSessionAfter) keep one login across rows, and the last row logs out.
  */
-async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string>, base: Readonly<Record<string, string | undefined>>): Promise<void> {
+async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string>, base: Readonly<Record<string, string | undefined>>, onSession?: (s: Session) => void): Promise<void> {
     const { simStatusDir } = await import('../../packages/core/src/practice-paths');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
     if (process.env.SIM_LOCKSTEP !== '1' ||
@@ -671,7 +671,7 @@ async function practiceSession(account: string, start: string, end: string, part
         const result: RunStageModuleResult = await runStageModule({
             args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!, ...(partner ? ['--alt', account + partner] : [])],
             session, keepSessionOpen: keepOpen, profile, source,
-            skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
+            skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); onSession?.(s); },
             beforeSettle: async s => {
                 const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
                 if (!response.ok) throw Error(`Missing engine snapshot at ${stage.id} (${response.status})`);
@@ -736,9 +736,12 @@ function finishPracticeShops() {
     if (replayShops) console.log('IRONMAN_SHOPS ' + JSON.stringify(practiceShopSnapshot()));
 }
 
-if (import.meta.main) {
+/**
+ * The command line of this script: one stage, or with --session-end the practice session of its rows. It returns the exit
+ * code. `onSession` gets each session (scripts/measure/cut-row.ts ends a practice session at a tick with it).
+ */
+export async function playEntry(args: string[], onSession?: (s: Session) => void): Promise<number> {
     try {
-        const args = process.argv.slice(2);
         let base: Record<string, string | undefined> | undefined;
         let profile: ReturnType<typeof stageProfile> | undefined;
         if (flagValue(args, '--script') === PLAN_ROW_SCRIPT) {
@@ -783,21 +786,23 @@ if (import.meta.main) {
         const end = flagValue(args, '--session-end');
         if (end) {
             if (!base) throw Error('Session rehearsal requires practice gameplay settings');
-            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')), base);
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')), base, onSession);
             finishPracticeShops();
-            process.exit(0);
+            return 0;
         }
-        const res = await runStageModule({ args, profile });
+        const res = await runStageModule({ args, profile, ...(onSession ? { onSession } : {}) });
         const offlineResult = offlineResultLine(res, flagValue(args, '--script'));
         if (offlineResult) console.log(offlineResult);
         if (res.ok) finishPracticeShops();
-        process.exit(res.ok ? 0 : 1);
+        return res.ok ? 0 : 1;
     } catch (err) {
         console.error('[run-module] Stage failed:', err);
         // A successful offline settlement can be the last RESULT even when the trip failed.
         if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
             console.error('RESULT fail ' + String(err).split(/\r?\n/, 1)[0]);
         }
-        process.exit(1);
+        return 1;
     }
 }
+
+if (import.meta.main) process.exit(await playEntry(process.argv.slice(2)));
