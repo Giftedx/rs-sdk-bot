@@ -19,7 +19,7 @@ import { executionContext, throwIfExecutionAborted } from '../../vendor/rs-sdk/s
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
-    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
+    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, ledgerOf, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
     BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, forceOut, isForcedOut, isStopOverdue, setRelogHook, settle, settleTargets, type DeathRecord, type OpenBotOptions,
     tilesFromRespawn,
 } from '../../packages/core/src/bot';
@@ -58,7 +58,10 @@ import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-prox
 import { REST_HP } from '../../packages/core/src/walk';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitedShelf, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { RETRY_REPEAT_FLAG } from '../../packages/core/src/ironman-accounts';
+import { readLedger } from '../../packages/core/src/ledger';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { clearShelfWaits, contestedEnd, contestedProgress, type ContestedSpent, isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitedShelf, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
@@ -613,9 +616,18 @@ export function playWithShelf(o: { account: string; step: RowStep | null; play: 
         return result;
     };
 }
+/** Why a row ends at a contested resource, with the way out for a person. */
+export const contestedGiveUp = (stage: string, waits: number, spent: ContestedSpent): string => {
+    const why = { day: 'the day of waits ended', online: `the later empty plays took ${spent.online} ticks online`, unknown: 'the ticks online of a play are not known' };
+    return `other players held the resource for ${(offlineWaitMs(spent.waited) / 3_600_000).toFixed(1)} hours, ${waits} waits logged out, and ${why[contestedEnd(spent) ?? 'day']}. `
+        + `When the site is free, give the job a new repair mark (${RETRY_REPEAT_FLAG} ${stage})`;
+};
 /**
  * Plays a step, and plays it again after each logged-out wait that its result asks for (core/src/wait-offline.ts). The same
  * result again ends the waits, but a shelf that is still short gets SHELF_REPLAYS plays. `rest` waits logged out and returns the end of its hold.
+ * Contested waits end by ContestedSpent. `rested` counts the ticks that the rests really took: live, a spotter ends a rest early, and the
+ * census of the site holds the login after it.
+ * `meter` starts at each play, and its reading is the logged-in ticks of that play. `gaveUp` gets what the contested waits took.
  */
 export async function playPastWaits(o: {
     account: string;
@@ -623,24 +635,45 @@ export async function playPastWaits(o: {
     rest: (result: string, ticks: number, rerun: number) => Promise<() => void>;
     beforePlay?: () => Promise<void>;
     noProgress?: (rerun: number) => void;
+    meter?: () => () => number | undefined;
+    gaveUp?: (waits: number, spent: ContestedSpent) => void;
+    rested?: () => number;
 }): Promise<string> {
     const from = Date.now();
+    let asked = 0;
+    const rested = o.rested ?? (() => asked);
+    let reruns = 0, since = rested(), online: number | undefined = 0, turned = false;
+    const restart = () => { reruns = -1; since = rested(); online = 0; };
+    const spent = (): ContestedSpent => ({ waited: Math.round(rested() - since), online });
     let result = await o.play(), previous: string | undefined;
     // Each shelf has its own count, and starts it once.
     const shelves = new Set([waitedShelf(result)]);
     const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
-    for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous)) {
+    for (let wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous, spent())) {
+        const contested = isContestedWait(result);
         const endHold = await o.rest(result, wait, reruns + 1);
+        asked += wait;
+        // The day starts at the first contested wait.
+        if (!contested) since = rested();
         previous = result;
+        let ticks: number | undefined;
         try {
             await o.beforePlay?.();
+            const read = o.meter?.();
             result = await o.play();
+            ticks = read?.();
         } finally { endHold(); }
+        if (ticks === undefined) online = undefined;
+        else if (online !== undefined && reruns >= OFFLINE_CONTESTED_MAX_RERUNS) online += ticks;
         if (previous.trim() === result.trim()) o.noProgress?.(reruns + 1);
         const next = waitedShelf(result);
-        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next))) reruns = -1;
+        // A plain wait after the contested ones has its own count, and starts it once.
+        const turn: boolean = contested && !isContestedWait(result) && !turned;
+        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next)) || turn) restart();
+        turned ||= turn;
         if (next !== undefined) shelves.add(next);
     }
+    if (reruns > 0 && isContestedWait(result) && parseWaitOffline(result) !== null) o.gaveUp?.(reruns, spent());
     return result;
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
@@ -2722,7 +2755,14 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     let lastLogin: Session | null = null, left: Left | undefined;
     /** The death in a step whose result asks for a logged-out wait: the wait plays the step again, and no rule reads that result. */
     let diedAtWait: DeathRecord | undefined;
+    /** The logins of the play that `meter` measures. */
+    let playLogins: Session[] = [];
+    const ticksOf = (logins: Session[]): number | undefined => logins.reduce<number | undefined>((sum, s) => {
+        const ledger = ledgerOf(s);
+        return sum === undefined || !ledger ? undefined : sum + readLedger(ledger).ticks;
+    }, 0);
     const watchSessionEnd = (s: Session) => {
+        if (!playLogins.includes(s)) playLogins.push(s);
         if (lastLogin && lastLogin !== s) {
             const end = leftBy(lastLogin);
             left = { ...end, record: end.record ?? diedAtWait };
@@ -2996,13 +3036,17 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
                 const { start, tick } = await practiceOfflineWait(port, wait, fetch, lostSite ? RESOURCE_SITES[lostSite] : undefined);
+                restedTicks += tick - start;
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
                 return () => {};
             } else {
                 if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
-                return restOffline(result, offlineWaitMs(wait));
+                const from = Date.now();
+                const endHold = await restOffline(result, offlineWaitMs(wait));
+                restedTicks += (Date.now() - from) / LIVE_TICK_MS;
+                return endHold;
             }
         };
         /** Makes the iron bar of a quest that has none. When that fails, the result of the quest itself stands. */
@@ -3019,6 +3063,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         };
         await makeBar();
         const recordBefore = activeSession ? deathRecordOf(activeSession) : undefined;
+        let gaveUp = '', restedTicks = 0;
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -3031,6 +3076,18 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 if (meals) await runStep(meals);
             },
             noProgress: rerun => emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun })}`),
+            rested: () => restedTicks,
+            meter: () => {
+                const open = activeSession && !activeEnded ? activeSession : null;
+                playLogins = open ? [open] : [];
+                const before = open ? ticksOf([open]) : 0;
+                return () => {
+                    const after = before === undefined ? undefined : ticksOf(playLogins);
+                    // No tick: the play had no login of this process.
+                    return after === undefined ? undefined : after - before! || undefined;
+                };
+            },
+            gaveUp: (waits, spent) => { gaveUp = contestedGiveUp(stage.id, waits, spent); emit(`PLAN_ROW_WAIT_OFFLINE_GAVE_UP ${JSON.stringify({ stage: stage.id, step: text, waits, why: gaveUp, ...spent })}`); },
         });
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
@@ -3153,7 +3210,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);
         }
-        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}${gaveUp && `; ${gaveUp}`}`);
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
