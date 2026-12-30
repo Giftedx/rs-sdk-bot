@@ -679,7 +679,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...(['hit', 'death'] as const).map(mode => ({ key: `extra:waterfall-tomb-${mode}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall', timeoutMs: 900_000,
       scriptArgs: [mode], presetConfig: { ...PRESETS.quest_waterfall!, varps: { 29: 2, 31: 100, 107: 5 }, skills: { Prayer: 47 },
         inventory: [...[954, 954, mode === 'death' ? 2398 : 3146].map(id => ({ id, count: 1 })), ...[556, 557, 555].map(id => ({ id, count: 6 }))],
-        // The coins of the route at this row. The walk to Almera leaves them at Seers' Village, and a death takes the pack.
+        // The coins of the route at this row. The walk to Almera leaves them at Catherby, and a death takes the pack.
         coins: 198 },
       pass: (s: string) => /^TOMB_HIT mode=/m.test(s) && /^PLAN_ROW_DONE /m.test(s) && /^RESULT ok attackXp=343750 /m.test(s)
         && (mode === 'hit') === !/^PLAN_ROW_STEP_AGAIN /m.test(s) } as BenchCase)),
