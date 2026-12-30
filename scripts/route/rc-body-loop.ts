@@ -175,8 +175,9 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
             total.trips += result.trips; total.essence += result.essence; total.xp += result.xp;
             if (topUp && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) continue;
             // packReady is false now, so the next round banks and makes the laws or the levels, or names the runes that are missing.
-            // A round that took no tick would come again with the same pack, for ever and with no turn for the client.
-            if (result.failure !== 'no teleport runes' || total.batches >= 5 || s.tick() === at) break;
+            if (result.failure !== 'no teleport runes' || total.batches >= 5) break;
+            // A round with no tick comes again with the same pack and gives the client no turn: the process hangs.
+            if (s.tick() === at) throw Error(`a round of the loop took no tick: ${result.failure}`);
         }
     } catch (e) {
         failure = String(e).slice(0, 300);
