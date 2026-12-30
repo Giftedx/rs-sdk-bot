@@ -77,9 +77,10 @@ export type Leg = 'start' | 'smoke' | 'rasool' | 'ice' | 'blood' | 'chest' | 'ri
  * The next part of the quest. `owned` counts the pack and the bank. The well stands beside the Bandit Camp, so smoke comes
  * first. Rasool names the chest of the camp, so he comes before the trip that opens it, and that trip also takes the
  * diamonds of ice and blood to their obelisks. A diamond that is won, not placed and not owned is fetched again: the
- * server gives it back where it was won.
+ * server gives it back where it was won. `weak`: the cold took so much Magic that no teleport leads back to the ice, so the
+ * chest and the blood fill the time in which it comes back.
  */
-export function nextLeg(s: TreasureState, owned: Counts): Leg {
+export function nextLeg(s: TreasureState, owned: Counts, weak = false): Leg {
     if (s.stage >= TREASURE.complete) return 'done';
     if (s.stage >= TREASURE.pyramidOpen) return 'pyramid';
     if (s.stage < TREASURE.hunting) return 'start';
@@ -88,9 +89,10 @@ export function nextLeg(s: TreasureState, owned: Counts): Leg {
     if (lost('smoke')) return 'smoke';
     if (open('smoke') && s.shadow < SHADOW.complete) return 'place';
     if (s.shadow < SHADOW.agreed) return 'rasool';
-    if (lost('ice')) return 'ice';
+    const chest = s.shadow === SHADOW.agreed && owned(I.cross) === 0;
+    if (lost('ice')) return !weak ? 'ice' : chest ? 'chest' : lost('blood') ? 'blood' : 'ice';
     if (lost('blood')) return 'blood';
-    if (s.shadow === SHADOW.agreed && owned(I.cross) === 0) return 'chest';
+    if (chest) return 'chest';
     if (s.shadow < SHADOW.complete) {
         if (open('ice') || open('blood')) return 'place';
         return s.shadow === SHADOW.agreed || owned(I.ring) === 0 ? 'ring' : 'damis';
