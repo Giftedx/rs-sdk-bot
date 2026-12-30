@@ -20,6 +20,7 @@ import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSch
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
+import { shopFailure } from '../route/errand-kit';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
@@ -28,7 +29,7 @@ import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, BONE_YARD_STEP, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, HERB_PURSE_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, FAVOUR_STEP_TEXT, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, FAVOUR_STEP_TEXT, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, planHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
@@ -1142,6 +1143,24 @@ describe('the row runner rules', () => {
         expect(banked(556)).toBe(LUNDAIL_ROW_BUY.held[556]);
     });
 
+    test('the laws of the way out of Ape Atoll are held from Lundail and fetched before Monkey Madness', () => {
+        const order = ['lundail-runes', 'smith-15-unlock', 'grand-tree', 'monkey-madness', 'cook-catherby'], holds = planHolds(['tutab-laws']);
+        for (const row of ['smith-15-unlock', 'grand-tree']) expect(runeHolds(row, order, holds)).toEqual({ lawrune: 3 });
+        for (const row of ['lundail-runes', 'monkey-madness', 'cook-catherby']) expect(runeHolds(row, order, holds)).toEqual({});
+        // A shelf that sold five laws leaves two for the rows between.
+        expect(shortBankHolds(runeHolds('grand-tree', order, holds), 'grand-tree', order, 5, holds)).toEqual({ lawrune: 3 });
+        const steps = (cuts: readonly string[]) => (planRowSpec('monkey-madness', order, cuts) as { steps: RowStep[] }).steps;
+        const fetch = steps(['tutab-laws']).find(s => s.text.includes('lundail-laws.ts'))!;
+        const owns = (laws: number, started: string[] = []) => ({ bankObserved: true, completeQuests: new Set<string>(), startedQuests: new Set(started), ownedCounts: new Map([[563, laws]]) }) as unknown as Parameters<typeof stepDecision>[1];
+        expect(fetch.text).toContain('LAWS_MIN=3');
+        expect(stepDecision(fetch, owns(2)).run).toBe(true);
+        expect(stepDecision(fetch, owns(3)).run).toBe(false);
+        // From inside the quest the trip has no way to Lundail.
+        expect(stepDecision(fetch, owns(0, ['monkey madness'])).run).toBe(false);
+        expect(steps(['tutab-laws']).findIndex(s => s === fetch)).toBeLessThan(steps(['tutab-laws']).findIndex(s => s.text.includes('aio-quester.ts mm ')));
+        expect(steps([]).some(s => s.text.includes('lundail-laws.ts'))).toBe(false);
+    });
+
     test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {
         const order = ['cook-catherby', 'lundail-runes', 'herb-34-unlock', 'qp-free-early', 'craft-flax', 'smith-iron-furnace'];
         // No air hold: live NotHaggis owned 36 airs, and a hold would keep every teleport of the quests between from them.
@@ -1527,11 +1546,11 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         expect(coinFarmStep(5, view({ coins: 2 }))).toEqual({
             short: 3,
-            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 1 20 400 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3',
+            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 1 20 400 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1',
         });
         expect(coinFarmStep(92, view({ coins: 2 }))).toEqual({
             short: 90,
-            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 30 150 1500 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3',
+            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 30 150 2500 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1',
         });
         expect(coinFarmStep(93, view({ coins: 2 }))).toEqual({ error: 'row needs 91 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
@@ -2111,14 +2130,16 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
 });
 
 test('the knight stop covers both Digsite ropes and the Shilo rope', async () => {
-    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE } = await import('./plan-stages');
+    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE, SLAYER_ROPES } = await import('./plan-stages');
     const order = rows();
     expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
     const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
     expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
     expect(DIG_ROPE_STEP.quest).toBeUndefined();
     expect(QUEST_ROPES).toBe(DIG_ROPES + 1);
-    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES}`);
+    // The ropes of the Slayer row come with a purchase that is due, and make none due.
+    expect(SLAYER_ROPES).toBe(3);
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES + SLAYER_ROPES} `);
     expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
     const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
     expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);
@@ -2232,9 +2253,20 @@ test('a step that found no coins gets a farm step for them, and any other failur
     const buy = 'scripts/aio-market.ts ITEMS=^Air.rune$ MAX_SPEND=700 COIN_RESERVE=50 -- shop-buy betty 600';
     expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 coinsLeft=0 stop=coin-reserve targetMet=0', view(0))).toContain('thieving knights TARGET_COINS=750 ');
     expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 stop=coin-reserve', view(750))).toBeNull();
+    // An early account that a death left without its runes: the row ended 154 coins short with no farm.
+    const early = { coins: 10, skills: {}, completeQuests: new Set<string>() } as unknown as AccountView;
+    const lack = 'RESULT fail quest-sweep waterfall bought 0 of 6 Water rune from 1 sellers: out of coins (10 left), missing 995:';
+    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}154`, early)).toContain('pickpocket-at-site man 48 ');
+    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}400`, early)).toBeNull();
+    expect(coinRepairStep('scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', 'RESULT fail One Small Favour has 7 coins: missing 995:300', view(7))).toContain('thieving knights TARGET_COINS=');
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 995:1900 to buy 560 (pack 0, bank 23, planned 23, shop 1900)', view(23)))
         .toContain('thieving knights TARGET_COINS=1877 ');
     expect(coinRepairStep('scripts/aio-quester.ts sweep scorpion', 'RESULT fail quest-sweep scorpion withdraw short 995:603', view(65))).toContain('thieving knights TARGET_COINS=603 ');
+    // A shop of The Golem or the ferry of Between a Rock with no coins in the pack, and a shop that was empty.
+    expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 12, 200)}`, view(12))).toContain('thieving knights TARGET_COINS=');
+    expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 800, 200)}`, view(800))).toBeNull();
+    // Robin's games in Ghosts Ahoy used the coins of the kit.
+    expect(coinRepairStep('scripts/aio-quester.ts sweep ahoy', 'RESULT fail Ghosts Ahoy: missing 995:300 for Rune-Draw', view(10))).toContain('thieving knights TARGET_COINS=');
     const slayer = 'scripts/route/slayer-training.ts 99', short = 'RESULT fail Slayer Error: Slayer stock, cash or pack space short for 175: want 1 stock ';
     expect(coinRepairStep(slayer, short + '10 price 432 coins 287 pack 18', view(287))).toContain('thieving knights TARGET_COINS=2713 ');
     expect(coinRepairStep(slayer, short + '0 price 432 coins 287 pack 18', view(287))).toBeNull();

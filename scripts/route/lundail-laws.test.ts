@@ -1,12 +1,12 @@
 import { parseSiteToken } from '../../packages/core/src/site-census';
-import { shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { restockWait, shouldWaitOffline, waitRestockText } from '../../packages/core/src/wait-offline';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailLawWait } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -380,9 +380,9 @@ test('the meals fill the pack before the laps, because a player can attack there
     const salmon = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 })), slash = { id: RUNE_SCIMITAR, count: 1 };
     // The bank of live WeeHaggis at the trip where a player took 163 HP and the 8 meals of the pack ran out.
     const bank = { 329: 16, 333: 14, 361: 3 };
-    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 329, amount: 16 }, { id: 361, amount: 3 }, { id: 333, amount: 2 }]);
+    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 361, amount: 3 }, { id: 329, amount: 16 }, { id: 333, amount: 2 }]);
     // Two slots stay free, also when the pack holds other items.
-    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 329, amount: 3 }]);
+    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 361, amount: 3 }]);
     expect(lapMealTake(4, [slash, ...salmon(4)], {})).toEqual([]);
     // No laps to run: the 4 meals of the trip are enough.
     expect(lapMealTake(0, [slash, ...salmon(4)], bank)).toEqual([]);
@@ -666,4 +666,62 @@ test('a trip that casts out of the cellar buys the runes of the cast above its o
     expect(lundailExitWaters([water, air], 0)).toEqual([water, air]);
     expect(lundailExitWaters([water, air], 2)).toEqual([air, { ...water, short: 6 }]);
     expect(lundailExitWaters([air], 2)).toEqual([air, { id: 555, pattern: /^water rune$/i, short: 2 }]);
+});
+
+test('a shelf that leaves fewer laws than LAWS_MIN asks for a logged-out wait in the cellar, one law for each 300 ticks', () => {
+    // The live shelf held 5 laws at the lowest of 57 visits.
+    expect(lundailLawWait(5, 15)).toBe(3_000);
+    expect(shouldWaitOffline(`RESULT fail wait_offline=${lundailLawWait(12, 15)}`, 0)).toBe(900);
+    expect(lundailLawWait(15, 15)).toBe(0);
+    expect(lundailLawWait(0, undefined)).toBe(0);
+    // One wait holds at most 20 minutes.
+    expect(lundailLawWait(0, 38)).toBe(3_000);
+    expect(parseLawsMin(undefined)).toBeUndefined();
+    expect(parseLawsMin('15')).toBe(15);
+    expect(() => parseLawsMin('-1')).toThrow('LAWS_MIN');
+});
+
+test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {
+    const look = (key: string, missing: number, found: number, maxTicks = 54_000) => restockWait(key, { missing, found, left: 0, every: 300, maxTicks, least: 2 });
+    // The shelf of 77 natures leaves 173 missing. Each hour gives 30.
+    expect(look('a', 173, 77)).toBe(9_000);
+    expect(look('a', 143, 30)).toBe(9_000);
+    expect(look('a', 20, 30)).toBe(6_000);
+    expect(look('a', 0, 20)).toBe(0);
+    // Another player buys most of the restock. Two natures still pay for a look, one does not: the trip goes on, and a later
+    // trip starts a new count.
+    expect(look('b', 173, 77)).toBe(9_000);
+    expect(look('b', 159, 14)).toBe(9_000);
+    expect(look('b', 157, 2)).toBe(9_000);
+    expect(look('b', 156, 1)).toBe(0);
+    expect(look('b', 156, 1)).toBe(9_000);
+    // The next look is as short as the natures that are missing, so its catch counts at the growth of the last one.
+    expect([look('e', 40, 0), look('e', 10, 15), look('e', 1, 5)]).toEqual([9_000, 3_000, 0]);
+    // The limit is the sum of the waits.
+    expect([look('c', 173, 0, 12_000), look('c', 143, 30, 12_000), look('c', 133, 10, 12_000)]).toEqual([9_000, 3_000, 0]);
+    expect(look('d', 173, 0, 0)).toBe(0);
+    // The runner takes this wait whole and lets it repeat, where another wait ends at 3,000 ticks and 5 reruns.
+    expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(9_000)})`, 7)).toBe(9_000);
+    expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(90_000)})`, 0)).toBe(9_000);
+    expect(shouldWaitOffline('RESULT fail x wait_offline=9000', 0)).toBe(3_000);
+    expect(shouldWaitOffline('RESULT fail x wait_offline=9000', 5)).toBeNull();
+    expect(parseNatureWait('54000')).toBe(54_000);
+    expect(parseNatureWait(undefined)).toBe(0);
+    expect(() => parseNatureWait('x')).toThrow('NATURE_WAIT');
+});
+
+test('a look at the shelf walks in, opens the shop, buys nothing and walks out', async () => {
+    const world = lundailWorld(3154, 3924, RUNE_SCIMITAR);
+    let open = false, seen: { id: number; count: number }[] | undefined;
+    const q = world.q as unknown as { st: () => object; opIndex: () => number; s: { direct: (a: { type: string }) => Promise<void>; bot?: object } };
+    const st = q.st, direct = q.s.direct, sent: string[] = [];
+    q.st = () => ({ ...st(), nearbyNpcs: [{ index: 1, name: 'Lundail', x: 2536, z: 4719, distance: 1 }], shop: { isOpen: open, shopItems: [{ id: 561, name: 'Nature rune', count: 5 }] } });
+    q.opIndex = () => 1;
+    q.s.direct = async (a) => { sent.push(a.type); if (a.type === 'interactNpc') open = true; else await direct(a); };
+    q.s.bot = { closeShop: async () => { open = false; }, buyFromShop: async () => { throw Error('a look buys nothing'); } };
+    Object.assign(world.at, { worldX: 2539, worldZ: 4712 });
+    await acquireCosmicRunes(world.q, { [RUNE_SCIMITAR]: 1 }, 0, 0, [], { look: (shelf) => { seen = shelf; } });
+    expect(seen).toEqual([{ id: 561, count: 5 }]);
+    expect(open).toBe(false);
+    expect(world.at).toMatchObject(ARDOUGNE_LEVER);
 });

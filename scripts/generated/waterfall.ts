@@ -6,6 +6,7 @@
 // Route notes (bun research/route-danger.ts): the gnome cellar (hobgoblins), Glarial's tomb (skeletons,
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
+import { WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
@@ -108,28 +109,32 @@ const WATERFALL_PRE_RAFT_REQS: readonly { id: number; label: string; count: numb
 const TOMB_BANNED = /\b(mystic|greaves|(?:bronze|iron|steel|black|mithril|adamant) boots|gloves|gauntlets|vambraces|staff|wand|helm|coif|hat|platebody|chainbody|body|platelegs|plateskirt|chaps|shield|kiteshield|cape|sword|scimitar|longsword|dagger|mace|warhammer|battleaxe|axe|pickaxe|crossbow|javelin|spear|halberd|claws|scythe|bow|shortbow|longbow|darts?|knife|knives|arrows?|bolts|rune|shaft|string|wool|needle|thread|leather|logs|clue|casket|cannon)\b/i;
 export const tombBanned = (name: string | undefined) => !!name && TOMB_BANNED.test(name);
 
-export function waterfallPreRaftMissing(inv: readonly { id: number; count?: number }[]): string[] {
+// A resume at stage 8 has the runes on the pillars already.
+export function waterfallPreRaftMissing(inv: readonly { id: number; count?: number }[], stage = 0): string[] {
     const counts = new Map<number, number>();
     for (const item of inv) {
         counts.set(item.id, (counts.get(item.id) ?? 0) + (item.count ?? 1));
     }
-    return WATERFALL_PRE_RAFT_REQS.filter(req => (counts.get(req.id) ?? 0) < req.count).map(req => req.label);
+    return WATERFALL_PRE_RAFT_REQS.filter(req => (stage < 8 || req.id === ITEM.rope) && (counts.get(req.id) ?? 0) < req.count).map(req => req.label);
 }
 
-// A stage 5 resume outside the falls (quest-sweep QUEST_RESUME.waterfall inPlace) goes back in by the ledge door with
+// A resume outside the falls (waterfallWayOn 'ledge') goes back in by the ledge door with
 // the pre-raft kit, Glarial's amulet (pack or worn, quest_waterfall.rs2:264) and the urn.
-export function waterfallLedgeMissing(held: readonly { id: number; count?: number }[]): string[] {
-    const missing = waterfallPreRaftMissing(held);
+export function waterfallLedgeMissing(held: readonly { id: number; count?: number }[], stage = 0): string[] {
+    const missing = waterfallPreRaftMissing(held, stage);
     for (const [id, label] of [[ITEM.amulet, 'amulet(295)x1'], [ITEM.urn, 'urn(296)x1']] as const) {
         if (!held.some(i => i.id === id)) missing.push(label);
     }
     return missing;
 }
 
-// The tomb takes up to this many points with 10 Hitpoints. The altar comes after it, so that the falls start with full
-// points: two or three spider attacks halve them, and the crate trip and both crossings take 15 more.
-export const WATERFALL_TOMB_PRAYER = 24;
-export const WATERFALL_FALLS_PRAYER = 43;
+// The East Ardougne altar is on the way to the tomb, and from the tomb it is a trip of its own (about 140 ticks more). So
+// the points of the tomb and of the crate trip come from the stop before the tomb. The tomb takes about 15 of 47. In the
+// falls three spider attacks halve the rest, and the crossing prays again with 47 points at the start as with 32.
+export const WATERFALL_TOMB_PRAYER = 43;
+export const WATERFALL_FALLS_PRAYER = 28;
+/** The points of about 75 ticks with Protect from Melee, a fifth of a point each, and a reserve. */
+const TOMB_STEADY_PRAYER = 20;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
@@ -260,6 +265,25 @@ export async function prepareWaterfallPack(s: Session, food: ReturnType<typeof w
 }
 export function waterfallConserved(initial: ReadonlyMap<number, number>, final: ReadonlyMap<number, number>, foodId: number, eaten: number) {
     return [...initial].every(([id,n]) => (final.get(id) ?? 0) >= n - ([556,557,555].includes(id) ? 6 : id === foodId ? eaten : 0));
+}
+
+/** Wears the amulet of Glarial and searches the chest again: it looks for an amulet in the pack only (quest_waterfall.rs2
+ *  glarials_chest_open). The statue takes one, and the other opens the falls for the fire giants of the Slayer row, which else
+ *  goes back to the tomb: its first fire giant task took 228 ticks more on the way than a later one. True with both. */
+export async function takeSpareAmulet(s: Session, search: () => Promise<unknown>, stop: () => boolean): Promise<boolean> {
+    const held = () => s.sdk.getInventory().find(i => i.id === ITEM.amulet);
+    const first = held();
+    if (!first || s.sdk.getEquipment().some(i => i.id === ITEM.amulet)) return false;
+    if (!(await s.bot.equipItem(first)).success || stop()) return false;
+    await search();
+    await waitUntil(s, () => !!held() || stop(), { timeoutTicks: 6 });
+    return !!held();
+}
+
+/** The statue takes the amulet from the pack. */
+export async function packAmulet(s: Session): Promise<void> {
+    const worn = s.sdk.getEquipment().find(i => i.id === ITEM.amulet);
+    if (worn && !s.sdk.getInventory().some(i => i.id === ITEM.amulet)) await s.bot.unequipItem(worn);
 }
 
 // Walking into view cannot open a chest or climb a ladder. Resolve it on arrival
@@ -780,9 +804,16 @@ try {
         console.log(`WATERFALL_PREP ${JSON.stringify({ food: FOOD, slots: inv().length, storedKnife: initialAssets.get(946) ?? 0, storedShafts: initialAssets.get(52) ?? 0 })}`);
         await walk('Ardougne to Almera', [[2522,3494,2]]);
     }
-    // A sweep resume at journal stage 5 can stand outside the falls (the live MoreHaggis run left by the ledge exit to
-    // 2527,3413 with 6 prayer points): it skips steps 1-5 and goes back in by the ledge door.
-    const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;
+    // A sweep resume can stand outside the falls (the live MoreHaggis run left by the ledge exit to 2527,3413 with 6
+    // prayer points): with the amulet and the urn it skips steps 1-5 and goes back in by the ledge door.
+    const from = (s as { questFrom?: number }).questFrom;
+    // Bench: extra:sweep-waterfall-resume-4-tomb, extra:sweep-waterfall-resume-4-pebble, extra:sweep-waterfall-resume-4-death,
+    // extra:sweep-waterfall-resume-6-pillars, extra:sweep-waterfall-resume-8-raised, extra:sweep-waterfall-resume-8-raised-out.
+    // A hit and a death in the tomb in the row itself: extra:waterfall-tomb-hit, extra:waterfall-tomb-death.
+    const wayOn = waterfallWayOn(from, p0 && { x: p0.worldX, z: p0.worldZ }, id => cnt(id) + s.sdk.getEquipment().filter((i: any) => i.id === id).length);
+    const fromLedge = !inFalls() && wayOn === 'ledge';
+    const inRoom = wayOn === 'puzzle' || wayOn === 'raised';
+    const PILLAR_RUNES = from === 8 ? [] : RUNES;
     const resume = inFalls() || fromLedge;
     const onIsland = () => inBox(2510, 3476, 2514, 3481);
     // Off the island: rope on the rock, rope on the dead tree to the ledge, then the barrel washes the bot to 2527,3413.
@@ -826,18 +857,18 @@ try {
         console.log(`WATERFALL_RECHARGE points=${prayerPoints()} tick=${T()} why=${why}`);
     };
     if (fromLedge) {
-        const missing = waterfallLedgeMissing([...inv(), ...s.sdk.getEquipment()]);
-        if (missing.length > 0) await fail(`Waterfall stage 5 resume missing ${missing.join(', ')}`);
+        const missing = waterfallLedgeMissing([...inv(), ...s.sdk.getEquipment()], from);
+        if (missing.length > 0) await fail(`Waterfall stage ${from} resume missing ${missing.join(', ')}`);
         console.log(`MILESTONE resume-ledge ${T()} points=${prayerPoints()}`);
         if (waterfallEntryNeedsAltar(prayerPoints())) await rechargeAtAltar('resume');
         await enterFalls();
     }
     if (!resume) {
         if (!MIGHTY) {
-            const missing = waterfallPreRaftMissing(inv());
+            const missing = waterfallPreRaftMissing(inv(), from);
             if (missing.length > 0) await fail(`Waterfall pre-raft missing required items: ${missing.join(', ')}`);
         }
-        const fromBook = (s as { questFrom?: number }).questFrom === 3;
+        const fromBook = wayOn !== undefined;
         if (!fromBook) {
             // 1. Almera: "How can I help?" sets %waterfall_quest = 1 (almera.rs2:14).
             if (needsAlmeraTravel(pos(), !!s.sdk.findNearbyNpc(/^almera$/i))) {
@@ -947,97 +978,106 @@ try {
         };
 
         const useLooseRailing = opts.looseRailing ?? (!!opts.protectMelee && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) > 0);
-        if (fromBook && inBox(2499, 3140, 2555, 3191) && pos()?.level === 0) {
-            await walkMazeLeg('maze resume', 2533, 3156, 2);
-        } else if (useLooseRailing) {
-            await walkKhazardDirect('maze in direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2533, z: 3156, tol: 2 }]);
+        // The pebble in the pack opens the tomb: no way to Golrie.
+        if (wayOn === 'tomb') {
+            if (prayerMax() >= 43 && prayerPoints() < WATERFALL_TOMB_PRAYER) await rechargeAtAltar('tomb');
+            const there = await goTo(s, await getWorld(), { ...RUNE_DROP_TILE, level: 0 }, accountOf(s));
+            if (!there.ok) await fail(`walk to Glarial's tombstone: ${there.detail}`);
         } else {
-            await walk('maze in entry', [[2502, 3191, 1]]);
-            await walkMazeLeg('maze in', 2533, 3156, 2);
-        }
-        const inCellar = () => (pos()?.worldZ ?? 0) > 9500 && (pos()?.worldZ ?? 0) < 9600;
-        await climb('gnome cellar down', 2533, 3155, /climb-down/i, inCellar);
-        await walk('golrie crate', [[LOC.golrieCrate.x, LOC.golrieCrate.z, 1]]);
-        await step('golrie crate', () => opLoc(LOC.golrieCrate), () => has(ITEM.golrieKey), 40, 3);
-        milestone(3);
-        const inGolrieRoom = () => inBox(2502, 9576, 2523, 9593);
-        // The key only opens the gate from its own tile row (check_axis: z 9575), so stand south of it first; the key
-        // script is p_delay(3) and a door move, about 5 ticks.
-        if (!has(ITEM.golrieKey)) await fail('no Golrie key after the crate');
-        await walkMazeLeg('golrie gate', 2515, 9574, 0);
-        await step('golrie gate', async () => {
-            if (!near(2515, 9574, 0)) await s.direct({ type: 'walkTo', x: 2515, z: 9574, running: true, reason: 'SDK' });
-            await useOnLoc(ITEM.golrieKey, LOC.golrieGate);
-        }, inGolrieRoom, 10, 6);
-        // golrie.rs2 closes the dialogue for p_delay(2) when he takes the key, then talks again: wait for his last line,
-        // or for 5 shut ticks, so the gate click does not land inside that gap.
-        let golrieShut = 0;
-        const gotPebble = () => {
-            golrieShut = dialogOpen() ? 0 : golrieShut + 1;
-            return has(ITEM.pebble) && !has(ITEM.golrieKey) && ((sawText(/take care golrie/i) && !dialogOpen()) || golrieShut >= 5);
-        };
-        const golrieBursts = [
-            { when: /is your name golrie/i, tokens: ['R', 'R', 'R', 'R'] as readonly WaterfallBurstToken[] },
-            { when: /could i take this old pebble/i, tokens: ['R', 'R'] as readonly WaterfallBurstToken[] },
-            { when: /thanks a lot for the key/i, tokens: ['R'] as readonly WaterfallBurstToken[] },
-        ];
-        await step('Golrie', async () => {
-            const g = s.sdk.findNearbyNpc(/^golrie$/i);
-            if (g) await s.direct({ type: 'interactNpc', npcIndex: g.index, optionIndex: g.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            await converse([], gotPebble, 40, golrieBursts);
-        }, gotPebble, 3, 3);
-        await step('gate out', () => opLoc(LOC.golrieGate), () => inCellar() && !inGolrieRoom(), 15, 3);
-        await walk('cellar ladder', [[2533, 9556, 2]]);
-        await climb('gnome cellar up', 2533, 9555, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
+            if (fromBook && inBox(2499, 3140, 2555, 3191) && pos()?.level === 0) {
+                await walkMazeLeg('maze resume', 2533, 3156, 2);
+            } else if (useLooseRailing) {
+                await walkKhazardDirect('maze in direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2533, z: 3156, tol: 2 }]);
+            } else {
+                await walk('maze in entry', [[2502, 3191, 1]]);
+                await walkMazeLeg('maze in', 2533, 3156, 2);
+            }
+            const inCellar = () => (pos()?.worldZ ?? 0) > 9500 && (pos()?.worldZ ?? 0) < 9600;
+            await climb('gnome cellar down', 2533, 3155, /climb-down/i, inCellar);
+            await walk('golrie crate', [[LOC.golrieCrate.x, LOC.golrieCrate.z, 1]]);
+            await step('golrie crate', () => opLoc(LOC.golrieCrate), () => has(ITEM.golrieKey), 40, 3);
+            milestone(3);
+            const inGolrieRoom = () => inBox(2502, 9576, 2523, 9593);
+            // The key only opens the gate from its own tile row (check_axis: z 9575), so stand south of it first; the key
+            // script is p_delay(3) and a door move, about 5 ticks.
+            if (!has(ITEM.golrieKey)) await fail('no Golrie key after the crate');
+            await walkMazeLeg('golrie gate', 2515, 9574, 0);
+            await step('golrie gate', async () => {
+                if (!near(2515, 9574, 0)) await s.direct({ type: 'walkTo', x: 2515, z: 9574, running: true, reason: 'SDK' });
+                await useOnLoc(ITEM.golrieKey, LOC.golrieGate);
+            }, inGolrieRoom, 10, 6);
+            // golrie.rs2 closes the dialogue for p_delay(2) when he takes the key, then talks again: wait for his last line,
+            // or for 5 shut ticks, so the gate click does not land inside that gap.
+            let golrieShut = 0;
+            const gotPebble = () => {
+                golrieShut = dialogOpen() ? 0 : golrieShut + 1;
+                return has(ITEM.pebble) && !has(ITEM.golrieKey) && ((sawText(/take care golrie/i) && !dialogOpen()) || golrieShut >= 5);
+            };
+            const golrieBursts = [
+                { when: /is your name golrie/i, tokens: ['R', 'R', 'R', 'R'] as readonly WaterfallBurstToken[] },
+                { when: /could i take this old pebble/i, tokens: ['R', 'R'] as readonly WaterfallBurstToken[] },
+                { when: /thanks a lot for the key/i, tokens: ['R'] as readonly WaterfallBurstToken[] },
+            ];
+            await step('Golrie', async () => {
+                const g = s.sdk.findNearbyNpc(/^golrie$/i);
+                if (g) await s.direct({ type: 'interactNpc', npcIndex: g.index, optionIndex: g.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+                // Golrie walks about, and a talk that finds him gone opens no page: click again, and wait no 40 ticks for it.
+                if (!await waitUntil(s, () => dialogOpen() || gotPebble() || died, { timeoutTicks: 8 })) return;
+                await converse([], gotPebble, 40, golrieBursts);
+            }, gotPebble, 3, 6);
+            await step('gate out', () => opLoc(LOC.golrieGate), () => inCellar() && !inGolrieRoom(), 15, 3);
+            await walk('cellar ladder', [[2533, 9556, 2]]);
+            await climb('gnome cellar up', 2533, 9555, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
 
-        // 4. Glarial's tombstone: runes are refused in the tomb (quest_waterfall.rs2:70), so they wait on the ground
-        // (300-tick drop timer). The pebble opens the tomb and sets 4.
-        // Starting Tree Gnome Village with King Bolren (king_bolren.rs2:8-35) teleports directly outside the maze
-        // to (2504,3191) via @elkoy_leavemaze_initial, cutting both the Waterfall maze exit and Tree Gnome Village's walk-in.
-        let bolrenExited = false;
-        const treeState = questFlags((s as any).client)?.find(f => f.name === 'Tree Gnome Village')?.state;
-        if (canUseBolrenMazeExit(opts.bolrenExit, MIGHTY, treeState)) {
-            await walkMazeLeg('to loose railing', 2515, 3160, 0);
-            await squeezeRailing(true);
-            await walkMazeLeg('to bolren mid', 2529, 3165, 3);
-            await walkMazeLeg('to bolren', 2542, 3171, 3);
-            for (let i = 0; i < 3 && !bolrenExited && !died; i++) {
-                await guard('bolren exit');
-                const b = s.sdk.findNearbyNpc(/^king bolren$/i);
-                if (!b) break;
-                await s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: b.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-                await waitUntil(s, () => dialogOpen() || near(2504, 3191, 8) || died, { timeoutTicks: 10 });
-                if (i === 0 && dialogOpen()) {
-                    const drain = sendWaterfallDialogBurst(s, WATERFALL_BOLREN_START_PLAN);
-                    if (drain > 0) await waitUntil(s, () => near(2504, 3191, 8) || died, { timeoutTicks: drain + 3 });
+            // 4. Glarial's tombstone: runes are refused in the tomb (quest_waterfall.rs2:70), so they wait on the ground
+            // (300-tick drop timer). The pebble opens the tomb and sets 4.
+            // Starting Tree Gnome Village with King Bolren (king_bolren.rs2:8-35) teleports directly outside the maze
+            // to (2504,3191) via @elkoy_leavemaze_initial, cutting both the Waterfall maze exit and Tree Gnome Village's walk-in.
+            let bolrenExited = false;
+            const treeState = questFlags((s as any).client)?.find(f => f.name === 'Tree Gnome Village')?.state;
+            if (canUseBolrenMazeExit(opts.bolrenExit, MIGHTY, treeState)) {
+                await walkMazeLeg('to loose railing', 2515, 3160, 0);
+                await squeezeRailing(true);
+                await walkMazeLeg('to bolren mid', 2529, 3165, 3);
+                await walkMazeLeg('to bolren', 2542, 3171, 3);
+                for (let i = 0; i < 3 && !bolrenExited && !died; i++) {
+                    await guard('bolren exit');
+                    const b = s.sdk.findNearbyNpc(/^king bolren$/i);
+                    if (!b) break;
+                    await s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: b.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+                    await waitUntil(s, () => dialogOpen() || near(2504, 3191, 8) || died, { timeoutTicks: 10 });
+                    if (i === 0 && dialogOpen()) {
+                        const drain = sendWaterfallDialogBurst(s, WATERFALL_BOLREN_START_PLAN);
+                        if (drain > 0) await waitUntil(s, () => near(2504, 3191, 8) || died, { timeoutTicks: drain + 3 });
+                    }
+                    if (!near(2504, 3191, 8)) {
+                        await converse([/can i help at all/i, /i would be glad to help/i], () => near(2504, 3191, 8), 45);
+                    }
+                    if (near(2504, 3191, 8)) bolrenExited = true;
                 }
-                if (!near(2504, 3191, 8)) {
-                    await converse([/can i help at all/i, /i would be glad to help/i], () => near(2504, 3191, 8), 45);
+                if (bolrenExited) {
+                    if (dialogOpen()) void s.sdk.sendClickDialog(0);
+                    console.log(`MILESTONE bolren-exit ${T()} ${prayerHp()}`);
                 }
-                if (near(2504, 3191, 8)) bolrenExited = true;
             }
-            if (bolrenExited) {
-                if (dialogOpen()) void s.sdk.sendClickDialog(0);
-                console.log(`MILESTONE bolren-exit ${T()} ${prayerHp()}`);
+            if (useLooseRailing) {
+                const altarStop = prayerPoints() < Math.min(WATERFALL_TOMB_PRAYER, prayerMax() - 4);
+                // The East Ardougne altar is 34 tiles off the way north.
+                if (altarStop) {
+                    await walkKhazardDirect('maze out altar', [{ x: 2561, z: 3242, tol: 4 }]);
+                    await rechargeAtAltar('tomb');
+                }
+                await walkKhazardDirect('maze out direct', [...(altarStop ? [] : [{ x: 2561, z: 3242, tol: 4 }]), { x: 2557, z: 3444, tol: 2 }]);
+            } else {
+                if (!bolrenExited) await walkMazeLeg('maze out exit', 2502, 3191, 1);
+                await walk('maze out', [[2557, 3444, 2]]);
             }
-        }
-        if (useLooseRailing) {
-            const altarStop = prayerPoints() < Math.min(WATERFALL_TOMB_PRAYER, prayerMax() - 4);
-            // The East Ardougne altar is 34 tiles off the way north.
-            if (altarStop) {
-                await walkKhazardDirect('maze out altar', [{ x: 2561, z: 3242, tol: 4 }]);
-                await rechargeAtAltar('tomb');
-            }
-            await walkKhazardDirect('maze out direct', [...(altarStop ? [] : [{ x: 2561, z: 3242, tol: 4 }]), { x: 2557, z: 3444, tol: 2 }]);
-        } else {
-            if (!bolrenExited) await walkMazeLeg('maze out exit', 2502, 3191, 1);
-            await walk('maze out', [[2557, 3444, 2]]);
         }
         // All three stacks in one tick (the server takes 5 inputs per tick); bot.dropItem cost about 15 idle ticks here.
         for (const w of [...s.sdk.getEquipment()].filter(e => tombBanned(e.name))) {
             if (!(await s.bot.unequipItem(w)).success) await fail(`cannot take off ${w.name} for the tomb`);
         }
-        const tombHoldIds = [...new Set([...RUNES, ...(opts.tombHoldIds ?? []), ...inv().filter(x => tombBanned(x.name)).map(x => x.id)])];
+        const tombHoldIds = [...new Set([...PILLAR_RUNES, ...(opts.tombHoldIds ?? []), ...inv().filter(x => tombBanned(x.name)).map(x => x.id)])];
         const tombTargetCount = new Map(tombHoldIds.map(id => [id, RUNES.includes(id) ? 6 : Math.max(1, cnt(id))]));
         if (!MIGHTY) {
             let prevPos = '';
@@ -1059,9 +1099,15 @@ try {
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
         const tombFrom = T();
+        // Steady through the tomb: a pulse is off between the attacks, and two moss giants together hit 10 of 10 Hitpoints.
+        const tombCover = canPfm() && prayerPoints() >= TOMB_STEADY_PRAYER && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
         hpFloorOf(s)?.configure({ plannedLowHp: () => tombGoesOn(st(), hasPlainFood(inv())) });
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
+        const searchChest = async () => {
+            const open = chestLoc(LOC.chestOpen);
+            if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
+        };
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
@@ -1071,12 +1117,14 @@ try {
                 await opLoc({ id: shut.id, x: shut.x, z: shut.z }, opIndex(shut, /open/i));
                 await waitUntil(s, () => !!chestLoc(LOC.chestOpen) || died, { timeoutTicks: 25 });
             }
-            const open = chestLoc(LOC.chestOpen);
-            if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
+            await searchChest();
         }, () => has(ITEM.amulet), 10, 5);
+        const spareFrom = T(), spare = await takeSpareAmulet(s, searchChest, () => died);
+        console.log(`WARN second amulet ${spare ? 'taken' : 'not taken'} in ${T() - spareFrom} ticks`);
         await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
+        tombCover?.release();
         console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
@@ -1098,14 +1146,15 @@ try {
     }
 
     // 6. Key from the crate in the east room, through the fire giant room, key on the puzzle-room door sets 6.
-    if (!has(ITEM.baxKey)) {
+    // Steady from the ledge door to the puzzle room: a pulse of the guard is off between the attacks, and a connection that
+    // ends then leaves 10 Hitpoints with no prayer between the skeletons (a death at 2580,9876). The hall takes about 45
+    // ticks and a fifth of a point for each. The search of the crate also holds the prayer buttons for 2 ticks.
+    const coverHall = (): void => { if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
+    if (!inRoom) coverHall();
+    if (!inRoom && !has(ITEM.baxKey)) {
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        // The search of the crate holds the prayer buttons for 2 ticks, and the skeletons of the room hit for 5 of 10.
-        const crateCover = canPfm() && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
-        try {
-            await dash('falls crate', [[2589, 9887]]);
-            await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
-        } finally { crateCover?.release(); }
+        await dash('falls crate', [[2589, 9887]]);
+        await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
     // shut by a closed large double door (loc 1516/1519 at 2564-2565,9881, maps/m40_154.jm2). The SDK collision masks
@@ -1155,10 +1204,11 @@ try {
         recharges++;
         await rechargeAtAltar('door');
         await enterFalls();
+        coverHall();
         await dash('return with key', [approachDoor]);
     };
-    await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
-    for (;;) {
+    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
+    while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();
             continue;
@@ -1171,7 +1221,7 @@ try {
         if (!reserveLow()) break;
         await restoreAndReturn();
     }
-    crossing = true;
+    crossing = !inRoom;
     // Shield: in single-way combat no NPC attacks a player that another NPC attacked in the last 8 ticks
     // (npc_check_notcombat, npc_combat.rs2:382-391). The run from here to the 1-wide corridor (2568,9891) takes about
     // 6 ticks. So the bot starts it on the tick after a hit from a spider or rat, never with no shield when one can be
@@ -1182,16 +1232,16 @@ try {
     const usePfm = (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && prayerPoints() >= WATERFALL_CROSS_PRAYER;
     // A giant can still target the player through the puzzle door. Keep the
     // guard focused on melee through both crossings until the falls exit.
-    if (usePfm) {
-        if (process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
-        else await setPfm(true);
+    if (usePfm && !inRoom) {
+        coverHall();
+        if (process.env.PRAYER_GUARD === '0') await setPfm(true);
         if (!await waitUntil(s, pfmOn, { timeoutTicks: 4 })) {
             await leaveHall();
             await fail('unconfirmed melee protection before the giant room');
         }
     }
     let shieldWait = 0;
-    if (!usePfm) {
+    if (!usePfm && !inRoom) {
         for (; shieldWait < 12 && !shieldHit() && !died; shieldWait++) { await guard('shield'); await waitTicks(s, 1); }
     }
     await topUp('top up', FOOD.crossAt);
@@ -1201,7 +1251,7 @@ try {
     let prevAt = '';
     let keySent = -99;
     let rejected = 0;
-    for (let i = 0; i < 60 && !pastGiantDoor(); i++) {
+    for (let i = 0; i < 60 && !inRoom && !pastGiantDoor(); i++) {
         await guard('giant door');
         const at = `${pos()?.worldX},${pos()?.worldZ}`;
         still = at === prevAt ? still + 1 : 0;
@@ -1225,9 +1275,10 @@ try {
     if (rejected) console.log(`WARN giant door walk rejected ${rejected} times`);
     crossing = false;
     await guard('giant door');
-    if (!pastGiantDoor()) await fail('step giant door');
-    const inPuzzle = () => inBox(2561, 9902, 2570, 9917);
-    await step('puzzle door', () => useOnLoc(ITEM.baxKey, LOC.puzzleDoor), inPuzzle, 15, 4);
+    if (!inRoom && !pastGiantDoor()) await fail('step giant door');
+    const inPuzzle = () => inBox(...WATERFALL_PUZZLE_ROOM), raised = () => inBox(...WATERFALL_RAISED_ROOM);
+    // From stage 8 the key brings the player to the raised floor (quest_waterfall.rs2 [oplocu,baxtorian_door_2_waterfall_quest]).
+    if (!inRoom) await step('puzzle door', () => useOnLoc(ITEM.baxKey, LOC.puzzleDoor), from === 8 ? raised : inPuzzle, 15, 4);
     if (usePfm && !giantCover) await setPfm(false);
     // The puzzle room has no monster. Each tick with the prayer on takes a fifth of a point.
     giantCover?.release();
@@ -1237,7 +1288,9 @@ try {
     // 7. One rune of each type on each pillar; every use deletes one rune, a repeat only prints "You remember".
     const placed = new Map<number, number>(RUNES.map(id => [id, 0]));
     for (const [px, pz] of PILLARS) {
-        for (const id of RUNES) {
+        for (const id of PILLAR_RUNES) {
+            // The room was entered with six of each rune, so an empty stack has served each pillar.
+            if (inRoom && !has(id)) { placed.set(id, placed.get(id)! + 1); continue; }
             const before = cnt(id);
             const puff0 = msgCount(/disappears in a puff/i);
             const seen0 = msgCount(/remember putting that type/i);
@@ -1249,11 +1302,13 @@ try {
     }
     // A short pillar set makes the statue drop a boulder for 20 damage (quest_waterfall.rs2:435): never risk it. The pack
     // can hold more runes than the pillars take (the tutorial's 25 air runes when the kit was never banked).
-    if (RUNES.some(id => placed.get(id)! < PILLARS.length)) await fail(`pillar runes placed: ${RUNES.map(id => placed.get(id)).join('/')} of ${PILLARS.length}`);
+    if (PILLAR_RUNES.some(id => placed.get(id)! < PILLARS.length)) await fail(`pillar runes placed: ${RUNES.map(id => placed.get(id)).join('/')} of ${PILLARS.length}`);
 
     // 8. Amulet on Glarial's statue raises the floor (teleport to 2603,9914) and sets 8.
-    const raised = () => inBox(2598, 9895, 2610, 9920);
-    await step('statue', () => useOnLoc(ITEM.amulet, LOC.statue), raised, 15, 3);
+    if (from !== 8) {
+        await packAmulet(s);
+        await step('statue', () => useOnLoc(ITEM.amulet, LOC.statue), raised, 15, inRoom ? 1 : 3);
+    }
     milestone(8);
 
     // 10. Urn on the chalice (never op1: that floods the cavern). The reward queue sets 10 and grants the XP.

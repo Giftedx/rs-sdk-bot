@@ -2796,6 +2796,48 @@ test('runPickpockets eats without a 3-tick post-eat rest and dispatches pickpock
     }
 });
 
+test('runPickpockets rests with no food when the caller asks for it, and stops when not', async () => {
+    const p = pocketProfs.find(x => x.name === 'man')!;
+    const run = async (rest: boolean) => {
+        let tick = 0, xp = 0, coins = 0, revision = 0, pickTick = -1;
+        const messages: any[] = [], listeners = new Set<() => void>();
+        const pack = () => coins > 0 ? [{ id: 995, count: coins, slot: 1, optionsWithIndex: [] }] : [];
+        const hp = () => tick < 50 ? 4 : 5;
+        const s: any = {
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+            sdk: {
+                getInventory: pack,
+                getSkill: (name: string) => ({ level: name === 'Hitpoints' ? hp() : 99, baseLevel: 99 }),
+                getSkillXp: () => xp,
+                getState: () => ({
+                    player: { lifeId: 1, worldX: 3200, worldZ: 3200, level: 0, combat: { inCombat: false } },
+                    inventory: pack(),
+                    gameMessages: messages,
+                    nearbyNpcs: [{ id: p.npcs[0], index: 4, distance: 1, inCombat: false, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] }],
+                }),
+                sendInteractNpc: async () => {
+                    pickTick = tick;
+                    xp += p.xp;
+                    coins += 3;
+                    messages.push({ text: `You pick the ${p.pocket}.`, tick, observationId: ++revision });
+                    return { success: true };
+                },
+            },
+            bot: { dismissBlockingUI: async () => {} },
+        };
+        const timer = setInterval(() => { tick++; for (const f of [...listeners]) f(); }, 1);
+        try {
+            return { res: await runPickpockets(s, p, { ...pocketOpts, food: 0, eatAt: 3, hpFloor: 3, rest }), pickTick };
+        } finally { clearInterval(timer); }
+    };
+    const rested = await run(true);
+    expect(rested.res).toMatchObject({ ok: true, successes: 1 });
+    expect(rested.pickTick).toBeGreaterThanOrEqual(50);
+    await expect(run(false)).rejects.toThrow('pickpocket entry state/level/health missing');
+});
+
 // opts.bankCoins starts the bank with coins the run can withdraw; opts.noted adds a noted lobster, which sends the run
 // to the bank first.
 // opts.pace is the ticks between two answers of the server: a crowd that takes the knight.

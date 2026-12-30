@@ -158,11 +158,16 @@ export function observeSpecialAttackInputDelay(s: SpecObservableSession, now?: n
  return st.delayedUntilInputTick;
 }
 
+/** More than the longest delay of an item or a special attack (opHeldActionInputDelay) with the carry of its tick. */
+const MAX_INPUT_DELAY_TICKS=10;
 export function isInputDelayed(s:SpecObservableSession,now?:number):boolean{
  const t=now??(typeof s.tick==='function'?s.tick():undefined);
  if(t===undefined)return false;
  observeSpecialAttackInputDelay(s,t);
- return t<getDelayedUntilInputTick(s);
+ const left=getDelayedUntilInputTick(s)-t;
+ // No item holds the player this long, so the record is wrong. It must not hold back the inputs of the session.
+ if(left>MAX_INPUT_DELAY_TICKS){getOrCreateDelayState(s).delayedUntilInputTick=-Infinity;return false;}
+ return left>0;
 }
 
 export function recordOpHeldInputDelay(s:object,now:number,delayTicks:number):number{
@@ -269,8 +274,8 @@ export const cowFoodIds=():number[]=>COW_FOOD_ROOTS.flatMap(n=>foodStages(objIdB
 // Food that no eater may take. The cooked rabbit heals 5 and is the item of the lazy guard in Regicide: an eater takes the
 // first fitting food in slot order, and without the rabbit the guard keeps the catapult shut (quest_regicide.rs2:500-503).
 // The equa leaves heal 1 and season the chompy: the Hitpoints floor ate them beside 9 fish, and the walk to a shop for new
-// ones took 200 ticks (hosted run 52320048778 seeds 8 and 9).
-const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit','equa_leaves']);
+// ones took 200 ticks (hosted run 52320048778 seeds 8 and 9). The toad's legs are for the Agility potion of Tai Bwo Wannai Trio.
+const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit','equa_leaves','toads_legs']);
 
 export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  if(definitions)return definitions;

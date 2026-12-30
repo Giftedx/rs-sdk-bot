@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
-import { ARENA_RETRIGGER_TICKS, arenaPostKillDialog } from '../generated/quest-arena';
-import { bfsNextPlatform } from './tbwt-agility-potion';
+import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog, arenaSteady } from '../generated/quest-arena';
+import { bfsNextPlatform, idlePlatform } from './tbwt-agility-potion';
 
 // Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
 // ticks while Bouncer held the fight.
@@ -14,6 +14,12 @@ test('the arena fight leaves General Khazard alone until he holds the fight', ()
     expect(arenaFoe(facing(khazard, bouncer), bouncer.index)).toBe(khazard);
     expect(arenaFoe(facing(bouncer), bouncer.index)).toBe(bouncer);
     expect(arenaFoe(facing())).toBeNull();
+});
+
+test('too few prayer points send the arena entry to the altar, and never from the floor or a cell', () => {
+    expect([7, 24, 25, 47].map(points => arenaAltarFirst(points, 47, false))).toEqual([true, true, false, false]);
+    expect(arenaAltarFirst(7, 47, true)).toBe(false);
+    expect(arenaAltarFirst(20, 20, false)).toBe(false);
 });
 
 test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {
@@ -74,4 +80,16 @@ test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER
     expect(arenaPostKillDialog(true, false)).toBe(true);
     expect(ARENA_RETRIGGER_TICKS).toBeGreaterThanOrEqual(10);
     expect(ARENA_RETRIGGER_TICKS).toBeLessThanOrEqual(15);
+});
+
+test('an idle player leaves a platform whose ways out are all traps or handholds, and stays beside the centre', () => {
+    // 0,2 has a handhold to 0,1, floor spikes to 0,3 and no bridge to 1,2.
+    expect(idlePlatform(0, 2)).toEqual({ nx: 0, nz: 1 });
+    expect(idlePlatform(0, 2, new Set(['0,1-0,2']))).toEqual({ nx: 0, nz: 3 });
+    for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) expect(!!idlePlatform(x, z)).toBe(Math.abs(x - 2) + Math.abs(z - 2) >= 2);
+});
+
+test('the prayer stays on in the ogre fight while the points also pay for the other two', () => {
+    expect([32, 33, 47].map(points => arenaSteady('ogre', points))).toEqual([false, true, true]);
+    expect([arenaSteady('scorpion', 47), arenaSteady('bouncer', 47)]).toEqual([false, false]);
 });

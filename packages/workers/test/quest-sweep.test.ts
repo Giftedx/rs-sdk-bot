@@ -275,9 +275,10 @@ test('Scorpion C preserves unknown reachability for SDK observations without tha
 });
 
 test('only a started Black Knight journal selects the Amik return',()=>{
- expect(returnToAmik('blackknight','started')).toBe(true);
- for(const state of ['not started','unknown','complete'])expect(returnToAmik('blackknight',state)).toBe(false);
- expect(returnToAmik('priest','started')).toBe(false);
+ expect(returnToAmik('blackknight','started',3)).toBe(true);
+ for(const stage of [1,2,undefined])expect(returnToAmik('blackknight','started',stage)).toBe(false);
+ for(const state of ['not started','unknown','complete'])expect(returnToAmik('blackknight',state,3)).toBe(false);
+ expect(returnToAmik('priest','started',3)).toBe(false);
 });
 
 test('Amik return observes travel, both stairs and completion, or quotes his refusal',async()=>{
@@ -635,7 +636,7 @@ test('Totem customs crossing requires the paid fare and observed mainland landin
  }) as typeof import('../../core/src/walk').walkRoute;
  await totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route);
  expect(coins).toBe(30);expect(position.x).toBeLessThan(2745);
- coins=29;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('missing fare');
+ coins=29;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('has 29 coins: missing 995:30');
  coins=60;land=false;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('arrival/fare unobserved');
 });
 
@@ -2920,7 +2921,17 @@ test('a quest that boards the Entrana ship banks every pack row it does not use'
     expect(bareDeposits('zanaris', pack, need, food, tradeable)).toEqual([1331, 841, 882, 1387]);
 });
 
-import {shopCoinTake} from '../src/quest/sweep';
+test('the runes of Waterfall come from a shop, not one by one from a spawn',()=>{
+ const plan=questGatherPlan('waterfall',[{id:556,count:6},{id:555,count:6}],{x:3221,z:3219,level:0},()=>Infinity);
+ expect(plan.gathers).toEqual([]);
+ expect(plan.still).toEqual([{id:556,count:6},{id:555,count:6}]);
+});
+import {shopCoinTake,shortCoins} from '../src/quest/sweep';
+test('a sweep with no shop to pay asks for the fares only',()=>{
+ expect(shortCoins(120,60,0)).toBe(60);
+ expect(shortCoins(120,60,1)).toBe(120);
+ expect(shortCoins(60,60,0)).toBe(60);
+});
 test('the shop money of a pass comes on top of the coins the quest itself asks for',()=>{
  // Practice: Merlin's Crystal asks 500 coins; bread and a tinderbox cost 13. The pass took 500, paid 13 and failed its own check.
  expect(shopCoinTake(13,0,500,500)).toBe(13);
@@ -4613,6 +4624,62 @@ test('a melee kill gather wields the best melee weapon owned, unless the account
  // A staff and a bow are no melee weapon; a plan with no melee kill takes nothing.
  expect(armMeleeKills(plan(),[{id:1387,count:1},{id:841,count:1}],[],maxed)).toBeUndefined();
  expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
+});
+
+test('a kit with no free slot leaves the extra kill weapon in the bank when a melee weapon is worn', async () => {
+ const {armMeleeKills,leaveKillWeapon}=await import('../src/quest/sweep-plan');
+ type Gather=Parameters<typeof armMeleeKills>[0][number];
+ const maxed=()=>99;
+ // Eadgar's Ruse: the account wears Excalibur (35), and the banked rune axe (1359) rates higher for the five chickens.
+ const plan=()=>{
+  const gathers:Gather[]=[{id:2138,count:5,how:'kill'}];
+  expect(armMeleeKills(gathers,[{id:1359,count:1}],[{id:35,count:1}],maxed)).toBe(1359);
+  return {gathers,withdraw:[{id:954,count:1},{id:1359,count:1}]};
+ };
+ const armed=plan();
+ expect(leaveKillWeapon(armed.gathers,armed.withdraw,1359,[{id:35,count:1}],maxed)).toBe(true);
+ expect(armed.withdraw).toEqual([{id:954,count:1}]);
+ expect(armed.gathers[0]!.weapon).toBeUndefined();
+ // A worn staff does not kill by hand: the weapon stays in the kit.
+ const mage=plan();
+ expect(leaveKillWeapon(mage.gathers,mage.withdraw,1359,[{id:1387,count:1}],maxed)).toBe(false);
+ expect(mage.withdraw).toHaveLength(2);
+ expect(mage.gathers[0]!.weapon).toBe(1359);
+});
+
+test('each quest kit that fills the pack has an item to leave when one slot is short', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const {trimTeleRuneAdds}=await import('../src/quest/sweep');
+ type Item={id:number;count:number};
+ type Kit={need:number[];extra:Item[];tele?:Item[]};
+ const LAW=563,AIR=556,FIRE=554;
+ // The kits with at most two free slots in the whole route: the quest items, the rest of the withdrawal and the teleport runes in it.
+ const kits:Record<string,Kit>={
+  eadgar:{need:[2015,1511,1947,590,233,227,207,946,2114],extra:[{id:333,count:3}],tele:[{id:LAW,count:3},{id:AIR,count:6}]},
+  demon:{need:[526],extra:[],tele:[{id:LAW,count:2},{id:FIRE,count:2},{id:AIR,count:3}]},
+  priestperil:{need:[1925,1436],extra:[{id:333,count:1}],tele:[{id:LAW,count:3},{id:AIR,count:9},{id:FIRE,count:3}]},
+  hauntedmine:{need:[560,562],extra:[{id:385,count:21}]},
+  dragon:{need:[2347,995,1265,1925],extra:[],tele:[{id:LAW,count:7},{id:AIR,count:21}]},
+  ikov:{need:[33,946,225],extra:[{id:329,count:2}],tele:[{id:LAW,count:2},{id:AIR,count:8}]},
+  regicide:{need:[884,954,841,590,233,1931,3211,1759,1409],extra:[{id:329,count:6},{id:333,count:2}],tele:[{id:LAW,count:5},{id:AIR,count:3}]},
+  crest:{need:[2365,1603,175],extra:[{id:385,count:12}],tele:[{id:LAW,count:8}]},
+ };
+ for(const [quest,{need:ids,extra,tele=[]}] of Object.entries(kits)){
+  const need=new Map(ids.map((id)=>[id,1]));
+  const kit=():Item[]=>[...ids.map((id)=>({id,count:1})),...extra,...tele].map((i)=>({...i}));
+  const fight=plan.fightMeals(quest,99);
+  const food=plan.sturdyFoodTrim(kit(),need,fight,99,99);
+  const less=plan.fightMealTrim(kit(),need,fight,'input capacity short: free 24, required 25');
+  const runes=trimTeleRuneAdds(kit(),tele);
+  expect([quest,food.length+runes.length>0||less!==undefined]).toEqual([quest,true]);
+  // The items that the quest itself names stay.
+  expect([...food,...runes].some((i)=>need.has(i.id))).toBe(false);
+ }
+ const sharks=[{id:560,count:22},{id:385,count:21}];
+ const short=(free:number,required:number)=>plan.fightMealTrim(sharks,new Map(),9,`input capacity short: free ${free}, required ${required}`);
+ expect(short(24,25)).toEqual([{id:560,count:22},{id:385,count:20}]);
+ expect(short(24,27)).toBeUndefined();
+ expect(plan.fightMealTrim([{id:385,count:5}],new Map(),9,'input capacity short: free 24, required 25')).toBeUndefined();
 });
 
 test('a bare quest takes off the weapon that its kill gather wielded', async () => {

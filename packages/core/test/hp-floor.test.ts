@@ -664,6 +664,37 @@ test('escape wields an inventory elemental staff before casting teleport, and su
     c.floor.stop();
 });
 
+test('a script that resumes goes on after the teleport: no stop, no refused walk and no second escape', async () => {
+    const { nativeTeleport } = await import('../src/magic-data');
+    const { componentId } = await import('../src/logout');
+    const camelot = componentId(nativeTeleport('camelot').component);
+    // The server drops the first `lost` casts.
+    for (const [resumes, lost] of [[true, 0], [true, 1], [false, 0]] as const) {
+        let casts = 0;
+        const f = world({ hp: 99, max: 99, inventory: [{ id: 556, slot: 0, count: 5, name: 'Air rune' }, { id: 563, slot: 1, count: 1, name: 'Law rune' }] });
+        const read = f.s.sdk.getState;
+        f.s.sdk.getState = () => { const st = read(); st.skills[1] = { name: 'Magic', level: 45, baseLevel: 45 }; return st; };
+        const send = f.s.direct;
+        f.s.direct = async (a: any) => {
+            if (a.type === 'clickComponent' && a.componentId === camelot && casts++ >= lost) { f.w.x = 2757; f.w.z = 3477; f.w.npcs = []; return { success: true }; }
+            return send(a);
+        };
+        let taken = 0;
+        const { floor, lines, stops } = start(f.s, { resumes: () => resumes, takeOver: () => { taken++; } });
+        await Bun.sleep(20);
+        const step = async (n: number) => { for (let i = 0; i < n; i++) { f.advance(); await Bun.sleep(0); } };
+        await step(1);
+        f.w.npcs = [f.attacker()];
+        f.hit(60);
+        await step(4 + 6 * lost);
+        const walk = f.client.executeBotAction({ type: 'walkTo', x: 2760, z: 3480 });
+        await step(40);
+        expect([floor.stats().escapes, floor.escaping(), stops.length, taken, (walk as any).success, lines.filter(l => l.includes('resume')).length])
+            .toEqual(resumes ? [1, false, 0, 0, true, 1] : [1, true, 1, 1, false, 0]);
+        floor.stop();
+    }
+});
+
 test('quest-locked members teleports stay gated until completed and simWorn preserves non-weapon equipment', async () => {
     const { nativeTeleport } = await import('../src/magic-data');
     const { componentId } = await import('../src/logout');
@@ -840,6 +871,22 @@ test('plannedLowHp skips eating and escaping while tracking Hitpoints drops and 
     lowPlanned = false;
     advance(2);
     expect(w.eaten).toBe(1);
+    floor.stop();
+});
+
+test('a plan for low Hitpoints ends an escape that began before it', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 17, max: 17, inventory: [] });
+    let lowPlanned = false;
+    const { floor, stops } = start(s, { plannedLowHp: () => lowPlanned });
+    w.npcs = [attacker({ index: 3, id: 99010, combatLevel: 60 })];
+    advance(1);
+    hit(8);
+    advance(1);
+    expect(floor.escaping()).toBe(true);
+    lowPlanned = true;
+    advance(1);
+    expect(floor.escaping()).toBe(false);
+    expect(stops).toEqual([]);
     floor.stop();
 });
 
@@ -1128,6 +1175,27 @@ test('eats that a knockout drops never start an escape once the server carries t
     expect(jailed.eaten).toBeGreaterThan(0);
     // The same dropped eats with no jump still start the escape.
     expect(run(false).floor.escaping()).toBe(true);
+});
+
+test('a hit from before a dungeon ladder starts no escape above it (Glarial, 1 of 10 Hitpoints, no food)', () => {
+    const run = (z: number) => {
+        const { w, s, advance, hit } = world({ hp: 10, max: 10, inventory: [], at: { x: 2557, z: 9844 } });
+        let planned = true;
+        const { floor, lines } = start(s, { plannedLowHp: () => planned });
+        advance(2);
+        hit(9);
+        advance(2);
+        w.x = 2557; w.z = z;
+        advance(1);
+        planned = false;
+        advance(4);
+        const escapes = lines.filter(l => l.startsWith('HP_FLOOR escape ')).length;
+        floor.stop();
+        return escapes;
+    };
+    expect(run(3444)).toBe(0);
+    // A step inside the dungeon leaves nobody behind.
+    expect(run(9843)).toBe(1);
 });
 
 test('a job that ends on a hit goes on when a natural Hitpoint comes back', () => {

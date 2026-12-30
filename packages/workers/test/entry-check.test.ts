@@ -63,6 +63,12 @@ test('a poisoned account takes an owned dose, and with none the meals for the po
     expect(at({ hp: 80, poisoned: true, pack: [{ id: 179, count: 1 }] }).take).toEqual([]);
 });
 
+test('a pie and a pizza of the bank are meals', () => {
+    const PIE = 2327, PIZZA = 2293;
+    expect(at({ hp: 50, bank: [{ id: PIE, count: 1 }, { id: PIZZA, count: 1 }] }).take).toEqual([{ id: PIZZA, count: 1 }, { id: PIE, count: 1 }]);
+    expect(at({ hp: 50, pack: [{ id: PIE, count: 1 }, { id: PIZZA, count: 1 }, { id: PIZZA, count: 1 }] })).toEqual({ eatTo: 75, take: [], bankTrip: false });
+});
+
 test('the account goes to a bank for the meals only when it is low and the bank can hold some', () => {
     expect(at({ hp: 65 }).bankTrip).toBe(false);
     expect(at({ hp: 65, poisoned: true }).bankTrip).toBe(true);

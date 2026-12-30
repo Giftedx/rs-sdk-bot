@@ -15,7 +15,7 @@ import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_M
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
-import { FAVOUR_QUESTS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
+import { FAVOUR_COINS, FAVOUR_QUESTS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
@@ -23,7 +23,7 @@ import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
-import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_VARROCK_CASTS } from '../../packages/workers/src/quest/mm-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 
@@ -112,7 +112,7 @@ export interface RowStep {
     needsCoins?: number;
     /** The step farms coins for the rows' shop trips: it is skipped when the account owns this many. */
     skipIfCoins?: number;
-    /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps. */
+    /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps, or to its cost. */
     coins?: number;
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
@@ -299,6 +299,11 @@ const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> }
  *  at Lundail, and 38 there with 95 at Tutab cost 7,973. Lundail sells those that the rows up to Monkey Madness cast. The
  *  rows from there to magic-alch-lundail take 62, with 8 to spare. */
 export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
+/** The laws that such an order must bring to Monkey Madness: two runs cast 14 and 12 on the way, and 3 in it. A shelf with
+ *  fewer gets one logged-out wait (LAWS_MIN): the relog costs each open board 6 ticks, and a teleport of Heroes' Quest saves about 140. */
+export const TUTAB_CUT_LAWS_MIN = 15;
+/** Six hours logged out give 180 natures at Lundail. */
+export const NATURE_WAIT_TICKS = 54_000;
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
     const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
@@ -329,6 +334,13 @@ export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BAN
 export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: lundailBuyText(LUNDAIL_ROW_BUY),
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 25 },
+};
+/** The runes of the three teleports of Monkey Madness, for an account that comes to it with fewer. Without them the way out of
+ *  Ape Atoll is the tunnel of the skeletons, which kills an account at 37 hitpoints. An empty shelf gives the laws after 900
+ *  logged-out ticks. Behind the crossing no way leads to Lundail, so a started quest skips the trip. */
+const MM_LAW_STEP: RowStep = {
+    text: `scripts/route/lundail-laws.ts ${MM_VARROCK_CASTS} LAWS_MIN=${MM_VARROCK_CASTS} RUNES_HELD=554:${MM_VARROCK_CASTS},556:${3 * MM_VARROCK_CASTS}`,
+    quest: 'Monkey Madness', skipIfStarted: 'Monkey Madness', skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: MM_VARROCK_CASTS,
 };
 /**
  * A Lundail visit for the teleport laws of the quest rows from the Morytania chain to fishing-contest, for a run that
@@ -380,9 +392,12 @@ export const LAMP_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LA
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
+/** The laws after the scimitar trip: the Slayer row spends about 100, and the last quests lack none from 68 on. Tutab stands beside
+ *  Daga, so his laws cost coins and no trip. A trip to the Law altar for 25 laws takes 440 ticks. */
+export const SCIMITAR_TRIP_LAWS = 180;
 /** The scimitar of the cut slayer-scimitar. From Slayer 85 the XP left does not pay for its coins and the trip. */
 export const SLAYER_SCIMITAR_STEP: RowStep = {
-    text: 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1', extra: true, skipIfOwnedIds: [DRAGON_SCIMITAR, 1215, 1231, 5698], needsCoins: DRAGON_SCIMITAR_COINS,
+    text: `scripts/route/tutab-runes.ts LAWS=${SCIMITAR_TRIP_LAWS} SCIMITAR=1`, extra: true, skipIfOwnedIds: [DRAGON_SCIMITAR, 1215, 1231, 5698], needsCoins: DRAGON_SCIMITAR_COINS,
     needsQuests: ['Monkey Madness'], needsLevel: { skill: 'Attack', level: 60 }, skipAtLevel: { skill: 'Slayer', level: 85 },
 };
 /** One weapon poison for the dragon dagger of the Slayer row: extra, so the row passes without it. */
@@ -562,7 +577,8 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
 /** The holds that a cut of an order adds (ironman-schedule.ts ORDER_CUTS). */
 const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
     'forging-laws': [{ name: 'lawrune', count: 2, from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Lumbridge Teleport to the ring trip and Varrock Teleport to the anvil' }],
-    'tutab-laws': [{ name: 'lawrune', count: RUNECRAFT_LAWS, from: ['magic-alch-lundail'], until: 'rc-fire-yanille', why: 'the first trips of the Runecraft loop: the law shelf of the Magic Guild is often empty' }],
+    'tutab-laws': [{ name: 'lawrune', count: MM_VARROCK_CASTS, from: ['lundail-runes'], until: 'monkey-madness', why: 'the three teleports out of Monkey Madness: Tutab sells laws only after the first two' },
+        { name: 'lawrune', count: RUNECRAFT_LAWS, from: ['magic-alch-lundail'], until: 'rc-fire-yanille', why: 'the first trips of the Runecraft loop: the law shelf of the Magic Guild is often empty' }],
     'cook-late': [{ name: 'lawrune', count: 1, from: ['magic-alch-lundail'], until: 'cooks-assistant', why: "Lumbridge Teleport for late Cook's Assistant" }],
 };
 /** RUNE_HOLDS and the holds of `cuts`. */
@@ -679,9 +695,11 @@ export const KNIFE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spaw
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
 // (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
 // coins, banks both ropes and one for the Shilo Village fissure.
-export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1;
+// The same purchase takes 3 for the Slayer row: one stays with the fire giants of the Waterfall dungeon, and each entry of
+// the kalphite burrow takes one. Without them that row goes to Arhein in Catherby.
+export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1, SLAYER_ROPES = 3;
 export const DIG_ROPE_STEP: RowStep = {
-    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
+    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES + SLAYER_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES + SLAYER_ROPES} MAX_SPEND=200 FLOAT=200 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
     skipIfOwnedIds: [ROPE], skipIfOwnedMin: QUEST_ROPES,
 };
 // Betty (Port Sarim, 1,000 air runes) is on the glass row's way from Draynor to the monks. An account that comes with fewer
@@ -1850,9 +1868,10 @@ export const MAGIC_99_STEP: RowStep = {
 /** Superheat Item for the bars of the nails, with the coal of the Mining Guild from Mining 60. */
 const NAIL_CASTS = 'GUILD_COAL=1 STEEL_SUPERHEAT=1';
 /** Almera's house, over White Wolf Mountain with Protect from Melee and the six earth runes of the quest. Without the runes the
- *  sweep goes to Betty first, so the walk would be lost. With the Book on baxtorian the quest is past the house. */
+ *  sweep goes to Betty first, so the walk would be lost. With the Book on baxtorian the quest is past the house. The walk
+ *  passes the bank of Catherby. The coins there pay for the next runes after a death in Glarial's tomb. */
 export const ALMERA_WALK_STEP: RowStep = {
-    text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
+    text: 'scripts/aio-logistics.ts walk-to 2523 3495 0 --leave=995:20@2809,3440', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
 /** Roving Elves takes six laws with the cast to its bank. From four laws on it casts Camelot Teleport for the rest, about 50 ticks more in all.
@@ -1861,6 +1880,35 @@ const ROVING_RUNES_STEP: RowStep = {
     text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 4,
 };
+/** What a late quest takes from the stock: law runes, coins, other runes and the hitpoints of meals that its fights can take. */
+interface LateStock { laws: number; coins: number; heal: number; runes?: Readonly<Record<number, number>> }
+/** Casts that the router of a walk or a second try can take. */
+const LATE_SPARE_LAWS = 4;
+/** The laws and the runes of a visit from a full shelf cost about 2,000 coins. A dearer shelf fails the step, which names the coins. */
+const LATE_RUNE_COINS = 3_000;
+const CAKE_ID = 1891, CAKE_HEAL = 12, LUMBRIDGE_CAST = '563:2,556:6,557:2';
+/**
+ * One stock for all late quests, in front of the first (cut `late-stock`). A run ends its last board with no law rune, 1,536 to 3,676
+ * coins and what is left of its food (hosted probe 52661805609). No board is open, so the knights cost no score. Meals come back
+ * uneaten from most fights, so the stock holds those of the hardest fight and of one more. A start inside a quest makes no trip.
+ */
+function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: LateStock }[], lundail: boolean): RowStep[] {
+    const first = quests[0]!.steps.at(-1)!.quest!, sum = (of: (s: LateStock) => number) => quests.reduce((n, q) => n + of(q.stock), 0);
+    const runes: Record<number, number> = {};
+    for (const q of quests) for (const [id, n] of Object.entries(q.stock.runes ?? {})) runes[Number(id)] = (runes[Number(id)] ?? 0) + n;
+    const coins = sum(s => s.coins), laws = sum(s => s.laws) + LATE_SPARE_LAWS, heals = quests.map(q => q.stock.heal).sort((a, b) => b - a);
+    const cakes = Math.ceil(((heals[0] ?? 0) + (heals[1] ?? 0)) / CAKE_HEAL);
+    const once = { quest: first, skipIfStarted: first, extra: true } as const;
+    return [
+        { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS },
+        ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes} BANK_PACK=1`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
+        // With the cut `lundail-stock` Lundail first, by the lever beside the knights: 28 laws cost 1,563 coins on his full shelf of 250, the median of 88 live looks.
+        // The Guild had no law on 54 of 134 looks, and below about 700 laws it asks 240 coins each. It sells what Lundail lacks.
+        // The pack keeps the runes of the teleport to Lumbridge, on the way to the desert.
+        ...(lundail ? [{ text: `scripts/route/lundail-laws.ts ${laws} RUNES_HELD=${runeArg(runes)} PACK_KEEP=${LUMBRIDGE_CAST}`, ...once }] : []),
+        { text: `${guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${LATE_SPARE_LAWS} KEEP_COINS=${coins} `, laws, runes)} CARRY=${LUMBRIDGE_CAST}`, ...once, needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: laws - LATE_SPARE_LAWS },
+    ];
+}
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1895,14 +1943,20 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The laws come from Tutab, whose shop the zoo walk of Monkey Madness passes: live Haggisnt found 19 of 250 laws at Lundail
     // and walked the legs of six quests. The Runecraft row takes its laws from the same purchase.
     'tutab-laws': {
-        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS}`), skipIfOwnedMin: TUTAB_CUT_LUNDAIL_LAWS })) }),
-        'monkey-madness': spec => stepSetting(spec, 'aio-quester.ts mm ', `MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`),
+        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} LAWS_MIN=${TUTAB_CUT_LAWS_MIN}`), skipIfOwnedMin: TUTAB_CUT_LUNDAIL_LAWS })) }),
+        'monkey-madness': spec => {
+            const row = stepSetting(spec, 'aio-quester.ts mm ', `MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`);
+            return { ...row, steps: [MM_LAW_STEP, ...row.steps] };
+        },
         'magic-alch-lundail': spec => {
             const row = stepReplace(spec, `lundail-laws.ts ${ALCH_TRIP_LAWS} `, `lundail-laws.ts ${ALCH_TRIP_LAWS + RUNECRAFT_LAWS} `,
                 `tutab-runes.ts LAWS=${TUTAB_TRIP_LAWS} `, `tutab-runes.ts LAWS=${TUTAB_TRIP_LAWS + RUNECRAFT_LAWS} `, `ALCH=1 LAWS=${ALCH_TRIP_LAWS} `, `ALCH=1 LAWS=${ALCH_TRIP_LAWS + RUNECRAFT_LAWS} `);
             return { ...row, steps: row.steps.map(s => (s.skipIfOwnedIds?.[0] === LAW_RUNE && s.skipIfOwnedMin !== undefined ? { ...s, skipIfOwnedMin: s.skipIfOwnedMin + RUNECRAFT_LAWS } : s)) };
         },
     },
+    // A thin nature shelf ends the alchs of the row early: with 77 natures of 250, Magic closed 58,000 ticks later (hosted run
+    // 52670623080, seed 14). No board counts the logged-out ticks.
+    'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
     // The first rows take the kit of the later ones on their way: the gloves of Witch's House, the logs of the fires, the six
     // earth runes of Waterfall Quest and the arrow shafts of Fletching 10.
     'first-quests-carry': {
@@ -1920,6 +1974,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // The bank stop of Tribal Totem makes room for the Karamja visit of the next quest, and the prayer comes from the church
     // on the way to the ship: the potion then needs no trip to Ardougne and back.
+    // The bar tour passes the swamp of the toad's legs, wherever the order plays Scorpion Catcher.
+    'toad-legs-pass': Object.fromEntries(['qp-mid-skilling', 'qp-mid-late'].map(row => [row, (spec: StepRow): StepRow =>
+        spec.steps.some(s => s.text.includes(' sweep scorpion')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_TOAD_LEGS=1') : spec])),
     'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
@@ -1990,8 +2047,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return {
                 ...spec,
                 steps: [{ ...guild, text: LAMP_GUILD_STEP }, { ...loop, text: `${loop.text.replace(`KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, `KEEP_LAWS=${LAMP_KEEP_LAWS}`)} LAMP_XP=${LAMPS_XP}` },
-                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2 }, loop],
-                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
+                    { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, coins: FAVOUR_COINS }, loop],
+                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-low-coins the row that farms the coins of the quest, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
             };
         },
         'slayer-99': spec => ({
@@ -2043,6 +2100,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
         }),
     },
+    // Scorpion Catcher can end poisoned with no dose and no meal left, and Horror from the Deep has a fight with no way out.
+    'horror-meals': {
+        'qp-mid-late': spec => {
+            const at = spec.steps.findIndex(s => s.text.includes(' sweep horror'));
+            return at < 0 ? spec : { ...spec, steps: spec.steps.toSpliced(at, 0, { text: 'scripts/route/stall-cakes.ts 6 hurt', quest: 'Horror from the Deep' }) };
+        },
+    },
     // The four quests of the row cost 100 to 160 hitpoints. The river step looks at the meals too, so no trout count skips it.
     'troll-meals': {
         'qp-troll-chain': spec => ({ ...spec, steps: spec.steps.map(s => {
@@ -2053,15 +2117,45 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
 };
 
+const GHOSTS_AHOY = 'Ghosts Ahoy';
+/** The first talks of Ghosts Ahoy draw the colours of the flag. */
+const AHOY_TALKS_STEP: RowStep = { text: 'scripts/generated/quest-ahoy.ts AHOY_PART=talks', quest: GHOSTS_AHOY, skipIfStarted: GHOSTS_AHOY, extra: true };
 /** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
-export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string }>> = {
+export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; stock: LateStock; evidence: string }>> = {
     'roving-elves': {
         steps: [ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+        // Two Ardougne Teleports and the way out (rovingRunes), a rope, and the guardian (FIGHT_HEAL).
+        stock: { laws: 6, coins: 50, heal: 130, runes: { 555: 6, 556: 13, 557: 1 } },
         evidence: 'Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-few-laws comes from Uzer with three law runes in the bank, extra:roving-no-laws walks out of Tirannwn without one, and extra:roving-lost-pebble goes to Golrie',
     },
+    // The amulet of ghostspeak is on after Creature of Fenkenstrain, and the tokens of ecto-bones pay the tolls. The first talks draw
+    // the colours of the flag, so the sweep after them fetches only the dyes that it takes. It ends outside Port Phasmatys.
+    'ghosts-ahoy': {
+        steps: [AHOY_TALKS_STEP, strictSweep('ahoy', GHOSTS_AHOY)],
+        // Varrock Teleport after the first talks and Camelot Teleport at the end. The kit, and 25 coins for each Rune-Draw game.
+        stock: { laws: 2, coins: 1_200, heal: 40, runes: { 554: 1, 556: 8 } },
+        evidence: 'Ghosts Ahoy: extra:ahoy-gather from the castle of Fenkenstrain with the goods of a late account, extra:ahoy-full with the kit in the bank, extra:ahoy-far from Varrock, extra:ahoy-no-bones there without bones or tokens, extra:ahoy-weak and extra:ahoy-wreck-weak with half of the hitpoints, and extra:ahoy-wreck, extra:ahoy-island and extra:ahoy-petition, extra:ahoy-key from a stop inside it',
+    },
+    // Ghosts Ahoy ends with a Camelot Teleport beside the bank of Seers' Village, where this sweep starts.
+    'mountain-daughter': {
+        // Without QUEST_SWEEP_STRICT_SOURCES: the spawns of a rope and an axe cost about 240 ticks more than the shelf of Aemad.
+        steps: [noTollSweep('mdaughter', 'Mountain Daughter', STRICT_SWEEP_ENV.slice(0, 1))],
+        // Three Camelot Teleports. A rope and an axe.
+        stock: { laws: 3, coins: 400, heal: 0, runes: { 556: 15 } },
+        evidence: 'Mountain Daughter: extra:mdaughter-full with the kit in the bank, extra:mdaughter-gather without it, extra:mdaughter-after-ahoy behind Ghosts Ahoy, extra:mdaughter-crowded with the leftovers of the quests before it in the pack, extra:mdaughter-weak and extra:mdaughter-cave-weak with half of the hitpoints, and extra:mdaughter-rock, extra:mdaughter-cave and extra:mdaughter-grave from a stop inside it',
+    },
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
-    'the-feud': { steps: [quester('feud', 'The Feud')], evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
-    'the-golem': { steps: [quester('golem', 'The Golem')], evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
+    // The camels, the drinks and the small coins (feudNeeds). Two Lumbridge Teleports.
+    'the-feud': { steps: [quester('feud', 'The Feud')], stock: { laws: 2, coins: 600, heal: 40, runes: { 556: 6, 557: 2 } }, evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
+    // Dondakan's last word is followed by Camelot Teleport, one cast from the bank of Roving Elves.
+    'between-a-rock': {
+        steps: [quester('dwarfrock', 'Between a Rock...')],
+        // Three Falador and five Camelot Teleports (rockCasts). An adamant pickaxe at Nurmof, the ferries and the ammo mould.
+        stock: { laws: 8, coins: 4_000, heal: 90, runes: { 555: 3, 556: 34 } },
+        evidence: 'Between a Rock: extra:dwarfrock-full from Varrock with the goods of a late account, and extra:dwarfrock-resume-pages, extra:dwarfrock-resume-told, extra:dwarfrock-resume-parts, extra:dwarfrock-resume-inside and extra:dwarfrock-resume-lost from a stop inside it. extra:dwarfrock-no-laws and extra:dwarfrock-resume-no-laws have no law rune and few coins',
+    },
+    // Two Lumbridge Teleports and one to Varrock. Papyrus, jugs of water and two passes.
+    'the-golem': { steps: [quester('golem', 'The Golem')], stock: { laws: 3, coins: 200, heal: 0, runes: { 554: 1, 556: 9, 557: 2 } }, evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */
@@ -2127,7 +2221,11 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
         const own = [...new Set(spec.steps.flatMap(step => step.quest ?? []))];
         const steps = spec.steps.map(step => (own.length && !step.quest && !step.trains && !step.skipAtLevel ? { ...step, skipIfQuestsDone: own } : step));
-        spec = { ...spec, steps: [...steps, ...ends.flatMap(q => q.steps)], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
+        // With the shared stock no quest visits the Guild for itself.
+        const late = cuts.includes('late-stock')
+            ? [...lateStockSteps(ends, cuts.includes('lundail-stock')), ...ends.flatMap(q => q.steps.filter(step => !step.text.startsWith('scripts/route/guild-runes.ts ')))]
+            : ends.flatMap(q => q.steps);
+        spec = { ...spec, steps: [...steps, ...late], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
     }
     if (cuts.includes('quest-again')) spec = questsAgain(spec);
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
@@ -2263,7 +2361,7 @@ export function planStages(): readonly StageDef[] {
     const placed = new Map(schedule.order.map(step => [step.id, step]));
     order.forEach((id, i) => {
         const step = placed.get(id) ?? (id === 'slayer-99' ? { id, qpGained: 0, skillsCompletedHere: ['slayer'] }
-            : id === 'qp-fenkenstrain' ? { id, qpGained: 2, skillsCompletedHere: [] } : undefined);
+            : id === 'qp-fenkenstrain' ? { id, qpGained: byId.get(id)?.qp ?? 2, skillsCompletedHere: [] } : undefined);
         if (!step) throw Error(`No placement for ${id}`);
         const act = byId.get(step.id);
         qp += step.qpGained;

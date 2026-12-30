@@ -32,7 +32,9 @@ import {
     npcDead,
 } from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
-import { arenaPlace } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, arenaPlace } from '../../packages/workers/src/quest/resume';
+import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { getWorld } from '../../packages/core/src/bot';
 import { bearStop, passingStopsOn } from '../../packages/workers/src/quest/passing-stops';
 import type { Session } from '../../packages/core/src/inprocess';
 
@@ -63,27 +65,65 @@ const ITEM = { helmet: 74, armour: 75, keys: 76, brew: 77, prayerPot: [2434, 139
 const NPC = { guard2: 254 };
 const PFM = 14;                                             // protect_from_melee (sdk PRAYER_INDICES)
 const PRAYER_REFILL = 8;
+// The three fights took up to 19 points under the prayer guard. With fewer at the way in, the altar comes first.
+// Bench: extra:sweep-arena-low-prayer-corridor, extra:sweep-arena-low-prayer-outside,
+// extra:sweep-arena-low-prayer-floor, extra:sweep-arena-low-prayer-fled.
+export const ARENA_ENTRY_POINTS = 25;
+export const arenaAltarFirst = (points: number, level: number, locked: boolean): boolean => !locked && points < Math.min(ARENA_ENTRY_POINTS, level);
+
+// A lost connection leaves the account in the fight for up to 25 ticks, and a prayer that is off then gives the ogre 4 free
+// hits. So the prayer stays on in his fight while the points also pay for the other two. Bouncer takes up to 404 ticks and 23
+// points with the prayer on for each hit only, and the scorpion up to 5.
+export type ArenaFight = 'ogre' | 'scorpion' | 'bouncer';
+const STEADY_POINTS = 32;
+export const arenaSteady = (fight: ArenaFight, points: number): boolean => fight === 'ogre' && points > STEADY_POINTS;
 
 export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-arena';
-const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 2500, eatAt: 6, food: [ITEM.food], burst: opts.burst ?? true });
+const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 2500, eatAt: 6, food: [ITEM.food], burst: opts.burst ?? true, lowHpPlanned: arenaLockedNow(opts.session) });
 let offDone: (() => void) | undefined;
 let cover: { release(): void } | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
     const entry = q.pos();
-    const onFloor = arenaPlace(entry && { x: entry.worldX, z: entry.worldZ, level: entry.level }) === 'floor';
+    const start = entry && { x: entry.worldX, z: entry.worldZ, level: entry.level };
+    const onFloor = arenaPlace(start) === 'floor';
     let questDone = false;
-    offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
+    // A retreat has nowhere to go from the floor or a cell, and the prayer takes the hits at each Hitpoints level. With a meal
+    // left, the Hitpoints floor eats it first.
+    const planHp = () => q.planLowHp(arenaLockedNow(q.s) && !q.has(ITEM.food));
+    planHp();
+    offDone = q.s.onTick(() => { planHp(); if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
     const prayers = (): any => q.st()?.prayers;
     const points = (): number => prayers()?.prayerPoints ?? 0;
     const pfmOn = (): boolean => points() > 0 && prayers()?.activePrayers?.[PFM] === true;
+    const here = () => { const p = q.pos(); return p && { x: p.worldX, z: p.worldZ, level: p.level }; };
+    // To the nearest altar and back to the north door. The disguise opens the door from both sides.
+    const toAltar = async (): Promise<void> => {
+        const inside = place() !== undefined, before = points();
+        if (inside) {
+            await q.dash('corridor north', DOOR_N.x, DOOR_N.z, 0, 40);
+            await doorThrough('north door to the altar', DOOR_N, () => (q.pos()?.worldZ ?? 0) > DOOR_N.z);
+        }
+        const done = await rechargePrayerNearest(q.s as any, await getWorld(), { legTimeoutTicks: 150, destination: { x: DOOR_N.x, z: DOOR_N.z + 1, level: 0 } });
+        console.log(`ARENA_PRAY ${JSON.stringify({ stage: FROM, ok: done.ok, altar: done.altar?.name, before, after: done.after, detail: done.detail })}`);
+        if (!inside) return;
+        await q.walk('to north door', [{ x: DOOR_N.x, z: DOOR_N.z + 1, tol: 1 }]);
+        await doorThrough('north door', DOOR_N, () => (q.pos()?.worldZ ?? 9999) <= DOOR_N.z, ['R', 'R']);
+    };
     const guardEntry = async () => {
         await keepPrayer();
-        if (points() <= PRAYER_REFILL) await q.fail('insufficient prayer for the arena cutscene');
+        const locked = arenaLocked(here());
+        if (arenaAltarFirst(points(), q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1, locked)) await toAltar();
+        if (points() <= PRAYER_REFILL) {
+            if (!locked) await q.fail('insufficient prayer for the arena cutscene');
+            // The cells have no way out either, and a stop here would find the same points at the next start.
+            console.log(`WARN arena: ${points()} prayer points and no way to an altar, fighting on`);
+            return;
+        }
         // The guard turns the prayer on when a fighter comes. The ogre fights Justin and hits the player 3 ticks after the
         // player's own attack. The scorpion hits 3 ticks after it appears, for up to 5. A prayer that is on through both
         // cutscenes costs 19 of 47 points, and the bouncer needs up to 18.
@@ -166,8 +206,20 @@ try {
         const foe = arenaFoe(attacker, refused);
         return foe ?? all.find(n => (n.tileX ?? n.x) <= 2605);
     };
+    // Jeremy, from any tile of the floor: after a flee to the west side he is out of sight.
+    const jeremyNear = async (): Promise<any> => {
+        const seen = () => q.npc(/^jeremy servil$/i);
+        if (!seen() && inArena()) await q.dash('to Jeremy', JEREMY.x, JEREMY.z + 1, 2, 40);
+        return seen();
+    };
     // `retrigger`: Jeremy's talk brings the fighter out when none is out after ARENA_RETRIGGER_TICKS; 'now': at once.
-    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger: boolean | 'now' = false): Promise<void> => {
+    const fight = async (label: ArenaFight, re: RegExp, done: () => boolean, maxTicks = 600, retrigger: boolean | 'now' = false): Promise<void> => {
+        let steady = q.prayerGuardOn() && arenaSteady(label, points()) ? q.protectPrayer(PFM, 'steady') : undefined;
+        const release = () => { steady?.release(); steady = undefined; };
+        const off = q.s.onTick(() => { if (!arenaSteady(label, points())) release(); });
+        try { await fightOut(label, re, done, maxTicks, retrigger); } finally { off(); release(); }
+    };
+    const fightOut = async (label: ArenaFight, re: RegExp, done: () => boolean, maxTicks: number, retrigger: boolean | 'now'): Promise<void> => {
         const t0 = q.T();
         refused = undefined;
         const runes0 = lastMsg(/do not have enough/i);
@@ -208,7 +260,7 @@ try {
                 // No fighter out after ARENA_RETRIGGER_TICKS: Jeremy's talk at stages 9 and 10 runs the cage release
                 // again (jeremy_servil.rs2:39-44; the scorpion stayed in its cage for 300 ticks in proof run r3).
                 if (!seen && !q.dialogOpen() && retrigger && ++waiting % ARENA_RETRIGGER_TICKS === 0 && waiting <= ARENA_RETRIGGER_TICKS * 4) {
-                    const j = q.npc(/^jeremy servil$/i);
+                    const j = await jeremyNear();
                     console.log(`WARN ${label}: none out at ${q.T()}, talking to Jeremy (${j ? `${j.x},${j.z}` : 'not seen'})`);
                     if (j) { await q.talkTo(j); await q.waitUntil(() => q.dialogOpen(), 15); await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']); }
                 }
@@ -247,7 +299,7 @@ try {
         console.log(`NOTE ${label} ${q.T() - t0} ticks casts=${casts} melee=${blows} prayer=${points()} potions=${potions} hp=${q.hp()}`);
         if (!done() && (target(re) || !seen)) await q.fail(`${label}: not dead`);
     };
-    const place = () => { const p = q.pos(); return arenaPlace(p && { x: p.worldX, z: p.worldZ, level: p.level }); };
+    const place = () => arenaPlace(here());
     const inArena = (): boolean => place() === 'floor';
     let stop: Awaited<ReturnType<typeof q.holdStop>> | undefined;
     const northDoor = async (through: () => boolean): Promise<void> => {
@@ -341,9 +393,10 @@ try {
         await setPfm(true);
         await q.dash('to cell', CELL.x, CELL.z, 0, 30);
         await setPfm(true);
+        await guardEntry();
+        if (q.cheb(CELL.x, CELL.z) > 0) await q.dash('to cell', CELL.x, CELL.z, 0, 30);
         stop = await q.holdStop();
         await q.step('keys on cell', async () => {
-            await guardEntry();
             await q.useOnLoc(ITEM.keys, CELL);
         }, () => inArena() || q.dialogOpen() || q.sawText(/i have the keys/i), 15, 4);
         if (!inArena()) {
@@ -372,7 +425,7 @@ try {
     if (FROM < 8) {
         await setPfm(true);
         if (FROM === 6 && inArena() && !target(/^khazard ogre$/i) && !q.dialogOpen()) {
-            const jeremy = q.npc(/^jeremy servil$/i);
+            const jeremy = await jeremyNear();
             if (jeremy) await q.talkTo(jeremy);
         }
         await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard ogre$/i), 15);

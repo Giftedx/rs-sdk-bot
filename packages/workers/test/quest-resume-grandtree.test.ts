@@ -102,6 +102,12 @@ describe('Grand Tree resume', () => {
         expect(resumeStart(resume, 'The Grand Tree', 80, { here: karamja, held: none })).toMatchObject({ from: 80, inPlace: true });
         expect(resumeStart(resume, 'The Grand Tree', 90, { here: karamja, held: none })).toMatchObject({ from: 90, inPlace: true });
         expect(resumeStart(resume, 'The Grand Tree', 150, { here: roots, held: none })).toMatchObject({ from: 150, inPlace: true });
+        // The guard holds the gate at 80 (gnome_gate.rs2): on the top floor, in the tree and at the gate the script takes the glider.
+        for (const here of [{ x: 2465, z: 3500, level: 3 }, { x: 2464, z: 3493, level: 0 }, { x: 2461, z: 3385, level: 0 }]) {
+            expect(resumeStart(resume, 'The Grand Tree', 80, { here, held: none })).toMatchObject({ from: 80, inPlace: true });
+            expect('inPlace' in resumeStart(resume, 'The Grand Tree', 100, { here, held: none })).toBe(false);
+        }
+        expect('inPlace' in resumeStart(resume, 'The Grand Tree', 80, { here: { x: 2461, z: 3382, level: 0 }, held: none })).toBe(false);
         // Not in place: a stage that the place does not serve goes by the start tile.
         expect('inPlace' in resumeStart(resume, 'The Grand Tree', 100, { here: karamja, held: none })).toBe(false);
         expect('inPlace' in resumeStart(resume, 'The Grand Tree', 130, { here: roots, held: none })).toBe(false);

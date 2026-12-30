@@ -13,6 +13,11 @@ export const OFFLINE_WAIT_MAX_RERUNS = 5;
 export const OFFLINE_WAIT_MAX_TICKS = 3_000;
 
 export const waitOfflineText = (ticks: number): string => `wait_offline=${Math.round(ticks)}`;
+/** One look at a shelf in an hour: the longest wait of `wait_restock`, and how often a step may ask for one. */
+export const RESTOCK_LOOK_TICKS = 9_000, RESTOCK_MAX_RERUNS = 12;
+/** A wait for a shelf that gives one unit in many ticks (restockWait counts it). The row has nothing better to do logged in. */
+export const waitRestockText = (ticks: number): string => `wait_restock=${Math.round(ticks)}`;
+const isRestockWait = (result: string): boolean => /(?:^|[\s(\[])wait_restock=\d/.test(result);
 
 /** The wall time of a logged-out wait of `ticks` live ticks. */
 export const offlineWaitMs = (ticks: number): number => ticks * LIVE_TICK_MS;
@@ -20,10 +25,10 @@ export const offlineWaitMs = (ticks: number): number => ticks * LIVE_TICK_MS;
 /** The logged-out wait a RESULT line asks for, in ticks, or null for none. */
 export function parseWaitOffline(result: string): number | null {
     // Workers also write the token in brackets, as in "shelf drained (wait_offline=300)".
-    const m = result.match(/(?:^|[\s(\[])wait_offline=(\d+)(?=$|[\s)\],;.])/);
+    const m = result.match(/(?:^|[\s(\[])wait_(?:offline|restock)=(\d+)(?=$|[\s)\],;.])/);
     if (!m) return null;
     const ticks = Number(m[1]);
-    return ticks > 0 ? Math.min(ticks, OFFLINE_WAIT_MAX_TICKS) : null;
+    return ticks > 0 ? Math.min(ticks, isRestockWait(result) ? RESTOCK_LOOK_TICKS : OFFLINE_WAIT_MAX_TICKS) : null;
 }
 
 /**
@@ -36,7 +41,7 @@ export const PRACTICE_DIAL_TICKS = 3;
 
 /** Runs the parked practice world `ticks` ticks with nobody logged in (packages/practice/src/save-endpoint.ts). `site`: the box of a contested site, which is empty at the next login. */
 export async function practiceOfflineWait(port: number, ticks: number, fetchFn: typeof fetch = fetch, site?: { minX: number; maxX: number; minZ: number; maxZ: number }): Promise<{ start: number; tick: number }> {
-    const out = await fetchFn(`http://127.0.0.1:${port}/offline/${ticks}${site ? `?clear=${site.minX},${site.maxX},${site.minZ},${site.maxZ}` : ''}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+    const out = await fetchFn(`http://127.0.0.1:${port}/offline/${ticks}${site ? `?clear=${site.minX},${site.maxX},${site.minZ},${site.maxZ}` : ''}`, { method: 'POST', signal: AbortSignal.timeout(ticks * 10 + 30_000) });
     if (!out.ok) throw Error(`Practice offline wait failed: ${out.status} ${await out.text()}`);
     const { start, tick } = await out.json() as { start: number; tick: number };
     if (tick - start !== ticks) throw Error('Incorrect offline world tick count');
@@ -118,7 +123,7 @@ export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
  */
 export const shouldWaitOffline = (result: string, reruns: number, previous?: string): number | null => {
     const contested = isContestedWait(result);
-    const cap = contested ? OFFLINE_CONTESTED_MAX_RERUNS : OFFLINE_WAIT_MAX_RERUNS;
+    const cap = contested ? OFFLINE_CONTESTED_MAX_RERUNS : isRestockWait(result) ? RESTOCK_MAX_RERUNS : OFFLINE_WAIT_MAX_RERUNS;
     return reruns < cap && (contested || previous === undefined || previous.trim() !== result.trim()) ? parseWaitOffline(result) : null;
 };
 
@@ -146,6 +151,23 @@ export function nextWait(key: string, max: number): number {
 }
 /** Ends the count of `key`: the step has its resource. */
 export const clearWaits = (key: string): void => { waitsAsked.delete(key); };
+
+const restocks = new Map<string, { waited: number; asked: number; left: number }>();
+/**
+ * The next logged-out wait for a shelf, or 0 to go on without it. `missing` units are still wanted, the visit `found` some and
+ * `left` some, and the shelf gives one in `every` ticks. All waits of `key` together last `maxTicks` at most. `least` is the count
+ * that pays for the login and the trip of one look. The wait ends when the next look, at the growth of the last one, finds fewer:
+ * another player buys there.
+ */
+export function restockWait(key: string, o: { missing: number; found: number; left: number; every: number; maxTicks: number; least: number }): number {
+    const last = restocks.get(key), waited = last?.waited ?? 0;
+    const next = Math.max(0, Math.min(RESTOCK_LOOK_TICKS, o.missing * o.every, o.maxTicks - waited));
+    const perTick = last ? (o.found - last.left) / last.asked : 1 / o.every;
+    const ticks = perTick * next >= o.least ? next : 0;
+    if (ticks > 0) restocks.set(key, { waited: waited + ticks, asked: ticks, left: o.left });
+    else restocks.delete(key);
+    return ticks;
+}
 
 /** Ticks added to a seen respawn so the rerun logs in after the resource is back, not on its respawn tick. */
 export const RESPAWN_MARGIN_TICKS = 2;

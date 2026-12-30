@@ -436,6 +436,31 @@ export function shouldBuyTeleportRunes(
     return null;
 }
 
+/** Kills on one load of Prayer in the camps with several altar trips (150, 161, 121 and 126 tasks of hosted run 52664235308). */
+const KILLS_PER_ALTAR_TRIP: Partial<Record<string, number>> = { hellhounds: 23, 'fire giants': 33, 'lesser demons': 49, 'blue dragons': 73 };
+/** The laws of a whole task: two for each altar trip, out and back, and one spare. */
+export const slayerTaskLaws = (name: string, left: number): number => 2 * Math.max(1, Math.ceil(left / (KILLS_PER_ALTAR_TRIP[name] ?? Infinity))) + 1;
+/** Casts that a stock of laws and air runes pays: Lumbridge, Falador and Varrock take three airs. */
+const teleportCasts = (items: Stock): number => Math.min(countById(items, 563), Math.floor(countById(items, 556) / 3));
+/** True when the pack has too few teleports for the task and the bank fills them. An altar trip on foot out of the hellhound chambers
+ *  takes 278 ticks more than one by teleport (134 tasks, run 52664235308). Case extra:slayer-hellhounds-one-law. */
+export function lawReloadDue(name: string, left: number, pack: Stock, bank: Stock, magic: number): boolean {
+    const held = teleportCasts(pack);
+    return magic >= 45 && held < slayerTaskLaws(name, left) && teleportCasts([...pack, ...bank]) >= held + 2;
+}
+
+/** Coins for `units` of a 4-coin rune (affordableRunes). */
+const runeCost = (units: number): number => Math.ceil(4 * units + 0.02 * units * units);
+/** A purse that pays less than this many air runes is filled at the knights first. */
+const LEAST_AIRS = 100;
+/** The purse, pack and bank, that a low air rune stock needs, or 0 when the coins of the pack do. One purse trip takes about 270 ticks
+ *  with the store, and each task with no teleports about 350 more (SLAYER_LAW_MIN_XP). Case extra:slayer-airs-no-coins. */
+export function airPurseGoal(remainingXp: number, laws: number, airs: number, packCoins: number, bankCoins: number, ownsMirror: boolean): number {
+    if (remainingXp < 50_000 || laws < 8 || airs >= SLAYER_LOW_AIRS) return 0;
+    const want = Math.min(250, laws * 5 - airs + 15), floor = Math.max(runeCoinFloor(ownsMirror, 0, bankCoins, airs), 1_500) + 200;
+    return packCoins >= floor + runeCost(Math.min(want, LEAST_AIRS)) ? 0 : floor + runeCost(want) + bankCoins;
+}
+
 /** The units of a 4-coin rune that `coins` buy. Each unit lifts the price by 1% of the cost (shop_delta 10 at Aubury and in the Magic Guild). */
 export function affordableRunes(want: number, stock: number, price: number, coins: number): number {
     let n = 0;
@@ -1943,14 +1968,14 @@ const KALPHITE_SPARE_SLOTS = 4;
 
 /** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 30 Hitpoints.
  *  Case extra:slayer-crawlers-poisoned-trip. */
-async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boolean): Promise<boolean> {
+async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boolean, goal = SLAYER_PURSE_GOAL): Promise<boolean> {
     const owned = () => countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995), before = owned(), from = s.tick();
     if (!purseTripDue(short ? 0 : before, s.sdk.getSkill('Thieving')?.baseLevel ?? 1)) return false;
     if (!countById(s.sdk.getInventory(), 995) && s.sdk.getInventory().length >= 28) return false;
     try {
         await leaveCamp(s, walk, stop, false, true);
         await walk({ x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, level: 0 }, 3);
-        await pickKnightCoins(s, countById(s.sdk.getInventory(), 995) + Math.max(0, SLAYER_PURSE_GOAL - before), to => walk({ ...to, level: 0 }, 2), stop);
+        await pickKnightCoins(s, countById(s.sdk.getInventory(), 995) + Math.max(0, goal - before), to => walk({ ...to, level: 0 }, 2), stop);
     } catch (e) {
         if (stop()) throw e;
         console.log('SLAYER_PURSE_FAILED ' + String(e));
@@ -2188,14 +2213,17 @@ async function withdrawFromNearestBank(
     stop: () => boolean,
     reqs: readonly BankRequest[] | ((bank: Stock) => readonly BankRequest[]),
     label: string,
+    /** Deposits what the requests need the room of. */
+    room?: () => Promise<unknown>,
 ): Promise<boolean> {
-    if (typeof reqs !== 'function' && !reqs.length) return true;
+    if (typeof reqs !== 'function' && !reqs.length && !room) return true;
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error(label + ' bank start unknown');
     if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) return false;
     try {
+        await room?.();
         const wanted = typeof reqs === 'function' ? reqs(s.bankView?.() ?? []) : reqs;
         return !wanted.length || (await withdrawFastOrBot(s, [...wanted])).ok;
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
@@ -2429,6 +2457,11 @@ async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby:
 }
 
 /** Makes and wears a better neck item when the rest of the grind pays for the trip. A failed trip costs its ticks and no more. */
+/** The slots over 28 at the fullest moment of the amulet trip. The mould that the trip buys and the ore that it mines come on top of
+ *  the kit. The wool, the bar and the finished amulet each replace an item. Case extra:slayer-amulet-full-pack. */
+export const amuletPackOver = (pack: number, kit: number, plan: { goldBar: boolean; mould: boolean }): number =>
+    pack + kit + (plan.mould ? 0 : 1) + (plan.goldBar ? 0 : 1) - 28;
+
 async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
     const pack = () => s.sdk.getInventory();
     const count = (id: number) => countById(pack(), id) + countById(s.bankView?.() ?? [], id) + (s.sdk.getEquipment().some(e => e.id === id) ? 1 : 0);
@@ -2456,14 +2489,16 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
         [COSMIC_RUNE, 1], [spec.rune, spec.runes + 5], [plan.wool ? BALL_OF_WOOL : SHEARS, 1],
         ...(plan.mould ? [[AMULET_MOULD, 1] as [number, number]] : []), plan.goldBar ? [GOLD_BAR, 1] : [pickaxe!, 1]];
     const reqs = kit.map(([id, n]) => ({ id, amount: Math.min(n, count(id)) - countById(pack(), id) })).filter(r => r.amount > 0);
-    // Wool, ore, bar and the finished amulet each replace an item of the kit.
-    if (pack().length + reqs.length > 27) {
+    // The bank visit before the next task gives the meals back.
+    const over = amuletPackOver(pack().length, reqs.length, plan), meals = pack().filter(i => PLAIN_FOOD.includes(i.id)).length;
+    if (over > meals) {
         console.log('SLAYER_AMULET ' + JSON.stringify({ ...plan, made: false, why: 'pack ' + pack().length + ' + ' + reqs.length }));
         return false;
     }
     let made = false, why: string | undefined;
     try {
-        if (!(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer amulet'))) throw Error('withdrawal failed');
+        const room = over > 0 ? () => depositPack(s, i => !PLAIN_FOOD.includes(i.id)) : undefined;
+        if (!(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer amulet', room))) throw Error('withdrawal failed');
         made = await runAmuletTrip(s, plan.kind, to => walk(to, 1), s.tick() + 900);
         if (made) await equipBatchFastOrBot(s, [spec.product], { stop });
     } catch (e) {
@@ -2661,6 +2696,19 @@ export const slayerVictimGuard = (p: { hp: number; maxHp: number } | null | unde
 export const slayerHpCareful = (p: { hp: number; maxHp: number } | null | undefined, pack: Stock): boolean =>
     !!p && p.hp < 0.6 * p.maxHp && countById(pack, PLAIN_FOOD) === 0;
 
+/** Fire giants land 0.9 damage a kill, the most of all tasks, and up to three attack. With food the account eats at 60. */
+const FIRE_GIANT_EAT_HP = 60;
+
+/**
+ * The account leaves its camp for food: it holds none, and the next hit starts the escape of the HP floor. After an altar
+ * trip from the fire giants it stands outside the camp already. Then it goes when the rest of the task would end under the
+ * line of two giants (44): they take 0.5 Hitpoints a kill more than come back in the same ticks. The trip to Alfonse costs
+ * about 300 ticks. The dagannoths and the cave crawlers have food rules of their own.
+ */
+export const slayerFoodTripDue = (name: string, left: number, p: { hp: number; maxHp: number } | null | undefined, pack: Stock, floor: number, outside: boolean): boolean =>
+    !!p && name !== 'dagannoth' && name !== 'cave crawlers' && countById(pack, PLAIN_FOOD) === 0
+        && (p.hp <= floor || outside && name === 'fire giants' && p.hp - 0.5 * left < 44);
+
 /**
  * The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out.
  * After three kills the ticks that the prayer was on give the points of a kill (0.2 a tick). Before that the model of
@@ -2685,7 +2733,7 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     };
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
     const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
     let site: Camp = task.name === 'blue dragons' && bones.pay() ? GROWN_DRAGON_CAMP : crowd.site;
@@ -2851,6 +2899,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
+        const escapes = hpFloorOf(s)?.stats().escapes ?? 0;
         let last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
@@ -2864,7 +2913,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const state = s.sdk.getState();
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
+            if (hpFloorOf(s)?.escaping()) { await waitTicks(s, 1); continue; }
             if (task.name === 'dagannoth') eater.eatAtHp = dagannothEatAt(s.sdk.getInventory());
+            else if (waterfall) eater.eatAtHp = FIRE_GIANT_EAT_HP;
+            const foodTrip = (outside: boolean) => {
+                const p = s.sdk.getState()?.player;
+                const escaped = (hpFloorOf(s)?.stats().escapes ?? 0) > escapes;
+                if (!escaped && !slayerFoodTripDue(task.name, task.left - credited, p, s.sdk.getInventory(), hpFloorOf(s)?.line().floor ?? 0, outside)) return false;
+                console.log('SLAYER_FOOD_TRIP ' + JSON.stringify({ hp: p?.hp, escaped, floor: hpFloorOf(s)?.line().floor, outside, kills: credited, left: task.left - credited }));
+                crowd.food = true;
+                return true;
+            };
             if (xp() > last) {
                 last = xp();
                 since = s.tick();
@@ -2931,6 +2990,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 since = campFrom = s.tick();
                 continue;
             }
+            if (credited < task.left && foodTrip(!near(s, site, 60))) return credited;
             // Not only after a kill: the points also fall on the walks and waits between two kills.
             const footOf = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) ? 0 : state.prayers?.prayerLevel ?? 0;
             if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
@@ -2940,6 +3000,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
+                if (credited < task.left && foodTrip(true)) return credited;
                 // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do (case extra:slayer-hellhounds-purse), or
                 // Turael replaces the task.
                 const paid = () => {
@@ -3371,6 +3432,13 @@ export async function buySlayerMeals(s: Session, walk: Walk, stop: () => boolean
     return held(PLAIN_FOOD);
 }
 
+/** The laws, air runes and coins at each decision to refill the teleports. */
+function logReload(s: Session, why: string, act: 'bank' | 'store' | 'purse' | 'none', more: object): void {
+    const pack = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
+    const stock = (id: number) => [countById(pack, id), countById(bank, id)];
+    console.log('SLAYER_RELOAD ' + JSON.stringify({ why, act, ...more, laws: stock(563), airs: stock(556), coins: stock(995) }));
+}
+
 export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd, amuletXp?: number) {
     // A relog (waitOutCrowd) replaces `s`, whose ticks count from 0 again: `now` counts on.
     let relogTicks = 0, born = s.sdk.getState()?.player;
@@ -3425,9 +3493,13 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         console.log('SLAYER_CROWD_WAIT ' + JSON.stringify({ task: name, left, ...wait }));
         return wait.others;
     };
-    let lawVisits = 0;
+    let lawVisits = 0, airPurses = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false;
+    // A hunt that ended for food goes on with the same task.
+    let resumeTask = false;
     while (!done()) {
+        // A relog gives a new floor.
+        hpFloorOf(s)?.configure({ resumes: () => !done() });
         if (stop()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
             (born?.combatLevel ?? 0) < 70 || (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < 43 ||
@@ -3480,7 +3552,15 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             if (!runesBought && await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
                 await provision(s, walk, stop, true, maxCasts);
             }
-        } else if (countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 556) < SLAYER_LOW_AIRS && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
+        }
+        const airsOwned = countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 556), lawsOwned = countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 563);
+        if (!atCamp && airsOwned < SLAYER_LOW_AIRS && lawsOwned >= 8) {
+            const pack = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
+            const goal = airPurseGoal(remainingXp, lawsOwned, airsOwned, countById(pack, 995), countById(bank, 995),
+                countById([...pack, ...bank, ...s.sdk.getEquipment()], MIRROR_SHIELD) > 0);
+            const purse = goal > 0 && airPurses < 2;
+            logReload(s, 'airs', purse ? 'purse' : 'store', { goal });
+            if (purse) { airPurses++; await fillPurse(s, walk, stop, true, goal); }
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
                 await provision(s, walk, stop, true, maxCasts);
             }
@@ -3500,7 +3580,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         let censusRead = false;
         void readSlayerCensus(s.name, accountServer(s.name), practiceCrowd).then(c => { census = c; censusRead = true; });
         const count = (name: string, site: Point) => census?.(name, slayerSiteBox(site)) ?? 0;
-        let task = crowded ? await talkToMaster(s, 'turael', walk, stop, true) : await assignment(s, walk, stop, tasks === 0, preferred);
+        let task = crowded ? await talkToMaster(s, 'turael', walk, stop, true) : await assignment(s, walk, stop, tasks === 0 || resumeTask, preferred);
         crowded = false;
         // A resumed task reads the gem in a few ticks and has no walk to hide the read.
         if (!censusRead) await waitUntil(s, () => censusRead, { timeoutTicks: 10 });
@@ -3552,6 +3632,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         }
         const activeName = task.name as SlayerTaskName;
         console.log('SLAYER_TASK_START ' + JSON.stringify({ task: activeName, left: task.left, site: [at.site.x, at.site.z], others: at.others }));
+        if (!atCamp && slayerTaskLaws(activeName, task.left) > teleportCasts(s.sdk.getInventory())) {
+            const due = lawReloadDue(activeName, task.left, s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1);
+            logReload(s, activeName, due ? 'bank' : 'none', { left: task.left, need: slayerTaskLaws(activeName, task.left) });
+            if (due) await provision(s, walk, stop, true, maxCasts, poison);
+        }
         if (activeName === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer crawlers');
             if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
@@ -3559,8 +3644,18 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;
-        const crowd = { site: at.site, leave: false };
-        const credited = await hunt(s, { name: activeName, left: task.left }, done, stop, walk, poison, remainingXp, crowd);
+        const crowd: { site: Camp; leave: boolean; food?: boolean } = { site: at.site, leave: false };
+        const escapes = hpFloorOf(s)?.stats().escapes ?? 0;
+        let credited = 0;
+        try {
+            credited = await hunt(s, { name: activeName, left: task.left }, done, stop, walk, poison, remainingXp, crowd);
+        } catch (e) {
+            // The floor refuses each walk during its escape, so the hunt ends in the middle of a step. The teleport ends the escape.
+            if ((hpFloorOf(s)?.stats().escapes ?? 0) === escapes || !await waitUntil(s, () => !hpFloorOf(s)?.escaping(), { timeoutTicks: 12 })) throw e;
+            console.log('SLAYER_ESCAPED ' + JSON.stringify({ task: activeName, hp: s.sdk.getState()?.player?.hp, error: String(e).slice(0, 120) }));
+            crowd.food = true;
+        }
+        resumeTask = !!crowd.food;
         if (crowd.leave) { crowded = true; skips++; }
         if (!stop()) await maybeCurePoison(s, poison);
         kills += credited;
@@ -3573,7 +3668,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     atGoal = true;
     await slayerHandOver(s, walk, stop, poison);
     // The next row keeps this session: its Hitpoints are not planned.
-    hpFloorOf(s)?.configure({ plannedLowHp: undefined });
+    hpFloorOf(s)?.configure({ plannedLowHp: undefined, resumes: undefined });
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
         const endXp = s.sdk.getSkill(name)?.experience;
         return [name, startXp == null || endXp == null ? null : endXp - startXp];

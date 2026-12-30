@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { crawlerTripDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { crawlerTripDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -444,6 +444,14 @@ test('the cavern exit teleports with a law and five air runes, and the last kill
     expect([[{ id: 329, count: 3 }], [{ id: 329, count: 2 }], []].map(dagannothEatAt)).toEqual([60, undefined, undefined]);
     expect([17, 10, 9].map(hp => slayerHpSpent(hp, [{ id: 329, count: 1 }]))).toEqual([false, false, true]);
     expect([20, 19].map(hp => slayerHpSpent(hp, []))).toEqual([false, true]);
+});
+
+test('a camp with no food left is left at the line of the HP floor, and after an altar trip when the rest of the task needs food', () => {
+    const due = (name: string, hp: number, food: number, floor: number, outside: boolean, left = 20) =>
+        slayerFoodTripDue(name, left, { hp, maxHp: 99 }, food ? [{ id: 329, count: food }] : [], floor, outside);
+    expect([due('fire giants', 66, 0, 66, false), due('fire giants', 67, 0, 66, false), due('fire giants', 48, 1, 66, false)]).toEqual([true, false, false]);
+    expect([due('fire giants', 53, 0, 0, true), due('fire giants', 54, 0, 0, true), due('fire giants', 54, 0, 0, true, 40), due('hellhounds', 40, 0, 0, true)]).toEqual([true, false, true, false]);
+    expect([due('dagannoth', 30, 0, 66, false), due('cave crawlers', 30, 0, 66, true)]).toEqual([false, false]);
 });
 
 test('a food stop also covers the HP already lost, so a few last kills need one trip', () => {
@@ -1604,7 +1612,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     specialEnergy = 500;
     expect(isInputDelayed(session, tick)).toBe(false);
 
-    // Full PRAYER_GUARD integration: flick on DDS spec tick defers interactNpc resend to tick+1.
+    // Full PRAYER_GUARD integration: the tick of a DDS special takes no flick, and interactNpc goes again in the next tick.
     const guard = startPrayerGuard(session, { every: 2 });
     try {
         weaponId = 1215;
@@ -1619,13 +1627,14 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
         observeSpecialAttackInputDelay(session, tick);
         tickCb?.();
 
-        // Tick 112: flick due AND DDS spec just fired (energy 750 -> 500, p_delay(0)).
+        // Tick 112: flick due and DDS spec just fired (energy 750 -> 500, p_delay(0)).
         sent.length = 0;
         tick = 112;
         specialEnergy = 500;
         animId = PUNCTURE_ANIM_ID;
         tickCb?.();
-        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(true);
+        // The server refuses a prayer button too until the player's turn of tick 113 ends the delay (World.ts, delayedUntil).
+        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(false);
         expect(sent.some(a => a.tick === 112 && a.type === 'interactNpc')).toBe(false);
 
         // Tick 113: p_delay(0) cleared -> deferred interactNpc flushes cleanly!
@@ -1916,6 +1925,12 @@ test('a chased NPC that leaves the view unhit is dropped, one that was hit waits
     expect(lostUnhitVictim({ ...gone, canPull: false })).toBe(false);
 });
 
+test('the amulet trip counts the mould that it buys and the ore that it mines', () => {
+    // Hosted run 52659386551, 3 of 3 seeds: 27 slots with the kit passed, and Dommik's mould found no room.
+    expect(amuletPackOver(21, 6, { goldBar: false, mould: false })).toBe(1);
+    expect([amuletPackOver(21, 6, { goldBar: true, mould: false }), amuletPackOver(21, 6, { goldBar: true, mould: true })]).toEqual([0, -1]);
+});
+
 test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pays for', () => {
     // Live HaggisBTW at Slayer 68: an amulet of accuracy, 4 diamonds, and the gold bars and cosmics of Legends' Quest.
     const have: Record<number, number> = { 1478: 1, 1601: 4, 1755: 1, 557: 74, 554: 21 };
@@ -2124,4 +2139,31 @@ test('a low air rune stock is filled again, and the pack takes a law for each ca
     // Lumbridge, Falador and Varrock take 3 airs: 264 airs pay 88 laws, and with 52 in the pack the rest stayed in the bank.
     const bank = [{ id: 563, count: 88 }, { id: 556, count: 264 }, { id: 557, count: 25 }];
     expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
+});
+
+test('a task takes the laws for its altar trips from the bank before it starts', async () => {
+    const { slayerTaskLaws, lawReloadDue } = await import('../src/combat/slayer-training');
+    expect([slayerTaskLaws('hellhounds', 82), slayerTaskLaws('fire giants', 70), slayerTaskLaws('trolls', 57)]).toEqual([9, 7, 3]);
+    const pack = (laws: number, airs: number) => [{ id: 563, count: laws }, { id: 556, count: airs }];
+    // Seed 18 of extra:slayer-row-buys-scimitar: 4 laws and 60 airs in the pack, 97 and 46 in the bank, and three trips on foot.
+    expect(lawReloadDue('hellhounds', 82, pack(4, 60), pack(97, 46), 99)).toBe(true);
+    expect(lawReloadDue('trolls', 57, pack(4, 60), pack(97, 46), 99)).toBe(false);
+    expect(lawReloadDue('hellhounds', 82, pack(30, 90), pack(60, 90), 99)).toBe(false);
+    // Laws with no air runes pay no cast, in the pack or in the bank.
+    expect(lawReloadDue('hellhounds', 82, pack(0, 0), pack(60, 0), 99)).toBe(false);
+    expect(lawReloadDue('hellhounds', 82, pack(20, 6), pack(60, 90), 99)).toBe(true);
+    expect(lawReloadDue('hellhounds', 82, pack(4, 60), pack(97, 46), 44)).toBe(false);
+});
+
+test('a purse that pays no air runes is filled at the knights', async () => {
+    const { airPurseGoal } = await import('../src/combat/slayer-training');
+    // 73 laws and 43 airs: 250 airs cost 2,250 above the floor of 3,500 without a mirror shield.
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 0, false)).toBe(5_750);
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 200, false)).toBe(5_950);
+    expect(airPurseGoal(430_000, 73, 43, 4_100, 0, false)).toBe(0);
+    expect(airPurseGoal(430_000, 73, 43, 1_000, 0, true)).toBe(3_950);
+    // Enough airs, too few laws and the end of the row need no purse.
+    expect(airPurseGoal(430_000, 73, 60, 0, 0, false)).toBe(0);
+    expect(airPurseGoal(430_000, 7, 0, 0, 0, false)).toBe(0);
+    expect(airPurseGoal(49_000, 73, 0, 0, 0, false)).toBe(0);
 });

@@ -4,7 +4,6 @@ import {
     VIKING_DRAUGEN_FIGHT_TICKS,
     VIKING_DRAUGEN_PHASE_TICKS,
     VIKING_DRAUGEN_SPAWNS,
-    VIKING_FOOD_IDS,
     VIKING_LOCATE_STEPS,
     VIKING_RESERVED_FOOD,
     VIKING_SPOTS,
@@ -37,12 +36,9 @@ describe('The Fremennik Trials quest script', () => {
     });
 
     test('meal acceptance supports live sweep food while keeping all edible quest ingredients reserved', () => {
-        for (const reservedId of Object.keys(VIKING_RESERVED_FOOD).map(Number)) {
-            expect((VIKING_FOOD_IDS as readonly number[]).includes(reservedId)).toBe(false);
-        }
-        expect(VIKING_FOOD_IDS).toContain(385);
-        expect(VIKING_FOOD_IDS).toContain(379);
-        expect(VIKING_FOOD_IDS).toContain(373);
+        // The eater keeps the reserved count of an item, also of one that is a meal.
+        expect(readFileSync('scripts/generated/quest-viking.ts', 'utf8')).toContain('food: [...mealIds()], reservedFood: VIKING_RESERVED_FOOD');
+        for (const count of Object.values(VIKING_RESERVED_FOOD)) expect(count).toBeGreaterThan(0);
     });
 
     test('shouldAttackDraugen refreshes combat cleanly before the 6-tick prayer-offence grace expires', () => {

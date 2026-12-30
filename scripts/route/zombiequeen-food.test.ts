@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { questFoodDefinitions, startQuestSustain } from '../../packages/core/src/sustain';
 import { stoneInputLocked } from '../../packages/core/src/walk';
-import { ZQ_FOOD } from './zombiequeen-food';
+import { mealIds } from '../../packages/core/src/meals';
 
 test('a slip holds cake inputs through the swim and releases on wash-up, including a repeated crossing', async () => {
     let tick = 9330, advance = () => {};
@@ -14,7 +14,7 @@ test('a slip holds cake inputs through the swim and releases on wash-up, includi
     const sustain = startQuestSustain({
         tick: () => tick, sdk: { getState: () => state }, onTick: cb => { advance = cb; return () => {}; },
         direct: async () => { sends.push(tick); return { success: true }; },
-    }, { food: ZQ_FOOD, eatAt: 45, inputLocked: stoneInputLocked, dropRetries: 2, onConsumed: () => confirmed++ });
+    }, { food: [...mealIds()], eatAt: 45, inputLocked: stoneInputLocked, dropRetries: 2, onConsumed: () => confirmed++ });
     for (; tick < 9350; tick++) {
         if (tick === 9334) gameMessages.push({ tick, type: 0, text: 'You manage to make the jump.' },
             { tick, type: 0, text: 'You attempt to balance on the stepping stone.' });
@@ -48,9 +48,9 @@ test('a successful jump releases without a timer and an unrelated or stale fall 
 test('Shilo Village eats the food the sweep stages from the bank, not only sharks and lobsters', () => {
     // Route run 48219508467 seed 8 staged swordfish, cakes, a slice of cake and bread, then retreated at 25 of 99 HP
     // with eats=0 under the old [shark, lobster] list.
-    for (const id of [373, 1891, 1895, 2309]) expect(ZQ_FOOD).toContain(id);
-    for (const id of [385, 379]) expect(ZQ_FOOD).toContain(id);
+    for (const id of [373, 1891, 1895, 2309]) expect(mealIds()).toContain(id);
+    for (const id of [385, 379]) expect(mealIds()).toContain(id);
     // Every id is a food the quest sustain layer knows how to eat.
     const known = questFoodDefinitions();
-    for (const id of ZQ_FOOD) expect(known.has(id)).toBe(true);
+    for (const id of mealIds()) expect(known.has(id)).toBe(true);
 });

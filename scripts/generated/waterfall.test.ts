@@ -220,18 +220,21 @@ test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
     expect(waterfallLedgeMissing(kit)).toEqual([]);
     expect(waterfallLedgeMissing(kit.filter(i => i.id !== 296))).toEqual(['urn(296)x1']);
     expect(waterfallLedgeMissing(kit.map(i => i.id === 557 ? { ...i, count: 5 } : i))).toEqual(['earth(557)x6']);
+    // The runes are on the pillars from stage 8.
+    expect(waterfallLedgeMissing(kit.slice(0, 3), 8)).toEqual([]);
+    expect(waterfallPreRaftMissing([], 8)).toEqual(['rope(954)x1']);
 });
 
 test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
     expect(src).not.toContain('insufficient prayer before the giant room');
-    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = true;', src.indexOf("await dash('double door'")));
+    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await dash('double door'")));
     expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
     expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
     const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
     expect(entry).toContain('waterfallLedgeMissing');
     expect(entry.indexOf("rechargeAtAltar('resume')")).toBeLessThan(entry.indexOf('await enterFalls()'));
-    expect(src).toContain("const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;");
+    expect(src).toContain("const fromLedge = !inFalls() && wayOn === 'ledge';");
 });
 
 // Hosted run 50663362398 s7: Almera stepped into the (2520,3498) alcove behind Chair (2520,3497) on the tick OpNpc
@@ -320,4 +323,26 @@ test('sendWaterfallDialogBurst writes RS2 continue and choice packets and respec
     } finally {
         if (prev === undefined) delete process.env.Q_BURST; else process.env.Q_BURST = prev;
     }
+});
+
+test('the chest gives a second amulet once the first is worn, and the statue gets one from the pack', async () => {
+    const { takeSpareAmulet, packAmulet } = await import('./waterfall');
+    const world = (gives: boolean) => {
+        let tick = 0; const pack = [{ id: 295, slot: 0, count: 1 }], worn: { id: number; slot: number; count: number }[] = [];
+        const s = { tick: () => tick, onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); }, sdk: { getState: () => ({ tick, inventory: pack }), getInventory: () => pack, getEquipment: () => worn }, bot: {
+            equipItem: async () => { worn.push(...pack.splice(0, 1)); return { success: true }; },
+            unequipItem: async () => { pack.push(...worn.splice(0, 1)); return { success: true }; } } } as never;
+        // quest_waterfall.rs2: the chest looks at the pack only.
+        const search = async () => { tick++; if (gives && !pack.some(i => i.id === 295)) pack.push({ id: 295, slot: 0, count: 1 }); };
+        return { s, search, pack, worn };
+    };
+    const w = world(true);
+    expect(await takeSpareAmulet(w.s, w.search, () => false)).toBe(true);
+    expect([w.pack.length, w.worn.length]).toEqual([1, 1]);
+    await packAmulet(w.s);
+    expect([w.pack.length, w.worn.length]).toEqual([1, 1]);
+    const empty = world(false);
+    expect(await takeSpareAmulet(empty.s, empty.search, () => false)).toBe(false);
+    await packAmulet(empty.s);
+    expect([empty.pack.length, empty.worn.length]).toEqual([1, 0]);
 });

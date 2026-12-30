@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hauntedmineJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { hauntedMineDarkLevelStairs } from '../src/quest/sweep-travel';
 import { isLiveTreusBoss, takeTreusRewardKey, type TreusBossNpc } from '../src/quest/treus';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -29,7 +30,7 @@ function serverPage(stage: number): string {
 describe('Haunted Mine resume', () => {
     test('reads every stage from its server journal page', () => {
         for (const stage of [0, 1, 3, 4, 5, 6, 7, 9, 10, 11]) expect(hauntedmineJournalStage(serverPage(stage))).toBe(stage);
-        // 7 and 8 share one page; 7 still needs a fungus for the dark stairs.
+        // 7 and 8 share one page.
         expect(hauntedmineJournalStage(serverPage(8))).toBe(7);
     });
 
@@ -41,7 +42,21 @@ describe('Haunted Mine resume', () => {
         expect(resume.held!(1)).toEqual([4078]);
         expect(resume.held!(4)).toEqual([4078, 4075]);
         expect(resume.held!(5)).toEqual([4075]);
-        expect(resume.held!(9)).toEqual([4077]);
+        expect(resume.held!(9)).toEqual([4075, 4077]);
+    });
+
+    test('an entry without a fungus plays the cart puzzle at each stage, as both dark stairs take one', () => {
+        const stairs = readFileSync(join(REPO_ROOT, DIR, 'scripts/hauntedmine_darkstairs.rs2'), 'utf8');
+        expect(stairs).toMatch(/^if \(inv_total\(inv, glowing_fungus\) < 1\) \{$/m);
+        const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-hauntedmine.ts'), 'utf8');
+        expect(script).toMatch(/^ {4}if \(q\.has\(ITEM\.fungus\)\) \{$/m);
+        expect(script).not.toMatch(/STAGE >= [7-9]\b.*fungus/);
+    });
+
+    test('the way out of the dark level is the nearest dark stairs', () => {
+        expect(hauntedMineDarkLevelStairs(2730, 4563)).toEqual({ x: 2731, z: 4561 });
+        expect(hauntedMineDarkLevelStairs(2712, 4593)).toEqual({ x: 2709, z: 4591 });
+        for (const [x, z] of [[2733, 4536], [2774, 4577], [2811, 4454]]) expect(hauntedMineDarkLevelStairs(x!, z!)).toBeUndefined();
     });
 });
 

@@ -284,6 +284,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             flee: fleeOn ? {
                 hp: FLEE_HP,
                 plannedLowHp: () => hpFloorOf(s)?.isPlannedLowHp() ?? false,
+                holdsFood: () => hpFloorOf(s)?.holdsQuestFood() ?? false,
                 onSafe: detail => {
                     // A timeout or the loss of every flee tile also ends the session: it is a failed flee, not a safe one.
                     log(`FLEE_GUARD ${/^\S+ (timeout|no-tile) /.test(detail) ? 'fail' : 'safe'} ${detail} bot=${name}`);
@@ -307,6 +308,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             ...(process.env.PRAYER_GUARD_TRACE === '1' ? { trace: log } : {}),
             ...guardTables,
             offence: process.env.PRAYER_OFFENCE !== '0',
+            atLogin: true,
             melee: st => opponentMod!.wornWeaponStyle((st?.equipment ?? []).find((i: any) => i.slot === 3)?.id) === 'melee',
             players: {
                 ignore: ownerFriends!,

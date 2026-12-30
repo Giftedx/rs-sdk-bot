@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { tutabAffordable } from '../../packages/workers/src/quest/mm-helpers';
-import { scimitarOrder, tutabOrder } from './tutab-runes';
+import { tutabAffordable, waitsForScimitar } from '../../packages/workers/src/quest/mm-helpers';
+import { lookRefusal, scimitarOrder, tripOrder, tutabOrder } from './tutab-runes';
 
 describe('Tutab rune trip', () => {
     const own = (bank: Record<number, number>) => (id: number) => bank[id] ?? 0;
@@ -14,11 +14,29 @@ describe('Tutab rune trip', () => {
     });
 
     test('buys one dragon scimitar when the account owns none and holds its price', () => {
-        expect(scimitarOrder(own({}), 100_000)).toEqual([{ id: 4587, count: 1 }]);
-        expect(scimitarOrder(own({}), 99_999)).toEqual([]);
+        expect(scimitarOrder(own({}), 106_000)).toEqual([{ id: 4587, count: 1 }]);
+        expect(scimitarOrder(own({}), 105_999)).toEqual([]);
         expect(scimitarOrder(own({ 4587: 1 }), 200_000)).toEqual([]);
+        // 17 laws cost 741 coins. The laws stay out when they could take the coins of the scimitar.
+        const blade = [{ id: 4587, count: 1 }], laws = [{ id: 563, count: 17 }], trip = (coins: number, scimitar = blade) => tripOrder(own({ 563: 164 }), coins, { laws: 180, held: {} }, scimitar);
+        expect(trip(106_000 + 741)).toEqual([...blade, ...laws]);
+        expect(trip(105_999 + 741)).toEqual(blade);
+        expect(trip(5_000, [])).toEqual(laws);
         // Each one that others took adds 2,000 coins, and an empty shelf sells none.
         expect([tutabAffordable(4587, 1, 4, 100_000, 100_000), tutabAffordable(4587, 1, 3, 102_000, 101_999), tutabAffordable(4587, 1, 0, 0, 200_000)]).toEqual([1, 0, 0]);
+    });
+
+    test('waits logged out for the scimitar, four times at most, and for no rune', () => {
+        const blade = { id: 4587, count: 1 };
+        expect([0, 3, 4].map(waits => waitsForScimitar(blade, 0, waits))).toEqual([true, true, false]);
+        expect([waitsForScimitar(blade, 1, 0), waitsForScimitar({ id: 4587, count: 0 }, 0, 0), waitsForScimitar({ id: 563, count: 20 }, 0, 0)]).toEqual([false, false, false]);
+    });
+
+    test('a look names what the account lacks', () => {
+        expect(lookRefusal(true, () => true)).toBeNull();
+        expect(lookRefusal(false, () => true)).toBe('Monkey Madness is not complete');
+        expect(lookRefusal(true, id => id === 4021)).toBe('the account holds no Monkey greegree (4031) in the pack, the bank or worn');
+        expect(lookRefusal(true, () => false)).toContain("Monkey greegree (4031) and no M'speak amulet (4021)");
     });
 
     test('the coins and the shelf cap the buy', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
@@ -8,6 +8,13 @@ const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).len
 const kit = (stage: number, multi = 0, held = pack()) => Object.fromEntries(favourKit(stage, multi, held).map(n => [n.key, n.count]));
 
 describe('One Small Favour state', () => {
+    test('a new quest without the fees of the smithy and the ship asks for the coins, and a started quest goes on', () => {
+        expect(favourUnpaid(0, 7)).toBe('One Small Favour has 7 coins: missing 995:300');
+        expect(favourUnpaid(0, 49)).toContain('missing 995:300');
+        expect(favourUnpaid(0, 50)).toBeNull();
+        expect(favourUnpaid(FAVOUR.apothecary, 7)).toBeNull();
+    });
+
     test('the kit of a fresh start, and what each state no longer needs', () => {
         expect(kit(0)).toEqual({ steel: 4, bronze: 1, iron: 1, guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.apothecary).steel).toBe(1);

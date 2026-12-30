@@ -183,6 +183,9 @@ export function pocketEffect(
     return unchanged && a.xp === b.xp && healthAt(a.hp, b.hp) ? 'none' : 'invalid';
 }
 
+/** A Hitpoint comes back each 100 ticks. */
+const POCKET_REST_TICKS = 110;
+
 export interface PocketOptions {
     successes: number;
     attempts: number;
@@ -195,6 +198,8 @@ export interface PocketOptions {
     xpRate: number;
     members: boolean;
     multiplex?: boolean;
+    /** With no food, stand until one Hitpoint above the floor is back (100 ticks each) and go on. The default is to stop. */
+    rest?: boolean;
     stop?: () => boolean;
 }
 
@@ -287,7 +292,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
         return { items, xp: s.sdk.getSkillXp('Thieving') ?? 0, hp: hp() };
     };
     const p0 = st()?.player;
-    if (!p0 || hp() <= o.hpFloor + p.damage || (s.sdk.getSkill('Thieving')?.level ?? 0) < p.level) {
+    if (!p0 || (!o.rest && hp() <= o.hpFloor + p.damage) || (s.sdk.getSkill('Thieving')?.level ?? 0) < p.level) {
         throw Error('pickpocket entry state/level/health missing');
     }
     if (p.name === 'viking' && !questFlags(s.client)?.some(q => /fremennik/i.test(q.name) && q.state === 'complete')) {
@@ -394,6 +399,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                 }
             }
             if (hp() <= o.hpFloor + p.damage) {
+                if (o.rest && (await wait(() => hp() > o.hpFloor + p.damage, POCKET_REST_TICKS))) continue;
                 stop = 'health/food';
                 break;
             }
@@ -4649,6 +4655,7 @@ export async function runThievingSession(
                 foodReserve: Number(resolveSetting(cfg, 'FOOD_RESERVE') ?? 0),
                 xpRate: Number(resolveSetting(cfg, 'XP_RATE') ?? 25),
                 members: resolveSetting(cfg, 'MEMBERS') === '1',
+                rest: resolveSetting(cfg, 'REST') === '1',
                 stop: () => stop() || productionStopRequested(s.name),
             });
             if (resolveSetting(cfg, 'WALK') === '1') {

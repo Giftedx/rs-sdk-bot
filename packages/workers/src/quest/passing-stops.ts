@@ -29,6 +29,8 @@
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
+import { mealHeal, mealIds } from '../../../core/src/meals';
+import { foodTotalHeal } from '../../../core/src/sustain';
 import { gatherItems, killStyle, raceObjTake, type Gather } from '../../../core/src/gather';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
@@ -48,6 +50,8 @@ import { BARCRAWL_FULL_COST } from './barcrawl';
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
 /** Set by the order cut sarim-shops: the bar tour of Scorpion Catcher also buys for the quests after it. */
 export const SARIM_SHOPS_ENV = 'QUEST_SARIM_SHOPS';
+/** Set by the order cut toad-legs-pass: the bar tour of Scorpion Catcher also takes the toad's legs of the Agility potion. */
+export const TOAD_LEGS_ENV = 'QUEST_TOAD_LEGS';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
 
 const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781, VIAL = 229, VIAL_OF_WATER = 227;
@@ -356,24 +360,66 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
     await shopStop(q, 'hudo', HUDO, /^hudo$/i, short);
 }
 
-const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
-/** Two swordfish and three lobsters at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
-export const HORROR_MEAL_COINS = 1_300;
-const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }];
-const HORROR_FOOD: readonly number[] = [385, 373, 379, 365, 361, 329, 333, 1891];
+const SWAMP_TOAD = 2150, TOADS_LEGS = 2152, AGILITY_POTION = 3032;
+/** The toad spawns of the Gnome Stronghold swamp (m37_54.jm2), from the side of the Grand Tree. */
+const SWAMP_TOADS: readonly Tile[] = ([[2428, 3510], [2424, 3514], [2424, 3517], [2421, 3509], [2421, 3519], [2418, 3511], [2418, 3517], [2417, 3508]] as const).map(([x, z]) => ({ x, z, level: 0 }));
+/** The toad's legs that the Agility potion of Tai Bwo Wannai Trio still needs (tbwt-agility-potion.ts takes 2). */
+export const toadLegsShort = (flags: Flags, owned: CountOf): number =>
+    owned(AGILITY_POTION) > 0 ? 0 : passingShort(flags, owned(TOADS_LEGS), [{ quest: 'Tai Bwo Wannai Trio', count: 2 }]);
 /**
- * The meals to buy for Horror from the Deep, none for an account that owns more than three. Its bank held no meal at the
- * sweep of the quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight
- * with the Dagannoth Mother (hosted run 52306197517 seed 7).
+ * On the bar tour, between the Grand Tree and the Stronghold spirit tree: two toads of the swamp, 37 tiles west of the tree's
+ * door. The potion's own trip to the swamp takes 213 to 216 ticks (hosted run 52670623080). True when the account left the tree.
  */
-export const horrorMealsShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
-    HORROR_FOOD.reduce((n, id) => n + owned(id), 0) > 3 || !passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }]) ? [] : HORROR_MEALS;
+export async function toadLegsStop(q: Handle): Promise<boolean> {
+    if (!passingStopsOn() || process.env[TOAD_LEGS_ENV] !== '1') return false;
+    const count = toadLegsShort(flagsOf(q), id => owned(q, id));
+    if (!count) return false;
+    if (freeSlots(q) < count) { skipped('toad-legs', TOADS_LEGS, `${freeSlots(q)} free slots`); return false; }
+    await logged('toad-legs', q, TOADS_LEGS, async () => {
+        const why = await takeSpawns(q, SWAMP_TOAD, SWAMP_TOADS, { count, needed: count, wait: 30 });
+        for (let tries = 0; tries < count + 2 && q.cnt(SWAMP_TOAD) > 0; tries++) {
+            const toad = q.inv().find(i => i.id === SWAMP_TOAD)!, had = q.cnt(SWAMP_TOAD);
+            await q.s.direct({ type: 'useInventoryItem', slot: toad.slot, optionIndex: 1, reason: 'SDK' });
+            await q.waitUntil(() => q.cnt(SWAMP_TOAD) < had, 4);
+        }
+        return why;
+    });
+    return true;
+}
+
+const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
+/** Two swordfish, three lobsters and four tuna at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
+export const HORROR_MEAL_COINS = 1_900;
+/** The Hitpoints in meals for the poison of the Taverley dungeon (87 from one spider) and the fight with the Dagannoth Mother. */
+export const HORROR_MEAL_HP = 100;
+const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }, { id: 361, name: /^tuna$/i, count: 4 }];
+/**
+ * The meals to buy for Horror from the Deep until the account owns HORROR_MEAL_HP. Its bank held no meal at the sweep of the
+ * quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight with the
+ * Dagannoth Mother (hosted run 52306197517 seed 7). Five meals went into that poison in hosted run 52670623080 seed 14, and
+ * the account died at her with none.
+ */
+export function horrorMealsShort(flags: Flags, owned: (id: number) => number): ShopItems {
+    if (!passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }])) return [];
+    let lack = HORROR_MEAL_HP - mealHeal(mealIds().map(id => ({ id, count: owned(id) })));
+    return HORROR_MEALS.map(i => {
+        const count = Math.max(0, Math.min(i.count, Math.ceil(lack / foodTotalHeal(i.id)!)));
+        lack -= count * foodTotalHeal(i.id)!;
+        return { ...i, count };
+    }).filter(i => i.count > 0);
+}
+/** The first `room` meals of a purchase, for a pack with few free slots. */
+export function mealsThatFit(items: ShopItems, room: number): ShopItems {
+    let left = Math.max(0, room);
+    return items.map(i => { const count = Math.min(i.count, left); left -= count; return { ...i, count }; }).filter(i => i.count > 0);
+}
 /** On the Barcrawl, after the Dead Man's Chest: Alfonse, 32 tiles north. `keep` is what the bars left still cost. */
 export async function horrorMealStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
-    const short = horrorMealsShort(flagsOf(q), id => owned(q, id));
-    if (!short.length) return;
-    if (freeSlots(q) < sumCounts(short) + SCORPION_KEY_SLOTS || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
+    const lack = horrorMealsShort(flagsOf(q), id => owned(q, id));
+    if (!lack.length) return;
+    const short = mealsThatFit(lack, freeSlots(q) - SCORPION_KEY_SLOTS);
+    if (!short.length || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', lack[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
     await shopStop(q, 'horror-meals', ALFONSE, /^alfonse the waiter$/i, short);
 }
 
