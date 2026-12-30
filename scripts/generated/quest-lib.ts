@@ -33,6 +33,8 @@ import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
 import { guardGatedSession } from '../../packages/core/src/loot';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { countById } from '../../packages/core/src/inventory-count';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
@@ -794,7 +796,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     holdSessionEater(s.sdk);
     // A gated Iron Man session outside the stage runner (a partner pre-stage) takes no pile without the loot guard: the
     // mmtha0205 plan-19 pre-stage killed Jonny the Beard three times and never saw his intelligence report.
-    if (guardGatedSession(s)) console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'openQuest' })}`);
+    // The loss gate lets no shop buy out without the shop guard.
+    if (guardGatedSession(s)) {
+        if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
+        console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'openQuest' })}`);
+    }
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
     const ready = () => {
