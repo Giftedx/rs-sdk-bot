@@ -836,6 +836,32 @@ describe('Track 2B: runStepInProcess', () => {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
     });
+
+    test('an opening that never ends holds a quiet login for a short time only', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'track2b-stop-net-'));
+        try {
+            writeFileSync(join(tmpRoot, 'step.ts'), [
+                `import { openBot } from ${JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts'))};`,
+                "await openBot('IrnBru');",
+            ].join('\n'));
+            const run = async (reason: string): Promise<string> => {
+                const fake = makeFakeSession({ questJournalReady: true });
+                let opening!: (o?: OpenBotOptions) => void;
+                const opens = new Promise<OpenBotOptions | undefined>(r => { opening = r; });
+                const step = runStepInProcess({
+                    account: 'IrnBru', step: { script: 'step.ts', args: [], env: {} }, out: () => {}, root: tmpRoot, stallOpeningMs: 50,
+                    open: ((_name: string, o?: OpenBotOptions) => { opening(o); return new Promise(() => {}); }) as never,
+                });
+                void (await opens)!.onStop!(fake.session, reason);
+                return Promise.race([step.then(() => 'ended'), Bun.sleep(1500).then(() => 'still running')]);
+            };
+            expect(await run('tick stream stalled: 24 s without a game tick')).toBe('ended');
+            // Any other stop keeps the limit of a stop.
+            expect(await run('stop file')).toBe('still running');
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
 });
 
 describe('Track 2B: plan-row-live zero extra receipt login', () => {

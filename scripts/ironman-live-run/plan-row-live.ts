@@ -2153,6 +2153,10 @@ function installStepHost(): Map<string, StepHostInstance> {
     return registry;
 }
 
+/** How long a step that stops on a quiet connection waits for its openings. The login stays online in that time, and no
+ *  opening gets an answer, so the stop limit of 10 minutes (bot/settle.ts) is too long. The logout comes next. */
+const STALL_OPENING_MS = 20_000;
+
 export async function runStepInProcess(opts: {
     account: string;
     step: Step;
@@ -2163,6 +2167,8 @@ export async function runStepInProcess(opts: {
     out?: (line: string) => void;
     cancel?: AbortSignal;
     root?: string;
+    /** See STALL_OPENING_MS. */
+    stallOpeningMs?: number;
 }): Promise<{ code: number; result: string; output: string }> {
     const root = opts.root ?? ROOT;
     const registry = installStepHost();
@@ -2293,7 +2299,7 @@ export async function runStepInProcess(opts: {
             const pending = [...inst.openings];
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
-                await openingsEnd(pending);
+                await openingsEnd(pending, isServerStall(1, String(detail)) ? opts.stallOpeningMs ?? STALL_OPENING_MS : undefined);
                 const targets = settleTargets([...sessions, ...inst.sessions]);
                 const log = (line: string) => inst.log(line);
                 // A stop from the physical session owns its escape and confirmed logout.
