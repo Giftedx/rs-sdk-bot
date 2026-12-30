@@ -11,6 +11,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
+import { entryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
@@ -21,7 +22,7 @@ import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { sellersByDistance } from '../../../core/src/shop-index';
-import { holdSessionEater, questFoodDefinitions, selectQuestFood, startQuestSustain } from '../../../core/src/sustain';
+import { holdSessionEater, questFoodDefinitions, selectQuestFood, sessionPoisoned, startQuestSustain } from '../../../core/src/sustain';
 import { USER_EVENT_CAP } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
@@ -300,7 +301,7 @@ export const MAX_BANK_CLOSE_RETRIES = 3;
 /** What the sweep eats on its walks. The game drops an eat on a log balance or another delayed step, so an eat with no
  *  effect is sent again two times, as in the quest scripts (quest-lib.ts). Without a retry one lost eat ended all eating:
  *  a poisoned account then came to the Dagannoth Mother and fled at 28 Hitpoints (hosted run 52306197517 seed 7). */
-export const sweepEatPolicy = (eatAt: number, reserved: Readonly<Record<number, number>>) => ({
+export const sweepEatPolicy = (eatAt: number | ((maxHp: number) => number), reserved: Readonly<Record<number, number>>) => ({
     food: [...questFoodDefinitions().keys()], eatAt, reserved, dropRetries: 2,
 });
 
@@ -1884,6 +1885,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         let wornKit = wornKitPlan(quest, castStaff([]), st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]), baseLevel('Attack'));
         let need = wornKit.need;
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
+        // The entry check (entry-check.ts) lifts the eat line, so the account eats on its walk to the start.
+        let entryEatTo: number | null = null;
         const sustain = startQuestSustain(
             {
                 sdk: s.sdk,
@@ -1895,7 +1898,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return { success: !!reply?.success, message: reply?.message === undefined ? undefined : String(reply.message) };
                 },
             },
-            sweepEatPolicy(eatAtFor(maxHp()), reservedEdible(need)),
+            sweepEatPolicy((max) => (entryEatTo === null ? eatAtFor(max) : entryEatTo - 1), reservedEdible(need)),
         );
         void s.ended.then(() => sustain.stop());
         sustain.aborted.addEventListener('abort', () =>
@@ -2078,6 +2081,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const tradeableId = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
         // The melee weapon that a kill gather wields (armMeleeKills); a bare quest takes it off again (bareAfterGathers).
         let gatherWeapon: number | undefined;
+        const entry = (bank: readonly Item[] | null, free: number) =>
+            entryCheck({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), poisoned: sessionPoisoned(s.sdk, s.tick()), pack: pack(), bank, free });
+        const entryTrip = entry(s.bankView?.() ?? null, 0).bankTrip;
         const bare =
             (BARE.has(quest) || build.length > 0) &&
             (s.sdk.getEquipment().length > 0 ||
@@ -2091,6 +2097,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             plan(need, pack(), []).missing.length ||
             foodShort(food, pack(), need, mealsOptional(quest, skill('Hitpoints'), st()?.player?.hp ?? 0, travelDistance(here(), preset.position as Tile))) ||
             startLawsShort(quest, skill('Magic'), pack()) ||
+            entryTrip ||
             questSkillTraining(quest, skill)
         ) {
             const grandTreeComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.grandtree)?.state === 'complete';
@@ -2100,7 +2107,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // has nothing to light, deposit or withdraw, the pass skips the bank walk: a need that only a spawn, a mine
             // or a shop supplies gets nothing from the bank. Any work at the bank, a failure, or no view at all plans
             // again from the open bank (sweepBankView).
-            let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
+            let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull || entryTrip);
             let bankApproach: Tile | undefined;
             // The first stop after the bank: it picks between banks that are as near (nearestBanks).
             let bankOnward: Tile = preset.position as Tile;
@@ -3130,6 +3137,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const planned = p.withdraw;
             p.withdraw = leavePickupSlots(planned, { resumed: resumed !== undefined && afterCrash(), fight, free: 28 - pack().length - inputSlots(s, inputRows()), need });
             if (p.withdraw !== planned) console.log(`QUEST_SWEEP_PICKUP_ROOM ${JSON.stringify({ quest, planned, withdraw: p.withdraw })}`);
+            if (!viewRows) {
+                const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
+                const check = entry(left, 28 - pack().length - inputSlots(s, inputRows()));
+                if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
+                p.withdraw.push(...check.take);
+                entryEatTo = check.eatTo;
+            }
             p.withdraw = coalesceItems(p.withdraw);
             const withdrawRes = await runSweepWithdrawBatch(s, p.withdraw, waitBank, pack, rows);
             if (!withdrawRes.ok) {
@@ -3355,6 +3369,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         console.log(`MILESTONE quest-sweep ${quest} staged at ${JSON.stringify({ ...here(), ticks: s.tick() - sweepStart })}`);
         observeQuestFlags(s);
+        if (entryEatTo !== null) {
+            // A start near the bank: the last meals go in before the quest takes over.
+            const fed = () => (st()?.player?.hp ?? 0) >= entryEatTo! || !pack().some((i) => MEALS.includes(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
+            await waitUntil(s, fed, { timeoutTicks: 30 });
+        }
         sustain.stop();
         handed = true;
         (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);

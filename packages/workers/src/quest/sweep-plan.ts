@@ -3359,7 +3359,8 @@ export function wydinFlour(next: string | undefined, pack: readonly Item[], bank
 }
 
 // Jiminua and Obli: both hold vials of water and empty vials in stock on all 113 live opens but one.
-const KARAMJA_VIAL_NPCS: readonly number[] = [560, 516];
+const JIMINUA_NPC = 560, ANTIPOISON_3 = 175;
+const KARAMJA_VIAL_NPCS: readonly number[] = [JIMINUA_NPC, 516];
 /**
  * What later quests of the Ironman route take from a shelf that is empty near them: a vial of water for Heroes' Quest,
  * Watchtower and Legends' Quest, and an empty vial for the Digsite Quest.
@@ -3384,6 +3385,16 @@ export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonl
         slots -= count;
         extraCoins += price;
         out.push({ id: v.id, count, name: it.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
+    }
+    // One dose against the Poison Spiders of Scorpion Catcher (scorpion-poison.ts): a spider takes up to 87 Hitpoints, which
+    // is about nine salmon and 27 ticks of eating. No way round them exists, because Scorpion A stands among them. A trip
+    // for the dose alone costs both Karamja fares, but here the account already stands at the shop.
+    const dose = stop && slots > 0 && !ANTIPOISONS.some((id) => countItems(o.pack, id) + countItems(o.bank, id) > 0) ? catalogItem(ANTIPOISON_3) : undefined;
+    // Jiminua asks half more than the value (karamja.npc shop_sell_multiplier 1500).
+    const dosePrice = Math.ceil(1.6 * (dose?.cost ?? 0));
+    if (dose && stop!.npcId === JIMINUA_NPC && dosePrice <= o.coins - extraCoins && !o.buys.some((b) => b.id === ANTIPOISON_3)) {
+        extraCoins += dosePrice;
+        out.push({ id: ANTIPOISON_3, count: 1, name: dose.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
     }
     return { buys: out, extraCoins };
 }
