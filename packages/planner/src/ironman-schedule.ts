@@ -687,7 +687,7 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
     if (ids.has(publicTraining.slayer) !== ids.has('qp-fenkenstrain')) throw new Error('Public Ironman requires both Slayer and Creature of Fenkenstrain');
     if (ids.has(publicTraining.slayer)) {
         const train = byId.get(publicTraining.slayer)!.train;
-        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || byId.get('qp-fenkenstrain')!.qp !== 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
+        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || (byId.get('qp-fenkenstrain')!.qp ?? 0) < 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
     }
     if (totalQp !== maxQp) {
         throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
@@ -1886,8 +1886,12 @@ export function withQuestMoves(order: readonly string[], activities: readonly Ir
             ...(here.some(m => m.xp) ? { xp } : {}),
         });
     });
-    movedLists.add(out);
-    return out;
+    return asMoved(out);
+}
+/** Marks rows made from a result of withQuestMoves, so that a later call does not move their quests again. */
+export function asMoved<T extends readonly IronmanActivity[]>(rows: T): T {
+    movedLists.add(rows);
+    return rows;
 }
 
 /** Validate prerequisites/levels/QP and simulate an explicit activity execution order. */

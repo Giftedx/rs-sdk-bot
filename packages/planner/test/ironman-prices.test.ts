@@ -1,0 +1,59 @@
+import { expect, test } from 'bun:test';
+import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
+import { loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { loadIronmanPrices, newerRuns, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
+
+const prices = loadIronmanPrices(), order = Object.keys(prices.rows), noRanks = { takenAt: 'none', boards: new Map() };
+const mean = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const total = (rows: Record<string, number[]>) => Object.values(rows).reduce((sum, xs) => sum + mean(xs), 0);
+
+test('the order of the whole route costs what the route measured', () => {
+    const plan = simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, {}, { ...prices, newer: [] }), noRanks, 'realistic');
+    expect(Math.abs(plan.endTick / total(prices.rows) - 1)).toBeLessThan(0.01);
+    expect(plan.unfinishedBoards).toBe(0);
+});
+
+test('the prices of one route hold on the order of another account', () => {
+    const run = practice.WeeHaggis.ticks as Record<string, number>, other = Object.keys(run).filter(row => row !== 'start');
+    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, loadIronmanAccountCuts('HardRockCafe'), {}, { ...prices, newer: [] }), noRanks, 'realistic');
+    const played = Object.values(run).reduce((a, b) => a + b, 0);
+    expect(Math.abs(plan.endTick / played - 1)).toBeLessThan(0.05);
+});
+
+test('no stored whole route is newer than the prices', () => {
+    expect(newerRuns(prices, Object.values(practice).map(p => p.run))).toEqual([]);
+    expect(newerRuns({ run: '9' }, ['10', '8'])).toEqual(['10']);
+});
+
+test('only a green whole route counts, not a probe of some rows', () => {
+    const title = 'Rehearsal CI route=ironman-plan-stages seeds=7,8,9 args=';
+    expect(wholeRoutes([
+        { databaseId: 4, displayTitle: `${title}--no-cache`, conclusion: 'success' },
+        { databaseId: 3, displayTitle: `${title}--probe legends-quest`, conclusion: 'success' },
+        { databaseId: 2, displayTitle: `${title}--no-cache`, conclusion: 'failure' },
+        { databaseId: 1, displayTitle: 'CI', conclusion: 'success' },
+    ])).toEqual(['4']);
+});
+
+test('live prices give the ticks of the live rows', () => {
+    const at = (luck: 'mean' | 'live') => simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, { luck }, { ...prices, newer: [] }), noRanks, 'realistic').endTick;
+    const rows = Object.keys(prices.live), pace = rows.reduce((n, r) => n + prices.live[r]!, 0) / rows.reduce((n, r) => n + mean(prices.rows[r]!), 0);
+    expect(pace).toBeGreaterThan(1);
+    expect(at('live') / at('mean')).toBeCloseTo(pace, 2);
+});
+
+test('a newer price needs its cut, and the high seed costs more than the mean', () => {
+    const next = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts();
+    const rate = (c: readonly string[], options = {}) => pricedIronmanRows(next, c, options).find(row => row.id === 'slayer-99')!.train!.xpPerTick.realistic;
+    const newer = prices.newer.map(n => ({ ...n, ...(n.cut ? { cut: 'river-fish' } : {}) }));
+    const rows = (n: typeof newer) => pricedIronmanRows(next, cuts, {}, { ...prices, newer: n }).find(row => row.id === 'slayer-99')!.train!.xpPerTick.realistic;
+    expect(rows(newer)).toBeCloseTo(998_458 / 74_641, 6);
+    expect(rows([])).not.toBeCloseTo(998_458 / 74_641, 1);
+    expect(rate(cuts, { slayerXpPerTick: 12.5 })).toBe(12.5);
+    const waterfall = (luck: 'mean' | 'high') => pricedIronmanRows(next, cuts, { luck }).find(row => row.id === 'waterfall')!.ticks!.realistic;
+    expect(waterfall('high')).toBeGreaterThan(waterfall('mean'));
+});
+
+test('an order that plays the quests of no open skill late is valid', () => {
+    expect(() => validateIronmanActivities(withQuestMoves(order, loadIronmanActivities(), prices.cuts), 'late order')).not.toThrow();
+});
