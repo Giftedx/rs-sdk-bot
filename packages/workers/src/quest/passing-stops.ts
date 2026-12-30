@@ -388,7 +388,7 @@ export async function toadLegsStop(q: Handle): Promise<boolean> {
     return true;
 }
 
-/** The monk's robes in the bedroom of the scorpion (m47_54.jm2): 11 Prayer bonus together, against 6 of the priest gown. */
+/** The monk's robes on the table in the bedroom of the scorpion (m47_54.jm2), taken from the tile west of each: 11 Prayer bonus together, against 6 of the priest gown. */
 export const MONK_ROBES: readonly { id: number; at: Tile }[] = [{ id: 544, at: { x: 3059, z: 3487, level: 1 } }, { id: 542, at: { x: 3059, z: 3488, level: 1 } }];
 export const monkRobesShort = (owned: CountOf, env: Readonly<Record<string, string | undefined>> = process.env): typeof MONK_ROBES =>
     passingStopsOn(env) && env[MONK_ROBES_ENV] === '1' ? MONK_ROBES.filter(r => owned(r.id) < 1) : [];
@@ -396,7 +396,7 @@ export const monkRobesShort = (owned: CountOf, env: Readonly<Record<string, stri
 export async function monkRobesStop(q: Handle): Promise<void> {
     for (const { id, at } of monkRobesShort(id => owned(q, id))) {
         if (freeSlots(q) < 1) { skipped('monk-robes', id, '0 free slots'); continue; }
-        await logged('monk-robes', q, id, () => takeInView(q, id, [at], { count: 1, needed: 1, wait: 6 }));
+        await logged('monk-robes', q, id, () => takeSpawns(q, id, [at], { count: 1, needed: 1, wait: 6, table: { ...at, x: at.x - 1 } }));
     }
 }
 
