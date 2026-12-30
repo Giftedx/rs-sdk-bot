@@ -5,7 +5,7 @@
 // Usage: bun scripts/pk-team.ts <bot> <bot ...> [CAP ticks]: groups of 2 x SPAR_TEAM accounts, side A first.
 // SPAR_A, SPAR_B, SPAR_A_OPTS, SPAR_B_OPTS and SPAR_KITS=<kit A>:<kit B> as in scripts/pk-gang.ts; a side's kit may
 // be kits joined by `+` (tribrid-snare-spear+tribrid-snare), taken in turn by its members.
-// SPAR_A_HOLDS=1 and SPAR_A_BLOCKERS=<n> (and SPAR_B_*) set the plan of a side against enemies that leave (TeamPlan).
+// SPAR_A_HOLDS=1, SPAR_A_BLOCKERS=<n> and SPAR_A_ONE=1 (and SPAR_B_*) set the plan of a side against enemies that leave (TeamPlan).
 // Prints one `TEAM <json>` line for each group and one RESULT: wins (side A left standing), losses, draws.
 import type { Session } from '../../../core/src/inprocess';
 import { isGameText } from '../../../core/src/game-messages';
@@ -219,7 +219,10 @@ export function maxOverkillAttackers(hpFrac: number): number {
 // its immunity end, and no two members freeze one enemy at once. `blockers`: the first n members cast Tele Block on an enemy that has
 // none, each on its own enemy. The others attack a blocked enemy, and wait up to BLOCK_WAIT ticks for the first block, because an
 // enemy that is outnumbered leaves by its glory on the hits of two players.
-export type TeamPlan = { holds?: boolean; blockers?: number };
+// `one`: the whole side stays on one enemy until it is out, so the enemies that nobody hits have no reason to leave. With blockers the
+// others hold their fire up to ONE_WAIT ticks for the block on that enemy.
+export type TeamPlan = { holds?: boolean; blockers?: number; one?: boolean };
+export const ONE_WAIT = 10;
 export const BLOCK_WAIT = 20;
 export type BlockShare = NonNullable<FightOptions['teleBlockShare']>;
 
@@ -367,6 +370,7 @@ export async function team(a: readonly Session[], b: readonly Session[], options
         const plan = plans[key] ?? {}, clock = () => mine[0]!.tick();
         const freezes = new Map(foes.map(f => [f, { clock, until: -1, stagger: 2 }] as const)), blocks = new Map<Session, BlockShare>(foes.map(f => [f, { clock, until: -1 }]));
         const isBlocked = (f: Session) => blocks.get(f)!.until > clock() + 3, claims = new Map<number, Session>();
+        let one: Session | undefined, oneSince = 0;
         return mine.map(async (s, member) => {
         const options = typeof sideOptions === 'function' ? sideOptions(member) : sideOptions;
         const allies = mine.filter(x => x !== s).map(x => x.name.toLowerCase());
@@ -452,7 +456,12 @@ export async function team(a: readonly Session[], b: readonly Session[], options
             const live = skullGuard ? liveAll.filter(x => skullGuard.canAttackSafely(x.f.name, s.tick())) : liveAll;
             const blocker = member < (plan.blockers ?? 0);
             claims.delete(member);
-            const allowed = plan.blockers ? blockPool(live, { blocker, member, blocked: x => isBlocked(x.f), claimed: x => [...claims.values()].includes(x.f), age: s.tick() - start }) : live;
+            if (plan.one && live.length && (!one || isOut(one) || !liveAll.some(x => x.f === one) && view.some(v => v.name.toLowerCase() === one!.name.toLowerCase()))) {
+                one = pickEnemy(live, foes[member], picks[key], x => { const seen = observePlayer(s.client, x.p!.index); return seen && seen.totalHealth > 0 ? seen.health / seen.totalHealth : 1; })?.f;
+                oneSince = clock();
+            }
+            const only = plan.one ? live.filter(x => x.f === one) : [];
+            const allowed = only.length ? (plan.blockers && !blocker && !isBlocked(one!) && clock() - oneSince < ONE_WAIT ? [] : only) : plan.blockers && !plan.one ? blockPool(live, { blocker, member, blocked: x => isBlocked(x.f), claimed: x => [...claims.values()].includes(x.f), age: s.tick() - start }) : live;
             const pool = preferUnheldTargets(allowed, sideDagger ? x => sideDagger.held(x.f.name, s.tick()) : undefined);
             const health = (x: { p?: { index: number } }) => { const o = x.p ? observePlayer(s.client, x.p.index) : null; return o && o.totalHealth > 0 ? o.health / o.totalHealth : 1; };
             const pick = pickEnemy(pool, foes[member], picks[key], health, teamFocus ? {
@@ -632,11 +641,11 @@ export async function runPkTeamCli(
         }
     } finally { tickWaits.active--; }
     for (const s of groups.flat()) (s.client as { setReachabilityEnabled?: (on: boolean) => void } | undefined)?.setReachabilityEnabled?.(false);
-    const planOf = (holds?: string, blockers?: string): TeamPlan => ({ holds: holds === '1', blockers: Number(blockers ?? 0) });
+    const planOf = (side: 'A' | 'B'): TeamPlan => ({ holds: env[`SPAR_${side}_HOLDS`] === '1', blockers: Number(env[`SPAR_${side}_BLOCKERS`] ?? 0), one: env[`SPAR_${side}_ONE`] === '1' });
     const pickOf = (v?: string): TeamPick => (v === 'near' || v === 'pair' ? v : 'low');
     const results = await Promise.all(groups.map((g, i) => team(g.slice(0, size), g.slice(size), options(false, i), options(true, i), cap, undefined, () => halted !== undefined,
         { a: pickOf(env.SPAR_A_PICK), b: pickOf(env.SPAR_B_PICK) }, Number(env.SPAR_TEAM_WAIT ?? 100), env.SPAR_PICKUP === '1' ? new Set(PICKUP_ITEMS) : undefined, Number(env.SPAR_PICKUP_RADIUS ?? 3), daggerOptions,
-        { a: planOf(env.SPAR_A_HOLDS, env.SPAR_A_BLOCKERS), b: planOf(env.SPAR_B_HOLDS, env.SPAR_B_BLOCKERS) })));
+        { a: planOf('A'), b: planOf('B') })));
     for (const r of results) console.log(`TEAM ${JSON.stringify({ profiles: { a: nameA, b: nameB }, kits: { a: kitA, b: kitB }, ...r })}`);
     const wins = results.filter(r => r.winner === 'a').length, losses = results.filter(r => r.winner === 'b').length;
     const totalSkulledA = results.reduce((n, r) => n + r.skulled.a, 0);
