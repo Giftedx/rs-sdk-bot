@@ -146,7 +146,7 @@ try {
         await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 3);
     };
     // Melee kill of the NPC with this config id; then its drop `drop` is picked up.
-    const kill = async (label: string, id: number, drop?: number, ticks = 200, boss = false): Promise<void> => {
+    const kill = async (label: string, id: number, drop?: number, ticks = 200, boss = false, again = 2): Promise<void> => {
         if (drop && q.has(drop)) return;
         const dropped = () => !!drop && !!ground(drop);
         if (!npcId(id) && !dropped()) await q.waitUntil(() => !!npcId(id) || dropped(), MAZE_RESPAWN_TICKS);
@@ -175,6 +175,11 @@ try {
         }
         if (drop) {
             await q.waitUntil(() => !!ground(drop), 6);
+            // A fight that a lost login began can end as nobody's kill for the loot guard: the next kill is ours.
+            if (!ground(drop) && again > 0) {
+                console.log(`DRAGON_KILL_AGAIN ${JSON.stringify({ label, id, again })}`);
+                return kill(label, id, drop, ticks, boss, again - 1);
+            }
             await pickUp(`${label} drop`, drop);
         }
     };
