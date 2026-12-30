@@ -26,7 +26,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { FLOOR_HITS, healthAt, healthFell, hpFloorOf } from '../../../core/src/hp-floor';
 import { wildernessLevel } from '../../../core/src/danger';
 import { FLEE_HP } from '../../../core/src/death-recovery';
-import { waitOfflineText } from '../../../core/src/wait-offline';
+import { clearWaits, nextWait, offlineClock, waitOfflineText } from '../../../core/src/wait-offline';
 import { isStopFilePresent } from '../stop';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { readStatusRow, resolveBotEnvPath } from '../../../core/src/practice-paths';
@@ -185,6 +185,8 @@ export function pocketEffect(
 
 /** A Hitpoint comes back each 100 ticks. */
 const POCKET_REST_TICKS = 110;
+/** The walks back to its site that one farm of a row makes. */
+const POCKET_RETURNS = 5;
 
 export interface PocketOptions {
     successes: number;
@@ -309,6 +311,11 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     let eaten = 0;
     let noProgress = 0;
     let ownStunTick = -1;
+    // The NPC of the last pick, and the last damage before that pick.
+    let ownTarget = -1;
+    let damageBeforePick = -1;
+    let missed = -1;
+    let returns = 0;
     let stop = 'target';
     let failure = '';
     void s.ended.then(() => {
@@ -363,11 +370,21 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     try {
         while (successes < o.successes && attempts < o.attempts && !over()) {
             const q = st()?.player;
-            // The damage of a failed pick shows as combat for longer than its stun. Only a later hit or a target is a fight.
-            const fight = !!q?.combat?.inCombat && !(ownStunTick >= 0 && q.combat.targetType === 'none' && q.combat.lastDamageTick <= ownStunTick);
-            if (!q || q.level !== p0.level || Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8 || fight) {
-                throw Error('pickpocket site/combat changed');
+            // The damage of a failed pick shows as combat for longer than its stun, and so does a pick that still follows an
+            // NPC behind a wall. Only a later hit or another target is a fight.
+            const c0 = q?.combat;
+            const ownPick = c0?.targetType === 'npc' && c0.targetIndex === ownTarget && c0.lastDamageTick <= Math.max(ownStunTick, damageBeforePick);
+            const ownStun = ownStunTick >= 0 && c0?.targetType === 'none' && c0.lastDamageTick <= ownStunTick;
+            const fight = !!c0?.inCombat && !ownPick && !ownStun;
+            const strayed = !!q && Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8;
+            if (!q || q.level !== p0.level || fight || (strayed && !o.rest)) throw Error('pickpocket site/combat changed');
+            if (strayed) {
+                // The targets of a long farm lead the thief off the site.
+                if (++returns > POCKET_RETURNS) throw Error('pickpocket site/combat changed');
+                await s.bot.walkTo(p0.worldX, p0.worldZ, 2);
+                continue;
             }
+            damageBeforePick = c0?.lastDamageTick ?? -1;
             if (hp() <= o.eatAt && o.food && (read().items[o.food] ?? 0) > o.foodReserve) {
                 const eatReady = s.tick() >= lastEatTick + 3;
                 if (!eatReady && hp() <= o.hpFloor + p.damage) {
@@ -410,17 +427,22 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             }
             await s.bot.dismissBlockingUI();
             if (over()) break;
-            const npc = st()
-                ?.nearbyNpcs.filter(
-                    n =>
-                        p.npcs.includes(n.id) &&
-                        n.reachable !== false &&
-                        !n.inCombat &&
-                        n.distance <= 5 &&
-                        n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
-                )
-                .sort((a, b) => a.distance - b.distance)[0];
+            // The NPC that the last pick did not reach comes last.
+            const target = () =>
+                st()
+                    ?.nearbyNpcs.filter(
+                        n =>
+                            p.npcs.includes(n.id) &&
+                            n.reachable !== false &&
+                            !n.inCombat &&
+                            n.distance <= 5 &&
+                            n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
+                    )
+                    .sort((a, b) => Number(a.index === missed) - Number(b.index === missed) || a.distance - b.distance)[0];
+            const npc = target();
             if (!npc) {
+                // A row waits for its targets to wander back.
+                if (o.rest && (await wait(() => !!target(), POCKET_REST_TICKS))) continue;
                 stop = 'target missing';
                 break;
             }
@@ -428,6 +450,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             const c = cursor();
             const sendTick = s.tick();
             attempts++;
+            ownTarget = npc.index;
+            missed = -1;
             if (!(await s.sdk.sendInteractNpc(npc.index, 3)).success) throw Error('pickpocket dispatch refused');
             const event = () => {
                 const messages = (st()?.gameMessages ?? []).filter(m => (m.observationId ?? m.tick) > c).map(m => m.text);
@@ -481,7 +505,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                 }
                 await waitExactTick(readyTick);
             } else if (effect === 'none') {
-                if (++noProgress >= Math.min(3, o.maxNoProgress)) {
+                missed = npc.index;
+                if (++noProgress >= (o.rest ? o.maxNoProgress : Math.min(3, o.maxNoProgress))) {
                     stop = 'no effect';
                     break;
                 }
@@ -1793,6 +1818,16 @@ export const diamondSaleCoins = (sold: number): number => Array.from({ length: s
 // the farm does not use when fewer than KNIGHT_FOOD_ROOM slots are free. The quest rows take their items from the bank.
 export const KNIGHT_FOOD_ROOM = 10;
 export const knightPackDepositDue = (packLength: number) => 28 - packLength - KEEP_FREE < KNIGHT_FOOD_ROOM;
+/** The coins that pay for a full bakery shelf: 10 breads, 3 cakes and 8 slices. */
+export const KNIGHT_FOOD_COINS = 600;
+/**
+ * Whether the farm starts at the knights with no bank trip (KNIGHT_BANK_FIRST=0, for a row that follows a knight row). The
+ * first trip banks the coins, makes room in the pack, takes food and coins for food, and fetches diamonds and stun iron.
+ * It has no use when the thief stands at the market with room for food and the coins to buy it. The coins stay in the
+ * pack, as the coins of the picks do.
+ */
+export const knightStartsWithoutBank = (v: { bankFirst: string | undefined; atMarket: boolean; packLength: number; coins: number; bankAt: number; errand: boolean }): boolean =>
+    v.bankFirst === '0' && v.atMarket && !v.errand && !knightPackDepositDue(v.packLength) && v.coins >= KNIGHT_FOOD_COINS && v.coins < v.bankAt;
 export const DMG = 3;
 
 const COOKED_IDS = new Set([329, 333, 379, 330, 334, 380, 385, 386]);
@@ -1977,6 +2012,13 @@ export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0
  * Route chain 52093861783 seed 8 bought 1 loaf, waited, and did so six times until the row failed.
  */
 export const knightBakeryWaitBeforeStall = (bought: number) => bought >= 10;
+/**
+ * The logged-out ticks before a look at a thin bakery shelf (KNIGHT_SHOP_WAITS=n: n thin looks in a row, then the stall).
+ * The shelf gains a bread each 100 ticks, a slice each 200 and a cake each 800 (ardougne_east.inv), so the 10 breads are back
+ * after 1,000. A look costs a relog, about 9 board ticks. A stall trip took 90 to 400 ticks and shuts the shop for 1,500
+ * (whole routes 52682246344, seeds 15 and 17).
+ */
+export const BAKERY_WAIT_TICKS = 1_000;
 /** The rest after a guard fight at the stall when the thief has no food and too few Hitpoints for a pick. */
 export const STALL_RETRY_REST = 20;
 /**
@@ -2969,7 +3011,14 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const liveStage = resolveSetting(cfg, 'IRONMAN_LIVE_STAGE') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
     const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || liveStage;
     const guardFloor = () => guarded && maxHp() >= FRAIL_HP ? knightGuardFloor(maxHp()) : undefined;
+    // KNIGHT_SHOP_WAITS: the thin looks in a row at the bakery shelf that end in a logged-out wait, before the thief steals.
+    const shopWaits = Number(resolveSetting(cfg, 'KNIGHT_SHOP_WAITS') ?? 0);
+    if (!Number.isSafeInteger(shopWaits) || shopWaits < 0) throw Error('KNIGHT_SHOP_WAITS must be a whole number of waits');
+    const shopWaitKey = `${s.name}:bakery`;
+    clearWaits(shopWaitKey);
+    const shelfClock = () => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => s.tick() });
     // A wait for the bakery to restock helps only while the baker trades: a locked baker stays locked offline.
+    const canWaitForShelf = () => shopWaits > 0 && canRelog(s) && coins() >= 12 && !bakerLock() && shelfClock() !== null;
     const waitForBakery = () => liveStage && TARGET_LEVEL !== undefined && coins() >= 12 && !bakerLock();
     // Three cakes at 800 ticks each replenish the slowest bakery stock (knowledge/shops.json).
     const noSupply = () => end(false, waitForBakery() ? `bakery depleted ${waitOfflineText(2400)}` : 'insufficient food for next knight stun');
@@ -3112,13 +3161,15 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const relogMode = stunRelogMode(resolveSetting(cfg, 'STUN_RELOG'));
     // Logs out and in again inside a stun: the new session has no stun (research/thieving-ladder.md). The ticks of
     // the old session go to tickBase; the new session's own login ticks count from its tick 0.
-    const relogNow = async (): Promise<boolean> => {
+    // `offlineTicks` passes logged out before the login, for a shelf that restocks.
+    const relogNow = async (offlineTicks = 0): Promise<boolean> => {
         const before = s;
+        const offline = offlineTicks > 0 ? shelfClock() : null;
         relogging = true;
         pickpocketActive = false;
         off();
         try {
-            const next = await relogSession(before);
+            const next = await relogSession(before, offline ? { beforeLogin: () => offline.wait(Math.max(0, offlineTicks - offline.elapsed())) } : {});
             tickBase += before.tick();
             s = next;
             relogs++;
@@ -3564,7 +3615,16 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             picks++;
             fails++;
             noopRun = 0;
-            if (await relogNow()) return;
+            // The relog comes in any case, so the shelf restocks at no extra board tick when the next step is a food trip.
+            const hpAfter = hp() - (outcome === 'failed' ? DMG : 0);
+            const shelfWait = canWaitForShelf() && knightStallDue({ hp: hpAfter, heldHeal: heldHeal(), maxHp: maxHp(), need: foodNeed(), floor: guardFloor() });
+            if (await relogNow(shelfWait ? BAKERY_WAIT_TICKS : 0)) {
+                if (shelfWait) {
+                    shopRetryAt = clock();
+                    console.log(`BAKERY_WAIT ticks=${BAKERY_WAIT_TICKS} by=stun t=${now()}`);
+                }
+                return;
+            }
             tracker.recordFallbackStun(clock());
             await onStun();
             return;
@@ -3738,6 +3798,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             const got = food() - before;
             bought += Math.max(0, got);
             if (knightShopBackoff(got, heldHeal(), fillTo)) shopRetryAt = clock() + 100;
+            else clearWaits(shopWaitKey);
         } finally {
             shopTicks += clock() - q0;
             console.log(`SHOP trip=${shopTrips} food=${food()} bought=${bought} t=${now()}`);
@@ -3753,7 +3814,15 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             || !hasRunesOrStaff(inv(), s.sdk.getEquipment(), [{ id: NATURE_RUNE, count: heatTarget }, { id: 554, count: 4 * heatTarget }]))) {
             end(false, 'stun iron needs Magic 43, Smithing 15, runes, no coal and available stuns');
         }
-        if (!targetReached() && (bigFood() < 2 || notes().length > 0 || diamondsToSell > 0 || needsOre())) {
+        const start = pos();
+        if (knightStartsWithoutBank({
+            bankFirst: resolveSetting(cfg, 'KNIGHT_BANK_FIRST'), atMarket: !!start && start.level === 0 && cheb(knightSpot, start) <= RANGE,
+            packLength: inv().length, coins: coins(), bankAt: BANK_AT, errand: notes().length > 0 || diamondsToSell > 0 || needsOre(),
+        })) {
+            // The knight row before this one found no food in the bank.
+            bankEmpty = true;
+            console.log(`KNIGHT_BANK_SKIPPED ${JSON.stringify({ coins: coins(), pack: inv().length })}`);
+        } else if (!targetReached() && (bigFood() < 2 || notes().length > 0 || diamondsToSell > 0 || needsOre())) {
             await refill();
             if (diamondsToSell > 0) await sellDiamonds();
             if (bigFood() === 0 && bankEmpty && FOOD_FROM) await foodByTrade();
@@ -3814,7 +3883,13 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                         const need = foodNeed();
                         // Stealing locks out the baker for 1,520 ticks. Use the shop supply while it lasts.
                         if (knightStallDue({ hp: hp(), heldHeal: heldHeal(), maxHp: maxHp(), need, floor: guardFloor() })) {
-                            if (waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();
+                            const wait = canWaitForShelf() ? nextWait(shopWaitKey, shopWaits) : 0;
+                            if (wait > 0 && (await relogNow(BAKERY_WAIT_TICKS))) {
+                                shopRetryAt = clock();
+                                console.log(`BAKERY_WAIT ticks=${BAKERY_WAIT_TICKS} by=shelf look=${wait} t=${now()}`);
+                                continue;
+                            }
+                            if (!shopWaits && waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();
                             await stallTrip(heldHeal() + need);
                         }
                     }

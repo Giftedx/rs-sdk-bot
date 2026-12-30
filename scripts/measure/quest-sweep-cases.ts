@@ -696,14 +696,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: name === '4-death' ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage},`, 'm').test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase)),
     // A forced loss of Hitpoints in the tomb, in the whole row `waterfall` (tomb-hit.ts): -hit leaves 1 to 5 of 10 and
-    // the visit goes on, -death needs the second try.
-    ...(['hit', 'death'] as const).map(mode => ({ key: `extra:waterfall-tomb-${mode}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall', timeoutMs: 900_000,
+    // the visit goes on, -death needs the second try. -death-poor: Betty's shelves of runes are low, so the 18 runes cost
+    // 432 coins, and the row picks pockets for them once.
+    ...([['hit', 'hit'], ['death', 'death'], ['death-poor', 'death']] as const).map(([name, mode]) => ({ key: `extra:waterfall-tomb-${name}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall',
+      timeoutMs: name === 'death-poor' ? 1_800_000 : 900_000, ...(name === 'death-poor' ? { engineEnv: { SIM_LIVE_SHELVES: 'magicshop:556=250,magicshop:557=237,magicshop:555=250' } } : {}),
       scriptArgs: [mode], presetConfig: { ...PRESETS.quest_waterfall!, varps: { 29: 2, 31: 100, 107: 5 }, skills: { Prayer: 47 },
         inventory: [...[954, 954, mode === 'death' ? 2398 : 3146].map(id => ({ id, count: 1 })), ...[556, 557, 555].map(id => ({ id, count: 6 }))],
         // The coins of the route at this row. The walk to Almera leaves them at Catherby, and a death takes the pack.
         coins: 198 },
       pass: (s: string) => /^TOMB_HIT mode=/m.test(s) && /^PLAN_ROW_DONE /m.test(s) && /^RESULT ok attackXp=343750 /m.test(s)
-        && (mode === 'hit') === !/^PLAN_ROW_STEP_AGAIN /m.test(s) } as BenchCase)),
+        && (mode === 'hit') === !/^PLAN_ROW_STEP_AGAIN /m.test(s)
+        && (name === 'death-poor') === /^PLAN_ROW_FARM .*"for":"coins-short"/m.test(s) } as BenchCase)),
     // The same tomb with no prayer point and no food at 10 Hitpoints: out by the ladder, the altar, and back in.
     ({ key: 'extra:sweep-waterfall-resume-4-tomb-empty', script: 'scripts/aio-quester.ts', preset: 'quest_waterfall_falls', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],

@@ -1151,6 +1151,7 @@
       "slayer-scimitar",
       "karamja-visit",
       "toad-legs-pass",
+      "knight-food",
       "edge-gap"
     ],
     "HardRockCafe": [
@@ -1201,7 +1202,8 @@
       "roving-elves",
       "ghosts-ahoy",
       "mountain-daughter",
-      "karamja-visit"
+      "karamja-visit",
+      "law-batch"
     ],
     "NextSafe": [
       "camp-99",
@@ -1237,6 +1239,8 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
+      "knight-food",
+      "ecto-bones",
       "edge-gap"
     ],
     "NextQuests": [
@@ -1269,6 +1273,7 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
+      "knight-food",
       "edge-gap"
     ]
   },

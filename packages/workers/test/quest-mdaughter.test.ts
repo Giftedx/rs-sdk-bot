@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
     AXES, inKendalCave, MDAUGHTER, MDAUGHTER_ITEM as I, mdaughterJournalStage, mdaughterKit, mdaughterMove, mdaughterNeeds, mdaughterResumeInPlace,
-    mdaughterState, MDAUGHTER_VARP, onIsland, onIslet, PEACE, PICKAXES, STAVES, THORN_GLOVES, type MdaughterState,
+    mdaughterState, MDAUGHTER_VARP, onIsland, onIslet, PEACE, PICKAXES, rockPickaxe, STAVES, THORN_GLOVES, type MdaughterState,
 } from '../src/quest/mdaughter';
 
 const CONTENT = new URL('../../../vendor/rs-sdk/server/content/', import.meta.url);
@@ -15,6 +15,13 @@ const none = pack();
 const at = (o: Partial<MdaughterState>): MdaughterState => ({ ...mdaughterState(0), ...o });
 
 describe('Mountain Daughter', () => {
+    test('the Ancient Rock takes a pickaxe of the pack, and a pickaxe that is only worn comes off first', () => {
+        const [best, , , , , poor] = PICKAXES as [number, number, number, number, number, number];
+        expect(rockPickaxe(none, id => id === best)).toEqual({ id: best, takeOff: true });
+        expect(rockPickaxe(pack(poor), id => id === best)).toEqual({ id: poor, takeOff: false });
+        expect(rockPickaxe(none, () => false)).toBeUndefined();
+    });
+
     test('the state reads the bits of quest_mdaughter.varbit', () => {
         const bits = new Map([...read('scripts/quests/quest_mdaughter/configs/quest_mdaughter.varbit')
             .matchAll(/\[(\w+)\]\nbasevar=(\w+)\nstartbit=(\d+)\nendbit=(\d+)/g)].map(m => [m[1]!, Number(m[3])]));

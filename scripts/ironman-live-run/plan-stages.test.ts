@@ -2257,7 +2257,8 @@ test('a step that found no coins gets a farm step for them, and any other failur
     const early = { coins: 10, skills: {}, completeQuests: new Set<string>() } as unknown as AccountView;
     const lack = 'RESULT fail quest-sweep waterfall bought 0 of 6 Water rune from 1 sellers: out of coins (10 left), missing 995:';
     expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}154`, early)).toContain('pickpocket-at-site man 48 ');
-    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}400`, early)).toBeNull();
+    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}442`, early)).toContain('pickpocket-at-site man 144 ');
+    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}600`, early)).toBeNull();
     expect(coinRepairStep('scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', 'RESULT fail One Small Favour has 7 coins: missing 995:300', view(7))).toContain('thieving knights TARGET_COINS=');
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 995:1900 to buy 560 (pack 0, bank 23, planned 23, shop 1900)', view(23)))
         .toContain('thieving knights TARGET_COINS=1877 ');

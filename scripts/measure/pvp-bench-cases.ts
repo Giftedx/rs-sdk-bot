@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
 import { KITS } from '../../packages/planner/src/pk-kits';
+import { ARMY_TARGET_KIT, armyPlanKits } from '../../packages/core/src/pk-kits/kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
 import { run1Fidelity } from './pk-gang-run1';
@@ -21,7 +22,7 @@ const wearKit = (cfg: SaveConfig, kit?: string): SaveConfig =>
 export const sparFixture = (
   x: number,
   z = 3555,
-  o: { food?: number; glory?: boolean; teleport?: boolean; potions?: boolean; god?: boolean; noDragonSlayer?: boolean } = {},
+  o: { food?: number; glory?: boolean; teleport?: boolean; potions?: boolean; god?: boolean; noDragonSlayer?: boolean; teleBlock?: boolean } = {},
 ): SaveConfig => ({
   position: { x, z, level: 0 },
   skills: { Attack: 99, Strength: 99, Defence: 99, Ranged: 99, Magic: 99, Prayer: 99, Hitpoints: 99 },
@@ -34,6 +35,7 @@ export const sparFixture = (
     { id: 861, count: 1 }, { id: 556, count: 500 }, { id: 565, count: 100 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 },
     { id: 2434, count: 1 }, { id: 2434, count: 1 },
     ...(o.glory ? [{ id: 1712, count: 1 }] : []),
+    ...(o.teleBlock ? [563, 562, 560].map(id => ({ id, count: 20 })) : []),
     ...(o.teleport ? [{ id: 563, count: 2 }, { id: 554, count: 2 }] : []),
     ...(o.potions || o.god ? [{ id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] : []),
     ...Array.from({ length: o.food ?? (o.god ? 14 : o.potions ? 15 : 18) }, () => ({ id: 385, count: 1 })),
@@ -348,15 +350,18 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     };
   };
 
-  const teamCase = (key: string, kitA: string, kitB: string, groups: number, at: { x: number; z: number }, size = 2, args: string[] = [], sizeB = size): BenchCase => {
+  const teamCase = (key: string, kitA: string, kitB: string, groups: number, at: { x: number; z: number }, size = 2, args: string[] = [], sizeB = size,
+    // Members that start at another tile: the first `n` of one side.
+    guards?: { side: 'a' | 'b'; n: number; at: { x: number; z: number } }): BenchCase => {
     const one = 'bcdefghijklmnopqrstuvwxyz0123456789'.split(''), two = one.flatMap(p => one.map(s => p + s));
     const group = size + sizeB, letters = [...one, ...two].slice(0, groups * group - 1);
+    const spot = (side: 'a' | 'b', member: number) => guards && guards.side === side && member < guards.n ? guards.at : { x: at.x + (side === 'a' ? 2 : 0), z: at.z };
     const sideA = (i: number) => i % group < size;
     const kitOf = (kits: string, member: number) => { const list = kits.split('+'); return list[member % list.length]!; };
     return {
-      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(kitOf(kitA, 0), at.x + 2, at.z), output: /wins=(\d+)/,
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(kitOf(kitA, 0), spot('a', 0).x, spot('a', 0).z), output: /wins=(\d+)/,
       scriptArgs: ['team', ...letters.map(l => `{bot:${l}}`), '900', `SPAR_TEAM=${size}`, ...(sizeB !== size ? [`SPAR_TEAM_B=${sizeB}`] : []), `SPAR_KITS=${kitA}:${kitB}`, ...args],
-      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: sideA(i + 1) ? kitFixture(kitOf(kitA, (i + 1) % group), at.x + 2, at.z) : kitFixture(kitOf(kitB, (i + 1) % group - size), at.x, at.z) })),
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: sideA(i + 1) ? kitFixture(kitOf(kitA, (i + 1) % group), spot('a', (i + 1) % group).x, spot('a', (i + 1) % group).z) : kitFixture(kitOf(kitB, (i + 1) % group - size), spot('b', (i + 1) % group - size).x, spot('b', (i + 1) % group - size).z) })),
     };
   };
 
@@ -554,6 +559,49 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-2v2-dragon-x4', 'tribrid-dragon-sara', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
     teamCase('extra:team-3v3-spear-x3', 'tribrid-snare-spear+tribrid-dragon-sara+tribrid-dragon-sara', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
     teamCase('extra:team-3v3-dragon-x3', 'tribrid-dragon-sara', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
+    // The army for the same coins: five members with rune boots against three with ranger boots, and the places swapped.
+    // The -stand cases have no escape from a larger team.
+    teamCase('extra:team-5v3-army-coins-stand-x3', 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x: 3150, z: 3560 }, 5, ['SPAR_A=attacker-fight', 'SPAR_B=attacker-fight'], 3),
+    teamCase('extra:team-3v5-army-coins-stand-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=attacker-fight', 'SPAR_B=attacker-fight'], 5),
+    teamCase('extra:team-5v3-army-coins-x3', 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x: 3150, z: 3560 }, 5, ['SPAR_A=champion', 'SPAR_B=champion'], 3),
+    teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
+    // The army worker itself (scripts/pk-army.ts), five members against three that defend themselves and leave a larger team, by ARMY_PLAN.
+    // `off` and `autoarmy` fight as `army`, the others as `champion`.
+    ...([['off', 'off', 'army'], ['champion', 'off', 'champion'], ['holds', 'holds', 'champion'], ['auto', 'auto', 'champion'], ['autoarmy', 'auto', 'army']] as const).flatMap(([arm, plan, profile]) => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).filter(([land]) => land === 'multi' || arm === 'champion' || arm === 'auto').map(([land, x, z, wild]): BenchCase => {
+      const kits = armyPlanKits(5).map(k => (plan === 'auto' ? k : ARMY_TARGET_KIT)), at = (i: number) => ({ x: x + 2 - (i % 2), z: z + (i >> 1) - 1 });
+      return { key: `extra:army-plan-${land}-${arm}`, engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'MAX_MINUTES=10', `MAX_TICKS=${land === 'multi' ? 700 : 900}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`, `ARMY_PROFILE=${profile}`, 'ARMY_STAND=1'],
+        pass: s => /ROUTE_RESULT \w+ PK army: \d+ kills/.test(s), output: /PK army: (\d+) kills/,
+        presetConfig: kitFixture(kits[0]!, at(0).x, at(0).z),
+        companions: ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < 4 ? kitFixture(kits[i + 1]!, at(i + 1).x, at(i + 1).z) : kitFixture('late-whip-dagger', x - 1, z + i - 5) })) };
+    })),
+    // The same in the single-way pocket of the rune rocks (Wilderness level 46: no glory and no teleport), where one player at a time can hit an
+    // enemy. `single`: the three fight, and run south at 60 HP or less with no food left. `singlerun`: they run south from the first tick.
+    ...([['none', 0, false], ['holds', 0, true], ['both3', 3, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => (['single', 'singlerun'] as const).flatMap(land => {
+      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
+      const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : []), `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS=${land === 'single' ? '{"escapeAt":60}' : '{"flee":true}'}`];
+      return [teamCase(`extra:team-5v3-${land}-${arm}-x3`, five, three, 3, { x: 3058, z: 3883 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-${land}-${arm}-x3`, three, five, 3, { x: 3058, z: 3883 }, 3, [...profiles, ...plan('B')], 5)];
+    })),
+    // Two of the five wait on the only path out of the Lava Maze while three chase the runners from the rune rocks: at its end (single-way land) or
+    // at the west bend (multi-way land). `block`: the two carry Tele Block, which stops the glory at level 30.
+    ...([['none', null, false], ['exit', { x: 3028, z: 3795 }, false], ['exitblock', { x: 3028, z: 3795 }, true], ['west', { x: 3022, z: 3870 }, false], ['westblock', { x: 3022, z: 3870 }, true]] as const).flatMap(([arm, guard, block]) => {
+      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${block && i < 2 ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', rocks = { x: 3058, z: 3883 };
+      const args = (side: 'A' | 'B') => ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS={"flee":true}`, 'SPAR_TEAM_WAIT=600', ...(block ? [`SPAR_${side}_BLOCKERS=2`] : [])];
+      const guards = (side: 'a' | 'b') => guard ? { side, n: 2, at: guard } : undefined;
+      return [teamCase(`extra:team-5v3-guard-${arm}-x3`, five, three, 3, rocks, 5, args('A'), 3, guards('a')), teamCase(`extra:team-3v5-guard-${arm}-x3`, three, five, 3, rocks, 3, args('B'), 5, guards('b'))];
+    }),
+    // The run out on foot from the places above level 30 where accounts stand: three run from the first tick with five after them. `straight` clicks
+    // south, `route` follows the computed path.
+    ...([['rocks', 3058, 3883], ['temple', 2950, 3821], ['dragons', 3092, 3808], ['ruins', 3288, 3886], ['pit', 3233, 3945]] as const).flatMap(([place, x, z]) => (['straight', 'route'] as const).map(how =>
+      teamCase(`extra:escape-${place}-${how}-x3`, 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x, z }, 5,
+        ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_B_OPTS=${how === 'route' ? '{"flee":true}' : '{"flee":true,"escapeRoute":false}'}`], 3))),
+    // The five against three that leave a larger team (finding 101): shared holds, Tele Block by one or three members first, and both;
+    // `one` keeps the five on one enemy at a time.
+    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['one', 0, false], ['oneholds', 0, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
+      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
+      const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : [])];
+      return [teamCase(`extra:team-5v3-stop-${arm}-x3`, five, three, 3, { x: 3150, z: 3560 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-stop-${arm}-x3`, three, five, 3, { x: 3150, z: 3560 }, 3, [...profiles, ...plan('B')], 5)];
+    }),
     teamCase('extra:team-3v3-multi-x3', 'tribrid-snare', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
     teamCase('extra:team-3v3-gang-rune-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
     teamCase('extra:team-3v3-gang-addy-x2', 'live-walker-iron-snare-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
@@ -653,6 +701,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     cloneSquad('extra:clone-4v3-walkin-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']),
     ...([3, 4, 5, 6] as const).flatMap(n => ([['chainbind', 'live-walker-iron-rune-chain-bind'], ['chainbare', 'live-walker-iron-rune-chain-bare'], ['rune', 'live-walker-iron-snare-rune-nopot'], ['dhide', 'tribrid-snare-dhide']] as const)
       .map(([tag, kit]) => cloneSquad(`extra:clone-squad-${n}-${tag}-x1`, kit, n, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']))),
+    // A dead member's kit lies 8 tiles from one member and 14 from the other. The near one fetches it.
+    { key: 'extra:squad-member-drop-x1', engineEnv: sparEngine, script: 'scripts/measure/pk-member-drop-proof.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b}', '{bot:c}'],
+      presetConfig: { ...kitFixture('late-whip', 3069, 3640), inventory: [{ id: 385, count: 1 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...kitFixture('late-whip', 3063, 3640), inventory: [{ id: 385, count: 1 }] } },
+        { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: { ...kitFixture('late-whip', 3077, 3640), inventory: [{ id: 1231, count: 1 }, { id: 861, count: 1 }, { id: 4087, count: 1 }] } }],
+      pass: s => /^MEMBER_DROP \{"ok":true,/m.test(s), timeoutMs: 90_000 },
     escortCase('extra:escort-keep-5-x1', 5, 764),
     ...([4, 6, 8, 10, 12, 16] as const).map(n => cloneTribridSquad(`extra:clone-tribrid-${n}-x1`, 'tribrid-snare', n, ['TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4'])),
     cloneTribridThreatCase('extra:clone-tribrid-threat-ranger-x1', 'tribrid-snare', 4, 'ranger', 1),
@@ -864,6 +918,26 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...Array.from({ length: Math.ceil(BUILD_PAIRS.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds-${n + 1}`, BUILD_PAIRS.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
     sparMatrix('extra:spar-head-tank-dragon-x14', Array.from({ length: 14 }, (_, i) => (i % 2 ? ['dragon', 'tank-range'] : ['tank-range', 'dragon']) as [string, string]), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 }),
     ...Array.from({ length: Math.ceil(BUILD_PAIRS_2.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds2-${n + 1}`, BUILD_PAIRS_2.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
+    // Five groups of a walker with 8 sharks and no weapon, a hunter 2 tiles behind it and a guard beside it, at Wilderness level 30
+    // in single-way land. The -off case leaves the guard standing.
+    ...(['1', '0'] as const).map((guard): BenchCase => {
+      const letters = 'bcdefghijklmnopqrstuvwxyz'.slice(0, 14).split('');
+      const walker = (): SaveConfig => { const c = sparFixture(3105, 3755, { food: 8 }); return { ...c, equipment: c.equipment!.filter(e => ![2, 3, 5, 13].includes(e.slot)), inventory: c.inventory!.filter(i => i.id === 385 || i.id === 2434) }; };
+      const at = (i: number): SaveConfig => (i % 3 === 0 ? walker() : i % 3 === 1 ? kitFixture('tribrid', 3105, 3757) : kitFixture('tribrid', 3106, 3756));
+      return { key: `extra:spar-bodyguard-${guard === '1' ? 'on' : 'off'}-x5`, engineEnv: sparEngine, script: 'scripts/measure/pk-bodyguard-proof.ts', preset: 'fresh_lumbridge',
+        scriptArgs: [...letters.map(l => `{bot:${l}}`), 'PROFILE=hunter', `GUARD=${guard}`], presetConfig: at(0), companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: at(i + 1) })),
+        pass: s => ok(s) && /^BODYGUARD_SUM ok=true /m.test(s), timeoutMs: 240_000 };
+    }),
+    // One late weapon against the dagger and magic shortbow on the same armour: melee by scimitar and whip, ranged by
+    // Karil's crossbow and the crystal bow (packages/core/src/pk-kits/kits-tribrid.ts, the late kits).
+    ...['late-scimitar', 'late-whip', 'late-whip-dagger', 'late-karil', 'late-crystal'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-dragon-sara-sharks', kit] : [kit, 'tribrid-dragon-sara-sharks']) as [string, string]))),
+    // The hold by Ice Blitz and by Ice Barrage against the hold by Entangle, on the whip kit.
+    ...['late-whip-ice-blitz', 'late-whip-ice-barrage'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
+    // The ranger boots on the whip kit: no boots, rune boots, and the full kit against itself as the control.
+    ...['late-whip-dagger-no-boots', 'late-whip-dagger-rune-boots', 'late-whip-dagger'].map(kit => sparMatrix(`extra:spar-boots-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
+    // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
+    sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_CAP=900', 'SPAR_A_OPTS={"freeze":true,"freezeEarlyMax":null}']),
     sparCase('extra:spar-gap', sparFixture(3088), sparFixture(3100)),
     sparCase('extra:spar-trees', sparFixture(3099, 3536), sparFixture(3105, 3536)),
     sparCase('extra:spar-escape', sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
@@ -879,6 +953,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...sparFixture(3151, 3560), varps: { ...sparFixture(3151, 3560).varps, 172: 1 } } }],
       pass: s => ok(s) && /PK_SPEAR_PROOF \{"ok":true,/.test(s), timeoutMs: 90_000 },
     sparBatch('extra:spar-escape-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
+    // At Wilderness level 30, where the glory works at once, so the refusal and the walk south are the whole escape.
+    sparBatch('extra:spar-escape-teleblock-x8', 8, sparFixture(3125, 3755, { food: 15, teleBlock: true }), sparFixture(3127, 3755, { food: 3, glory: true }), ['SPAR_SCENARIO=escape-teleblock']),
     sparBatch('extra:spar-x8', 8, sparFixture(3094), sparFixture(3096)),
     sparBatch('extra:spar-x16', 16, sparFixture(3094), sparFixture(3096), ['SPAR_PROCS=8']),
     sparBatch('extra:spar-escape-spell-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell']),

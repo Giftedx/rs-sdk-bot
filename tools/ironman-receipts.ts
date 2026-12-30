@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { LATE_QUESTS, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import { lateQuestCount, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock, QuestPointChange } from '../packages/practice/src/save-endpoint';
 import { PLAN_ACCOUNT_ENV, planCuts, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
@@ -299,9 +299,9 @@ function checkPrayerGuards(log: string, traces: string[], group: string): void {
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
 const current = publicBoards.categoriesAfterOverall;
 const legacy = current.map((name, index) => index === 18 ? null : name);
-/** The points and the number of the quests that a run ends with. A late quest (LATE_QUESTS) counts only where the order names its cut. */
+/** The points and the number of the quests that a run ends with. A quest that no planner row has counts only where the order names its cut. */
 export const questTarget = (modern: boolean, cuts: readonly string[]) => modern
-  ? { qp: publicBoards.maxQuestPoints + lateQuestPoints(cuts), count: publicBoards.questCount + cuts.filter(cut => Object.hasOwn(LATE_QUESTS, cut)).length }
+  ? { qp: publicBoards.maxQuestPoints + lateQuestPoints(cuts), count: publicBoards.questCount + lateQuestCount(cuts) }
   : { qp: 145, count: 68 };
 export function checkQualificationSkills(names: readonly string[]) {
   deepStrictEqual(names.map(name => /^stat\d+$/i.test(name) ? null : name), current,
