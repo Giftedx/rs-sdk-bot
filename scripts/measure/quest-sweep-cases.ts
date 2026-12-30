@@ -811,6 +811,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 48_000], [563, 111], [556, 300], [555, 100], [554, 213], [557, 100], [329, salmon], [841, 1], [882, 25], [946, 1], [960, 2], [1939, 1], [1775, 1], [1329, 1], [177, 1], [1265, 1], [1511, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s)
         && (name === 'short' ? /^QUEST_PASSING_STOP .*"stop":"horror-meals","item":373,"took":2,(?!.*"why")/m.test(s) : !/"stop":"horror-meals"/.test(s)) }) as BenchCase),
+    // The cut sarim-shops: the tour buys the runes of Horror from the Deep at Betty and the feathers of Big Chompy Bird Hunting
+    // at Gerrant, then Horror plays with them. -poor: 3,200 coins do not pay both shops beside the bars and the meals, so the
+    // purse holds no coins for them. -dear: another player buys Betty's chaos runes down to 600, so she asks more than the purse
+    // holds and the tour leaves her. In both Horror buys its runes itself, as without the cut.
+    ...([['full', 9_900], ['poor', 3_200], ['dear', 9_900]] as const).map(([name, coins]) => ({ name, coins, steps: [
+        ...(name === 'dear' ? ['scripts/measure/shop-drain.ts --as {bot:b} --leave 600 583 3012 3259 0 562'] : []),
+        `scripts/aio-quester.ts sweep scorpion CAP=4500 QUEST_CHAIN_NEXT=horror,viking,chompybird QUEST_PASSING_STOPS=1 QUEST_SARIM_SHOPS=1`,
+        `scripts/aio-quester.ts sweep horror QUEST_CHAIN_NEXT=viking,chompybird`] })).map(({ name, coins, steps }) => ({
+      key: `extra:sweep-scorpion-sarim-${name}`, script: 'scripts/chain.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000, scriptArgs: steps,
+      ...(name === 'dear' ? { companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3012, z: 3259, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } }] } : {}),
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 99 },
+        inventory: [],
+        bank: [[995, coins], [563, 59], [556, 144], [555, 6], [554, 131], [557, 5], [329, 12], [385, 16], [841, 1], [882, 25], [946, 1], [960, 2], [1939, 1], [1775, 1], [1329, 1], [177, 1], [1265, 1], [1511, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => chainOk(steps, s) && (name === 'full') === (/^QUEST_PASSING_STOP .*"stop":"horror-runes","item":562,"took":50,(?!.*"why")/m.test(s))
+        && (name !== 'poor') === /^QUEST_PASSING_STOP .*"stop":"feathers","item":314,"took":68/m.test(s) && (name === 'full') !== /QUEST_SWEEP_BUY \{"item":562,/.test(s) }) as BenchCase),
     // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
     // Rising Sun. The box of that level is no page of the barmaid.
     { key: 'extra:sweep-scorpion-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
