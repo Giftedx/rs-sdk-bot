@@ -24,9 +24,9 @@ const open = async (s: Bot) => {
     await waitUntil(s, st => (st?.shop?.shopItems ?? []).some((i: { id: number }) => i.id === LAW), { timeoutTicks: 10 });
 };
 
-const seller = mode === 'alone' ? undefined : await openBot(sellerName, { log: line => console.log(`MILESTONE seller ${line}`), onStop: async () => {} });
+const seller = mode === 'alone' ? undefined : await openBot(sellerName, { log: line => console.log(`MILESTONE seller ${line}`), onStop: async () => {}, onSessionEnd: async () => {} });
 if (seller) await open(seller);
-const s = await openBot(bot, { onStop: async () => {} });
+const s = await openBot(bot, { onStop: async () => {}, onSessionEnd: async () => {} });
 attachIronmanShopGuard(s, { account: s.name });
 await open(s);
 await waitTicks(s, 2);
