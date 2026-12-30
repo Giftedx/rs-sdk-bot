@@ -310,6 +310,10 @@ describe('troll romance resume', () => {
         for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
         for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
         expect(morttonSpent(80, has())).toContain(2347);
+        // The ashes stay a need while the serum is too little: 3410 holds three doses, 3414 one.
+        const ashes = (stage: number, ...ids: number[]) => !morttonSpent(stage, has(3432, ...ids)).includes(592);
+        expect([ashes(10), ashes(45), ashes(65), ashes(80), ashes(45, 3414), ashes(45, 3410), ashes(65, 3414), ashes(85)])
+            .toEqual([true, true, true, true, true, false, false, false]);
         expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
     });
 });

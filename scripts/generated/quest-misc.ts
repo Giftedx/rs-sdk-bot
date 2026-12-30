@@ -16,7 +16,7 @@
 // each peace talk already done; a second weeding stops on the gardener's full-approval line. Benches:
 // extra:sweep-misc-resume-*.
 import { openQuest, readQuestJournalStage } from './quest-lib';
-import { MISC_AGREED, MISC_SUPPORTED, miscCourted, miscJournalStage } from '../../packages/workers/src/quest/resume';
+import { MISC_AGREED, MISC_SUPPORTED, miscCourted, miscJournalStage, miscPeaceTalks } from '../../packages/workers/src/quest/resume';
 import { bankShut, ensureBankOpen, leaveBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
@@ -175,7 +175,8 @@ const RESUME = q.stageFrom('MI_STAGE');
 const QV = RESUME - (RESUME % 10);
 const supported = (RESUME % 10 & MISC_SUPPORTED) !== 0;
 const courting = QV > 0 && (RESUME % 10 & MISC_AGREED) === 0;
-const FROM = process.env.MI_FROM ?? (QV === 0 || courting ? 'start' : QV < 20 ? 'weed' : QV < 70 ? 'peace' : 'pen');
+const talks = miscPeaceTalks(QV, id => q.cnt(id));
+const FROM = process.env.MI_FROM ?? (QV === 0 || courting ? 'start' : QV < 20 ? 'weed' : talks.treaty ? 'peace' : 'pen');
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 const useFlower = shouldUseFlowerApproval(q.cnt(ITEM.coins), process.env);
 try {
@@ -503,10 +504,10 @@ try {
             await sigrid('sigrid 2', [], () => q.sawText(/find a bard/i));
             q.milestone(40);
         }
-        if (QV < 50) {
-            // Brand's room is south of the throne room: up by the south stairs. A resume at 40 starts on level 1 by the
-            // throne room, so it goes down first.
-            if (QV === 40) await down();
+        if (talks.brand) {
+            // Brand's room is south of the throne room: up by the south stairs. A resume at 40 to 60 starts on level 1 by
+            // the throne room, so it goes down first.
+            if (QV >= 40) await down();
             await q.walk('to stairs s', [{ x: STAIRS_S.x - 1, z: STAIRS_S.z, tol: 1 }]);
             await climb('stairs s up', STAIRS_S, /climb-up/i, 1);
             // Two shut doors the planner treats as open: the landing's north door (2506,3851) and Brand's east door (2504,3853).
@@ -518,7 +519,7 @@ try {
                 await q.walk('brand corridor', [{ x: 2505, z: 3853, tol: 0 }]);
                 await q.openDoor('brand door', 2504, 3853);
             }
-            await q.talk('brand', /prince brand/i, [], () => q.has(ITEM.anthemBad) && q.sawText(/don't mention it/i), BRAND, 120);
+            await q.talk(QV < 50 ? 'brand' : 'brand again', /prince brand/i, [], () => q.has(ITEM.anthemBad) && q.sawText(/don't mention it/i), BRAND, 120);
             await closeDlg();
             if (q.shutAt(2504, 3853)) {
                 await q.walk('brand door out', [{ x: 2504, z: 3853, tol: 0 }]);
@@ -530,14 +531,14 @@ try {
             }
             q.milestone(50);
         }
-        if (QV < 60) {
+        if (talks.ghrim) {
             await throne();
-            await q.talk('ghrim', /advisor ghrim/i, [/what am i meant to be doing/i], () => q.has(ITEM.anthemGood) && q.sawText(/negotiating peace/i), GHRIM, 120);
+            await q.talk(QV < 60 ? 'ghrim' : 'ghrim again', /advisor ghrim/i, [/what am i meant to be doing/i], () => q.has(ITEM.anthemGood) && q.sawText(/negotiating peace/i), GHRIM, 120);
             await closeDlg();
             q.milestone(60);
         }
-        if (QV < 70) {
-            await sigrid('sigrid 3', [], () => q.has(ITEM.treaty));
+        if (talks.treaty) {
+            await sigrid(QV < 70 ? 'sigrid 3' : 'sigrid again', [], () => q.has(ITEM.treaty));
             q.milestone(70);
         }
     }

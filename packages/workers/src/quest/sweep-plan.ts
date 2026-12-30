@@ -29,6 +29,7 @@ import { antipoisonRequired } from './scorpion-poison';
 import { AHOY_FINDS } from './ahoy';
 import { MDAUGHTER_FINDS } from './mdaughter';
 import { conductorRunes } from './fenk';
+import { morttonDoses, morttonDosesNeeded } from './resume';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
@@ -3513,16 +3514,18 @@ const MORTTON_KIT_COINS = 12_000;
 export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number): number =>
     Math.max(0, Math.min(MORTTON_KIT_COINS - pack - withdrawn, bank - withdrawn));
 
-/** The doses in the four vials of Serum 207. */
-export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
-/** The doses that the quest still takes from a stage: one for the store until the temple stands or for new olive oil (`oilLost`), one for Ulsquire's last talk. */
-export const morttonDosesNeeded = (stage: number, oilLost = false): number => (stage < 60 || (stage < 80 && oilLost) ? 2 : 1);
+export { morttonDoses, morttonDosesNeeded };
 /** What one more brew takes from the bank when a resumed quest holds too few doses: a tarromin (clean, else unidentified),
- * the ashes and a vial (of water, else empty). Nothing when the account does not own all three. */
-export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number, oilLost = false): Item[] {
+ * the ashes and a vial (of water, else empty), each one that the account owns. quest-mortton.ts finds the herb and the vial
+ * in the town, and the sweep makes the ashes (resume.ts morttonSpent). */
+export function morttonBrewParts(stage: number, pack: (id: number) => number, bank: (id: number) => number, oilLost = false): Item[] {
     if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage, oilLost)) return [];
-    const kit = [[253, 203], [592], [227, 229]].map((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0));
-    return kit.some((id) => id === undefined) ? [] : kit.map((id) => ({ id: id!, count: 1 }));
+    return [[253, 203], [592], [227, 229]].flatMap((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0) ?? []).map((id) => ({ id, count: 1 }));
+}
+/** The parts of one more brew, or nothing when the account does not own all three. */
+export function morttonBrewKit(...of: Parameters<typeof morttonBrewParts>): Item[] {
+    const parts = morttonBrewParts(...of);
+    return parts.length === 3 ? parts : [];
 }
 
 /** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free
