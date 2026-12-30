@@ -165,10 +165,7 @@ try {
                 await closeDlg();
             }
             await pfm(true);
-            // Dad's fight took 13 to 19 points of protection, the way to the general 9, his fight 21 to 28 and the way out
-            // up to 6 (3 hosted seeds).
-            const boost = q.boostPrayer(() => q.npc(/^dad$/i), 19, 45);
-            try { await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA); } finally { boost.release(); }
+            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
             await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
             await pfm(false);
             q.milestone(20);
@@ -190,8 +187,7 @@ try {
         if (from('inside') || resumed(10, 20)) {
             await q.walk('to general hall', [{ ...GENERAL_HALL, tol: 4 }]);
             await pfm(true);
-            const boost = q.boostPrayer(() => q.npc(/^troll general$/i), 28, 6);
-            try { await fight('general', /^troll general$/i, () => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.keyPrison) || q.has(ITEM.keyPrison), 500, GENERAL_HALL); } finally { boost.release(); }
+            await fight('general', /^troll general$/i, () => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.keyPrison) || q.has(ITEM.keyPrison), 500, GENERAL_HALL);
             await pickup('prison key', ITEM.keyPrison);
         } else {
             await pfm(true);

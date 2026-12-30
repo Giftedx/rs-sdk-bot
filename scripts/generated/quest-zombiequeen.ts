@@ -489,9 +489,7 @@ try {
                     await q.converse([], () => !!q.npc(/^nazastarool$/i) || appeared(), 25, false);
                 }
                 if (!q.npc(/^nazastarool$/i) && !appeared()) await summon(`dolmen ${f}`);
-                // The protection of the three forms took 10 to 18 points, and the way out up to 6 (3 hosted seeds).
-                const boost = q.boostPrayer(() => q.npc(/^nazastarool$/i), 6, 6 + 6 * (3 - f));
-                try { await kill(`nazastarool ${f}`); } finally { boost.release(); }
+                await kill(`nazastarool ${f}`);
                 // Single-step phase-transition mesboxes so @summon_nazastarool and its npc_delay(1) settle cleanly.
                 await q.converse([], () => !!q.npc(/^nazastarool$/i) || appeared(), 25, false);
                 q.milestone(`naza${f}`);
