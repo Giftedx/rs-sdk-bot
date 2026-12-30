@@ -1350,7 +1350,7 @@ try {
     };
     // The last tick in which the patrol's timer ran (patrolTimerTick): the sleeping guard's timer runs in the same ticks.
     let patrolTick: number | undefined;
-    let patrolAt = new Map<number, { x: number; z: number; stood: number }>();
+    let patrolAt = new Map<number, { x: number; z: number }>();
     addTick(() => {
         // Only the guards of the tick before count: a guard that comes back into view can be one tile on.
         const last = patrolAt;
@@ -1360,7 +1360,7 @@ try {
             if (!/^(aberab|trefaji)$/i.test(n.name)) continue;
             const at = { x: n.tileX ?? n.x - 1, z: n.tileZ ?? n.z - 1 }, before = last.get(n.index);
             if (before && patrolTimerTick(before, at)) patrolTick = q.T();
-            patrolAt.set(n.index, { ...at, stood: before && before.x === at.x && before.z === at.z ? before.stood + 1 : 0 });
+            patrolAt.set(n.index, at);
         }
     });
     const fmtGuards = (gs: readonly PatrolGuardState[]): string => gs.map(g => `${g.x},${g.z}${g.prevX !== undefined ? `<${g.prevX},${g.prevZ}` : ''}`).join(' ');

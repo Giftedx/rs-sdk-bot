@@ -458,17 +458,20 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
 /** The sleeping guard's zone (mm_sleeping_monkey_guard.rs2:5). */
 export const inSleeperZone = (x: number, z: number): boolean => x >= 2762 && x <= 2767 && z >= 2767 && z <= 2772;
 
+/** The stops of the jail patrol with a pause of 6 ticks (quest_mm.enum mm_jail_patrol_route, mm_jail.rs2:248-260). */
+const LANE_STOPS = [{ x: 2772, z: 2801 }, { x: 2772, z: 2796 }, { x: 2771, z: 2796 }];
+
 /** Ticks from the state that sends the rope op (from the tile beside the rope) to the state that shows the landing. */
 export const ROPE_CLIMB_TICKS = 4;
 
 /**
- * Whether this tick is a tick of the jail patrol's timer: a patrol guard makes its first step off a stop in the lane
- * (SW tiles 2771-2772, quest_mm.enum mm_jail_patrol_route) only when its timer runs (mm_jail.rs2:204-246). Outside the
- * lane a guard also wanders. The sleeping guard, Aberab and Trefaji all have timer=2 from the start of the world
- * (quest_mm.npc), so their timers run in the same ticks. `before` is the guard in the tick before this one.
+ * Whether this tick is a tick of the jail patrol's timer. The timer gives a guard on a stop in the lane a pause of 6
+ * ticks, and only the timer starts the walk after it (mm_jail.rs2:204-260), so each first step off such a stop is a timer
+ * tick. Outside the lane a guard also wanders. The sleeping guard, Aberab and Trefaji all have timer=2 from the start of
+ * the world (quest_mm.npc), so their timers run in the same ticks. `before` is the guard's SW tile one tick ago.
  */
-export function patrolTimerTick(before: { x: number; z: number; stood: number }, now: { x: number; z: number }): boolean {
-    return before.stood >= 5 && before.x >= 2771 && before.x <= 2772 && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
+export function patrolTimerTick(before: { x: number; z: number }, now: { x: number; z: number }): boolean {
+    return LANE_STOPS.some(s => s.x === before.x && s.z === before.z) && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
 }
 
 /**
