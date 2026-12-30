@@ -220,7 +220,7 @@ axe in 2.4, so the bot buys one while about nine loads or more are left. `FISH_K
 from the spawns on the way to it. `FISH_KIT_ALSO=<id,...>` takes one of each of these items out of the bank with the kit.
 `FISH_FOOD_LOADS=<n>` banks n cooked loads for later rows, late in the row, where no cook burns. A load with 10 trout goes
 first, because Tenzing of Death Plateau takes 10.
-**Evidence:** ticks of hosted runs 52640624325 and 52641524760, and 52639738689 for the castle (lockstep,
+**Evidence:** ticks of hosted runs 52640624325, 52641524760 and 52642984808, and 52639738689 for the castle (lockstep,
 `bun tools/hosted-bench.ts`), at Firemaking 31 and Woodcutting 29:
 
 | Case | What it plays | Seed 7 | Seed 8 | Seed 9 |
@@ -229,6 +229,7 @@ first, because Tenzing of Death Plateau takes 10.
 | `extra:fish-cook-shilo-fire` | the row at Shilo Village with the same levels (`FISH_COOK_FIRE=1`, first step) | 4,265 | 4,135 | 4,283 |
 | `extra:river-order-plain` | Sea Slug, Imp Catcher and the walk to Bob's shop, without the row | 937 | 934 | 942 |
 | `extra:river-order-kit` | the same, the kit bought before Imp Catcher and the row after it | 4,993 | 5,078 | 4,996 |
+| `extra:river-order-first` | the same, the row before Imp Catcher | 5,143 | 5,095 | 5,057 |
 | `extra:river-order-castle` | the row from the castle kitchen, the kit in the pack | 4,131 | 4,018 | 4,009 |
 | `extra:river-stops` | the row with a stop each 1,050 ticks, 6 ticks added for each relog | 4,284 | 4,179 | 4,199 |
 | `extra:river-stop-at-fire` | a start at Fishing 96 beside a dead fire, raw and cooked fish in the pack and no log | 947 | 971 | 920 |
