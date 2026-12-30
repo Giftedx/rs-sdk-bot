@@ -792,10 +792,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop below the dig (%itexam_bits: 2 the tea, 4 and 8 the rope of winch 1 and 2, 16 the barrel). -6-tied: outside with
     // the key and one rope. -6-private: in the private dig. -6-compound: outside, winch 1 with no rope. -7: outside after
     // the compound. -7-cave: at the bricks. -8-cave: after the blast. -8-tablet: outside with the tablet.
+    // -6-bank: a vial from the bank, with the last rope in a pack that has too few free slots. -6-ropes-banked: the compound in the pack, the ropes in the bank.
     ...([
         ['6-tied', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 703, 704, 709]],
         ['6-private', 6, 26, { x: 3353, z: 9818, level: 0 }, [954, 590, 676, 703, 704]],
         ['6-compound', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 707]],
+        ['6-bank', 6, 26, { x: 3370, z: 3400, level: 0 }, [995, 973, 954, 1061, 1059, 233, 709, 590, 676, 677, 1755, 669, 708, 670, 4035]],
+        ['6-ropes-banked', 6, 26, { x: 3370, z: 3400, level: 0 }, [590, 676, 707]],
         ['7', 7, 30, { x: 3370, z: 3400, level: 0 }, [590, 676]],
         ['7-cave', 7, 30, { x: 3377, z: 9827, level: 0 }, [590, 676]],
         ['8-cave', 8, 30, { x: 3368, z: 9767, level: 0 }, [590, 676]],
@@ -803,9 +806,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     ] as const).map(([name, stage, bits, position, items]) => ({ key: `extra:sweep-dig-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_dig', timeoutMs: 600_000, scriptArgs: ['sweep', 'dig', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_dig!, position, varps: { ...PRESETS.quest_dig!.varps, 131: stage, 133: bits },
-        inventory: items.map(id => ({ id, count: 1 })) },
+        inventory: items.map(id => ({ id, count: 1 })), ...(/^6-(bank|ropes)/.test(name) ? { bank: [{ id: 954, count: 4 }, { id: 229, count: 1 }, { id: 995, count: 200 }] } : {}) },
+      ...(/^6-(bank|ropes)/.test(name) ? { solo: true, bankSeen: true } : {}),
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage - 1},`, 'm').test(s)
-        && (name === '6-tied' ? /^DIG_WINCH .*"winch":2,"tied":true/m : name === '6-compound' ? /^DIG_WINCH .*"winch":1,"tied":false/m : /^MILESTONE 9 /m).test(s) } as BenchCase)),
+        && (name === '6-tied' ? /^DIG_WINCH .*"winch":2,"tied":true/m : /^6-(compound|bank|ropes)/.test(name) ? /^DIG_WINCH .*"winch":1,"tied":false/m : /^MILESTONE 9 /m).test(s) } as BenchCase)),
     // Both arms withdraw the same silver bar at Varrock East. Only the teleport arm has rune stock.
     ...[false, true].map(tele => ({
       key: tele ? 'extra:sweep-fenk-tele' : 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
