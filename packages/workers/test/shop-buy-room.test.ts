@@ -102,6 +102,34 @@ test('buyFromNpcShop drops junk before the shop opens so every unit of the buy f
     expect(tick).toBeLessThan(3);
 });
 
+// Lowe walked behind the shut door of his back room (route 52823730514 seed 85): the click found no route, so nothing was
+// sent, and the row ended on 26 ticks of standing.
+test('the shut door of a shop keeper is opened before the click', async () => {
+    const order: string[] = [], open1 = [{ text: 'Open', opIndex: 1 }];
+    // The far door has no route, and the other one is not the door of the keeper.
+    const doors = [{ id: 1, name: 'Door', x: 3237, z: 3426, reachable: false, optionsWithIndex: open1 }, { id: 2, name: 'Door', x: 3230, z: 3421, reachable: true, optionsWithIndex: open1 },
+        { id: 3, name: 'Door', x: 3234, z: 3426, reachable: true, optionsWithIndex: open1 }];
+    const keeper = { index: 7, name: 'Lowe', distance: 2, x: 3236, z: 3426, reachable: false, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] };
+    let open = false, bows = 0;
+    const q = {
+        s: {
+            client: { objType: () => ({ stackable: false }) },
+            direct: async (a: { type: string }) => { order.push(a.type); if (a.type === 'interactNpc' && keeper.reachable) open = true; return { success: keeper.reachable }; },
+            bot: { openShop: async () => { order.push('openShop'); }, buyFromShop: async () => { bows++; }, closeShop: async () => { open = false; } },
+        },
+        st: () => ({ shop: { isOpen: open, shopItems: [{ id: 841, name: 'Shortbow', count: 4 }] }, nearbyNpcs: [keeper], nearbyLocs: doors }),
+        inv: () => [], cnt: () => bows, guard: async () => {}, dialogOpen: () => false, talkTo: async () => {}, waitTicks: async () => {},
+        opIndex: (l: { optionsWithIndex: { text: string; opIndex: number }[] }, re: RegExp) => l.optionsWithIndex.find(o => re.test(o.text))?.opIndex ?? 0, waitUntil: async (pred: () => boolean) => pred(),
+        opLoc: async (l: { x: number; z: number }, op: number) => { order.push(`open ${l.x},${l.z},${op}`); if (l.x === 3234) keeper.reachable = true; },
+        // A walk to a tile two tiles away counts as arrived where it starts, so it opens no door (quest-lib travel).
+        travel: async () => { order.push('travel'); },
+        fail: async (msg: string) => { throw Error(msg); },
+    } as unknown as QuestPrepHandle;
+    await buyFromNpcShop(q, /^lowe$/i, [{ id: 841, pattern: /^shortbow$/i, wantTotal: 1 }]);
+    expect(order).toEqual(['open 3234,3426,1', 'interactNpc']);
+    expect(bows).toBe(1);
+});
+
 test('the Digsite shop kit is bought only while it is missing and the pack coins cover it', () => {
     expect(digShopKitShort([], 60)).toEqual([229, 233]);
     expect(digShopKitShort([{ id: 233, count: 1 }], 60)).toEqual([229]);
