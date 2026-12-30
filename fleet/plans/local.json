@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798670864410,
+ "at": 1798671355730,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -302,43 +302,6 @@
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis, FastHaggis and HaggisAgain: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
-  },
-  {
-   "account": "Woodenstaff",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "crafting",
-    "inventory",
-    "brew:3dose2attack"
-   ],
-   "env": {
-    "MAX_MAKE": "1",
-    "CAP": "1200",
-    "MEMBERS": "1",
-    "DEMAND_ID": "campaign:haggis:item:145",
-    "BATCH_UNITS": "1",
-    "ORDER_MODE": "best-effort",
-    "STALL_TICKS": "169"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:145",
-   "role": "auto"
-  },
-  {
-   "account": "Bigchopper",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=600 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
