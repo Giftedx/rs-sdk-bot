@@ -3,6 +3,7 @@ import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
 import { healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
+import { staffDetail } from '../../packages/workers/src/market/stock-staff';
 import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
@@ -158,6 +159,14 @@ test('a needed item that a shelf ran out of is bought at the same counter after 
     expect(ask(fail, null, 1_001)).toBeNull();
     for (let i = 2; i <= SHELF_LOOKS; i++) expect(ask()!.result).toContain(`look=${i}/${SHELF_LOOKS}`);
     expect(ask()).toMatchObject({ buy: null, result: expect.stringMatching(/^RESULT fail jiminuas-jungle-store had no Antipoison\(3\) on 12 looks: crest-prep/) });
+});
+
+test('the staff of fire of the alchemy row is bought at Zaff after the restock, in place of the walk to the Magic Guild', () => {
+    noteShelf('NoStaff', { isOpen: true, title: "Zaff's Superior Staffs!", shopItems: [{ id: 1387, name: 'Staff of fire', count: 0 }, { id: 1381, name: 'Staff of air', count: 0 }] }, 1_000);
+    const end = `RESULT fail stock-staff ${staffDetail({ ok: false, sold: { 847: 17 }, coins: 2_132, ticks: 68, empty: true })}  xp= at=3203,3433,0 ticks=68`;
+    const wait = shelfWait('NoStaff', null, end, 900)!;
+    expect(wait.buy).toBe('scripts/route/shelf-buy.ts SHELF_SHOP=zaffs-superior-staffs SHELF_ITEM=1387 SHELF_COUNT=1');
+    expect(parseWaitOffline(wait.result)).toBe(1_002);
 });
 
 test('a contested step that still gains goes on past the cap of its reruns, and a dry one ends there', async () => {

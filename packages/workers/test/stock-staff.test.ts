@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BOW_FLOOR_COINS, CAMP_BOWS_KEPT, bowsForCoins, nextSale, runStockStaffCli, salePlan, spareBows, stockStaffWanted } from '../src/market/stock-staff';
+import { BOW_FLOOR_COINS, CAMP_BOWS_KEPT, bowsForCoins, nextSale, runStockStaff, runStockStaffCli, staffDetail, salePlan, spareBows, stockStaffWanted } from '../src/market/stock-staff';
 import { shopUnitPrice } from '../src/market/shop-price';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -42,6 +42,17 @@ test('the entry script passes its own arguments: a live row runs it in process',
     const entry = await Bun.file(new URL('../../../scripts/route/stock-staff.ts', import.meta.url)).text();
     expect(entry).toContain('runStockStaffCli(process.argv.slice(2))');
     await expect(runStockStaffCli(['Solo', 'plan-46-magic-alch-lundail'])).rejects.toThrow('Usage');
+});
+
+test('a play with the staff in the pack ends with no walk and no sale', async () => {
+    const s = { tick: () => 5, onTick: () => () => {}, sdk: { getInventory: () => [{ id: 1387, count: 1 }], getState: () => ({ player: { worldX: 3203, worldZ: 3433, level: 0 } }) } };
+    expect(await runStockStaff(s as never, 2_121)).toEqual({ ok: true, sold: {}, coins: 0, ticks: 0 });
+});
+
+test('an empty shelf is named without the purse, and a lack of coins is not taken for one', () => {
+    expect(staffDetail({ ok: false, sold: { 847: 17 }, coins: 2_132, ticks: 68, empty: true })).toBe('no Staff of fire at Zaff after 68 ticks');
+    expect(staffDetail({ ok: false, sold: {}, coins: 900, ticks: 40 })).toContain('"coins":900');
+    expect(staffDetail({ ok: true, sold: {}, coins: 632, ticks: 67 })).toContain('"ok":true');
 });
 
 test('the longbows for a coin shortage are priced at the store floor and stop at the stock', () => {
