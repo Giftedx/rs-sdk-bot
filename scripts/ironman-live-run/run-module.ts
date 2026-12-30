@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { OpenBotOptions } from '../../packages/core/src/bot';
+import type { loginAfterDrop as LoginAfterDrop, OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
 import { hasIronmanGroundGate, isProtectedIronmanName, onGroundOp } from '../../packages/core/src/ironman-ground-gate';
@@ -17,6 +17,8 @@ import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironma
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, writePracticeShops } from '../../packages/core/src/shop-memory';
 import { stopWaits } from '../../packages/core/src/stop-hold';
+import { isLocalServer } from '../../packages/core/src/localserver';
+import { droppedSessionAt } from '../../packages/core/src/session-lifecycle';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { readStatusFile } from '../../packages/core/src/practice-paths';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
@@ -26,6 +28,7 @@ import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { STAGE_OUTPUTS_ENV, withEnvOutputs } from './contested-defer';
 import { buildReceipt, lastReceiptState, sourceRevisionAsync, stageDrift, stageForScript, type SourceRevision, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
+import { liveHold } from './owner-hold';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
@@ -145,7 +148,12 @@ export interface RunStageModuleOptions {
      * (sourceRevisionAsync); the stage loads its modules then. A practice chain of one release reads it once.
      */
     source?: SourceRevision | Promise<SourceRevision>;
+    /** The lost connection of an account (default: its session receipts and its live server). */
+    drop?: (name: string) => DropLogin | null;
 }
+
+/** What a login needs to know of a lost connection (core bot/relog.ts loginAfterDrop). */
+export type DropLogin = Pick<Parameters<typeof LoginAfterDrop>[0], 'droppedAt' | 'answers' | 'stopped' | 'now' | 'sleep'>;
 
 export interface RunStageModuleResult {
     ok: boolean;
@@ -204,7 +212,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     let sentinel: IronmanSentinel | null = null;
 
     const [
-        { openBot: rawOpenBot, loggedOutBySettle },
+        { openBot: rawOpenBot, loggedOutBySettle, DROP_WINDOW_MS, gameHostAnswers, loginAfterDrop },
         { openQuest: rawOpenQuest },
         { safeSettleSessions: defaultSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
         scriptMod,
@@ -396,6 +404,16 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         }
     };
 
+    const dropOf = (name: string): DropLogin | null => {
+        const server = accountServer(name);
+        if (!server) return null;
+        return {
+            droppedAt: () => droppedSessionAt(name, server),
+            answers: () => gameHostAnswers(server),
+            // The live holds do not apply to a practice account. Its own stop file ends the session after the login.
+            stopped: () => isLocalServer(server) ? null : liveHold(account, alt),
+        };
+    };
     const trackedOpenBot = async (name: string = account, openOpts?: OpenBotOptions): Promise<Session> => {
         let s!: Session;
         const mergedOpts: OpenBotOptions = {
@@ -405,7 +423,18 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             // off the event loop (fleetGitWindowAsync), so the main bot plays on while it waits.
             patientClaim: openOpts?.patientClaim ?? true,
         };
-        for (let attempt = 1; ; attempt++) {
+        const drop = opts.drop?.(name) ?? dropOf(name);
+        const droppedAt = drop?.droppedAt() ?? null;
+        const inWindow = droppedAt !== null && (drop!.now ?? Date.now)() - droppedAt < DROP_WINDOW_MS;
+        if (inWindow) {
+            s = await loginAfterDrop({
+                ...drop!, name,
+                open: () => rawOpenBot(name, mergedOpts),
+                stopped: () => readAbortReason() ?? drop!.stopped(),
+                // Not in the stage log: its text would class a later failure of the row as a launch failure (isTransientStageFailure).
+                log: line => console.warn(`[run-module] ${line} bot=${name}`),
+            });
+        } else for (let attempt = 1; ; attempt++) {
             try {
                 s = await rawOpenBot(name, mergedOpts);
                 break;

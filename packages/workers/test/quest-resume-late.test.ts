@@ -1,15 +1,15 @@
-import { caughtBeforeStart } from '../src/quest/resume';
+import { bankedStage, caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    desertrescueStep, DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
-import { questLeftover } from '../src/quest/sweep-plan';
+import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -208,15 +208,23 @@ describe('nature spirit resume', () => {
         expect([0, 5, 10, 25, 55, 105, 110].map(druidspiritFrom)).toEqual([undefined, undefined, 10, 25, 55, 105, undefined]);
         expect(QUEST_RESUME.druidspirit?.from).toBe(druidspiritFrom);
         // The grotto turns the silver sickle into the blessed sickle at 75.
-        expect([70, 75].map(druidspiritSpent)).toEqual([[], [2961]]);
+        expect([70, 75].map(stage => druidspiritSpent(stage))).toEqual([[], [2961]]);
+        // A death took the blessed sickle: the quest needs a silver one again until the third ghast is dead.
+        const none = () => 0, one = () => 1;
+        expect([75, 90, 100, 105].map(stage => druidspiritSpent(stage, none))).toEqual([[], [], [], [2961]]);
+        expect([75, 100].map(stage => druidspiritSpent(stage, one))).toEqual([[2961], [2961]]);
+        // A banked one asks for no silver one, and the bank pass takes it.
+        const banked = (id: number) => bankedStage(QUEST_RESUME.druidspirit!, 90, () => 0, [{ id, count: 1 }]);
+        expect([banked(2963).spent, banked(995).spent]).toEqual([[2961], []]);
+        expect(banked(2963).held).toContain(2963);
         expect([20, 25, 40, 55, 70, 80, 85, 95].map(stage => druidspiritHeld(stage))).toEqual([
             [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958, 2957],
         ]);
         // The last charge leaves the empty pouch, which the script fills again. A pouch in the pack needs no bank trip.
         expect([2958, 2957].map(pouch => druidspiritHeld(90, id => (id === pouch ? 1 : 0)))).toEqual([[2963, 2958], [2963, 2957]]);
         const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druidspirit.ts'), 'utf8');
-        // The pouch comes after the stage and one time only, so a planned stop waits from the Search to the pouch.
-        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'no druid pouch'].map(part => script.indexOf(part));
+        // The pouch comes after the stage, so a planned stop waits from the Search to the pouch. A later run takes the one on the floor.
+        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'await grottoRestock(q'].map(part => script.indexOf(part));
         expect(order).toEqual(order.toSorted((a, b) => a - b));
         expect(order[0]).toBeGreaterThan(0);
         expect(script).toMatch(/if \(!q\.has\(ITEM\.pouch\)\) \{\n\s+await fillPouch\(\);/);
@@ -272,8 +280,37 @@ describe('troll romance resume', () => {
         expect([5, 10, 15, 20, 22, 25, 30, 35, 40].map((s) => TROLLLOVE_STAGES[trollloveFrom(s)!]))
             .toEqual(['aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
         expect([0, 45].map(trollloveFrom)).toEqual([undefined, undefined]);
-        expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
-        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
+        expect([20, 22, 25].map(s => trollloveSpent(s))).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
+        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4083, 4085, 4084], [4083, 4085, 4084, 4086]]);
+    });
+    test('a sled or a flower that a death took asks for the materials again, and a lost sled starts at Dunstan', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        expect([22, 25, 30].map(s => trollloveSpent(s, has()))).toEqual([[], [], []]);
+        expect(trollloveSpent(22, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083, 4085))).toEqual([1517, 2351, 954, 30, 1939]);
+        expect([trollloveSpent(25, has(4084)), trollloveSpent(30, has(4086)), trollloveSpent(30, has(4084)), trollloveSpent(35, has())]).toEqual(Array(4).fill([1517, 2351, 954, 30, 1939]));
+        const start = QUEST_RESUME.trolllove!.start!;
+        expect([22, 25, 30].map(s => start(s, has()))).toEqual(Array(3).fill({ x: 2921, z: 3570, level: 0 }));
+        expect([start(20, has()), start(25, has(4084)), start(30, has(4086)), start(35, has())]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+    test('a plan, a dart tip or a dart that a death took is made again', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const { desertrescue } = QUEST_RESUME;
+        // The slave clothes, the dart (1849), the tip (1853), the plans (1850) and the key (1852) of The Tourist Trap.
+        const slave = [1844, 1845, 1846];
+        expect([desertrescue!.spent!(14, has(...slave, 1853)), desertrescue!.spent!(14, has(...slave)), desertrescue!.spent!(10, has(1844, 1846)), desertrescue!.spent!(27, has())])
+            .toEqual([[1833, 1835, 1837, 2347, 2349], [1833, 1835, 1837], [], desertrescue!.spent!(27)]);
+        expect(([[15, 1849], [15, 1853], [15, 1850], [15, 1852], [14, 1850], [12, 1850], [12, 1852], [11, 1852], [16, 0], [13, 1850]] as const).map(([s, id]) => desertrescueStep(s, has(id))))
+            .toEqual([15, 14, 13, 11, 13, 12, 11, 11, 16, 13]);
+        expect([desertrescue!.held!(14, has(1853)).includes(1850), desertrescue!.held!(14, has()).includes(1850)]).toEqual([false, true]);
+    });
+    test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
+        for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
+        expect(morttonSpent(80, has())).toContain(2347);
+        expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
     });
 });
 
@@ -461,4 +498,39 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
     expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
     expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
     expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
+
+test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mortton_pyre.rs2 takes 2 doses)", () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(morttonOilLost(65, has(3436))).toBe(true);
+    expect(morttonOilLost(65, has(3434))).toBe(false);
+    expect(morttonOilLost(75, has(3438))).toBe(false);
+});
+
+test('a Scorpion Catcher resume without any cage goes to Thormac, and a banked cage comes along', () => {
+    const r = QUEST_RESUME.scorpion!, none = () => 0, has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(r.held!(2, none)).toEqual([456, 457, 458, 459, 460, 461, 462, 463]);
+    expect(r.held!(2, has(462))).toEqual([]);
+    expect(r.held!(1, none)).toEqual([456]);
+    expect(r.start!(2, none, undefined as never)).toEqual(SCORPION_SEERS);
+    expect(r.start!(2, has(456), undefined as never)).toEqual(SCORPION_OUTPOST_WEST);
+});
+
+test('a Fremennik Trials resume keeps the goods for what a death took', () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0), all = [995, 1917, 1965, 1942, 1957, 383];
+    expect(vikingSpent(5, has(3690, 3712, 3713))).toEqual(all);
+    expect(vikingSpent(5, has(3712, 3713))).toEqual([]);
+    expect(vikingSpent(5, has(3690, 3712))).toEqual([1965, 1942, 1957, 383]);
+    expect(vikingSpent(6, has(3690))).toEqual(all);
+    expect(vikingSpent(6, has())).toEqual([]);
+    expect(vikingSpent(7, has())).toEqual(all);
+    expect(vikingLost(5, has(3690, 3712, 3714))).toEqual({ lyre: false, keg: false, cracker: false });
+});
+
+test('a banked sled of Troll Romance asks for no materials, and the bank pass takes it', () => {
+    const banked = (stage: number, id: number) => bankedStage(QUEST_RESUME.trolllove!, stage, () => 0, [{ id, count: 1 }]);
+    expect([banked(22, 4083).spent, banked(25, 4084).spent, banked(30, 4086).spent, banked(25, 995).spent]).toEqual([[1517, 2351, 954], [1517, 2351, 954, 30, 1939], [1517, 2351, 954, 30, 1939], []]);
+    expect([banked(22, 4083).held.includes(4083), banked(25, 4084).held.includes(4084), banked(30, 4086).held.includes(4086)]).toEqual([true, true, true]);
+    // The start reads the pack after the bank pass: with the sled in it, the run starts beside Ug.
+    expect(QUEST_RESUME.trolllove!.start!(25, id => Number(id === 4084))).toBeUndefined();
 });

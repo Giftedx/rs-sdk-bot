@@ -19,7 +19,7 @@ function runPrinceAtCombat75(
     const code = `import { mock } from 'bun:test';
     const events = [];
     let wx = 3128, wz = 3247, doorOpen = true, activeMelee = false, dlgOpen = false, lastNpc = '', pubDoorShut = true;
-    const counts = { 1759: 3, 1765: 1, 1013: 1, 954: 1, 1761: 1, 2349: 1, 1917: ${initialBeers}, 995: ${initialCoins}, 2418: 0, 2419: 0, 2421: 0, 2423: 0, 2424: 0 };
+    const counts = { 1759: 3, 1765: 1, 1013: 1, 954: 1, 1761: 1, 2349: 1, 1917: ${initialBeers}, 995: ${initialCoins}, 2421: 0, 2423: 0, ${fromStage >= 30 ? '2418: 1, 2419: 1, 2424: 1' : '2418: 0, 2419: 0, 2424: 0'} };
     let interrupted = ${interruptions};
     const npcs = [
         { index: 1, name: 'Lady Keli', x: 3128, z: 3244, distance: 1, reachable: true },

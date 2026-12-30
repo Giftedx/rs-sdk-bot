@@ -7,6 +7,8 @@ import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePla
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { forceOut, openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
+import { deathRecords, deathRecoveries } from '../../packages/core/src/bot/monitors';
+import { deathRecord } from '../../packages/core/src/death-recovery';
 import type { Session } from '../../packages/core/src/inprocess';
 import type { LogoutProof } from '../../packages/core/src/session-lifecycle';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
@@ -17,6 +19,7 @@ import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAnd
 import { failedStageVerdict } from '../../packages/core/src/ironman-accounts';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import { abortFlagPath } from './live-flags';
+import { ROW_DEATH_ENV } from './repeat-failure';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     liveHold, livePair, PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageNoRoute,
@@ -31,7 +34,7 @@ import {
     rowItemsSatisfied,
     run as runPlanRow,
     runStepInProcess,
-    settleForOfflineWait,
+    diedBefore, leftBy, settleForOfflineWait,
     statusFileFor,
 } from './plan-row-live';
 import { LATE_QUEST_STEPS, planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
@@ -558,6 +561,18 @@ test('offline respawn waits require a successful logout', async () => {
     await settleForOfflineWait({ settle: async sessions => sessions?.[0] === session }, session, 'spawn');
 });
 
+test('the record of a death in the logout counts, wherever the account stands at the next login', async () => {
+    const record = deathRecord({ tick: 243, at: { x: 3226, z: 3745, level: 0 }, pack: [{ id: 532, count: 9 }], worn: [] }, 'by=Skeleton#92 taken=83 hits=3', 126);
+    const { session } = makeFakeSession(), { session: next } = makeFakeSession();
+    setEquipmentObserved((next as unknown as { client: object }).client, true);
+    await settleForOfflineWait({ settle: async () => { deathRecords.set(session, record); return true; } }, session, 'pray-finish');
+    // Both logins stand at Lumbridge, so the tiles show nothing.
+    expect(await diedBefore(next, leftBy(session))).toMatchObject({ record: { at: record.at, by: 'Skeleton#92', respawnHp: next.sdk.getSkill('Hitpoints')!.level, seen: 'at login' }, carried: new Map() });
+    // A death before that logout was the result of a step: the row counted it there.
+    await settleForOfflineWait({ settle: async () => true }, session, 'pray-finish');
+    expect(await diedBefore(next, leftBy(session))).toBeUndefined();
+});
+
 test('a forced logout before an offline wait ends the row with the name that the controller holds', async () => {
     const { session } = makeFakeSession();
     const out = await forceOut(session, 'died', () => {}, 1);
@@ -1057,12 +1072,13 @@ describe('the first decision of a row after a session with no confirmed logout',
     });
     /** Plays `row` on a status file and a session with `pack`. It ends at the first step to run: at the start of the step with `stop`, else where the step takes its session. */
     const play = async (row: string, lastLogout: LogoutProof['state'], opts: {
-        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login';
+        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login'; /** The error of the first login's step. */ firstEnd?: (s: Session) => string; /** The status file after the first login's step. */ laterStatus?: Record<string, unknown>; ownLogout?: LogoutProof['state'];
     }) => {
         const account = `End${lastLogout.slice(0, 2)}${Date.now().toString(36)}`;
         const statusRoot = mkdtempSync(join(tmpdir(), 'unclean-end-')), statusPath = statusFileFor(account, statusRoot), flag = abortFlagPath(account);
         for (const file of [statusPath, flag]) mkdirSync(join(file, '..'), { recursive: true });
-        writeFileSync(statusPath, JSON.stringify({ name: account, bank: [], ...opts.status }));
+        const save = (saved: Record<string, unknown>) => writeFileSync(statusPath, JSON.stringify({ name: account, bank: [], ...saved }));
+        save(opts.status);
         const lines: string[] = [], pack = opts.pack ?? [];
         let logins = 0, asked = 0, crash: string | undefined;
         const open = () => {
@@ -1070,7 +1086,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             Object.assign(session, { name: account });
             Object.assign(session.sdk, {
                 getInventory: () => pack, getSkillXp: () => null, getState: () => ({ ...state, inventory: pack }),
-                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; throw Error(REACHED); },
+                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; if (logins === 1 && opts.laterStatus) save(opts.laterStatus); throw Error(logins === 1 && opts.firstEnd ? opts.firstEnd(session) : REACHED); },
             });
             setEquipmentObserved((session as unknown as { client: object }).client, true);
             return session;
@@ -1087,7 +1103,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             if (opts.stop === 'now') writeFileSync(flag, 'stopped');
             const session = opts.carried ? open() : null;
             const result = await runPlanRow(ctx, {
-                row, session, onLine: l => lines.push(l), statusRoot, lastLogout: () => { asked++; return lastLogout; },
+                row, session, onLine: l => lines.push(l), statusRoot, lastLogout: () => (asked++ ? opts.ownLogout ?? lastLogout : lastLogout),
             }).then(r => ({ ...r, error: '' }), e => ({ session: null, offline: false, error: (e as Error).message }));
             return { logins, asked, session, result, crash, said: (tag: string) => lines.filter(l => l.startsWith(`${tag} `)) };
         } finally {
@@ -1127,6 +1143,103 @@ describe('the first decision of a row after a session with no confirmed logout',
         const carried = await play('waterfall', 'held', { ...opts, carried: true });
         expect(carried).toMatchObject({ logins: 0, asked: 0 });
         expect(carried.result.session).toBe(carried.session);
+    }, 20_000);
+
+    // The login of the fake session is at the respawn tile with full Hitpoints and an empty pack.
+    test('a death in the time alone counts for the row, and a teleport to Lumbridge before it does not', async () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        const last = (x: number, z: number) => ({ inventory: [PURSE, CHEESE], quests: [], pos: { x, z, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel: 7 }] });
+        const row = (account: string, x: number, z: number) => {
+            process.env[PLAN_ACCOUNT_ENV] = account;
+            return play('waterfall', 'held', { status: last(x, z), ownLogout: 'confirmed' });
+        };
+        try {
+            const died = await row('NextSafe', 2512, 3466);
+            // The row starts again on a new login, with the death counted.
+            expect(died.said('PLAN_ROW_DEATH_AGAIN')).toHaveLength(1);
+            expect(died.logins).toBe(2);
+            expect(died.said('DEATH')).toHaveLength(1);
+            expect(JSON.parse(died.said('DEATH')[0]!.slice('DEATH row '.length))).toMatchObject({ at: '2512,3466,0', seen: 'at login', lost: { 995: 900_000, 1985: 1 }, end: 'failed' });
+            const home = await row('NextSafe', 3222, 3219);
+            expect(home.said('DEATH')).toEqual([]);
+            expect(home.logins).toBe(1);
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
+    }, 20_000);
+
+    test('an account with few Hitpoints and no food walks to the cabbages after a death only', async () => {
+        const low = { status: { inventory: [PURSE], quests: [], pos: { x: 3222, z: 3218, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel: 2 }] }, pack: [PURSE] };
+        const steps = async (death?: string) => {
+            if (death) process.env[ROW_DEATH_ENV] = death;
+            try { return (await play('waterfall', 'confirmed', low)).said('PLAN_ROW_STEP').map(l => /"step":"([^"]*)"/.exec(l)![1]!.slice(0, 45)); } finally { delete process.env[ROW_DEATH_ENV]; }
+        };
+        expect((await steps())[0]).toBe('scripts/eat-to-full.ts AT=5 BANK=1');
+        expect((await steps('scripts/aio-quester.ts sweep waterfall'))[0]).toBe('scripts/aio-skiller.ts foraging spawn 1965 8 ');
+    }, 20_000);
+
+    // Replay of qp-fenkenstrain at 43%: the result named the walk that the death ended, and the wires were not made again.
+    describe('the next try of a quest after a death that only the login saw', () => {
+        const WIRE = 1794, SHARK = 385, food = { id: SHARK, count: 14 };
+        const next = async (dead: boolean) => {
+            const before = process.env[PLAN_ACCOUNT_ENV];
+            process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+            const saved = (inventory: { id: number; count: number }[], currentLevel: number) => ({
+                inventory, quests: [{ name: 'Jungle Potion', state: 'complete' }], pos: { x: 3222, z: 3218, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel }],
+            });
+            try {
+                return await play('shilo-village', 'confirmed', {
+                    status: saved([PURSE, food, { id: WIRE, count: 4 }], 10), laterStatus: saved([PURSE], 2), pack: [PURSE],
+                    firstEnd: session => {
+                        if (dead) {
+                            deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2850, z: 2990, level: 0 }, pack: [{ id: WIRE, count: 4 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
+                            deathRecoveries.set(session, Promise.resolve('done'));
+                        }
+                        return 'Shilo walk failed: quest corridor stopped/deadline';
+                    },
+                });
+            } finally {
+                if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+                else process.env[PLAN_ACCOUNT_ENV] = before;
+            }
+        };
+        const step = (line: string) => JSON.parse(line.slice(line.indexOf('{'))).step as string;
+
+        test('it takes cabbages when the account has no food', async () => {
+            const steps = (await next(true)).said('PLAN_ROW_STEP').map(step);
+            expect(steps[0]).toBe('scripts/aio-quester.ts sweep zombiequeen');
+            expect(steps[1]).toStartWith('scripts/aio-skiller.ts foraging spawn 1965 ');
+        }, 20_000);
+
+        test('it brings the supplies of the quest again', async () => {
+            const again = (await next(true)).said('PLAN_ROW_SUPPLY_AGAIN');
+            expect(again.map(l => JSON.parse(l.slice(l.indexOf('{'))).steps)).toEqual([['scripts/route/bronze-wire.ts 4']]);
+            expect((await next(false)).said('PLAN_ROW_SUPPLY_AGAIN')).toEqual([]);
+        }, 20_000);
+    });
+
+    // Replays of magic-alch-lundail at 70%, seed 8, and of pray-finish at 50%, seed 12: the wait for the contested place hid the
+    // death, and the row spent no entry. The result of the bone yard does not name the death.
+    test('a death of a step that asks for a logged-out wait counts at the next login', async () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+        try {
+            const firstEnd = (dead: boolean) => (session: Session) => {
+                if (dead) deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2512, z: 3466, level: 0 }, pack: [{ id: 329, count: 20 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
+                return 'contested wait_offline=1';
+            };
+            const held = { ...status([PURSE]), quests: [] };
+            const died = await play('waterfall', 'confirmed', { status: held, pack: [PURSE], firstEnd: firstEnd(true) });
+            expect(died.said('PLAN_ROW_WAIT_OFFLINE')).toHaveLength(1);
+            expect(JSON.parse(died.said('DEATH')[0]!.slice('DEATH row '.length))).toMatchObject({ at: '2512,3466,0', seen: 'at login' });
+            const alive = await play('waterfall', 'confirmed', { status: held, pack: [PURSE], firstEnd: firstEnd(false) });
+            expect(alive.said('PLAN_ROW_WAIT_OFFLINE')).toHaveLength(1);
+            expect(alive.said('DEATH')).toEqual([]);
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
     }, 20_000);
 
     // Probe of qp-fenkenstrain at seed 48: the status file held the 50 coins that the step before had paid, so the farm brought 558 coins for a quest that asks for 600.

@@ -7,7 +7,7 @@ import { deathLines } from '../route/retry-safe-stop';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { noteRowDeath, type RowDeathNotes } from './repeat-failure';
-import { afterDeath, deathBefore, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type RowDeath, type RowDeaths, type StepDeath } from './row-death';
+import { afterDeath, deathAtLogin, deathBefore, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, afterStepDeath, type RowDeath, type LastSeen, type RowDeaths, type StepDeath } from './row-death';
 
 const at = (x: number, z: number, by: string) =>
     deathRecord({ tick: 40, at: { x, z, level: 0 }, pack: [{ id: 995, count: 20 }, { id: 329, count: 1 }, { id: 329, count: 1 }], worn: [1329] }, `by=${by} taken=45 hits=1`, 90);
@@ -87,6 +87,28 @@ describe('the deaths of one row entry', () => {
         // A death of an earlier step of the same login.
         expect(stepDied(nails, { record, before: record })).toBe(false);
     });
+    test('a step that ends well on a login that the death ends counts as a death, and a planned death does not', () => {
+        const done = 'RESULT ok ticks=303 boughtTotal=1 stop=stock-target targetMet=1', record = {} as never;
+        expect(stepDied(done, { ok: true, record, ending: true })).toBe(true);
+        expect(stepDied(done, { ok: true, record })).toBe(false);
+        expect(stepDied(done, { ok: true })).toBe(false);
+    });
+
+    test('a death in a step that ends well starts the row again, also in a step with tries', () => {
+        // The first try of a step with `tries` gives 'again' (plan-row-live.ts afterFailure), and a step that ended well plays no second one.
+        for (const failure of ['again', 'on', 'stop'] as const) expect(afterStepDeath({ cut: true, ok: true, meal: false, failure })).toBe('row');
+        expect(afterStepDeath({ cut: true, ok: false, meal: false, failure: 'again' })).toBe('step');
+        expect(afterStepDeath({ cut: true, ok: false, meal: false, failure: 'stop' })).toBe('row');
+        expect(afterStepDeath({ cut: true, ok: false, meal: true, failure: 'stop' })).toBe('step');
+    });
+
+    test('without the cut `quest-again` a death in a step that ends well gives the next step a new login', () => {
+        for (const failure of ['again', 'on', 'stop'] as const) {
+            expect(afterStepDeath({ cut: false, ok: true, meal: false, failure })).toBe('login');
+            expect(afterStepDeath({ cut: false, ok: false, meal: false, failure })).toBe('step');
+        }
+    });
+
     test('the death of a step in a child process keeps its tile and attacker, with unknown goods and ticks', async () => {
         const seen = deathLines();
         for (const piece of ['START 2658 3319 0\nDEATH at=2651,33', '18,0 wild=0 hp=30/44 by=Knight_of_Ardougne#23 taken=30 hits=1 script=aio-skiller.ts\nEVENTS {}']) seen.push(piece);
@@ -204,5 +226,54 @@ describe('the deaths of one row entry', () => {
             return [row, at(xpForLevel(step.trains!.level) - 1), at(xpForLevel(step.trains!.level))];
         });
         expect(trained).toEqual([['mine-zoo-iron', true, false], ['thieve-knights', true, false], ['slayer-99', true, false]]);
+    });
+});
+
+describe('a death that the row sees only at the next login', () => {
+    const seen = (x: number, z: number, now: number, carried: [number, number][]): LastSeen => ({ at: { x, z, level: 0 }, hp: { now, max: 99 }, combat: 123, carried: new Map(carried) });
+    // The pack and the worn gloves of magic-alch-lundail at its logout beside the Wilderness course.
+    const course = seen(3092, 3957, 99, [[329, 26], [1329, 1], [1580, 1]]), kept: [number, number][] = [[1329, 1], [1580, 1], [329, 1]];
+    test('the respawn tile, the Hitpoints of a respawn and lost goods together are a death', () => {
+        // A kill by a player respawns with 1 Hitpoint, each other death with all of them (server death.rs2).
+        for (const hp of [1, 2, 6, 7, 99]) expect(deathAtLogin(course, seen(3219, 3218, hp, kept))).toEqual({ tick: 0, at: { x: 3092, z: 3957, level: 0 }, by: 'unknown', combat: 123, held: course.carried, respawnHp: hp, seen: 'at login' });
+    });
+    test('the respawn with 1 Hitpoint of a record from the logout names a player, whoever faced the account', async () => {
+        const monster = { ...deathAtLogin(course, seen(3219, 3218, 1, kept))!, by: 'Skeleton#92' };
+        expect([1, 2, 6, 7, 8, 99].map(respawnHp => killedByPlayer({ ...monster, respawnHp }))).toEqual([true, true, true, true, false, false]);
+    });
+    test('few Hitpoints that no death took are no death', () => {
+        const small = (now: number, carried: [number, number][], x = 3222, z = 3218): LastSeen => ({ ...seen(x, z, now, carried), hp: { now, max: 10 }, combat: 3 });
+        const runes: [number, number][] = [[556, 3], [557, 1], [563, 1]];
+        // A level 3 account with 10 Hitpoints teleports to Lumbridge hurt, with a small pack. One Hitpoint can come back, and one more item can be gone.
+        for (const [before, now] of [[6, 6], [6, 7], [3, 4]] as const)
+            expect(deathAtLogin(small(before, [[1381, 1], [1580, 1], ...runes], 3092, 3957), small(now, [[1381, 1]]))).toBeUndefined();
+        // Hurt before the teleport landed, and only the runes are gone.
+        expect(deathAtLogin(small(10, [[1381, 1], ...runes], 3092, 3957), small(6, [[1381, 1]]))).toBeUndefined();
+        expect(deathAtLogin(seen(3092, 3957, 40, [[1381, 1], ...runes]), seen(3222, 3218, 5, [[1381, 1]]))).toBeUndefined();
+        // The same account, killed by a player: it was whole, and its goods are gone.
+        expect(deathAtLogin(small(10, [[1381, 1], [329, 12]], 3092, 3957), small(6, [[1381, 1]]))).toBeDefined();
+        expect(deathAtLogin(course, seen(3219, 3218, 8, kept))).toBeUndefined();
+    });
+    test('each sign alone, or two of them, is no death', () => {
+        expect(deathAtLogin(course, seen(3092, 3957, 99, kept))).toBeUndefined();
+        expect(deathAtLogin(course, seen(3219, 3218, 55, kept))).toBeUndefined();
+        expect(deathAtLogin(course, seen(3219, 3218, 99, [...course.carried]))).toBeUndefined();
+        expect(deathAtLogin(seen(3225, 3220, 99, [...course.carried]), seen(3219, 3218, 99, kept))).toBeUndefined();
+        expect(deathAtLogin(undefined, seen(3219, 3218, 99, kept))).toBeUndefined();
+    });
+    test('a teleport to Lumbridge before the logout is no death, also when its runes are gone', () => {
+        const runes: [number, number][] = [[556, 3], [557, 1], [563, 1]];
+        // The rest of the pack is there.
+        expect(deathAtLogin(seen(3092, 3957, 99, [...course.carried, ...runes]), seen(3222, 3218, 99, [...course.carried]))).toBeUndefined();
+        // Nothing but the runes and one staff in the pack: the count alone looks like a death.
+        expect(deathAtLogin(seen(3092, 3957, 99, [[1381, 1], ...runes]), seen(3222, 3218, 99, [[1381, 1]]))).toBeUndefined();
+        expect(deathAtLogin(seen(3092, 3957, 99, [[1381, 1], [1580, 1], ...runes]), seen(3222, 3218, 99, [[1381, 1]]))).toBeDefined();
+    });
+    test('the line of the death says it', async () => {
+        const deaths: RowDeaths = { first: null }, lines: string[] = [];
+        reports(deaths, lines);
+        await death(deaths, { record: () => ({ ...deathAtLogin(course, seen(3219, 3218, 1, kept))!, combat: 0, at: { x: 2576, z: 3461, level: 0 } }) }).run;
+        deaths.report!('passed');
+        expect(JSON.parse(lines[0]!.slice('DEATH row '.length))).toMatchObject({ seen: 'at login', at: '2576,3461,0' });
     });
 });

@@ -33,6 +33,7 @@ import {
     heroQuestCap,
     HERO_SARIM_KEEP, heroSarimAirs,
     HERO_VIALS,
+    inHeroMansion,
 } from '../../packages/workers/src/quest/hero-resume';
 import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
 import { DRUID_FOOD_MIN, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
@@ -482,7 +483,7 @@ async function leaveKaramja(q: Q, label: string): Promise<void> {
     if (x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196 && z(q) <= 3200) {
         await doorFrom(q, LOC.treasure, { x: 2764, z: 3197 }, () => x(q) <= 2763, `${label} treasure door out`, ITEM.gripKeys);
     }
-    if (z(q) >= 3188 && z(q) <= 3200 && x(q) >= 2759 && x(q) <= 2781) {
+    if (inHeroMansion(x(q), z(q))) {
         await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, `${label} garv door out`);
     }
     await q.walk(`${label} customs`, [{ x: 2774, z: 3228, tol: 3 }]);
@@ -1176,7 +1177,7 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
         await q.talk('katrine', /^katrine$/i, [/rank of master thief/i], () => q.sawText(/four leafed clover/i) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
         q.milestone('katrine');
     }
-    const inMansion = () => z(q) >= 3188 && x(q) >= 2759 && x(q) <= 2781;
+    const inMansion = () => inHeroMansion(x(q), z(q));
     const inTreasure = () => x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196 && z(q) <= 3200;
     const mansionLeft = plan.hideout || plan.garv || plan.grip || plan.gripKill || plan.treasure;
     if (mansionLeft && !inBrimhaven(q)) await toBrimhaven(q, true);
@@ -1204,7 +1205,8 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
         await q.talk('garv', /^garv$/i, [], () => q.sawText(/grip will want to talk to you/i) && !q.dialogOpen(), AT.garv, 40);
         await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     } else if ((plan.grip || plan.gripKill || plan.treasure) && !inMansion()) {
-        // From %heroquest 10 Garv's door opens with no talk (brimhaven_scarface_mansion.rs2 garvdoor).
+        // From %heroquest 10 Garv's door opens with no talk (brimhaven_scarface_mansion.rs2 garvdoor), also after a death
+        // took Grip's keys (bench extra:hero-resume-mansion-died).
         await q.walk('to garv door', [{ x: 2774, z: 3187, tol: 1 }]);
         await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     }

@@ -750,6 +750,26 @@ test.concurrent('a status write keeps a quiet worker alive past the stall limit'
     }
 }, 30_000);
 
+test('the stall check reads the status folder of the server that the account plays on', async () => {
+    const { newestStatusWrite } = await import('../src/supervise');
+    const root = mkdtempSync(join(tmpdir(), 'supervise-status-'));
+    const live = join(root, '.practice', 'live', 'status'), sim = join(root, '.practice', 'sim', 'status');
+    const row = (dir: string, name: string) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `${name}.json`), '{}'); };
+    const account = (dir: string, name: string, server: string) => { mkdirSync(join(dir, name), { recursive: true }); writeFileSync(join(dir, name, 'bot.env'), `SERVER=${server}\n`); };
+    try {
+        account(join(root, '.practice', 'sim', 'bots'), 'Practice', '127.0.0.1:8950');
+        account(join(root, 'vendor', 'rs-sdk', 'bots'), 'Live', 'game.example.com');
+        row(sim, 'Practice');
+        expect(newestStatusWrite(['Practice'], root)).toBeGreaterThan(0);
+        // A practice row does not keep a live worker alive, and an account without a file counts as live.
+        row(sim, 'Live');
+        row(sim, 'NoFile');
+        expect(newestStatusWrite(['Live', 'NoFile'], root)).toBe(0);
+        row(live, 'Live');
+        expect(newestStatusWrite(['Live'], root)).toBeGreaterThan(0);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('an account log that takes no line ends neither the supervisor nor its worker', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'supervise-log-lost-')), log = join(dir, 'Bot.log'), finished = join(dir, 'finished');
     writeFileSync(log, '');

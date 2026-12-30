@@ -590,6 +590,8 @@ describe('ikov journal stage', () => {
         expect(resumeStart(ikov, 'Temple of Ikov', 10)).toEqual({ kind: 'resume', from: 1, spent: [], held: [86], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 20)).toEqual({ kind: 'resume', from: 2, spent: [33, 946], held: [86, 78], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 90)).toEqual({ kind: 'refuse', reason: 'refused: Temple of Ikov journal stage 90 is complete' });
+        // A death at 70 took the pendant of Armadyl: the way to the guardian takes the pendant of Lucien again.
+        expect([ikov.held!(70, () => 0), ikov.held!(70, id => Number(id === 87)), ikov.held!(70)]).toEqual([[87, 86], [87], [87]]);
         // Inside the temple with the whole kit (live NotHaggis plan-48: 2654,9767 behind the web) it goes on in place.
         const kit = (id: number) => ({ 86: 1, 946: 1, 33: 1, 225: 20 } as Record<number, number>)[id] ?? 0;
         const closet = { x: 2654, z: 9767, level: 0 };
@@ -1102,7 +1104,13 @@ describe('tbwt resume', () => {
         expect(horror.start!(1, pack({ 3848: 1 }), yard)).toBeUndefined();
         expect([horror.held!(1, pack({ 3848: 1, 960: 2 })), horror.spent!(1, pack({ 3848: 1, 960: 2 }))]).toEqual([[3848], []]);
         expect([horror.held!(1, pack({ 3848: 1, 960: 1 })), horror.spent!(1, pack({ 3848: 1, 960: 1 }))]).toEqual([[3848, 960, 1539, 1539, 1539, 1539], [960, 1539]]);
-        expect([horror.held!(1, pack({ 3848: 1 })), horror.spent!(1, pack({ 3848: 1 }))]).toEqual([[3848], [960, 1539, 2347]]);
+        // No plank: a lost kit, unless the journal strikes the line of the bridge (horror_journal.rs2:37-41).
+        expect([horror.held!(1, pack({ 3848: 1 })), horror.spent!(1, pack({ 3848: 1 }))]).toEqual([[3848], []]);
+        const journal = (bridge: string) => horrorJournalStage(`@dbl@Larrissa is very worried about her boyfriend Jossik.|${bridge} leading to Rellekka.|`)!;
+        const open = journal('@dbl@I need to @dre@repair the bridge@dbl@'), stands = journal('@str@I need to repair the bridge');
+        expect([open, horrorFrom(stands), stands > 1 && stands < 2]).toEqual([1, 1, true]);
+        for (const planks of [0, 2]) expect([horror.held!(stands, pack({ 3848: 1, 960: planks })), horror.spent!(stands, pack({ 3848: 1, 960: planks }))]).toEqual([[3848], [960, 1539, 2347]]);
+        expect([horror.start!(stands, pack({}), yard), horror.start!(stands, pack({ 3848: 1 }), yard)]).toEqual([yard, undefined]);
         expect(horror.start!(2, pack({}), yard)).toBeUndefined();
     });
 
