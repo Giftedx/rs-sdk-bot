@@ -130,6 +130,9 @@ test('deep-Wilderness escape activates Protect Item, drinks emergency prayer res
         executeBotAction(a: any) {
             perTickActions++;
             actions.push({ tick, ...a });
+            // Each prayer click, meal, potion and walk closes the choice of the glory on the server (if_close, clearPendingAction).
+            const asked = dialogOpen;
+            if (a.type !== 'clickDialogOption') dialogOpen = false;
             if (a.type === 'togglePrayer') active[a.prayerIndex] = !active[a.prayerIndex];
             if (a.type === 'useInventoryItem' && a.slot === 0) prayerPoints = 35;
             if (a.type === 'useInventoryItem' && a.slot === 1) dialogOpen = true;
@@ -137,7 +140,7 @@ test('deep-Wilderness escape activates Protect Item, drinks emergency prayer res
                 inv = inv.filter(i => i.slot !== 2);
                 hp = 38;
             }
-            if (a.type === 'clickDialogOption') {
+            if (a.type === 'clickDialogOption' && asked) {
                 dialogOpen = false;
                 worldZ = 3087; // Teleported to Edgeville
             }
@@ -203,6 +206,9 @@ test('deep-Wilderness escape activates Protect Item, drinks emergency prayer res
     const eatTick = actions.find(a => a.type === 'useInventoryItem' && a.slot === 2)?.tick ?? 0;
     const rubTick = actions.find(a => a.type === 'useInventoryItem' && a.slot === 1)?.tick ?? 999;
     expect(rubTick).toBeGreaterThanOrEqual(eatTick + 4);
+    // The first rub is answered: no other click comes before the choice in its tick, and the prayers of the rub tick stay on.
+    expect(actions.filter(a => a.type === 'useInventoryItem' && a.slot === 1)).toHaveLength(1);
+    expect(actions.at(-1)).toMatchObject({ tick: rubTick + 1, type: 'clickDialogOption' });
     expect(maxEventsPerTick).toBeLessThanOrEqual(5);
 });
 

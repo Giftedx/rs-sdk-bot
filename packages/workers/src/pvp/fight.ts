@@ -762,6 +762,9 @@ export function isMulti(x: number, z: number, root = REPO_ROOT): boolean {
     return multi.has(packZoneKey(x >> 3, z >> 3));
 }
 
+/** The glory asks for its destination. Until the answer is sent, a prayer click, a meal or a potion closes the choice on the server. */
+export const gloryChoiceOpen = (st: { dialog?: { isOpen?: boolean; options?: readonly { text: string }[] } } | null | undefined): boolean =>
+    !!st?.dialog?.isOpen && (st.dialog.options ?? []).some(q => /^Edgeville/i.test(q.text));
 export const wildernessLevel = (z: number) => (z >= 9920 ? Math.floor((z - 9920) / 8) + 1 : z >= 3520 ? Math.floor((z - 3520) / 8) + 1 : 0);
 // Both players must stand in the Wilderness and the combat gap must fit inside the shallower player's level.
 export function attackable(me: { z: number; combatLevel: number }, other: { z: number; combatLevel: number }): boolean {
@@ -1484,6 +1487,14 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const spellReady = !teleBlocked && o.escapeSpell !== undefined && escapeCastable(o.escapeSpell, inv, state.equipment.map(e => e.id), state.skills.find(k => k.name === 'Magic')?.level ?? 1);
         const instantSpellOut = spellReady && wildernessLevel(at.z) <= 20;
         const escaping = escapeNow(inv);
+        // The answer to the glory goes out first and alone in its tick: each prayer click, meal and potion closes the choice on the server
+        // (if_close, clearPendingAction), and the account then stays where it is.
+        const gloryAsks = gloryChoiceOpen(state);
+        if (gloryAsks && escaping && !ateFreeFood && wildernessLevel(at.z) <= 30 && now >= delayedUntil && sentEvents < 5) {
+            void sdk.clickDialogByText(/^Edgeville/i);
+            sentEvents++;
+            continue;
+        }
         // A worn glory needs a pack slot before it can be rubbed, unless an instant teleport spell is castable in Wild <= 20.
         const gloryRoom = !instantSpellOut && escaping && wildernessLevel(at.z) <= 30 && !!wornGlory && !slotOf(ITEMS.glory)
             && inv.length >= 28 && typeof sdk.sendUseEquipmentItem === 'function';
@@ -1629,7 +1640,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     flickAt,
                     flickEvery: o.flickEvery ?? 4,
                     zeroDrainFlick: o.zeroDrainFlick === true,
-                    prayerFlick: o.prayerFlick !== false,
+                    // A flick can leave Protect Item off until the next tick, and the tick after a rub has no prayer click.
+                    prayerFlick: o.prayerFlick !== false && wildernessLevel(at.z) > 30,
                     offensiveFlick: false,
                     upcomingStyle: null,
                     specMeleeLikely: false,
@@ -1682,13 +1694,13 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     void sdk.sendClickComponent(o.escapeSpell);
                     sentEvents++;
                     rubbed = now;
-                } else if (glory && now < runOnUntil && !state.dialog?.isOpen) {
+                } else if (glory && now < runOnUntil && !gloryAsks) {
                     runSouth();
-                } else if (glory && rubs >= 4 && now - rubbed >= 2 && !state.dialog?.isOpen) {
+                } else if (glory && rubs >= 4 && now - rubbed >= 2 && !gloryAsks) {
                     log(`PK glory gives no way out after ${rubs} rubs: runs on at HP ${me.hp}`);
                     rubs = 0; runOnUntil = now + 12;
                     runSouth();
-                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
+                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !gloryAsks) {
                     if (use(glory, /^Rub$/i)) {
                         log(`PK rub glory at HP ${me.hp}`);
                         rubbed = now; rubs++;
@@ -1713,12 +1725,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     log(`PK eats for glory slot at HP ${me.hp}`);
                 } else if (!glory && wornGlory && ateThisTick && inv.length >= 28) {
                     /* wait one tick for eaten food to free a pack slot */
-                } else if (!glory && (!wornGlory || inv.length >= 28) && (!spellReady || wildernessLevel(at.z) > 20) && !state.dialog?.isOpen) {
+                } else if (!glory && (!wornGlory || inv.length >= 28) && (!spellReady || wildernessLevel(at.z) > 20) && !gloryAsks) {
                     runSouth();
-                }
-                if (state.dialog?.isOpen && now >= delayedUntil && sentEvents < 5) {
-                    void sdk.clickDialogByText(/^Edgeville/i);
-                    sentEvents++;
                 }
             }
             continue;

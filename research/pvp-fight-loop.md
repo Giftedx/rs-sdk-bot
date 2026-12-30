@@ -3285,7 +3285,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     two tiles apart at 3150,3560, 20 sharks each, seeds 24 to 39 (24 to 30 and 32 to 39 for the first row). Evidence: hosted
     runs 52665966879, 52667401933 and 52669003696. Gap: both teams stand together at the start; the second row has one draw;
     single-way land, larger teams, and the cost of the levels of two more members are not measured.
-102. **Five members stop more of three that leave with three Tele Blocks first, one shared hold and one target.** Claim: in multi-way
+102. **Five members stop more of three that leave with three Tele Blocks first, one shared hold and one target.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: in multi-way
     combat at Wilderness level 6 the glory is the way out, so a hold alone does not stop a member that leaves and a Tele Block does.
     The three play `champion`, which leaves a larger team. 90 meetings for each plan of the five:
 
@@ -3311,7 +3311,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     Evidence: hosted runs 52671575565, 52672356779 and 52673572026. Gap: nine plans on the same seeds, so the best number is a
     little too high; dragon spears (finding 67) are not in this table. The meeting sets a plan with `SPAR_A_HOLDS`,
     `SPAR_A_BLOCKERS` and `SPAR_A_ONE`; finding 105 has the army worker.
-103. **At the rune rocks no plan helps the five.** Claim: the rocks at 3059,3885 lie in single-way land at Wilderness level 46, where
+103. **At the rune rocks no plan helps the five.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: the rocks at 3059,3885 lie in single-way land at Wilderness level 46, where
     no teleport works and one member at a time can hit an enemy. 90 meetings for each cell:
 
     | Plan of the five | The three fight: dead of 270, own dead of 450 | The three run at once: dead, and alive inside at the end, of 270 |
@@ -3346,11 +3346,12 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     and opens doors; they aimed 20 to 48 tiles south of each new tile, and in the pathfinder model such a run is 13%
     to 66% longer from the rocks, and one that aims 20 tiles on never leaves the bone yard or the pit. The miners of the rune rocks go back along
     their own measured way in. No path leads south from the lever at 3154,3924 or the bank of Lundail: the way out there is a lever (`planWildernessEscape`).
-    An account whose glory rub gets no answer runs on after four rubs: at the ruins such accounts stood and rubbed 31 to 138 times.
+    An account that is still in the Wilderness after four rubs runs on. Finding 107 has the cause of a rub without an answer; the table is from the
+    loop without that repair.
     Conditions: bench `^extra:escape-`, seeds 25 and 26, cap 900. Evidence: hosted run 52683672631; seed 24 and four other
     plans at the rocks 52674470926 and 52675344534; `packages/workers/test/pvp-escape-route.test.ts`. Gap: the change in the roamer, the hunter and
-    the dragon worker is proved on the collision map only; why a rub gets no answer is not shown; live play is not tested.
-105. **The army worker with the plan kills three and a half times as many enemies that leave.** Claim: `ARMY_PLAN=auto` of
+    the dragon worker is proved on the collision map only; live play is not tested.
+105. **The army worker with the plan kills three and a half times as many enemies that leave.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: `ARMY_PLAN=auto` of
     `packages/workers/src/pvp/pk-army.ts` takes the plan from the land of the target in the zone data of the server (`isMulti`): in multi-way land three
     casters, shared holds and one target, in single-way land nothing. The default is off. Five members against three enemies that leave
     a larger team, multi-way land at Wilderness level 6:
@@ -3373,7 +3374,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     Conditions: bench `^extra:army-plan-`, 3150,3560 and 3058,3883, cap 700 and 900 ticks, enemies `champion`, seeds 25 to 39, rows 1 and 2 also 40 to 69. Evidence: hosted runs
     52685467096 and 52686036775; `packages/workers/test/pvp-army.test.ts`. Gap: the enemies here fight alone and leave sooner than the team of
     finding 102, which may be why fewer die than there; no live army ran.
-106. **Two guards on the way out of the Lava Maze do not pay.** Claim: each path from the rune rocks to level 30 goes over 3022,3870
+106. **Two guards on the way out of the Lava Maze do not pay.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: each path from the rune rocks to level 30 goes over 3022,3870
     (multi-way land) and 3028,3795 (single-way land). Two of the five wait there and three chase; the three enemies run at once.
     90 meetings for each cell:
 
@@ -3388,3 +3389,43 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     The best number is not clearly above no guard. A runner with a Tele Block goes on to the south edge on foot and gets there at tick 206 in the median
     with 99 HP. Conditions: bench `^extra:team-.*-guard-`, seeds 25 to 39, kits of finding 102. Evidence: hosted run 52684990541. Gap: with
     Tele Block the three chasers wait up to 20 ticks for the block, so a chase and a block at the same time is not measured.
+107. **A prayer click closes the glory's question, so the answer must be the first click of its tick.** Claim: each of the 15 prayer
+    scripts of the server starts with `if_close`. A prayer click between "You rub the amulet..." and the answer ends the paused script, and the
+    later click on "Edgeville." does nothing: no teleport, no message, no charge used. A meal, a potion and a walk close it too
+    (`clearPendingAction`). A flick each 4 ticks with a rub each 2 ticks put a prayer click before nearly each answer:
+
+    | Clicks before the answer in its tick | Teleported | Stayed |
+    |---|---|---|
+    | a prayer | 0 | 395 |
+    | none | 17 | 0 |
+
+    It was not the level (the server and the loop both read z 3757 as level 30, and no "mysterious force" line came), not Tele Block (no enemy had its runes) and not a dialog that
+    did not open (the state showed its five options). `fightPlayer` now answers first and sends nothing else in that tick, and it keeps its prayers on without a
+    flick at level 30 and below, because a flick can leave Protect Item off until the next tick. The survival helper of the squad
+    sends no prayer while the glory asks (`gloryChoiceOpen`). Path cases of finding 104, 18 runners for each cell, without and with the repair:
+
+    | Start | Out | Dead | Median tick out |
+    |---|---|---|---|
+    | rune rocks | 17, 16 | 1, 1 | 185, 126 |
+    | chaos temple | 12, 18 | 0, 0 | 170, 51 |
+    | scorpion pit | 10, 12 | 6, 6 | 241, 113 |
+    | demonic ruins | 11, 12 | 5, 6 | 203, 74 |
+    | green dragons | 17, 18 | 0, 0 | 59, 57 |
+
+    The deaths come above level 30, before a glory works. The other workers that rub a glory (roamer, hunter, army, green dragons, mining) send no prayer of their own
+    there, and the shared prayer guard sends none while a dialog is open (`packages/core/src/prayer-guard/guard.ts` `windowOpen`).
+    Conditions: bench `^extra:escape-.*-route-x3$`, seeds 25 and 26. Evidence: hosted runs 52692051082 (each click logged, rune rocks and ruins), 52683672631 without and 52692760495 with the repair;
+    `packages/workers/test/pvp-fight-prayer.test.ts`, `pvp-survival-prayer.test.ts`. Gap: a hit closes the question too, and the loop then rubs again; the
+    squad helper has a unit test only; live play is not tested.
+    The enemies in the benches of findings 102, 103, 105 and 106 leave through the same loop, so their kill numbers are too high or not comparable. With the repair, on 3150,3560:
+
+    | Plan | Team meeting: enemies dead of 270, own dead of 450 | Army worker: enemies dead of 135 |
+    |---|---|---|
+    | none | 8, 0 | 6 |
+    | shared holds only | 6, 0 | not measured |
+    | three casters, holds, one target; the others wait for the block | 45, 17 | 13 |
+    | the same, and nobody waits | 35, 10 | 28 |
+
+    So shared holds alone bring nothing, and Tele Block by three casters is the part that stops enemies. No account of the army died. Evidence: hosted runs 52693694506 (seeds 25 to 39), 52694189118
+    and 52693426842 (seeds 25 to 69), branch `claude/next-pvp-chase`. Gap: the wait against no wait is not settled, because the two benches disagree; the
+    single-way pocket and the guards of the Lava Maze are not measured with the repair.
