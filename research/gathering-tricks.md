@@ -63,7 +63,7 @@ Quoted lines (examples):
 practice host was loaded (12-17 bots, 1.5-4 GB free RAM, `.practice/monitor.json`), the burst split across ticks: the
 spot saw clock + 1, did not roll, and the fletch queue ran and used a log. A used log is the marker of a missed cycle.
 Every run that kept all 15 logs scored 133-229 XP/tick; runs that used all logs scored 36-170 and stopped early when
-the logs ran out. Live (400 ms tick, network latency) is not measured.
+the logs ran out. Live, 10 of 3,559 beats were late or not seen ([live timing](skill-rows-measured.md#live-timing-of-the-3-tick-beats)).
 
 Note: the normal runs repeat exact totals (60,750 three times, 45,000 three times), so the practice RNG appears to
 repeat for identical input timing. The delayed runs differ because their timing differs.
