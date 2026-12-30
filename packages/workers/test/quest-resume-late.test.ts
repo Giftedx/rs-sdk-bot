@@ -525,12 +525,11 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
 });
 
 test('Troll Stronghold goes on in place on the top floor until the prison door has taken its key', () => {
-    const start = (stage: number, x: number, z: number, level: number) => resumeStart(QUEST_RESUME.troll!, 'Troll Stronghold', stage, { here: { x, z, level }, held: () => 0 });
+    const start = (stage: number, x: number, z: number, level: number, prayer = 83, held = (_id: number) => 0) => resumeStart(QUEST_RESUME.troll!, 'Troll Stronghold', stage, { here: { x, z, level }, held, prayer });
     expect(start(20, 2829, 10086, 2)).toMatchObject({ kind: 'resume', from: TROLL_STAGES.indexOf('inside'), inPlace: true });
-    // With the runes of a Falador Teleport the account leaves for a bank and an altar, unless it holds the key.
-    const holds = (...ids: number[]) => resumeStart(QUEST_RESUME.troll!, 'Troll Stronghold', 20, { here: { x: 2829, z: 10086, level: 2 }, held: (id) => (ids.includes(id) ? 3 : 0) });
-    expect(holds(563, 556, 555)).not.toHaveProperty('inPlace');
-    expect(holds(563, 556, 555, 3135)).toMatchObject({ inPlace: true });
+    // With too few prayer points for the general the account leaves for an altar, unless it holds the key.
+    expect(start(20, 2829, 10086, 2, 3)).not.toHaveProperty('inPlace');
+    expect(start(20, 2829, 10086, 2, 3, (id) => Number(id === 3135))).toMatchObject({ inPlace: true });
     // The prison door opens without a key from stage 30 on, so the usual way out works.
     expect(start(30, 2829, 10086, 2)).not.toHaveProperty('inPlace');
     expect(start(20, 2829, 10086, 1)).not.toHaveProperty('inPlace');

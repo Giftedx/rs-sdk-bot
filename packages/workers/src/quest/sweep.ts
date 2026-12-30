@@ -1835,7 +1835,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return;
                 }
                 const p = st()?.player;
-                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id] } : undefined;
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id], prayer: st()?.prayers?.prayerPoints } : undefined;
                 let start = resumeStart(r, questName, stage, at);
                 if (quest === 'fishingcompo' && !(start.kind === 'resume' && start.inPlace)) {
                     const contest = await leaveFishingContest(s);

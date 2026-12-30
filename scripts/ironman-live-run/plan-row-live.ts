@@ -1302,7 +1302,7 @@ export function inPlaceResumeStepIndex(
     steps: readonly RowStep[],
     quest: string | undefined,
     stage: number | undefined,
-    at: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined,
+    at: { here: { x: number; z: number; level: number }; held: (id: number) => number; prayer?: number } | undefined,
 ): number {
     if (!quest || stage === undefined || !at) return -1;
     const r = QUEST_RESUME[quest];
@@ -3439,6 +3439,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 liveAt = {
                     here: { x: p.worldX, z: p.worldZ, level: p.level },
                     held: (id: number) => holds.reduce((sum, it: any) => sum + (it?.id === id ? (it?.count ?? 1) : 0), 0),
+                    prayer: s.sdk.getState()?.prayers?.prayerPoints,
                 };
             }
         } catch (error) {

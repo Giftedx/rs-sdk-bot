@@ -1291,7 +1291,33 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     // With the runes of a Falador Teleport the walker casts from the mountain. It knows no way down from there on foot.
     const count = (id: number) => countItems(st()?.inventory ?? [], id);
     const casts = (accountOf(s).skills.magic ?? 1) >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
-    if (byEadgarCave(pos()!) && !casts) {
+    // The prison door on the way down asks for the general's key while Troll Stronghold runs (quest_troll.rs2:223). The
+    // stronghold's top exit needs no key: from the mountain a teleport, or the troll pass and the arena, whose doors open
+    // both ways once Dad is beaten.
+    const shut = count(3135) === 0 && questFlags(s.client)?.find((f) => f.name === 'Troll Stronghold')?.state === 'started';
+    if (shut && pos()?.level === 2 && inCave(pos()!)) {
+        const w = await corridor([{ x: 2837, z: 10090, level: 2, tol: 0 }]);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold top exit approach: ${w.detail}` };
+        const out = await useLoc('top exit', 3774, 2838, 10090, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!out.ok) return out;
+    }
+    if (shut && byEadgarCave(pos()!) && !casts) {
+        const legs: [string, { x: number; z: number }, [number, number, number], () => boolean][] = [
+            ['troll pass', { x: 2907, z: 3654 }, [3757, 2907, 3652], () => (pos()?.worldZ ?? 0) > 9000],
+            ['troll pass exit', { x: 2907, z: 10019 }, [3758, 2906, 10017], () => (pos()?.worldZ ?? 9999) < 4000],
+            ['arena north door', { x: 2916, z: 3630 }, [3785, 2916, 3629], () => (pos()?.worldZ ?? 9999) < 3629],
+            ['arena west door', { x: 2897, z: 3618 }, [3782, 2897, 3618], () => (pos()?.worldX ?? 9999) < 2897],
+            ['east rocks', { x: 2880, z: 3622 }, [3790, 2879, 3622], () => (pos()?.worldX ?? 9999) <= 2877],
+            ['west rocks', { x: 2861, z: 3626 }, [3791, 2860, 3626], () => (pos()?.worldX ?? 9999) <= 2858],
+        ];
+        for (const [label, stand, [id, x, z], done] of legs) {
+            const w = await corridor([{ ...stand, level: 0, tol: 1 }], 200);
+            if (!w.ok) return { ok: false, detail: `${label} approach: ${w.detail}` };
+            const r = await useLoc(label, id, x, z, done);
+            if (!r.ok) return r;
+        }
+    }
+    if (!shut && byEadgarCave(pos()!) && !casts) {
         if ((pos()?.worldX ?? 0) >= 2880) {
             const w = await corridor([{ x: 2887, z: 3662, level: 0, tol: 0 }]);
             if (!w.ok) return { ok: false, detail: `Eadgar's rock approach: ${w.detail}` };
@@ -1303,9 +1329,6 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         const door = await useLoc('stronghold door', 3771, 2839, 3689, () => (pos()?.worldZ ?? 0) > 10000 && pos()?.level === 2);
         if (!door.ok) return door;
     }
-    // The prison door on the way down asks for the general's key while Troll Stronghold runs (quest_troll.rs2:223).
-    const trollStarted = questFlags(s.client)?.find((f) => f.name === 'Troll Stronghold')?.state === 'started';
-    if (pos()?.level === 2 && inCave(pos()!) && trollStarted && count(3135) === 0 && casts) return { ok: true };
     if (pos()?.level === 2 && inCave(pos()!)) {
         const w = await corridor([{ x: 2840, z: 10108, level: 2, tol: 1 }]);
         if (!w.ok) return { ok: false, detail: `Troll Stronghold l2 stairs approach: ${w.detail}` };
