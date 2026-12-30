@@ -676,9 +676,10 @@ export const SLAYER_REPAIR_COINS = 3_000;
 
 /**
  * The farm step after a step that failed for want of coins. The row prices its shops before the first visit, and a shelf
- * that other players keep low costs more, so the last purchase of the row can find no coins. Null for any other failure.
+ * that other players keep low costs more, so the last purchase of the row can find no coins. `rowFloor` is what the open
+ * quests of the row still spend: one trip pays them all. Null for any other failure.
  */
-export function coinRepairStep(text: string, result: string, view: AccountView | null): string | null {
+export function coinRepairStep(text: string, result: string, view: AccountView | null, rowFloor = 0): string | null {
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const unpaid = /\bstop=(?:coin-reserve|bounded-purchase-unaffordable)\b/.test(result);
@@ -689,7 +690,7 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     if (!missing && !withdraw && !unpaid && !slayerUnpaid) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
-    const farm = coinFarmStep(need, view);
+    const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view);
     return farm && !('error' in farm) ? farm.text : null;
 }
 
@@ -2266,6 +2267,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         clearSiteWait(ctx.account);
         return endHold;
     };
+    /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
+    let questFloor = () => 0;
     const runStep = async (text: string, step: RowStep | null = null, repaired = false): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2308,7 +2311,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
-        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView());
+        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView(), questFloor());
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
             await runStep(farm, null, true);
@@ -2490,6 +2493,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
+    questFloor = () => price(observedView()).supply?.coins.floor ?? 0;
     let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         let fundingView: AccountView | null | void = undefined;

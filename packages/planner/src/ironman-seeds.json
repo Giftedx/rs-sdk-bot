@@ -975,6 +975,7 @@
       "the-feud",
       "the-golem",
       "roving-elves",
+      "karamja-visit",
       "desert-treasure"
     ],
     "HardRockCafe": [
@@ -1020,7 +1021,8 @@
       "goblin-late",
       "the-feud",
       "the-golem",
-      "roving-elves"
+      "roving-elves",
+      "karamja-visit"
     ]
   },
   "next": [
