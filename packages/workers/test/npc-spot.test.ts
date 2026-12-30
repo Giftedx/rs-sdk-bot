@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { genericCombatNpcIds, runGenericCombatSession } from '../src/combat/melee-gather';
-import { npcSpotter, respawnStand, strikeOnSight } from '../src/combat/npc-spot';
+import { killWalk, npcSpotter, respawnStand, strikeOnSight } from '../src/combat/npc-spot';
 import { clientStep } from '../../core/src/reach';
 
 const WIZARD = [...genericCombatNpcIds('wizard')][0]!;
@@ -157,4 +157,40 @@ test('the generic combat loop waits beside the spawn due soonest and wins the re
     expect(walks).toEqual([{ x: 3113, z: 3165, tol: 0 }]);
     expect(w.clicks.filter(c => c.who === 'us')[0]).toEqual({ who: 'us', tick: 50, inCallback: true });
     expect(w.owner()).toBe('us');
+});
+
+test('the walk between two kills goes once to the next target, and else to the spawn that is due soonest', () => {
+    const spotter = npcSpotter({ ids: new Set([WIZARD]) });
+    const me = { worldX: 3110, worldZ: 3162, level: 0 }, walks: string[] = [];
+    let now = 0, blocked = false;
+    const s = { tick: () => now, sdk: { getState: () => ({ player: me }) },
+        direct: async (a: { type: string; x: number; z: number }) => { walks.push(`${a.type} ${a.x},${a.z}`); return { success: true }; } };
+    const walk = killWalk(s as never, { spotter, inReach: () => !blocked });
+    // Beside the target: no walk.
+    expect([walk.toward(npcAt(3, 3111, 3162)), walks]).toEqual([true, []]);
+    expect(walk.toward(npcAt(3, 3115, 3162))).toBe(true);
+    now = 1;
+    expect(walk.toward(npcAt(3, 3115, 3162))).toBe(true);
+    expect(walks).toEqual(['walkTo 3114,3162']);
+    // No spawn is known, then two are dead: 7 is due at tick 48 and 8 at tick 40.
+    expect(walk.toSpawn()).toBe(false);
+    const view = (...n: { index: number }[]) => spotter.observe(n as never, { x: me.worldX, z: me.worldZ }, now);
+    const a = npcAt(7, 3116, 3166), b = npcAt(8, 3104, 3162);
+    for (const [t, n] of [[2, [a, b]], [3, []], [23, [a, b]], [24, [a, b]]] as const) for (now = Math.max(now + 1, t); now <= t; now++) view(...n);
+    for (now = 4; now < 23; now++) view();
+    // Skipped ticks give no measurement, so watch one full round.
+    for (now = 30; now <= 32; now++) view(a, b);
+    for (now = 33; now < 53; now++) view();
+    for (now = 53; now < 55; now++) view(a, b);
+    for (now = 55; now < 60; now++) view(a);
+    for (now = 60; now < 63; now++) view();
+    walks.length = 0;
+    expect(walk.toSpawn(5)).toBe(false);
+    blocked = true;
+    expect(walk.toSpawn()).toBe(false);
+    blocked = false;
+    expect(walk.toSpawn()).toBe(true);
+    expect(walks).toEqual(['walkTo 3105,3162']);
+    me.worldX = 3105;
+    expect([walk.toSpawn(), walks.length]).toEqual([true, 1]);
 });

@@ -41,6 +41,14 @@ export function wayBack(name: PassBridge, back = false): PassBridge[] {
     return out;
 }
 
+/** The crossings from one part of the main cavern to another. Undefined is the hub. */
+export function bridgesBetween(from: PassBridge | undefined, to: PassBridge | undefined): { name: PassBridge; back: boolean }[] {
+    const a = from ? wayBack(from) : [], b = to ? wayBack(to) : [];
+    let same = 0;
+    while (same < a.length && a[same] === b[same]) same++;
+    return [...a.slice(same).reverse().map(name => ({ name, back: true })), ...b.slice(same).map(name => ({ name, back: false }))];
+}
+
 export interface PassBridgeOps {
     /** Walks to `from` and crosses; ends on the other side or after a fall. */
     cross(label: string, at: Tile, from: Tile): Promise<void>;
