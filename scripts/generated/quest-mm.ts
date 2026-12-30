@@ -123,6 +123,7 @@ import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { OWN_NPCS, prayAtChurch } from '../../packages/workers/src/quest/helpers';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { declarePlannedWait } from '../../packages/core/src/status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { fireCastKit } from '../../packages/workers/src/combat/open-board-cast';
 
@@ -2804,7 +2805,9 @@ try {
             if (look >= SCIMITAR_ONLINE_LOOKS) break;
             // A closed release gate opens again within minutes, and the shelf fills while the account stands here.
             console.log(`SCIMITAR_ONLINE_WAIT ${JSON.stringify({ look, open, at: q.T() })}`);
+            const looked = declarePlannedWait(q.s, 'scimitar restock', SCIMITAR_ONLINE_TICKS);
             await q.waitTicks(SCIMITAR_ONLINE_TICKS);
+            looked('look');
             bought.pop();
             await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         }
