@@ -13,6 +13,7 @@
 // the session's LEDGER line is printed first, so the stage ledger still counts every logged-in tick.
 import type { Session } from '../inprocess';
 import { currentHostedScope } from './host-scope';
+import { isLocalServer } from '../localserver';
 import { gameDialAddress } from '../websocket-proxy';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
 import { borrowedFrom, isRelogEnded, latestSession, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
@@ -124,9 +125,9 @@ export const DROP_RETRY = /fleet swarm claim authority (?:unavailable|timed out)
 const NO_GITHUB = /could not resolve host|failed to connect|connection refused/i;
 const DROP_CLAIM_PAUSES_MS = [6_000, 30_000];
 
-/** True when the game host answers an HTTP request, with any status. */
-export const gameHostAnswers = (server: string): Promise<boolean> =>
-    fetch(`https://${gameDialAddress(server)}/api/version`, { signal: AbortSignal.timeout(5_000), cache: 'no-store' }).then(() => true, () => false);
+/** True when the game server answers one of the HTTP requests that a login makes before it opens its socket. */
+export const gameHostAnswers = (server: string, ask = async (url: string): Promise<boolean> => (await fetch(url, { signal: AbortSignal.timeout(5_000) })).ok): Promise<boolean> =>
+    ask(`${isLocalServer(server) ? `http://${server}` : gameDialAddress(`https://${server}`)}/crc`).catch(() => false);
 
 /**
  * Logs in after a lost connection, in the window above. Each try is the whole login with its own release gate and claim.
