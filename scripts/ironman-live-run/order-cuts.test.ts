@@ -743,7 +743,9 @@ describe('the cuts of an account order', () => {
         // The strict proof and the calibration of Shilo Village say nothing about the river.
         expect([row([]).strict, row([]).calibration].filter(Boolean).length).toBeGreaterThan(0);
         expect([row(cuts).strict, row(cuts).calibration]).toEqual([undefined, undefined]);
-        expect(row([...cuts, 'river-reserve']).setupTicks!.realistic).toBe(row(cuts).setupTicks!.realistic + 214);
+        expect(row([...cuts, 'river-reserve']).setupTicks!.realistic).toBe(row(cuts).setupTicks!.realistic + 197);
+        const dragon = (own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === 'dragon-slayer')!.ticks!.realistic;
+        expect(dragon([...cuts, 'river-reserve'])).toBe(dragon(cuts) - 420);
         const buys = (xp: number, coins: number) => stepDecision(RIVER_KIT_STEP, view({ Fishing: xp }, [], coins)).run, at74 = xpForLevel(74);
         expect([buys(at74, 4_500), buys(at74 - 1, 4_500), buys(at74, 4_499), buys(xpForLevel(99), 4_500)]).toEqual([true, false, false, false]);
         // With the rod and the feathers owned the fish row costs nothing, so the runner farms no coins for it.
@@ -786,7 +788,7 @@ describe('the cuts of an account order', () => {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
             }
         });
 
