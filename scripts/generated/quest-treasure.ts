@@ -99,6 +99,9 @@ const NPC = {
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
 const PROTECT = { magic: 12, melee: 14 } as const;
 const PRAYER_POTIONS = [2434, 139, 141, 143];
+// Kamil leaves a super restore. An account without prayer potions keeps its doses for Damis and the pyramid.
+const SUPER_RESTORES = [ITEM.superRestore, 3026, 3028, 3030];
+const PRAYER_DOSES = [...PRAYER_POTIONS, ...SUPER_RESTORES];
 /** What the pockets of the bandits and the desert leave in the pack: one dose of antipoison, an empty vial, an empty waterskin. */
 const CHEST_JUNK = [179, 229, 1831];
 const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];
@@ -128,7 +131,7 @@ try {
     const note = (tag: string, o: object) => console.log(`TREASURE_${tag} ${JSON.stringify({ ...o, t: q.T() })}`);
     // The bank of the last login (the status file), until this run opens one.
     const seenBank = bankStock(q.s.name, { server: accountServer(q.s.name) });
-    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...POT_IDS, ...q.food, ...PRAYER_POTIONS, ...ANTIPOISON, ...WATERSKINS, ...SWEETS, ITEM.faceMask]
+    let bank: Record<number, number> | undefined = seenBank && Object.fromEntries([...Object.values(ITEM), ...POT_IDS, ...q.food, ...PRAYER_DOSES, ...ANTIPOISON, ...WATERSKINS, ...SWEETS, ITEM.faceMask]
         .map(id => [id, id === ITEM.coins ? seenBank.coins : seenBank.items?.[itemName(id) ?? ''] ?? 0]));
     const owned = (id: number) => held(id) + (wears(id) ? 1 : 0) + (bank?.[id] ?? 0);
 
@@ -256,7 +259,7 @@ try {
     const drinkPrayer = async () => {
         const points = q.st()?.prayers?.prayerPoints ?? 0, base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
         if (points > Math.min(25, base / 3)) return;
-        const id = [...PRAYER_POTIONS, ITEM.superRestore, 3026, 3028, 3030].find(i => held(i) > 0);
+        const id = PRAYER_DOSES.find(i => held(i) > 0);
         if (id === undefined) return;
         await q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' });
         await q.waitTicks(1);
@@ -264,10 +267,12 @@ try {
     // The cold kills an account that stays (chill.rs2), and the way back is long. Without food it leaves by a teleport while the
     // hitpoints last, and the leg starts again with a new kit: the server keeps the trolls, Kamil and the parents.
     class Cold extends Error {}
-    const RESTORES = [131, 129, 127, 2430, ITEM.superRestore, 3026, 3028, 3030];
+    const RESTORES = [131, 129, 127, 2430, ...SUPER_RESTORES];
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
     const coldBail = async () => {
         const magic = magicNow(), fed = q.inv().some((i: any) => q.food.includes(i.id));
+        // Damis keeps the form he has when the player leaves (dt_damis.rs2), so a new kit costs only the way.
+        if (inShadow() && !fed && q.hp() < 55) await leaveCold('shadow');
         if (!icy()) return;
         // Without points and without a potion each blow lands: two trolls took twelve sharks in a hundred ticks.
         if (prayerLeft() === 0 && !hasPotion() && attacker()) await leaveCold('prayer');
@@ -279,7 +284,7 @@ try {
         await leaveCold('cold');
     };
     const prayerLeft = () => q.st()?.prayers?.prayerPoints ?? 0;
-    const hasPotion = () => [...PRAYER_POTIONS, ITEM.superRestore].some(i => held(i) > 0);
+    const hasPotion = () => PRAYER_DOSES.some(i => held(i) > 0);
     const leaveCold = async (why: string) => {
         for (const [comp, tx, tz] of [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const) {
             if (!q.canCast(comp)) continue;
@@ -385,10 +390,10 @@ try {
         const lack = takes.filter(t => t.must && short(t) > 0);
         if (lack.length) await q.fail(`${label} lacks ${lack.map(t => `${itemName(t.ids[0]!) ?? t.ids[0]} x${short(t)}`).join(', ')}`);
     };
-    const pray = async (full = false) => {
+    const pray = async (full = false, destination?: { x: number; z: number; level: number }) => {
         const points = q.st()?.prayers?.prayerPoints ?? 0, base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
         if (points >= (full ? base * 0.95 : Math.min(60, base * 0.8))) return;
-        const done = await rechargePrayerNearest(q.s, await getWorld(), { legTimeoutTicks: 150 });
+        const done = await rechargePrayerNearest(q.s, await getWorld(), { legTimeoutTicks: 150, ...(destination ? { destination } : {}) });
         note('PRAY', { ok: done.ok, before: done.before, after: done.after, ticks: done.ticks });
     };
     const spells = (staff: number): Take[] => {
@@ -462,8 +467,8 @@ try {
     };
     const bootGoods = (): Take[] => [{ ids: [CLIMBING_BOOTS], count: 1, must: true }, { ids: [IRON_BAR], count: 1, must: true }];
     const iceKit = (): Take[] => [...(owned(ITEM.spikedBoots) ? [{ ids: [ITEM.spikedBoots], count: 1, must: true }] : bootGoods()), { ids: RESTORES, count: 1 },
-        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }, { ids: PRAYER_POTIONS, count: 2 }];
-    const shadowKit = (): Take[] => [...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }];
+        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }, { ids: PRAYER_DOSES, count: 2 }];
+    const shadowKit = (): Take[] => [...spells(ITEM.staffFire), { ids: PRAYER_DOSES, count: 2 }];
     // Rasool stands in a pocket of the hills with no bank within 150 ticks. The bank of Seers lies beside the Camelot Teleport on the
     // way to him, so he is visited with the kit of the fight that comes after: the ice is a Trollheim Teleport away, Damis a ladder.
     const kitForRasool = async (label: string, takes: Take[], meals: number) => {
@@ -580,6 +585,8 @@ try {
     const place = async () => {
         const all = Object.entries(OBELISKS) as [Diamond, typeof OBELISKS[Diamond]][];
         const todo = () => all.filter(([d, o]) => !state().placed[d] && owned(o.diamond) > 0);
+        // The mummies of the pyramid come next, and Damis takes the last points.
+        if (!south() && state().shadow >= SHADOW.complete) await pray(false, SHANTAY_BANK);
         if (todo().some(([, o]) => !held(o.diamond))) await load('diamonds', [...todo().map(([, o]) => ({ ids: [o.diamond], count: 1, must: true })), ...desertKit()], 5, SHANTAY_BANK);
         if (!south()) await go('obelisks', { x: 3232, z: 2911, tol: 3 });
         for (const [d, o] of todo().filter(([, o]) => held(o.diamond) > 0).sort((a, b) => q.cheb(a[1].x, a[1].z) - q.cheb(b[1].x, b[1].z))) {
@@ -892,7 +899,7 @@ try {
     const pyramid = async () => {
         const inside = () => (z() >= 4900 && z() < 5000 && q.lvl() > 0) || (z() >= 9280 && z() < 9344 && x() >= 3200 && x() < 3264) || (x() >= 3231 && x() <= 3234 && z() >= 2895 && z() <= 2898);
         if (!inside()) {
-            if (!south()) { await load('pyramid kit', [...desertKit(), { ids: PRAYER_POTIONS, count: 1 }], 10, SHANTAY_BANK); await drinkPrayer(); }
+            if (!south()) { await load('pyramid kit', [...desertKit(), { ids: PRAYER_DOSES, count: 1 }], 10, SHANTAY_BANK); await drinkPrayer(); }
             await go('pyramid', { x: 3233, z: 2901, tol: 1 });
             await q.step('pyramid door', () => q.opLoc(PYRAMID_DOOR, 1), inside, 8, 4);
         }

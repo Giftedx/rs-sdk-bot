@@ -2870,7 +2870,7 @@ const TREASURE_BANK = [[995, 5000], [1513, 12], [2353, 6], [1775, 6], [526, 1], 
 const TREASURE_RUNES = [[995, 1500], [556, 200], [563, 20], [554, 100], [555, 100], [557, 40]] as const;
 const treasureItems = (rows: readonly (readonly [number, number])[]) => rows.map(([id, count]) => ({ id, count }));
 const treasureCase = (key: string, varps: readonly [number, number, number], at: readonly [number, number, number], args: string[], pass: RegExp, o: Partial<BenchCase['presetConfig']> = {}): BenchCase => ({
-  key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: args, timeoutMs: 1_200_000, bankSeen: true,
+  key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: [...args, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 1_200_000, bankSeen: true,
   pass: s => ok(s) && pass.test(s),
   presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
     varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 440: varps[0], 441: varps[1], 442: varps[2] },
@@ -2890,7 +2890,7 @@ const TREASURE_CASES: BenchCase[] = [
   // The steps of the row from the bank, the pack and the worn kit of live Haggisnt: each good, then the quest. The coins are those that the
   // knight farm of the row leaves (plan-row-live.ts purchaseCost), because the chain has no farm of its own.
   { ...treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), { inventory: FAVOUR_LIVE.runes.map(i => i.id === 995 ? { id: 995, count: 19_000 } : i), bank: FAVOUR_LIVE.bank }),
-    script: 'scripts/chain.ts', scriptArgs: [...TREASURE_GOODS.map(step => step.text), 'scripts/aio-quester.ts treasure'], timeoutMs: 1_800_000 },
+    script: 'scripts/chain.ts', scriptArgs: [...TREASURE_GOODS.map(step => step.text), 'scripts/aio-quester.ts treasure'].map(step => `${step} IRONMAN_ELIGIBLE=1`), timeoutMs: 1_800_000 },
   // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
   treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
     inventory: treasureItems([[995, 1500], [563, 14], [554, 60], [555, 100], [557, 20]]),
