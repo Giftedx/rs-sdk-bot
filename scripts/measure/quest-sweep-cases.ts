@@ -2880,7 +2880,8 @@ const AHOY_CASES: BenchCase[] = ([
   key, preset: 'quest_ahoy', timeoutMs: 1_200_000,
   ...(one === 40 ? { script: 'scripts/chain.ts', scriptArgs: ['scripts/generated/quest-ahoy.ts AHOY_PART=talks', `scripts/aio-quester.ts sweep ahoy ${STRICT_SWEEP_CASE_ENV.join(' ')}`] }
     : { script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy', ...STRICT_SWEEP_CASE_ENV] }),
-  pass: (s: string) => ok(s) && /^RESULT ok Ghosts Ahoy /m.test(s) && (one !== 40 || /^RESULT ok Ghosts Ahoy talks /m.test(s)),
+  // The chain writes the results of its steps behind its own words, and the ticks of the two steps are in the case log.
+  pass: (s: string) => ok(s) && (one === 40 ? /^CHAIN .* RESULT ok Ghosts Ahoy talks /m.test(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) : /^RESULT ok Ghosts Ahoy /m.test(s)),
   presetConfig: { ...PRESETS.quest_ahoy!, position: { x, z, level }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
     varps: { ...PRESETS.quest_ahoy!.varps, 408: one, 409: two },
     equipment: [...FAVOUR_LIVE.equipment.filter(i => i.slot !== 2), { id: 552, count: 1, slot: 2 }],

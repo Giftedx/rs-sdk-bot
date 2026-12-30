@@ -257,6 +257,11 @@ try {
         tea: async () => {
             if (!q.has(I.tea) && !q.has(I.nettleWater)) {
                 if (!q.has(I.nettles)) {
+                    // The nettles, the key and the cup of the crone take slots. The leftovers of the dyes go to the bank beside the nettles.
+                    if (q.inv().length > 26) {
+                        await reachStart(q.s, await getWorld(), CANIFIS_BANK);
+                        await bankStop('Canifis bank', CANIFIS_BANK);
+                    }
                     const at = [...NETTLES].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
                     await go('to the nettles', at);
                     await wear(I.gloves);
