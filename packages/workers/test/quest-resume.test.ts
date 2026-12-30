@@ -1106,6 +1106,15 @@ describe('tbwt resume', () => {
         expect(vikingJournalStage(vikingJournal('two', navigator, hunter, merchantOpen, wool))).toBe(2);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool))).toBe(3);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool, lyre))).toBe(5);
+        // The server prints the wool line for each open Bard trial, before the line of the lyre part that the account holds
+        // (viking_journal.rs2, OLAF TRIAL). Each part without the enchanted lyre goes on at east2.
+        const journal = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_journal.rs2'), 'utf8');
+        const olaf = journal.slice(journal.indexOf('// OLAF TRIAL'), journal.indexOf('get_viking_olaf_progress = ^olaf_not_started'));
+        const printed = (rs2: string) => [...rs2.matchAll(/append\(\$text, "([^"]*)"\)/g)].map(m => m[1]!);
+        const open = printed(olaf.slice(olaf.indexOf('} else if'), olaf.indexOf('if(~obj_gettotal'))), held = printed(olaf.slice(olaf.indexOf('if(~obj_gettotal')));
+        expect(open).toContain(wool);
+        expect(held).toHaveLength(5);
+        for (const part of ['', ...held]) expect([part, vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, ...open, part))]).toEqual([part, part === held[0] ? 5 : 3]);
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
