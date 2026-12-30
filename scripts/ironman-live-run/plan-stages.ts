@@ -1833,6 +1833,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'bone-yard': { 'qp-frem-ikov-misc': spec => stepSetting(spec, 'frem-ikov-misc-prep.ts ikov', 'IKOV_BIG_BONES=0') },
     // The Lundail trip stands before Imp Catcher, whose Magic 44 then casts the Falador Teleports and the Superheat bars of
     // the Smithing rows. The Knight's Sword takes the raw meats of Druidic Ritual, which stands after it.
+    'spirit-crumble': { 'qp-mid-skilling': spec => stepSetting(spec, ' sweep zanaris', 'LOST_CITY_ROUTE=crumble') },
     'early-lundail': {
         'sea-slug': spec => stepSetting(spec, ' sweep seaslug', PASSING_STOPS[0]!),
         'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(({ needsLevel: _, ...s }) => ({ ...s, text: lundailBuyText(EARLY_LUNDAIL_BUY), skipIfOwnedMin: EARLY_LUNDAIL_BUY.law })) }),

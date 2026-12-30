@@ -1767,6 +1767,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // A second try for a quest that can go on from its journal (plan-stages.ts questsAgain).
     'quest-again': {},
+    // Lost City: Crumble Undead on the tree spirit, with runes of Betty, in place of the bronze axe.
+    'spirit-crumble': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {

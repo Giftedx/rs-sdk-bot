@@ -3,6 +3,22 @@ const windBoltRoute = {
     food: 385, eatAt: 32, windBolt: { axeCasts: 80, spiritCasts: 40, sharks: 21 },
 } as const;
 
+/**
+ * Crumble Undead on the tree spirit (LOST_CITY_ROUTE=crumble): 15 damage at most, and the spirit has 85 Hitpoints, defence
+ * 80 and no magic defence. The bronze axe needs about 200 ticks, and the 5 prayer points that the cave monk leaves at level
+ * 81 last about 75. Betty sells the runes a few tiles from the monks of Port Sarim, and Entrana lets runes in.
+ */
+export const CRUMBLE = { spell: 'magic:crumble_undead', magic: 39, chaos: 562, air: 556, earth: 557 } as const;
+/** The runes to buy for `casts` casts, with the 3 air and 1 earth runes of the Lumbridge Teleport left over. */
+export function crumbleBuys(casts: number, held: (id: number) => number): { id: number; name: RegExp; count: number }[] {
+    return [
+        { id: CRUMBLE.chaos, name: /^chaos rune$/i, count: casts },
+        { id: CRUMBLE.air, name: /^air rune$/i, count: 2 * casts + 3 },
+        { id: CRUMBLE.earth, name: /^earth rune$/i, count: 2 * casts + 1 },
+    ].map(r => ({ ...r, count: Math.max(0, r.count - held(r.id)) })).filter(r => r.count > 0);
+}
+export const crumbleReady = (held: (id: number) => number): boolean => held(CRUMBLE.chaos) >= 1 && held(CRUMBLE.air) >= 5 && held(CRUMBLE.earth) >= 3;
+
 // Hero's Quest brews a Harralander potion in a vial of water (scripts/route/hero-prep.ts). The vial shops on that path
 // share one stock with every account: IronKilt's Hero's Quest row found Jatix and Aemad at 0 vials and failed its Jiminua
 // trip after 914 ticks. Lost City lands on Entrana, where an empty vial spawns on the floor of the herb shop
@@ -27,8 +43,11 @@ export function entranaAltarWanted(points: number, base: number): boolean {
     return points < base && points - Math.trunc((base * 95) / 100) < 2;
 }
 
+/** The casts of Crumble Undead that a route buys. */
+export const crumbleCasts = (value: string | undefined): number => (value === 'crumble' ? 14 : 0);
+
 export function lostCityRoute(value: string | undefined) {
-    if (value === undefined) return defaultRoute;
+    if (value === undefined || crumbleCasts(value)) return defaultRoute;
     if (value === 'wind-bolt') return windBoltRoute;
     throw new Error('Invalid LOST_CITY_ROUTE');
 }
