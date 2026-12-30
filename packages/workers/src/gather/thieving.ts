@@ -23,7 +23,7 @@ import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
-import { FLOOR_HITS, hpFloorOf } from '../../../core/src/hp-floor';
+import { FLOOR_HITS, healthAt, healthFell, hpFloorOf } from '../../../core/src/hp-floor';
 import { wildernessLevel } from '../../../core/src/danger';
 import { FLEE_HP } from '../../../core/src/death-recovery';
 import { waitOfflineText } from '../../../core/src/wait-offline';
@@ -168,10 +168,10 @@ export function pocketEffect(
 ) {
     const ids = new Set([...Object.keys(b.items), ...Object.keys(a.items)].map(Number));
     const unchanged = [...ids].every(id => (b.items[id] ?? 0) === (a.items[id] ?? 0));
-    if (event === 'failure') return unchanged && a.xp === b.xp && a.hp === b.hp - p.damage ? 'failure' : 'invalid';
+    if (event === 'failure') return unchanged && a.xp === b.xp && healthAt(a.hp, b.hp - p.damage) ? 'failure' : 'invalid';
     if (event === 'success') {
         // The client shows whole XP: a rogue's 36.5 at 25x (912.5) reads as a gain of 912 or 913.
-        if (a.hp !== b.hp || Math.abs(a.xp - b.xp - p.xp * rate) >= 1) return 'invalid';
+        if (!healthAt(a.hp, b.hp) || Math.abs(a.xp - b.xp - p.xp * rate) >= 1) return 'invalid';
         return [...ids].every(id => {
             const n = (a.items[id] ?? 0) - (b.items[id] ?? 0);
             const loot = p.loot.find(i => i.id === id);
@@ -180,7 +180,7 @@ export function pocketEffect(
             ? 'success'
             : 'invalid';
     }
-    return unchanged && a.xp === b.xp && a.hp === b.hp ? 'none' : 'invalid';
+    return unchanged && a.xp === b.xp && healthAt(a.hp, b.hp) ? 'none' : 'invalid';
 }
 
 export interface PocketOptions {
@@ -433,7 +433,7 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             const e = event();
             let stunDamageTick = sendTick;
             if (e === 'failure') {
-                await wait(() => hp() === b.hp - p.damage, 5);
+                await wait(() => healthFell(hp(), b.hp), 5);
                 stunDamageTick = ownStunTick = s.tick();
             } else if (e === 'success') {
                 await wait(() => pocketEffect(p, b, read(), e, o.xpRate) === 'success', 4);
@@ -776,7 +776,7 @@ export async function runPickpocketTrips(
             const effect = () => {
                 const after = pack();
                 const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
-                return hp() === expected && xp() === beforeXp && [...ids].every(id => (after[Number(id)] ?? 0) - (before[Number(id)] ?? 0) === (Number(id) === j.food ? -1 : 0));
+                return healthAt(hp(), expected) && xp() === beforeXp && [...ids].every(id => (after[Number(id)] ?? 0) - (before[Number(id)] ?? 0) === (Number(id) === j.food ? -1 : 0));
             };
             if (!(await waitUntil(s, () => !guarded() || effect(), { timeoutTicks: 8 })) || !guarded() || !effect()) {
                 throw Error('pickpocket return food unknown; no retry ' + String(reply));
@@ -843,7 +843,7 @@ export async function runPickpocketTrips(
                         if (effect === event) r = { ...r, successes: success ? 1 : 0, failures: failed ? 1 : 0, xp: xp() - xpBefore, kitPreserved: true, failure: '' };
                     }
                     receipts.push(r);
-                    if (r.attempts === 0 && r.eaten === 0 && !r.failure && r.kitPreserved && same(pack(), packBefore) && xp() === xpBefore && hp() === hpBefore) {
+                    if (r.attempts === 0 && r.eaten === 0 && !r.failure && r.kitPreserved && same(pack(), packBefore) && xp() === xpBefore && healthAt(hp(), hpBefore)) {
                         uncertain = false;
                         throw Error('pickpocket no submitted attempt: ' + r.stop);
                     }
@@ -898,7 +898,7 @@ export async function runPickpocketTrips(
                             alive: alive(),
                             budget: !cleanupStop(),
                             pack: same(pack(), after),
-                            hp: hp() === afterHp,
+                            hp: !healthFell(hp(), afterHp),
                             xp: xp() === afterXp,
                             controls: same(controls(), controls0),
                             gear: same(gear().map(i => ({ id: i.id, count: i.count, slot: i.slot })), gear0),

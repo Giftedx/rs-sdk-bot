@@ -155,6 +155,15 @@ export const hpFloorOff = (env: Readonly<Record<string, string | undefined>>, lo
 export const playerMaxHitEstimate = (combatLevel: number | null | undefined): number =>
     typeof combatLevel === 'number' && combatLevel > 0 ? Math.max(4, Math.ceil(combatLevel / 4) + 1) : 10;
 
+/**
+ * True when Hitpoints are below `start`. A job that ends on any hit asks this and does not compare for equality: a natural
+ * point comes back at any tick (stat.rs2 stat_regen), and so does a Hitpoints level.
+ */
+export const healthFell = (now: number | undefined, start: number | undefined): boolean => (now ?? 0) < (start ?? 0);
+
+/** True when Hitpoints are at `expected`, or one natural point above it: that point can come back in the tick of the hit. */
+export const healthAt = (now: number, expected: number): boolean => now === expected || now === expected + 1;
+
 /** The Hitpoints at or under which the floor acts: FLOOR_HITS hits of the largest hit in reach. 0 with no hit known. */
 export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * maxHit : 0;
 

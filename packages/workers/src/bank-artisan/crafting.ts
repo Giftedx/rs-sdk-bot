@@ -1,5 +1,6 @@
 // Unified crafting worker combining bowstrings, jewellery, jewellery-trip, legacy-jewelry, glass, and production.
 // spins flax into bow strings | TIER: sapphire | emerald | ruby | diamond | dragonstone
+import { healthFell } from '../../../core/src/hp-floor';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
@@ -1097,7 +1098,7 @@ export async function runJewellery(d: JewelleryDriver, r: JewelleryRecipe, o: { 
             s.player.lifeId !== initial.player!.lifeId ||
             s.player.level !== initial.player!.level ||
             s.player.isDead ||
-            (s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0) !== initialHp
+            healthFell(s.skills.find(k => k.name === 'Hitpoints')?.level, initialHp)
         ) {
             throw Error('jewellery health or floor changed');
         }
@@ -1596,7 +1597,7 @@ export async function runJewelleryOrder(
             (p.respawnCount ?? 0) !== respawns ||
             p.isDead ||
             hp < 1 ||
-            (raw.sdk.getSkill('Hitpoints')?.level ?? 0) !== hp ||
+            healthFell(raw.sdk.getSkill('Hitpoints')?.level, hp) ||
             !Number.isFinite(age) ||
             age < 0 ||
             age > 5000

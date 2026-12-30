@@ -1,5 +1,6 @@
 // Consolidated mining module: native at-site rocks + rotation/knife, drop mining, progressive tiers,
 // Varrock/Lumbridge ore & clay, Aubury Rune Essence, Lava Maze escorted Runite, and ground-loot pickup.
+import { healthFell } from '../../../core/src/hp-floor';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -648,7 +649,7 @@ export async function runProgressiveMining(
             p.isDead ||
             p.lifeId !== life ||
             p.respawnCount !== respawns ||
-            s.sdk.getSkill('Hitpoints')?.level !== hp ||
+            healthFell(s.sdk.getSkill('Hitpoints')?.level, hp) ||
             s.tick() - start >= j.cap
         );
     };

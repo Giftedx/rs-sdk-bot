@@ -1,3 +1,4 @@
+import { healthFell } from '../../../core/src/hp-floor';
 import { walkFromBank } from '../../../core/src/bank-trip';
 import { isStopFilePresent } from '../stop';
 import type { BotWorldState, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
@@ -1464,7 +1465,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
                 throw Error('trawler stopped/cap/session');
             }
             const p = st().player;
-            if (!p || p.isDead || p.lifeId !== p0.lifeId || s.sdk.getSkill('Hitpoints')?.level !== hp) throw Error('trawler health changed');
+            if (!p || p.isDead || p.lifeId !== p0.lifeId || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)) throw Error('trawler health changed');
         };
         const step = async () => {
             check();
