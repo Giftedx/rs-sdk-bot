@@ -856,16 +856,20 @@ try {
         }
         await shut();
         q.milestone('gem room');
-        // Each rock keeps its gem, and a search shows the book again when all seven are in.
-        if (!GEMS.some(([g]) => q.has(g)) && !ground(ITEM.book)) {
-            const [, gx, gz] = GEMS.at(-1)!;
-            await walk('gem rock', { x: gx, z: gz }, 2);
-            await opUntil('gem rock', loc(2928, gx, gz), 2, () => !!ground(ITEM.book), [], 60, 8);
-        }
+        // Each rock keeps its gem over a death and refuses a second one (quest_legends.rs2 lg_gemplacerock).
+        let added = false;
         for (const [g, gx, gz] of GEMS) {
             if (!q.has(g)) continue;
             await walk(`gem ${g}`, { x: gx, z: gz }, 2);
-            await must(`gem ${g}`, drive(`gem ${g}`, [], () => !q.has(g), 60, () => useL(g, loc(2928, gx, gz)), 6));
+            const used = mark();
+            await must(`gem ${g}`, drive(`gem ${g}`, [], () => !q.has(g) || seen(/already placed an? /i, used), 60, () => useL(g, loc(2928, gx, gz)), 6));
+            if (!q.has(g)) added = true;
+        }
+        // The seventh gem shows the book. With all seven in, a search shows it again.
+        if (!added && !ground(ITEM.book)) {
+            const [, gx, gz] = GEMS.at(-1)!;
+            await walk('gem rock', { x: gx, z: gz }, 2);
+            await opUntil('gem rock', loc(2928, gx, gz), 2, () => !!ground(ITEM.book), [], 60, 8);
         }
         await q.waitUntil(() => !!ground(ITEM.book), 45);
         await must('book', drive('book', [], () => q.has(ITEM.book), 40, () => { const g = ground(ITEM.book); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, 4));
