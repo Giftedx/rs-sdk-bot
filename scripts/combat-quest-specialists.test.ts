@@ -676,12 +676,13 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     });
 
     test('handoverDrops makes the room that the next potion kit needs', async () => {
-        const { handoverDrops } = await import('./combat-quest-specialists');
+        const { handoverDrops, leavesForStranger } = await import('./combat-quest-specialists');
         const inv = [2434, 2436, 145, 143, 385, 2440, 2552, 159].map((id, slot) => ({ id, slot }));
         expect(handoverDrops(inv, 20)).toEqual([]);
-        expect(handoverDrops(inv, 22)).toEqual([4, 6]);
-        expect(handoverDrops(inv, 25)).toEqual([4, 6, 2, 7, 3]);
-        expect(handoverDrops(inv, 28)).toEqual([4, 6, 2, 7, 3, 1, 5, 0]);
+        expect(handoverDrops(inv, 22)).toEqual([6, 2]);
+        expect(handoverDrops(inv, 25)).toEqual([6, 2, 7, 3, 1]);
+        expect(handoverDrops(inv, 28)).toEqual([6, 2, 7, 3, 1, 5, 0, 4]);
+        expect([{ hp: 48, food: 2 }, { hp: 48, food: 1 }, { hp: 30, food: 3 }].map(leavesForStranger)).toEqual([false, true, true]);
     });
 
     test('a tank for normal swings leaves when its food is gone or when another tank takes the swings', async () => {

@@ -234,7 +234,7 @@ const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 
         presetConfig: {
             position: { ...KEEP_SPECIALIST_POST },
             skills: { ...SWING_PROBE_SKILLS },
-            inventory: [],
+            inventory: Array.from({ length: 3 }, () => ({ id: 385, count: 1 })),
             equipment: [{ id: SCIMITAR_MELEE_WEAPON_ID, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
             bank: [],
         },

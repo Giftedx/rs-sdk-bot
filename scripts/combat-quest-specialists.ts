@@ -1257,12 +1257,18 @@ export function facing<T extends { index: number }>(strangers: readonly T[], cli
     return strangers.filter(p => (players?.[p.index]?.faceEntity ?? -1) === 32768 + targetIndex);
 }
 
+/**
+ * When the specialist leaves through the lever while a stranger attacks it. The session floor (hp-floor.ts) eats while
+ * there is food. Without food it blocks the lever and walks, and the walk leaves the Keep and its tanks.
+ */
+export const leavesForStranger = (i: { hp: number; food: number }): boolean => i.food <= 1 || i.hp <= 30;
+
 /** Ticks that swings lost: a tank is hit on multiples of the weapon speed, so the rest of a gap is a delay. */
 export const lostSwingTicks = (gap: number, attackRate: number): number => (gap > 0 ? gap % attackRate : 0);
 
 /**
  * The slots to drop so that a potion kit of `need` slots fits: first what is no potion, then the open super potions, then
- * the open prayer potions, then the full ones. Without the room the tank keeps the kit, and the prayers run out.
+ * the open prayer potions, then the full ones, and food last. Without the room the tank keeps the kit, and the prayers run out.
  */
 export function handoverDrops(inventory: readonly { id: number; slot: number }[], need: number): number[] {
     const excess = inventory.length + need - 28;
@@ -1272,7 +1278,8 @@ export function handoverDrops(inventory: readonly { id: number; slot: number }[]
     const rank = (id: number) =>
         supers.includes(id) ? (id === SUPER_ATTACK_IDS[0] || id === SUPER_STRENGTH_IDS[0] ? 3 : 1)
             : prayer.includes(id) ? (id === PRAYER_POT_IDS[0] ? 4 : 2)
-                : 0;
+                : TANK_FOOD_ITEMS.some(f => f.id === id) ? 5
+                    : 0;
     return [...inventory].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, excess).map(i => i.slot);
 }
 
@@ -1362,9 +1369,12 @@ export async function runWildyPvpSwings(
         const players = s.sdk.getState()?.nearbyPlayers ?? [];
         const myCb = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
         const hp = skillInfo(s, 'Hitpoints').level;
-        // Only a stranger takes Hitpoints here. An idle tank then attacks him, and the single-way zone stops his next hits
-        // (runCompanionRole). Leave only when one more hit can kill.
-        const hitByStranger = hp < lastHp && keepStrangers(players, owned, myCb).length > 0;
+        // An idle tank attacks a stranger who attacks this account, and the single-way zone stops his next hits
+        // (runCompanionRole). It does not always come in time.
+        const strangers = keepStrangers(players, owned, myCb);
+        const underAttack = strangers.length > 0
+            && (hp < lastHp || facing(strangers, s.client, (s.client as { selfSlot?: number } | undefined)?.selfSlot ?? -99999).length > 0);
+        const food = countById(s.sdk.getInventory(), 385) + countById(s.sdk.getInventory(), 391);
         lastHp = hp;
         r.lowHp = Math.min(r.lowHp, hp);
         if (stat.experience > lastXp) {
@@ -1372,7 +1382,7 @@ export async function runWildyPvpSwings(
             lastXpTick = now;
             lastXp = stat.experience;
         }
-        if (hitByStranger && hp <= 30 && p.worldZ >= 3900) {
+        if (underAttack && leavesForStranger({ hp, food }) && p.worldZ >= 3900) {
             r.escapes++;
             console.log(`SWING_ESCAPE tick=${r.ticks} hp=${hp}`);
             if (await leaveKeepByLever(s, opts.shouldStop)) await waitTicks(s, 15 * 2 ** Math.min(r.escapes - 1, 3));
