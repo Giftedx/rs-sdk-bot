@@ -1882,6 +1882,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 394: 10, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 40 }] } },
+    // 40 fire giants with 62 Hitpoints, two salmon and no fish in the bank: the account leaves for Alfonse in Brimhaven before
+    // the HP floor takes the session, and goes on with the same task.
+    { key: 'extra:slayer-fire-giants-dry', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['50', 'CAP=6000'], timeoutMs: 180_000, bankSeen: true,
+      pass: (s: string) => ok(s) && /^SLAYER_FOOD_TRIP /m.test(s) && /^SLAYER_MEALS \{"bought":6,/m.test(s) && (s.match(/SLAYER_TASK_START \{"task":"fire giants"/g) ?? []).length >= 2,
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2575, z: 9863, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 41 }, current: { Hitpoints: 62 },
+        varps: { 43: 1, 65: 10, 165: 30, 394: 40, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 5200 }, { id: 329, count: 2 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 175, count: 1 }] } },
     // A login beside the lesser demons of an open task: they attack while the gem page opens, and the prayer flicks start.
     { key: 'extra:slayer-resume-under-attack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['35', 'CAP=1500'], timeoutMs: 90_000,

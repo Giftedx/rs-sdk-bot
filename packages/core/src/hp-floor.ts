@@ -110,6 +110,9 @@ export interface HpFloorConfig {
     takeOver?: () => void;
     // True during intentional low-HP quest steps (e.g. Koschei 4th form); skips eating and escaping on that tick.
     plannedLowHp?: () => boolean;
+    // True when the script goes on after an escape by teleport: it gets food itself. The escape then ends at the landing and
+    // the run does not. An escape on foot, or one that took the session from another mover, still ends the run.
+    resumes?: () => boolean;
 }
 
 export const FLOOR_HITS = 2;
@@ -691,7 +694,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         // A teleport that landed ends the walk.
         if (e.teleport === 'sent') {
-            if (cheb(me, e.from) > 30 || me.level !== e.from.level) { e.teleport = 'done'; e.how = 'teleport'; stats.teleports++; return; }
+            if (cheb(me, e.from) > 30 || me.level !== e.from.level) {
+                e.teleport = 'done'; e.how = 'teleport'; stats.teleports++;
+                if (!e.took && !pursuing && cfg.resumes?.()) {
+                    log(`HP_FLOOR resume hp=${h.hp}/${h.max} at=${me.x},${me.z},${me.level} ticks=${now - e.at}${s.name ? ` bot=${s.name}` : ''}`);
+                    escapeCover?.release();
+                    escapeCover = undefined;
+                    // The hits before the teleport say nothing about the landing.
+                    escape = null; pendingEat = null; refusedStreak = 0; drops.length = 0; lastDropTick = -Infinity;
+                }
+                return;
+            }
             if (now - e.teleportAt < 5) return;
             e.teleport = 'done';
         }
@@ -715,7 +728,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (e.teleport === 'none') {
             const choice = teleportFor(st, me, !e.staffTried);
             if (choice) {
-                cfg.takeOver?.(); e.took = true;
+                // The take-over ends the random event watcher of the session, so a run that goes on keeps it.
+                if (cfg.fleeActive?.() || !cfg.resumes?.()) { cfg.takeOver?.(); e.took = true; }
                 if (choice.equip) {
                     e.staffTried = true; e.staffId = choice.equip.id;
                     e.teleport = 'equipping'; e.teleportAt = now; e.how = 'teleport-staff';

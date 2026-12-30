@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -2049,6 +2049,14 @@ test('the protection stays on when the food is out and the Hitpoints are below 6
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [])).toBe(true);
     expect(slayerHpCareful({ hp: 51, maxHp: 85 }, [])).toBe(false);
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [{ id: 329, count: 1 }])).toBe(false);
+});
+
+test('a camp with no food left is left at the line of the HP floor, and at 70 % after an altar trip', () => {
+    const due = (name: string, hp: number, food: number, floor: number, outside: boolean) =>
+        slayerFoodTripDue(name, { hp, maxHp: 99 }, food ? [{ id: 329, count: food }] : [], floor, outside);
+    expect([due('fire giants', 66, 0, 66, false), due('fire giants', 67, 0, 66, false), due('fire giants', 48, 1, 66, false)]).toEqual([true, false, false]);
+    expect([due('fire giants', 69, 0, 0, true), due('fire giants', 70, 0, 0, true)]).toEqual([true, false]);
+    expect([due('dagannoth', 30, 0, 66, false), due('cave crawlers', 30, 0, 66, true)]).toEqual([false, false]);
 });
 
 test('a low air rune stock is filled again, and the pack takes a law for each cast that the airs pay', async () => {
