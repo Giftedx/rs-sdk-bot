@@ -180,6 +180,8 @@ function legendsPrepCases(): BenchCase[] {
         ['40', 40, 40, 2, [2418, 2419, 2424]],
         ['50', 50, 50, 2, [2418, 2419, 2424]],
         ['100', 100, 100, 2, []],
+        // A death took the key, the wig and the paste.
+        ['40-lost', 40, 40, 2, []],
     ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_prince!, varps: { ...PRESETS.quest_prince!.varps, 273: stage, 274: keystatus },
@@ -1063,6 +1065,8 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['45-bow', 45, [2862, 2859], [2871, 2883]],
         ['55-raw', 55, [2862, 2859], [2876, 2883]],
         ['60', 60, [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573], [2882, 2883]],
+        // A death took the cooked chompy.
+        ['60-lost', 60, [], [2871, 2883]],
     ] as const).map(([name, stage, spent, bank]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_chompybird', timeoutMs: 900_000, scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage },
@@ -1427,6 +1431,8 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['12-banked', 12, 2, [], [2400, 2401]],
         ['28-key1', 28, 6, [2399], []],
         ['29', 29, 29, [], [2402]],
+        // A death took Silverlight.
+        ['29-lost', 29, 29, [], []],
     ] as const).map(([name, stage, from, pack, bank]) => ({ key: `extra:sweep-demon-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_demon', timeoutMs: 900_000, scriptArgs: ['sweep', 'demon', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_demon!, varps: { ...PRESETS.quest_demon!.varps, 222: stage },
@@ -1729,6 +1735,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
           { id: 995, count: 15_000 }, ...(kind ? [{ id: 329, count: 11 }] : [])] },
       pass: (s: string) => ok(s) && (kind ? /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90,"take":\[\{"id":329/m : /^QUEST_SWEEP_(?:EAT_FIRST .*"eatTo":90\}|FEED .*"take":\[\{"id":329)/m).test(s) && !/flee_guard flee/.test(s) })),
+    // A death took the pendant of Armadyl: the guardian in the temple gives another.
+    { key: 'extra:sweep-ikov-lost-pendant', script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_ikov!, position: { x: 2618, z: 3332, level: 0 }, inventory: [], varps: { ...PRESETS.quest_ikov!.varps, 26: 70 }, bank: PRESETS.quest_ikov!.inventory ?? [] },
+      pass: s => ok(s) && /^IKOV_PENDANT_AGAIN/m.test(s) },
+    // A death at 10 took the slave clothes, and one at 14 or 15 the dart tip or the dart with the plans and the key.
+    ...([[10, []], [14, [1844, 1845, 1846]], [15, [1844, 1845, 1846]]] as const).map(([stage, pack]): BenchCase => ({ key: `extra:sweep-desertrescue-lost-${stage}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue'], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3122, level: 0 }, varps: { ...PRESETS.quest_desertrescue!.varps, 197: stage },
+        inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }], bank: [...(PRESETS.quest_desertrescue!.inventory ?? []), ...[1833, 1835, 1837, 1839, ...pack].map(id => ({ id, count: 1 })), { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && (stage < 14 || /^TRAP_AGAIN /m.test(s)) })),
     // A death took the sled at 22 or 25, or the sled and the flower at 30: Dunstan makes another one of banked materials.
     ...([22, 25, 30] as const).map((stage): BenchCase => ({ key: `extra:sweep-trolllove-lost-sled-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_trolllove!, position: { x: 2946, z: 3368, level: 0 }, coins: 0, varps: { ...PRESETS.quest_trolllove!.varps, 385: stage },

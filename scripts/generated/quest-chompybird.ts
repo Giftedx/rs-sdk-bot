@@ -90,7 +90,11 @@ try {
         await q.talk(label, /^rantz$/i, [...pats, sale], ok, RANTZ, 80, stopOpen);
     };
 
-    const FROM = q.stageFrom('CHOMPYBIRD_FROM');
+    const STAGE = q.stageFrom('CHOMPYBIRD_FROM');
+    // A death at 60 took the cooked chompy: another one is hunted and roasted. The ogres told their seasonings already.
+    const lostChompy = STAGE >= 60 && !q.has(ITEM.cooked);
+    const FROM = lostChompy ? 55 : STAGE;
+    if (lostChompy) console.log('CHOMPY_AGAIN');
 
     // 1. Rantz: "Ok, I'll make you some 'stabbers'." (5).
     if (FROM < 5) {
@@ -467,8 +471,9 @@ try {
         if (!m) return q.fail(`${who}: seasoning not read`) as never;
         return m;
     };
-    const want: string[] = [];
-    if (FROM < 60) {
+    // random(1) is always 0 on this engine, so the three picks are always these (sweep-plan.ts CHOMPY_NEVER_ASKED).
+    const want: string[] = lostChompy ? ['onion', 'equa leaves', 'tomato'] : [];
+    if (FROM < 60 && !lostChompy) {
         await rantz('rantz chompy', [], () => q.sawText(/go and ask 'em wat dey/i));
         want.push(seasoning('Rantz', ['potato', 'onion'], k => `wants[^a-z]+${k}`));
         q.milestone(55);

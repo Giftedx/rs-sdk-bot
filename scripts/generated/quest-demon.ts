@@ -168,10 +168,12 @@ try {
     }
 
     // 7. Sir Prysin takes the 3 keys and gives Silverlight (29); wield it.
-    if (FROM < 29) {
+    // At 29 he gives another to an account that lost it (sir_prysin.rs2 demon_slayer_need_to_kill).
+    if (FROM < 29 || (!q.has(ITEM.silverlight) && !worn(ITEM.silverlight))) {
+        if (FROM >= 29) console.log('DEMON_SILVERLIGHT_AGAIN');
         await q.walk('to prysin 2', [{ x: 3211, z: 3460, tol: 2 }, { x: 3207, z: 3472, tol: 1 }]);
         await q.openDoor('prysin door 2', 3206, 3472);
-        await q.talk('prysin 2', /^sir prysin$/i, [], () => q.has(ITEM.silverlight), PRYSIN, 60);
+        await q.talk('prysin 2', /^sir prysin$/i, [/i'm afraid i've lost silverlight/i], () => q.has(ITEM.silverlight), PRYSIN, 60);
         q.milestone(29);
         await q.openDoor('prysin door out 2', 3206, 3472);
     }

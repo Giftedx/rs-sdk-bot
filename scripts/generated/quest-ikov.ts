@@ -46,8 +46,12 @@ const STAGES = ['start', 'low', 'arrows', 'warrior', 'winelda', 'teleport', 'luc
 
 const q = await openQuest({ cap: 7000, eatAt: 40, food: [...mealIds()], resend: false, burst: true });
 try {
-    const FROM = q.stageName('IK_FROM', STAGES);
-    console.log(`IK_FROM ${FROM}`);
+    const STAGE = q.stageName('IK_FROM', STAGES);
+    // A death at 70 took the pendant of Armadyl: a guardian gives another in the temple (guardian_of_armadyl.rs2:2-10).
+    const lostPendant = STAGE === 'lucien' && !q.has(ITEM.pendantA) && !(q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.pendantA);
+    const FROM = lostPendant ? 'teleport' : STAGE;
+    console.log(`IK_FROM ${STAGE}`);
+    if (lostPendant) console.log('IKOV_PENDANT_AGAIN');
     const from = (s: (typeof STAGES)[number]) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });

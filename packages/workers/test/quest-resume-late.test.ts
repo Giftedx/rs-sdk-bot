@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    desertrescueStep, DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
@@ -289,6 +289,24 @@ describe('troll romance resume', () => {
         const start = QUEST_RESUME.trolllove!.start!;
         expect([22, 25, 30].map(s => start(s, has()))).toEqual(Array(3).fill({ x: 2921, z: 3570, level: 0 }));
         expect([start(20, has()), start(25, has(4084)), start(30, has(4086)), start(35, has())]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+    test('a quest item that a death took brings back what makes it again', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const { ikov, prince, desertrescue, chompybird } = QUEST_RESUME;
+        expect([ikov!.held!(70, has()), ikov!.held!(70, has(87))]).toEqual([[87, 86], [87]]);
+        const wig = [1759, 1765], paste = [592, 1951, 1933, 1929];
+        const prinSpent = (...ids: number[]) => [...wig, ...paste].filter(id => prince!.spent!(40, has(...ids)).includes(id));
+        expect([prinSpent(), prinSpent(2419), prinSpent(2424), prinSpent(2418, 2419, 2424)]).toEqual([[], wig, paste, [...wig, ...paste]]);
+        expect(prince!.spent!(100, has())).toEqual(prince!.spent!(100));
+        // The slave clothes, the dart (1849), the tip (1853), the plans (1850) and the key (1852) of The Tourist Trap.
+        const slave = [1844, 1845, 1846];
+        expect([desertrescue!.spent!(14, has(...slave, 1853)), desertrescue!.spent!(14, has(...slave)), desertrescue!.spent!(10, has(1844, 1846)), desertrescue!.spent!(27, has())])
+            .toEqual([[1833, 1835, 1837, 2347, 2349], [1833, 1835, 1837], [], desertrescue!.spent!(27)]);
+        expect(([[15, 1849], [15, 1853], [15, 1850], [15, 1852], [14, 1850], [12, 1850], [12, 1852], [11, 1852], [16, 0], [13, 1850]] as const).map(([s, id]) => desertrescueStep(s, has(id))))
+            .toEqual([15, 14, 13, 11, 13, 12, 11, 11, 16, 13]);
+        expect([desertrescue!.held!(14, has(1853)).includes(1850), desertrescue!.held!(14, has()).includes(1850)]).toEqual([false, true]);
+        expect([chompybird!.spent!(60, has()), chompybird!.spent!(50, has()), chompybird!.spent!(50, has(2866))]).toEqual([[], [], chompybird!.spent!(50)]);
+        expect([chompybird!.extra!(50, has()), chompybird!.extra!(50, has(2883)), chompybird!.extra!(60, has(2882)), chompybird!.extra!(40, has())]).toEqual([[{ id: 995, count: 550 }], [], [], []]);
     });
     test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
         const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
