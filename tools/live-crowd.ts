@@ -229,7 +229,7 @@ if (import.meta.main) {
     const { values } = parseArgs({ options: { write: { type: 'boolean' }, feed: { type: 'string' }, base: { type: 'string', default: mainCheckout(root) } } });
     const dir = join(values.base, '.practice', 'ticks'), sums = crowdSums();
     let read = 0, practice = 0, torn = 0;
-    const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
+    const files = values.feed ? [] : (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
     if (values.feed) addFeed(readFileSync(values.feed, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as FeedPass), sums);
     else for (const file of files) {
         try {

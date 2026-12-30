@@ -12,7 +12,7 @@ import type { RosterRow } from '../packages/core/src/roster-feed';
 import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { crowdKey } from '../packages/practice/src/live-crowd';
 import type { Place, Tape } from '../packages/practice/src/live-tapes';
-import { crowdSums, EMPTY, EMPTY_ROCKS, FIGHT_TICKS, FULL, OURS, type CrowdSums } from './live-crowd';
+import { crowdSums, EMPTY, EMPTY_ROCKS, FIGHT_TICKS, FULL, OURS, type CrowdSums, type FeedPass } from './live-crowd';
 import { tapesOf, VIEW } from './live-tapes';
 
 /** The largest side of an area that the feed takes (worldfeed.ts MAX_RECT_SIZE). */
@@ -22,6 +22,9 @@ export interface Region { readonly x: number; readonly z: number }
 export type FullLocs = ReadonlyMap<string, number>;
 /** The step of each walk direction of the feed, north-west to south-east. */
 const STEPS = [[-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]] as const;
+
+/** The Wilderness, where the feed sends no locs (worldfeed.ts isWilderness). */
+const hidesLocs = (x: number, z: number) => x >= 2944 && x < 3392 && (z >= 3520 && z < 6400 || z >= 9920 && z < 12800);
 
 interface Moved { x?: number; z?: number; l?: number; m?: readonly number[] }
 interface Entity extends Moved { i: number; f?: 1; t?: number; fe?: number; hm?: readonly unknown[]; hp?: readonly [number, number] }
@@ -56,7 +59,7 @@ export function feedWatch(region: Region, full: FullLocs, own: ReadonlySet<numbe
         return `{"k":"s","t":${now},"d":{"player":{"name":"-","worldX":${at.x},"worldZ":${at.z},"level":${at.level}},"nearbyNpcs":[${near}],"nearbyPlayers":[${seen}]}}`;
     };
     let first = -1, last = -1;
-    const inside = (x: number, z: number) => x >= region.x && x < region.x + SIDE && z >= region.z && z < region.z + SIDE;
+    const inside = (x: number, z: number) => x >= region.x && x < region.x + SIDE && z >= region.z && z < region.z + SIDE && !hidesLocs(x, z);
     const npcSum = (key: string) => sums.npcs.get(key) ?? sums.npcs.set(key, { seen: 0, fights: 0, deaths: 0, ticks: 0 }).get(key)!;
     // A pickpocket turns a monster to the thief too, but it does no hit.
     const endFight = (n: { fight?: Fight; dead: boolean }) => {
@@ -125,6 +128,9 @@ export function feedWatch(region: Region, full: FullLocs, own: ReadonlySet<numbe
         },
     };
 }
+
+/** The sums of one pass as a line of the record holds them: also each rock, tree and stall that nobody came to, or the chance of a take comes out too high. */
+export const passOf = (sums: CrowdSums): FeedPass => ({ npcs: [...sums.npcs].filter(([, s]) => s.seen), stock: [...sums.stock] });
 
 /** Regions of the largest size that hold every tile, few of them. */
 export function regionsFor(tiles: readonly Region[]): Region[] {
@@ -203,10 +209,7 @@ if (import.meta.main) {
             const region = regions[next++ % regions.length]!, at = new Date().toISOString();
             const { sums, ticks, players, tapes } = await pass(region, Number(values.pass), full, own, id => (levels.get(id) ?? 0) > 0, places);
             if (ticks < 50) { console.error(`${region.x},${region.z}: only ${ticks} ticks`); await Bun.sleep(5_000); continue; }
-            const stock = [...sums.stock].filter(([, s]) => s.takes || s.emptyTicks);
-            const kinds = new Set(stock.map(([key, s]) => { const [x, z] = key.split(' ').map(Number); return crowdKey(s.full, x!, z!); }));
-            const near = [...sums.stock].filter(([key, s]) => { const [x, z] = key.split(' ').map(Number); return kinds.has(crowdKey(s.full, x!, z!)); });
-            appendFileSync(values.out!, JSON.stringify({ at, ...region, ticks, players, npcs: [...sums.npcs].filter(([, s]) => s.seen), stock: near, tapes }) + '\n');
+            appendFileSync(values.out!, JSON.stringify({ at, ...region, ticks, players, ...passOf(sums), tapes }) + '\n');
         }
     };
     // Few sockets at once: the world feed serves other viewers too.
