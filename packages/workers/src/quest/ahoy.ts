@@ -138,8 +138,10 @@ export function tokenLoad(s: AhoyState, held: Counts, buckets: number, spare: bo
     return room + shopBuckets >= least ? { worships: Math.min(want, room + shopBuckets), shop: true } : { worships: want, shop: false };
 }
 
-/** Four wins at 25 coins a game. Half of the games are won (runeDrawPlan), so 16 games give four wins 99 times of 100. */
-export const GAME_COINS = 25, KIT_GAMES = 4;
+/** Four wins at 25 coins a game. Half of the games are won (runeDrawPlan), so 24 games give four wins all but once in 7,000 times. */
+export const GAME_COINS = 25, KIT_GAMES = 6;
+/** The coins for the games that the bow still needs. */
+export const gameCoins = (s: AhoyState): number => Math.max(0, BOW.owes100 - Math.max(BOW.firstGame, s.bow)) * KIT_GAMES * GAME_COINS;
 
 export interface KitNeed { key: string; id: number; count: number }
 /** The items from outside the quest that the rest of it uses and that the pack does not hold. */
@@ -169,8 +171,8 @@ export function ahoyKit(s: AhoyState, held: Counts): KitNeed[] {
     if (!bookDone(s, held)) add('spade', I.spade);
     if (!manualDone(s, held) && !held(I.bowSigned)) {
         add('bow', I.bow);
-        const wins = Math.max(0, BOW.owes100 - Math.max(BOW.firstGame, s.bow));
-        if (wins) add('coins', I.coins, wins * KIT_GAMES * GAME_COINS);
+        const coins = gameCoins(s);
+        if (coins) add('coins', I.coins, coins);
     }
     // The bedsheet wants a bucket of slime. The empty bucket of the milk fetches it from the pool below the temple.
     if (!robesDone(s, held) && signaturesLeft(s) > 0 && !held(I.sheetGreen) && !held(I.slime) && !held(I.milk) && !out.some(n => n.key === 'milk')) add('bucket', I.bucket);
