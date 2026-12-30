@@ -161,7 +161,8 @@ function edgeKey(ax: number, az: number, bx: number, bz: number): string {
  * Bench case: extra:tbwt-agility-potion-tickets.
  */
 export function idlePlatform(gx: number, gz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
-    return Math.abs(gx - 2) + Math.abs(gz - 2) >= 2 ? bfsNextPlatform(gx, gz, 2, 2, blocked) : undefined;
+    const nxt = Math.abs(gx - 2) + Math.abs(gz - 2) >= 2 ? bfsNextPlatform(gx, gz, 2, 2, blocked) : undefined, ek = nxt ? edgeKey(gx, gz, nxt.nx, nxt.nz) : '';
+    return TRAP_EDGE_COST[ek] === undefined && !HANDHOLDS_EDGES.has(ek) ? nxt : undefined;
 }
 
 export function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
