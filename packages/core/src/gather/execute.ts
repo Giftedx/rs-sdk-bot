@@ -649,9 +649,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             const swung = () => s.sdk.getState()?.gameMessages?.some(m =>
                 m.type === 0 && m.tick > sentTick && m.text === 'You swing your pick at the rock.');
             const actions: { type: string; [k: string]: unknown }[] = [];
-            // OpLocHandler refuses a rock that another player took in this tick before it clears the queued cut, and the cut
-            // then takes the log. closeModal clears the weak queue after the packets of the tick and keeps the interaction.
-            if (winOpen || sentTick >= nextCutTick) actions.push({ type: 'closeModal', reason: 'SDK' });
+            if (winOpen) actions.push({ type: 'closeModal', reason: 'SDK' });
             if (sentTick >= nextCutTick) {
                 actions.push(
                     { type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: log.slot, reason: 'SDK' },
@@ -660,8 +658,12 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
                 nextCutTick = sentTick + 3;
             }
             actions.push({ type: 'interactLoc', x: liveRock.x, z: liveRock.z, locId: liveRock.id, optionIndex: op.opIndex, reason: 'SDK' });
+            const mineAt = actions.length - 1;
+            // OpLocHandler refuses a rock that another player took in this tick before it clears the queued cut, and the cut
+            // then takes the log. closeModal clears the weak queue after the packets of the tick and keeps the interaction.
+            if (!winOpen && actions.length > 1) actions.push({ type: 'closeModal', reason: 'SDK' });
             const replies = await Promise.all(actions.map(a => s.direct!(a as any)));
-            const mineReply: any = replies.at(-1);
+            const mineReply: any = replies[mineAt];
             if (mineReply && mineReply.success === false && mineReply.reason === 'cant_reach') {
                 console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: mineReply.message })}`);
                 return 'unreachable';

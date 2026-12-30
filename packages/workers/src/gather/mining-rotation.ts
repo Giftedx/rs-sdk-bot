@@ -513,8 +513,6 @@ export async function runRotationMining(
         const knifeSlots = o.knife ? { k: slot(KNIFE), l: slot(resetLogId) } : undefined;
         const canCut = !!knifeSlots && knifeSlots.k !== undefined && knifeSlots.l !== undefined;
         const cut = () => {
-            // Without the close, a rock that another player takes in this tick leaves the cut queued, and the cut takes the log.
-            if (!actions.some(a => a.type === 'closeModal')) actions.push({ type: 'closeModal' });
             actions.push(
                 { type: 'useItemOnItem', sourceSlot: knifeSlots!.k!, targetSlot: knifeSlots!.l! },
                 { type: 'clickComponent', componentId: o.make1 },
@@ -561,7 +559,7 @@ export async function runRotationMining(
                 canCut &&
                 delay < n + 1 &&
                 ticksTo(active.rock) <= 2 &&
-                actions.length + 4 <= USER_EVENT_CAP
+                actions.length + 3 <= USER_EVENT_CAP
             ) {
                 // Pre-arm knife reset mid-run once within 2 run-ticks (<=4 tiles) of a distant rock so action_delay
                 // does not expire before arrival and trigger a full slow-pickaxe cycle.
@@ -636,7 +634,7 @@ export async function runRotationMining(
                     preArms++;
                     armedFor = next!.back;
                 }
-                if (modal && !arm) actions.push({ type: 'closeModal' });
+                if (arm || modal) actions.push({ type: 'closeModal' });
             }
         }
         if (process.env.MINING_DEBUG === '1') {
@@ -646,6 +644,9 @@ export async function runRotationMining(
                 } up=${rocks.map(r => (locAt(r) ? 1 : 0)).join('')} locs=${s.nearbyLocs.length} dlg=${!!s.dialog?.isOpen}/${!!s.interface?.isOpen}/${!!(s as any).modalOpen} acts=${actions.map(a => a.type).join(',')}`,
             );
         }
+        // Without the close, a rock that another player takes in this tick leaves the cut queued, and the cut takes the log.
+        // It goes last: past the packet limit it runs one tick later, and the cut runs two ticks later.
+        if (actions.some(a => a.type === 'useItemOnItem') && !actions.some(a => a.type === 'closeModal')) actions.push({ type: 'closeModal' });
         if (actions.length) await send(actions);
         await d.step();
     }

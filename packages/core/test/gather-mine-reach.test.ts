@@ -123,7 +123,7 @@ test('knife mining skips only a guaranteed award or a delay confirmed by the ser
  }
 });
 
-test('each knife reset closes the queued cut before the click on the rock, which another player can take in that tick', async () => {
+test('each knife reset closes the queued cut in its own tick, because another player can take the rock in that tick', async () => {
  const f=mineSession({}, {success:true});
  const ids:number[]=[BRONZE_PICKAXE,946,1511];
  const state=f.session.sdk.getState.bind(f.session.sdk);
@@ -138,7 +138,7 @@ test('each knife reset closes the queued cut before the click on the rock, which
  expect(await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk)).toBeNull();
  const resets=[...sent.values()].filter(types=>types.includes('clickComponent'));
  expect(resets.length).toBeGreaterThan(1);
- for(const types of resets)expect(types).toEqual(['closeModal','useItemOnItem','clickComponent','interactLoc']);
+ for(const types of resets)expect(types).toEqual(['useItemOnItem','clickComponent','interactLoc','closeModal']);
 });
 
 test('a 3-tick mining series with no ore by its 30-tick bound clicks the rock again at once', async () => {
