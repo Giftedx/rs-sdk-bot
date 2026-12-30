@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ironmanOrderName, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
 import { FAVOUR_QUESTS } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
@@ -49,8 +49,8 @@ export interface RowStep {
     skipIfQuest?: string;
     /** Skips the step once this quest is started: a rerun of the row resumes inside the quest. */
     skipIfStarted?: string;
-    /** Quest journal names: the step gathers an item that only these quests use (itemConsumerQuests), so it is skipped
-     *  when every one is complete. */
+    /** Quest journal names: the step serves only these quests, such as an item that only they use (itemConsumerQuests),
+     *  so it is skipped when every one is complete. */
     skipIfQuestsDone?: readonly string[];
     /** Quest journal names: the step is optional and is skipped until every one is complete. */
     needsQuests?: readonly string[];
@@ -640,11 +640,9 @@ export const KNIFE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spaw
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
 // (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
 // coins, banks both ropes and one for the Shilo Village fissure.
-// The same purchase takes 3 for the Slayer row: one stays with the fire giants of the Waterfall dungeon, and each entry of
-// the kalphite burrow takes one. Without them that row goes to Arhein in Catherby.
-export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1, SLAYER_ROPES = 3;
+export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1;
 export const DIG_ROPE_STEP: RowStep = {
-    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES + SLAYER_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES + SLAYER_ROPES} MAX_SPEND=200 FLOAT=200 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
+    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
     skipIfOwnedIds: [ROPE], skipIfOwnedMin: QUEST_ROPES,
 };
 // Betty (Port Sarim, 1,000 air runes) is on the glass row's way from Draynor to the monks. An account that comes with fewer
@@ -1806,6 +1804,12 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
+/** Roving Elves takes six laws with the cast to its bank. From four laws on it casts Camelot Teleport for the rest, about 50 ticks more in all.
+ *  A visit to the store takes about 310 ticks, and each way out of Tirannwn on foot about 250 more than a cast. */
+const ROVING_RUNES_STEP: RowStep = {
+    text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 4,
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1839,6 +1843,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'qp-free-late': lateLaws(10),
         'dwarf-cannon': lateLaws(10, 8),
     },
+    // The bank stop of Tribal Totem makes room for the Karamja visit of the next quest, and the prayer comes from the church
+    // on the way to the ship: the potion then needs no trip to Ardougne and back.
+    'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
         'smith-superheat-shop-99': spec => ({
@@ -1922,6 +1929,17 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
 };
 
+/** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
+export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string }>> = {
+    'roving-elves': {
+        steps: [ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+        evidence: 'Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-few-laws comes from Uzer with three law runes in the bank, extra:roving-no-laws walks out of Tirannwn without one, and extra:roving-lost-pebble goes to Golrie',
+    },
+    // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
+    'the-feud': { steps: [quester('feud', 'The Feud')], evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
+    'the-golem': { steps: [quester('golem', 'The Golem')], evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
+};
+
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */
 function stepTexts(spec: StepRow, texts: Readonly<Record<string, string>>): StepRow {
     for (const text of Object.keys(texts)) if (!spec.steps.some(s => s.text === text)) throw new Error(`order cut: no step ${text}`);
@@ -1954,6 +1972,14 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
+const lastRows = new Map<string, string | undefined>();
+/** lateQuestRow of `order` with the moves of its `cuts`. */
+function lastRowOf(order: readonly string[], cuts: readonly string[]): string | undefined {
+    const own = cuts.filter(cut => !Object.hasOwn(LATE_QUEST_STEPS, cut)), key = JSON.stringify([order, own]);
+    if (!lastRows.has(key)) lastRows.set(key, lateQuestRow(order, withQuestMoves(order, loadIronmanActivities(), own)));
+    return lastRows.get(key);
+}
+
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
@@ -1967,6 +1993,13 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
+    if (ends.length && row === lastRowOf(order, cuts)) {
+        // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
+        const own = [...new Set(spec.steps.flatMap(step => step.quest ?? []))];
+        const steps = spec.steps.map(step => (own.length && !step.quest && !step.trains && !step.skipAtLevel ? { ...step, skipIfQuestsDone: own } : step));
+        spec = { ...spec, steps: [...steps, ...ends.flatMap(q => q.steps)], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
+    }
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
         if (row === 'tourist-trap') spec = { ...spec, steps: spec.steps.filter(step => step.text !== FIRE_MELEE_WEAPON_STEP.text) };

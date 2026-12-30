@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { acquireExperiment, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, doorBetween, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type FrontDoorsIO } from '../src/quest/fenk';
+import { acquireExperiment, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, parted, type FrontDoorsIO, type WallDoor } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -115,18 +116,30 @@ test('both castle stairs cross each closed door in order and come back through t
     }
 });
 
-test('each climb names the door that can shut on the way, and the bot opens it only from the other side', async () => {
+test('each click names the door that can shut on the way, and the bot opens it only from the other side', async () => {
     // Hosted run 52595307781 seed 7: the landing door shut 500 ticks after it opened, one step before the bot.
     for (const [east, landing, stairs] of [[false, 3539, 3540], [true, 3558, 3557]] as const) {
-        const doors: unknown[] = [];
-        const io = { async openDoor() {}, async climb(_l: unknown, _to: number, door?: { x: number; z: number }) { doors.push(door); } };
+        const hall = east ? 3552 : 3545, doors: unknown[] = [], parts: WallDoor[] = [];
+        const see = (past?: WallDoor) => { doors.push(past?.x); if (past) parts.push(past); };
+        const io = { async openDoor(_l: string, _x: number, _z: number, past?: WallDoor) { see(past); }, async climb(_l: unknown, _to: number, past?: WallDoor) { see(past); } };
         await castleStairs(io, true, east);
+        expect(doors.splice(0)).toEqual([undefined, 3548, hall, stairs, undefined]);
         await castleStairs(io, false, east);
+        expect(doors.splice(0)).toEqual([undefined, landing, undefined, stairs, hall]);
         await castleStairs(io, false, east, false);
-        expect(doors).toEqual([{ x: stairs, z: 3555 }, { x: landing, z: 3554 }, undefined]);
+        expect(doors.splice(0)).toEqual([undefined, undefined, stairs, hall]);
+        // The wall of each door, from its angle in the map: 0 west, 1 north, 2 east.
+        const angles = new Map([...readFileSync('vendor/rs-sdk/server/content/maps/m55_55.jm2', 'utf8').matchAll(/^([01]) (\d+) (\d+): (?:1530|5183|5172) 0(?: ([0-3]))?\r?$/gm)]
+            .map(m => [`${m[1]}:${3520 + Number(m[2])},${3520 + Number(m[3])}`, Number(m[4] ?? 0)]));
+        for (const d of parts) {
+            const angle = angles.get(`${d.x === landing ? 1 : 0}:${d.x},${d.z}`)!;
+            const walls: [WallDoor['axis'], number][] = [['x', d.x - 0.5], ['z', d.z + 0.5], ['x', d.x + 0.5]];
+            expect([d.axis, d.wall]).toEqual(walls[angle]!);
+        }
     }
-    expect([3541, 3540, 3539, 3538].map(x => doorBetween(x, 3539, 3537))).toEqual([true, true, false, false]);
-    expect([3556, 3557, 3558, 3559].map(x => doorBetween(x, 3558, 3559))).toEqual([true, true, false, false]);
+    // Hosted run 52652555263 seed 9: the stairwell door shut with the bot west of it, and the hall door had no route.
+    const stairwell: WallDoor = { x: 3540, z: 3555, axis: 'x', wall: 3539.5 };
+    expect([3538, 3539, 3540, 3541].map(x => parted(stairwell, { x, z: 3555 }, { x: 3545, z: 3555 }))).toEqual([true, true, false, false]);
 });
 
 const title = 'Creature of Fenkenstrain';

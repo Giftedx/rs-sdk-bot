@@ -796,7 +796,7 @@
  },
  "orders": {
   "Haggisnt": {
-   "practice": "hosted route chain 52378149396 (commit a9ad6b2e0e, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account Haggisnt --qualify (79/79 receipts a seed, packet audit verified, clocks 236872/240395/234131 t)",
+   "practice": "hosted route chain 52378149396 (commit a9ad6b2e0e, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account Haggisnt --qualify (79/79 receipts a seed, packet audit verified, clocks 236872/240395/234131 t); row qp-fenkenstrain with The Feud, The Golem and Roving Elves after its quests: hosted probe 52655771870, 3/3 pass, 10469/10250/10653 t",
    "cuts": [
     "camp-99",
     "bone-yard",
@@ -816,7 +816,11 @@
     "first-quests-carry",
     "glass-relog",
     "cook-late",
-    "goblin-late"
+    "goblin-late",
+    "the-feud",
+    "the-golem",
+    "roving-elves",
+    "karamja-visit"
    ]
   },
   "HardRockCafe": {

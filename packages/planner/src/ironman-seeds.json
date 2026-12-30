@@ -971,7 +971,11 @@
       "river-fish",
       "river-reserve",
       "glass-relog",
-      "small-reserve"
+      "small-reserve",
+      "the-feud",
+      "the-golem",
+      "roving-elves",
+      "karamja-visit"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1013,7 +1017,11 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late",
+      "the-feud",
+      "the-golem",
+      "roving-elves",
+      "karamja-visit"
     ]
   },
   "next": [

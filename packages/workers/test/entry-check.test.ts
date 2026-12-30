@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { entryCheck, POISON_MEAL_HP } from '../src/quest/entry-check';
 
 const SALMON = 329;
@@ -10,6 +11,15 @@ test('a hurt account takes meals to three quarters of its hitpoints at the bank 
     // The meals of the pack count, so the sweep does not draw them again.
     expect(at({ pack: [{ id: SALMON, count: 3 }] })).toEqual({ eatTo: 75, take: [], bankTrip: false });
     expect(at({ free: 2 }).take).toEqual([{ id: SALMON, count: 2 }]);
+});
+
+test('the target holds with no bank trip: a stocked account at 65 of 99 eats to 75 on its way', () => {
+    expect(at({ hp: 65, pack: [{ id: SALMON, count: 10 }], bank: null, free: 0 })).toEqual({ eatTo: 75, take: [], bankTrip: false });
+    // The sweep sets it after the bank pass, which it can skip, and before the walk to the start.
+    const sweep = readFileSync(new URL('../src/quest/sweep.ts', import.meta.url), 'utf8');
+    const set = sweep.indexOf('entryEatTo = entry(null, 0).eatTo;');
+    expect(set).toBeGreaterThan(sweep.indexOf('entryEatTo = entryCheckDone.eatTo;'));
+    expect(set).toBeLessThan(sweep.indexOf('await reachStart(s, world, start, quest,'));
 });
 
 test('a healthy account and a quest with no fight need nothing', () => {
