@@ -212,6 +212,9 @@ describe('the doll search and the server', () => {
         expect(src).toContain("if (z() > 4662) await bridge('temple 1')");
         expect(src).toContain("if (z() > 4653) await bridge('temple 2')");
         for (const block of ['altar', 'out', 'lathas']) expect(src).toContain(`if (from('${block}')) {`);
+        // A run that got the doll in the witch's room leaves the room, also on a second crossing from 4 to 6 (bench
+        // extra:sweep-upass-again-city-4: "RESULT fail walk bridge witch approach ... at=2156,4567,1").
+        expect(src).toMatch(/if \(again !== 7\) \{\s+if \(x\(\) <= 2157 && z\(\) <= 4566\) await cross\('witch door out'/);
         // kardia.rs2:59-61 p_delay(0) after cat pickup and quest_upass.rs2:511-523 2*p_delay(1) after dove pickup.
         expect(src).toContain('await q.waitTicks(1);');
         expect(src).toContain('upassDoveReady(');

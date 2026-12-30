@@ -614,7 +614,7 @@ try {
         // (:547-562).
         // Out of the room: the door, then the corridor (2159,4568); in trial f4 the walk on from the door tile went
         // back and forth through the door for 90 ticks.
-        if (again === undefined) {
+        if (again !== 7) {
             if (x() <= 2157 && z() <= 4566) await cross('witch door out', 2158, 4566, 3270, /open/i, () => x() >= 2158, 12);
             await q.dash('witch corridor', 2159, 4569, 0, 12);
             await bridge('cat');
