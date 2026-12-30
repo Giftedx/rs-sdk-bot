@@ -3,7 +3,7 @@ import { inDimintheisEstate, templeWayEast, VARROCK_EAST_GATE } from '../src/que
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, withdrawMore, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -1323,4 +1323,10 @@ test('a walk from the mainland to a shop in Canifis goes through the temple once
     expect(templeWayEast({ worldX: 3512, worldZ: 3480, level: 0 }, rufus, true)).toBe(false);
     // The trapdoor west of the temple, where enterMorytania itself walks to.
     expect(templeWayEast(seers, { x: 3405, z: 3506, level: 0 }, true)).toBe(false);
+});
+
+test('the coins of a stop on the way never ask for more than the bank holds', () => {
+    expect(withdrawMore(9298, 1920, 9298)).toBe(9298);
+    expect(withdrawMore(5000, 1920, 9298)).toBe(6920);
+    expect(withdrawMore(9000, 1920, 9298)).toBe(9298);
 });

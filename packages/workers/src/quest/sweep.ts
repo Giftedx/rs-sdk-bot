@@ -222,7 +222,7 @@ import {
     sweepBankView,
     bankPassWork,
     besideGathers,
-    bulkGathersLast,
+    bulkGathersLast, withdrawMore,
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
@@ -3059,7 +3059,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     hubIds.add(item.id);
                     const at = p.withdraw.findIndex(w => w.id === item.id);
                     if (at < 0) p.withdraw.push(item);
-                    else p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count + item.count };
+                    else p.withdraw[at] = { ...p.withdraw[at]!, count: withdrawMore(p.withdraw[at]!.count, item.count, countItems(rows(), item.id)) };
                 }
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
@@ -3069,7 +3069,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     hubIds.add(item.id);
                     const at = p.withdraw.findIndex(w => w.id === item.id);
                     if (at < 0) p.withdraw.push(item);
-                    else p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count + item.count };
+                    else p.withdraw[at] = { ...p.withdraw[at]!, count: withdrawMore(p.withdraw[at]!.count, item.count, countItems(rows(), item.id)) };
                 }
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }

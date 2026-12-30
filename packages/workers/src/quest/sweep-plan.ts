@@ -1371,6 +1371,11 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
 }
+/**
+ * The count of a withdrawal that also takes `more` for a later quest or a stop on the way: never more than the bank holds.
+ * After a death took the purse, the quest alone can take every coin that is left.
+ */
+export const withdrawMore = (count: number, more: number, banked: number): number => Math.max(count, Math.min(count + more, banked));
 /** A gather of this many items that do not stack is a bulk gather. */
 const BULK_GATHER = 3;
 /**
