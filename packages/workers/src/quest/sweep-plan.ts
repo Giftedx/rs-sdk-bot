@@ -406,6 +406,17 @@ export function questWornKit(quest: string, melee: boolean, weapon?: number): Wo
     return weapon ? [{ id: weapon, required: true }] : [];
 }
 
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand.
+export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+]);
+/** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
+export function toolHandedKit(quest: string, weapon?: number): WornKit {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+    return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
+}
+
 export const PRINCE_SAFE_ATTACK_LEVEL = 60;
 export const PRINCE_HIGH_ATTACK_BEERS = 3;
 
