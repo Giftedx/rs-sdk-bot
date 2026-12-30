@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, castMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, castMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -92,9 +92,14 @@ test('owned salmon covers the worst Treus fight, so the shark trip fishes only w
     // At 30 hitpoints the trip fishes the sharks of Treus and those of the Priest in Peril fight, not the 22 of the method's own target.
     const short = treusSharkShortfall(stock(0), 30);
     expect(short).toBeGreaterThan(0);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short);
-    expect(TREUS_WORST_DAMAGE).toBe(165);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short + 1);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short + 1);
+});
+
+test('owned pies and a pizza cover the Treus fight that 12 salmon alone leave short', () => {
+    const stock = (spare: number) => (id: number) => id === 329 ? 12 : id === 2327 ? 3 * spare : id === 2293 ? spare : 0;
+    expect(treusSharkShortfall(stock(0), 99)).toBe(1);
+    expect(treusSharkShortfall(stock(1), 99)).toBe(0);
 });
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
@@ -124,6 +129,16 @@ test('trout and cakes are spare meals of an account that can fish sharks, becaus
     expect(planMorytaniaPrep(bank({ 333: 1, 2309: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
     expect(planMorytaniaPrep(bank({ 333: 1 }), 99, 99, done, true).needFallbackSharks).toBe(true);
     expect(planMorytaniaPrep(bank({ 333: 10, 1891: 3 }), 99, 99, done, false).needFallbackSharks).toBe(true);
+});
+
+test('the spare meals cover the fight of Priest in Peril at low Hitpoints, because the sweep refuses to start it short', () => {
+    // With both tarromins banked no herb trip asks for food.
+    const prep = (n: number, hitpoints: number, done: string[]) =>
+        planMorytaniaPrep(id => (id === 329 ? n : id === 253 ? 2 : 0), 99, 99, new Set(['haunted mine', ...done]), true, hitpoints).needFallbackSharks;
+    expect([prep(2, 60, []), prep(3, 60, [])]).toEqual([true, false]);
+    expect([prep(3, 40, []), prep(4, 40, [])]).toEqual([true, false]);
+    expect(prep(2, 85, [])).toBe(false);
+    expect(prep(2, 60, ['priest in peril'])).toBe(false);
 });
 
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {

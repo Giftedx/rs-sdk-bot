@@ -8,10 +8,10 @@ const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).len
 const kit = (stage: number, multi = 0, held = pack()) => Object.fromEntries(favourKit(stage, multi, held).map(n => [n.key, n.count]));
 
 describe('One Small Favour state', () => {
-    test('a new quest without the fees of Yohnus and Tindel asks for the coins, and a started quest goes on', () => {
+    test('a new quest without the fees of the smithy and the ship asks for the coins, and a started quest goes on', () => {
         expect(favourUnpaid(0, 7)).toBe('One Small Favour has 7 coins: missing 995:300');
-        expect(favourUnpaid(0, 149)).toContain('missing 995:300');
-        expect(favourUnpaid(0, 150)).toBeNull();
+        expect(favourUnpaid(0, 49)).toContain('missing 995:300');
+        expect(favourUnpaid(0, 50)).toBeNull();
         expect(favourUnpaid(FAVOUR.apothecary, 7)).toBeNull();
     });
 

@@ -2798,13 +2798,18 @@ try {
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {
             // The greegree hides the spellbook. An archer shoots each time that it comes off here, up to 28, and the knights leave the
             // account 55 to 61 Hitpoints: Protect from Missiles goes on in the same tick.
-            const shield = pts() > 0 && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 40;
-            if (shield && !prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
-            if (shield) want = PFMISS;
-            await unwearGreegree();
-            await q.teleport('camelot tele', 'magic:camelot_teleport', 2757, 3478, { noWalkFallback: true });
-            want = null;
-            if (shield && prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
+            // The hold keeps these two buttons out of the guard's count: without it they end its protection for the rows after this one.
+            const shield = pts() > 0 && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 40, hold = q.holdPrayer();
+            try {
+                if (shield && !prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
+                if (shield) want = PFMISS;
+                await unwearGreegree();
+                await q.teleport('camelot tele', 'magic:camelot_teleport', 2757, 3478, { noWalkFallback: true });
+            } finally {
+                want = null;
+                if (shield && prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
+                hold.release();
+            }
         }
         if (!offAtoll()) {
             // No teleport: the way back is the bridge, Lumdo and Waydar.
