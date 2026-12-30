@@ -146,7 +146,14 @@ try {
         return ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => n.targetIndex === 32768 + self && n.hp !== 0 && n.distance <= 10 && n.reachable !== false && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text)))
             .sort((a, b) => a.distance - b.distance)[0];
     };
+    // Measurement only: each fight on the way with its weapon, ticks and lost hitpoints.
     const clearAttackers = async (go = () => true) => {
+        const n = attacker(), t0 = q.s.tick(), hp0 = q.hp(), x0 = ['Attack', 'Strength', 'Defence', 'Hitpoints'].reduce((k, i) => k + q.xp(i), 0);
+        const hand = worn().find((i: any) => i.slot === 3);
+        await clearAttackersNow(go);
+        if (n) console.log(`FIGHT_LOG ${JSON.stringify({ stage: fav(), foe: n.name, level: n.combatLevel, hand: hand ? hand.id : 0, ticks: q.s.tick() - t0, hp: [hp0, q.hp()], points: points(), xp: ['Attack', 'Strength', 'Defence', 'Hitpoints'].reduce((k, i) => k + q.xp(i), 0) - x0 })}`);
+    };
+    const clearAttackersNow = async (go = () => true) => {
         let target = -1, blow = 0;
         let cover: { release(): void } | undefined;
         try {
@@ -815,6 +822,7 @@ try {
         const errand = run.find(([last]) => stage <= last)!;
         await errand[2]();
         console.log(`FAVOUR ${JSON.stringify({ errand: errand[1], from: stage, to: at(), ticks: q.T() - t0, t: q.T() })}`);
+        console.log(`HAND_LOG ${JSON.stringify({ stage: fav(), hand: worn().find((i: any) => i.slot === 3)?.id ?? 0, water: held(555) })}`);
         q.milestone(errand[1]);
         stuck = at() === stage ? stuck + 1 : 0;
         if (stuck >= 4) await q.fail(`stage ${stage} does not move (${errand[1]})`);
