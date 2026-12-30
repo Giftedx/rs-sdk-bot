@@ -155,8 +155,9 @@ export const BARROWS_KIT: CombatKit[] = [
     kitItem('spade'),
     kitItem('staff_of_fire'),
     kitItem('rune_kiteshield'),
-    kitItem('chaosrune', 150),
-    kitItem('airrune', 500),
+    // A chest takes about 80 casts of Fire Bolt.
+    kitItem('chaosrune', 200),
+    kitItem('airrune', 600),
     kitItem('lawrune'),
     kitItem('firerune'),
     kitItem('shark', 21),

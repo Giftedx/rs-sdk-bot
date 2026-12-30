@@ -594,8 +594,8 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
                 { itemId: 952, itemName: 'Spade', required: 1 },
                 { itemId: 1387, itemName: 'Staff of fire', required: 1 },
                 { itemId: 1201, itemName: 'Rune kiteshield', required: 1 },
-                { itemId: 562, itemName: 'Chaos rune', required: 150 },
-                { itemId: 556, itemName: 'Air rune', required: 500 },
+                { itemId: 562, itemName: 'Chaos rune', required: 200 },
+                { itemId: 556, itemName: 'Air rune', required: 600 },
                 { itemId: 385, itemName: 'Shark', required: 21 },
             ];
         case 'blue-dragon': {
