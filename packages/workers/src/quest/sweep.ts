@@ -1040,7 +1040,7 @@ export function hauntedMineOwnedCasts(magic: number, owned: (id: number) => numb
 
 /**
  * The owned cast runes with the air runes of all their casts, when air is the only rune that is short. The shop trip then
- * buys that air and no cast rune: a full chaos kit asked for 98 air and 39 chaos runes, and the coins ended at 78 air.
+ * buys that air and no cast rune, which costs fewer coins than a full kit of one spell.
  */
 export function hauntedMineAirShort(magic: number, owned: (id: number) => number): { runes: Item[]; air: number } | undefined {
     return hauntedMineOwnedCasts(magic, (id) => (id === 556 ? Number.MAX_SAFE_INTEGER : owned(id)));
