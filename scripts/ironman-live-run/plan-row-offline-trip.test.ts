@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { foodStep, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { staffDetail } from '../../packages/workers/src/market/stock-staff';
 import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -117,6 +117,24 @@ describe('healStep', () => {
     test('an account that a player killed eats at a bank before its row', () => {
         expect(healStep(status(1))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
         expect(healStep(status(25))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
+    });
+
+    test('an account leaves its bank with 20 hitpoints or more, or with all of them', () => {
+        const low = (max: number) => healStep(parseStatusView({ name: 'Iron', skills: [{ name: 'Hitpoints', level: max, currentLevel: 1, xp: 1_000 }] }, 'Iron'));
+        expect([99, 45, 38, 30, 12].map(low)).toEqual([50, 23, 20, 20, 12].map(at => `scripts/eat-to-full.ts AT=${at} BANK=1`));
+    });
+
+    test('with too little food in the bank it gets cakes first', () => {
+        const trout = (count: number) => [{ id: 333, name: 'Trout', count }];
+        expect(foodStep(status(1, []))).toBe('scripts/route/stall-cakes.ts 5');
+        expect(foodStep(status(1, trout(1)))).toBe('scripts/route/stall-cakes.ts 5');
+        // 7 hitpoints for each trout.
+        expect(foodStep(status(1, trout(3)))).toBeNull();
+        expect(foodStep(status(20, []))).toBeNull();
+        // The bank was not read: the meal step looks there first.
+        expect(foodStep(status(1))).toBeNull();
+        expect(foodStep({ ...status(1, [])!, pos: { x: 2603, z: 3167, level: 0 } })).toBeNull();
+        expect(foodStep(null)).toBeNull();
     });
 
     test('an account that a lost connection left in the fight arena fights on, and a death there does not end its row', () => {

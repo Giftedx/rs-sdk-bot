@@ -20,7 +20,7 @@ import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
-    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, forceOut, isForcedOut, isStopOverdue, setRelogHook, settle, settleTargets, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, forceOut, isForcedOut, isStopOverdue, setRelogHook, settle, settleTargets, type DeathRecord, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions, openingsEnd } from '../../packages/core/src/host';
@@ -217,7 +217,17 @@ export function healStep(view: AccountView | null, afterDeath = false): string |
     const hp = arenaLocked(view?.pos) ? undefined : view?.hp;
     // The next try after a death starts at full. A walk rests for the last REST_HP Hitpoints itself (core/src/walk/harm.ts).
     if (hp && afterDeath && hp.now < hp.max - REST_HP) return `scripts/eat-to-full.ts AT=${hp.max} BANK=1`;
-    return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max / 2)} BANK=1` : null;
+    return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${healTo(hp.max)} BANK=1` : null;
+}
+/** No account walks on from a bank with fewer Hitpoints than this. */
+const SAFE_HP = 20;
+const healTo = (max: number): number => Math.max(Math.ceil(max / 2), Math.min(SAFE_HP, max));
+/** The step that gets cakes for an account whose own meals do not lift it to SAFE_HP, or null. A bank that nobody read can hold
+ *  meals: the step of healStep looks there first. Bench: extra:row-after-pvp-death-no-food. */
+export function foodStep(view: AccountView | null): string | null {
+    if (!view?.hp || !view.bankObserved || arenaLocked(view.pos)) return null;
+    const { now, max } = view.hp, meals = mealHeal([...view.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
+    return now + meals < Math.min(SAFE_HP, max - REST_HP) ? `scripts/route/stall-cakes.ts ${Math.ceil((healTo(max) - now) / foodTotalHeal(CAKE)!)}` : null;
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -1467,7 +1477,7 @@ export function stopFilesFor(account: string): string[] {
 }
 
 /** Each login that settleForOfflineWait ended, as it was before the logout: a death in the logout moves the account. */
-const beforeLogout = new WeakMap<Session, LastSeen>();
+const beforeLogout = new WeakMap<Session, { seen: LastSeen | undefined; record: DeathRecord | undefined }>();
 /** What a login holds in its last state. Undefined with no state, or for an account that is dead in it. */
 function lastSeenOf(s: Session): LastSeen | undefined {
     const p = s.sdk?.getState?.()?.player, hp = s.sdk?.getSkill?.('Hitpoints');
@@ -1476,8 +1486,13 @@ function lastSeenOf(s: Session): LastSeen | undefined {
     for (const { id, count } of [...s.sdk.getInventory(), ...s.sdk.getEquipment()]) carried.set(id, (carried.get(id) ?? 0) + count);
     return { at: { x: p.worldX, z: p.worldZ, level: p.level }, hp: { now: hp.level, max: hp.baseLevel }, combat: p.combatLevel ?? 0, carried };
 }
+/** The end of a login: what the account held, and the death that the login itself saw in its logout. No step reported that one. */
+interface Left { readonly seen: LastSeen | undefined; readonly record?: DeathRecord }
 /** What the account held when the login `s` ended: before its logout, else in the last state of a lost connection. */
-const leftBy = (s: Session): LastSeen | undefined => beforeLogout.get(s) ?? lastSeenOf(s);
+export const leftBy = (s: Session): Left => {
+    const at = beforeLogout.get(s), record = deathRecordOf(s);
+    return { seen: at?.seen ?? lastSeenOf(s), record: at && record !== at.record ? record : undefined };
+};
 /** The same from the status row of a login that another process lost. */
 function leftByStatus(v: AccountView): LastSeen | undefined {
     if (!v.pos || !v.hp || !v.ownedCounts) return undefined;
@@ -1485,17 +1500,17 @@ function leftByStatus(v: AccountView): LastSeen | undefined {
     return { at: v.pos, hp: v.hp, combat: 0, carried };
 }
 /** The death of an account between `before` and the first state of the login `s`, with what it carries there. */
-async function diedBefore(s: Session, before: LastSeen | undefined): Promise<{ record: RowDeathRecord; carried: LastSeen['carried'] } | undefined> {
-    if (!before) return undefined;
+export async function diedBefore(s: Session, before: Left | undefined): Promise<{ record: RowDeathRecord; carried: LastSeen['carried'] } | undefined> {
+    if (!before?.seen && !before?.record) return undefined;
     await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     const now = packObserved(s.client, s.sdk.getInventory().length) ? lastSeenOf(s) : undefined;
-    const record = now && deathAtLogin(before, now);
+    if (!now) return undefined;
+    const record = before.record ? { ...before.record, tick: 0, seen: 'at login' as const } : deathAtLogin(before.seen, now);
     return record && { record, carried: now.carried };
 }
 
 export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, session: Session, stage: string): Promise<void> {
-    const seen = lastSeenOf(session);
-    if (seen) beforeLogout.set(session, seen);
+    beforeLogout.set(session, { seen: lastSeenOf(session), record: deathRecordOf(session) });
     if (!await ctx.settle([session], true, `wait-offline logout (${stage})`)) {
         // The controller holds an overdue stop until a repair mark. The other name lets a new release start the row again.
         if (isForcedOut(session)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage}: stop overdue: forced logout=${await forceOut(session, 'wait-offline')}`);
@@ -2553,7 +2568,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     };
     deaths.report = reportDeath;
     /** The last login of the row, and what the account held at its end until a step takes the next login. */
-    let lastLogin: Session | null = null, left: LastSeen | undefined;
+    let lastLogin: Session | null = null, left: Left | undefined;
     const watchSessionEnd = (s: Session) => {
         if (lastLogin && lastLogin !== s) left = leftBy(lastLogin);
         lastLogin = s;
@@ -2791,6 +2806,22 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
+    /** Runs the step of healStep, with cakes for it when the account owns too little food. With none to be had, the row goes on. */
+    const heal = async (meals: string): Promise<void> => {
+        let cakes = foodStep(observedView());
+        if (!cakes) {
+            await runStep(meals);
+            cakes = foodStep(observedView());
+        }
+        if (!cakes) return;
+        try {
+            await runStep(cakes);
+            await runStep(meals);
+        } catch (error) {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            emit(`PLAN_ROW_NO_MEALS ${JSON.stringify({ stage: stage.id, hp: observedView()?.hp?.now, error: error.message.slice(0, 200) })}`);
+        }
+    };
     const runStep = async (text: string, step: RowStep | null = null, farms = 0, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2840,7 +2871,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // A hunter can kill the account before its logout: the step would retreat at each check with 1 hitpoint.
             beforePlay: async () => {
                 const meals = healStep(view());
-                if (meals) await runStep(meals);
+                if (meals) await heal(meals);
             },
             noProgress: rerun => emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun })}`),
         });
@@ -2874,6 +2905,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                     return !isLiveWorld(serverOf(ctx.account)) || process.env[SITE_CLEARED_ENV] === parseSiteToken(wait);
                 },
             });
+            // This death counts already, also when its record came in the logout.
+            lastLogin = null;
             // The meals of a wait start on the login that finds the death of the step before them: that step decides.
             if ((away || !mealDeath(text, result)) && afterFailure(step, attempt) === 'stop') {
                 emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: away?.step ?? text })}`);
@@ -2937,7 +2970,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (next === 'on') return;
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
-            if (meals) await runStep(meals);
+            if (meals) await heal(meals);
             const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : []).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
@@ -2975,7 +3008,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const s = activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
         activeEnded = false;
         watchSessionEnd(s);
-        if (uncleanEnd && status) left = leftByStatus(status);
+        if (uncleanEnd && status) left = { seen: leftByStatus(status) };
         await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     };
     // Each row sets or removes it, so it never carries into the next row (sweep.ts afterCrash).
@@ -3111,9 +3144,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = observedView();
     }
-    const heal = idle ? null : healStep(curView, !!deaths.first);
-    if (heal) {
-        await runStep(heal);
+    const meals = idle ? null : healStep(curView, !!deaths.first);
+    if (meals) {
+        await heal(meals);
         // A death took this login and a part of the pack.
         if (uncleanEnd && !activeSession) await openAndRead();
         curView = observedView();

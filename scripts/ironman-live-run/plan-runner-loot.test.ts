@@ -7,6 +7,8 @@ import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePla
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { forceOut, openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
+import { deathRecords } from '../../packages/core/src/bot/monitors';
+import { deathRecord } from '../../packages/core/src/death-recovery';
 import type { Session } from '../../packages/core/src/inprocess';
 import type { LogoutProof } from '../../packages/core/src/session-lifecycle';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
@@ -31,7 +33,7 @@ import {
     rowItemsSatisfied,
     run as runPlanRow,
     runStepInProcess,
-    settleForOfflineWait,
+    diedBefore, leftBy, settleForOfflineWait,
     statusFileFor,
 } from './plan-row-live';
 import { LATE_QUEST_STEPS, planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
@@ -556,6 +558,18 @@ test('offline respawn waits require a successful logout', async () => {
     await expect(settleForOfflineWait({ settle: async () => false }, session, 'spawn')).rejects.toThrow('LOGOUT_UNCONFIRMED');
     await expect(settleForOfflineWait({ settle: async () => { throw Error('logout error'); } }, session, 'spawn')).rejects.toThrow('logout error');
     await settleForOfflineWait({ settle: async sessions => sessions?.[0] === session }, session, 'spawn');
+});
+
+test('the record of a death in the logout counts, wherever the account stands at the next login', async () => {
+    const record = deathRecord({ tick: 243, at: { x: 3226, z: 3745, level: 0 }, pack: [{ id: 532, count: 9 }], worn: [] }, 'by=Skeleton#92 taken=83 hits=3', 126);
+    const { session } = makeFakeSession(), { session: next } = makeFakeSession();
+    setEquipmentObserved((next as unknown as { client: object }).client, true);
+    await settleForOfflineWait({ settle: async () => { deathRecords.set(session, record); return true; } }, session, 'pray-finish');
+    // Both logins stand at Lumbridge, so the tiles show nothing.
+    expect(await diedBefore(next, leftBy(session))).toMatchObject({ record: { at: record.at, by: 'Skeleton#92', seen: 'at login' }, carried: new Map() });
+    // A death before that logout was the result of a step: the row counted it there.
+    await settleForOfflineWait({ settle: async () => true }, session, 'pray-finish');
+    expect(await diedBefore(next, leftBy(session))).toBeUndefined();
 });
 
 test('a forced logout before an offline wait ends the row with the name that the controller holds', async () => {
