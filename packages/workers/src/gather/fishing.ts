@@ -5586,6 +5586,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         let end: ReturnType<typeof ends>;
         for (let look = 0; look < LOOKS && !end && !over() && !complete(); look++) {
             await openShopNpc(s, /^gerrant$/i, 'fly fishing');
+            // The items can come a tick after the interface, and no items look like an empty shelf.
+            await waitUntil(s, () => (s.sdk.getState()?.shop?.shopItems ?? []).length > 0 || over(), { timeoutTicks: 5 });
             if (lacks().rod) await burstShopBuy(s, /^fly fishing rod$/i, 1, over);
             if (kitFor && !waited && s.sdk.getState()?.shop?.isOpen && gerrantThinWait(lacks().feathers, shelf(FEATHERS)) > 0) { end = 'shelf'; break; }
             if (lacks().feathers > 0) await burstShopBuy(s, /^feather$/i, want, over, leave);

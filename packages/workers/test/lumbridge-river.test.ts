@@ -214,12 +214,13 @@ describe('Gerrant', () => {
      * the buys of another player, the buys of the account, the count that the client sees, and then one feather comes
      * back. `answer` is the ticks from a buy to its effect, and `fish` the raw trout in the pack.
      */
-    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200, tools = false, runes = 1_000 } = {}) => {
-        let tick = 0, shopOpen = false, trade = false, bankOpen = false;
+    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200, tools = false, runes = 1_000, rod = false, late = 0 } = {}) => {
+        let tick = 0, opened = 0, shopOpen = false, trade = false, bankOpen = false;
         const listeners = new Set<() => void>(), walks: string[] = [], buys: { at: number; id: number; n: number }[] = [];
         const player = { worldX: 3029, worldZ: 3217, level: 0 };
         const inv = [{ slot: 0, id: 995, name: 'Coins', count: coins }, { slot: 1, id: 946, name: 'Knife', count: 1 }, { slot: 2, id: 1511, name: 'Logs', count: 1 },
             ...(tools ? [{ slot: 3, id: 590, name: 'Tinderbox', count: 1 }, { slot: 4, id: 1351, name: 'Bronze axe', count: 1 }] : []),
+            ...(rod ? [{ slot: tools ? 5 : 3, id: 309, name: 'Fly fishing rod', count: 1 }] : []),
             ...Array.from({ length: fish }, (_, i) => ({ slot: (tools ? 5 : 3) + i, id: 335, name: 'Raw trout', count: 1 }))];
         const stock: Record<number, number> = { 309: rods, 314: feathers, 327: sardines, 554: runes, 556: runes };
         // The client reads the price of a full shelf at each count (StateCollector.ts), and the server takes the real one.
@@ -248,7 +249,7 @@ describe('Gerrant', () => {
             }
             for (const row of [...seen, ...bettys]) row.count = stock[row.id]!;
             if (stock[314]! < 1_000) stock[314]!++;
-            if (trade) { trade = false; shopOpen = true; }
+            if (trade) { trade = false; shopOpen = true; opened = tick; }
             for (const cb of [...listeners]) cb();
         }, 1);
         stops.push(() => clearInterval(timer));
@@ -265,7 +266,7 @@ describe('Gerrant', () => {
                 if (a.type === 'shopBuy') buys.push({ at: tick + answer, id: shelves().find(r => r.slot === a.slot)!.id, n: a.amount! });
             },
             sdk: {
-                getState: () => ({ tick, player, skills, inventory: inv, nearbyNpcs: [gerrant], nearbyLocs: [], bank: { isOpen: bankOpen, items: [] }, shop: { isOpen: shopOpen, shopItems: shopOpen ? shelves() : [] } }),
+                getState: () => ({ tick, player, skills, inventory: inv, nearbyNpcs: [gerrant], nearbyLocs: [], bank: { isOpen: bankOpen, items: [] }, shop: { isOpen: shopOpen, shopItems: shopOpen && tick >= opened + late ? shelves() : [] } }),
                 getInventory: () => inv,
                 getSkill: (name: string) => (name === 'Fishing' ? { level: 74, baseLevel: 74 } : name === 'Cooking' ? { level: cooking, baseLevel: cooking } : { level: 75, baseLevel: 75 }),
                 getSkillXp: (name: string) => xp[name] ?? 0,
@@ -380,6 +381,14 @@ describe('Gerrant', () => {
         expect(second.ticks).toBeLessThan(30);
         expect(purse - w.held(995)).toBeLessThan(gerrantCoins(WANT, false) + 100);
         expect(w.held(314)).toBeGreaterThanOrEqual(LEAST);
+    });
+
+    test('a full shelf whose items come after the interface is no empty shelf', async () => {
+        const w = atShop({ rod: true, late: 2 });
+        const { line } = await w.login();
+        expect(parseWaitOffline(line)).toBeNull();
+        expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(w.held(314)).toBe(WANT);
     });
 
     test('after the one wait a shortfall that costs fewer ticks than a relog is bought in game, and no tick goes to spare feathers', async () => {
