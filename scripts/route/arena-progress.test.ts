@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
-import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog } from '../generated/quest-arena';
+import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog, arenaSteady } from '../generated/quest-arena';
 import { bfsNextPlatform } from './tbwt-agility-potion';
 
 // Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
@@ -80,4 +80,10 @@ test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER
     expect(arenaPostKillDialog(true, false)).toBe(true);
     expect(ARENA_RETRIGGER_TICKS).toBeGreaterThanOrEqual(10);
     expect(ARENA_RETRIGGER_TICKS).toBeLessThanOrEqual(15);
+});
+
+test('the prayer stays on in the first two fights when the points also pay for Bouncer', () => {
+    expect([29, 30, 47].map(points => arenaSteady('ogre', points))).toEqual([false, true, true]);
+    expect([24, 25, 40].map(points => arenaSteady('scorpion', points))).toEqual([false, true, true]);
+    expect(arenaSteady('bouncer', 99)).toBe(false);
 });
