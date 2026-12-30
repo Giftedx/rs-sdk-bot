@@ -78,6 +78,10 @@ describe('Mountain Daughter', () => {
         expect([...need].sort((a, b) => a[0] - b[0])).toEqual([[385, 4], [I.rope, 1], [I.plank, 1], [1265, 1], [1357, 1], [1387, 1], [2491, 1]].sort((a, b) => a[0]! - b[0]!) as [number, number][]);
         const vars = Array(MDAUGHTER_VARP + 1).fill(0) as number[];
         vars[MDAUGHTER_VARP] = MDAUGHTER.burial;
+        // Gloves on the hands stay there, a worn staff is no pole, and an account without a tool gets the one that a shop sells.
+        const bare = mdaughterNeeds(new Map(), undefined, own(1265), [776, 1387]);
+        expect([...bare.keys()].sort((a, b) => a - b)).toEqual([954, 960, 1265, 1351]);
+        expect(mdaughterNeeds(new Map(), undefined, []).get(1059)).toBe(1);
         const late = mdaughterNeeds(base, vars, [...own(I.corpse, I.necklace), { id: I.rock, count: 7 }]);
         expect([late.get(I.corpse), late.get(I.necklace), late.get(I.rock), late.has(I.rope), late.get(I.plank)]).toEqual([1, 1, 5, false, 1]);
     });

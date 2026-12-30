@@ -289,6 +289,8 @@ try {
         },
         bury: async () => {
             await toIsland();
+            // ^mdaughter_grave_side: the click itself walks at most five steps and then gives up.
+            await q.dash('to the grave side', 2783, 3693, 0, 10);
             await click('bury Asleif', I.corpse, () => state().grave !== GRAVE.none, 16, 3);
         },
         cairn: async () => {

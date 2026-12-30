@@ -75,11 +75,11 @@ export const AXES: readonly number[] = [1359, 1357, 1355, 1361, 1353, 1349, 1351
 /** ~mdaughter_can_vault: a weapon_staff in the pack does the work of the pole that lies beside the camp. */
 export const STAVES: readonly number[] = [1379, 1391, 1381, 1383, 1385, 1387, 1389, 1393, 1395, 1397, 1399, 1401, 1403, 1405, 1407];
 /** mdaughter_thorn_gloves takes gloves, vambraces and gauntlets. */
-export const THORN_GLOVES: readonly number[] = [1059, 1063, 1065, 2487, 2489, 2491, 775, 776, 777, 778, 1580];
+export const THORN_GLOVES: readonly number[] = [1063, 1065, 2487, 2489, 2491, 775, 776, 777, 778, 1580, 1059];
 /** The items from outside the quest that the rest of it uses. */
 export function mdaughterKit(s: MdaughterState, held: Counts, inCamp: boolean): KitNeed[] {
     const out: KitNeed[] = [];
-    const add = (key: string, ids: readonly number[]) => { if (!ids.some(id => held(id) > 0)) out.push({ key, id: ids[0]!, count: 1, ...(ids.length > 1 ? { any: ids } : {}) }); };
+    const add = (key: string, ids: readonly number[]) => { if (!ids.some(id => held(id) > 0)) out.push({ key, id: ids.at(-1)!, count: 1, ...(ids.length > 1 ? { any: ids } : {}) }); };
     if (s.stage >= MDAUGHTER.complete) return out;
     // The guard at the rockslide lets nobody in before the quest starts.
     if (s.stage === MDAUGHTER.notStarted && !inCamp) add('rope', [I.rope]);
@@ -90,14 +90,15 @@ export function mdaughterKit(s: MdaughterState, held: Counts, inCamp: boolean): 
     return out;
 }
 
-/** The need of the sweep: `base` without the kit of a new quest, with the kit for the state of the quest and the finds that the account owns. */
-export function mdaughterNeeds(base: ReadonlyMap<number, number>, vars: ArrayLike<number> | undefined, owned: readonly { id: number; count: number }[]): Map<number, number> {
+/** The need of the sweep for the goods in the pack and the bank and the ids that are worn: `base` without the kit of a new quest, with the kit for the state of the quest and the finds that the account owns. */
+export function mdaughterNeeds(base: ReadonlyMap<number, number>, vars: ArrayLike<number> | undefined, owned: readonly { id: number; count: number }[], worn: readonly number[] = []): Map<number, number> {
     const kitIds = new Set(mdaughterKit(mdaughterState(0), () => 0, false).flatMap(n => [n.id, ...(n.any ?? [])]));
     const need = new Map([...base].filter(([id]) => !kitIds.has(id)));
     const count: Counts = id => owned.reduce((n, i) => n + (i.id === id ? i.count : 0), 0);
     const s = mdaughterState(vars?.[MDAUGHTER_VARP] ?? 0);
     const held: Counts = id => MDAUGHTER_FINDS.includes(id) ? count(id) : 0;
-    for (const n of mdaughterKit(s, held, false)) need.set((n.any ?? []).find(id => count(id) > 0) ?? n.id, n.count);
+    // Gloves on the hands need no slot and no purchase.
+    for (const n of mdaughterKit(s, held, false)) if (!(n.any ?? []).some(id => worn.includes(id))) need.set((n.any ?? []).find(id => count(id) > 0) ?? n.id, n.count);
     const staff = STAVES.find(id => count(id) > 0);
     if (staff !== undefined && s.grave < GRAVE.cairn && !held(I.pole)) need.set(staff, 1);
     if (s.stage < MDAUGHTER.complete) for (const id of MDAUGHTER_FINDS) if (count(id) > 0) need.set(id, id === I.rock ? Math.min(CAIRN_ROCKS, count(id)) : 1);
