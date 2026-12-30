@@ -14,8 +14,8 @@ import {
     DEFENCE_SPECIALIST_KIT,
     ARDY_LEVER,
     HP_SPECIALIST_KIT,
-    DUEL_MEET,
     DUEL_POTION_KIT,
+    DUEL_TANK_SPOT,
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
     MELEE_PVP_SCIM_KIT,
@@ -228,7 +228,7 @@ const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) =
 /** The three boards in duels, with `extraTanks` tanks beside the supplier, which is a tank too. */
 const duelCase = (key: string, extraTanks: 1 | 2): BenchCase => {
     const waiting: SaveConfig = {
-        position: { ...DUEL_MEET },
+        position: { ...DUEL_TANK_SPOT },
         skills: { ...TANK_SKILLS },
         inventory: Array.from({ length: 28 }, () => ({ id: 391, count: 1 })),
         equipment: [],

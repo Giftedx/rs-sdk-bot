@@ -635,7 +635,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
 
     test('a duel starts with an empty stake and No Movement set once', async () => {
         const { duelWindowClicks, inDuelLobby, inDuelPit, resolveSwingPlace } = await import('./combat-quest-specialists');
-        const ui = { options: 1, rule: 2, accept: 3, confirm: 4, confirmAccept: 5 };
+        const ui = { options: 1, rule: 2, accept: 3, confirm: 4, confirmAccept: 5, keepOpen: [7] };
         const first = duelWindowClicks(1, true, false, ui);
         expect(first).toEqual({ clicks: [2, 3], close: false, ruleSet: true });
         // A second click on the rule clears it, so only the accept repeats.
@@ -643,6 +643,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(duelWindowClicks(1, false, false, ui).clicks).toEqual([3]);
         expect(duelWindowClicks(4, true, true, ui)).toEqual({ clicks: [5], close: false, ruleSet: true });
         expect(duelWindowClicks(9, true, true, ui)).toEqual({ clicks: [], close: true, ruleSet: false });
+        expect(duelWindowClicks(7, true, true, ui).close).toBe(false);
         expect(duelWindowClicks(-1, true, true, ui)).toEqual({ clicks: [], close: false, ruleSet: false });
         expect([inDuelPit({ worldX: 3345, worldZ: 3250 }), inDuelLobby({ worldX: 3345, worldZ: 3250 })]).toEqual([true, false]);
         expect([inDuelPit({ worldX: 3376, worldZ: 3269 }), inDuelLobby({ worldX: 3376, worldZ: 3269 })]).toEqual([false, true]);

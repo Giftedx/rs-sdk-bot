@@ -1315,6 +1315,8 @@ export function resolveSwingPlace(raw = process.env.SWING_PLACE): SwingPlace {
 /** Landing tile of the ring of dueling, and the tile between the bank chest and the place where a duel ends. */
 export const DUEL_RING_LAND = { x: 3315, z: 3235, level: 0 } as const;
 export const DUEL_MEET = { x: 3376, z: 3269, level: 0 } as const;
+/** The tanks wait on another tile: two players on one tile cannot challenge each other. */
+export const DUEL_TANK_SPOT = { x: 3378, z: 3268, level: 0 } as const;
 
 // duelarena.dbrow: the six pits, then the zone in which players can challenge.
 const DUEL_PITS: readonly (readonly [number, number, number, number])[] = [
@@ -1333,6 +1335,8 @@ const duelUi = () => ({
     accept: componentId('duel_select_type:accept'),
     confirm: componentId('duel_confirm'),
     confirmAccept: componentId('duel_confirm:accept'),
+    // The potions and the food come through these windows, so they stay open.
+    keepOpen: [componentId('trademain'), componentId('tradeconfirm'), componentId('bank_main')] as readonly number[],
 });
 
 /**
@@ -1343,7 +1347,7 @@ const duelUi = () => ({
 export function duelWindowClicks(modal: number, lead: boolean, ruleSet: boolean, ui = duelUi()): { clicks: number[]; close: boolean; ruleSet: boolean } {
     if (modal === ui.options) return { clicks: [...(lead && !ruleSet ? [ui.rule] : []), ui.accept], close: false, ruleSet: lead };
     if (modal === ui.confirm) return { clicks: [ui.confirmAccept], close: false, ruleSet };
-    return { clicks: [], close: modal > 0, ruleSet: false };
+    return { clicks: [], close: modal > 0 && !ui.keepOpen.includes(modal), ruleSet: false };
 }
 
 /** The tank to challenge: one that asked for a duel, before one that is only in view, and the last loser at the end. */
@@ -1399,9 +1403,9 @@ export const strengthDoses = (inventory: readonly { id: number }[]): number =>
     inventory.reduce((n, i) => { const at = (SUPER_STRENGTH_IDS as readonly number[]).indexOf(i.id); return at < 0 ? n : n + 4 - at; }, 0);
 
 /** A duel ends on a random tile, up to 26 tiles from the chest, and a player is in view only at 15 tiles or less. */
-function walkToDuelMeet(s: Session): void {
+function walkToDuelMeet(s: Session, to: { x: number; z: number }): void {
     const p = posOf(s);
-    if (p && d8({ x: p.worldX, z: p.worldZ }, DUEL_MEET) > 2) void s.direct({ type: 'walkTo', x: DUEL_MEET.x, z: DUEL_MEET.z, running: true, reason: 'SDK' });
+    if (p && d8({ x: p.worldX, z: p.worldZ }, to) > 0) void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
 }
 
 /** Starts a duel without a stake against one of the tanks. Gives the name of the tank when both stand in the pit. */
@@ -1421,13 +1425,16 @@ async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: st
                 if (await o.takeKit()) continue;
                 const waitsForKit = s.tick() - began < DUEL_KIT_WAIT && strengthDoses(s.sdk.getInventory()) <= 1;
                 const tank = waitsForKit ? undefined : pickDuelTank(s.sdk.getState()?.nearbyPlayers ?? [], o.tankNames, duelAsked(s), o.last);
-                if (tank && s.tick() - lastAsk >= 2) {
+                if (tank && tank.x === p.worldX && tank.z === p.worldZ && s.tick() - lastAsk >= 2) {
+                    lastAsk = s.tick();
+                    void s.direct({ type: 'walkTo', x: p.worldX - 1, z: p.worldZ, running: false, reason: 'SDK' });
+                } else if (tank && s.tick() - lastAsk >= 2) {
                     lastAsk = s.tick();
                     opponent = (tank.name ?? '').toLowerCase();
                     void s.direct({ type: 'interactPlayer', playerIndex: tank.index, optionIndex: 1, reason: 'SDK' });
                 } else if (!tank && s.tick() - lastAsk >= 3) {
                     lastAsk = s.tick();
-                    walkToDuelMeet(s);
+                    walkToDuelMeet(s, DUEL_MEET);
                 }
             }
         }
@@ -1514,7 +1521,7 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
             void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: wantKit ? 4 : 1, reason: 'SDK' });
         } else if (!specialist && s.tick() - lastAsk >= 3) {
             lastAsk = s.tick();
-            walkToDuelMeet(s);
+            walkToDuelMeet(s, DUEL_TANK_SPOT);
         }
         await waitTicks(s, 1);
     }
@@ -1620,6 +1627,8 @@ export async function runWildyPvpSwings(
         }
 
         const players = s.sdk.getState()?.nearbyPlayers ?? [];
+        // The next board can start in the middle of a duel.
+        if (duel && current === null && inDuelPit(p)) current = pickDuelTank(players.filter(q => inDuelPit({ worldX: q.x, worldZ: q.z })), opts.tankNames, new Set(), null)?.name?.toLowerCase() ?? null;
         const myCb = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
         const hp = skillInfo(s, 'Hitpoints').level;
         // An idle tank attacks a stranger who attacks this account, and the single-way zone stops his next hits
