@@ -17,6 +17,7 @@ import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/co
 import { componentId } from '../../packages/core/src/logout';
 import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositPack } from '../../packages/core/src/deposit';
+import { purchaseArrived } from '../../packages/core/src/shop-stock-wait';
 import { withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { solvePanel, solved, applyClick } from './mm-puzzle';
 import { consumeInputDelayMap, selectQuestFood } from '../../packages/core/src/sustain';
@@ -687,7 +688,7 @@ try {
         }
         if (!o.success) { console.log(`WARN gnome waiter shop: ${o.message}`); return; }
         const coins0 = q.cnt(995), meals0 = meals();
-        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - reserve, left = want, sent = 0;
+        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - reserve, left = want, sent = 0, ordered = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
         // With a small HP bar and a short purse, poison costs bites. Buy
         // enough for both crossings when the pack has room for them.
@@ -701,6 +702,7 @@ try {
                 const avgPrice = item.buyPrice * 1.05;
                 let n = Math.min(item.count, free, left, Math.max(Number(money >= item.buyPrice), Math.floor(money / Math.max(1, Math.ceil(avgPrice)))));
                 if (n <= 0) continue;
+                ordered += n;
                 free -= n; left -= n; money -= Math.ceil(n * (n === 1 ? item.buyPrice : avgPrice));
                 while (n > 0) {
                     const chunk = n >= 5 ? 5 : 1;
@@ -712,6 +714,8 @@ try {
         }
         await q.waitTicks(1);
         await q.s.direct({ type: 'closeShop', reason: 'SDK' });
+        // The caller ends the quest when it counts too few meals.
+        await purchaseArrived(q.s, () => meals() - meals0, ordered);
         console.log(`NOTE meals bought ${meals() - meals0} for ${coins0 - q.cnt(995)} coins (meals=${meals()})`);
     };
     // A strict account brings no preset kit: the gold bar is in its bank (the Waterfall Quest reward), the ball of wool
