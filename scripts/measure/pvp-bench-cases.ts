@@ -857,7 +857,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       const walker = (): SaveConfig => { const c = sparFixture(3105, 3755, { food: 8 }); return { ...c, equipment: c.equipment!.filter(e => ![2, 3, 5, 13].includes(e.slot)), inventory: c.inventory!.filter(i => i.id === 385 || i.id === 2434) }; };
       const at = (i: number): SaveConfig => (i % 3 === 0 ? walker() : i % 3 === 1 ? kitFixture('tribrid', 3105, 3757) : kitFixture('tribrid', 3106, 3756));
       return { key: `extra:spar-bodyguard-${guard === '1' ? 'on' : 'off'}-x5`, engineEnv: sparEngine, script: 'scripts/measure/pk-bodyguard-proof.ts', preset: 'fresh_lumbridge',
-        scriptArgs: [...letters.map(l => `{bot:${l}}`), `GUARD=${guard}`], presetConfig: at(0), companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: at(i + 1) })),
+        scriptArgs: [...letters.map(l => `{bot:${l}}`), 'PROFILE=hunter', `GUARD=${guard}`], presetConfig: at(0), companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: at(i + 1) })),
         pass: s => ok(s) && /^BODYGUARD_SUM ok=true /m.test(s), timeoutMs: 240_000 };
     }),
     // One late weapon against the dagger and magic shortbow on the same armour: melee by scimitar and whip, ranged by

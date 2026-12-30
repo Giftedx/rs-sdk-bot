@@ -844,6 +844,7 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             // status holds 10 trout (333), while the live session holds 7 in pack + 2 in bank (9 < 10).
             const troutLines: string[] = [];
             const troutFlag = abortFlagPath(account);
+            mkdirSync(join(troutFlag, '..'), { recursive: true });
             writeFileSync(statusPath, JSON.stringify({
                 name: account,
                 quests: [],

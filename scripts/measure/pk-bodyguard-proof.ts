@@ -4,8 +4,8 @@
 // The idea is the strike rule of UberMouse conductor/lib/strike-rule.ts (MIT); this code is ours.
 // GUARD=0 leaves the guard standing, for the comparison. A helper trip only: help breaks the rules of a strict solo run.
 //
-// usage: bun scripts/measure/pk-bodyguard-proof.ts <walker> <hunter> <guard> [<walker> <hunter> <guard> ...] [GUARD=0|1]
-import {finish, openBot} from '../../packages/core/src/bot';
+// usage: bun scripts/measure/pk-bodyguard-proof.ts <walker> <hunter> <guard> [<walker> <hunter> <guard> ...] PROFILE=<fight profile of the hunter> [GUARD=0|1]
+import {finish, openBot, sessionDied} from '../../packages/core/src/bot';
 import type {Session} from '../../packages/core/src/inprocess';
 import {kitSwitches} from '../../packages/core/src/pk-kits/kits';
 import {tickWaits} from '../../packages/core/src/tick-stream';
@@ -14,19 +14,21 @@ import {sparOptions} from '../../packages/workers/src/pvp/pk-spar';
 
 const args = process.argv.slice(2).filter(a => !a.includes('='));
 const guardOn = (process.argv.find(a => a.startsWith('GUARD='))?.slice(6) ?? process.env.GUARD ?? '1') !== '0';
+const profile = process.argv.find(a => a.startsWith('PROFILE='))?.slice(8);
+if (!profile) throw Error('PROFILE=<fight profile of the hunter> required');
 if (!args.length || args.length % 3) throw Error('groups of walker, hunter and guard required');
 const CAP = 400;
 const level = (s: Session) => wildernessLevel(s.sdk.getState()?.player?.worldZ ?? 0);
 
 async function group(walker: Session, hunter: Session, guard: Session) {
-    const start = walker.tick(), life = walker.sdk.getState()?.player?.lifeId;
+    const start = walker.tick(), born = walker.sdk.getState()?.player;
     let taken = 0, guardTaken = 0, hp = walker.sdk.getState()?.player?.hp ?? 0, guardHp = guard.sdk.getState()?.player?.hp ?? 0;
     const offs = [
         walker.onTick(() => {const now = walker.sdk.getState()?.player?.hp ?? hp; taken += Math.max(0, hp - now); hp = now;}),
         guard.onTick(() => {const now = guard.sdk.getState()?.player?.hp ?? guardHp; guardTaken += Math.max(0, guardHp - now); guardHp = now;}),
     ];
     let over = false;
-    const died = () => walker.sdk.getState()?.player?.lifeId !== life;
+    const died = () => sessionDied(born, walker.sdk.getState()?.player);
     const stop = () => over || walker.tick() - start >= CAP;
     const log = (s: Session) => (line: string) => console.log(`[${s.name}] ${line}`);
     const kit = kitSwitches('tribrid');
@@ -41,7 +43,7 @@ async function group(walker: Session, hunter: Session, guard: Session) {
         return last;
     };
     const runs = Promise.all([
-        until(hunter, () => fightPlayer(hunter, walker.name, {...sparOptions('hunter', undefined, kit, CAP), stop, log: log(hunter)})),
+        until(hunter, () => fightPlayer(hunter, walker.name, {...sparOptions(profile, undefined, kit, CAP), stop, log: log(hunter)})),
         guardOn ? until(guard, () => fightPlayer(guard, hunter.name, {...sparOptions('champion', undefined, kit, CAP), stop, log: log(guard)}))
             : until(guard, async () => ({outcome: 'stood'})),
     ]);
