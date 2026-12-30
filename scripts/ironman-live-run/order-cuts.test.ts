@@ -193,6 +193,19 @@ describe('the cuts of an account order', () => {
         expect(texts('pray-finish', ['ecto-bones'])).toEqual(texts('pray-finish', []));
     });
 
+    test('camp-babies ends the camp at its bones and goes on at the baby dragons', () => {
+        const camp = (cuts: string[]) => texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'));
+        expect(camp(['camp-99', 'ecto-bones', 'camp-babies'])).toEqual([`${CAMP_99_STEP} KEEP_BONES=11 AFTER_BONES=babies`]);
+        expect(camp(['camp-99', 'camp-babies'])).toEqual([`${CAMP_99_STEP} KEEP_BONES=1 AFTER_BONES=babies`]);
+        expect(() => camp(['camp-babies'])).toThrow('camp-99');
+        // A trip that stops hurt on its way home stands in a town: the step plays once more, and its first act is the bank.
+        const spec = planRowSpec('ranged-dragons', loadIronmanAccountOrder('HardRockCafe')!, ['camp-99', 'ecto-bones', 'camp-babies']) as { steps: RowStep[] };
+        const step = spec.steps.find(s => s.text.includes('ranged-dragons.ts'))!;
+        expect([afterFailure(step, 1), afterFailure(step, 2)]).toEqual(['again', 'stop']);
+        // No order plays it: whole routes do not show the gain of the camp bench (research/combat-measure.md).
+        for (const name of ['$next', 'NextSafe', 'NextQuests', 'Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(name)).not.toContain('camp-babies');
+    });
+
     const NEXT = loadIronmanAccountOrder('HardRockCafe')!, BASE = loadIronmanAccountOrder('HaggisNew')!;
     /** The quest points at the end of `row` when `plan`, an order without cuts of its own, plays these cuts. */
     const qpAfter = (cuts: string[], row: string, plan = BASE) => {
