@@ -136,7 +136,7 @@ export const needsWorldRoute = (
 
 // The %mcannon stage that the journal shows (mcannon_journal.rs2), and whether the step of that stage is done: the six
 // railings fixed at 1, the remains held at 2. Stages 6 and 7 share one line and read as 6. Benches:
-// extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5, extra:dwarfcannon-resume-7 and extra:dwarfcannon-resume-7-fixed.
+// extra:dwarfcannon-resume-1 (from Lumbridge), extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5, extra:dwarfcannon-resume-7 and extra:dwarfcannon-resume-7-fixed.
 export type DwarfCannonJournal = { stage: number; done: boolean };
 export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined {
     const text = journalText(body);
@@ -459,6 +459,9 @@ try {
     const OK_RAIL = /replace the railing with no problems|already fixed this railing/i;
     const FAIL_RAIL = /fail and cut yourself/i;
     const SEARCH = /you search the railing/i;
+    // A run that goes on after a death stands far away, and a click on a railing out of view does nothing. The server asks
+    // for no railing in the pack (railings.rs2 mcannon_fix_broken_railing).
+    if (FROM === 1 && !stepDone && !near(LAWGOF.x, LAWGOF.z, 25)) await walk('to the railings', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
     for (const r of FROM < 2 && !(FROM === 1 && stepDone) ? RAILINGS : []) {
         const ok0 = msgCount(OK_RAIL);
         const fixed = () => msgCount(OK_RAIL) > ok0;
