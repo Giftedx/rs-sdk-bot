@@ -203,7 +203,15 @@ test('the Quest Points board closes at the routed points, and the late points st
   expect(split.relogAccounting!.questTransition!.playtime).toBe(20);
   expect(split.relogAccounting!.questPublication.relogs).toBe(1);
 
-  // The stamp keeps the last change only: with the late quests in the same stage the board has a range and no exact tick.
+  // With the late quests in the same stage, the change that reached the routed points closes the board.
+  const exact = scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [
+    stamp(144, 145, 10, 0), stamp(145, board.qp, 25, 1), stamp(board.qp, late.qp - 1, 35, 1)] } }], cuts);
+  expect(exact.score).toBe(base + 25);
+  expect(exact.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+  for (const wrong of [stamp(145, board.qp, 15, 1), stamp(145, board.qp, 46, 1), stamp(145, board.qp, 25, 2)]) {
+    expect(() => scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [wrong] } }], cuts)).toThrow(/QP/);
+  }
+  // An old trace keeps the last change only, so the board has a range and no exact tick.
   const joined = scoreBoards(clocks, [first, last], cuts);
   expect(joined.score).toBeNull();
   expect(joined.questRange).toEqual([16, 44]);
