@@ -27,11 +27,9 @@ const ARCHAEOLOGIST: Spot = { x: 3178, z: 3042 };
 const TERRY: Spot = { x: 3355, z: 3334 };
 const BARTENDER: Spot = { x: 3159, z: 2980 };
 // Goods that lie beside the way: a tray of the Digsite gives charcoal in one search of eleven (area_digsite.rs2 specimen_tray)
-// to who has a sample jar, the spice stall of East Ardougne gives spice each time, and Dunstan spikes climbing boots for an iron bar.
+// to who has a sample jar, the spice seller of East Ardougne has one spice, and Dunstan spikes climbing boots for an iron bar.
 const JAR_CUPBOARD = { x: 3354, z: 3332, stand: { x: 3355, z: 3333, tol: 1 } };
 const SPECIMEN_TRAY: Fixed = { id: 2375, x: 3353, z: 3386 };
-const SPICE_STALL = { id: 2564, spots: [{ x: 2658, z: 3297 }] };
-const BAKER_STALL = { id: 2561, spots: [{ x: 2667, z: 3310 }, { x: 2655, z: 3311 }] };
 const MASK_CUPBOARD = { x: 2574, z: 3334 };
 const LOGS = 1511;
 const SMITHY_DOOR = { x: 2921, z: 3571 };
@@ -87,6 +85,9 @@ const LADDERS: readonly (Fixed & { level: number; z0: number; z1: number })[] = 
     { id: 6499, x: 2846, z: 4973, level: 2, z0: 4900, z1: 5000 }, { id: 6500, x: 2784, z: 4941, level: 1, z0: 4900, z1: 5000 },
 ];
 const HALL_DOOR: Fixed = { id: 6553, x: 3234, z: 9324 };
+// The way to the hall turns at x 3260. A scene that loaded in the west of the floor ends at x 3255, so the client finds no way to the
+// door until it loads again near this tile.
+const HALL_WAY = { x: 3246, z: 9333 };
 
 const NPC = {
     archaeologist: /^archaeologist$/i, terry: /^archaeological expert$/i, bartender: /^bartender$/i, eblis: /^(eblis|fourdiamonds_elder2?)$/i,
@@ -260,7 +261,7 @@ try {
     interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
-        let casts = 0, blow = -9, gone = 0, lastCast = q.T();
+        let casts = 0, blow = -9, gone = 0, lastCast = q.T(), stood = false;
         try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
@@ -270,7 +271,9 @@ try {
             if (f.guard) protect(f.guard(n));
             await drinkPrayer();
             if (q.T() - lastCast > 25 && n) { lastCast = q.T(); note('STALL', { foe: f.label, me: [x(), z()], n: [n.name, n.x, n.z, n.hp, n.distance], attackers: attackers().map(a => `${a.name}@${a.x},${a.z}`) }); }
-            if (f.stand && !at(f.stand)) { await q.s.direct({ type: 'walkTo', x: f.stand.x, z: f.stand.z, running: true, reason: 'SDK' }); await q.waitTicks(1); continue; }
+            // A cast can take the player off his tile to a line of sight. He casts there, and goes back while the next spell waits.
+            stood ||= !f.stand || at(f.stand);
+            if (f.stand && !at(f.stand) && (!stood || q.T() < castReady)) { await q.s.direct({ type: 'walkTo', x: f.stand.x, z: f.stand.z, running: true, reason: 'SDK' }); await q.waitTicks(1); continue; }
             if (q.dialogOpen()) { await shut(); continue; }
             if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
             if (!n || n.hp === 0) { await q.waitTicks(1); continue; }
@@ -299,7 +302,8 @@ try {
             await q.talk(label, re, pats, () => ok() || !!attacker(), { x: spot.x, z: spot.z }, max, true);
         }
         if (!ok()) await q.fail(`talk ${label} gave nothing`);
-        await pages(() => true, 40, pats);
+        // Some people go back to their menu when all is done.
+        await pages(() => true, 40, [...pats, /^Nothing, thanks/i]);
     };
 
     // ---- Bank stops.
@@ -389,18 +393,17 @@ try {
         }
         note('CHARCOAL', { searches, got: held(ITEM.charcoal), ticks: q.T() - t0 });
     };
-    const steal = async (label: string, stall: { id: number; spots: readonly Spot[] }, got: () => boolean) => {
-        await go(label, { ...stall.spots[0]!, tol: 3 });
-        await q.step(label, async () => {
-            await clearAttackers();
-            const l = q.findLoc((k: any) => k.id === stall.id && stall.spots.some(p => k.x === p.x && k.z === p.z));
-            return l ? q.opLoc(l, q.opIndex(l, /steal/i)) : q.waitTicks(3);
-        }, got, 6, 40);
-    };
     const wantsSpice = () => state().blood < BLOOD.dessousDead && !owned(ITEM.spice) && !POT_IDS.some(id => owned(id) > 0 && potStep(i => i === id ? 1 : 0) === 'pour');
-    const spice = async () => { if (wantsSpice()) await steal('spice stall', SPICE_STALL, () => held(ITEM.spice) > 0); };
+    // The two merchants sell what a thief could take: a guard within five tiles attacks at each try, and a fight shuts the stall for ten ticks.
+    const buy = async (label: string, spot: Spot, seller: RegExp, id: number, pattern: RegExp) => {
+        await go(label, { ...spot, tol: 3 });
+        for (let k = 0; k < 4 && !held(id); k++) { await clearAttackers(); await buyFromNpcShop(p, seller, [{ id, pattern, wantTotal: 1 }]); }
+        if (!held(id)) await q.fail(`${label} sold nothing`);
+    };
+    const spice = async () => { if (wantsSpice()) await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i); };
     // East Ardougne has four of the small goods. A fire at the market burns out while the account fetches the gas mask that the
-    // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a stolen cake is the treat of the troll child.
+    // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a cake is the treat of the troll child. The ashes lie
+    // there from 100 to 199 ticks after the fire, for 100 ticks: the far errand comes first.
     const market = async () => {
         const mask = !state().fareedDead && !MASKS.some(id => owned(id) > 0), sweet = state().ice < ICE.treat && !SWEETS.some(id => owned(id) > 0);
         const ash = state().stage <= TREASURE.ingredients && ingredientsLeft(state()).some(n => n.id === ITEM.ashes) && !owned(ITEM.ashes);
@@ -410,8 +413,6 @@ try {
         await go('market of Ardougne', { x: 2662, z: 3305, tol: 2 });
         const fire = ash ? await lightFire(q.s, () => false) : undefined;
         if (ash && !fire) await q.fail('no fire for the ashes');
-        if (sweet) await steal('baker stall', BAKER_STALL, () => SWEETS.some(id => held(id) > 0));
-        await spice();
         if (mask) {
             await go('house of Alrena', { x: 2574, z: 3333, tol: 0 });
             await q.step('gas mask', async () => {
@@ -422,6 +423,8 @@ try {
             }, () => held(ITEM.gasMask) > 0, 2, 10);
             await shut();
         }
+        if (sweet) await buy('baker', { x: 2664, z: 3311 }, /^baker$/i, ITEM.cake, /^cake$/i);
+        await spice();
         if (fire && !await takeAshes(q.s, fire, () => false)) await q.fail('no ashes');
         note('MARKET', { mask, sweet, ash, ticks: q.T() - t0 });
     };
@@ -851,19 +854,11 @@ try {
             const azz = q.npc(NPC.azzanadra);
             protect(attacker() ? PROTECT.melee : undefined);
             await drinkPrayer();
-            // The open lid of a sarcophagus is a wall for ten ticks (dt_pyramid_traps.rs2), and a mummy comes out of it.
-            if (still === 6) note('PYRAMID_STILL', { me: here, foes: attackers().map(a => `${a.name}@${a.x},${a.z}`), locs: ((q.st()?.nearbyLocs ?? []) as any[]).filter(l => q.cheb(l.x, l.z) <= 2).map(l => `${l.id}@${l.x},${l.z}`).slice(0, 12) });
-            if (still >= 6 && still % 6 === 0) {
-                const [dx, dz] = ([[0, -2], [-2, 0], [0, 2], [2, 0]] as const)[(still / 6 - 1) % 4]!;
-                await q.s.direct({ type: 'walkTo', x: x() + dx, z: z() + dz, running: true, reason: 'SDK' });
-                await q.waitTicks(2);
-                continue;
-            }
             if (!moving && still % 3 === 1) {
                 const ladder = LADDERS.find(l => l.level === q.lvl() && z() >= l.z0 && z() <= l.z1);
                 if (ladder) await q.opLoc(ladder, 1);
                 else if (azz && z() < 9324 && z() > 9309 && azz.reachable !== false) await q.talkTo(azz);
-                else await q.opLoc(HALL_DOOR, 1);
+                else if (((await q.opLoc(HALL_DOOR, 1)) as any)?.data?.routed === false) await q.s.direct({ type: 'walkTo', ...HALL_WAY, running: true, reason: 'SDK' });
             }
             await q.waitTicks(1);
         }
