@@ -1074,6 +1074,18 @@ export async function endFledLogin(s: Session, logout: () => Promise<void>, floo
     return true;
 }
 
+/** The new tries of the quest steps of one row after a flee. */
+export const FLED_TRIES = 2;
+/**
+ * True when a quest step ended because the hitpoint floor or the flee guard took the account out of a fight. The account is
+ * alive in a town, and the quest goes on from its journal, so the step runs again on a new login. `escaping` is a floor
+ * that still holds the login: the step then ends with any text, for example a walk that the floor refused. Haunted Mine
+ * has its own steps (treusRetrySteps).
+ */
+export const fledAgain = (text: string, result: string, escaping: boolean, tries: number): boolean =>
+    tries < FLED_TRIES && text.startsWith('scripts/aio-quester.ts') && sweepQuestName(text) !== 'hauntedmine'
+    && !/\bdied\b(?!=false)/.test(result) && (escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b/.test(result));
+
 /** The new tries of Haunted Mine in one row after a lost Treus fight. */
 export const TREUS_RETRIES = 2;
 /**
@@ -2387,7 +2399,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     };
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
-    let treusTries = 0;
+    let treusTries = 0, fledTries = 0;
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2448,6 +2460,18 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             await runStep(retry.prep);
             if (retry.meals) await runStep(retry.meals);
             return runStep(text, step, false, attempt);
+        }
+        const out = activeEnded ? null : activeSession;
+        if (!stepResultOk(step, result) && fledAgain(text, result, !!(out && hpFloorOf(out)?.escaping()), fledTries)) {
+            fledTries++;
+            emit(`PLAN_ROW_FLED_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: fledTries })}`);
+            if (out && await endFledLogin(out, () => settleForOfflineWait(ctx, out, stage.id))) {
+                activeSession = null;
+                activeEnded = false;
+            }
+            const meals = healStep(view());
+            if (meals) await runStep(meals);
+            return runStep(text, step, repaired, attempt);
         }
         const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {

@@ -2813,9 +2813,10 @@ export async function soloRestockE(q: QuestPrepHandle, walkOut: () => Promise<vo
     const line = (q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? 99) + LEGENDS_FINAL_HEAL;
     const short = () => q.hp() + q.inv().reduce((n, i) => n + (foodTotalHeal(i.id) ?? 0) * i.count, 0) < line;
     if (foodHave >= 10 && carried.doses && carried.covered && !short()) return;
-    // The altar is on the mainland. A trip to it casts the teleport in the jungle and uses the bank beside the altar.
-    const known = bankCounts(q.s);
-    const direct = !summonPrayer(q, 'final', id => q.cnt(id) + (known[id] ?? 0)).covered
+    // The altar is on the mainland. A trip to it casts the teleport in the jungle and uses the bank beside the altar. A hurt
+    // account casts too: the way to Shilo Village goes past the jungle and its Undead Ones.
+    const known = bankCounts(q.s), hurt = q.hp() < (q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? 99) * 0.6;
+    const direct = (hurt || !summonPrayer(q, 'final', id => q.cnt(id) + (known[id] ?? 0)).covered)
         && await leaveKaramjaForAltar(q, { reserveSegELaw: true }) !== null;
     if (!direct) {
         await walkOut();

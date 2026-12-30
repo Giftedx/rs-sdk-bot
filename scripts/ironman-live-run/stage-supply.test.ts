@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, TREUS_RETRIES, treusRetrySteps, type AccountView } from './plan-row-live';
+import { fledAgain, FLED_TRIES, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, TREUS_RETRIES, treusRetrySteps, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -426,6 +426,21 @@ test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
     }
     expect(treusRetrySteps(sweep, 'RESULT fail worker finished: died', 0, low)).toBeNull();
     expect(treusRetrySteps(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', 0, low)).toBeNull();
+});
+
+test('a quest step runs again after a flee, at most twice in a row, and never after a death', () => {
+    const legends = 'scripts/aio-quester.ts legends solo LEG_SOLO=1';
+    // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
+    const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
+    const walk = 'RESULT fail walk out final belt: quest corridor exhausted bounded retries; the routed walk to its start did not arrive';
+    expect(fledAgain(legends, floor, false, 0)).toBe(true);
+    expect(fledAgain(legends, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toBe(true);
+    expect(fledAgain(legends, walk, true, 0)).toBe(true);
+    expect(fledAgain(legends, walk, false, 0)).toBe(false);
+    expect(fledAgain(legends, floor, false, FLED_TRIES)).toBe(false);
+    expect(fledAgain(legends, 'RESULT fail worker finished: died', true, 0)).toBe(false);
+    expect(fledAgain('scripts/aio-quester.ts sweep hauntedmine', floor, false, 0)).toBe(false);
+    expect(fledAgain('scripts/slayer.ts', floor, false, 0)).toBe(false);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {
