@@ -193,6 +193,22 @@ test('recovery: a walk that does not arrive ends it', async () => {
     expect(await result).toMatch(/^DEATH_RECOVERY skip-walk .* reason=no route$/);
 });
 
+test('recovery: a walk that never answers ends when the goods are out of reach', async () => {
+    const w = world({ from: { x: 3200, z: 3218 } });
+    const result = recoverDeath(w.s, death(0), { walk: () => new Promise(() => {}), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    for (let i = 0; i < 300 && !w.lines.length; i++) { await w.run(1); await Bun.sleep(0); }
+    expect(w.lines.length).toBe(1);
+    expect(await result).toMatch(/^DEATH_RECOVERY skip-walk .* reason=aborted /);
+});
+
+test('recovery: a walk to Aubury that never answers ends too', async () => {
+    const w = world();
+    const result = recoverDeath(w.s, { ...death(0), at: { x: 2890, z: 4847, level: 0 } }, { walk: () => new Promise(() => {}), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    for (let i = 0; i < 300 && !w.lines.length; i++) { await w.run(1); await Bun.sleep(0); }
+    expect(w.lines.length).toBe(1);
+    expect(await result).toMatch(/^DEATH_RECOVERY skip-walk .* reason=aborted /);
+});
+
 test('exclusive: the work passes, eating passes, every other script action waits and then fails', async () => {
     let t = 0;
     const listeners = new Set<() => void>(), sent: any[] = [];

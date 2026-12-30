@@ -33,6 +33,8 @@ export interface OpenBotOptions {
     // writes no alert. Each other death of a live account still writes one.
     plannedDeath?: (at: { x: number; z: number; level: number }) => boolean;
     onSessionEnd?: (s: Session, detail: string) => Promise<unknown>;
+    /** False for a script with an own `onStop` that plays on after a stop: no forced logout follows (settle.ts stopGuard). */
+    stopLimit?: boolean;
     record?: BotRecord;
     trade?: Parameters<typeof connectInProcess>[0]['trade'];
     allowTradePartners?: readonly string[];

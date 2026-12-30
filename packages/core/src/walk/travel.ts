@@ -497,7 +497,8 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             const laws = () => ((st()?.inventory ?? []) as { id: number; count: number }[]).reduce((n, i) => n + (i.id === itemIdOf('lawrune') ? i.count : 0), 0);
             const held = laws(), sent = s.tick();
             await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
-            await waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 });
+            // A wait after an abort never ends (ticks.ts), and the weapon would stay in the pack.
+            if (!stop()) await waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 });
         } finally {
             // Also after an abort: a caller can stop its walk on the landing tick (slayer-training.ts pastWest), and a troll kill
             // takes 84 ticks with the staff against 36 with the scimitar.

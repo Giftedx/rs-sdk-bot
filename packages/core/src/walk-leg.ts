@@ -19,6 +19,14 @@ export function withoutReserveCounts(a: Account, reserve: Readonly<Record<string
 }
 
 /**
+ * The part of a walk's own reserve that the pack holds at its start. A reserve for more than that would also hold back
+ * what the walk takes from a bank for its own cast (castAccount): the cast is refused and the rune fills a slot.
+ */
+export function heldReserve(reserve: Readonly<Record<string, number>>, counts: Readonly<Record<string, number>> = {}): Record<string, number> {
+    return Object.fromEntries(Object.entries(reserve).map(([name, want]) => [name, Math.min(want, counts[name] ?? 0)] as const).filter(([, n]) => n > 0));
+}
+
+/**
  * WALK_RESERVE_COUNTS=<item name>:<count>,...: stock that a later row needs, which every walk in this process keeps
  * (plan-row-live.ts sets it, e.g. the Telekinetic Grab laws of the glass row). Added to the walk's own reserve.
  */
@@ -89,8 +97,10 @@ export const cheb = (a: Tile, b: { worldX: number; worldZ: number }) => Math.max
 // Runs one leg's bot.* call inside its own SDK execution context (sdk/execution-context.ts). The context's
 // signal fires when the leg's outcome is decided or the caller aborts (reflex), so a long bot.walkTo stops
 // instead of fighting the flee walk.
-export async function cancellable(opts: WalkOptions, leg: (send: (f: () => Promise<unknown>) => () => Promise<unknown>, signal: AbortSignal) => Promise<Outcome>): Promise<Outcome> {
-    const ac = new AbortController();
+// A wait that starts after the abort never ends (ticks.ts), so the leg can stay pending for good: an abort in the tick of a
+// teleport click held a login online. The scope therefore ends with the abort, after the leg had its turn to answer.
+export async function cancellable(s: Pick<TickSource, 'tick'>, opts: WalkOptions, leg: (send: (f: () => Promise<unknown>) => () => Promise<unknown>, signal: AbortSignal) => Promise<Outcome>): Promise<Outcome> {
+    const ac = new AbortController(), start = s.tick();
     const parent = executionContext.getStore();
     const parents = [...new Set([opts.signal, parent?.signal].filter((s): s is AbortSignal => !!s))];
     const listeners = parents.map(signal => {
@@ -100,7 +110,12 @@ export async function cancellable(opts: WalkOptions, leg: (send: (f: () => Promi
     });
     const wrap = (f: () => Promise<unknown>) => () => executionContext.run({ ...parent, signal: ac.signal }, f).catch(e => ({ success: false, message: String(e) }));
     try {
-        return await executionContext.run({ ...parent, signal: ac.signal }, () => leg(wrap, ac.signal));
+        const run = executionContext.run({ ...parent, signal: ac.signal }, () => leg(wrap, ac.signal));
+        const cut = new Promise<Outcome>(resolve => {
+            const end = () => setImmediate(() => resolve({ ok: false, reason: 'aborted', detail: String(ac.signal.reason ?? 'aborted'), ticks: s.tick() - start }));
+            if (ac.signal.aborted) end(); else ac.signal.addEventListener('abort', end, { once: true });
+        });
+        return await Promise.race([run, cut]);
     } finally {
         for (const off of listeners) off();
         if (!ac.signal.aborted) ac.abort('leg done');
@@ -109,7 +124,7 @@ export async function cancellable(opts: WalkOptions, leg: (send: (f: () => Promi
 
 /** Walks one bounded single-plane leg inside its own cancellable execution context. */
 export function walkLeg(s: Walker, to: Tile, opts: WalkOptions,tolerance:number): Promise<Outcome> {
-    return cancellable(opts, (wrap, signal) => walkLegInner(s, to, { ...opts, signal }, wrap,tolerance));
+    return cancellable(s, opts, (wrap, signal) => walkLegInner(s, to, { ...opts, signal }, wrap,tolerance));
 }
 
 function walkLegInner(s: Walker, to: Tile, opts: WalkOptions, wrap: (f: () => Promise<unknown>) => () => Promise<unknown>,tolerance:number): Promise<Outcome> {

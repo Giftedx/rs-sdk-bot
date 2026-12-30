@@ -37,7 +37,9 @@ import {
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
+    legendsOrbKeep,
     legendsOrbSpell,
+    legendsRunesShort,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
@@ -539,14 +541,23 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
 
     test('a death that took the lockpick, the bowl or the wall runes names them, and the kit then has the parts of a bowl', () => {
         const count = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
-        const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1 };
+        const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.water]: 30 };
         expect(legendsTrialGoodsLost('C', count(all))).toBeNull();
         expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bar]: 2 }))).toBeNull();
-        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, orb: true, soul: 1, mind: 1 });
-        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1 }))).toEqual({ lockpick: true, bars: 0, orb: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, orb: true, charge: false, soul: 1, mind: 1 });
+        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30 }), 60)).toEqual({ lockpick: true, bars: 0, orb: false, charge: false, soul: 0, mind: 0 });
         // The magic gate takes the orb, so a lost one alone counts for the caves.
-        const noOrb = count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1 });
-        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, orb: true, soul: 0, mind: 0 });
+        const noOrb = count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.water]: 30 });
+        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, orb: true, charge: false, soul: 0, mind: 0 });
+        // Two Ardougne teleports took water runes, and the gate then answered "You do not have enough Water Runes".
+        const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
+        expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
+        expect(legendsOrbKeep(spent, 56).size).toBe(0);
+        // A death took 25 air runes, and the last kit then had no teleport out of the jungle.
+        expect(legendsRunesShort(count({ [LEGENDS_ITEMS.water]: 39, [LEGENDS_ITEMS.air]: 6 }))).toEqual({ water: 5, air: 39 });
+        expect(legendsRunesShort(() => 60)).toEqual({ water: 0, air: 0 });
+        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, orb: false, charge: true, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('B', spent)).toBeNull();
         expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();
         const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
@@ -2090,6 +2101,11 @@ describe('Legends prep route & altar optimizations', () => {
         const landedCam = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
         expect(landedCam).toBe('camelot');
         expect(castComps).toEqual([ardyComp, componentId('magic:camelot_teleport')]);
+        // The keep of the quest and the reserve are the same 30 runes, so 32 pay for the teleport.
+        pos = { worldX: 2853, worldZ: 2956 };
+        waterCount = 32;
+        const keeps = { ...q, keptForQuest: () => legendsOrbKeep(q.cnt, 56) };
+        expect(await leaveKaramjaForAltar(keeps as any, { waterReserve: 30, reserveSegELaw: true })).toBe('ardougne');
     });
 
     test('deferred Obli Shilo buy fits segA loadout alongside notes+machete and segE altarTrip carries 2 waters in 27 slots', () => {

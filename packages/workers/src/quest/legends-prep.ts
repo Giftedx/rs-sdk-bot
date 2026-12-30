@@ -74,6 +74,8 @@ import {
     type LegendsSummon,
     guildLawTarget,
     LEGENDS_ORB_RUNES,
+    legendsOrbKeep,
+    legendsRunesShort,
     legendsOrbSpell,
     legendsArdougneGemShopPlan,
     LEGENDS_ARDY_GEM_SHOP_ITEMS,
@@ -654,6 +656,22 @@ const LUNDAIL_RESTOCK_TICKS = 300;
 /** The logged-out wait in the cellar for the laws below `min`, or 0. No Wilderness zone holds the cellar, so no player attacks there. */
 export const lundailLawWait = (owned: number, min: number | undefined): number =>
     Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_RESTOCK_TICKS);
+/** The accounts whose nature wait ended in this row (lundailHeldWait). */
+const heldWaitEnded = new Set<string>();
+/**
+ * The logged-out wait after a purchase that emptied the nature shelf with `short` natures still to buy, or 0 to go on. One nature decides
+ * whether a Superheat row casts or walks to the furnace, so each one pays for the look. No wait when the `coins` of the account ended
+ * before the shelf, or when another player buys the restock. A wait that ended does not start again in the row: the players of the
+ * Wilderness course can send the trip back into the cellar.
+ */
+export function lundailHeldWait(name: string, o: { short: number; found: number | undefined; bought: number; coins: number; maxTicks: number | undefined }): number {
+    if (!o.maxTicks || o.short < 1 || o.found === undefined || heldWaitEnded.has(name)) return 0;
+    // A purchase below the count of the look is an empty purse, or a player who bought in between.
+    if (o.bought < o.found && o.coins < mostShopPrice(LUNDAIL_SHELF[NATURE_RUNE]!.cost)) return 0;
+    const ticks = restockWait(`${name}:lundail-held`, { missing: o.short, found: o.found, left: 0, every: LUNDAIL_RESTOCK_TICKS, maxTicks: o.maxTicks, least: 1 });
+    if (!ticks) heldWaitEnded.add(name);
+    return ticks;
+}
 /** The laws that pay for one look: the next law shops of the row take about 700 ticks for 91 laws, and a look takes 43. */
 const LAW_LOOK_LEAST = 8;
 /**
@@ -674,10 +692,12 @@ export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
  * LUNDAIL_COIN_SPARE (lundailCoinNeed), at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
  * add to it. The trip crosses Wilderness level 56, where a death drops the coins: the old take of 1,500 plus 100 a rune
  * withdrew HaggisIron's whole 8,950-coin bank for a teleport float of about 2,000 coins.
+ * `thin`: the shelf holds little more than the missing runes, so each line has the coins of the price cap.
  */
-export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[]): number {
+export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[], thin = false): number {
     const need = lundailCoinNeed(lines);
     if (need <= 0) return 0;
+    if (thin) return Math.min(bankCoins, lines.reduce((n, l) => n + Math.max(0, l.short) * mostShopPrice(LUNDAIL_SHELF[l.id]?.cost ?? 0), 0));
     // Five runs share the law shelf. Live HaggisBTW asked for 86 laws, found 95 on the shelf and had coins for 53. A rich
     // bank carries up to a third of its coins for laws at the price cap; what the buy leaves goes back to the bank.
     const laws = lines.reduce((n, l) => n + (l.id === LEGENDS_ITEMS.law ? Math.max(0, l.short) : 0), 0);
@@ -1050,6 +1070,8 @@ export interface AcquireLundailOptions {
     minLaws?: number;
     /** The most ticks to wait logged out in the cellar for the natures of selfFundAlch, and then for the laws below minLaws (lundailLawLook). */
     natureWait?: number;
+    /** The most ticks to wait logged out in the cellar for the natures of `extra` that the shelf lacked at the purchase (lundailHeldWait). */
+    heldWait?: number;
     /** The trip opens the shop, prints its shelf, buys nothing and leaves. */
     look?: (shelf: { id: number; count: number }[]) => void;
     /** Players who can attack hold the trip on the safe side of a lever. */
@@ -1122,7 +1144,7 @@ export async function acquireCosmicRunes(
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
             ...(needLaw + exitLaws > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws + exitLaws }] : []),
             ...extraShort,
-        ]));
+        ], here && !!opts.heldWait));
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: coinTake },
         ...(slash!.worn ? [] : [{ id: slashId, amount: 1 }]),
@@ -1159,13 +1181,14 @@ export async function acquireCosmicRunes(
         await pullArdyLever(q);
         await lundailWayIn(q, slashId);
     }
+    const shelfSeen = new Map<number, number>();
     const buyRunes = (extras: typeof extraShort) => buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...lundailBuyOrder(
             needLaw + exitLaws > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw + exitLaws) }] : [],
             extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}), ...(e.first ? { first: e.first } : {}) })),
         ),
-    ]);
+    ], { onShelf: (id, count) => shelfSeen.set(id, count) });
     const ownedLaws = () => Math.max(0, (bank[LEGENDS_ITEMS.law] ?? 0) - (useArdyTele ? 2 : 0)) + q.cnt(LEGENDS_ITEMS.law);
     const awaitLaws = async (extras: typeof extraShort) => {
         if (!opts.natureWait || ownedLaws() >= (opts.minLaws ?? 0)) return;
@@ -1278,7 +1301,12 @@ export async function acquireCosmicRunes(
         if (opts.look) opts.look(await lookAtNpcShop(q, /^lundail$/i));
         else {
             await awaitLaws(extraShort);
+            const natures = q.cnt(NATURE_RUNE);
             await buyRunes(extraShort);
+            const want = extraShort.find((e) => e.id === NATURE_RUNE)?.short ?? 0, bought = q.cnt(NATURE_RUNE) - natures, found = shelfSeen.get(NATURE_RUNE);
+            const held = lundailHeldWait(q.s.name, { short: want - bought, found, bought, coins: q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) - coinTake, maxTicks: opts.heldWait });
+            // The laws come back in the same wait.
+            if (held) await q.fail(`Lundail's nature shelf is drained: found ${found}, ${want - bought} missing ${shelfText('natures')} (${waitRestockText(Math.max(held, here ? 0 : lundailLawWait(ownedLaws(), opts.minLaws)))})`);
         }
         const laws = ownedLaws(), wait = here || opts.natureWait ? 0 : lundailLawWait(laws, opts.minLaws);
         if (wait) await q.fail(`Lundail's law shelf is drained: ${laws} laws of ${opts.minLaws} (${waitOfflineText(wait)})`);
@@ -2644,7 +2672,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
     let bank = bankCounts(q.s);
     // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
     if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || q.s.sdk.getEquipment().some(e => e.id === id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
-    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0));
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
     // The pack is empty before the gear comes off, so each worn piece has a slot.
@@ -2672,10 +2700,11 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
         ]);
         await closeBankChecked(q);
         if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
-        await acquireLockpickAndMagicGuild(q, lost.soul, 0, lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        const runes = legendsRunesShort(id => bank[id] ?? 0);
+        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, 0, 0, runes.air, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
-    if (lost.orb) {
+    if (lost.orb || lost.charge) {
         await depositAllExcept(q, new Set());
         await orbAgain(q, bankCounts(q.s));
     }
@@ -2879,11 +2908,11 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
-/** Makes a second orb, with the runes of its charge, from an open bank. The bank is open again after it. */
+/** Makes a second orb when the bank has none, and buys the runes of its charge when they are short, from an open bank. The bank is open again after it. */
 async function orbAgain(q: QuestPrepHandle, bank: Record<number, number>): Promise<Record<number, number>> {
     const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
     console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
-    await acquireUnpoweredOrb(q, bank);
+    if (!bank[LEGENDS_ITEMS.orb]) await acquireUnpoweredOrb(q, bank);
     bank = await openBankChecked(q, 'legends gear bank');
     if (!spell) {
         await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
@@ -2942,6 +2971,8 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
 // The first summon drains 90% of base Prayer. Recharge before the crystal caves while the ship fare and teleport
 // runes are available, then stop at Brimhaven dock (skipping Hajedy + Shilo exit) to walk directly to Palm -> Vine.
 export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boolean> {
+    // Each walk of this trip can cast a teleport of its own, not only the first one.
+    q.keepForQuest?.(legendsOrbKeep(q.cnt, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1));
     const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     const points = q.st()?.prayers?.prayerPoints ?? 0;
     const water = summonPrayer(q, 'water');
@@ -3024,7 +3055,7 @@ export async function leaveKaramjaForAltar(
     if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950) return null;
     const choice = chooseLegendsAltarTeleport({
         freeLaws: q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law),
-        freeWaters: q.cnt(LEGENDS_ITEMS.water) - kept(LEGENDS_ITEMS.water) - (opts.waterReserve ?? 0),
+        freeWaters: q.cnt(LEGENDS_ITEMS.water) - Math.max(kept(LEGENDS_ITEMS.water), opts.waterReserve ?? 0),
         freeAirs: q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air),
         magicLevel: q.s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         plagueCityComplete: isQuestComplete(q, 'Plague City'),

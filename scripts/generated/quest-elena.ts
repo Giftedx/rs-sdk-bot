@@ -83,7 +83,10 @@ try {
     // The picture on the table (obj 1510) in the house east of the garden, behind the door loc_1530 at 2570,3333
     // and the inner door loc_1530 at 2574,3333 (maps/m40_52.jm2): with a door shut the pickup gets "I can't reach that!".
     // Jethick needs the picture at stage 10 (jethick.rs2:13-29): a resume up to stage 10 without it gets it again.
-    const pictureRun = from <= 1 || (from <= 10 && !q.has(ITEM.picture));
+    // Jethick sets stage 20 some pages before he gives the book (jethick.rs2:18-28). A resume at 20 without the book shows him
+    // the picture again: the Rehnison door opens at stage 20 only for the book (doors.rs2:102-117).
+    const noBook = from === 20 && !q.has(ITEM.book);
+    const pictureRun = from <= 1 || ((from <= 10 || noBook) && !q.has(ITEM.picture));
     if (pictureRun || maskRun) {
         await q.openDoor('house door', 2570, 3333);
         await q.walk('to inner door', [{ x: 2573, z: 3333, tol: 0 }]);
@@ -150,7 +153,7 @@ try {
     }
     if (from <= 27) {
         // 7. Jethick: the picture gives the book (20) (jethick.rs2:1-25).
-        if (from <= 10) {
+        if (from <= 10 || noBook) {
             await q.talk('jethick', /^jethick$/i, [/looking for a woman from east ardougne/i], () => q.has(ITEM.book), JETHICK, 60, true, JETHICK_PLAN);
             q.milestone(20);
         }
