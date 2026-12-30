@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { AL_KHARID_BANK, BRONZE_BAR_XP, FALADOR_EAST_BANK, bronzeBarsFor, ironOresFor, knifeKitGathers, superheatPrepBank, superheatStep, unlockOres } from './smith-unlock';
+import { AL_KHARID_BANK, BRONZE_BAR_XP, FALADOR_EAST_BANK, bronzeBarsFor, ironOresFor, knifeKitGathers, smithUnlock, superheatPrepBank, superheatStep, unlockOres } from './smith-unlock';
 
 test('the Falador unlock takes iron on the bronze trip without crowding out tin or the pickaxe', () => {
     const bronze: ReturnType<typeof unlockOres> = [{ id: 436, count: 12, how: 'mine' }, { id: 438, count: 12, how: 'mine' }];
@@ -113,4 +113,30 @@ test('superheatPrepBank picks the nearest reachable bank and teleports into Fala
         tile: FALADOR_EAST_BANK,
         teleportAfter: false,
     });
+});
+
+test('the bank is shut before the first Superheat cast, because the server refuses a cast while it is open', async () => {
+    // Bronze done, and the ores and runes in the pack beside the open bank: no walk to the mine shuts it before the casts.
+    let tick = 0, shutAt = Infinity;
+    const casts: { bankOpen: boolean }[] = [], listeners = new Set<() => void>(), end = Error('first cast');
+    const pack = [[1265, 1], [561, 2], [554, 8], [440, 1], [440, 1]].map(([id, count], slot) => ({ slot, id: id!, count: count!, name: '' }));
+    const open = () => tick < shutAt, skill = { level: 50, baseLevel: 50, experience: 0 };
+    const at = { ...FALADOR_EAST_BANK, worldX: FALADOR_EAST_BANK.x, worldZ: FALADOR_EAST_BANK.z, hp: 40, maxHp: 40, isDead: false, lifeId: 1 };
+    const s = {
+        account: 'Test', tick: () => tick, ended: new Promise(() => {}), onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({ tick, player: at, inventory: pack, equipment: [], nearbyNpcs: [], nearbyLocs: [], bank: { isOpen: open(), items: [] }, interface: { isOpen: open() } }),
+            getInventory: () => pack, getEquipment: () => [], getDialog: () => null, getSkill: () => skill, getSkillXp: (name: string) => name === 'Smithing' ? xpForLevel(15) : 0,
+        },
+        bot: { equipItem: async () => ({ success: true }) },
+        direct: async (action: { type: string }) => {
+            if (action.type === 'closeModal') shutAt = tick + 1;
+            if (action.type === 'spellOnItem') { casts.push({ bankOpen: open() }); throw end; }
+            return { success: true };
+        },
+    };
+    const clock = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    try { await expect(smithUnlock(s as never, { superheat: true })).rejects.toThrow('first cast'); } finally { clearInterval(clock); }
+    expect(casts.length).toBeGreaterThan(0);
+    expect(casts.filter(c => c.bankOpen)).toEqual([]);
 });

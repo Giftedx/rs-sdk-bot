@@ -1072,6 +1072,27 @@ describe('the row runner rules', () => {
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
     });
 
+    test('a run with few laws buys them at the Guild before the quests at the middle of the route', () => {
+        const [laws] = (PLAN_ROWS['qp-mid-skilling'] as { steps: RowStep[] }).steps;
+        const at = (n: number, magic = 66) => view({ skills: { Magic: xpForLevel(magic) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set(n ? [563] : []) });
+        const visits = (v: ReturnType<typeof at>) => laws!.text.startsWith('scripts/route/guild-runes.ts ') && stepDecision(laws!, v).run;
+        // An empty shelf at Lundail leaves the account under 12 laws. A normal purchase leaves 43.
+        expect([visits(at(0)), visits(at(11)), visits(at(12)), visits(at(43))]).toEqual([true, true, false, false]);
+        // The door of the Guild needs Magic 66.
+        expect(visits(at(0, 65))).toBe(false);
+        // The row has the coins of the visit before it starts.
+        const cost = (n: number) => purchaseCost('qp-mid-skilling', 1_000, { ...at(n), bankObserved: true, guildLaws: 22 });
+        expect(cost(43)).toBe(1_000);
+        expect(cost(0)).toBeGreaterThan(1_000 + 22 * 200);
+    });
+
+    test('the kills of a fighter step for one drop miss it in fewer than 1 of 100,000 runs', () => {
+        const drops = JSON.parse(readFileSync(new URL('../../knowledge/drops.json', import.meta.url), 'utf8')) as { trigger: string; rolls: { item: string; chance: number }[] }[];
+        const chance = drops.find(d => d.trigger === '_guard')!.rolls.find(r => r.item === 'body_talisman')!.chance;
+        const [guards] = (PLAN_ROWS['body-talisman'] as { steps: RowStep[] }).steps, kills = Number(/ardougne_guard .*MAX_KILLS=(\d+) "UNTIL_ITEM=body talisman"/.exec(guards!.text)?.[1]);
+        expect((1 - chance) ** kills).toBeLessThan(1 / 100_000);
+    });
+
     test('Heroes\' Quest starts with a second Guild visit when the laws ran out, and never inside the quest', () => {
         const [laws] = (PLAN_ROWS['heroes-quest'] as { steps: RowStep[] }).steps;
         expect(laws).toBe(HERO_LAW_STEP);

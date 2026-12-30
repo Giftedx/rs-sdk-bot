@@ -14,13 +14,13 @@ import type { StageTry } from '../scripts/ironman-live-run/stage-clock';
 
 export * from '../packages/core/src/fail-loops';
 
-export interface LedgerRow { pr: number; fault: string; foundBy: string; failure: string | null; check: string | null }
-/** The rows of the table of research/catch-ledger.md. A cell of `none` is null. `failure` is the text of the live failure, without its code marks. */
-export const ledgerRows = (text: string): LedgerRow[] => [...text.matchAll(/^\| #(\d+) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|\s*$/gm)]
-    .map(([, pr, fault, foundBy, failure, check]) => ({ pr: Number(pr), fault: fault!, foundBy: foundBy!, failure: failure === 'none' ? null : failure!.replaceAll('`', ''), check: check === 'none' ? null : check! }));
+export interface LedgerRow { pr: string; fault: string; foundBy: string; failure: string | null; check: string | null }
+/** The rows of the tables of research/catch-ledger.md. `pr` is `#<number>`, or the name of a branch with no pull request. A cell of `none` is null. `failure` is the text of the live failure, without its code marks. */
+export const ledgerRows = (text: string): LedgerRow[] => [...text.matchAll(/^\| (#\d+|`[^`]+`) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|\s*$/gm)]
+    .map(([, pr, fault, foundBy, failure, check]) => ({ pr: pr!.replaceAll('`', ''), fault: fault!, foundBy: foundBy!, failure: failure === 'none' ? null : failure!.replaceAll('`', ''), check: check === 'none' ? null : check! }));
 
 /** A merged change of worker code. `at` is its merge time, and `place` its place in the history of master, the newest first. */
-export interface Fix { pr: number; title: string; at: number; place: number; files: string[] }
+export interface Fix { pr: string; title: string; at: number; place: number; files: string[] }
 /** One stage try of a live run, with the place of the commit that its release first played at. */
 export interface LiveTry extends StageTry { stage: string; place: number }
 export type FixState = 'confirmed live' | 'pending' | 'not live yet' | 'back again';
@@ -69,7 +69,7 @@ async function printFixes(here: string, main: string): Promise<void> {
     const log = git(here, 'log', 'origin/master', '--first-parent', '-m', '-n', '400', '--format=%x00%H%x1f%ct%x1f%s%x1f%b%x1f', '--name-only') ?? '';
     const merged = log.split('\0').slice(1).map((part, place) => {
         const [id, at, title, body, files] = part.split('\x1f') as [string, string, string, string, string];
-        const merge = /^Merge pull request #(\d+)/.exec(title)?.[1], pr = Number(merge ?? /\(#(\d+)\)$/.exec(title)?.[1] ?? 0);
+        const merge = /^Merge pull request #(\d+)/.exec(title)?.[1], number = merge ?? /\(#(\d+)\)$/.exec(title)?.[1], pr = number ? `#${number}` : '';
         return { id, pr, title: merge ? body.trim().split('\n')[0]! : title.replace(/ \(#\d+\)$/, ''), at: Number(at) * 1000, place, files: files.trim().split('\n').filter(f => LIVE_CODE.test(f)) };
     });
     const oldest = merged.findLastIndex(m => rows.has(m.pr)), fixes = merged.slice(0, oldest + 1).filter(m => m.pr && (rows.has(m.pr) || m.files.length));
@@ -82,18 +82,25 @@ async function printFixes(here: string, main: string): Promise<void> {
     for (const f of fixes) {
         const own = rows.get(f.pr) ?? [];
         if (!own.length) { rest.push(f); continue; }
-        console.log(`#${f.pr} ${f.title}`);
+        console.log(`${f.pr} ${f.title}`);
         for (const r of own) {
             const { state, by } = fixState(f, r.failure, tries);
             states.push(state); faults.push(r);
             console.log(`  ${state}${by ? ` (${by})` : ''}: ${r.fault} Found by: ${r.foundBy}. Check: ${r.check ?? 'NONE'}`);
         }
     }
+    // A ledger row whose change is not on master: its repair is on an open pull request or a branch.
+    const known = new Set(fixes.map(f => f.pr)), open = [...rows].filter(([pr]) => !known.has(pr));
+    if (open.length) console.log('not merged:');
+    for (const [pr, own] of open) for (const r of own) {
+        states.push('pending'); faults.push(r);
+        console.log(`  ${pr} pending: ${r.fault} Found by: ${r.foundBy}. Check: ${r.check ?? 'NONE'}`);
+    }
     if (rest.length) console.log(`changes of worker code with no row in research/catch-ledger.md (add one when the change repairs a fault):`);
-    for (const f of rest) console.log(`  #${f.pr} ${fixState(f, null, tries).state === 'not live yet' ? 'not live yet' : 'live'}: ${f.title}`);
+    for (const f of rest) console.log(`  ${f.pr} ${fixState(f, null, tries).state === 'not live yet' ? 'not live yet' : 'live'}: ${f.title}`);
     const bare = faults.filter(r => !r.check), demand = faults.filter(r => r.check?.startsWith('bench ')), of = (s: FixState) => states.filter(x => x === s).length;
-    console.log(`faults ${faults.length}: ${of('confirmed live')} confirmed live, ${of('pending')} pending, ${of('not live yet')} not live yet, ${of('back again')} back again; ${faults.filter(r => r.foundBy === 'live').length} found by a live run`);
-    console.log(`checks: ${bare.length} faults have none${bare.length ? ` (${bare.map(r => `#${r.pr}`).join(', ')})` : ''}, and only a bench case on demand holds ${demand.length}${demand.length ? ` (${demand.map(r => `#${r.pr}`).join(', ')})` : ''}`);
+    console.log(`faults ${faults.length}: ${of('confirmed live')} confirmed live, ${of('pending')} pending (${open.reduce((n, [, own]) => n + own.length, 0)} not merged), ${of('not live yet')} not live yet, ${of('back again')} back again; ${faults.filter(r => r.foundBy === 'live').length} found by a live run`);
+    console.log(`checks: ${bare.length} fault${bare.length === 1 ? ' has' : 's have'} none${bare.length ? ` (${bare.map(r => r.pr).join(', ')})` : ''}, and only a bench case on demand holds ${demand.length}${demand.length ? ` (${demand.map(r => r.pr).join(', ')})` : ''}`);
 }
 
 if (import.meta.main) {

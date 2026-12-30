@@ -68,12 +68,15 @@ test('the state of a fix comes from the tries on a release that holds it', () =>
 
 test('each row of the catch ledger is read, and each test file that it names exists', () => {
     const text = readFileSync(join(import.meta.dir, '..', 'research', 'catch-ledger.md'), 'utf8'), rows = ledgerRows(text);
-    expect(rows).toHaveLength(text.split('\n').filter(l => l.startsWith('| #')).length);
-    expect(ledgerRows('| #12 | A fault. | live | `it failed` | none |')).toEqual([{ pr: 12, fault: 'A fault.', foundBy: 'live', failure: 'it failed', check: null }]);
+    expect(rows).toHaveLength(text.split('\n').filter(l => /^\| [#`]/.test(l)).length);
+    // The check of a change that is not merged comes with its merge.
+    const merged = ledgerRows(text.split('## Not merged')[0]!).length;
+    expect(ledgerRows('| #12 | A fault. | live | `it failed` | none |')).toEqual([{ pr: '#12', fault: 'A fault.', foundBy: 'live', failure: 'it failed', check: null }]);
     const files = new Set([...new Bun.Glob('{packages,scripts,tools}/**/*.test.ts').scanSync({ cwd: join(import.meta.dir, '..') })].map(f => basename(f)));
-    for (const r of rows) {
+    expect(ledgerRows('| `claude/x` | A fault. | review | none | `x.test.ts` |')[0]).toMatchObject({ pr: 'claude/x', failure: null });
+    for (const [i, r] of rows.entries()) {
         expect(['live', 'practice', 'review']).toContain(r.foundBy);
-        for (const [, name] of r.check?.matchAll(/`([^`]+\.test\.ts)`/g) ?? []) expect(files).toContain(name!);
+        if (i < merged) for (const [, name] of r.check?.matchAll(/`([^`]+\.test\.ts)`/g) ?? []) expect(files).toContain(name!);
         if (r.check) expect(r.check).toMatch(/^`[^`]+\.test\.ts`$|^bench `[^`]+`$/);
     }
 });
