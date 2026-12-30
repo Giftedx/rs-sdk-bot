@@ -1,12 +1,12 @@
 // Measures one bot host by its number of bots, then the death of a supervisor in play. For a clean Linux runner:
 //   gh workflow run CI --ref <branch> -f measure_script=scripts/measure/host-size.ts -f measure_args="4,8 3 250"
-// Arguments: the host sizes, the rounds, the ticks of each bot. Each round runs every size in turn on one practice server
+// Arguments: the host sizes, the rounds (0 runs only the supervisor part), the ticks of each bot. Each round runs every size in turn on one practice server
 // with the live tick of 400 ms. The bots pick the pockets of the Ardougne knights (preset goldfarm_knights).
 // HOST_SIZE lines hold the memory of the host process, its CPU time and the delay of its event loop. SUPERVISOR lines show
 // what stays after the supervisor of a run is killed, and how long the account waits for its next login.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { statusReadDirs } from '../../packages/core/src/practice-paths';
+import { statusDirForServer } from '../../packages/core/src/practice-paths';
 import { createBot } from '../../packages/practice/src/bots';
 import { applyPreset, PRESETS } from '../../packages/practice/src/presets';
 import { startStack } from '../../packages/practice/src/stack';
@@ -68,20 +68,21 @@ async function supervisorDeath(): Promise<void> {
     const preset = PRESETS.goldfarm_knights!;
     // Enough Hitpoints that the hitpoint floor does not end the run before the kill.
     await createBot(name); await applyPreset(name, { ...preset, skills: { ...preset.skills, Hitpoints: 70 } });
-    const sup = Bun.spawn(['bun', '--smol', 'packages/practice/src/supervise.ts', name, script, '0', ...JOB, 'TICKS=2000'], { env, stdout: Bun.file(log), stderr: Bun.file(`${log}.err`) });
-    const tickOf = () => Math.max(NO_TICK, ...statusReadDirs().map(d => { try { return Number(JSON.parse(readFileSync(join(d, `${name}.json`), 'utf8')).tick) || NO_TICK; } catch { return NO_TICK; } }));
+    const sup = Bun.spawn(['bun', '--smol', 'packages/practice/src/supervise.ts', name, script, '0', ...JOB, 'TICKS=2000', 'STUN_RELOG=0'], { env, stdout: Bun.file(log), stderr: Bun.file(`${log}.err`) });
+    const status = join(statusDirForServer('localhost:8888'), `${name}.json`);
+    const tickOf = () => { try { return Number(JSON.parse(readFileSync(status, 'utf8')).tick) || NO_TICK; } catch { return NO_TICK; } };
     for (let i = 0; i < 90 && tickOf() === NO_TICK; i++) await Bun.sleep(1000);
     await Bun.sleep(15_000);
-    const workers = childrenOf(sup.pid), before = tickOf();
+    const workers = childrenOf(sup.pid), before = tickOf(), atKill = Date.now();
     sup.kill(9); await sup.exited; await Bun.sleep(12_000);
-    console.log(`SUPERVISOR ${JSON.stringify({ killed: sup.pid, workers, aliveAfter12s: workers.filter(alive), tickBefore: before, tickAfter: tickOf() })}`);
+    console.log(`SUPERVISOR ${JSON.stringify({ killed: sup.pid, workers, aliveAfter12s: workers.filter(alive), tickBefore: before, tickAfter: tickOf(), ticksOfThatTime: Math.round((Date.now() - atKill) / 400) })}`);
     for (const w of workers) { try { process.kill(w, 9); } catch { /* it ended with its supervisor */ } }
     // The Windows case: the worker is dead too, with no logout. The next run of the account logs in again.
     const t0 = Date.now();
     for (let n = 1; n <= 12 && Date.now() - t0 < 240_000; n++) {
         const p = Bun.spawn(['bun', '--smol', script, name, ...JOB, 'TICKS=20'], { env, stdout: 'pipe', stderr: 'pipe' });
         const kill = setTimeout(() => p.kill(9), 60_000), out = await new Response(p.stdout).text(); await p.exited; clearTimeout(kill);
-        console.log(`SUPERVISOR relogin=${n} after=${Math.round((Date.now() - t0) / 1000)}s ${out.split('\n').filter(l => /RESULT|login|TAKEOVER|START /i.test(l)).slice(-4).join(' | ').slice(0, 500)}`);
+        console.log(`SUPERVISOR relogin=${n} after=${Math.round((Date.now() - t0) / 1000)}s ${out.split('\n').filter(l => /RESULT|refused|TAKEOVER|START |already/i.test(l)).slice(-4).join(' | ').slice(0, 500)}`);
         if (/RESULT ok/.test(out)) return;
         await Bun.sleep(5000);
     }
@@ -90,11 +91,11 @@ async function supervisorDeath(): Promise<void> {
 if (import.meta.main) {
     if (process.platform !== 'linux') throw Error('host-size reads /proc: run it on a Linux runner');
     const sizes = (process.argv[2] ?? '4,8').split(',').map(Number), rounds = Number(process.argv[3] ?? 3), ticks = Number(process.argv[4] ?? 250);
-    if (![...sizes, rounds, ticks].every(v => Number.isSafeInteger(v) && v > 0)) throw Error('usage: host-size.ts <sizes, for example 4,8> <rounds> <ticks>');
+    if (![...sizes, ticks, rounds + 1].every(v => Number.isSafeInteger(v) && v > 0)) throw Error('usage: host-size.ts <sizes, for example 4,8> <rounds> <ticks>');
     mkdirSync(LOG_DIR, { recursive: true });
     const stack = await startStack({ tickMs: 400, gateway: false });
     try {
-        if (process.argv[5] !== 'hosts-only') await supervisorDeath();
+        await supervisorDeath();
         for (let round = 1; round <= rounds; round++) for (const size of round % 2 ? sizes : [...sizes].reverse()) await measureHost(size, round, ticks);
     } finally { await stack.stop(); }
 }
