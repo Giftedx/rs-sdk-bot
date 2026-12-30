@@ -296,6 +296,9 @@ describe('the cuts of an account order', () => {
         expect(steps([]).map(s => s.text)).not.toContain(trip);
         expect(steps(['slayer-scimitar'])[0]!.text).toBe(trip);
         const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
+        // The row before the grind makes no poison for a dagger that this account never buys.
+        const pickaxe = (cuts: string[]) => (planRowSpec('rune-pickaxe', NEXT, cuts) as { steps: RowStep[] }).steps.some(s => s.text === 'scripts/route/weapon-poison.ts');
+        expect([pickaxe([]), pickaxe(['slayer-scimitar'])]).toEqual([true, false]);
         const [buy, poison] = steps(['slayer-scimitar']);
         const runs = (step: RowStep, at: AccountView) => stepDecision(step, at).run;
         expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 105_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
