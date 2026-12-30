@@ -165,6 +165,10 @@ const RESERVE = 1 / 4, WORTH_PART = 10;
 // A strike from further away than CLOSE_TILES is rare: with the limit the same strikes are covered for 28% fewer points
 // (42 of 56 hits on the walks of slayer-99, hosted run 52708512213).
 const SPARE = 1 / 2, CLOSE_TILES = 2;
+// An account with fewer full Hitpoints than this has no hit to give away: it takes its points for each NPC that can hit it in
+// the next tick, down to a rat with a max hit of 1. The check of an Iron Man rehearsal has the same limit (HIT_HP_FLOOR in
+// tools/ironman-receipts.ts).
+const FRAIL_HP = 20;
 
 /**
  * Whether a protection prayer is worth its points: Protect from Melee takes 12 of the 60 drain a point on each tick
@@ -177,11 +181,12 @@ export function worthPoints(incoming: number, hp: number, points: number, base: 
     return incoming > 1 && incoming * WORTH_PART >= hp && (attacks ? named || points > base * RESERVE : close && points > base * SPARE);
 }
 
-function worthOf(st: any, prayers: any, { npc, incoming, attacks = true }: ThreatAssessment, forced: boolean): boolean {
+function worthOf(st: any, prayers: any, { npc, incoming, attacks = true, held = 0 }: ThreatAssessment, forced: boolean): boolean {
     const hp = st?.player?.hp;
+    if (npc && incoming !== undefined && st?.player?.maxHp < FRAIL_HP) return true;
     // Without the max hit the combat level decides. A hit with no attacker in view counts with its damage.
     return incoming === undefined || typeof hp !== 'number' ? forced || !npc || !weakNpc(npc, st)
-        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced, !npc || meleeGap(npc, st) <= CLOSE_TILES);
+        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced, !npc || meleeGap(npc, st) <= CLOSE_TILES + held);
 }
 
 /**
