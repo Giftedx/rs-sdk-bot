@@ -1788,6 +1788,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'bone-yard': {},
     // Eight dragon bones of the camp at the Ectofuntus, in the Morytania chain: 7,200 Prayer XP each instead of 1,800.
     'ecto-bones': { rows: { 'qp-morytania-chain': row => work(ECTO_TICKS)(moreXp('prayer', ECTO_PRAYER_XP)(row)) } },
+    // Three baby dragons give the Ranged XP after the bones of the camp (extra:ranged-dragons-whole-babies).
+    'camp-babies': {},
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.

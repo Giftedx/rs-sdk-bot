@@ -216,8 +216,15 @@ export type RangedDragonsOptions = {
     practiceCrowd?: number;
     /** Dragon bones that the camp does not bury, for a later row that worships them (the Ectofuntus). They add no trip. */
     keepBones?: number;
+    /** Where the rest of the Ranged XP comes from once the camp has its bones and its hide: the baby dragons of the same dungeon. */
+    afterBones?: 'babies';
     stop?: () => boolean;
 };
+
+/** A hunt inside the camp's trip. It starts at the safespot, takes the arrows of `arrows` in their order, and returns its kills. */
+export type HuntAfterBones = (s: CombatSession, o: { stop: () => boolean; done: () => boolean; xpShort: () => number; arrows: readonly number[] }) => Promise<HuntResult>;
+/** `dropped`: the meals that the hunt dropped for room. The trip counts the eaten ones itself. */
+export type HuntResult = { kills: number; dropped: Readonly<Record<number, number>> };
 
 export type BlueDragonTripSummary = {
     trip: number;
@@ -1015,6 +1022,8 @@ export function parseRangedDragonsOptions(
     const practiceCrowd = Number(env.CROWD ?? 0);
     // KEEP_BONES=N: bury the bones above N, and take no trip for them.
     const keepBones = Number(env.KEEP_BONES ?? 0);
+    // AFTER_BONES=babies: a grown dragon takes 10.8 ticks for 1,000 Ranged XP and a baby 6.6 (research/combat-measure.md).
+    const afterBones = env.AFTER_BONES || undefined;
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 500
@@ -1030,6 +1039,7 @@ export function parseRangedDragonsOptions(
         || !Number.isSafeInteger(dragonBonesMin) || dragonBonesMin < 0
         || !Number.isSafeInteger(practiceCrowd) || practiceCrowd < 0
         || !Number.isSafeInteger(keepBones) || keepBones < 0
+        || (afterBones !== undefined && (afterBones !== 'babies' || keepBones < 1))
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
     }
@@ -1053,6 +1063,7 @@ export function parseRangedDragonsOptions(
         ...(dragonBonesMin > 0 ? { dragonBonesMin } : {}),
         ...(practiceCrowd > 0 ? { practiceCrowd } : {}),
         ...(keepBones > 0 ? { keepBones } : {}),
+        ...(afterBones === 'babies' ? { afterBones } : {}),
     };
 }
 
@@ -1978,10 +1989,40 @@ export function campResumeArrow(
     return { ...spec, count: totalCount };
 }
 
+/** Ranged XP of a baby blue dragon, and the arrows that it takes with the piles picked up again. */
+const BABY_HUNT_XP = 5_000, BABY_HUNT_ARROWS = 7;
+/** The camp shoots 3 arrows for the XP that takes 7 at the babies, so an account with fewer arrows than the hunt needs stays at the camp. */
+export const arrowsForBabies = (o: { arrows: number; xpShort: number }): boolean =>
+    o.arrows >= Math.ceil(Math.max(0, o.xpShort) / BABY_HUNT_XP) * BABY_HUNT_ARROWS;
+/** The camp has the bones that a later row takes, and the hide of its own row. */
+export const campHasItsBones = (o: { bones: number; keep: number; hides: number; hidesNeeded: number }): boolean =>
+    o.bones >= o.keep && o.hides >= o.hidesNeeded;
+
+/** Adds a hunt to the counts of the camp: the trip checks each arrow and each drop against them. */
+async function withHunt(
+    s: CombatSession, camp: Awaited<ReturnType<typeof campBlueDragonKills>>, chain: readonly number[], hunt: (arrows: readonly number[]) => Promise<HuntResult>,
+): Promise<Awaited<ReturnType<typeof campBlueDragonKills>>> {
+    const food = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id)), before = snapshotCarried(s), xp0 = s.sdk.getSkillXp('Ranged') ?? 0, from = s.tick();
+    const { kills, dropped } = await hunt(chain);
+    const after = snapshotCarried(s), used: Record<number, number> = { ...(camp.ammoUsedById ?? { [camp.ammo]: camp.ammoUsed }) }, drops = { ...camp.drops };
+    for (const [id, n] of Object.entries(dropped)) drops[Number(id)] = (drops[Number(id)] ?? 0) - n;
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+        const gain = (after.get(id) ?? 0) - (before.get(id) ?? 0);
+        if (!gain || food.has(id)) continue;
+        if (chain.includes(id)) used[id] = (used[id] ?? 0) - gain;
+        else drops[id] = (drops[id] ?? 0) + gain;
+    }
+    const xpGain = (s.sdk.getSkillXp('Ranged') ?? xp0) - xp0;
+    console.log('RANGED_DRAGONS_HUNT ' + JSON.stringify({ kills, xpGain, ticks: s.tick() - from, camp: { kills: camp.kills, xpGain: camp.xpGain } }));
+    return { ...camp, kills: camp.kills + kills, xpGain: camp.xpGain + xpGain, drops, ammoUsedById: used, ammoUsed: Object.values(used).reduce((n, v) => n + v, 0) };
+}
+
 export async function runRangedDragons(
     s: CombatSession,
     opts: RangedDragonsOptions,
+    huntAfterBones?: HuntAfterBones,
 ): Promise<RangedDragonsResult> {
+    if (opts.afterBones && !huntAfterBones) throw Error('AFTER_BONES needs the hunt of scripts/route/ranged-dragons.ts');
     const start = s.tick();
     const startLevel = levelForXp(s.sdk.getSkillXp('Ranged') ?? 0);
     const targetXp = xpForLevel(opts.targetLevel);
@@ -2641,10 +2682,15 @@ export async function runRangedDragons(
                 // Bones picked up on this trip count toward the Prayer goal before they are banked.
                 const packBones0 = heldCount(s, DRAGON_BONES_ID);
                 const goalMet = () => currentXp() >= targetXp && !bonesShort(heldCount(s, DRAGON_BONES_ID) - packBones0);
+                const hides0 = heldCount(s, BLUE_DRAGONHIDE_ID);
+                const bonesInHand = () => !!opts.afterBones && campHasItsBones({
+                    bones: (stock[DRAGON_BONES_ID] ?? 0) + heldCount(s, DRAGON_BONES_ID) - packBones0, keep: keepBankedBones,
+                    hides: heldCount(s, BLUE_DRAGONHIDE_ID) - hides0, hidesNeeded: hidesNeeded ?? 0,
+                }) && arrowsForBabies({ arrows: arrowChain.reduce((n, a) => n + heldCount(s, a.id) + countById(s.sdk.getEquipment(), a.id), 0), xpShort: targetXp - currentXp() });
                 campRes = await campBlueDragonKills(s, {
                     kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
-                    stop: () => tripStop() || stop() || goalMet(),
+                    stop: () => tripStop() || stop() || goalMet() || bonesInHand(),
                     hardStop: () => tripStop() || stop(),
                     ...(bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides ? {} : { targetXp }),
                     ...(hidesNeeded !== undefined ? { hidesNeeded } : {}),
@@ -2660,6 +2706,11 @@ export async function runRangedDragons(
                     ...(arrowChain.length > 1 ? { arrowChain: arrowChain.map(a => a.id) } : {}),
                     crowdRest,
                 });
+                if (huntAfterBones && bonesInHand() && campRes.ok && !campRes.rests && !goalMet() && !tripStop() && !stop()) {
+                    campRes = await withHunt(s, campRes, arrowChain.map(a => a.id), arrows => huntAfterBones(s, {
+                        stop: () => tripStop() || stop(), done: () => currentXp() >= targetXp, xpShort: () => targetXp - currentXp(), arrows,
+                    }));
+                }
                 return campRes;
             },
             {
@@ -2750,6 +2801,7 @@ export async function runRangedDragons(
 export async function runRangedDragonsCli(
     argv: readonly string[] = process.argv.slice(2),
     env: Record<string, string | undefined> = process.env,
+    huntAfterBones?: HuntAfterBones,
 ): Promise<void> {
     const [account, ...rest] = argv;
     if (!account) throw Error('Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99]');
@@ -2760,7 +2812,7 @@ export async function runRangedDragonsCli(
     process.once('SIGTERM', onSig);
     const s = await openBot(account);
     try {
-        const result = await runRangedDragons(s, { ...opts, stop: () => stopped });
+        const result = await runRangedDragons(s, { ...opts, stop: () => stopped }, huntAfterBones);
         console.log('RANGED_DRAGONS_RESULT ' + JSON.stringify(result));
         await finish(
             [s],
