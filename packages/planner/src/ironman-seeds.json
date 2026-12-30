@@ -1250,8 +1250,9 @@
       "quest-again",
       "late-casts",
       "troll-meals",
-      "slayer-scimitar"
-    ]
+      "slayer-scimitar",
+      "late-supplies"
+      ]
   },
   "next": [
     "restless-ghost",

@@ -746,12 +746,12 @@ describe('the cuts of an account order', () => {
             }
         });
 
-        test('the two played orders of the next account differ from their run in the lamps of One Small Favour, the laws of Tutab, a second try and the late rune visits', () => {
+        test('the two played orders of the next account differ from their run in the lamps of One Small Favour, the laws of Tutab, a second try, the late rune visits and the late supplies', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar', 'late-supplies']);
             }
         });
 
