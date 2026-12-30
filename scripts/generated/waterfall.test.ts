@@ -140,9 +140,16 @@ test('the route searches the coffin of the tomb from the side of the way in, out
     expect(source).toContain("walk('coffin', [[TOMB_COFFIN_STAND.x, TOMB_COFFIN_STAND.z, 0]])");
 });
 
-test('an account that has the amulet goes to the coffin without the walk to the chest', () => {
+test('the walk to the chest of the tomb runs until the account has both amulets', async () => {
+    const { wantsTombChest } = await import('./waterfall');
+    const amulet = [{ id: 295, count: 1 }];
+    expect(wantsTombChest([], [])).toBe(true);
+    // One amulet: takeSpareAmulet wears it and searches the chest for the second.
+    expect(wantsTombChest(amulet, [])).toBe(true);
+    expect(wantsTombChest([], amulet)).toBe(true);
+    expect(wantsTombChest(amulet, amulet)).toBe(false);
     const source = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
-    expect(source.match(/^.*shield\.walk\(TOMB_CHEST_STAND\).*$/gm)?.map(line => line.trim())).toEqual(['if (!has(ITEM.amulet)) await shield.walk(TOMB_CHEST_STAND);']);
+    expect(source.match(/^.*shield\.walk\(TOMB_CHEST_STAND\).*$/gm)?.map(line => line.trim())).toEqual(['if (wantsTombChest(inv(), s.sdk.getEquipment())) await shield.walk(TOMB_CHEST_STAND);']);
 });
 
 test('the allowance of low Hitpoints ends at the ground of the tombstone', () => {

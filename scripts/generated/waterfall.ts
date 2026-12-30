@@ -299,6 +299,10 @@ export async function takeSpareAmulet(s: Session, search: () => Promise<unknown>
     return !!held();
 }
 
+/** The chest of the tomb still has a use: the amulet for the statue or the spare one of takeSpareAmulet is missing. */
+export const wantsTombChest = (pack: readonly { id: number; count: number }[], worn: readonly { id: number }[]): boolean =>
+    countById(pack, ITEM.amulet) + (worn.some(i => i.id === ITEM.amulet) ? 1 : 0) < 2;
+
 /** The statue takes the amulet from the pack. */
 export async function packAmulet(s: Session): Promise<void> {
     const worn = s.sdk.getEquipment().find(i => i.id === ITEM.amulet);
@@ -1132,7 +1136,7 @@ try {
             if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
         };
         const shield = await tombShield(s, () => died || T() > CAP || !!opts.stop?.());
-        if (!has(ITEM.amulet)) await shield.walk(TOMB_CHEST_STAND);
+        if (wantsTombChest(inv(), s.sdk.getEquipment())) await shield.walk(TOMB_CHEST_STAND);
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
