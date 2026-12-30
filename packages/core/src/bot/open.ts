@@ -17,6 +17,7 @@ import {
     attachTickStallWatch,
     awaitBotReady,
     closeWithin,
+    deathRecords,
     deathRecoveries,
     eatGuards,
     logoutSession,
@@ -183,7 +184,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         { GUARD_VALUE, recordRun, sellsItems, sharedLootTables },
         { createTickRecorder },
         { startStatus, activeStatusPhase, declaredWait },
-        { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, recoverDeath },
+        { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, deathRecord, recoverDeath },
         fleetLeaseMod,
         prayerMod,
         attackStylesMod,
@@ -360,7 +361,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     }
     // A live death also goes to .practice/alerts.jsonl (death-recovery.ts deathAlert), so it alerts with no monitor running.
     const logDeath = () => {
-        const line = `${deathLine(lastAlive, lastHpText(), damage.cause(), scriptFile)} bot=${name}`;
+        const cause = damage.cause();
+        if (lastAlive) deathRecords.set(s, deathRecord(lastAlive, cause, s.sdk.getState()?.player?.combatLevel ?? 0));
+        const line = `${deathLine(lastAlive, lastHpText(), cause, scriptFile)} bot=${name}`;
         log(line);
         if (deathNeedsAlert(localServer, lastAlive?.at ?? null, opts.plannedDeath)) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
     };

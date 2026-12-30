@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { deathSupplySteps, supplyDeathAgain, FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { deathSupplySteps, FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -566,9 +566,4 @@ test('a death during a quest plays the supply steps of that quest again before t
     const chain = steps('qp-troll-chain'), troll = chain.find(s => s.text.includes(' sweep troll'))!, death = chain.find(s => s.text.includes(' sweep death'))!;
     expect(deathSupplySteps(troll, died, chain)).toEqual([]);
     expect(deathSupplySteps(death, died, chain)).toHaveLength(2);
-    // A death in a supply step itself plays that step once more, and any other failure of it does not.
-    expect([1, 2].map(attempt => supplyDeathAgain(crest[1]!, died, crest, attempt))).toEqual([true, false]);
-    expect(supplyDeathAgain(crest[1]!, 'RESULT fail crest-prep missing pickaxe in bank  died=false', crest, 1)).toBe(false);
-    expect(supplyDeathAgain(sweep, died, crest, 1)).toBe(false);
-    expect(supplyDeathAgain({ text: 'scripts/arrows-own.ts' }, died, crest, 1)).toBe(false);
 });

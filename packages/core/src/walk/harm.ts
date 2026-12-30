@@ -132,7 +132,8 @@ export function foodToTake(stock: BankStock, needHeal: number, freeSlots: number
 
 // One Hitpoint comes back in 100 ticks (login.rs2 health_regen). A longer wait than REST_HP Hitpoints costs more than
 // other work of the account, so the walk stays refused.
-const REGEN_TICKS = 100, REST_HP = 2;
+const REGEN_TICKS = 100;
+export const REST_HP = 2;
 
 // Waits until natural regeneration gives the `needHeal` Hitpoints that a refused walk is short of, for an account with
 // no food in reach: a 10 HP account that one rat bit stands before each walk past a bear with 9. False when the
