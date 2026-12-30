@@ -375,7 +375,7 @@ describe('talk-plans.json integrity', () => {
         expect(crestSrc).toContain('findAttackerNpc(');
         // Reserve 1 law rune on the Jolly Boar -> Edgeville trapdoor leg so varrock teleport 2 fires out of Chronozon's dungeon,
         // and finish at Avan without the 162t Al Kharid -> Ardougne North Bank detour ahead of Lumbridge Rune Mysteries.
-        expect(crestSrc).toContain("q.travel('to trapdoor', { x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }, { reserve: new Map([[563, 1]]) })");
+        expect(crestSrc).toContain("q.travel('to trapdoor', { x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }, { reserve: new Map([[563, 1 + lostPieces().length]]) })");
         expect(crestSrc).not.toContain("'to ardougne bank'");
         expect(crestSrc).not.toContain("'crest end camelot'");
     });
