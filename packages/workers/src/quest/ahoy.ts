@@ -204,9 +204,10 @@ export const ahoyJournalStage = (body: string): number | undefined => {
     const text = journalText(body);
     return JOURNAL.find(([, line]) => line.test(text))?.[0];
 };
-/** East of the Haunted Woods and on Dragontooth Island the script goes on where the account stands: a bank stop there is its own choice. */
-export const ahoyResumeInPlace = (stage: number, here: { x: number; z: number; level: number }): number | undefined =>
-    onDragontooth(here) || inPhasmatys(here) || (here.x >= 3590 && here.x <= 3722 && here.z >= 3452 && here.z <= 3568) ? stage : undefined;
+/** East of the Haunted Woods and on Dragontooth Island the script goes on where the account stands: a bank stop there is its own choice.
+ *  Before the crone has her tea the kit comes first: without the silk of the flag the sweep has not fetched it. */
+export const ahoyResumeInPlace = (stage: number, here: { x: number; z: number; level: number }, held: Counts): number | undefined =>
+    stage <= AHOY.findCrone && !held(I.silk) ? undefined : onDragontooth(here) || inPhasmatys(here) || (here.x >= 3590 && here.x <= 3722 && here.z >= 3452 && here.z <= 3568) ? stage : undefined;
 
 export type AhoyMove =
     | 'velorina' | 'necrovarus' | 'tea' | 'crone' | 'crone-boat' | 'flag' | 'lobster' | 'old-man' | 'captain' | 'rocks' | 'join'

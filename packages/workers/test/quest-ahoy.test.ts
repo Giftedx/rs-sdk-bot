@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyState, dyeKit, dyesLeft, FLAG_DYE, freeTile, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
+    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyResumeInPlace, ahoyState, dyeKit, dyesLeft, FLAG_DYE, freeTile, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
     worshipsWanted, type AhoyState,
 } from '../src/quest/ahoy';
 
@@ -148,6 +148,12 @@ describe('Ghosts Ahoy', () => {
         vars[408] = (4 << 28) | (3 << 24) | (8 << 19) | (31 << 10);
         const late = ahoyNeeds(base, vars, [{ id: I.book, count: 1 }, { id: I.manual, count: 1 }, { id: I.amulet, count: 1 }]);
         expect([...late].sort((a, b) => a[0] - b[0])).toEqual([[385, 2], [I.book, 1], [I.manual, 1]]);
+    });
+
+    test('a resume in the town waits for the kit until the crone has her tea', () => {
+        const town = { x: 3677, z: 3508, level: 0 };
+        expect([ahoyResumeInPlace(3, town, none), ahoyResumeInPlace(3, town, pack(I.silk)), ahoyResumeInPlace(4, town, none)]).toEqual([undefined, 3, 4]);
+        expect(ahoyResumeInPlace(4, { x: 3222, z: 3218, level: 0 }, none)).toBeUndefined();
     });
 
     test('the journal names the stage by its last finished line', () => {
