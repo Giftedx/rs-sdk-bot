@@ -1,6 +1,8 @@
 // Desert Treasure (quests/quest_deserttreasure at the pinned rs-sdk): what the state of the quest says about the work that
 // is left. The server transmits its three words (varps 440 to 442), so a new login reads the state from the client.
 
+/** %alternate_spells: 1 with the Ancient Magicks (spellbook.varbit). */
+export const SPELLBOOK_VARP = 439;
 export const TREASURE_VARPS = { main: 440, bits: 441, bits2: 442 } as const;
 
 /** quest_deserttreasure.constant, %deserttreasure. */

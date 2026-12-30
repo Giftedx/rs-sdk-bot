@@ -3021,7 +3021,8 @@ const treasureCase = (key: string, varps: readonly [number, number, number], at:
     inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
 });
 const withVarps = (varps: Record<number, number>, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, ...varps } } });
-const treasureEnd = (stage: number | string) => new RegExp(`^TREASURE_END \\{"stage":${stage},`, 'm');
+// The whole quest ends outside the pyramid with the normal spellbook.
+const treasureEnd = (stage: number | string) => new RegExp(`${stage === 15 ? '^TREASURE_OUT \\{"book":0,"inside":false,[\\s\\S]*' : ''}^TREASURE_END \\{"stage":${stage},`, 'm');
 const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-smoke', [TREASURE_HUNT, TREASURE_GIVEN, 3], [3308, 3120, 0], ['ONLY=smoke'], /^MILESTONE .*smoke diamond/m),
   treasureCase('extra:treasure-ice', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [3097, 3496, 0], ['ONLY=ice'], /^MILESTONE .*ice diamond/m),
@@ -3042,7 +3043,7 @@ const TREASURE_CASES: BenchCase[] = [
   // are Ghosts Ahoy (408), Mountain Daughter (423) and Between a Rock (433), whose goods this bank does not hold.
   { ...withVarps({ 408: (AHOY.complete << 28) >>> 0, 423: 70, 433: 110 }, treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], /^$/, { inventory: FAVOUR_LIVE.runes, bank: FAVOUR_LIVE.bank, skills: { ...FAVOUR_LIVE.skills, Slayer: 99 } })),
     script: 'scripts/chain.ts', scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99 IRONMAN_PLAN_ACCOUNT=$next IRONMAN_ELIGIBLE=1'],
-    pass: s => /^\s*\|?\s*TREASURE_END \{"stage":15,/m.test(s) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(s), bankSeen: 'account', timeoutMs: 1_800_000 },
+    pass: s => /TREASURE_OUT \{"book":0,"inside":false,/.test(s) && /^\s*\|?\s*TREASURE_END \{"stage":15,/m.test(s) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(s), bankSeen: 'account', timeoutMs: 1_800_000 },
   // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
   treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),

@@ -6,7 +6,7 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, banked, boltsFor, deathsKept, runesLast,
+    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, SPELLBOOK_VARP, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, banked, boltsFor, deathsKept, runesLast,
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -82,6 +82,7 @@ const KAMIL_REACH: Spot = { x: 2864, z: 3757 };
 const TROLL_FIELD: Spot = { x: 2849, z: 3733 };
 const LEDGE: Fixed = { id: 6455, x: 2837, z: 3804 };
 const SMALL_GATE: Fixed = { id: 6461, x: 2853, z: 3808 };
+const ZAROS_ALTAR: Fixed = { id: 6552, x: 3232, z: 9311 };
 const PYRAMID_DOOR: Fixed = { id: 6545, x: 3233, z: 2899 };
 const LADDERS: readonly (Fixed & { level: number; z0: number; z1: number })[] = [
     { id: 6497, x: 3233, z: 2897, level: 0, z0: 2880, z1: 2898 }, { id: 6498, x: 2909, z: 4964, level: 3, z0: 4900, z1: 5000 },
@@ -293,8 +294,9 @@ try {
     };
     const prayerLeft = () => q.st()?.prayers?.prayerPoints ?? 0;
     const hasPotion = () => PRAYER_DOSES.some(i => held(i) > 0);
+    const HOMES = [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const;
     const leaveCold = async (why: string) => {
-        for (const [comp, tx, tz] of [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const) {
+        for (const [comp, tx, tz] of HOMES) {
             if (!q.canCast(comp)) continue;
             protect(undefined);
             await q.teleport('out of the cold', comp, tx, tz);
@@ -1021,6 +1023,18 @@ try {
         }
     };
 
+    // The reward sets the Ancient Magicks, which hold no spell of the other scripts, and the altar of the hall gives the normal book back.
+    // The way out of a fight leads through the doorway to the mummies, and an attacked account cannot log out. So the script leaves first.
+    const leavePyramid = async () => {
+        const hall = () => q.lvl() === 0 && x() >= 3226 && x() <= 3241 && z() >= 9309 && z() <= 9324, book = () => word(SPELLBOOK_VARP) & 1;
+        if (!hall()) return;
+        await shut();
+        await q.converse([], () => book() === 1, 12);
+        if (book() === 1) await q.step('normal spellbook', async () => { await shut(); await q.opLoc(ZAROS_ALTAR, 1); }, () => book() === 0, 10, 4);
+        const home = HOMES.find(([comp]) => q.canCast(comp));
+        if (home) await q.teleport('out of the pyramid', ...home);
+        note('OUT', { book: book(), inside: hall(), hp: q.hp() });
+    };
     const LEGS: Readonly<Record<Exclude<Leg, 'done'>, () => Promise<unknown>>> = { start, smoke, rasool, ice, blood, chest, ring, damis, place, pyramid };
     const xp0 = q.xp('Magic');
     // The varps come with the login.
@@ -1038,6 +1052,7 @@ try {
         leg = nextLeg(state(), owned);
     }
     protect(undefined);
+    if (state().stage >= TREASURE.complete) await leavePyramid();
     note('END', { stage: state().stage, next: leg, magicXp: q.xp('Magic') - xp0 });
     await q.end(!!only || state().stage >= TREASURE.complete, `Desert Treasure ${state().stage} next=${leg}`);
 } finally {
