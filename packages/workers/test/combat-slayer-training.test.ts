@@ -827,7 +827,7 @@ test('each supply of a Slayer task asks for a logged-out wait when its shelf is 
 test('the plays of a row share the waits for one shelf, and then the runner does not wait again', () => {
     const e = new SlayerShelfEmpty(175, 1, 0), key = 'slayer-shelf:test:175';
     const ends = Array.from({ length: SHELF_WAITS + 1 }, () => 'RESULT fail Slayer ' + String(shelfEnd(e, nextWait(key, SHELF_WAITS))));
-    expect(ends.map(line => shouldWaitOffline(line, 0))).toEqual([...Array(SHELF_WAITS).fill(150), null]);
+    expect(ends.map(line => shouldWaitOffline(line, 0))).toEqual([150, 300, 600, 1_200, 2_400, 4_500, null]);
     clearWaits(key);
 });
 

@@ -26,7 +26,7 @@ import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/sr
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
-import { clearWaits, nextWait, offlineClock, waitOfflineText } from '../../../core/src/wait-offline';
+import { clearWaits, growingWait, nextWait, offlineClock, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -1988,22 +1988,23 @@ async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boo
 
 /** World ticks in which the shelf of a Slayer supply gives one unit again (shop .inv files, held by a test). */
 export const SHELF_RESTOCK_TICKS: Readonly<Record<number, number>> = { [ANTIDOTE]: 150, [ROPE]: 300, [PASS]: 10, [EARMUFFS]: 100, [MIRROR_SHIELD]: 100, [LEAF_BLADED_SPEAR]: 100 };
-/** Waits for one shelf before the task goes back to Turael, or the row ends. One wait is a relog and 10 to 14 logged-in ticks. The count
- *  goes on in the next play of the row, so the repeats of the runner do not multiply it. */
+/** Waits for one shelf before the task goes back to Turael, or the row ends. One wait is a relog and 10 to 14 logged-in ticks, and each is
+ *  longer than the last (growingWait). The count goes on in the next play of the row, so the
+ *  repeats of the runner do not multiply it. */
 export const SHELF_WAITS = 6;
 /** The shelf is empty. The need stays: the corridor of the hellhounds has poison spiders, and one shop alone sells antipoison. The account
  *  waits logged out for the restock (waitForShelf), which costs a relog, and then the task goes on. */
 export class SlayerShelfEmpty extends Error {
     readonly wait: number;
-    constructor(readonly id: number, want: number, stock: number) {
-        const wait = SHELF_RESTOCK_TICKS[id] ?? 300;
-        super(`contested shelf of ${id}: want ${want} stock ${stock} ${waitOfflineText(wait)}`);
+    constructor(readonly id: number, readonly want: number, readonly stock: number, n = 1) {
+        const wait = growingWait(SHELF_RESTOCK_TICKS[id] ?? 300, n);
+        super(`contested shelf of ${id}: want ${want} stock ${stock} ${waitRestockText(wait)}`);
         this.wait = wait;
     }
 }
 
-/** The end of a task that Turael keeps: the empty shelf with its wait for the runner while `waits` are left, else a plain stop. */
-export const shelfEnd = (e: SlayerShelfEmpty, waits: number): Error => waits ? e : Error(`shelf of ${e.id} stayed empty after ${SHELF_WAITS} waits`);
+/** The empty shelf with wait number `waits` of growingWait, or a plain stop when no wait is left (0). */
+export const shelfEnd = (e: SlayerShelfEmpty, waits: number): Error => waits ? new SlayerShelfEmpty(e.id, e.want, e.stock, waits) : Error(`shelf of ${e.id} stayed empty after ${SHELF_WAITS} waits`);
 
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -3522,7 +3523,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         born = s.sdk.getState()?.player;
         return true;
     };
-    /** Waits logged out at the counter for one restock. */
+    /** Waits logged out at the counter for the restock. */
     const waitForShelf = async (e: SlayerShelfEmpty): Promise<boolean> => {
         const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => s.tick() });
         if (!clock || !await relogAllowed(s)) return false;
@@ -3592,7 +3593,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         }
         if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) {
             const paid = countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 995) >= MEAL_COINS;
-            throw Error('Slayer needs food' + (paid && !stop() && nextWait(`slayer-meals:${s.name}`, SHELF_WAITS) ? ' contested shelf of Alfonse ' + waitOfflineText(300) : ''));
+            const mealWait = paid && !stop() ? nextWait(`slayer-meals:${s.name}`, SHELF_WAITS) : 0;
+            throw Error('Slayer needs food' + (mealWait ? ' contested shelf of Alfonse ' + waitRestockText(growingWait(300, mealWait)) : ''));
         }
         clearWaits(`slayer-meals:${s.name}`);
         if (atCamp) {
@@ -3714,12 +3716,12 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         } catch (e) {
             if (e instanceof SlayerShelfEmpty) {
                 shelfKey = `slayer-shelf:${s.name}:${e.id}`;
-                const waits = nextWait(shelfKey, SHELF_WAITS);
-                if (waits && await waitForShelf(e)) {
+                const end = shelfEnd(e, nextWait(shelfKey, SHELF_WAITS));
+                if (end instanceof SlayerShelfEmpty && await waitForShelf(end)) {
                     resumeTask = true;
                     continue;
                 }
-                if (!turaelReplaces(activeName)) throw shelfEnd(e, waits);
+                if (!turaelReplaces(activeName)) throw end;
                 console.log('MILESTONE slayer skip=' + activeName + ' left=' + task.left + ' shelf=' + e.id);
                 clearWaits(shelfKey);
                 resumeTask = false;
