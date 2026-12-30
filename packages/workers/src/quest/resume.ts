@@ -1086,8 +1086,8 @@ export function trollHeld(stage: number): readonly number[] {
 
 // Eadgar's Ruse: %eadgar_quest (varp 335), quests/quest_eadgar/configs/quest_eadgar.constant and quest.constant (complete
 // 110); eadgar_journal.rs2 prints the reached stages struck through and the current one. Stage 71 is 70 with items other
-// than the dirty clothes still owed; stage 101 is 100 with the goutweed in the pack. Stage 15 (Eadgar before Burntmeat)
-// never comes from quest-eadgar.ts, which asks Burntmeat first; 20 and 25 share one journal line and read as 20.
+// than the dirty clothes still owed; stage 101 is 100 with the goutweed in the pack. Stage 15 is
+// 10 with Eadgar asked before Burntmeat (a hand-played start): Burntmeat then sets 25. 20 and 25 share one journal line and read as 20.
 export function eadgarJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 110;
@@ -1168,7 +1168,7 @@ export function druidspiritHeld(stage: number, count: (id: number) => number = (
 
 // quest-eadgar.ts STAGES: the debug stages, then the starts beside Parroty Pete for each journal stage.
 export const EADGAR_STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
-    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
+    'j10', 'j15', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
 export function eadgarFrom(stage: number): number | undefined {
     const at = EADGAR_STAGES.indexOf(`j${stage}` as (typeof EADGAR_STAGES)[number]);
     return at < 0 ? undefined : at;
@@ -1520,22 +1520,43 @@ export function digJournalStage(body: string): number | undefined {
     return undefined;
 }
 // quest-dig.ts ORDER (DIG_FROM): every start is beside the examiner. Stage 1 runs the first block, which skips the
-// letter and the curator when the pack holds the stamped letter. Stages 6-8 refuse: at 6 a winch can hold a tied rope
-// already, and a rope used on a tied winch goes down into the other cave (area_digsite.rs2:652-661); quest-dig.ts has
-// no start after the compound for 7 and 8.
-export const DIG_STAGES = ['', 'errands', 'e2', 'e3', 'talisman', 'cave'] as const;
+// letter and the curator when the pack holds the stamped letter. At 6 the script reads from the winch itself whether it
+// holds a rope.
+export const DIG_STAGES = ['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet'] as const;
 export function digFrom(stage: number): number | undefined {
-    return stage >= 1 && stage <= 5 ? stage - 1 : undefined;
+    return stage >= 1 && stage <= 8 ? stage - 1 : undefined;
 }
 const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, talisman: 681, cert1: 691, cert2: 692, cert3: 693,
-    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625, opal: 1609 };
+    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625, opal: 1609, tea: 1978, chisel: 1755, rope: 954, vial: 229, charcoal: 973,
+    pestle: 233, tinderbox: 590, law: 563, air: 556, fire: 554 };
+const DIG_LIQUID = [DIG.liquid, DIG.nitro, DIG.mix1, DIG.mix2, DIG.compound];
 // Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
 export function digHeld(stage: number): readonly number[] {
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
     if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
+    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID];
+    if (stage === 8) return [DIG.tablet];
     return [];
+}
+/**
+ * What a stage no longer needs from the kit. A winch keeps its rope: at 6 a pack with one rope has tied the other, and a
+ * pack with the compound needs at most the rope that it holds. A pack that a death emptied gets both ropes again.
+ */
+export function digSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    if (stage < 6) return [];
+    const surface = [DIG.tea, DIG.opal, DIG.chisel, DIG.law, DIG.air, DIG.fire];
+    if (stage > 6) return [...surface, DIG.rope, DIG.vial, DIG.charcoal, DIG.pestle, ...(stage > 7 ? [DIG.tinderbox] : [])];
+    const any = (ids: readonly number[]) => ids.some((id) => held(id) > 0);
+    return [...surface, ...(any([DIG.rope, DIG.compound]) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
+        ...(any([DIG.ground, DIG.mix2, DIG.compound]) ? [DIG.charcoal, DIG.pestle] : [])];
+}
+/** A stop in a cave of the dig (maps m52_152 and m52_153) goes on there when the pack holds what the rest of it takes. */
+export function digInPlace(stage: number, here: { x: number; z: number }, held: (id: number) => number): number | undefined {
+    if (stage < 6 || stage > 8 || here.x < 3328 || here.x > 3391 || here.z < 9728 || here.z > 9855) return undefined;
+    if (stage < 8 && held(DIG.tinderbox) === 0) return undefined;
+    return stage > 6 || DIG_LIQUID.some((id) => held(id) > 0) ? digFrom(stage) : undefined;
 }
 
 // Watch Tower: %itwatchtower (quest_itwatchtower.constant; quest.constant complete 13). quest-itwatchtower.ts gates its
@@ -2545,7 +2566,6 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
-    // Stage 15 refuses: it never comes from quest-eadgar.ts, which asks Burntmeat first.
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     druidspirit: {
         key: 'druidspirit', title: /Nature Spirit/i, stage: druidspiritJournalStage, complete: 110, from: druidspiritFrom, spent: druidspiritSpent,
@@ -2570,7 +2590,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
-    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
+    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, inPlace: digInPlace },
     itwatchtower: {
         key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
         held: itwatchtowerHeld,
