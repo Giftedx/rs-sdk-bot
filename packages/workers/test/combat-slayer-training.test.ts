@@ -18,7 +18,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -2255,4 +2255,32 @@ test('a purse that pays no air runes is filled at the knights', async () => {
     expect(airPurseGoal(430_000, 73, 60, 0, 0, false)).toBe(0);
     expect(airPurseGoal(430_000, 7, 0, 0, 0, false)).toBe(0);
     expect(airPurseGoal(49_000, 73, 0, 0, 0, false)).toBe(0);
+});
+
+// Route run 52779945607 seed 48: a death on the row before took the Anti-dragon shield, and the row skipped eight tasks of Taverley.
+test('a lost Anti-dragon shield is worth the way to the Duke only when it is all that a Taverley task needs', () => {
+    const lost = { hasWaterfallAccess: true, hasMirrorShield: false, coins: 15_000, hasDustyKey: true, hasAntiDragonShield: false, remainingXp: 998_458 };
+    for (const name of ['blue dragons', 'hellhounds', 'black demons']) {
+        expect(shouldSkipSlayerTask(name, lost)).toBe(true);
+        expect(shieldTripDue(name, lost, 22)).toBe(true);
+        expect(shieldTripDue(name, { ...lost, hasAntiDragonShield: true }, 22)).toBe(false);
+        expect(shieldTripDue(name, { ...lost, hasDustyKey: false }, 22)).toBe(false);
+        expect(shieldTripDue(name, { ...lost, remainingXp: SHIELD_TRIP_XP - 1 }, 22)).toBe(false);
+        expect(shieldTripDue(name, lost, 28)).toBe(false);
+    }
+    expect(shieldTripDue('hellhounds', { ...lost, antipoisonPaid: false }, 22)).toBe(false);
+    for (const name of ['fire giants', 'bronze dragons']) expect(shieldTripDue(name, lost, 22)).toBe(false);
+});
+
+test('the way to the Duke leaves the camp first, and a failed trip gives false and no error', async () => {
+    const pack: { id: number; count: number; slot: number }[] = [], calls: string[] = [];
+    const s = { tick: () => 0, sdk: { getInventory: () => pack } } as unknown as Parameters<typeof regainDragonShield>[0];
+    const leave = async () => { calls.push('leave'); };
+    const walk = async (p: { x: number; z: number }, radius: number) => { calls.push(`walk ${p.x},${p.z} ${radius}`); };
+    expect(await regainDragonShield(s, walk, () => false, { leave, reclaim: async () => { throw Error('Duke Horacio not found'); } })).toBe(false);
+    expect(await regainDragonShield(s, walk, () => false, { leave, reclaim: async (_s, _stop, deps) => {
+        await deps!.walk!({ x: 3209, z: 3221, level: 1 });
+        pack.push({ id: 1540, count: 1, slot: 0 });
+    } })).toBe(true);
+    expect(calls).toEqual(['leave', 'leave', 'walk 3209,3221 2']);
 });
