@@ -1201,13 +1201,15 @@ export function rollShopBuys(o: { quest: string; need: ReadonlyMap<number, numbe
 // product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an
 // ingredient is a planned gather, buy, or bank withdraw, its row holds the slot and the product adds none.
 // The gathers that take a new pack slot. A gather's count is the amount still missing, so each takes its slots. A
-// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot.
+// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot. So does a trade
+// with an NPC: Aggie takes three redberries for one red dye.
 export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = [], held: readonly Item[] = []): Gather[] {
     const planned = new Set([...gathers, ...buys, ...withdraw, ...held].map((g) => g.id));
     return gathers.filter(
         (g) =>
             g.how !== 'milk' &&
             !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))) &&
+            !(g.how === 'npc' && (NPC_SOURCES[g.id]?.needs ?? []).some((u) => u.id !== 995 && planned.has(u.id))) &&
             !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );

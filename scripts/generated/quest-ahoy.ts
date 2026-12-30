@@ -29,6 +29,8 @@ const HARBOUR: Spot = { x: 3702, z: 3487 }, ISLAND_LANDING: Spot = { x: 3791, z:
 const PHASMATYS_BANK = { x: 3689, z: 3466, level: 0 }, BANK_DOOR = { x: 3690, z: 3472 };
 const BARRIER = 5259, BARRIER_OUT: Spot = { x: 3659, z: 3509, tol: 1 }, BARRIER_IN: Spot = { x: 3659, z: 3507, tol: 1 };
 const CRONE_DOOR = { x: 3461, z: 3555 }, CRONE: Spot = { x: 3461, z: 3557 };
+/** Two ways in and one out, two ectotokens each. */
+const TALK_TOKENS = 6;
 /** Nettles on the road from Canifis to the temple. The ones at 3622,3512 stand behind the attackers of the wood. */
 const NETTLES: Spot[] = [{ x: 3529, z: 3491 }, { x: 3546, z: 3505 }, { x: 3592, z: 3482 }];
 const HULL: Spot = { x: 3617, z: 3543 }, DECK: Spot = { x: 3614, z: 3543, level: 1, tol: 1 }, CABIN_DOOR = { x: 3615, z: 3543 }, CABIN = { x: 3617, z: 3543 };
@@ -466,25 +468,33 @@ try {
     };
 
     if (journal() === 'complete') await q.end(true, 'Ghosts Ahoy');
-    await supplies();
+    // The talk with Velorina draws the colours of the flag, so after the first talks the sweep fetches only the dyes that it takes
+    // (ahoyNeeds). They need the amulet, which Creature of Fenkenstrain leaves on, and the tokens of the last worships.
+    const TALKS = (process.argv.find(a => a.startsWith('AHOY_PART='))?.slice(10) ?? process.env.AHOY_PART) === 'talks';
+    if (TALKS && (stage() >= AHOY.findCrone || !held(I.amulet) || q.cnt(I.tokens) + state().tokensWaiting < TALK_TOKENS)) {
+        console.log(`AHOY_TALKS ${JSON.stringify({ stage: stage(), amulet: held(I.amulet), tokens: q.cnt(I.tokens) + state().tokensWaiting })}`);
+        await q.end(true, 'Ghosts Ahoy talks');
+    }
+    if (!TALKS) await supplies();
     let last = '', same = 0;
     for (let k = 0; k < 120 && stage() < AHOY.complete; k++) {
         await q.guard('errand');
         // The tea is on the way to the temple, and the temple is on the way to the first talk.
-        const makeTea = stage() < AHOY.findCrone && !inTown() && here().x < 3640 && !q.has(I.tea) && !q.has(I.teaMilky) && (q.has(I.nettleWater) || q.has(I.bowlWater)) && q.has(I.logs);
+        const makeTea = !TALKS && stage() < AHOY.findCrone && !inTown() && here().x < 3640 && !q.has(I.tea) && !q.has(I.teaMilky) && (q.has(I.nettleWater) || q.has(I.bowlWater)) && q.has(I.logs);
         const move: AhoyMove = makeTea ? 'tea' : ahoyMove(state(), held, here());
-        if (move === 'done') break;
+        if (move === 'done' || (TALKS && stage() >= AHOY.findCrone)) break;
         const key = `${move} ${word(AHOY_VARP)} ${word(AHOY_FLAG_VARP)} ${q.inv().map((i: any) => `${i.id}x${i.count}`).join()}`;
         same = key === last ? same + 1 : 0;
         last = key;
         if (same > 2) await q.fail(`${move} changes nothing`);
         console.log(`AHOY_MOVE ${JSON.stringify({ move, stage: stage(), t: q.T(), at: here(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting })}`);
         // The temple stands before the gate of the town, so the bones in the pack give the tokens first.
-        if (!makeTea && !inTown() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
+        if (!TALKS && !makeTea && !inTown() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
         await act[move]();
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
-        if (stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
+        if (!TALKS && stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
     }
+    if (TALKS) await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
     await q.waitUntil(() => journal() === 'complete', 6);
     await q.end(stage() === AHOY.complete && journal() === 'complete', 'Ghosts Ahoy');
 } catch (e) { await q.fail(String(e)); } finally {

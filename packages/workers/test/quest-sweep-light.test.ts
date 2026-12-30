@@ -187,6 +187,13 @@ test('gatherSlotRows treats in-place herb identification as zero extra slots', (
     expect(banked).toEqual([]);
 });
 
+test('gatherSlotRows gives a dye of Aggie the slot of its ingredients', () => {
+    const dyes = [{ id: 1951, count: 6, how: 'spawn' as const }, { id: 1763, count: 2, how: 'npc' as const }];
+    expect(gatherSlotRows(dyes, []).map((g) => g.id)).toEqual([1951]);
+    // Only the coins are at hand: the dye takes a slot.
+    expect(gatherSlotRows([dyes[1]!], [], [{ id: 995, count: 10 }]).map((g) => g.id)).toEqual([1763]);
+});
+
 test('buyFromShops stops immediately when a stocked shop yields zero items and spends zero coins', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
