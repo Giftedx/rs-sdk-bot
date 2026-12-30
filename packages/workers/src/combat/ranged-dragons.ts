@@ -1491,13 +1491,17 @@ export async function campBlueDragonKills(
         return heldCount(s, DRAGON_BONES_ID) < before;
     };
     const campFish = () => BLUE_DRAGON_FOOD_TIERS.reduce((n, t) => n + heldCount(s, t.id), 0);
+    // The trip checks each owned item against `drops`, so a fish left at the camp counts there as a loss.
+    const fishLeft: Record<number, number> = {};
     const dropOneFish = async (halt: () => boolean): Promise<boolean> => {
         const fish = s.sdk.getInventory().find(i => BLUE_DRAGON_FOOD_TIERS.some(t => t.id === i.id)), before = campFish();
         if (!fish) return false;
         const sent = await s.direct({ type: 'dropItem', slot: fish.slot, reason: 'SDK drop a fish for a dragon bone' }) as { success?: boolean } | undefined;
         if (sent?.success === false) return false;
         await waitUntil(s, () => halt() || campFish() < before, { timeoutTicks: 5 });
-        return campFish() < before;
+        if (campFish() >= before) return false;
+        fishLeft[fish.id] = (fishLeft[fish.id] ?? 0) - 1;
+        return true;
     };
     // The dragons this trip damaged: a camp attempt that ends before the kill leaves its dragon alive and hurt, and
     // only this account may finish it (selectCampTarget claims).
@@ -1738,6 +1742,7 @@ export async function campBlueDragonKills(
         bonesBuried = Math.max(bonesBuried, (drops[DRAGON_BONES_ID] ?? 0) - actualNetBones);
         if (actualNetBones === 0) delete netDrops[DRAGON_BONES_ID];
         else netDrops[DRAGON_BONES_ID] = actualNetBones;
+        Object.assign(netDrops, fishLeft);
     }
     const ammoUsedById: Record<number, number> = {};
     let totalAmmoUsed = 0;
