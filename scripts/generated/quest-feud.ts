@@ -9,6 +9,7 @@ import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/susta
 import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
@@ -278,10 +279,11 @@ try {
         // prayer stays on instead: the row takes the same ticks and Roving Elves, which comes later, starts with more hitpoints.
         const protect = q.protectPrayer as (prayer: number, mode?: 'steady') => { release(): void };
         const guard = protect(PROTECT_FROM_MELEE, 'steady');
+        const fighter = q.ownNpc(OWN_NPCS.feudFighter).find;
         try {
             while (stage() < after) {
-                const n = npcs(foe)[0];
-                if (!n) { await talk(`${foe.source}`, leader, at, [], () => npcs(foe).length > 0 || stage() >= after); await shut(); continue; }
+                const n = fighter();
+                if (!n) { await talk(`${foe.source}`, leader, at, [], () => !!fighter() || stage() >= after); await shut(); continue; }
                 await q.attackNpc(n, { keepTarget: true });
                 await q.waitTicks(1);
             }

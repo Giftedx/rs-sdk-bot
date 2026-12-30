@@ -102,7 +102,7 @@ test('trollMissingTargetAction walks into Dad arena from ARENA_IN when Dad wande
     expect(trollMissingTargetAction({ worldX: 2897, worldZ: 3618 }, undefined)).toBe('wait');
 
     const src = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
-    expect(src).toContain("fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
+    expect(src).toContain("fight('dad', dad, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
 });
 
 test('trollPickpocketStandTile steps onto a cardinally reachable tile outside Twig/Berry 2x2 footprints and trollPickpocketOp skips awake guards', async () => {

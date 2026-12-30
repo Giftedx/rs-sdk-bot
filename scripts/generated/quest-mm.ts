@@ -119,7 +119,7 @@ import {
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
-import { prayAtChurch } from '../../packages/workers/src/quest/helpers';
+import { OWN_NPCS, prayAtChurch } from '../../packages/workers/src/quest/helpers';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -3167,7 +3167,7 @@ try {
             q.milestone('battle');
             const landing = q.pos();
             if (landing) battleLanding = { x: landing.worldX, z: landing.worldZ };
-            const demon = () => q.npc(/^jungle demon$/i);
+            const demon = q.ownNpc(OWN_NPCS.jungleDemon).find;
             // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
             // a monkey beside the elder guards). Start on the first actionable tick after the cutscene.
             const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
