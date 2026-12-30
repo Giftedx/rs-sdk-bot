@@ -1045,12 +1045,15 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The whole row from the live start beside the Gnome Stronghold (NotHaggis plan-67: 4,155 ticks): the toad's legs,
     // Tribal Totem, the potion with Lubufu served before the arena, the quest. Each other quest is complete, as on the live
     // account: the row checks its Quest Points at the end.
-    { key: 'extra:totem-tbwt-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
+    // The second case starts with what Big Chompy Bird Hunting leaves in the pack: its tools and arrows took the slots of the
+    // lake, and the potion went by the Shilo Village and Ardougne banks.
+    ...([['', []], ['-chompy', [946, 1755, 1351, 314, 2861, 2864, 2871]]] as const).map(([name, left]): BenchCase => ({
+      key: `extra:totem-tbwt-row${name}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-mid-late'],
-      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2570, z: 3461, level: 0 }, coins: 1_200, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2570, z: 3461, level: 0 }, coins: 1_200, inventory: left.map(id => ({ id, count: 1 })), equipment: [{ id: 2402, count: 1, slot: 3 }],
         varps: { ...completeQuestVarps(['tbwt_main', 'totemquest']), ...PRESETS.quest_tbwt!.varps },
         bank: [[995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [1387, 1], [554, 80], [556, 220], [558, 15], [563, 30]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: s => /^PLAN_ROW_STEP .*sweep tbwt","result":"RESULT ok qp=2/m.test(s) && /^\[TBWT_POT\] around Karamja /m.test(s) && /^PLAN_ROW_DONE /m.test(s) },
+      pass: s => /^PLAN_ROW_STEP .*sweep tbwt","result":"RESULT ok qp=2/m.test(s) && /^RESULT ok tbwt-agility-potion .*"karamjaOnly":true/m.test(s) && /^PLAN_ROW_DONE /m.test(s) })),
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },
