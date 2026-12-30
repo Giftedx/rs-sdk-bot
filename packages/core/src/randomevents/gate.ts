@@ -153,7 +153,11 @@ export function createActionGate(opts: GateOptions): ActionGate {
     let heldTypes = new Map<string, number>();
     const noteHeld = (a: any) => { if (exclusiveDepth) heldTypes.set(String(a?.type), (heldTypes.get(String(a?.type)) ?? 0) + 1); };
 
+    // A tick listener runs outside the scope that registered it. The far walk sends each click from one, so without this
+    // bind the exclusive work holds back its own steps and the account stands still.
+    const rawOnTick = s.onTick;
     if (gateOn) {
+        s.onTick = cb => rawOnTick.call(s, trusted.getStore() ? AsyncLocalStorage.bind(cb) : cb);
         s.direct = (a: BotAction) => {
             if (passes(a)) { noteType(a); noteToolDrop(a); return rawDirect(a); }
             noteType(a);
@@ -242,7 +246,7 @@ export function createActionGate(opts: GateOptions): ActionGate {
             }
         },
         stop() {
-            if (gateOn) { s.direct = rawDirect; if (rawSend) sdkAny.send = rawSend; }
+            if (gateOn) { s.onTick = rawOnTick; s.direct = rawDirect; if (rawSend) sdkAny.send = rawSend; }
             for (const h of held.splice(0)) h.fail();
         },
     };
