@@ -234,7 +234,7 @@ import {
     miscIsleBankNeeds,
     type Buy,
     type CastSwap,
-    morttonBrewKit,
+    morttonBrewParts,
     morttonExtraCoins,
 } from './sweep-plan';
 import { landmass } from '../../../core/src/spawn-index';
@@ -2983,7 +2983,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (shopTeleCoins > 0) shop.coins += shopTeleCoins;
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele, ...(shopTeleAdds.length ? { shopAdds: shopTeleAdds } : {}) })}`);
             if (quest === 'mortton') {
-                const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id), morttonOilLost(resumed.stage, (id) => countItems(pack(), id) + countItems(rows(), id))) : [];
+                const brew = resumed ? morttonBrewParts(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id), morttonOilLost(resumed.stage, (id) => countItems(pack(), id) + countItems(rows(), id))) : [];
                 for (const { id, count } of brew) {
                     need.set(id, Math.max(need.get(id) ?? 0, count));
                     if (!countItems(pack(), id) && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count });

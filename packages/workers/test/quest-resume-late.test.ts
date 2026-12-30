@@ -7,7 +7,7 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
+    miscPeaceTalks, morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -305,11 +305,20 @@ describe('troll romance resume', () => {
             .toEqual([15, 14, 13, 11, 13, 12, 11, 11, 16, 13]);
         expect([desertrescue!.held!(14, has(1853)).includes(1850), desertrescue!.held!(14, has()).includes(1850)]).toEqual([false, true]);
     });
+    test('Throne of Miscellania asks again for the anthem and the treaty that a death took', () => {
+        const talks = (stage: number, ...ids: number[]) => Object.entries(miscPeaceTalks(stage, id => (ids.includes(id) ? 1 : 0))).filter(([, on]) => on).map(([k]) => k).join();
+        expect([talks(41), talks(51), talks(51, 3894), talks(61), talks(61, 3894), talks(61, 3895), talks(71), talks(71, 3896), talks(81), talks(91)])
+            .toEqual(['brand,ghrim,treaty', 'brand,ghrim,treaty', 'ghrim,treaty', 'brand,ghrim,treaty', 'ghrim,treaty', 'treaty', 'treaty', '', '', '']);
+    });
     test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
         const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
         for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
         for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
         expect(morttonSpent(80, has())).toContain(2347);
+        // The ashes stay a need while the serum is too little: 3410 holds three doses, 3414 one.
+        const ashes = (stage: number, ...ids: number[]) => !morttonSpent(stage, has(3432, ...ids)).includes(592);
+        expect([ashes(10), ashes(45), ashes(65), ashes(80), ashes(45, 3414), ashes(45, 3410), ashes(65, 3414), ashes(85)])
+            .toEqual([true, true, true, true, true, false, false, false]);
         expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
     });
 });
