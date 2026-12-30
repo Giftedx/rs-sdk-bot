@@ -7,13 +7,13 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
-import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
@@ -281,13 +281,15 @@ describe('the cuts of an account order', () => {
         const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
         const [buy, poison] = steps(['slayer-scimitar']);
         const runs = (step: RowStep, at: AccountView) => stepDecision(step, at).run;
-        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 99_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
+        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 105_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
         const weak = { ...rich(0, []), skills: { Slayer: 0, Attack: xpForLevel(59) } };
         expect(runs(buy!, weak)).toBe(false);
         expect([runs(buy!, rich(0, [[4587, 1]])), runs(buy!, rich(0, [[1215, 1]])), runs(buy!, rich(xpForLevel(85), []))]).toEqual([false, false, false]);
         expect([runs(poison!, { ...rich(0, [[4587, 1]]), skills: { Slayer: 0, Herblore: xpForLevel(99) } }), runs(poison!, { ...rich(0, []), skills: { Slayer: 0, Herblore: xpForLevel(99) } })]).toEqual([false, true]);
         const price = (at: AccountView, scimitar: boolean) => purchaseCost('slayer-99', 999_999, at, scimitar);
         expect(price(rich(0, []), true) - price(rich(0, []), false)).toBe(SCIMITAR_EXTRA_COINS);
+        // The scimitar leaves the coins of 250 air runes, as the dagger does.
+        expect(SCIMITAR_EXTRA_COINS).toBe(DRAGON_SCIMITAR_COINS - SLAYER_DAGGER_COINS + 2_250);
         expect(price(rich(0, [[4587, 1]]), true)).toBe(price(rich(0, [[1215, 1]]), false));
         // A grind that is nearly done, or an account without the quest, still prices the dagger.
         expect(price(rich(xpForLevel(85), []), true)).toBe(price(rich(xpForLevel(85), []), false));

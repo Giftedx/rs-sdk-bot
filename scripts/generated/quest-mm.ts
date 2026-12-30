@@ -90,6 +90,8 @@ import {
     type PatrolGuardState,
     templeGuardToClear,
     DRAGON_SCIMITAR,
+    SCIMITAR_RESTOCK_TICKS,
+    waitsForScimitar,
     tutabTravelBudget,
     tutabLawPlan,
     tutabLawOrder,
@@ -187,6 +189,8 @@ interface MMLeg {
     jailExits?: readonly number[];
     /** The child has the bananas and the relog cleared his toy timer. */
     toyReady: boolean;
+    /** The shop trip so far, after a logged-out wait at an empty shelf: the lines that are left, and the coins at its start. */
+    shop?: { lines: readonly { id: number; count: number }[]; bought: { id: number; count: number; got: number }[]; coins: number; waits: number };
 }
 /** Thrown by a leg when its session was replaced: the next leg starts on the new one. */
 class MMRelogged { constructor(readonly leg: MMLeg) {} }
@@ -201,6 +205,7 @@ const AUNT_LOGIN_SPARE = 6;
 /**
  * Plays Monkey Madness. A leg that relogs (the jail's exit window, the child's toy timer) hands the new session to the
  * next leg. A caller that passes its own session keeps using it, so that run never relogs. MM_RELOG=0 turns relogs off.
+ * A shop trip relogs on a passed session too: its caller goes on with latestSession.
  * With no MM_FROM, a started quest goes on from its journal, the quest items and the place (mmResumeFrom).
  */
 export async function runQuestMM(opts: QuestMMOptions = {}): Promise<void> {
@@ -2715,7 +2720,7 @@ try {
         if (!greegree()) await wearGreegree('shop greegree');
         if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
         if (place() !== 'village') await throughGate('shop gate');
-        const before = q.cnt(995), bought: { id: number; count: number; got: number }[] = [];
+        const lines = leg.shop?.lines ?? opts.shop, before = leg.shop?.coins ?? q.cnt(995), bought = [...leg.shop?.bought ?? []];
         const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
             if (!lines.length) return;
             await walk(`to ${seller}`, [at]);
@@ -2734,8 +2739,15 @@ try {
                 }
             } finally { await q.s.bot.closeShop(); }
         };
-        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, opts.shop.filter(l => l.id !== DRAGON_SCIMITAR));
-        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, opts.shop.filter(l => l.id === DRAGON_SCIMITAR));
+        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR));
+        const blade = lines.filter(l => l.id === DRAGON_SCIMITAR), waits = leg.shop?.waits ?? 0;
+        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
+        // The monkey guards leave a worn greegree alone, and a login keeps the form (equip.rs2 update_all): the wait is safe here.
+        if (blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits)) {
+            const clock = greegree() && await relogAllowed(q.s) ? newClock() : null;
+            if (clock) await relogTo('scimitar restock', clock, () => SCIMITAR_RESTOCK_TICKS,
+                { from: 170, shop: { lines: blade, bought: bought.slice(0, -1), coins: before, waits: waits + 1 } });
+        }
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {

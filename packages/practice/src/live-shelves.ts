@@ -20,19 +20,19 @@ export const ENGINE_SHELVES_ENV = 'SIM_ENGINE_LIVE_SHELVES';
 export const SHELVES_FILE = resolve(import.meta.dir, 'live-shelves.json');
 
 /** `seen`: the counts of the live looks in rising order, at equal steps of their share. `every`: mean ticks between buyers, 0 for none. */
-export interface LiveShelf { readonly every: number; readonly seen: readonly number[] }
+export interface LiveShelf { /** Starts at the count, then restocks (`=0+`). */ readonly refills?: boolean; readonly every: number; readonly seen: readonly number[] }
 /** For each shop (.inv name) and item id. */
 export type Shelves = Readonly<Record<string, Readonly<Record<string, LiveShelf>>>>;
 
 /** Shelves that a bench case holds at a count: `<inv>:<item id>=<count>`, with commas between them. No other shelf changes. */
-const FIXED_SHELF = /^(\w+):(\d+)=(\d+)$/;
+const FIXED_SHELF = /^(\w+):(\d+)=(\d+)(\+?)$/;
 export function fixedShelves(value: string): Shelves | null {
     if (value === '1') return null;
     const shelves: Record<string, Record<string, LiveShelf>> = {};
     for (const part of value.split(',')) {
         const m = FIXED_SHELF.exec(part);
         if (!m) throw Error(`${SHELVES_ENV} takes 1, or <inv>:<item id>=<count> with commas between them`);
-        (shelves[m[1]!] ??= {})[m[2]!] = { every: 0, seen: [Number(m[3])] };
+        (shelves[m[1]!] ??= {})[m[2]!] = { every: 0, seen: [Number(m[3])], ...(m[4] ? { refills: true } : {}) };
     }
     return shelves;
 }
@@ -83,7 +83,7 @@ export function shelfBuyers(shelves: Shelves, nameOf: (type: number) => string |
                     if (!live) return;
                     const start = live.seen[Math.floor(random() * live.seen.length)]!;
                     inv.set(slot, { id: item.id, count: Math.min(item.count, start) });
-                    camped.push({ inv, slot, id: item.id, full: fullOf(inv.type, slot), live, next: tick + nextBuyer(live.every, random) });
+                    if (!live.refills) camped.push({ inv, slot, id: item.id, full: fullOf(inv.type, slot), live, next: tick + nextBuyer(live.every, random) });
                 });
             }
             first = camped[0]?.inv ?? invs.values().next().value;
