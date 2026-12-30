@@ -29,7 +29,9 @@ import {
     templeEdgeStall,
     gardenEntryHp,
     atollEatAt,
+    gardenCrossingHp,
     gardenCrossingReady,
+    nearestPest,
     gardenWalkPrayer,
     gardenGuardThreat,
     auntGardenExitTicks,
@@ -95,7 +97,10 @@ import {
     type PatrolGuardState,
     templeGuardToClear,
     DRAGON_SCIMITAR,
-    SCIMITAR_RESTOCK_TICKS,
+    SCIMITAR_ONLINE_LOOKS,
+    SCIMITAR_ONLINE_TICKS,
+    SCIMITAR_RESTOCK_WAITS,
+    scimitarWaitTicks,
     waitsForScimitar,
     tutabTravelBudget,
     tutabLawPlan,
@@ -1051,13 +1056,8 @@ try {
     ): Promise<void> => {
         const re = opts.re ?? MELEE;
         if (greegree()) return;
-        const dd0 = (k: any, px: number, pz: number) => Math.max(Math.abs(k.x - px), Math.abs(k.z - pz));
         const p0 = q.pos();
-        if (!p0) return;
-        const hasInitial = (q.st()?.nearbyNpcs ?? []).some(
-            (k: any) => re.test(k.name) && !/monkey guard/i.test(k.name) && dd0(k, p0.worldX, p0.worldZ) <= r,
-        );
-        if (!hasInitial) return;
+        if (!p0 || !nearestPest<any>(q.st()?.nearbyNpcs ?? [], re, p0, r)) return;
         const cast = (allowEquip: boolean) => fireCastKit(q.s.sdk.getSkill('Magic')?.level ?? 1, q.inv(),
             q.s.sdk.getEquipment().map((i: any) => i.id), allowEquip);
         const staffId = cast(!!opts.equipStaff)?.staff;
@@ -1073,9 +1073,7 @@ try {
             await q.guard(`${label} pests`);
             const p = q.pos();
             if (!p) return;
-            const n = (q.st()?.nearbyNpcs ?? [])
-                .filter((k: any) => re.test(k.name) && !/monkey guard/i.test(k.name) && dd0(k, p.worldX, p.worldZ) <= r)
-                .sort((a: any, b: any) => dd0(a, p.worldX, p.worldZ) - dd0(b, p.worldX, p.worldZ))[0];
+            const n = nearestPest<any>(q.st()?.nearbyNpcs ?? [], re, p, r);
             if (!n) return;
             if (q.T() - last >= 5) {
                 const spell = cast(false);
@@ -2435,18 +2433,19 @@ try {
                             cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, prayer, 'steady') : undefined;
                             held = prayer;
                         };
-                        const healed = () => q.hp() >= gardenReserve && pts() > 0;
-                        for (let t = 0; t < 40 && !inCell() && !healed() && pts() > 0 && (q.hp() >= gardenReserve || meals()); t++) {
+                        const need = () => gardenCrossingHp(gardenReserve, meals());
+                        const healed = () => q.hp() >= need() && pts() > 0;
+                        for (let t = 0; t < 40 && !inCell() && !healed() && pts() > 0 && (q.hp() >= need() || meals()); t++) {
                             hold(gardenWalkPrayer(guardOnMe()));
                             await q.waitTicks(1);
                         }
                         hold(gardenWalkPrayer(guardOnMe()));
                         const ready = () => {
                             hold(gardenWalkPrayer(guardOnMe()));
-                            return gardenCrossingReady(q.hp(), gardenReserve, pts(), prayOn(held));
+                            return gardenCrossingReady(q.hp(), need(), pts(), prayOn(held));
                         };
-                        if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < gardenReserve && !meals()), 12);
-                        if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${gardenReserve} prayer=${pts()}`);
+                        if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < need() && !meals()), 12);
+                        if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${need()} prayer=${pts()}`);
                         if (!inCell()) await walkStop('temple archers out', [GARDEN_BEND], () => { hold(gardenWalkPrayer(guardOnMe())); return inCell(); });
                         if (!inCell() && !q.near(GARDEN_BEND.x, GARDEN_BEND.z, 0)) await q.fail('garden north bend not reached');
                     }
@@ -2788,12 +2787,19 @@ try {
         };
         await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR));
         const blade = lines.filter(l => l.id === DRAGON_SCIMITAR), waits = leg.shop?.waits ?? 0;
+        const most = Number(process.env.SCIMITAR_WAITS ?? SCIMITAR_RESTOCK_WAITS);
         await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         // The monkey guards leave a worn greegree alone, and a login keeps the form (equip.rs2 update_all): the wait is safe here.
-        if (blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits)) {
-            const clock = greegree() && await relogAllowed(q.s) ? newClock() : null;
-            if (clock) await relogTo('scimitar restock', clock, () => SCIMITAR_RESTOCK_TICKS,
+        for (let look = 0; blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits, most) && greegree(); look++) {
+            const open = await relogAllowed(q.s), clock = open ? newClock() : null;
+            if (clock) await relogTo('scimitar restock', clock, () => scimitarWaitTicks(waits),
                 { from: 170, shop: { lines: blade, bought: bought.slice(0, -1), coins: before, waits: waits + 1 } });
+            if (look >= SCIMITAR_ONLINE_LOOKS) break;
+            // A closed release gate opens again within minutes, and the shelf fills while the account stands here.
+            console.log(`SCIMITAR_ONLINE_WAIT ${JSON.stringify({ look, open, at: q.T() })}`);
+            await q.waitTicks(SCIMITAR_ONLINE_TICKS);
+            bought.pop();
+            await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         }
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
