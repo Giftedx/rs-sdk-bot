@@ -317,8 +317,9 @@ export function tutabTravelBudget(meals: number, coins: number): number {
 export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 106_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 30;
 /** The logged-out wait before look `waits + 1`: one restock four times, then three. Each login costs 6 ticks on each open board. */
 export const scimitarWaitTicks = (waits: number): number => (waits < 4 ? 1 : 3) * SCIMITAR_RESTOCK_TICKS;
-/** The looks at the shelf while the release gate or a failed logout keeps the account online, 50 ticks apart. */
-export const SCIMITAR_ONLINE_LOOKS = 20, SCIMITAR_ONLINE_TICKS = 50;
+/** The looks at the shelf while the release gate or a failed logout keeps the account online, 50 ticks apart.
+ *  They hold one restock and end before the 900 quiet ticks of STALL_TICKS. */
+export const SCIMITAR_ONLINE_LOOKS = 14, SCIMITAR_ONLINE_TICKS = 50;
 /** True when a logged-out restock can still sell the scimitar: the shelf is empty, or its price is above the coins. */
 export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number, most = SCIMITAR_RESTOCK_WAITS): boolean =>
     line.id === DRAGON_SCIMITAR && got < line.count && waits < most;
