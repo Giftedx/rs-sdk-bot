@@ -7,7 +7,7 @@
 import { openQuest } from './quest-lib';
 import {
     BLOOD, DAMIS_SAFESPOT, DAMIS_SPAWN, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
-    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
+    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
@@ -271,9 +271,8 @@ try {
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
     const coldBail = async () => {
         const magic = magicNow(), fed = q.inv().some((i: any) => q.food.includes(i.id));
-        // Damis keeps the form he has when the player leaves (dt_damis.rs2), so a new kit costs only the way.
-        if (inShadow() && !fed && q.hp() < 55) await leaveCold('shadow');
-        if (!icy()) return;
+        // Every other fight ends the same way. Damis keeps his form (dt_damis.rs2), and for Dessous the pot is filled again.
+        if (!icy()) { if (!fed && q.hp() < 50) await leaveCold('food'); return; }
         // Without points and without a potion each blow lands: two trolls took twelve sharks in a hundred ticks.
         if (prayerLeft() === 0 && !hasPotion() && attacker()) await leaveCold('prayer');
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
@@ -865,7 +864,9 @@ try {
         }
         if (step === 'pour') {
             // Everything that the fight needs is in the Canifis bank, on the way to the grave.
-            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [mainHand ?? ITEM.staffFire], count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }], 12, CANIFIS_BANK);
+            const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
+            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [mainHand ?? ITEM.staffFire], count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
+                { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }], 16, CANIFIS_BANK);
             await wear(STRENGTH_AMULET);
             if (mainHand !== undefined) await wear(mainHand);
             const dessous = () => npcs(/^dessous$/i)[0];
@@ -873,8 +874,10 @@ try {
             protect(PROTECT.melee);
             if (!dessous()) await q.step('pour the pot', () => q.useOnLoc(pot()!, GRAVE), () => !!dessous() || potStep(id => held(id)) !== 'pour', 14, 3);
             await q.waitUntil(() => !!dessous(), 14);
-            // His stab defence is 10, slash and crush 150. Under Protect from Melee he only sends bats: 5 and 5 in ten ticks.
-            await fight({ label: 'Dessous', foe: dessous, over: () => state().blood >= BLOOD.dessousDead, guard: () => PROTECT.melee });
+            // Under Protect from Melee he only sends bats: 5 and 5 in ten ticks, so the fight is a race. He has 200 hitpoints and no defence
+            // against magic: the runes that the other guardians do not need go first, then the dagger (stab defence 10, slash and crush 150).
+            if (magicNow() >= FIRE_BOLT.level) await q.wieldCastStaff(FIRE_BLAST.runes);
+            await fight({ label: 'Dessous', foe: dessous, get spells() { return held(ITEM.deathRune) > later.death ? [FIRE_BLAST, FIRE_BOLT] : [FIRE_BOLT]; }, over: () => state().blood >= BLOOD.dessousDead, guard: () => PROTECT.melee });
             protect(undefined);
             if (state().blood < BLOOD.dessousDead) await q.fail('Dessous stands');
             await pages(() => true, 15);
