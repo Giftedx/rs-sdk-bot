@@ -1454,6 +1454,14 @@ export function keepsItem(quest: string, id: number, tradeable: (id: number) => 
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
 }
 
+/**
+ * An untradeable item of an earlier run of the quest, which a new start puts in the bank. An item that the sweep holds for
+ * this start (`held`, resume.ts caughtBeforeStart) is no such item.
+ */
+export function questLeftover(quest: string, id: number, o: { journal: string | undefined; wanted: (id: number) => boolean; held: readonly number[]; tradeable: (id: number) => boolean | undefined }): boolean {
+    return o.journal === 'not started' && !o.held.includes(id) && !o.wanted(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && o.tradeable(id) === false;
+}
+
 // Worn items that wielding `id` early would return to the pack (null when `id` is not a right-hand weapon).
 export function displacedWornForEarlyWeapon(
     id: number,
