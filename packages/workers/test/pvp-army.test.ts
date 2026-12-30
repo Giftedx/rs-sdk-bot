@@ -45,8 +45,10 @@ test('pickArmyScoutHandoff and armyFocusTarget coordinate scout handoffs and mul
 test('the army plan: in multi-way land three casters block first and the others wait, in single-way land nothing changes', () => {
     let now = 100;
     const land: Record<string, boolean | null> = { multi: true, single: false, unseen: null };
-    const plan = (mode: 'off' | 'auto' | 'holds') => createArmyPlan({ mode, clock: () => now, casters: ['a', 'b', 'c', 'd'], multiAt: t => land[t.toLowerCase()] ?? null });
+    const gone = new Set<string>();
+    const plan = (mode: 'off' | 'auto' | 'holds') => createArmyPlan({ mode, clock: () => now, casters: ['a', 'b', 'c', 'd'], multiAt: t => land[t.toLowerCase()] ?? null, inView: t => !gone.has(t) });
     const auto = plan('auto');
+    expect(auto.focus()).toBeNull();
     for (const caster of ['a', 'b', 'c']) expect(auto.optionsFor(caster, 'Multi')).toMatchObject({ teleBlock: true });
     expect(auto.optionsFor('a', 'multi').holdFire).toBeUndefined();
     const other = auto.optionsFor('e', 'multi');
@@ -57,6 +59,11 @@ test('the army plan: in multi-way land three casters block first and the others 
     other.teleBlockShare!.until = now + 600;
     expect(other.holdFire!()).toBe(false);
     expect(auto.one('multi')).toBe(true);
+    // The enemy of the last fight is the army's enemy until nobody sees it.
+    expect(auto.focus()).toBe('multi');
+    gone.add('multi');
+    expect(auto.focus()).toBeNull();
+    gone.clear();
     // Without a block the others start after ONE_WAIT ticks.
     other.teleBlockShare!.until = -1;
     now += 10;
@@ -64,13 +71,14 @@ test('the army plan: in multi-way land three casters block first and the others 
     for (const target of ['single', 'unseen']) {
         expect(auto.optionsFor('a', target)).toEqual({ freezeShare: undefined });
         expect(auto.one(target)).toBe(false);
+        expect(auto.focus()).toBeNull();
     }
     const holds = plan('holds').optionsFor('a', 'multi');
     expect(Object.keys(holds)).toEqual(['freezeShare']);
     expect(holds.freezeShare).toMatchObject({ until: -1, stagger: 2 });
     expect(plan('off').optionsFor('a', 'multi')).toEqual({});
     // An army with no runes does not wait for a block that cannot come.
-    const bare = createArmyPlan({ mode: 'auto', clock: () => now, casters: [], multiAt: () => true });
+    const bare = createArmyPlan({ mode: 'auto', clock: () => now, casters: [], multiAt: () => true, inView: () => true });
     expect(bare.optionsFor('e', 'multi').holdFire).toBeUndefined();
 });
 

@@ -104,8 +104,14 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
         writeClaims(c => { if (c.get(target.toLowerCase())?.hunter === myName) c.delete(target.toLowerCase()); });
         clearScoutIntel(target, intelFile);
     };
-    const pickNow = (m: { x: number; z: number; combat: number }) =>
-        pickTrack({ ...m, name: myName, weaponValue: myWeaponValue() }, tracks(), friends, cfg.maxWild, skip, MIN_ESCAPE_TILES, readClaims(), Date.now());
+    const pickNow = (m: { x: number; z: number; combat: number }) => {
+        const own = cfg.focus?.()?.toLowerCase(), near = own && !skip.has(own) ? sdk.getState()?.nearbyPlayers.find(p => p.name.toLowerCase() === own) : undefined;
+        if (near && wildLevel(near.x, near.z) > 0 && wildLevel(near.x, near.z) <= cfg.maxWild && canAttack(m, near)) {
+            const track: Track = { name: near.name, x: near.x, z: near.z, combatLevel: near.combatLevel, vx: 0, vz: 0 };
+            return { track, at: intercept(m, track), score: 0 };
+        }
+        return pickTrack({ ...m, name: myName, weaponValue: myWeaponValue() }, tracks(), friends, cfg.maxWild, skip, MIN_ESCAPE_TILES, readClaims(), Date.now());
+    };
     let wentIn = false;
     let spun = -1;
     // The fight kit is read once, as staged: the worn weapon and shield, a bow and a staff carried.
@@ -323,7 +329,7 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
             if (wildLevel(pos.x, pos.z) > cfg.maxWild || wildLevel(m.x, m.z) > cfg.maxWild) { emit({ e: 'too-deep', target: name, wild: wildLevel(m.x, m.z) }); return 'left'; }
             lastTile = { x: pos.x, z: pos.z };
 
-            if (near && near.distance <= 15 && switchOn && !fought) {
+            if (near && near.distance <= 15 && switchOn && !fought && !cfg.focus?.()) {
                 const mine = stabOf(near.index);
                 const soft = mine === null ? undefined : (sdk.getState()?.nearbyPlayers ?? [])
                     .filter(p => p.index !== near.index && !friends.has(p.name.toLowerCase()) && !skip.has(p.name.toLowerCase()) && p.distance <= 15 && !p.inCombat && canAttack(m, p))

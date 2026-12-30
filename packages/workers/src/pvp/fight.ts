@@ -1354,7 +1354,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 teleBlockAt = now + TELE_BLOCK_TICKS; log('PK Tele Block holds');
                 if (o.teleBlockShare) o.teleBlockShare.until = o.teleBlockShare.clock() + TELE_BLOCK_TICKS;
             }
-            if (o.teleBlockShare && spot !== lastSpot && spot === SPLASH_IMPACT && now - teleBlockCastAt <= 3) o.teleBlockShare.until = o.teleBlockShare.clock();
+            // A splash ends only the wait of 3 ticks for a cast: a later splash of another spell leaves a block that holds.
+            if (o.teleBlockShare && spot !== lastSpot && spot === SPLASH_IMPACT && now - teleBlockCastAt <= 3 && o.teleBlockShare.until <= o.teleBlockShare.clock() + 3) o.teleBlockShare.until = o.teleBlockShare.clock();
             if (spot !== lastSpot && HOLD_IMPACT.includes(spot)) {
                 const dur = freezeDuration(IMPACT_SPELL[spot]!, protectedStyles(seenNow?.headicons).has('magic'));
                 frozenUntil = Math.max(frozenUntil, now + dur); freezeReady = Math.max(freezeReady, now + dur + 5); frozenTile = null;
@@ -1625,7 +1626,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (gloryRoom && ateThisTick) continue;
         // Deeper than the teleports reach (glory 30, spells 20): run south first.
         if (o.escapeWalk !== undefined && escaping && wildernessLevel(at.z) <= o.escapeWalk) {
-            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+            if (now >= delayedUntil && now - ranAt > 2 && walkOut(0, { x: at.x, z: Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2) })) {
                 if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
                 ranAt = now;
             }

@@ -29,15 +29,19 @@ export const canTeleBlock = (magic: number, inventory: readonly { id: number }[]
 
 /** The fight options that the army's plan adds for one member on one target. `multiAt` gives the land of the target, or null while no
  *  member sees it. With a plan off it returns nothing, so the army fights by its other settings. */
-export function createArmyPlan(o: { mode: TeamPlanMode; clock: () => number; casters: readonly string[]; multiAt: (target: string) => boolean | null }) {
+export function createArmyPlan(o: { mode: TeamPlanMode; clock: () => number; casters: readonly string[]; multiAt: (target: string) => boolean | null; inView: (target: string) => boolean }) {
     const shares = createTeamShares(o.clock), since = new Map<string, number>();
+    let current: string | null = null;
     const planAt = (target: string) => teamPlanFor(o.mode, o.multiAt(target) ?? false);
     return {
         one: (target: string) => planAt(target).one === true,
+        /** The enemy of the last fight that began, while the plan keeps the army on one target and a member sees it. */
+        focus: (): string | null => current !== null && planAt(current).one === true && o.inView(current) ? current : null,
         optionsFor(member: string, target: string): Partial<FightOptions> {
             if (o.mode === 'off') return {};
             const plan = planAt(target), key = target.toLowerCase(), casters = o.casters.slice(0, plan.blockers ?? 0);
             if (!since.has(key)) since.set(key, o.clock());
+            current = target;
             const began = since.get(key)!, caster = casters.includes(member);
             return {
                 freezeShare: plan.holds ? shares.freeze(target) : undefined,
@@ -148,7 +152,9 @@ export async function follow(s: Session, leader: Session, shared: { target: stri
             const q = view[i]!;
             if (observePlayer(s.client, q.index)?.spotanim === STUNNED_SHOVE_SPOTANIM) stunnedSet.add(q.name.toLowerCase());
         }
-        const focus = armyFocusTarget({
+        // Under a plan with one target the member takes the army's enemy or none, also before the leader has a target.
+        const want = shared.target ?? plan?.focus() ?? null, only = want !== null && plan?.one(want) === true;
+        const focus = only ? view.find(q => q.name.toLowerCase() === want.toLowerCase() && attackable({ x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel }, q)) : armyFocusTarget({
             me: { x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel },
             sharedTarget: shared.target,
             view,
@@ -156,7 +162,7 @@ export async function follow(s: Session, leader: Session, shared: { target: stri
             stunned: stunnedSet,
             healthFrac: q => { const o = observePlayer(s.client, q.index); return o && o.totalHealth > 0 ? o.health / o.totalHealth : 1; },
         });
-        const target = focus?.name ?? shared.target;
+        const target = focus?.name ?? want;
         const seen = focus ?? (target ? view.find(x => x.name.toLowerCase() === target.toLowerCase()) : undefined);
         if (target && seen && seen.distance <= 15) {
             stats.fights++;
@@ -339,7 +345,9 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
                 if (seen) { landOf.set(key, isMulti(seen.x, seen.z)); break; }
             }
             return landOf.get(key) ?? null;
-        } });
+        },
+        inView: t => !shared.killed.has(t.toLowerCase()) && sessions.some(s => s.sdk.getState()?.nearbyPlayers.some(p => p.name.toLowerCase() === t.toLowerCase() && wildernessLevel(p.z) > 0)) });
+    if (plan) cfg.focus = plan.focus;
     // With a plan the army stands against a group no larger than itself. Without one the leader leaves two enemies in multi-way land, as a solo hunter does.
     if (plan || arg(args, 'ARMY_STAND', '0') === '1') cfg.army = new Set(army);
     if (plan) cfg.fightFor = target => {

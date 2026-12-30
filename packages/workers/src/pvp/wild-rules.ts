@@ -464,6 +464,8 @@ export type Cfg = { maxMs: number; maxWild: number; eatAt: number; fleeAt: numbe
     fight?: Partial<FightOptions>;
     // Options for the fight with one target, over `fight` (the army's plan for the land of that target).
     fightFor?: (target: string) => Partial<FightOptions>;
+    // The enemy that the army fights now: the hunter takes it before any other and does not switch from it. Null leaves the choice to the hunter.
+    focus?: () => string | null;
     // The members of an army (lower case) that stand with this hunter: a group no larger than the army near it is no pile.
     army?: ReadonlySet<string>;
     // The threat radar (scripts/pk-threat.ts, the THREAT=1 argument): a protect prayer for the style of a threat, the armour swap of the pack, and an escape
