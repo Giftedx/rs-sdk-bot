@@ -5,6 +5,7 @@ import { findNearestBank } from '../../packages/core/src/bank-trip';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { spellFact } from '../../packages/core/src/content-facts';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { openBoards } from './stage-table';
 import type { IronmanActivity } from '../../packages/planner/src/ironman-schedule';
 
 /** The parts of an AccountView (plan-row-live.ts) that the check reads. */
@@ -69,7 +70,8 @@ export function boardGapStep(row: string, view: GapView | null, plan: GapPlan): 
     if (short <= 0) return null;
     const closer = magicCloser(row, short, plan);
     if (!closer) return null;
-    const open = Object.entries(view.skills).filter(([skill, xp]) => skill !== 'Farming' && xp < xp99).length + 2;
+    // The last quests close Quest Points, so that board counts as open.
+    const open = openBoards({ skills: view.skills, qp: 0 });
     const bank = tiles(pos, findNearestBank(pos).coord);
     const steps = TELEPORTS.flatMap(({ name, quest }): GapStep[] => {
         const t = nativeTeleport(name), casts = Math.ceil(short / spellFact(`${name}_teleport`).xp);

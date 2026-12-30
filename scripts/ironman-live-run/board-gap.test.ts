@@ -1,15 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import hiscores from '../../packages/planner/src/public-hiscores.json';
 import { boardGapStep, GAP_CASTS, magicCloser, type GapPlan, type GapView } from './board-gap';
 import { planRowTicks } from './plan-stages';
 
 const XP99 = xpForLevel(99);
+const DONE = Object.fromEntries(hiscores.categoriesAfterOverall.flatMap(k => (k ? [[k, XP99]] : [])));
 const order = loadIronmanAccountOrder('NextSafe')!;
 const plan = (more: Partial<GapPlan> = {}): GapPlan => ({ order, rowTicks: row => planRowTicks(row, 'NextSafe'), activities: loadIronmanActivities(), heldLaws: 0, delay: 0, ...more });
 // Six boards are open after Legends Quest: four skills, Overall and Quest Points.
 const view = (short: number, owned: [number, number][], pos: { x: number; z: number }, more: Partial<GapView> = {}): GapView => ({
-    skills: { Magic: XP99 - short, Runecraft: 0, Slayer: 0, Herblore: 0, Cooking: XP99, Farming: 0 }, completeQuests: new Set(['plague city']),
+    skills: { ...DONE, Magic: XP99 - short, Runecraft: 0, Slayer: 0, Herblore: 0 }, completeQuests: new Set(['plague city']),
     bankObserved: true, ownedCounts: new Map(owned), pos: { ...pos, level: 0 }, ...more,
 });
 // Hosted run 52685315548, seed 14: the owned runes and the tile at two row edges.
