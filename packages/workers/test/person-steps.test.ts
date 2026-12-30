@@ -1,3 +1,4 @@
+import { hurtStartStops } from '../src/gather/mining';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { personGoodHeld, playPersonSteps } from '../../../scripts/ironman-live-r
 import { personSteps } from '../../../scripts/ironman-live-run/plan-stages';
 import { loadProvision, saveProvision } from '../../../scripts/ironman-live-run/provision-receipt';
 
-const MM = 'plan-18-monkey-madness', ORE = 'scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 ORE_PROFILE=gold ORE_SITE=gold-alkharid';
+const MM = 'plan-18-monkey-madness', ORE = 'scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=gold-alkharid';
 const BAR = 'scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORDER_MODE=exact', SETTING = `${MM}:1|444:1 ${ORE}|2357:1 ${BAR}`;
 
 /** The rows of the order that the next account plays. */
@@ -114,4 +115,13 @@ test('a pack with room needs no bank step', () => {
     expect(personGoodHeld(step!, view(20))).toBe(true);
     expect(personGoodHeld(step!, view(21))).toBe(false);
     expect(personGoodHeld(step!, view())).toBe(false);
+});
+
+test('only HURT_START=1 lets the ore step of a person start hurt, with half of the Hitpoints and no ore', () => {
+    const hurt = { hp: 39, maxHp: 45, ore: 0 };
+    expect(hurtStartStops({ ...hurt, allowed: false })).toBe(true);
+    expect(hurtStartStops({ ...hurt, allowed: true })).toBe(false);
+    expect(hurtStartStops({ ...hurt, hp: 22, allowed: true })).toBe(true);
+    expect(hurtStartStops({ ...hurt, ore: 1, allowed: true })).toBe(true);
+    expect(hurtStartStops({ ...hurt, hp: 45, allowed: false })).toBe(false);
 });

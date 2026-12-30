@@ -2667,7 +2667,7 @@ export function planRowInfo(stageId: string): PlanRowInfo | undefined {
 export const PERSON_STEPS_ENV = 'PLAN_ROW_FIRST';
 export interface PersonSteps { setting: string; stage: string; steps: RowStep[] }
 /** The settings of the ore step, which no row of an order plays by itself. */
-const PERSON_STEP_KEYS = ['ORE_PROFILE', 'ORE_SITE', 'NO_ORE_TICKS'];
+const PERSON_STEP_KEYS = ['ORE_PROFILE', 'ORE_SITE', 'NO_ORE_TICKS', 'HURT_START'];
 /** Each script and each setting that a step names, also in the step that a wrapper starts (route/retry-safe-stop.ts). */
 const scriptsIn = (text: string): string[] => text.match(/scripts\/[\w./-]+\.ts/g) ?? [];
 const settingsIn = (text: string): string[] => [...text.matchAll(/(?:^|[\s"'])([A-Z][A-Z0-9_]*)=/g)].map(m => m[1]!);
