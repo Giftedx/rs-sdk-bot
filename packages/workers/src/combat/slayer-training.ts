@@ -654,6 +654,8 @@ const SKIP_CHOICE = /^(i need another assignment\.?|yes, please\.?|no that's oka
 /** The page of the gem opens 2 ticks after its use. A prayer click in the tick between leaves no page, and the prayer flicks come
  *  every 3 ticks under attack, so the interval of the next use must not be a multiple of 3. */
 const GEM_AGAIN_TICKS = 4;
+/** Between several monsters each hit closes the page of the gem. After this time the account asks a master, away from them. */
+const GEM_SILENT_TICKS = 24;
 
 const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentDialogs ?? []).map(d => d.observationId ?? 0));
 
@@ -664,8 +666,8 @@ export async function readSlayerDialogue(
     gem: boolean,
     stop: () => boolean,
     cursor: number,
-    opts?: { skip?: boolean; master?: MasterKey; again?: () => Promise<unknown> },
-): Promise<Task | 'unassigned' | 'open'> {
+    opts?: { skip?: boolean; master?: MasterKey; again?: () => Promise<unknown>; silentAfter?: number },
+): Promise<Task | 'unassigned' | 'open' | 'silent'> {
     let result: Task | 'unassigned' | 'open' | undefined;
     const read = (text: string) => {
         const task = readSlayerTask(text);
@@ -722,6 +724,7 @@ export async function readSlayerDialogue(
                 clickedAt = s.tick();
             }
         } else if (opts?.again && s.tick() - pageAt >= GEM_AGAIN_TICKS) {
+            if (s.tick() - start >= (opts.silentAfter ?? Infinity)) return 'silent';
             pageAt = s.tick();
             sent = undefined;
             console.log('SLAYER_GEM_AGAIN ' + JSON.stringify({ after: s.tick() - start }));
@@ -987,7 +990,10 @@ export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [i
  *  stop: the food first restores that HP, and an unlucky task loses 8 HP a kill (extra:slayer-dagannoth-trout seed 7). */
 export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: number): { id: number; amount: number }[] {
     const perKill = lostHp === undefined ? DAGANNOTH_HEAL_PER_KILL : 2 * DAGANNOTH_HEAL_PER_KILL;
-    let need = left * perKill + DAGANNOTH_EXIT_HEAL + (lostHp ?? 0) - slayerFoodHeal(pack), slots = 27 - pack.length;
+    return foodFor(left * perKill + DAGANNOTH_EXIT_HEAL + (lostHp ?? 0) - slayerFoodHeal(pack), 27 - pack.length, bank);
+}
+/** Bank requests for food that heals `need` in `slots` slots, the strongest food first. */
+function foodFor(need: number, slots: number, bank: Stock): { id: number; amount: number }[] {
     const out: { id: number; amount: number }[] = [];
     for (const [id, heal] of SLAYER_FOOD_HEAL) {
         const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
@@ -1767,14 +1773,14 @@ async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: 
 }
 
 /** Reads the open task from the enchanted gem in the pack (extra:slayer-resume-under-attack). */
-async function askSlayerGem(s: Session, stop: () => boolean) {
+async function askSlayerGem(s: Session, stop: () => boolean, silentAfter?: number) {
     const cursor = dialogueCursor(s);
     const use = async () => {
         const gem = s.sdk.getInventory().find(i => i.id === GEM);
         return Boolean(gem && (await s.sdk.sendUseItem(gem.slot, 1)).success);
     };
     if (!(await use())) throw Error('Slayer gem rejected');
-    return await readSlayerDialogue(s, true, stop, cursor, { again: use });
+    return await readSlayerDialogue(s, true, stop, cursor, { again: use, ...(silentAfter === undefined ? {} : { silentAfter }) });
 }
 
 /**
@@ -1797,8 +1803,9 @@ export async function buySlayerGem(s: Session, master: string, stop: () => boole
 async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean, preferred: MasterKey): Promise<Task> {
     const gem = s.sdk.getInventory().some(i => i.id === GEM);
     if (resume && gem) {
-        const active = await askSlayerGem(s, stop);
+        const active = await askSlayerGem(s, stop, resumesAtCamp(s.sdk.getState()?.player) ? GEM_SILENT_TICKS : undefined);
         if (typeof active !== 'string') return active;
+        if (active === 'silent') console.log('SLAYER_GEM_SILENT ' + JSON.stringify({ after: GEM_SILENT_TICKS }));
     }
     if (!gem && s.sdk.getInventory().length >= 28) throw Error('reserve one slot for the enchanted gem');
     return await talkToMaster(s, preferred, walk, stop, false);
@@ -1842,6 +1849,13 @@ const CRAWLER_CURE_HP = 65;
 // One dose holds for 111 ticks and the poison then takes about 200 more to reach CRAWLER_CURE_HP again: 4 doses for 66 kills
 // of 14 ticks. Check again between kills because a contested spawn or slow kill can run past this estimate.
 const crawlerBudget = (left: number) => 5 * left + 60;
+/** The food that a crawler task lacks. With doses the poison takes about 1 HP a kill: one hit of 8 HP before each dose, and a
+ *  dose covers 8 kills. 40 HP stay for the way out. */
+export const crawlerFoodNeed = (hp: number, pack: Stock, left: number): number => Math.max(0, 40 + left - hp - slayerFoodHeal(pack));
+/** True after the last dose when more kills are left than it covers. The next poison needs a dose in any case, and a cured account
+ *  walks to Jiminua without a loss. A poisoned one lost about 35 HP on the way. Case extra:slayer-crawlers-last-dose. */
+export const crawlerTripDue = (pack: Stock, left: number): boolean => cover(pack) === 0 && left > CRAWLER_KILLS_A_DOSE;
+const CRAWLER_KILLS_A_DOSE = 8;
 /** Jiminua is 99 ticks out of the way, so one visit buys for the crawler tasks to come too. */
 const CRAWLER_BOTTLES = 4;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
@@ -2025,11 +2039,16 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const budget = crawlerBudget(left) + (poison?.poisoned ? DOSE : 0);
         const deficit = () => short(budget);
         await leaveCamp(s, walk, stop);
+        const foodNeed = () => crawlerFoodNeed(s.sdk.getState()?.player?.hp ?? 99, s.sdk.getInventory(), left);
+        const fish = foodFor(foodNeed(), 27 - s.sdk.getInventory().length - Math.max(0, deficit()), s.bankView?.() ?? []);
+        if (fish.length) await withdrawFromNearestBank(s, walk, stop, fish, 'Slayer crawler food');
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
         if (deficit() > 0) await buyAntidotes(crawlerBottles(deficit(), held(995) + countById(s.bankView?.() ?? [], 995)));
         if (!cover(s.sdk.getInventory())) throw Error('Slayer antipoison shortage after resupply');
+        // Alfonse is on the way back from Jiminua.
+        if (foodNeed() > 0 && !stop()) await buySlayerMeals(s, walk, stop);
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
         await leaveCamp(s, walk, stop);
@@ -2856,7 +2875,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     return credited;
                 }
                 const owned = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
-                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())
+                const lastDose = crawlers && !poison.poisoned && s.tick() < poison.immuneUntil && !crawlersOnFood(countById(owned, 995), owned)
+                    && crawlerTripDue(s.sdk.getInventory(), task.left - credited);
+                if (lastDose) console.log('SLAYER_CRAWLER_TRIP ' + JSON.stringify({ hp: player.hp, left: task.left - credited, immune: poison.immuneUntil - s.tick() }));
+                if (lastDose || crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())
                     && (!crawlersOnFood(countById(owned, 995), owned) || dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory()) && slayerFoodHeal(s.bankView?.() ?? []) > 0)) {
                     endPulse();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
@@ -3276,6 +3298,9 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
 const ALFONSE = { x: 2793, z: 3188, level: 0 };
 /** Six meals at Alfonse's prices, the boats and the coins that the next bank stop asks for. */
 const MEAL_COINS = 1_500;
+/** True for an account that has no fish in the pack or the bank and too few coins for Alfonse. */
+export const mealCoinsShort = (pack: Stock, bank: Stock): boolean =>
+    countById([...pack, ...bank], PLAIN_FOOD) === 0 && countById([...pack, ...bank], 995) < MEAL_COINS;
 /**
  * Cooked fish from Alfonse in Brimhaven (brimhaven.inv karamja_fishrestaurant) for an account that holds none in the pack or
  * the bank: the eat guard eats only fish, and a run from 3 swordfish ate them before Slayer 99 (extra:slayer-row-sale-bare,
@@ -3387,7 +3412,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (tasks === 0 && !bankUnknown && atGuildStore(s.sdk.getState()?.player)) runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
         await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
         kitBanked = false;
-        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) await buySlayerMeals(s, walk, stop);
+        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) {
+            // The knights pay the meals of an account with too few coins. Case extra:slayer-no-food-no-coins.
+            if (mealCoinsShort(s.sdk.getInventory(), s.bankView?.() ?? [])) await fillPurse(s, walk, stop, true);
+            await buySlayerMeals(s, walk, stop);
+        }
         if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) throw Error('Slayer needs food');
         if (atCamp) {
             console.log('SLAYER_RESUME at camp');
