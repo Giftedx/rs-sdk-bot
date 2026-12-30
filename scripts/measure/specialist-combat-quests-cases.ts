@@ -292,6 +292,8 @@ const LAUNCH_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel
 type LaunchVariant = 'route' | 'cut-tank' | 'cut-specialist' | 'stop';
 
 /** The jobs of tools/specialist-launch.ts: a holder with the kit, and two tanks with the levels and the stock of owned accounts. */
+/** The setup of `route` with the ring of dueling out of the chalice room: 1,283, 1,282 and 1,281 ticks on seeds 7, 8 and 9. */
+const DUEL_SETUP_LIMIT = 1_310;
 const launchCase = (key: string, variant: LaunchVariant): BenchCase => ({
     key,
     script: SELF,
@@ -304,7 +306,8 @@ const launchCase = (key: string, variant: LaunchVariant): BenchCase => ({
         { suffix: 't', preset: 'fresh_lumbridge', presetConfig: LAUNCH_TANK_SAVES[1]! },
     ],
     timeoutMs: 900_000,
-    pass: s => ok(s) && (variant === 'stop' ? /\bstopWait=\d+/.test(s) : beatsThreeBoards(s)),
+    pass: s => ok(s) && (variant === 'stop' ? /\bstopWait=\d+/.test(s)
+        : beatsThreeBoards(s) && (variant !== 'route' || Number(/\bsetup=(\d+)/.exec(s)?.[1] ?? Infinity) <= DUEL_SETUP_LIMIT)),
 });
 
 /**

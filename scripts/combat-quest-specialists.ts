@@ -2341,8 +2341,15 @@ const opIndex = (loc: any, re: RegExp): number => loc?.optionsWithIndex?.find((o
 const TOMB = { stone: { id: 1992, x: 2558, z: 3444 }, coffin: { id: 1993, x: 2542, z: 9811 }, chestClosed: 1994, chestOpen: 1995, chest: { x: 2530, z: 9844 }, pebble: 294, amulet: 295, urn: 296 } as const;
 
 /**
+ * East side of the coffin. A guardian drops a player who is more than maxrange + 1 = 6 tiles from its start (Npc.ts
+ * targetWithinMaxRange). The one of this room starts at 2542,9819, so z 9813 is in its reach and z 9812 is not.
+ */
+export const TOMB_COFFIN_STAND = { x: 2543, z: 9812 } as const;
+export const TOMB_ROOM_GUARDIAN = { x: 2542, z: 9819, reach: 6 } as const;
+
+/**
  * Takes the amulet and the urn out of Glarial's tomb. Starts and ends at the tombstone. Three guardians (npc 1681, maximum
- * hit 14) stand in the only corridor and in the coffin room, so no path avoids them. A second attack roll of a guardian
+ * hit 14) stand in the only corridor and in the coffin room, so no path avoids them. At 15 Hitpoints or more one hit cannot kill. A second attack roll of a guardian
  * ignores each prayer (roving_tomb.rs2).
  */
 export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
@@ -2373,7 +2380,7 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         const open = chest(TOMB.chestOpen);
         if (open) await click(open, /search/i);
     }, () => has(TOMB.amulet), 8, 5);
-    await walkFast([{ x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', pfm);
+    await walkFast([{ ...TOMB_COFFIN_STAND, tol: 0 }], 45, 'to tomb coffin', pfm);
     await stepAct('tomb coffin', async () => {
         pfm();
         const coffin = locs().find(l => l.id === TOMB.coffin.id);
