@@ -49,12 +49,18 @@ export function impExit(camp: { x: number; z: number }, target: number, coins: n
     return destination !== 'bank' && coins >= 60 ? { x: 2679, z: 3275, level: 0 } : { x: 2655, z: 3283, level: 0 };
 }
 
+/**
+ * A needed bead within this distance comes before the next imp. With four colours open one more bead saves about 6 kills,
+ * 100 ticks, and the walk back takes 10. The drop falls 4 to 5 ticks after the death, when the account is on its way.
+ */
+export const BEAD_REACH = 20;
+
 export function nextBead(s: Session, needed: readonly number[], skipped: ReadonlyMap<string, number>) {
     if (!needed.length) return;
     const st = s.sdk.getState();
     return selectCombatLootCandidate(st?.groundItems, /bead/i, skipped, s.tick(), false, {
         includeGlobalLoot: false,
-        canLoot: item => needed.includes(item.id) && item.distance <= 12
+        canLoot: item => needed.includes(item.id) && item.distance <= BEAD_REACH
             && canFitGroundItem(st, item, false) && canSessionLootGroundItem(s, item),
     });
 }
@@ -362,6 +368,8 @@ if (import.meta.main) {
                 }
                 // A hit teleported the imp away, and the account stands (imp.rs2: 1 hit in 10).
                 const moved = tiles(stood, here()) > 0;
+                // On the way to an imp a needed bead comes first. A fight beside the account ends before the walk back.
+                if (cur.distance > 2 && lyingBead()) break;
                 stood = here();
                 if (st()?.player?.animId !== -1 || moved) quietFrom = ft;
                 if (!moved && fightStalled(cur.distance, ft - quietFrom, ft)) break;

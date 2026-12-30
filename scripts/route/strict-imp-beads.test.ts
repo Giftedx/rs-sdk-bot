@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+import { BEAD_REACH, chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
 
 test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
     const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
@@ -28,6 +28,14 @@ test('a standing account clicks again after a teleport at once, and beside an im
     expect(fightStalled(12, 0, 0)).toBe(false);
     expect(fightStalled(1, 4, 9)).toBe(false);
     expect(fightStalled(1, 6, 9)).toBe(true);
+});
+
+test('a needed bead that falls while the account walks to its next imp is in reach', () => {
+    // Hosted probe 52691292303 seed 17: a red bead fell 9 tiles behind the account, which went on to an imp and came back
+    // when its own kill was too old for the loot guard.
+    const behind = { ...red, x: 2608, distance: 16 }, far = { ...red, x: 2603, distance: BEAD_REACH + 1 };
+    expect(nextBead(scene([behind]).s, [red.id], new Map())).toBe(behind);
+    expect(nextBead(scene([far]).s, [red.id], new Map())).toBeUndefined();
 });
 
 test('the spawns of a camp are the lines that follow each other in its map file', () => {
