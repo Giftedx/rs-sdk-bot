@@ -697,22 +697,22 @@ test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombie
     const jiminua = { x: 2767, z: 3122, level: 0 };
     const buy = (id: number) => ({ id, count: 1, name: String(id), npcId: 560, npc: 'Jiminua', tile: jiminua });
     expect(buysAtStart([buy(952), buy(1755)], trufitus, new Set(), 1, startShopReach('junglepotion')).late.map((b) => b.id)).toEqual([952, 1755]);
-    // At 99 HP (need 40 heal, fightMeals = 4):
+    // At 99 HP the falls need 40 heal (fightMeals = 4), and the worst run 90: better food than bread at a bank covers that.
     expect(zombiequeenMealCap(99)).toBe(10);
-    expect(zombiequeenMealCap(99, [], [{ id: 329, count: 24 }])).toBe(5);
+    expect(zombiequeenMealCap(99, [], [{ id: 329, count: 24 }])).toBe(10);
     expect(zombiequeenMealCap(99, [], [{ id: 329, count: 5 }])).toBe(5);
-    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 14 }])).toBe(4);
-    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(4);
+    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 14 }])).toBe(5);
+    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(9);
     expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 2 }])).toBe(10);
     expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 10 }])).toBe(10);
     const food = new Map([[385, 14]]);
     dropSpareMeals(food, 'zombiequeen', 99, [], [{ id: 329, count: 24 }]);
-    expect(food.get(385)).toBe(5);
+    expect(food.get(385)).toBe(10);
     const twoMeals = new Map([[385, 14], [2309, 10]]);
     dropSpareMeals(twoMeals, 'zombiequeen', 99, [], [{ id: 329, count: 24 }]);
-    // Two meal entries capped at 4 each ask mealPlan for 8 salmon (72 heal >= 40).
-    expect(twoMeals.get(385)).toBe(4);
-    expect(twoMeals.get(2309)).toBe(4);
+    // Two meal entries capped at 5 each keep the 10 slots of the bread.
+    expect(twoMeals.get(385)).toBe(5);
+    expect(twoMeals.get(2309)).toBe(5);
 
     // Mixed weaker pack food + stronger bank food: 4 bread (16 heal) + 3 salmon (27 heal) = 43 >= 40.
     const mixedFood = new Map([[385, 14]]);
@@ -727,7 +727,7 @@ test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombie
     const troutFood = new Map([[333, 14]]);
     expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 333, count: 10 }], troutFood)).toBe(6);
     const sharkFood = new Map([[385, 14]]);
-    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 385, count: 10 }], sharkFood)).toBe(4);
+    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 385, count: 10 }], sharkFood)).toBe(5);
 
     // Entry check (bank=[]): 4 bread does not satisfy cap (10); 5 salmon satisfies cap (4).
     const entryBread = new Map([[385, 14]]);
@@ -747,11 +747,11 @@ test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombie
     dropSpareMeals(reservedFood, 'zombiequeen', 99, mixedPack, mixedBank, needBread);
     expect(mealPlan(reservedFood, mixedPack, mixedBank, [], needBread)).toEqual([{ id: 329, count: 4 }]);
 
-    // Retry / stale-view restoration: re-applying from raw counts raises cap from 4 (sharks) back to 7 or 10.
+    // Retry / stale-view restoration: re-applying from raw counts raises cap from 5 (sharks) back to 7 or 10.
     const raw = new Map([[385, 14]]);
     const retryFood = new Map(raw);
     dropSpareMeals(retryFood, 'zombiequeen', 99, [], [{ id: 385, count: 10 }]);
-    expect(retryFood.get(385)).toBe(4);
+    expect(retryFood.get(385)).toBe(5);
     for (const [id, count] of raw) retryFood.set(id, count);
     dropSpareMeals(retryFood, 'zombiequeen', 99, mixedPack, mixedBank);
     expect(retryFood.get(385)).toBe(7);

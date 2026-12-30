@@ -848,6 +848,11 @@ function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number>
     return total;
 }
 
+// The most damage that Shilo Village did to a run: the Undead Ones of Ah Za Rhoon and Rashiliyia's tomb hit up to 7, and a
+// hit that small gets no prayer point. At a bank, better food than bread covers it in the slots of the bread. Away from a
+// bank the smaller need stands: a few eaten meals send no account back.
+const ZOMBIEQUEEN_WORST_DAMAGE = 139;
+
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -861,13 +866,17 @@ export function zombiequeenMealCap(
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
     const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
     if (!mealEntries.length) return breadCap;
-    for (let cap = minMeals; cap <= breadCap; cap++) {
-        const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
-        const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
-        const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return cap;
-    }
-    return breadCap;
+    const capFor = (healed: number, most: number): number | undefined => {
+        for (let cap = minMeals; cap <= most; cap++) {
+            const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
+            const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
+            const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
+            if (mealHealTotal(carried, need) >= healed) return cap;
+        }
+        return undefined;
+    };
+    const worst = bank.length ? capFor(ZOMBIEQUEEN_WORST_DAMAGE - Math.floor(hitpoints / 2), Math.floor(breadCap / mealEntries.length)) : undefined;
+    return worst ?? capFor(heal, breadCap) ?? breadCap;
 }
 export function dropSpareMeals(
     food: Map<number, number>,
