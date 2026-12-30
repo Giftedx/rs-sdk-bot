@@ -1763,6 +1763,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 500, slot: 13 }, { id: 1163, count: 1, slot: 0 }, { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
         inventory: [{ id: 952, count: 1 }, { id: 1387, count: 1 }, { id: 1201, count: 1 }, { id: 562, count: 300 }, { id: 556, count: 900 }, { id: 563, count: 1 }, { id: 554, count: 1 }, { id: 2434, count: 1 }, ...Array.from({ length: 20 }, () => ({ id: 385, count: 1 }))] } },
     // The whole trip from the bank of Canifis: the kit, the swamp both ways, one chest and the deposit.
+    { key: 'extra:barrows-early', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['barrows', 'CHESTS=1', 'CAP=5000'], pass: s => /RESULT \w+ barrows chests=\d .*banked=true .*reason=out of food/.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3512, z: 3480, level: 0 }, skills: { Ranged: 75, Magic: 50, Defence: 45, Hitpoints: 70, Prayer: 45 }, varps: { 302: 61, 307: 5 },
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 500 }, { id: 1163, count: 1 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 952, count: 1 }, { id: 1387, count: 1 }, { id: 1201, count: 1 },
+          { id: 562, count: 200 }, { id: 556, count: 600 }, { id: 563, count: 1 }, { id: 554, count: 1 }, { id: 2434, count: 1 }, { id: 385, count: 20 }] } },
+    { key: 'extra:barrows-admitted', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['barrows', 'CHESTS=1', 'CAP=5000'], pass: s => ok(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3512, z: 3480, level: 0 }, skills: { Ranged: 70, Magic: 35, Defence: 70, Hitpoints: 70, Prayer: 43 }, varps: { 302: 61, 307: 5 },
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 500 }, { id: 1163, count: 1 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 952, count: 1 }, { id: 1387, count: 1 }, { id: 1201, count: 1 },
+          { id: 562, count: 200 }, { id: 556, count: 600 }, { id: 563, count: 1 }, { id: 554, count: 1 }, { id: 2434, count: 1 }, { id: 385, count: 20 }] } },
     // extra:barrows-karil starts a run with Karil as the brother of the tunnel: his bit, the ladder in chamber a, and all doors of the
     // server's shuffle locked but a and e.
     ...([['extra:barrows-trip', {}], ['extra:barrows-karil', { 452: 2_897_992 }]] as [string, Record<number, number>][]).map(([key, barrows]): BenchCase => ({
