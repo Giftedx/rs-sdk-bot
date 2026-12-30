@@ -1,21 +1,28 @@
 // Shared specialist combat-quest kits, navigation, supplier/tank companion helpers, and PvP training loops.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, serverFromEnv } from '../packages/core/src/bot';
+import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, relogSession, serverFromEnv } from '../packages/core/src/bot';
+import { openBankOrChest } from '../packages/core/src/bank-trip';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
 import { gameTextWatch } from '../packages/core/src/game-messages';
+import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { connectInProcess, type Session } from '../packages/core/src/inprocess';
 import { formatLedger, ledgerScriptId, startLedger } from '../packages/core/src/ledger';
+import { isProtectedIronmanName } from '../packages/core/src/ironman-accounts';
 import { isLocalServer } from '../packages/core/src/localserver';
 import { componentId } from '../packages/core/src/logout';
-import { simBotsDir } from '../packages/core/src/practice-paths';
+import { simBotsDir, statusDirForServer } from '../packages/core/src/practice-paths';
+import { hasSessionPrayerGuard } from '../packages/core/src/prayer-guard';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { startStatus } from '../packages/core/src/status';
+import { holdSessionStop, stopAsked, STOP_HOLD_TICKS } from '../packages/core/src/stop-hold';
 import { createTickRecorder } from '../packages/core/src/tick-record';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { tradePartners } from '../packages/core/src/tradeguard';
 import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
+import { gameDialAddress } from '../packages/core/src/websocket-proxy';
 import { escortGate } from '../packages/workers/src/pvp/escort';
 import { weaveCooldownTick } from '../packages/workers/src/combat';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
@@ -151,7 +158,7 @@ export function meleePvpCoreKit(weaponId: MeleeWeaponId = DEFAULT_MELEE_WEAPON_I
         { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
         { id: 954, name: 'Rope', count: 1, stackable: false },
         { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
-        { id: 385, name: 'Shark', count: 1, stackable: false },
+        { id: 385, name: 'Shark', count: weaponId === SCIMITAR_MELEE_WEAPON_ID ? 3 : 1, stackable: false },
         { id: 536, name: 'Dragon bones', count: 11, stackable: false },
     ] as const;
 }
@@ -224,11 +231,50 @@ export function assertNonReservedAccount(name: string, label = 'account'): strin
     return name;
 }
 
+/** Tanks take player hits and hand over goods. Both end Iron Man status, so no Iron Man account joins the Keep crew. */
+export function assertNoIronmanAtKeep(names: readonly string[]): void {
+    const iron = names.find(isProtectedIronmanName);
+    if (iron) throw Error(`combat-specialists: Iron Man account ${iron} never joins a combat specialist or its tanks`);
+}
+
 export function readServerHost(root: string, bot: string): string {
     for (const p of [join(simBotsDir(root), bot, 'bot.env'), join(root, 'vendor', 'rs-sdk', 'bots', bot, 'bot.env')]) {
         if (existsSync(p)) return serverFromEnv(readFileSync(p, 'utf8'));
     }
     return '';
+}
+
+/** A holder walks about 240 ticks from a Varrock bank. The first-login window of the launch ticket is 10 minutes. */
+export const HOLDER_WAIT_MS = 8 * 60_000;
+const HOLDER_ROW_FRESH_MS = 20_000;
+
+/** True when the status row shows the holder in the game at the hand-over place with a pack. */
+export function holderReady(row: unknown, now: number): boolean {
+    const r = row as { at?: unknown; result?: unknown; pos?: { x: number; z: number; level: number } | null; inventory?: unknown[] } | null;
+    return !!r && typeof r.at === 'number' && now - r.at <= HOLDER_ROW_FRESH_MS && !r.result && !!r.pos && r.pos.level === 0
+        && d8(r.pos, LUMBRIDGE_HANDOFF) <= 3 && (r.inventory?.length ?? 0) > 0;
+}
+
+/**
+ * Waits before the first login until the holder stands at the hand-over place, because the board clock runs from that
+ * login. An account with a status row had its first login, so it does not wait. Throws when the holder does not come.
+ */
+export async function awaitHolderBeforeLogin(o: {
+    root: string; bot: string; supplierName: string; stop: () => boolean; waitMs?: number; pollMs?: number; server?: string;
+}): Promise<void> {
+    // The practice coordinators start the specialist after the holder is ready.
+    if (process.env.PRACTICE_SUPPLIER) return;
+    const dir = statusDirForServer(o.server ?? readServerHost(o.root, o.bot), o.root);
+    if (existsSync(join(dir, `${o.bot}.json`))) return;
+    const file = join(dir, `${o.supplierName}.json`);
+    const read = (): unknown => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
+    const from = Date.now();
+    while (!holderReady(read(), Date.now())) {
+        if (o.stop()) throw Error('stopped before the first login');
+        if (Date.now() - from >= (o.waitMs ?? HOLDER_WAIT_MS)) throw Error(`holder ${o.supplierName} is not at the hand-over place, so the specialist did not log in`);
+        await Bun.sleep(o.pollMs ?? 200);
+    }
+    console.log(`HOLDER_SEEN name=${o.supplierName} waitMs=${Date.now() - from}`);
 }
 
 export function posOf(s: Session) {
@@ -318,6 +364,8 @@ export async function walkCastleWarsNorth(
     const opts = { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true };
     // Inventory actions (especially burying bones) interrupt the door interaction.
     // Give walkPath exclusive control until the crossing, then overlap on the long leg.
+    // A session that comes back north of the castle has the bridge behind it.
+    if ((posOf(s)?.worldZ ?? 0) >= 3110) return walk(s, [goal], maxTicks, stop, label, { ...opts, onTickExtra });
     const trace: string[] = [];
     try {
         await walk(s, [{ x: 2453, z: 3090, tol: 0 }], maxTicks, stop, label + ' bridge', {
@@ -1136,6 +1184,661 @@ export async function runWildyPvpRelogLoop(
     throw Error(`${opts.skill} relog PvP stopped/capped at totalTicks=${totalTicks} swings=${swings}`);
 }
 
+export type MeleeBoard = 'attack' | 'strength' | 'defence' | 'hitpoints';
+export type MeleeSkill = 'Attack' | 'Strength' | 'Defence' | 'Hitpoints';
+export const MELEE_BOARD_SKILL: Readonly<Record<MeleeBoard, MeleeSkill>> = {
+    attack: 'Attack',
+    strength: 'Strength',
+    defence: 'Defence',
+    hitpoints: 'Hitpoints',
+};
+
+/**
+ * 'relog' logs out after each swing; 'normal' stays logged in and swings at the speed of the weapon.
+ * A relog adds RELOG_PENALTY_TICKS (6) to each open board, so a relog swing costs 7 ticks: the speed of the Rune 2h
+ * sword, and 3 ticks more than a scimitar swing.
+ */
+export type SwingMode = 'normal' | 'relog';
+export function resolveSwingMode(weaponId: MeleeWeaponId, raw = process.env.SWING_MODE): SwingMode {
+    const mode = raw?.trim();
+    if (!mode) return weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'normal' : 'relog';
+    if (mode === 'normal' || mode === 'relog') return mode;
+    throw Error(`invalid SWING_MODE=${raw} (expected normal|relog)`);
+}
+
+/** The boards that the same account trains after its first one, from NEXT_BOARDS (for example `defence,hitpoints`). */
+export function resolveNextBoards(first: MeleeBoard, raw = process.env.NEXT_BOARDS): MeleeBoard[] {
+    const boards = (raw ?? '').split(',').map(b => b.trim()).filter(Boolean);
+    for (const [i, b] of boards.entries()) {
+        if (!(b in MELEE_BOARD_SKILL)) throw Error(`invalid NEXT_BOARDS=${raw}: unknown board ${b}`);
+        if (b === first || boards.indexOf(b) !== i) throw Error(`invalid NEXT_BOARDS=${raw}: ${b} is there twice`);
+    }
+    return boards as MeleeBoard[];
+}
+
+export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const;
+export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const;
+const VIAL_ID = 229;
+
+/** Potions that a tank trades to the specialist at the Keep: 1,088 prayer points and 12 doses of each super potion. */
+export const KEEP_POTION_KIT: readonly KitSpecItem[] = [
+    { id: 2434, name: 'Prayer potion(4)', count: 16, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 3, stackable: false },
+    { id: 2436, name: 'Super attack(4)', count: 3, stackable: false },
+] as const;
+/** Two 15% prayers use 0.4 points a tick, so one kit lasts about 2,700 ticks. The tank brings the next one before. */
+export const KEEP_REFILL_TICKS = 2_000;
+
+/** The levels that a super potion adds (consume_effects: 5 + 15% of the base level). */
+export const superBoost = (base: number): number => 5 + Math.floor((base * 15) / 100);
+
+export interface SwingUpkeepInput {
+    readonly prayerPoints: number;
+    readonly prayerBase: number;
+    readonly strength: { readonly level: number; readonly baseLevel: number };
+    readonly attack: { readonly level: number; readonly baseLevel: number };
+    readonly active: ReadonlySet<number>;
+    readonly inventory: readonly { id: number; slot: number }[];
+    /** The end of a duel takes the boost away, so a dose in the middle of one pays for less than its price. */
+    readonly oneDosePerDuel?: boolean;
+}
+
+/** What to drink, drop and switch on in this tick. A potion has no delay, but it ends the attack: click again after it. */
+export function planSwingUpkeep(i: SwingUpkeepInput): { drinkSlot: number | null; prayers: number[]; dropSlot: number | null } {
+    // The lowest dose first empties a slot sooner.
+    const lowest = (ids: readonly number[]) => {
+        for (let n = ids.length - 1; n >= 0; n--) {
+            const item = i.inventory.find(it => it.id === ids[n]);
+            if (item) return item.slot;
+        }
+        return null;
+    };
+    const faded = (s: { level: number; baseLevel: number }) => s.level - s.baseLevel <= (i.oneDosePerDuel ? Math.floor(superBoost(s.baseLevel) / 2) : superBoost(s.baseLevel) - 2);
+    let drinkSlot: number | null = null;
+    if (i.prayerBase >= 31 && i.prayerPoints <= 12) drinkSlot = lowest(PRAYER_POT_IDS);
+    if (drinkSlot === null && faded(i.strength)) drinkSlot = lowest(SUPER_STRENGTH_IDS);
+    if (drinkSlot === null && faded(i.attack)) drinkSlot = lowest(SUPER_ATTACK_IDS);
+    const prayers: number[] = [];
+    if (i.prayerPoints > 0) {
+        if (i.prayerBase >= 31 && !i.active.has(ULTIMATE_STRENGTH_INDEX)) prayers.push(ULTIMATE_STRENGTH_INDEX);
+        if (i.prayerBase >= 34 && !i.active.has(INCREDIBLE_REFLEXES_INDEX)) prayers.push(INCREDIBLE_REFLEXES_INDEX);
+    }
+    return { drinkSlot, prayers, dropSlot: drinkSlot === null ? lowest([VIAL_ID]) : null };
+}
+
+/** The attack style for normal swings. The style stays on between boards, so each board needs its own click. */
+export function normalSwingStyle(board: MeleeBoard, weaponId: MeleeWeaponId, strengthBaseLevel: number): number {
+    return meleeStyleComponent(board, weaponId, strengthBaseLevel) ??
+        componentId(weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'combat_hacksword:hack0' : 'combat_heavysword:heavy0');
+}
+
+/** Keeps the present tank while it can take swings: a change to a tank that is not adjacent costs steps. */
+export function stickyTank<T extends { name?: string }>(ranked: readonly T[], current: string | null): T | undefined {
+    return ranked.find(t => (t.name ?? '').toLowerCase() === current) ?? ranked[0];
+}
+
+/** Players near the Keep post that are not ours and can attack this account there. */
+export function keepStrangers<T extends { name?: string; combatLevel?: number; x?: number; z?: number; worldX?: number; worldZ?: number }>(
+    players: readonly T[],
+    ownedNames: readonly string[],
+    myCombatLevel: number | undefined,
+    radius = 12,
+): T[] {
+    const owned = new Set(ownedNames.map(n => n.toLowerCase()));
+    return players.filter(p => {
+        if (owned.has((p.name ?? '').toLowerCase()) || isProtectedIronmanName(p.name)) return false;
+        const at = { x: p.x ?? p.worldX ?? 0, z: p.z ?? p.worldZ ?? 0 };
+        if (at.z < 3900 || d8(at, KEEP_SPECIALIST_POST) > radius) return false;
+        return myCombatLevel === undefined || p.combatLevel === undefined || Math.abs(p.combatLevel - myCombatLevel) <= 51;
+    });
+}
+
+/** The strangers that have the specialist as their target: a player faces the one that it attacks from its first click. */
+export function facing<T extends { index: number }>(strangers: readonly T[], client: unknown, targetIndex: number): T[] {
+    const players = (client as { players?: ({ faceEntity?: number } | null | undefined)[] } | undefined)?.players;
+    return strangers.filter(p => (players?.[p.index]?.faceEntity ?? -1) === 32768 + targetIndex);
+}
+
+/**
+ * When the specialist leaves through the lever while a stranger attacks it. The session floor (hp-floor.ts) eats while
+ * there is food. Without food it blocks the lever and walks, and the walk leaves the Keep and its tanks.
+ */
+export const leavesForStranger = (i: { hp: number; food: number }): boolean => i.food <= 1 || i.hp <= 30;
+
+/** Ticks that swings lost: a tank is hit on multiples of the weapon speed, so the rest of a gap is a delay. */
+export const lostSwingTicks = (gap: number, attackRate: number): number => (gap > 0 ? gap % attackRate : 0);
+
+/**
+ * The slots to drop so that a potion kit of `need` slots fits: first what is no potion, then the open super potions, then
+ * the open prayer potions, then the full ones, and food last. Without the room the tank keeps the kit, and the prayers run out.
+ */
+export function handoverDrops(inventory: readonly { id: number; slot: number }[], need: number): number[] {
+    const excess = inventory.length + need - 28;
+    if (excess <= 0) return [];
+    const supers: readonly number[] = [...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS];
+    const prayer: readonly number[] = PRAYER_POT_IDS;
+    const rank = (id: number) =>
+        supers.includes(id) ? (id === SUPER_ATTACK_IDS[0] || id === SUPER_STRENGTH_IDS[0] ? 3 : 1)
+            : prayer.includes(id) ? (id === PRAYER_POT_IDS[0] ? 4 : 2)
+                : TANK_FOOD_ITEMS.some(f => f.id === id) ? 5
+                    : 0;
+    return [...inventory].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, excess).map(i => i.slot);
+}
+
+/** A drink shows in the state one tick later, so the same kind is not taken twice in a row. */
+export const DRINK_GAP_TICKS = 3;
+
+/** True when `name` asked for a trade in the last `within` ticks. */
+export function tradeAsked(s: Session, name: string, within = 4): boolean {
+    const re = exactNameRe(name);
+    const now = s.tick();
+    return ((s.sdk.getState()?.gameMessages ?? []) as { text?: string; sender?: string; tick?: number }[]).some(
+        m => /wishes to trade/i.test(m.text ?? '') && re.test(m.sender ?? '') && now - (m.tick ?? -99) <= within,
+    );
+}
+
+/**
+ * Where the swings happen. The Keep is Wilderness: other players can attack there, and the level gap limits the tanks.
+ * In a duel at the Duel Arena only the opponent can attack, at each combat level. A duel gives the same XP
+ * (pvp_combat.rs2), a death in it costs no item (duel_arena_finish.rs2), and its end restores all stats and prayer points.
+ */
+export type SwingPlace = 'keep' | 'duel';
+
+export function resolveSwingPlace(raw = process.env.SWING_PLACE): SwingPlace {
+    if (raw === undefined || raw === '' || raw === 'keep') return 'keep';
+    if (raw === 'duel') return 'duel';
+    throw Error(`SWING_PLACE must be keep or duel, got ${raw}`);
+}
+
+/** Landing tile of the ring of dueling, and the tile between the bank chest and the place where a duel ends. */
+export const DUEL_RING_LAND = { x: 3315, z: 3235, level: 0 } as const;
+export const DUEL_MEET = { x: 3376, z: 3269, level: 0 } as const;
+/** The tanks wait on another tile: two players on one tile cannot challenge each other. */
+export const DUEL_TANK_SPOT = { x: 3378, z: 3268, level: 0 } as const;
+
+// duelarena.dbrow: the six pits, then the zone in which players can challenge.
+const DUEL_PITS: readonly (readonly [number, number, number, number])[] = [
+    [3333, 3244, 3357, 3258], [3364, 3225, 3388, 3239], [3333, 3206, 3357, 3220],
+    [3364, 3244, 3388, 3258], [3333, 3225, 3357, 3239], [3364, 3206, 3388, 3220],
+];
+type WorldPos = { readonly worldX: number; readonly worldZ: number; readonly level?: number } | null | undefined;
+export const inDuelPit = (p: WorldPos): boolean =>
+    !!p && (p.level ?? 0) === 0 && DUEL_PITS.some(([x0, z0, x1, z1]) => p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1);
+export const inDuelLobby = (p: WorldPos): boolean =>
+    !!p && (p.level ?? 0) === 0 && p.worldX >= 3328 && p.worldX <= 3393 && p.worldZ >= 3203 && p.worldZ <= 3325 && !inDuelPit(p);
+
+const duelUi = () => ({
+    options: componentId('duel_select_type'),
+    rule: componentId('duel_select_type:no_movement'),
+    accept: componentId('duel_select_type:accept'),
+    confirm: componentId('duel_confirm'),
+    confirmAccept: componentId('duel_confirm:accept'),
+    // The potions and the food come through these windows, so they stay open.
+    keepOpen: [componentId('trademain'), componentId('tradeconfirm'), componentId('bank_main')] as readonly number[],
+});
+
+/**
+ * One tick of the duel windows. The stake stays empty. The specialist (`lead`) sets No Movement once, because a second
+ * click clears it: the server then puts the two players side by side. A change of the rules clears both accepts, so
+ * each side accepts again in each tick.
+ */
+export function duelWindowClicks(modal: number, lead: boolean, ruleSet: boolean, ui = duelUi()): { clicks: number[]; close: boolean; ruleSet: boolean } {
+    if (modal === ui.options) return { clicks: [...(lead && !ruleSet ? [ui.rule] : []), ui.accept], close: false, ruleSet: lead };
+    if (modal === ui.confirm) return { clicks: [ui.confirmAccept], close: false, ruleSet };
+    return { clicks: [], close: modal > 0 && !ui.keepOpen.includes(modal), ruleSet: false };
+}
+
+/** The tank to challenge: one that asked for a duel, before one that is only in view, and the last loser at the end. */
+export function pickDuelTank<T extends { name?: string }>(inView: readonly T[], tankNames: readonly string[], asked: ReadonlySet<string>, last: string | null): T | undefined {
+    const key = (q: T) => (q.name ?? '').toLowerCase();
+    const names = new Set(tankNames.map(n => n.toLowerCase()));
+    const rank = (q: T) => (asked.has(key(q)) ? 0 : 2) + (key(q) === last ? 1 : 0);
+    return inView.filter(q => names.has(key(q))).sort((a, b) => rank(a) - rank(b))[0];
+}
+
+/** Names of the players that asked for a duel in the last `within` ticks, in lower case. */
+function duelAsked(s: Session, within = 6): Set<string> {
+    const now = s.tick();
+    const out = new Set<string>();
+    for (const m of (s.sdk.getState()?.gameMessages ?? []) as { text?: string; sender?: string; tick?: number }[]) {
+        if (/duel/i.test(m.text ?? '') && m.sender && now - (m.tick ?? -99) <= within) out.add(m.sender.replace(/_/g, ' ').toLowerCase());
+    }
+    return out;
+}
+
+/** Sends the clicks for an open duel window. False when no window is open. */
+function stepDuelWindow(s: Session, w: { ruleSet: boolean }, lead: boolean): boolean {
+    const modal = (s.sdk.getState() as { modalInterface?: number } | null | undefined)?.modalInterface ?? -1;
+    const plan = duelWindowClicks(modal, lead, w.ruleSet);
+    w.ruleSet = plan.ruleSet;
+    for (const id of plan.clicks) void s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' });
+    if (plan.close) void s.direct({ type: 'closeModal', reason: 'SDK' });
+    return plan.clicks.length > 0;
+}
+
+/** Goes to the meeting tile, with the ring of dueling (worn or in the pack) when the account is far away. */
+async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
+    if (inDuelLobby(posOf(s))) return;
+    const p = posOf(s);
+    const isRing = (i: { id: number }) => (DUELING_RING_IDS as readonly number[]).includes(i.id);
+    if (p && d8({ x: p.worldX, z: p.worldZ }, DUEL_RING_LAND) > 80) {
+        const worn = s.sdk.getEquipment().find(isRing);
+        if (!s.sdk.getInventory().some(isRing) && worn) {
+            await s.bot.unequipItem(worn);
+            await waitUntil(s, () => s.sdk.getInventory().some(isRing) || stop(), { timeoutTicks: 6 });
+        }
+        if (s.sdk.getInventory().some(isRing)) await rubRingOfDueling(s, /duel arena/i, DUEL_RING_LAND, stop);
+    }
+    const r = await goTo(s, await getWorld(), { ...DUEL_MEET }, accountOf(s), { planBudgetMs: 60_000, legTimeoutTicks: 240 });
+    if (!r.ok && !inDuelLobby(posOf(s))) throw Error(`walk to the Duel Arena failed: ${r.detail}`);
+}
+
+export const DUEL_ENTRY_LIMIT = 300;
+/** How long the specialist waits in the lobby for new potions when it has at most one dose of super strength. */
+export const DUEL_KIT_WAIT = 40;
+
+export const strengthDoses = (inventory: readonly { id: number }[]): number =>
+    inventory.reduce((n, i) => { const at = (SUPER_STRENGTH_IDS as readonly number[]).indexOf(i.id); return at < 0 ? n : n + 4 - at; }, 0);
+
+/** A duel ends on a random tile, up to 26 tiles from the chest, and a player is in view only at 15 tiles or less. */
+function walkToDuelMeet(s: Session, to: { x: number; z: number }): void {
+    const p = posOf(s);
+    if (p && d8({ x: p.worldX, z: p.worldZ }, to) > 0) void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+}
+
+/** Starts a duel without a stake against one of the tanks. Gives the name of the tank when both stand in the pit. */
+async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: string | null; takeKit: () => Promise<boolean>; stop: StopFn }): Promise<string | null> {
+    const began = s.tick();
+    const w = { ruleSet: false };
+    let opponent: string | null = null;
+    let lastAsk = -9;
+    while (!o.stop()) {
+        const p = posOf(s);
+        if (p && !p.isDead && inDuelPit(p)) return opponent;
+        if (s.tick() - began > DUEL_ENTRY_LIMIT) throw Error(`no duel with ${o.tankNames.join(', ')} in ${DUEL_ENTRY_LIMIT} ticks`);
+        if (p && !p.isDead) {
+            if (!inDuelLobby(p)) { await goToDuelLobby(s, o.stop); continue; }
+            if (!stepDuelWindow(s, w, true)) {
+                if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
+                if (await o.takeKit()) continue;
+                const waitsForKit = s.tick() - began < DUEL_KIT_WAIT && strengthDoses(s.sdk.getInventory()) <= 1;
+                const tank = waitsForKit ? undefined : pickDuelTank(s.sdk.getState()?.nearbyPlayers ?? [], o.tankNames, duelAsked(s), o.last);
+                if (tank && tank.x === p.worldX && tank.z === p.worldZ && s.tick() - lastAsk >= 2) {
+                    lastAsk = s.tick();
+                    void s.direct({ type: 'walkTo', x: p.worldX - 1, z: p.worldZ, running: false, reason: 'SDK' });
+                } else if (tank && s.tick() - lastAsk >= 2) {
+                    lastAsk = s.tick();
+                    opponent = (tank.name ?? '').toLowerCase();
+                    void s.direct({ type: 'interactPlayer', playerIndex: tank.index, optionIndex: 1, reason: 'SDK' });
+                } else if (!tank && s.tick() - lastAsk >= 3) {
+                    lastAsk = s.tick();
+                    walkToDuelMeet(s, DUEL_MEET);
+                }
+            }
+        }
+        await waitTicks(s, 1);
+    }
+    return null;
+}
+
+/** Potions for the duels: each end of a duel refills the prayer points, and each start needs one dose of both super potions. */
+export const DUEL_POTION_KIT: readonly KitSpecItem[] = [
+    { id: 2434, name: 'Prayer potion(4)', count: 12, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 6, stackable: false },
+    { id: 2436, name: 'Super attack(4)', count: 6, stackable: false },
+] as const;
+export const DUEL_REFILL_TICKS = 4_000;
+
+/** The most swing ticks that one board took in the matched runs of each place. */
+const BOARD_SWING_TICKS: Readonly<Record<SwingPlace, Readonly<Record<MeleeBoard, number>>>> = {
+    keep: { attack: 2_150, strength: 2_150, defence: 3_250, hitpoints: 4_300 },
+    duel: { attack: 2_300, strength: 2_300, defence: 3_500, hitpoints: 4_600 },
+};
+/** Potion kits that the potion tank must own for the boards. */
+export const swingKitsNeeded = (boards: readonly MeleeBoard[], place: SwingPlace): number =>
+    Math.ceil(boards.reduce((sum, b) => sum + BOARD_SWING_TICKS[place][b], 0) / (place === 'duel' ? DUEL_REFILL_TICKS : KEEP_REFILL_TICKS));
+
+/** The tanks that the matched runs proved for each place. `food` is the number of sharks for each tank. */
+export const SWING_TANKS: Readonly<Record<SwingPlace, { count: number; minHitpoints: number; maxDefence: number; food: number }>> = {
+    keep: { count: 3, minHitpoints: 99, maxDefence: 40, food: 450 },
+    duel: { count: 2, minHitpoints: 83, maxDefence: 1, food: 800 },
+};
+
+/** The place in the list of tanks of the one that trades the potions, when the supplier is no tank. */
+export const POTION_TANK = 1;
+/** The account that trades the potions: the supplier when it is a tank too, else the second tank. */
+export function potionCarrier(supplierName: string, tankNames: readonly string[]): string {
+    const supplierIsTank = tankNames.some(t => t.toLowerCase() === supplierName.toLowerCase());
+    return supplierIsTank ? supplierName : tankNames[POTION_TANK] ?? tankNames[0] ?? supplierName;
+}
+
+/**
+ * The stop of a session that duels. The server refuses a logout in the pit, for up to 6,000 ticks when nobody hits. So a
+ * stop first waits for the end of the duel, at most STOP_HOLD_TICKS, and the logout comes from the lobby.
+ */
+export function stopAfterDuel(now: () => number, inPit: () => boolean, stop: () => boolean): StopFn {
+    let asked = -1;
+    let over = false;
+    return () => {
+        if (over) return true;
+        if (!stop()) { asked = -1; return false; }
+        if (!inPit()) {
+            if (asked >= 0) console.log(`DUEL_STOP_WAIT ticks=${now() - asked}`);
+            return over = true;
+        }
+        if (asked < 0) asked = now();
+        return over = now() - asked >= STOP_HOLD_TICKS;
+    };
+}
+
+/** A tank leaves when the specialist is out of view for this long after its first duel. A duel lasts about 200 ticks. */
+export const DUEL_ABSENT_LIMIT = 1_000;
+
+export const potionKitOf = (place: SwingPlace): readonly KitSpecItem[] => (place === 'duel' ? DUEL_POTION_KIT : KEEP_POTION_KIT);
+
+/** The tank at the Duel Arena: fills its pack at the chest, takes the challenge, eats in the pit, and loses when the food is gone. */
+/** What a tank knows after a new login: the ticks since it traded the potions. */
+export interface TankMemo { sinceHandover?: number }
+
+async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit: readonly KitSpecItem[]; stop: StopFn; t0: number; memo?: TankMemo }): Promise<void> {
+    // The death in the pit is planned: it costs no item and ends the duel.
+    hpFloorOf(s)?.configure({ plannedLowHp: () => inDuelPit(posOf(s)) });
+    const peer = exactNameRe(o.specialistName);
+    const w = { ruleSet: false };
+    const foods = TANK_FOOD_ITEMS.map(f => f.id) as readonly number[];
+    const food = () => foods.reduce((n, id) => n + countById(s.sdk.getInventory(), id), 0);
+    const kitSlots = kitSlotTotal(o.keepKit);
+    const holdsKit = () => kitSlots > 0 && o.keepKit.every(k => countById(s.sdk.getInventory(), k.id) >= k.count);
+    let lastHandover = s.tick() - (o.memo?.sinceHandover ?? DUEL_REFILL_TICKS);
+    let lastEat = -9;
+    let lastAsk = -9;
+    let duels = 0;
+    let inPit = false;
+    let lastSeen = -1;
+    const stop = stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), o.stop);
+    while (!stop()) {
+        if (o.memo) o.memo.sinceHandover = s.tick() - lastHandover;
+        const p = posOf(s);
+        if (!p || p.isDead) { await waitTicks(s, 1); continue; }
+        if (inDuelPit(p)) {
+            if (!inPit) duels++;
+            inPit = true;
+            lastSeen = s.tick();
+            const hp = skillInfo(s, 'Hitpoints').level;
+            // After a stop the tank eats no more, so the duel ends soon.
+            const bite = !o.stop() && hp > 0 && hp <= 77 && s.tick() - lastEat >= 3 ? s.sdk.getInventory().find(i => foods.includes(i.id)) : undefined;
+            if (bite) {
+                lastEat = s.tick();
+                void s.direct({ type: 'useInventoryItem', slot: bite.slot, optionIndex: 1, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+            continue;
+        }
+        inPit = false;
+        if (lastSeen >= 0 && s.tick() - lastSeen > DUEL_ABSENT_LIMIT) {
+            console.log(`TANK_ALONE name=${s.name} ticks=${s.tick() - lastSeen}`);
+            return;
+        }
+        if (!inDuelLobby(p)) {
+            await goToDuelLobby(s, o.stop);
+            await setAutoRetaliate(s, false);
+            continue;
+        }
+        if (stepDuelWindow(s, w, false)) { await waitTicks(s, 1); continue; }
+        if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
+        const wantKit = kitSlots > 0 && s.tick() - lastHandover >= DUEL_REFILL_TICKS;
+        if (wantKit ? !holdsKit() : food() < 24) {
+            const out = s.tick();
+            // A loser can land out of reach of the chest.
+            await moveToTile(s, DUEL_MEET, 5, o.stop, 'duel arena chest');
+            const opened = await openBankOrChest(s as unknown as Parameters<typeof openBankOrChest>[0], 20);
+            if (!opened.success) { console.log(`DUEL_BANK ${opened.message ?? 'not open'}`); await waitTicks(s, 1); continue; }
+            await depositIds(s, [...new Set(s.sdk.getInventory().map(i => i.id).filter(id => !foods.includes(id)))], o.stop);
+            const banked = s.sdk.getState()?.bank?.items ?? [];
+            const kit = wantKit && o.keepKit.every(k => countById(banked, k.id) + countById(s.sdk.getInventory(), k.id) >= k.count);
+            if (wantKit && !kit) {
+                // All potions are traded: this tank only fights now.
+                lastHandover = s.tick();
+                console.log(`TANK_NO_POTIONS name=${s.name}`);
+            }
+            await withdrawTankPack(s, kit ? o.keepKit : [], o.stop);
+            await closeBankClean(s, o.stop);
+            console.log(`TANK_TRIP name=${s.name} ticks=${s.tick() - out} potions=${kit ? 1 : 0} food=${food()} duels=${duels}`);
+            continue;
+        }
+        const specialist = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => peer.test(q.name ?? '') && inDuelLobby({ worldX: q.x, worldZ: q.z }));
+        if (wantKit && s.sdk.getTradeState().isOpen) {
+            const served = await s.bot.serveTrades({
+                from: peer, give: o.keepKit.map(k => ({ item: exactNameRe(k.name), amount: k.count })), accept: offer => offer.length === 0,
+                maxTrades: 1, tradeTimeout: 15_000, timeout: 15_000, until: o.stop,
+            });
+            if (served.trades.some(t => t.success)) {
+                lastHandover = s.tick();
+                console.log(`TANK_HANDOVER name=${s.name} tick=${s.tick() - o.t0}`);
+            }
+            continue;
+        }
+        if (specialist && lastSeen >= 0) lastSeen = s.tick();
+        if (specialist && s.tick() - lastAsk >= 2) {
+            lastAsk = s.tick();
+            void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: wantKit ? 4 : 1, reason: 'SDK' });
+        } else if (!specialist && s.tick() - lastAsk >= 3) {
+            lastAsk = s.tick();
+            walkToDuelMeet(s, DUEL_TANK_SPOT);
+        }
+        await waitTicks(s, 1);
+    }
+}
+
+export interface SwingReport {
+    readonly skill: MeleeSkill;
+    ticks: number;
+    xp: number;
+    /** Ticks with no tank at the post. */
+    noTank: number;
+    tankChanges: number;
+    handovers: number;
+    handoverTicks: number;
+    /** Trips out through the lever because a stranger hit this account. */
+    escapes: number;
+    escapeTicks: number;
+    /** Duels at the Duel Arena, and the ticks from the end of one to the first tick in the next pit. */
+    duels: number;
+    entryTicks: number;
+    doses: number;
+    /** Ticks by which the hits came later than the weapon speed allows. */
+    lostTicks: number;
+    /** Lowest Hitpoints in the stage. */
+    lowHp: number;
+}
+
+/** Trains one skill on the owned tanks, at the Keep or in duels, with normal swings, in the session that it gets. No relog. */
+export async function runWildyPvpSwings(
+    s: Session,
+    opts: {
+        board: MeleeBoard;
+        weaponId: MeleeWeaponId;
+        targetLevel: number;
+        tankNames: readonly string[];
+        /** The tank that brings the potion kit of the place. */
+        supplierName: string;
+        place?: SwingPlace;
+        shouldStop: () => boolean;
+        /** Our other accounts: they are not strangers. */
+        ownedNames?: readonly string[];
+        /** Ends the stage earlier, for a measurement. */
+        until?: (r: SwingReport) => boolean;
+    },
+): Promise<SwingReport> {
+    const skill = MELEE_BOARD_SKILL[opts.board];
+    const start = s.tick();
+    const xp0 = skillInfo(s, skill).experience;
+    const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, duels: 0, entryTicks: 0, doses: 0, lostTicks: 0, lowHp: 99 };
+    const attackRate = opts.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
+    const owned = [...opts.tankNames, opts.supplierName, s.name, ...(opts.ownedNames ?? [])];
+    let lastDrink = -99;
+    let lastXp = xp0;
+    let lastXpTick: number | null = null;
+    let current: string | null = null;
+    let lastClick = -99;
+    let lastHp = skillInfo(s, 'Hitpoints').level;
+    let lastLog = start;
+    let xpAtLog = xp0;
+    const duel = opts.place === 'duel';
+    const potionKit = potionKitOf(opts.place ?? 'keep');
+    let lastTank: string | null = null;
+    let entry = 0;
+    let pitAt = 0;
+    // Takes the potions when the supplier asks for the trade. True when it used ticks.
+    const takeKit = async (): Promise<boolean> => {
+        if (!tradeAsked(s, opts.supplierName)) return false;
+        const at = s.tick();
+        console.log(`SWING_HANDOVER_ASKED tick=${at - start}`);
+        try {
+            const drops = handoverDrops(s.sdk.getInventory(), kitSlotTotal(potionKit));
+            for (const slot of drops) void s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+            if (drops.length > 0) await waitTicks(s, 1);
+            await receiveSupplyKit(s, opts.supplierName, potionKit, opts.shouldStop, { skipWalk: true, timeoutTicks: 40 });
+            r.handovers++;
+        } catch (e) {
+            console.log(`SWING_HANDOVER_FAILED ${String(e)}`);
+        }
+        r.handoverTicks += s.tick() - at;
+        lastXpTick = null;
+        lastClick = -99;
+        return true;
+    };
+
+    await setAutoRetaliate(s, false);
+    await equipItemById(s, opts.weaponId, opts.shouldStop, meleeWeaponName(opts.weaponId));
+    let style = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
+    await s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
+
+    while (!opts.shouldStop()) {
+        const now = s.tick();
+        const stat = skillInfo(s, skill);
+        r.ticks = now - start;
+        r.xp = stat.experience - xp0;
+        if (stat.baseLevel >= opts.targetLevel || opts.until?.(r)) return r;
+        const p = posOf(s);
+        if (!p) { await waitTicks(s, 1); continue; }
+        if (p.isDead) throw Error(`${skill} swings: died at the Keep after ${r.ticks} ticks`);
+        if (now - lastLog >= 200) {
+            console.log(`SWING_PROGRESS tick=${r.ticks} ${skill}=${stat.baseLevel} xp=${stat.experience} rate=${Math.round((stat.experience - xpAtLog) / (now - lastLog))} pray=${s.sdk.getState()?.prayers?.prayerPoints ?? 0} noTank=${r.noTank}`);
+            lastLog = now;
+            xpAtLog = stat.experience;
+        }
+
+        const players = s.sdk.getState()?.nearbyPlayers ?? [];
+        // The next board can start in the middle of a duel.
+        if (duel && current === null && inDuelPit(p)) current = pickDuelTank(players.filter(q => inDuelPit({ worldX: q.x, worldZ: q.z })), opts.tankNames, new Set(), null)?.name?.toLowerCase() ?? null;
+        const myCb = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+        const hp = skillInfo(s, 'Hitpoints').level;
+        // An idle tank attacks a stranger who attacks this account, and the single-way zone stops his next hits
+        // (runCompanionRole). It does not always come in time.
+        const strangers = duel ? [] : keepStrangers(players, owned, myCb);
+        const underAttack = strangers.length > 0
+            && (hp < lastHp || facing(strangers, s.client, (s.client as { selfSlot?: number } | undefined)?.selfSlot ?? -99999).length > 0);
+        const food = countById(s.sdk.getInventory(), 385) + countById(s.sdk.getInventory(), 391);
+        lastHp = hp;
+        r.lowHp = Math.min(r.lowHp, hp);
+        if (stat.experience > lastXp) {
+            if (duel && lastXpTick === null) console.log(`DUEL_START n=${r.duels} tank=${current} entry=${entry} firstHit=${now - pitAt} hpXp=${skillInfo(s, 'Hitpoints').experience}`);
+            if (lastXpTick !== null && current !== null) r.lostTicks += lostSwingTicks(now - lastXpTick, attackRate);
+            lastXpTick = now;
+            lastXp = stat.experience;
+        }
+        if (underAttack && leavesForStranger({ hp, food }) && p.worldZ >= 3900) {
+            r.escapes++;
+            console.log(`SWING_ESCAPE tick=${r.ticks} hp=${hp}`);
+            if (await leaveKeepByLever(s, opts.shouldStop)) await waitTicks(s, 15 * 2 ** Math.min(r.escapes - 1, 3));
+            lastXpTick = null;
+            r.escapeTicks += s.tick() - now;
+            current = null;
+            continue;
+        }
+        if (duel) {
+            if (!inDuelPit(p)) {
+                current = null;
+                const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, takeKit, stop: opts.shouldStop });
+                entry = s.tick() - now;
+                pitAt = s.tick();
+                r.entryTicks += entry;
+                r.duels++;
+                lastTank = current = tank;
+                lastXpTick = null;
+                lastClick = -99;
+                continue;
+            }
+        } else if (p.worldZ < 3800) {
+            await pullArdougneLeverToWildy(s, opts.shouldStop);
+            if (r.escapes > 0) r.escapeTicks += s.tick() - now;
+            continue;
+        }
+        if (!duel && d8({ x: p.worldX, z: p.worldZ }, KEEP_SPECIALIST_POST) > 0) {
+            await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.shouldStop, 'walk to keep post');
+            continue;
+        }
+
+        if (!duel && await takeKit()) continue;
+
+        // Strength 99 changes the best style of the Hitpoints board.
+        const wanted = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
+        if (wanted !== style) {
+            style = wanted;
+            void s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
+        }
+        const activePrayers = (s.sdk.getState()?.prayers?.activePrayers ?? []) as readonly boolean[];
+        const upkeep = planSwingUpkeep({
+            prayerPoints: s.sdk.getState()?.prayers?.prayerPoints ?? 0,
+            prayerBase: skillInfo(s, 'Prayer').baseLevel,
+            strength: skillInfo(s, 'Strength'),
+            attack: skillInfo(s, 'Attack'),
+            active: new Set(activePrayers.flatMap((on, i) => (on ? [i] : []))),
+            inventory: s.sdk.getInventory(),
+            oneDosePerDuel: duel,
+        });
+        // A run with the prayer guard on leaves the swing prayers to the guard.
+        if (!hasSessionPrayerGuard(s.sdk)) for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
+        // An inventory action ends the attack. Right after a swing the next one is still 3 ticks away, so it costs nothing.
+        const phase = lastXpTick === null ? 0 : (now - lastXpTick) % attackRate;
+        const drinks = upkeep.drinkSlot !== null && phase <= 1 && now - lastDrink >= DRINK_GAP_TICKS;
+        const drops = upkeep.dropSlot !== null && phase <= 1;
+        if (drinks) {
+            r.doses++;
+            lastDrink = now;
+            void s.direct({ type: 'useInventoryItem', slot: upkeep.drinkSlot!, optionIndex: 1, reason: 'SDK' });
+        }
+        if (drops) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot!, reason: 'SDK' });
+
+        const target = duel
+            ? players.find(q => (q.name ?? '').toLowerCase() === current)
+            : stickyTank(rankKeepRelogTanks(players, opts.tankNames, undefined, myCb), current);
+        if (!target) {
+            r.noTank++;
+            current = null;
+        } else {
+            const name: string = (target.name ?? '').toLowerCase();
+            const changed = name !== current;
+            if (changed && current !== null) r.tankChanges++;
+            current = name;
+            // An inventory action, a dialog (a level up) or a new tank ends the attack: click again in the same tick.
+            const interrupted = drinks || drops || !!s.sdk.getDialog()?.isOpen;
+            // The server refuses a click before the countdown of a duel ends, so click in each tick until the first hit.
+            const waitsForStart = duel && lastXpTick === null;
+            if (changed || interrupted || waitsForStart || now - lastClick >= attackRate) {
+                lastClick = now;
+                void s.direct({ type: 'interactPlayer', playerIndex: target.index, optionIndex: 2, reason: 'SDK' });
+            }
+        }
+        await waitTicks(s, 1);
+    }
+    throw Error(`${skill} swings stopped after ${r.ticks} ticks at ${skillInfo(s, skill).experience} xp`);
+}
+
+export const formatSwingReport = (r: SwingReport): string =>
+    `${r.skill.toLowerCase()}Swings=${r.ticks} rate=${r.ticks > 0 ? Math.round(r.xp / r.ticks) : 0} noTank=${r.noTank} changes=${r.tankChanges} handovers=${r.handovers}/${r.handoverTicks}t duels=${r.duels}/${r.entryTicks}t escapes=${r.escapes}/${r.escapeTicks}t doses=${r.doses} lost=${r.lostTicks} lowHp=${r.lowHp}`;
+
 export const TANK_FOOD_ITEMS = [
     { id: 391, name: 'Manta ray' },
     { id: 385, name: 'Shark' },
@@ -1171,12 +1874,19 @@ async function withdrawTankFood(s: Session, needed: number, stop: StopFn): Promi
     }
 }
 
+/** Fills the pack of a tank at an open bank: first `extra`, then food in the slots that are left. */
+async function withdrawTankPack(s: Session, extra: readonly KitSpecItem[], stop: StopFn): Promise<void> {
+    if (extra.length > 0) await depositIds(s, TANK_FOOD_ITEMS.map(f => f.id), stop);
+    for (const item of extra) await withdrawExactCount(s, item.id, item.count, stop, item.name);
+    await withdrawTankFood(s, Math.max(0, 28 - s.sdk.getInventory().length), stop);
+}
+
 /** Fast Castle Wars + Camelot Keep return requires Magic 45 and a charged Ring of dueling. */
 export function canUseFastKeepRebank(magicLevel: number, hasDuelingRing: boolean): boolean {
     return magicLevel >= 45 && hasDuelingRing;
 }
 
-async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
+async function bankAndReturnToKeep(s: Session, stop: StopFn, extra: readonly KitSpecItem[] = []): Promise<void> {
     // Fast path: teleport via Ring of dueling -> Castle Wars Chest, stock 1 Law + food, Camelot -> Lever.
     // Overland fallback: walk to Ardougne North Bank -> stock food -> Lever (works at Magic 1 with 0 rings).
     const hasInvRing = () => s.sdk.getInventory().some(i => (DUELING_RING_IDS as readonly number[]).includes(i.id));
@@ -1194,8 +1904,7 @@ async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
             await walkWaypoints(s, [{ x: ARDY_NORTH_BANK.x, z: ARDY_NORTH_BANK.z, tol: 1 }], 120, stop, 'ardougne north bank');
         }
         await openFreshBank(s, stop);
-        const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
-        await withdrawTankFood(s, freeSlots, stop);
+        await withdrawTankPack(s, extra, stop);
         await closeBankClean(s, stop);
         await pullArdougneLeverToWildy(s, stop);
         return;
@@ -1220,8 +1929,7 @@ async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
     if (countById(s.sdk.getInventory(), 563) < 1) {
         await withdrawExactCount(s, 563, 1, stop, 'Law rune');
     }
-    const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
-    await withdrawTankFood(s, freeSlots, stop);
+    await withdrawTankPack(s, extra, stop);
     await closeBankClean(s, stop);
     if (withdrawnRingId && s.sdk.getInventory().some(i => i.id === withdrawnRingId)) {
         await equipItemById(s, withdrawnRingId, stop, 'Ring of dueling');
@@ -1239,7 +1947,7 @@ async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
     await pullArdougneLeverToWildy(s, stop);
 }
 
-async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn): Promise<boolean> {
+async function leaveKeepByLever(s: Session, stop: StopFn): Promise<boolean> {
     const outLever = (s.sdk.getState()?.nearbyLocs ?? [])
         .filter((l: any) => l.id === 1815 || (/lever/i.test(l.name ?? '') && d8(l, DESERTED_KEEP) <= 3))
         .sort((a: any, b: any) => d8(a, DESERTED_KEEP) - d8(b, DESERTED_KEEP))[0];
@@ -1250,16 +1958,22 @@ async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn): Promise<bool
         const cur = posOf(s);
         return (!!cur && cur.worldZ < 3800) || stop();
     }, { timeoutTicks: 10 });
-    if (!leftWildy || stop() || (posOf(s)?.worldZ ?? 9999) >= 3800) return false;
+    return leftWildy && !stop() && (posOf(s)?.worldZ ?? 9999) < 3800;
+}
 
+async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn, extra: readonly KitSpecItem[] = []): Promise<boolean> {
+    if (!await leaveKeepByLever(s, stop)) return false;
     await walkWaypoints(s, [{ x: ARDY_NORTH_BANK.x, z: ARDY_NORTH_BANK.z, tol: 1 }], 120, stop, 'ardougne north bank');
     await openFreshBank(s, stop);
-    const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
-    await withdrawTankFood(s, freeSlots, stop);
+    await withdrawTankPack(s, extra, stop);
     await closeBankClean(s, stop);
     await pullArdougneLeverToWildy(s, stop);
     return true;
 }
+
+/** True when a tank or a supplier ends its role: the cap, a stop that its session asked for, or a stop file. */
+export const companionStops = (o: { ticks: number; cap: number; requested: boolean; stopFiles: readonly string[] }): boolean =>
+    o.ticks >= o.cap || o.requested || o.stopFiles.some(f => existsSync(f));
 
 export async function runCompanionRole(
     s: Session,
@@ -1271,16 +1985,30 @@ export async function runCompanionRole(
         postTileOffsetX?: number;
         stopFile?: string;
         cap: number;
+        /** How the specialist swings; 'normal' keeps a tank at its post until its food is gone. */
+        swingMode?: SwingMode;
+        /** Where the tank takes the swings. Default: the Keep. */
+        place?: SwingPlace;
+        /** Potions that this tank trades to the specialist at the place (potionKitOf). */
+        keepKit?: readonly KitSpecItem[];
+        /** Kept by the caller over a new login of a duel tank. */
+        memo?: TankMemo;
+        /** A stop that the session asked for, such as a lost lease. It ends the role like a stop file. */
+        stopRequested?: () => boolean;
+        /** Our accounts. An idle tank attacks any other player who attacks the specialist. Default: our trade partners. */
+        ownedNames?: readonly string[];
     },
 ): Promise<{ ok: boolean; detail: string }> {
+    assertNoIronmanAtKeep([s.name, opts.specialistName]);
     const root = resolve(import.meta.dir, '..');
     const serverHost = readServerHost(root, s.name);
     const t0 = s.tick();
-    const stop: StopFn = () =>
-        s.tick() - t0 >= opts.cap ||
-        (!!opts.stopFile && existsSync(resolve(root, opts.stopFile))) ||
-        existsSync(join(root, '.practice', `stop-${s.name}`)) ||
-        (!isLocalServer(serverHost) && existsSync(join(root, '.practice', 'stop-swarm')));
+    const stopFiles = [
+        ...(opts.stopFile ? [resolve(root, opts.stopFile)] : []),
+        join(root, '.practice', `stop-${s.name}`),
+        ...(isLocalServer(serverHost) ? [] : [join(root, '.practice', 'stop-swarm')]),
+    ];
+    const stop: StopFn = () => companionStops({ ticks: s.tick() - t0, cap: opts.cap, requested: opts.stopRequested?.() ?? false, stopFiles });
 
     await waitUntil(s, st => (st?.inGame ?? false) && !!st?.player, { timeoutTicks: 20 });
     await setAutoRetaliate(s, false);
@@ -1312,10 +2040,19 @@ export async function runCompanionRole(
         if (opts.role === 'supplier') {
             return { ok: true, detail: `supplied ${opts.specialistName} in ${s.tick() - t0} ticks` };
         }
-        await bankAndReturnToKeep(s, stop);
+        if (opts.place !== 'duel') await bankAndReturnToKeep(s, stop, opts.keepKit);
     } else {
         const p = posOf(s)!;
         console.log('COMPANION_READY ' + JSON.stringify({ role: opts.role, name: s.name, at: { x: p.worldX, z: p.worldZ, level: p.level } }));
+    }
+
+    if (opts.place === 'duel') {
+        try {
+            await runDuelTankLoop(s, { specialistName: opts.specialistName, keepKit: opts.keepKit ?? [], stop, t0, memo: opts.memo });
+        } catch (e) {
+            if (!stop()) throw e;
+        }
+        return { ok: true, detail: `duel tank ${s.name} finished in ${s.tick() - t0} ticks` };
     }
 
     // Specialist stands at (3155,3924); tanks occupy cardinal tiles (3154,3924), (3155,3923), and (3155,3925).
@@ -1326,6 +2063,22 @@ export async function runCompanionRole(
             : { x: 3155, z: 3925, level: 0 };
     const specialistRe = exactNameRe(opts.specialistName);
     let lastEatTick = -10;
+    const normal = opts.swingMode === 'normal';
+    const ownedNames = opts.ownedNames ?? [...tradePartners(serverHost)];
+    const keepKit = opts.keepKit ?? [];
+    const holdsKit = () => keepKit.length > 0 && keepKit.every(k => countById(s.sdk.getInventory(), k.id) >= k.count);
+    let lastHandover = -KEEP_REFILL_TICKS;
+    let lastKnock = -10;
+    let lastShield = -10;
+    let lastHp = skillInfo(s, 'Hitpoints').level;
+    let lastHit = -99;
+    const rebank = async () => {
+        const out = s.tick();
+        const extra = keepKit.length > 0 && !holdsKit() && out - lastHandover >= KEEP_REFILL_TICKS ? keepKit : [];
+        if (!await pullKeepLeverOutAndRebank(s, stop, extra)) return false;
+        console.log(`TANK_TRIP name=${s.name} ticks=${s.tick() - out} potions=${extra.length > 0 ? 1 : 0} food=${countById(s.sdk.getInventory(), 391) + countById(s.sdk.getInventory(), 385)}`);
+        return true;
+    };
     try {
         while (!stop()) {
             if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
@@ -1336,7 +2089,7 @@ export async function runCompanionRole(
             }
             if (p.worldZ < 3800) {
                 await setAutoRetaliate(s, false);
-                await bankAndReturnToKeep(s, stop);
+                await bankAndReturnToKeep(s, stop, s.tick() - lastHandover >= KEEP_REFILL_TICKS && !holdsKit() ? keepKit : []);
                 continue;
             }
             if (d8({ x: p.worldX, z: p.worldZ }, postTile) > 0) {
@@ -1356,9 +2109,46 @@ export async function runCompanionRole(
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                 }
             }
-            if ((foodCount <= 10 && otherTanksAtPost >= 2) || (foodCount <= 5 && otherTanksAtPost >= 1) || foodCount <= 1) {
-                if (await pullKeepLeverOutAndRebank(s, stop)) continue;
+            if (hp < lastHp) lastHit = s.tick();
+            lastHp = hp;
+            const nearby = s.sdk.getState()?.nearbyPlayers ?? [];
+            const specialist = nearby.find((np: any) => specialistRe.test(np.name ?? '') && d8({ x: np.x ?? np.worldX ?? 0, z: np.z ?? np.worldZ ?? 0 }, KEEP_SPECIALIST_POST) <= 1) as any;
+            if (specialist && holdsKit()) {
+                if (s.sdk.getTradeState().isOpen) {
+                    const served = await s.bot.serveTrades({
+                        from: specialistRe,
+                        give: keepKit.map(k => ({ item: exactNameRe(k.name), amount: k.count })),
+                        accept: offer => offer.length === 0,
+                        maxTrades: 1,
+                        tradeTimeout: 15_000,
+                        timeout: 15_000,
+                        until: stop,
+                    });
+                    if (served.trades.some(t => t.success)) {
+                        lastHandover = s.tick();
+                        console.log(`TANK_HANDOVER name=${s.name} tick=${s.tick() - t0}`);
+                    }
+                    continue;
+                }
+                if (s.tick() - lastKnock >= 3) {
+                    lastKnock = s.tick();
+                    void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: 4, reason: 'SDK' });
+                }
+            } else if (normal && specialist && s.tick() - lastHit >= 8 && s.tick() - lastShield >= 5) {
+                // The Keep is single-way: a player who was attacked in the last 8 ticks can attack only his attacker
+                // (pvp_combat.rs2 pvp_in_combat_check). So one Wind Strike each 5 ticks stops his hits on the specialist.
+                const mine = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+                const strangers = keepStrangers(nearby as any[], [...ownedNames, opts.specialistName, s.name], mine);
+                const attacker = facing(strangers, s.client, specialist.index)[0];
+                if (attacker) {
+                    lastShield = s.tick();
+                    void s.direct({ type: 'spellOnPlayer', playerIndex: attacker.index, spellComponent: SPELLS.windStrike, reason: 'SDK' });
+                }
             }
+            const wantsRebank = normal
+                ? tankWantsRebank({ food: foodCount, otherTanks: otherTanksAtPost, idleTicks: s.tick() - lastHit, holdsKit: holdsKit() })
+                : (foodCount <= 10 && otherTanksAtPost >= 2) || (foodCount <= 5 && otherTanksAtPost >= 1) || foodCount <= 1;
+            if (wantsRebank && await rebank()) continue;
             await waitTicks(s, 1);
         }
     } catch (e) {
@@ -1367,8 +2157,21 @@ export async function runCompanionRole(
     return { ok: true, detail: `tank ${s.name} finished in ${s.tick() - t0} ticks` };
 }
 
-function createPfmSustainer(s: Session): (want: boolean) => void {
+/**
+ * When a tank for normal swings leaves for food. The tank that takes the swings stays until its food is nearly gone,
+ * because a trip takes the same time for any amount. A tank that is not hit fills up while another one is there.
+ */
+export function tankWantsRebank(t: { food: number; otherTanks: number; idleTicks: number; holdsKit: boolean }): boolean {
+    if (t.food <= 1) return true;
+    if (t.holdsKit) return false;
+    if (t.otherTanks === 0) return false;
+    return t.food <= 3 || (t.food <= 18 && t.idleTicks >= 10);
+}
+
+export function createPfmSustainer(s: Session): (want: boolean) => void {
     let lastPrayDrink = -10;
+    let sentTick = -10;
+    let sentWant: boolean | null = null;
     return (want: boolean) => {
         const st = s.sdk.getState();
         const pts = st?.prayers?.prayerPoints ?? 0;
@@ -1380,13 +2183,120 @@ function createPfmSustainer(s: Session): (want: boolean) => void {
             }
         }
         const on = !!st?.prayers?.activePrayers?.[PROTECT_MELEE_INDEX];
-        if (want !== on && (!want || pts > 0)) {
+        // The state shows a toggle one tick later. A second toggle before that switches the prayer back.
+        if (want !== on && (!want || pts > 0) && !(want === sentWant && s.tick() - sentTick < 3)) {
+            sentTick = s.tick();
+            sentWant = want;
             void s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE_INDEX, reason: 'SDK' });
         }
     };
 }
 
+/** What a run knows about its route when its session ends: the steps behind it and the values that later steps compare with. */
+export interface RouteMemo { readonly done: Set<string>; readonly kept: Map<string, unknown> }
+export const newRouteMemo = (): RouteMemo => ({ done: new Set(), kept: new Map() });
+
+/**
+ * The steps of one pass over a route. A pass in a new session skips the steps that `memo` holds and starts at the step that
+ * the lost connection interrupted: the server finished or dropped that step, and each step checks its own result first.
+ * `alive` is false after the end of the session, so a step that fails open on a dead session is not recorded.
+ */
+export function routeSteps(memo: RouteMemo, alive: () => boolean = () => true, onStep?: (label: string) => void) {
+    let seen = 0;
+    let resumed: (() => Promise<void>) | null = null;
+    /** True while the next step is one that the memo holds. */
+    const behind = () => seen < memo.done.size;
+    return {
+        behind,
+        /** Runs `act` now, or before the first step that is not behind the account. */
+        beforeNext: async (act: () => Promise<void>): Promise<void> => {
+            resumed = behind() ? act : null;
+            if (!resumed) await act();
+        },
+        once: async (label: string, act: () => Promise<unknown>): Promise<void> => {
+            if (memo.done.has(label)) { seen++; return; }
+            const first = resumed;
+            resumed = null;
+            await first?.();
+            onStep?.(label);
+            await act();
+            if (!alive()) throw Error(`session ended in route step ${label}`);
+            memo.done.add(label);
+            seen++;
+        },
+        keep: <T>(label: string, read: () => T): T => {
+            if (!memo.kept.has(label)) memo.kept.set(label, read());
+            return memo.kept.get(label) as T;
+        },
+    };
+}
+
+/** How long a run waits for the server after a lost connection. The tanks leave DUEL_ABSENT_LIMIT ticks (400 s) after the specialist. */
+export const SERVER_ANSWER_MS = 5 * 60_000;
+/**
+ * Waits until the game server answers. A login that dials a server that is down leaves a failed attempt, and after one
+ * the fleet claim and the specialist gate refuse every further login. So this wait comes before the login.
+ */
+export async function awaitServerAnswer(server: string, o: {
+    stopped?: () => boolean; limitMs?: number; pauseMs?: number;
+    ask?: (url: string) => Promise<boolean>;
+} = {}): Promise<void> {
+    const url = `${isLocalServer(server) ? `http://${server}` : gameDialAddress(`https://${server}`)}/crc`;
+    const ask = o.ask ?? (async (u: string) => (await fetch(u, { signal: AbortSignal.timeout(5_000) })).ok);
+    const from = Date.now();
+    while (!await ask(url).catch(() => false)) {
+        if (o.stopped?.()) throw Error('stopped while the server gave no answer');
+        if (Date.now() - from >= (o.limitMs ?? SERVER_ANSWER_MS)) throw Error('the server gave no answer after the connection was lost');
+        await Bun.sleep(o.pauseMs ?? 2_000);
+    }
+}
+
+/** The new logins of one run after a lost connection. The specialist gate has the same limit (MAX_SPECIALIST_RETURNS). */
+export const CUT_RETURNS = 5;
+
+/** Plays until the work ends. A lost connection starts `play` again in a new session, at most `limit` times. */
+export async function playAcrossLostConnections<S>(o: {
+    session: S;
+    /** Resolves when the connection of the current session is lost. */
+    lost: () => Promise<void>;
+    /** `lost` tells an old pass that its session is gone, so that it ends. */
+    play: (s: S, lost: () => boolean) => Promise<{ ok: boolean; detail: string }>;
+    relog: (s: S) => Promise<S>;
+    stopped: () => boolean;
+    onReturn?: (n: number) => void;
+    limit?: number;
+}): Promise<{ session: S; ok: boolean; detail: string }> {
+    let session = o.session;
+    for (let returns = 0; ; returns++) {
+        let gone = false;
+        const lost = o.lost().then(() => { gone = true; });
+        const res = await Promise.race([
+            o.play(session, () => gone).catch(e => ({ ok: false, detail: String(e) })),
+            lost.then(() => null),
+        ]);
+        // The work can fail a moment before the end of its session is known.
+        if (res && !res.ok && !gone) await Promise.race([lost, Bun.sleep(1_000)]);
+        if (!gone && res) return { session, ...res };
+        if (o.stopped() || returns >= (o.limit ?? CUT_RETURNS)) return { session, ok: false, detail: `connection lost after ${returns} new logins` };
+        try {
+            session = await o.relog(session);
+        } catch (e) {
+            return { session, ok: false, detail: `connection lost, no new login: ${String(e)}` };
+        }
+        o.onReturn?.(returns + 1);
+    }
+}
+
+/** The new login after a lost connection. It waits for the server before the fleet claim and again before the dial. */
+export async function returnAfterCut(s: Session, server: string, stopped: () => boolean): Promise<Session> {
+    const answer = () => awaitServerAnswer(server, { stopped });
+    await answer();
+    return relogSession(s, { beforeLogin: answer });
+}
+
 export interface SpecialistWaterfallOptions {
+    /** The route steps of the run. The default starts at the first step and remembers nothing. */
+    steps?: ReturnType<typeof routeSteps>;
     onEnergy?: () => void;
     /** Optional hook run right after obtaining Glarial's pebble and climbing out of Golrie's cellar. */
     afterGolrie?: () => Promise<void>;
@@ -1394,6 +2304,8 @@ export interface SpecialistWaterfallOptions {
     skipCwTeleportToTomb?: boolean;
     /** Extra item IDs to drop alongside Waterfall runes before entering Glarial's tomb (e.g., Staff of fire, Law/Chaos runes). */
     extraTombDropIds?: readonly number[];
+    /** False ends the route in the chalice room, for a caller that teleports from there. Default: ride the barrel out. */
+    exitFalls?: boolean;
 }
 
 export interface WaterfallPhases {
@@ -1433,6 +2345,55 @@ export function specialistWaterfallSteps(s: Session, stop: StopFn, opts: Special
     return { stepAct, rideBarrel };
 }
 
+const opIndex = (loc: any, re: RegExp): number => loc?.optionsWithIndex?.find((o: any) => re.test(o.text ?? ''))?.opIndex ?? 1;
+
+const TOMB = { stone: { id: 1992, x: 2558, z: 3444 }, coffin: { id: 1993, x: 2542, z: 9811 }, chestClosed: 1994, chestOpen: 1995, chest: { x: 2530, z: 9844 }, pebble: 294, amulet: 295, urn: 296 } as const;
+
+/**
+ * Takes the amulet and the urn out of Glarial's tomb. Starts and ends at the tombstone. Three guardians (npc 1681) stand in
+ * the only corridor and in the coffin room, so no path avoids them. Their second attack roll ignores each prayer and hits up
+ * to 14 (roving_tomb.rs2), so one hit can kill below 15 Hitpoints. A search from z 9812, out of the reach of the guardian
+ * there, only moves its attacks to the way out (research/quest-strict.md).
+ */
+export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
+    stepAct: ReturnType<typeof specialistWaterfallSteps>['stepAct'];
+    walkFast: (pts: Point[], maxTicks: number, label: string, extra?: () => void) => Promise<void>;
+    climb: (label: string, x: number, z: number, dir: RegExp, donePred: () => boolean) => Promise<void>;
+    pfm: () => void;
+}): Promise<void> {
+    const { stepAct, walkFast, climb, pfm } = h;
+    const has = (id: number) => countById(s.sdk.getInventory(), id) > 0;
+    const locs = () => s.sdk.getState()?.nearbyLocs ?? [];
+    const chest = (id: number) => locs().find(l => l.id === id && l.x === TOMB.chest.x && l.z === TOMB.chest.z);
+    const inTomb = () => { const p = posOf(s); return !!p && p.worldX >= 2520 && p.worldX <= 2560 && p.worldZ >= 9795 && p.worldZ <= 9850; };
+    const click = (l: any, re: RegExp) => s.sdk.sendInteractLoc(l.x, l.z, l.id, opIndex(l, re));
+    await stepAct('enter tomb', async () => {
+        pfm();
+        const pebble = s.sdk.getInventory().find(i => i.id === TOMB.pebble);
+        if (pebble) await s.sdk.sendUseItemOnLoc(pebble.slot, TOMB.stone.x, TOMB.stone.z, TOMB.stone.id);
+    }, inTomb, 10, 11);
+    await walkFast([{ x: 2532, z: 9844, tol: 2 }], 30, 'to tomb chest', pfm);
+    await stepAct('tomb chest', async () => {
+        pfm();
+        const shut = chest(TOMB.chestClosed);
+        if (shut) {
+            await click(shut, /open/i);
+            await waitUntil(s, () => { pfm(); return !!chest(TOMB.chestOpen) || stop(); }, { timeoutTicks: 20 });
+        }
+        const open = chest(TOMB.chestOpen);
+        if (open) await click(open, /search/i);
+    }, () => has(TOMB.amulet), 8, 5);
+    await walkFast([{ x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', pfm);
+    await stepAct('tomb coffin', async () => {
+        pfm();
+        const coffin = locs().find(l => l.id === TOMB.coffin.id);
+        if (coffin) await click(coffin, /search/i);
+        else await s.sdk.sendInteractLoc(TOMB.coffin.x, TOMB.coffin.z, TOMB.coffin.id, 1);
+    }, () => has(TOMB.urn), 12, 4);
+    await walkFast([{ x: 2555, z: 9844, tol: 1 }], 45, 'to tomb ladder', pfm);
+    await climb('tomb up', 2556, 9844, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
+}
+
 export async function runSpecialistWaterfall(
     s: Session,
     stop: StopFn,
@@ -1443,11 +2404,6 @@ export async function runSpecialistWaterfall(
         bookcase: { id: 1989, x: 2520, z: 3426 },
         golrieCrate: { id: 1990, x: 2548, z: 9565 },
         golrieGate: { id: 1991, x: 2515, z: 9575 },
-        tombstone: { id: 1992, x: 2558, z: 3444 },
-        coffin: { id: 1993, x: 2542, z: 9811 },
-        chestClosed: 1994,
-        chestOpen: 1995,
-        chest: { x: 2530, z: 9844 },
         rock: { id: 1996, x: 2512, z: 3468 },
         ledgeDoor: { id: 2010, x: 2511, z: 3464 },
         tree: { id: 2020, x: 2512, z: 3465 },
@@ -1476,7 +2432,6 @@ export async function runSpecialistWaterfall(
     };
     const findLoc = (pred: (l: any) => boolean) =>
         (s.sdk.getState()?.nearbyLocs ?? []).filter(pred).sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
-    const opIndex = (loc: any, re: RegExp) => loc?.optionsWithIndex?.find((o: any) => re.test(o.text ?? ''))?.opIndex ?? 1;
     const sawMsg = (re: RegExp) => (s.sdk.getState()?.gameMessages ?? []).some((m: any) => re.test(m.text ?? ''));
     const dialogPages: string[] = [];
     const sawDialog = (re: RegExp) => {
@@ -1505,7 +2460,11 @@ export async function runSpecialistWaterfall(
         }
         return donePred();
     };
-    const { stepAct, rideBarrel } = specialistWaterfallSteps(s, stop, opts);
+    const { behind, beforeNext, once, keep } = opts.steps ?? routeSteps(newRouteMemo());
+    const raw = specialistWaterfallSteps(s, stop, opts);
+    const stepAct: typeof raw.stepAct = (label, ...step) => once(label, () => raw.stepAct(label, ...step));
+    const rideBarrel = (label: string) => once(label, () => raw.rideBarrel(label));
+    const pray = (on: boolean) => beforeNext(() => setPrayerState(s, PROTECT_MELEE_INDEX, on, stop));
     const opLoc = async (loc: { id: number; x: number; z: number }, re?: RegExp) => {
         const live = findLoc(l => l.id === loc.id && l.x === loc.x && l.z === loc.z) ?? findLoc(l => l.id === loc.id);
         const target = live ?? loc;
@@ -1517,7 +2476,7 @@ export async function runSpecialistWaterfall(
         const live = findLoc(l => l.id === loc.id && l.x === loc.x && l.z === loc.z) ?? loc;
         return s.sdk.sendUseItemOnLoc(item.slot, live.x, live.z, live.id);
     };
-    const walkFast = (pts: Point[], maxTicks: number, label: string, extra?: () => void) =>
+    const walkTo = (pts: Point[], maxTicks: number, label: string, extra?: () => void) =>
         walkWaypoints(s, pts, maxTicks, stop, label, {
             ignoreMeleeHunters: true,
             ignoreLiveHunters: true,
@@ -1527,6 +2486,7 @@ export async function runSpecialistWaterfall(
                 extra?.();
             },
         });
+    const walkFast: typeof walkTo = (pts, maxTicks, label, extra) => once(`walk ${label}`, () => walkTo(pts, maxTicks, label, extra));
     const climb = (label: string, x: number, z: number, dir: RegExp, donePred: () => boolean) =>
         stepAct(label, async () => {
             const l = findLoc(k => Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && (k.optionsWithIndex ?? []).some((o: any) => dir.test(o.text ?? '')));
@@ -1544,49 +2504,52 @@ export async function runSpecialistWaterfall(
     };
 
     // 1. Almera -> Raft -> Hudon -> Rock -> Tree -> Barrel -> Hadley bookcase.
-    let almeraErr = 'Dialog did not open';
-    for (let attempt = 0; attempt < 5 && !s.sdk.getDialog()?.isOpen && !stop(); attempt++) {
-        opts.onEnergy?.();
-        if (attempt > 0 || !inBox(2520, 3493, 2524, 3497)) {
-            await walkFast([{ x: 2522, z: 3494, tol: 1 }], 25, 'to almera');
+    await once('almera', async () => {
+        let almeraErr = 'Dialog did not open';
+        for (let attempt = 0; attempt < 5 && !s.sdk.getDialog()?.isOpen && !stop(); attempt++) {
+            opts.onEnergy?.();
+            if (attempt > 0 || !inBox(2520, 3493, 2524, 3497)) {
+                await walkTo([{ x: 2522, z: 3494, tol: 1 }], 25, 'to almera');
+            }
+            const a = s.sdk.findNearbyNpc(/^almera$/i);
+            if (a) {
+                await s.direct({ type: 'interactNpc', npcIndex: a.index, optionIndex: 1, reason: 'SDK' });
+                if (await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || stop(), { timeoutTicks: 8 })) break;
+            }
+            const talkAlmera = await s.bot.talkTo(/^almera$/i);
+            if (talkAlmera.success || s.sdk.getDialog()?.isOpen) break;
+            almeraErr = talkAlmera.message ?? almeraErr;
+            await waitTicks(s, 1);
         }
-        const a = s.sdk.findNearbyNpc(/^almera$/i);
-        if (a) {
-            await s.direct({ type: 'interactNpc', npcIndex: a.index, optionIndex: 1, reason: 'SDK' });
-            if (await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || stop(), { timeoutTicks: 8 })) break;
-        }
-        const talkAlmera = await s.bot.talkTo(/^almera$/i);
-        if (talkAlmera.success || s.sdk.getDialog()?.isOpen) break;
-        almeraErr = talkAlmera.message ?? almeraErr;
-        await waitTicks(s, 1);
-    }
-    if (!s.sdk.getDialog()?.isOpen) throw Error(`talk Almera failed: ${almeraErr}`);
-    const almeraDone = await converse([/how can i help/i], () => sawDialog(/small raft out back|you are kind/i) && !s.sdk.getDialog()?.isOpen, 40);
-    if (!almeraDone) throw Error('Almera dialogue incomplete');
+        if (!s.sdk.getDialog()?.isOpen) throw Error(`talk Almera failed: ${almeraErr}`);
+        const almeraDone = await converse([/how can i help/i], () => sawDialog(/small raft out back|you are kind|have you seen my boy/i) && !s.sdk.getDialog()?.isOpen, 40);
+        if (!almeraDone) throw Error('Almera dialogue incomplete');
+    });
     const phAlm = markPhase();
 
     const onIsland = () => inBox(2510, 3476, 2514, 3481);
     const crossToLedge = async (withHudon: boolean) => {
-        await walkFast([{ x: 2511, z: 3494, tol: 1 }], withHudon ? 40 : 120, 'to raft');
-        await stepAct('board raft', () => opLoc(LOC.raft), onIsland, 10, 14);
-        if (withHudon) {
+        const trip = withHudon ? '' : ' again';
+        await walkFast([{ x: 2511, z: 3494, tol: 1 }], withHudon ? 40 : 120, `to raft${trip}`);
+        await stepAct(`board raft${trip}`, () => opLoc(LOC.raft), onIsland, 10, 14);
+        if (withHudon) await once('hudon', async () => {
             const hudonProof = /fine alone|so you're still here|find that treasure soon/i;
             let ok = await converse([], () => sawDialog(hudonProof) && !s.sdk.getDialog()?.isOpen, 24);
             for (let i = 0; i < 2 && !ok && !stop(); i++) {
-                await walkFast([{ x: 2512, z: 3481, tol: 0 }], 15, 'to hudon');
+                await walkTo([{ x: 2512, z: 3481, tol: 0 }], 15, 'to hudon');
                 const h = s.sdk.findNearbyNpc(/^hudon$/i);
                 if (h) await s.direct({ type: 'interactNpc', npcIndex: h.index, optionIndex: 1, reason: 'SDK' });
                 await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || stop(), { timeoutTicks: 6 });
                 ok = await converse([], () => sawDialog(hudonProof) && !s.sdk.getDialog()?.isOpen, 24);
             }
             if (!ok) throw Error('Hudon dialogue incomplete');
-        }
-        await walkFast([{ x: 2512, z: 3477, tol: 0 }], 20, 'to rock bank');
-        await stepAct('rope rock', async () => {
+        });
+        await walkFast([{ x: 2512, z: 3477, tol: 0 }], 20, `to rock bank${trip}`);
+        await stepAct(`rope rock${trip}`, async () => {
             const roped = findLoc(l => l.id === 1997 && l.x === LOC.rock.x && l.z === LOC.rock.z);
             if (!roped) await useOnLoc(ITEM.rope, LOC.rock);
         }, () => near(LOC.rock.x + 1, LOC.rock.z, 0), 12, 3);
-        await stepAct('rope tree', () => useOnLoc(ITEM.rope, LOC.tree), () => inBox(2510, 3462, 2513, 3464), 10, 3);
+        await stepAct(`rope tree${trip}`, () => useOnLoc(ITEM.rope, LOC.tree), () => inBox(2510, 3462, 2513, 3464), 10, 3);
     };
 
     await crossToLedge(true);
@@ -1621,7 +2584,7 @@ export async function runSpecialistWaterfall(
     await stepAct('golrie crate', () => { syncWaterfallPfm(true); return opLoc(LOC.golrieCrate); }, () => has(ITEM.golrieKey), 25, 4);
     await walkFast([{ x: 2515, z: 9574, tol: 0 }], 90, 'to golrie gate', () => syncWaterfallPfm(true));
     await stepAct('golrie gate', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.golrieKey, LOC.golrieGate); }, () => inBox(2502, 9576, 2523, 9593), 10, 6);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+    await pray(false);
 
     let golrieShut = 0;
     const gotPebble = () => {
@@ -1641,92 +2604,78 @@ export async function runSpecialistWaterfall(
 
     if (opts.afterGolrie) {
         await stepAct('golrie gate exit', () => opLoc(LOC.golrieGate), () => !inBox(2502, 9576, 2523, 9593), 10, 6);
-        await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+        await pray(true);
         await walkFast([{ x: 2533, z: 9556, tol: 1 }], 40, 'to golrie cellar ladder', () => syncWaterfallPfm(true));
         await climb('cellar up', 2533, 9555, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
-        await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        await pray(false);
         await opts.afterGolrie();
     }
     const phGol = markPhase();
 
     if (opts.skipCwTeleportToTomb) {
         await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'to glarial tomb', tombPfm);
-        await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        await pray(false);
     } else {
         // Teleport out of Golrie's room straight to Castle Wars, toggling PFM during walk via skipGuardWalk.
-        await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
-        await walkCastleWarsNorth(s, { x: 2557, z: 3444, tol: 2 }, 300, stop, 'cw to tomb', () => {
+        await once('ring to castle wars again', () => rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop));
+        await once('castle wars to tomb', () => walkCastleWarsNorth(s, { x: 2557, z: 3444, tol: 2 }, 300, stop, 'cw to tomb', () => {
             opts.onEnergy?.();
             tombPfm();
-        });
-        await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        }));
+        await pray(false);
     }
     const phCw = markPhase();
 
     // 3. Tomb: drop only banned weapons/runes (keep Ring, Amulet, and all potions).
     const tombDropIds = Array.from(new Set([...RUNES, ITEM.scim, ...(opts.extraTombDropIds ?? [])]));
-    for (const eq of s.sdk.getEquipment()) {
-        if (tombDropIds.includes(eq.id)) {
-            await s.bot.unequipItem(eq);
-            await waitUntil(s, () => !s.sdk.getEquipment().some(e => e.id === eq.id) || stop(), { timeoutTicks: 5 });
+    await once('take off banned items', async () => {
+        for (const eq of s.sdk.getEquipment()) {
+            if (tombDropIds.includes(eq.id)) {
+                await s.bot.unequipItem(eq);
+                await waitUntil(s, () => !s.sdk.getEquipment().some(e => e.id === eq.id) || stop(), { timeoutTicks: 5 });
+            }
         }
-    }
-    const targetDropCount = new Map<number, number>();
-    for (const id of tombDropIds) {
-        const have = cnt(id);
-        if (have > 0) targetDropCount.set(id, have);
-    }
+    });
+    const targetDropCount = keep('tomb drops', () => new Map(tombDropIds.map(id => [id, cnt(id)] as const).filter(([, have]) => have > 0)));
     const activeDropIds = [...targetDropCount.keys()];
-    for (let i = 0; i < 8 && activeDropIds.some(has) && !stop(); i++) {
-        const batch = inv().filter(x => activeDropIds.includes(x.id)).slice(0, 4);
-        await Promise.all(batch.map(r => s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' })));
-        await waitUntil(s, () => batch.every(b => inv().every(x => x.slot !== b.slot || x.id !== b.id)) || stop(), { timeoutTicks: 2 });
-    }
-    if (activeDropIds.some(has)) throw Error(`failed dropping banned Tomb items: ${activeDropIds.filter(has).join(',')}`);
-
-    const inTomb = () => inBox(2520, 9795, 2560, 9850);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
-    await stepAct('enter tomb', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.pebble, LOC.tombstone); }, inTomb, 10, 11);
-    await walkFast([{ x: 2532, z: 9844, tol: 2 }], 30, 'to tomb chest', () => syncWaterfallPfm(true));
-    await stepAct('tomb chest', async () => {
-        syncWaterfallPfm(true);
-        const shut = findLoc(l => l.id === LOC.chestClosed && l.x === LOC.chest.x && l.z === LOC.chest.z);
-        if (shut) {
-            await opLoc({ id: shut.id, x: shut.x, z: shut.z }, /open/i);
-            await waitUntil(s, () => { syncWaterfallPfm(true); return !!findLoc(l => l.id === LOC.chestOpen && l.x === LOC.chest.x && l.z === LOC.chest.z) || stop(); }, { timeoutTicks: 20 });
+    await once('drop banned items', async () => {
+        for (let i = 0; i < 8 && activeDropIds.some(has) && !stop(); i++) {
+            const batch = inv().filter(x => activeDropIds.includes(x.id)).slice(0, 4);
+            await Promise.all(batch.map(r => s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' })));
+            await waitUntil(s, () => batch.every(b => inv().every(x => x.slot !== b.slot || x.id !== b.id)) || stop(), { timeoutTicks: 2 });
         }
-        const open = findLoc(l => l.id === LOC.chestOpen && l.x === LOC.chest.x && l.z === LOC.chest.z);
-        if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, /search/i);
-    }, () => has(ITEM.amulet), 8, 5);
-    await walkFast([{ x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', () => syncWaterfallPfm(true));
-    await stepAct('tomb coffin', () => { syncWaterfallPfm(true); return opLoc(LOC.coffin); }, () => has(ITEM.urn), 12, 4);
-    await walkFast([{ x: 2555, z: 9844, tol: 1 }], 45, 'to tomb ladder', () => syncWaterfallPfm(true));
-    await climb('tomb up', 2556, 9844, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        if (activeDropIds.some(has)) throw Error(`failed dropping banned Tomb items: ${activeDropIds.filter(has).join(',')}`);
+    });
+
+    await pray(true);
+    await visitGlarialTomb(s, stop, { stepAct, walkFast, climb, pfm: () => syncWaterfallPfm(true) });
+    await pray(false);
     const phTomb = markPhase();
 
-    let lastPickupSentAt = -10;
-    let lastPickupId = -1;
-    for (let i = 0; i < 24 && activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1)) && !stop(); i++) {
-        opts.onEnergy?.();
-        const missing = activeDropIds.filter(r => cnt(r) < (targetDropCount.get(r) ?? 1));
-        const nextId = missing.find(r => r !== lastPickupId || s.tick() - lastPickupSentAt >= 2) ?? missing[0]!;
-        const g = (s.sdk.getState()?.groundItems ?? []).filter((x: any) => x.id === nextId).sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
-        if (g) {
-            lastPickupSentAt = s.tick();
-            lastPickupId = nextId;
-            await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: nextId, reason: 'SDK' });
+    await once('pick up tomb drops', async () => {
+        let lastPickupSentAt = -10;
+        let lastPickupId = -1;
+        for (let i = 0; i < 24 && activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1)) && !stop(); i++) {
+            opts.onEnergy?.();
+            const missing = activeDropIds.filter(r => cnt(r) < (targetDropCount.get(r) ?? 1));
+            const nextId = missing.find(r => r !== lastPickupId || s.tick() - lastPickupSentAt >= 2) ?? missing[0]!;
+            const g = (s.sdk.getState()?.groundItems ?? []).filter((x: any) => x.id === nextId).sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+            if (g) {
+                lastPickupSentAt = s.tick();
+                lastPickupId = nextId;
+                await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: nextId, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
-    }
-    if (activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1))) {
-        throw Error(`failed recovering Tomb drops: ${activeDropIds.map(id => `${id}:${cnt(id)}/${targetDropCount.get(id)}`).join(' ')}`);
-    }
+        if (activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1))) {
+            throw Error(`failed recovering Tomb drops: ${activeDropIds.map(id => `${id}:${cnt(id)}/${targetDropCount.get(id)}`).join(' ')}`);
+        }
+    });
 
     // 4. Waterfall Dungeon -> Baxtorian key -> Puzzle room -> Pillars -> Statue -> Chalice -> Exit.
     await crossToLedge(false);
     const inFalls = () => inBox(2555, 9860, 2615, 9925);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+    await pray(true);
     await stepAct('ledge door', () => opLoc(LOC.ledgeDoor), inFalls, 10, 4);
     const phPick = markPhase();
 
@@ -1741,37 +2690,39 @@ export async function runSpecialistWaterfall(
     };
     await stepAct('open double door', openDoubleDoor, () => !doorShut(), 6, 4);
 
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+    await pray(true);
     const pastGiantDoor = () => inBox(2562, 9894, 2572, 9901);
-    let keySent = -99;
-    for (let i = 0; i < 45 && !pastGiantDoor() && !stop(); i++) {
-        opts.onEnergy?.();
-        syncWaterfallPfm(true);
-        if (doorShut()) {
-            await openDoubleDoor();
-        } else if (s.tick() - keySent >= 3) {
-            keySent = s.tick();
-            await useOnLoc(ITEM.baxKey, LOC.giantDoor);
+    await once('giant room', async () => {
+        let keySent = -99;
+        for (let i = 0; i < 45 && !pastGiantDoor() && !stop(); i++) {
+            opts.onEnergy?.();
+            syncWaterfallPfm(true);
+            if (doorShut()) {
+                await openDoubleDoor();
+            } else if (s.tick() - keySent >= 3) {
+                keySent = s.tick();
+                await useOnLoc(ITEM.baxKey, LOC.giantDoor);
+            }
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
-    }
-    if (!pastGiantDoor()) throw Error('failed crossing giant room');
+        if (!pastGiantDoor()) throw Error('failed crossing giant room');
+    });
 
     await stepAct('puzzle door', () => useOnLoc(ITEM.baxKey, LOC.puzzleDoor), () => inBox(2561, 9902, 2570, 9917), 10, 4);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+    await pray(false);
 
     // Apply all 18 runes on the exact 2-tick p_delay(0) rhythm without extra waitTicks waste.
-    const runesBeforePillars = new Map(RUNES.map(id => [id, cnt(id)]));
+    const runesBeforePillars = keep('runes before pillars', () => new Map(RUNES.map(id => [id, cnt(id)])));
     for (const [px, pz] of PILLARS) {
         for (const id of RUNES) {
             const before = cnt(id);
-            const sentAt = s.tick();
+            const sentAt = behind() ? -99 : s.tick();
             await stepAct(`pillar ${px},${pz} ${id}`, () => useOnLoc(id, { id: LOC.pillar, x: px, z: pz }),
                 () => cnt(id) < before || sawMsg(/remember putting that type/i), 5, 3);
             while (s.tick() < sentAt + 2 && !stop()) await waitTicks(s, 1);
         }
     }
-    if (RUNES.some(id => cnt(id) > (runesBeforePillars.get(id) ?? 0) - 6)) {
+    if (!behind() && RUNES.some(id => cnt(id) > (runesBeforePillars.get(id) ?? 0) - 6)) {
         throw Error(`pillar runes not consumed as expected: ${RUNES.map(id => `${id}:${cnt(id)}/${runesBeforePillars.get(id)}`).join(' ')}`);
     }
 
@@ -1779,29 +2730,31 @@ export async function runSpecialistWaterfall(
 
     // Ensure 5 free slots before claiming reward from chalice.
     const freeDropIds = [229, ITEM.book, ITEM.pebble];
-    for (let i = 0; i < 4 && inv().length > 23 && !stop(); i++) {
+    for (let i = 0; i < 4 && !behind() && inv().length > 23 && !stop(); i++) {
         const dropBatch = inv().filter(x => freeDropIds.includes(x.id)).slice(0, 5);
         if (dropBatch.length === 0) break;
         await Promise.all(dropBatch.map(x => s.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
         await waitTicks(s, 1);
     }
-    if (inv().length > 23) throw Error(`needs 5 free slots for Chalice reward, has ${28 - inv().length}`);
+    if (!behind() && inv().length > 23) throw Error(`needs 5 free slots for Chalice reward, has ${28 - inv().length}`);
 
-    const atkBeforeChalice = skillInfo(s, 'Attack').experience;
+    const atkBeforeChalice = keep('attack before chalice', () => skillInfo(s, 'Attack').experience);
     await stepAct('chalice', () => useOnLoc(ITEM.urn, LOC.chalice), () => skillInfo(s, 'Attack').experience - atkBeforeChalice >= 300_000, 10, 6);
     const phFalls = markPhase();
 
-    // Exit raised room & falls to 2527,3413 with PFM back on across the giant rooms.
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
-    await walkFast([{ x: 2604, z: 9901, tol: 1 }], 25, 'raised room exit', () => syncWaterfallPfm(true));
-    await stepAct('raised door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }); }, () => inBox(2562, 9894, 2572, 9901), 10, 6);
-    await stepAct('south giant door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, LOC.giantDoor); }, () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 10, 4);
-    await walkFast([{ x: 2568, z: 9891, tol: 1 }, { x: 2565, z: 9883, tol: 1 }], 45, 'return giant room', () => syncWaterfallPfm(true));
-    await stepAct('return double door', openDoubleDoor, () => !doorShut(), 6, 3);
-    await walkFast([{ x: 2564, z: 9880, tol: 1 }, { x: 2584, z: 9876, tol: 2 }, { x: 2575, z: 9863, tol: 1 }], 60, 'return ledge exit', () => syncWaterfallPfm(true));
-    await stepAct('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511, 3463, 3), 10, 4);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
-    await rideBarrel('return barrel');
+    if (opts.exitFalls !== false) {
+        // Exit raised room & falls to 2527,3413 with PFM back on across the giant rooms.
+        await pray(true);
+        await walkFast([{ x: 2604, z: 9901, tol: 1 }], 25, 'raised room exit', () => syncWaterfallPfm(true));
+        await stepAct('raised door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }); }, () => inBox(2562, 9894, 2572, 9901), 10, 6);
+        await stepAct('south giant door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, LOC.giantDoor); }, () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 10, 4);
+        await walkFast([{ x: 2568, z: 9891, tol: 1 }, { x: 2565, z: 9883, tol: 1 }], 45, 'return giant room', () => syncWaterfallPfm(true));
+        await stepAct('return double door', openDoubleDoor, () => !doorShut(), 6, 3);
+        await walkFast([{ x: 2564, z: 9880, tol: 1 }, { x: 2584, z: 9876, tol: 2 }, { x: 2575, z: 9863, tol: 1 }], 60, 'return ledge exit', () => syncWaterfallPfm(true));
+        await stepAct('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511, 3463, 3), 10, 4);
+        await pray(false);
+        await rideBarrel('return barrel');
+    }
     const phExit = markPhase();
 
     return {
@@ -1810,6 +2763,10 @@ export async function runSpecialistWaterfall(
         phases: { alm: phAlm, had: phHad, gol: phGol, cw: phCw, tomb: phTomb, pick: phPick, falls: phFalls, exit: phExit },
     };
 }
+
+/** True when the Waterfall route is done and the weapon is there, so that only the swings are left. */
+export const resumesAtSwings = (o: { attack: number; prayer: number; items: readonly { id: number }[] }, weaponId: MeleeWeaponId): boolean =>
+    o.attack >= 80 && o.prayer >= 43 && o.items.some(i => i.id === weaponId);
 
 export async function runMeleePvpSpecialist(
     s: Session,
@@ -1822,12 +2779,29 @@ export async function runMeleePvpSpecialist(
         t0: number;
         stop: StopFn;
         weaponId?: MeleeWeaponId;
+        /** Default: normal swings with a scimitar, a relog for each swing with the Rune 2h sword (SWING_MODE). */
+        swingMode?: SwingMode;
+        /** Where the swings happen (SWING_PLACE). The Duel Arena needs normal swings. */
+        place?: SwingPlace;
+        /** Boards that the same account trains to 99 after `board`, in this order (NEXT_BOARDS). Normal swings only. */
+        nextBoards?: readonly MeleeBoard[];
+        /** Ends at the Keep post, before the first swing, to measure the setup alone (SETUP_ONLY=1). */
+        setupOnly?: boolean;
         onRetireSession?: (sess: Session) => void;
+        /** The steps that an earlier session of this run has done, for the return after a lost connection. */
+        memo?: RouteMemo;
         runWaterfallFn?: (o: { session: Session; stop: StopFn; cap: number; food: { id: number; heal: number; count: number; eatAt: number; crossAt: number }; mighty: boolean; exitFalls: boolean; keepAlive: boolean; protectMelee?: boolean; tombHoldIds?: readonly number[]; looseRailing?: boolean; superEnergy?: boolean }) => Promise<unknown>;
     },
 ): Promise<{ session: Session; message: string }> {
+    assertNoIronmanAtKeep([s.name, opts.supplierName, ...opts.tankNames]);
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
+    const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
+    const nextBoards = opts.nextBoards ?? resolveNextBoards(opts.board);
+    const setupOnly = opts.setupOnly ?? process.env.SETUP_ONLY === '1';
+    const place = opts.place ?? resolveSwingPlace();
+    if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
+    if (nextBoards.length > 0 && swingMode !== 'normal') throw Error('NEXT_BOARDS needs normal swings (SWING_MODE=normal)');
     const kit = meleePvpCoreKit(weaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
@@ -1842,22 +2816,77 @@ export async function runMeleePvpSpecialist(
         for (const drop of drops) void s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
     };
 
-    milestone('start');
+    /** Trains the boards one after the other from the place of the swings. A board at 99 ends at once. */
+    const runBoards = async (setupDetail: string): Promise<{ session: Session; message: string }> => {
+        const ownedNames = [...tradePartners(readServerHost(resolve(import.meta.dir, '..'), opts.botName ?? s.name))];
+        // The stop of openBot waits too, until this function ends (stop-hold.ts).
+        const hold = place === 'duel' ? holdSessionStop(s.sdk, { calm: true }) : null;
+        const stop = place === 'duel' ? stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), () => opts.stop() || stopAsked(s)) : opts.stop;
+        try {
+            const done: string[] = [];
+            const reports: string[] = [];
+            for (const board of [opts.board, ...nextBoards]) {
+                const report = await runWildyPvpSwings(s, {
+                    board,
+                    weaponId,
+                    targetLevel: 99,
+                    tankNames: opts.tankNames,
+                    supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    place,
+                    shouldStop: stop,
+                    ownedNames,
+                });
+                const at = elapsed();
+                done.push(`${board}=${skillInfo(s, MELEE_BOARD_SKILL[board]).baseLevel}@${at}`);
+                reports.push(formatSwingReport(report));
+                milestone(`board_${board}`, `${done.at(-1)} ${reports.at(-1)}`);
+            }
+            const boardTicks = elapsed();
+            // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
+            if (place === 'duel') {
+                await runWildyPvpSwings(s, {
+                    board: [opts.board, ...nextBoards].at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    place, shouldStop: stop, ownedNames, until: () => !inDuelPit(posOf(s)),
+                });
+            }
+            return { session: s, message: `${done.join(' ')} ticks=${boardTicks} ${setupDetail} ${reports.join(' ')}` };
+        } finally {
+            hold?.release({ stay: true });
+        }
+    };
+
+    // A session that comes back after a lost connection has the route behind it: go on with the boards.
+    if (place === 'duel' && resumesAtSwings({ attack: skillInfo(s, 'Attack').baseLevel, prayer: skillInfo(s, 'Prayer').baseLevel, items: [...s.sdk.getInventory(), ...s.sdk.getEquipment()] }, weaponId)) {
+        milestone('resume', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ} pit=${inDuelPit(posOf(s))}`);
+        if (!inDuelPit(posOf(s))) {
+            await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+            await goToDuelLobby(s, opts.stop);
+        }
+        await setAutoRetaliate(s, false);
+        await equipItemById(s, weaponId, opts.stop, meleeWeaponName(weaponId));
+        return runBoards(`resumed=${elapsed()}`);
+    }
+
+    let gone = false;
+    void s.ended?.then(() => { gone = true; });
+    const steps = routeSteps(opts.memo ?? newRouteMemo(), () => !gone,
+        process.env.ROUTE_STEP_LOG === '1' ? label => console.log(`ROUTE_STEP tick=${elapsed()} ${label}`) : undefined);
+    milestone(steps.behind() ? 'return' : 'start', steps.behind() ? `after=${[...opts.memo!.done].at(-1)?.replaceAll(' ', '_')} at=${posOf(s)?.worldX},${posOf(s)?.worldZ}` : '');
     // Drop tutorial runes & tail items first, leaving 7 unstackable tools dropped mid-walk.
-    await startAndExitTutorial(s, new Set(), opts.stop, 28 - kitSlotTotal(kit));
+    await steps.once('tutorial', () => startAndExitTutorial(s, new Set(), opts.stop, 28 - kitSlotTotal(kit)));
     const tTut = elapsed();
     milestone('tutorial');
 
-    await receiveSupplyKit(s, opts.supplierName, kit, opts.stop, {
+    await steps.once('kit', () => receiveSupplyKit(s, opts.supplierName, kit, opts.stop, {
         altSlots: new Map([[3016, { allowedIds: SUPER_ENERGY_IDS, satisfied: () => true }]]),
-    });
+    }));
     const tKit = elapsed();
     milestone('kit', `slots=${s.sdk.getInventory().length}`);
 
-    await equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power');
-    await rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop);
+    await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
+    await steps.once('ring to castle wars', () => rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop));
     let lastBoneBuryTick = -10;
-    await walkCastleWarsNorth(
+    await steps.once('castle wars to almera', () => walkCastleWarsNorth(
         s,
         { x: 2522, z: 3494, tol: 1 },
         340,
@@ -1877,13 +2906,13 @@ export async function runMeleePvpSpecialist(
                 syncCwPfm(true);
             }
         },
-    );
+    ));
     if (countById(s.sdk.getInventory(), 536) > 0 || skillInfo(s, 'Prayer').baseLevel < 43) {
         await buryBonesTo43(s, opts.stop);
     }
     const tPray = elapsed();
     milestone('prayer43', `prayer=${skillInfo(s, 'Prayer').baseLevel}`);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+    await steps.beforeNext(() => setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop));
     const tAlmera = elapsed();
     milestone('almera');
 
@@ -1904,7 +2933,10 @@ export async function runMeleePvpSpecialist(
         });
     } else {
         wfPhases = (await runSpecialistWaterfall(s, opts.stop, {
+            steps,
             onEnergy: ensureRunAndEnergy,
+            // goToDuelLobby rubs the ring of dueling, and the server lets it work in the chalice room.
+            exitFalls: place !== 'duel',
             ...(weaponId === DEFAULT_MELEE_WEAPON_ID ? {} : { extraTombDropIds: [weaponId] }),
         })).phases;
     }
@@ -1913,36 +2945,51 @@ export async function runMeleePvpSpecialist(
 
     // Drop Waterfall rewards and equip Keep melee gear while running straight from barrel (2527,3413) to Ardougne lever under Protect from Melee.
     const postWaterfallJunk = new Set<number>([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
-    let preEquippedWait = -10;
-    await walkWaypoints(s, [{ x: ARDY_LEVER.x, z: ARDY_LEVER.z, tol: 1 }], 120, opts.stop, 'waterfall exit to ardougne lever', {
-        ignoreMeleeHunters: true,
-        ignoreLiveHunters: true,
-        skipGuardWalk: true,
-        onTickExtra: () => {
-            ensureRunAndEnergy();
-            syncCwPfm(true);
-            if (s.tick() - preEquippedWait >= 2) {
-                const gear = s.sdk.getInventory().find(i => i.id === weaponId);
-                if (gear) {
-                    const wieldOp = (gear.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
-                    preEquippedWait = s.tick();
-                    void s.direct({ type: 'useInventoryItem', slot: gear.slot, optionIndex: wieldOp, reason: 'SDK' });
+    if (place === 'duel') {
+        for (const i of s.sdk.getInventory().filter(i => postWaterfallJunk.has(i.id))) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+        await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+        await goToDuelLobby(s, opts.stop);
+        milestone('duel_arena', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+    } else {
+        let preEquippedWait = -10;
+        await walkWaypoints(s, [{ x: ARDY_LEVER.x, z: ARDY_LEVER.z, tol: 1 }], 120, opts.stop, 'waterfall exit to ardougne lever', {
+            ignoreMeleeHunters: true,
+            ignoreLiveHunters: true,
+            skipGuardWalk: true,
+            onTickExtra: () => {
+                ensureRunAndEnergy();
+                syncCwPfm(true);
+                if (s.tick() - preEquippedWait >= 2) {
+                    const gear = s.sdk.getInventory().find(i => i.id === weaponId);
+                    if (gear) {
+                        const wieldOp = (gear.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
+                        preEquippedWait = s.tick();
+                        void s.direct({ type: 'useInventoryItem', slot: gear.slot, optionIndex: wieldOp, reason: 'SDK' });
+                    }
                 }
-            }
-            const junk = s.sdk.getInventory().find(i => postWaterfallJunk.has(i.id));
-            if (junk) void s.direct({ type: 'dropItem', slot: junk.slot, reason: 'SDK' });
-        },
-    });
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
-    await pullArdougneLeverToWildy(s, opts.stop);
-    milestone('wildy_keep', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+                const junk = s.sdk.getInventory().find(i => postWaterfallJunk.has(i.id));
+                if (junk) void s.direct({ type: 'dropItem', slot: junk.slot, reason: 'SDK' });
+            },
+        });
+        await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+        await pullArdougneLeverToWildy(s, opts.stop);
+        milestone('wildy_keep', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
 
-    await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.stop, 'step to keep post');
+        await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.stop, 'step to keep post');
+    }
     await setAutoRetaliate(s, false);
     await equipItemById(s, weaponId, opts.stop, meleeWeaponName(weaponId));
     await equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power');
 
     const setupTicks = elapsed();
+    const almStep = `tut${tTut}/kit${tKit - tTut}/pry${tPray - tKit}/cwa${tAlmera - tPray}`;
+    const wfStep = wfPhases
+        ? ` wfStep=a${wfPhases.alm}/h${wfPhases.had}/g${wfPhases.gol}/c${wfPhases.cw}/t${wfPhases.tomb}/p${wfPhases.pick}/f${wfPhases.falls}/e${wfPhases.exit}`
+        : '';
+    const setupDetail = `weapon=${weaponId} setup=${setupTicks} alm=${tAlmera} almStep=${almStep} wf=${tWaterfall - tAlmera}${wfStep} lev=${setupTicks - tWaterfall}`;
+    milestone('setup', setupDetail);
+    if (setupOnly) return { session: s, message: `setupOnly ticks=${setupTicks} ${setupDetail}` };
+    if (swingMode === 'normal') return runBoards(setupDetail);
     const {
         session: finalSess,
         totalTicks,
@@ -1971,13 +3018,9 @@ export async function runMeleePvpSpecialist(
         const sk = skillInfo(finalSess, skill);
         console.log(`MILESTONE complete tick=${totalTicks} ${opts.board}=${sk.baseLevel} xp=${sk.experience} targetTicks=${targetTicks}`);
         if (sk.baseLevel < 99) throw Error(`${skill} finished at ${sk.baseLevel} (< 99), xp=${sk.experience}`);
-        const almStep = `tut${tTut}/kit${tKit - tTut}/pry${tPray - tKit}/cwa${tAlmera - tPray}`;
-        const wfStep = wfPhases
-            ? ` wfStep=a${wfPhases.alm}/h${wfPhases.had}/g${wfPhases.gol}/c${wfPhases.cw}/t${wfPhases.tomb}/p${wfPhases.pick}/f${wfPhases.falls}/e${wfPhases.exit}`
-            : '';
         return {
             session: finalSess,
-            message: `${opts.board}=${sk.baseLevel} xp=${sk.experience} ticks=${totalTicks} liveTarget=${targetTicks} weapon=${weaponId} setup=${setupTicks} alm=${tAlmera} almStep=${almStep} wf=${tWaterfall - tAlmera}${wfStep} lev=${setupTicks - tWaterfall} pvp=${totalTicks - setupTicks} swings=${swings} nzDt=${nonZeroDtSwings}(lvl=${nzLvlCount},w=${nzWaitCount}) nz=[${nzSamples.join(';')}] to=${timeoutSwings} rec=${recenterSwings}`,
+            message: `${opts.board}=${sk.baseLevel} xp=${sk.experience} ticks=${totalTicks} liveTarget=${targetTicks} ${setupDetail} pvp=${totalTicks - setupTicks} swings=${swings} nzDt=${nonZeroDtSwings}(lvl=${nzLvlCount},w=${nzWaitCount}) nz=[${nzSamples.join(';')}] to=${timeoutSwings} rec=${recenterSwings}`,
         };
     } catch (err) {
         await logoutSession(finalSess).catch(() => {});
@@ -2278,4 +3321,96 @@ export async function runMagicDefenceSpecialist(
     milestone('complete', `defence=${def.baseLevel} xp=${def.experience} targetTicks=${target.targetTicks}`);
     if (def.baseLevel < 99) throw Error(`Defence finished at ${def.baseLevel} (< 99), xp=${def.experience}`);
     return `defence=${def.baseLevel} xp=${def.experience} ticks=${elapsed()} liveTarget=${target.targetTicks}`;
+}
+
+/**
+ * The run of the Strength and the Defence specialist: the Waterfall Quest, then the swings of `board` and of NEXT_BOARDS.
+ * At the Duel Arena (SWING_PLACE=duel) a lost connection does not end the run: the same process logs in again, and the
+ * gate of the launch decides (packages/core/src/specialist-launch.ts).
+ */
+export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence'; defaultCap: number }): Promise<void> {
+    const bot = process.argv[2] ?? '';
+    const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
+    const CAP = Number(capArg ?? process.env.CAP ?? o.defaultCap);
+    if (!bot) throw Error(`usage: ${o.board}-specialist.ts <bot> [cap]`);
+    if (!Number.isSafeInteger(CAP) || CAP < 500 || CAP > 20000) throw Error(`invalid CAP: ${CAP}`);
+    const suppliersRaw = (process.env.PRACTICE_SUPPLIER ?? process.env.SUPPLIER ?? '').trim();
+    const supplierName = suppliersRaw.split(',').map(x => x.trim()).filter(Boolean)[0] ?? '';
+    if (!supplierName) throw Error('missing SUPPLIER (or PRACTICE_SUPPLIER) environment variable');
+    const tanksRaw = (process.env.PRACTICE_TANKS ?? process.env.TANKS ?? suppliersRaw).trim();
+    const tankNames = [...new Set(tanksRaw.split(',').map(x => x.trim()).filter(Boolean))];
+
+    const root = resolve(import.meta.dir, '..');
+    const serverHost = readServerHost(root, bot);
+    const stopFile = () => existsSync(join(root, '.practice', `stop-${bot}`)) || (!isLocalServer(serverHost) && existsSync(join(root, '.practice', 'stop-swarm')));
+    configureSpecialistGuardEnv();
+    const returns = resolveSwingPlace() === 'duel';
+    const retired = new WeakSet<Session>();
+    let ended = false;
+    let stopRequested = false;
+    let onLost = (): void => {};
+    try {
+        await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
+    } catch (e) {
+        await finish([], false, String(e));
+        return;
+    }
+    const s = await openBot(bot, {
+        onStop: async (sess, detail) => {
+            if (retired.has(sess)) return;
+            stopRequested = true;
+            await finish([sess], false, detail);
+        },
+        onSessionEnd: async (sess, detail) => {
+            if (retired.has(sess)) return;
+            if (returns && detail !== 'died') { onLost(); return; }
+            ended = true;
+            await finish([sess], false, detail);
+        },
+    });
+    if (!serverHost) {
+        await finish([s], false, `missing SERVER in bot.env for ${bot}`);
+        return;
+    }
+
+    const memo = newRouteMemo();
+    // The ticks of the sessions before the current one. A new session counts its ticks from its login.
+    let spent = 0;
+    let current = s;
+    let t0 = s.tick();
+    const res = await playAcrossLostConnections({
+        session: s,
+        lost: () => new Promise<void>(r => { onLost = r; }),
+        stopped: () => stopRequested || stopFile(),
+        onReturn: n => console.log(`SPECIALIST_RELOG n=${n} route=${memo.done.size} ticks=${spent}`),
+        relog: async old => {
+            spent += old.tick() - t0;
+            current = await returnAfterCut(old, serverHost, () => stopRequested || stopFile());
+            t0 = current.tick();
+            return current;
+        },
+        play: async (sess, lost) => {
+            const from = t0 - spent;
+            try {
+                const done = await runMeleePvpSpecialist(sess, {
+                    botName: bot,
+                    board: o.board,
+                    supplierName,
+                    tankNames,
+                    cap: CAP,
+                    t0: from,
+                    stop: () => stopRequested || ended || lost() || (!retired.has(sess) && sess.tick() - from >= CAP) || stopFile(),
+                    memo,
+                    onRetireSession: x => retired.add(x),
+                });
+                current = done.session;
+                return { ok: true, detail: done.message };
+            } catch (e) {
+                // The relog loop closed its session: log the account out through a new one.
+                if (retired.has(sess)) current = await openBot(bot, { log: () => {} }).catch(() => sess);
+                return { ok: false, detail: String(e) };
+            }
+        },
+    });
+    await finish(retired.has(current) ? [] : [current], res.ok, res.detail);
 }

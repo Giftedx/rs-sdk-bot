@@ -4,8 +4,9 @@ import {tmpdir} from 'node:os';
 import {dirname, join, relative, resolve} from 'node:path';
 import {sha} from '../src/launch-evidence';
 import {missionSignature} from '../src/session-admission';
-import {beginSessionAttempt} from '../src/session-lifecycle';
-import {assertSpecialistLogin, specialistTokenPath} from '../src/specialist-launch';
+import {watchUnexpectedEnd} from '../src/bot';
+import {beginSessionAttempt, ownerMachine, type LifecycleOwner, type SessionAttempt} from '../src/session-lifecycle';
+import {assertSpecialistLogin, MAX_SPECIALIST_RETURNS, specialistReturnOf, specialistTokenPath} from '../src/specialist-launch';
 
 const parent=resolve(tmpdir()), account='Rocksolid', server='rs-sdk-demo.fly.dev', runId='task-specialist-proof';
 const source='a'.repeat(64), script='scripts/specialist.ts';
@@ -120,3 +121,107 @@ test('a first attempt outside the ten-minute ticket cannot create continuation a
     late.record('ended','logged-out');
     expect(()=>f.authorize(f.start+710_000)).toThrow('no attempt from the first-login window');
 },Date.now()-700_000));
+
+// A specialist whose connection was lost: the attempt as the client and openBot record it, and the status row that the
+// session leaves (status.ts). `asked` is a stop or a finish that began before the connection went.
+type Fixture=ReturnType<typeof fixture>;
+function lostSession(f:Fixture,over:{reason?:string; asked?:boolean; owner?:Partial<LifecycleOwner>; row?:Record<string,unknown>|null; ticket?:string}={}):SessionAttempt{
+    const attempt=beginSessionAttempt({account,server},{root:join(f.base,'.practice/session-lifecycle'),
+        owner:{pid:process.pid,machine:ownerMachine(),coordinatorRunId:runId,workerRelease:source,script,role:'defence',participants:null,
+            specialistAuthorization:{ticket:over.ticket??f.tokenRef.sha256,mission:f.token.mission},...over.owner}});
+    attempt.record('connected');
+    attempt.record('ready');
+    const reason=over.reason??'disconnected';
+    attempt.record('ended',reason);
+    // openBot's own watch writes the cut. Its callback runs on the next microtask, so the test calls the same rule here.
+    if(!over.asked && reason!=='logged-out')attempt.record('cut',reason);
+    if(over.row!==null)f.file(`.practice/status/${account}.json`,{server,coordinatorRunId:runId,sessionAttemptId:attempt.attemptId,
+        sessionCut:attempt.cut,result:'',skills:[{name:'Defence',level:80}],...over.row});
+    return attempt;
+}
+const back=(f:Fixture,overrides={},pids:(pid:number)=>boolean=()=>false)=>assertSpecialistLogin(f.base,account,f.start+700_000,
+    {FLEET_RUN_ID:runId,WORKER_RELEASE:source,SWARM_MISSION_HASH:f.token.mission,...overrides},server,(pid,marker)=>pid===process.pid&&marker===runId,pids);
+
+test('openBot records a cut only for a session that nobody asked to end',async()=>{
+    for(const [reason,settling,stopping,cut] of [['disconnected',false,false,'disconnected'],['logged-out',false,false,null],
+        ['disconnected',true,false,null],['disconnected',false,true,null]] as const){
+        const written:string[]=[];
+        watchUnexpectedEnd({ended:Promise.resolve({reason}),lifecycle:{record:(kind:string,detail?:string)=>{written.push(`${kind} ${detail}`);return true;}}} as never,
+            ()=>settling,()=>stopping,async()=>{});
+        await Bun.sleep(0);
+        expect(written).toEqual(cut?[`cut ${cut}`]:[]);
+    }
+});
+
+test('a session that lost its connection returns with the same ticket, also after its own failed result',()=>withFixture(f=>{
+    const lost=lostSession(f);
+    expect(lost.cut).toBe('disconnected');
+    expect(back(f)).toBe(f.tokenRef.sha256);
+    expect(specialistReturnOf(account,server,f.tokenRef.sha256,{root:join(f.base,'.practice/session-lifecycle')})).toEqual({n:1,after:lost.attemptId});
+    // relogLogout and finish write these events after the end. They change nothing.
+    lost.record('logout','disconnected');
+    lost.record('closed');
+    expect(back(f)).toBe(f.tokenRef.sha256);
+    f.file(`.practice/status/${account}.json`,{server,coordinatorRunId:runId,sessionAttemptId:lost.attemptId,sessionCut:'disconnected',
+        result:'fail session ended: disconnected',skills:[{name:'Defence',level:80}]});
+    expect(back(f)).toBe(f.tokenRef.sha256);
+}));
+
+const refused:[string,(f:Fixture)=>unknown,string][]=[
+    ['a session of another ticket',f=>lostSession(f,{ticket:'c'.repeat(64)}),'another ticket'],
+    ['a goal board at 99',f=>lostSession(f,{row:{skills:[{name:'Defence',level:99}]}}),'goal boards are at 99'],
+    ['a goal board with no known level',f=>lostSession(f,{row:{skills:[]}}),'level of a goal board is unknown'],
+    ['a stop or a finish that began before the end',f=>lostSession(f,{asked:true}),'told to stop'],
+    ['a stream error',f=>lostSession(f,{reason:'error'}),'not a lost connection: ended error'],
+    ['a client that closed its own socket',f=>lostSession(f,{reason:'stopped'}),'not a lost connection: ended stopped'],
+    ['a worker that ended with no recorded end',f=>{const a=f.attempt();a.record('ready');},'not a lost connection: session active'],
+    ['no status row of the lost session',f=>lostSession(f,{row:null}),'status row of the lost session is missing'],
+    ['a status row of another session',f=>lostSession(f,{row:{sessionAttemptId:'other'}}),'status row of the lost session is missing'],
+    ['a status row that does not say that it was cut',f=>lostSession(f,{row:{sessionCut:null}}),'status row of the lost session is missing'],
+    ['a worker on another machine',f=>lostSession(f,{owner:{machine:'other/linux'}}),'can still run'],
+    ['another session with no recorded end',f=>{const a=f.attempt();a.record('ready');lostSession(f);},'no recorded end'],
+    ['a result of finished work',f=>lostSession(f,{row:{result:'ok defence=98'}}),'terminal result'],
+    ['a sixth return',f=>{for(let i=0;i<=MAX_SPECIALIST_RETURNS;i++)lostSession(f);},`used its ${MAX_SPECIALIST_RETURNS} returns`],
+];
+for(const [what,prepare,error] of refused)test(`a return is refused after ${what}`,()=>withFixture(f=>{
+    prepare(f);
+    expect(()=>back(f)).toThrow(error);
+}));
+
+test('the fifth return passes and a live worker of the lost session keeps the account',()=>withFixture(f=>{
+    for(let i=0;i<MAX_SPECIALIST_RETURNS;i++)lostSession(f);
+    expect(back(f)).toBe(f.tokenRef.sha256);
+    lostSession(f,{owner:{pid:4_000_000}});
+    expect(()=>back(f,{},pid=>pid===4_000_000)).toThrow('can still run');
+}));
+
+test('a return needs every other condition of the ticket',()=>withFixture(f=>{
+    lostSession(f);
+    expect(()=>back(f,{FLEET_RUN_ID:'other-run'})).toThrow('mismatched');
+    expect(()=>back(f,{WORKER_RELEASE:'b'.repeat(64)})).toThrow('mismatched');
+    expect(()=>assertSpecialistLogin(f.base,account,f.start+900_000,{FLEET_RUN_ID:runId,WORKER_RELEASE:source,SWARM_MISSION_HASH:f.token.mission},
+        server,()=>true)).toThrow('expired');
+    f.jobs(false);
+    expect(()=>back(f)).toThrow('mission is no longer active');
+    f.jobs(true);
+    f.file(`.practice/stop-${account}`,'owner pause');
+    expect(()=>back(f)).toThrow('owner paused');
+}));
+
+test('the boards of NEXT_BOARDS are goals too, and an unknown board refuses the return',()=>{
+    const at=(levels:Record<string,number>,next:string)=>{
+        let error='';
+        withFixture(f=>{
+            const job={account,script,enabled:true,env:{FLEET_RUN_ID:runId,NEXT_BOARDS:next}}, mission=sha(missionSignature(job));
+            f.file('swarm.json',{maxBots:17,jobs:[job]});
+            f.token.mission=mission;
+            f.tokenRef.sha256=f.file(specialistTokenPath(account),f.token).sha256;
+            lostSession(f,{row:{skills:Object.entries(levels).map(([name,level])=>({name,level}))}});
+            try{back(f);}catch(e){error=String(e);}
+        });
+        return error;
+    };
+    expect(at({Defence:99,Hitpoints:80},'hitpoints')).toBe('');
+    expect(at({Defence:99,Hitpoints:99},'hitpoints')).toContain('goal boards are at 99');
+    expect(at({Defence:99,Hitpoints:80},'hitpoint')).toContain('is unknown');
+});

@@ -3,6 +3,7 @@ export {
     assertServerAllowed,
     botWork,
     countItems,
+    deathNeedsAlert,
     deathStep,
     releaseLine,
     serverFromEnv,

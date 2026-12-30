@@ -32,6 +32,7 @@ import {
 import {
     stallTicksNow,
     assertServerAllowed,
+    deathNeedsAlert,
     deathStep,
     releaseLine,
     repoRoot,
@@ -358,7 +359,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const logDeath = () => {
         const line = `${deathLine(lastAlive, lastHpText(), damage.cause(), scriptFile)} bot=${name}`;
         log(line);
-        if (!localServer) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
+        if (deathNeedsAlert(localServer, lastAlive?.at ?? null, opts.plannedDeath)) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
     };
     // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
     // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
