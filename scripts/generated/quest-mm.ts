@@ -2709,11 +2709,14 @@ try {
         if (inCell() && !greegree()) await knockout('shop jail', 115);
         if (!greegree()) await wearGreegree('shop greegree');
         if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
+        // A meal goes down during the walk to the shop: the account comes from the knights at 55 to 61 Hitpoints.
+        gardenReserve = 81;
         if (place() !== 'village') await throughGate('shop gate');
         const lines = leg.shop?.lines ?? opts.shop, before = leg.shop?.coins ?? q.cnt(995), bought = [...leg.shop?.bought ?? []];
         const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
             if (!lines.length) return;
             await walk(`to ${seller}`, [at]);
+            gardenReserve = 0;
             for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(new RegExp(`^${seller}$`, 'i'));
             if (!q.st()?.shop?.isOpen) await q.fail(`${seller}: no shop`);
             try {
