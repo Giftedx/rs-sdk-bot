@@ -64,7 +64,8 @@ type AnaStep = typeof ANA_WAY[number];
 const q = await openQuest({ cap: 6000, eatAt: 50, food: [385], burst: true });
 try {
     const STAGE = q.stageFrom('TT_FROM');
-    // A death at 12 to 15 took the plans, the dart tip or the dart: the run makes them again.
+    // A death at 12 to 15 took the plans, the dart tip or the dart: the run makes them again
+    // (bench '^extra:sweep-desertrescue-lost-').
     const FROM = desertrescueStep(STAGE, id => q.cnt(id));
     if (FROM !== STAGE) console.log(`TRAP_AGAIN ${JSON.stringify({ stage: STAGE, from: FROM })}`);
     let questDone = false;

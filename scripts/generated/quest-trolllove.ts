@@ -185,7 +185,8 @@ try {
         await closeDlg();
         q.milestone(10);
     }
-    // A death took the sled or the flower: Dunstan makes another sled, and the ride gives another flower.
+    // A death took the sled or the flower: Dunstan makes another sled, and the ride gives another flower
+    // (bench '^extra:sweep-trolllove-lost-sled-').
     const lostFlower = FROM === 'flower' && !q.has(ITEM.flower);
     const lostWaxed = (FROM === 'wax' || FROM === 'cave' || lostFlower) && !q.has(ITEM.sledWaxed) && !worn(ITEM.sledWaxed);
     const lostSled = lostWaxed && !q.has(ITEM.sled);

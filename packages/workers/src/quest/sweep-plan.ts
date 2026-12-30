@@ -1377,6 +1377,7 @@ const BULK_GATHER = 3;
  * The gathers to do after all others when the inputs do not fit the pack: until then the small inputs become one potion, a
  * bowl of chunks or worn boots, and leave their slots. Eadgar's Ruse with nothing in the bank needs 28 slots beside the
  * runes and the weapon. An item that another gather uses up is not one of them.
+ * Bench extra:sweep-eadgar-no-stock.
  */
 export function bulkGathersLast(gathers: readonly Gather[], stackable: (id: number) => boolean): Gather[] {
     const used = new Set(gathers.flatMap((g) => [...(COMBINE_SOURCES[g.id] ?? []), ...(USE_SOURCES[g.id]?.uses ?? []), ...(NPC_SOURCES[g.id]?.needs ?? []).map((n) => n.id)]));

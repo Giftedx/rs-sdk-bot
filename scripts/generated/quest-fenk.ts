@@ -160,6 +160,9 @@ async function parts() {
         }
         await operate('enter caverns', memorial, () => z() > 9900);
         await key();
+        // With the door unlocked, no key fight brings the player near: the door is 66 tiles from the landing, outside the build area
+        // (bench extra:fenk-unlocked).
+        if (x() > 3551) await q.dash('west cavern bend', 3551, 9949, 3, 36);
         await q.dash('mausoleum door', 3511, 9957, 0, 65);
         await operate('through mausoleum door', loc(5170, 3510, 9957), () => x() <= 3510);
         await operate('mausoleum ladder', loc(1757, 3504, 9970), () => z() < 4000);

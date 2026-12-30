@@ -101,6 +101,8 @@ export const SCORPION_OUTPOST_WEST = { x: 2538, z: 3570, level: 0 } as const;
 export const SCORPION_SEERS = { x: 2702, z: 3473, level: 0 } as const;
 export const SCORPION_CAGE_EMPTY = 456;
 const SCORPION_CAGE_FULL = 463;
+/** Every Scorpion Catcher cage: empty 456, with any of the scorpions A, B and C 457-462, full 463. */
+export const SCORPION_CAGES: readonly number[] = [456, 457, 458, 459, 460, 461, 462, 463];
 
 export type ScorpionPlace = 'ladder' | 'cell' | 'gate' | 'room';
 /**
@@ -1114,7 +1116,8 @@ export function morttonJournalStage(body: string): number | undefined {
 // the altar (60) and the pyre (80). The logs stay to 80: the pyre holds its logs for 49 ticks only
 // (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
 // Until the pyre is lit, a lost sacred oil is made again at the altar, and a cold altar takes the hammer first.
-const MORTTON_OIL = [3432, 3430, 3434, 3436, 3438];
+// The pyre logs take two doses (mortton_pyre.rs2), so one dose (3436) is no oil.
+const MORTTON_OIL = [3432, 3430, 3434, 3438];
 export const morttonOilLost = (stage: number, count: (id: number) => number): boolean =>
     stage >= 60 && stage < 80 && !MORTTON_OIL.some((id) => count(id) > 0);
 export function morttonSpent(stage: number, count?: (id: number) => number): readonly number[] {
@@ -1131,7 +1134,7 @@ export function morttonInPlace(stage: number, here: { x: number; z: number; leve
     if (!inTown || stage < 45 || stage >= 80) return undefined;
     const any = (ids: readonly number[]) => ids.some(id => held(id) > 0);
     const pyre = stage < 70 ? any([1511]) : any([3438]);
-    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434, 3436]);
+    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434]);
     const temple = stage >= 65 || held(2347) > 0;
     const remains = stage < 47 ? 3 : 1;
     return any([590]) && any([3414, 3412, 3410, 3408]) && held(3396) >= remains && pyre && oil && temple ? stage : undefined;
@@ -2199,7 +2202,18 @@ const VIKING_START: Readonly<Record<number, { x: number; z: number; level: numbe
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
-export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
+/** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
+    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
+});
+export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
+    if (stage < 4) return [];
+    const lost = count && vikingLost(stage, count);
+    if (lost?.lyre) return [];
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+}
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
 /**
@@ -2673,9 +2687,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: scorpionInPlace,
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
-        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY] : []),
+        // Without a cage, any banked cage comes along from stage 2 on. With none left, Thormac beside the Seers gives an empty
+        // one (thormac.rs2 thormac_lost_cage), and the three scorpions are caught again.
+        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY]
+            : stage > 1 && count && !SCORPION_CAGES.some((id) => count(id) > 0) ? SCORPION_CAGES : []),
         start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
-            : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
+            : stage === 1 || !SCORPION_CAGES.some((id) => held(id) > 0) ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
     // On the quest ground the script goes on where the account stands: the prep has its kit, and the way to a bank is
     // longer than the rest of most stages. Montai takes the six logs at 2 (commander_montai.rs2). The chest gives the orb

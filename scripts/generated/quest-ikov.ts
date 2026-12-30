@@ -48,6 +48,7 @@ const q = await openQuest({ cap: 7000, eatAt: 40, food: [...mealIds()], resend: 
 try {
     const STAGE = q.stageName('IK_FROM', STAGES);
     // A death at 70 took the pendant of Armadyl: a guardian gives another in the temple (guardian_of_armadyl.rs2:2-10).
+    // Bench extra:sweep-ikov-lost-pendant.
     const lostPendant = STAGE === 'lucien' && !q.has(ITEM.pendantA) && !(q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.pendantA);
     const FROM = lostPendant ? 'teleport' : STAGE;
     console.log(`IK_FROM ${STAGE}`);

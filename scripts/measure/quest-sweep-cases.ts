@@ -677,6 +677,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 278, count: 1, slot: 3 }, { id: 284, count: 1, slot: 4 }, { id: 285, count: 1, slot: 7 }],
         inventory: [{ id: 279, count: 1 }, { id: 280, count: 1 }, { id: 281, count: 1 }, { id: 282, count: 1 }, { id: 995, count: 4821 }, { id: 329, count: 6 }] },
       pass: (s: string) => ok(s) && /resumed at stage 2 from the bones in the pack/.test(s) && /MILESTONE sheep4 /.test(s) && !/MILESTONE sheep[123] /.test(s) },
+    // A death at stage 2 took the suit: Orbon sells another one.
+    { key: 'extra:sweep-sheepherder-lost-suit', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'sheepherder', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_sheepherder!, position: { x: 2619, z: 3298, level: 0 }, varps: { ...PRESETS.quest_sheepherder!.varps, 60: 2, 61: 0 },
+        inventory: [{ id: 995, count: 300 }, { id: 329, count: 4 }], bank: [{ id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && /^SHEEPHERDER_SUIT_AGAIN /m.test(s) } as BenchCase,
     // HaggisIron plan-33's Gertrude's Cat sweep from the Sheep Herder end (2617,3299), with the doogle leaves errand of Big
     // Chompy Bird Hunting carried (errand-stack.ts carryStep) or not: the sweep gathers its own leaves at 3152,3401 for the
     // seasoned sardine, and 'carry' takes one more there. The carry's cost is the tick difference of the two cases.
@@ -797,6 +803,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
       ['graves', 1, 0, [4183]],
+      // The key opened the door before a death took the parts: the door is 66 tiles from the landing.
+      ['unlocked', 1, (1 << 8) | (1 << 21), []],
       ['garden', 3, 0xbf | (1 << 8) | (1 << 21), [1794, 1794, 1794, 2355]],
       ['roof', 3, 0xbf | (1 << 8) | (1 << 21) | (1 << 22), [4193, 4200, 4201]],
     ] as const).map(([name, stage, flags, kit]) => ({
@@ -1001,6 +1009,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 1 },
         bank: [{ id: 456, count: 1 }, { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"quest":"scorpion","stage":1/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[456\]/m.test(s) },
+    // A death at stage 2 took the cage with scorpion C: Thormac gives an empty one.
+    { key: 'extra:sweep-scorpion-lost-cage', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 2 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && /^SCORPION_CAGE_AGAIN /m.test(s) } as BenchCase,
     // Scorpion Catcher stopped after scorpion B (journal stage 2, cage 460 in the pack), west of the outpost gate. The
     // finished Barcrawl (%barcrawl 77 = 2) does not reach the client, so the sweep staged the Barcrawl kit (268 coins and
     // 17 runes) and the script went back through the outpost. A cage with B now shows both done (barcrawl.ts).
@@ -2979,12 +2992,19 @@ export function buildQuestSweepCases(): BenchCase[] {
         // A death took the sacred oil at 65, and the pyre logs at 75.
         ['65-lost', 65, [], []],
         ['75-lost', 75, [], []],
+        ['65-one-dose', 65, [3436], []],
     ] as const).map(([name, stage, pack, bank]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage },
         inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(3408|3410|3412|3414|3396),/m.test(s) } as BenchCase)),
+    // A death took the herbs of the table, which gives them once (%morttonmulti 340, bit 8): an Afflicted drops another one.
+    { key: 'extra:sweep-mortton-bare-table', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: 5, 340: 1 << 8 },
+        inventory: PRESETS.quest_mortton!.inventory!.filter(i => ![253, 203, 3410, 3408, 3412, 3414].includes(i.id)), bank: [] },
+      pass: (s: string) => ok(s) && /^MORTTON_HERB_AGAIN .*"herb":true/m.test(s) } as BenchCase,
     // Live FastHaggis at stage 60 beside the broken altar: the script goes on where it stands, buys the oil and the sets, builds
     // until the altar lights, and pours the oil inside its 99 ticks.
     { key: 'extra:sweep-mortton-altar-in-place', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
@@ -3070,6 +3090,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     ] as const).map(([at, presetConfig, stage, steps]) => ({
       key: `extra:sweep-viking-resume-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig, pass: (s: string) => ok(s) && s.includes(`QUEST_SWEEP_RESUME {"quest":"viking","stage":${stage},`) && s.includes('VIKING_RESUME ') && steps(s) } as BenchCase)),
+    // A death took the quest items: the rock, the lyre and the talisman before Lalli's stew, the keg and the strange object
+    // before Manni, and the lyre before the longhall.
+    ...([
+      ['east2', { ...PRESETS.quest_viking_east2!, varps: { ...PRESETS.quest_viking_east2!.varps, 348: PRESETS.quest_viking_east2!.varps![348]! | (15 << 27) } }, [3695, 3688, 3697], /^STEP askeladden rock again \d/m],
+      ['manni', PRESETS.quest_viking_manni!, [3712, 3713], /^VIKING_EAST_AGAIN .*"lyre":false,"keg":true,"cracker":true/m],
+      ['olaf', PRESETS.quest_viking_olaf!, [3690], /^VIKING_EAST_AGAIN .*"lyre":true/m],
+    ] as const).map(([at, preset, lost, seen]) => ({
+      key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 5000 }] },
+      pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299
@@ -3408,6 +3438,10 @@ ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-wolves',
     inventory: rovingKitPack(3, 295, 298, 954, 952, 4205, ...Array.from({ length: 7 }, () => 1891)), bank: ROVING_BANK } });
 ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
+// A death took the spade: another one lies 42 tiles from the bank of the quest.
+ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-lost-spade', pass: s => ROVING_CASES[1]!.pass!(s) && /^ROVING_SPADE_AGAIN .*"held":1/m.test(s),
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2439, z: 3378, level: 0 }, inventory: rovingKitPack(3, 298, 329, 329, 329, 329, 329, 329, 329, 329),
+    bank: ROVING_BANK.filter(i => i.id !== 952) } });
 
 // Ghosts Ahoy with the goods of a late strict solo account: the whole quest from Fenkenstrain's castle, the first
 // talks and then the kit from the shops and fields with the 40 ectotokens of eight worships waiting (the state after the cut ecto-bones), then a start in the hull
