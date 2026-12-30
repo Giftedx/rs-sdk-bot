@@ -11,14 +11,43 @@ const mean = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0) / xs.lengt
 const total = (rows: Record<string, number[]>) => Object.values(rows).reduce((sum, xs) => sum + mean(xs), 0);
 
 test('the order of the whole route costs what the route measured', () => {
-    const plan = simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, {}, { ...prices, newer: [] }), noRanks, 'realistic');
+    const plan = simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
     expect(Math.abs(plan.endTick / total(prices.rows) - 1)).toBeLessThan(0.01);
     expect(plan.unfinishedBoards).toBe(0);
+    // Row by row too, so that errors which cancel in the sum do not pass. Six ticks for each relog come on top. A row whose
+    // travel and coin farm in the plan are already longer than the run's row cannot be made shorter by its work.
+    let end = 0;
+    const late: string[] = [], beside: string[] = [];
+    for (const step of plan.order) {
+        const ran = mean(prices.rows[step.id]!), off = step.end - end - ran - step.relogs * 6;
+        end = step.end;
+        if (off > 5) (step.travelTicks + step.coinFarmTicks > ran ? beside : late).push(step.id);
+    }
+    expect(late).toEqual([]);
+    expect(beside).toEqual(['arrows-own', 'rune-pickaxe', 'curse-kit', 'water-talisman']);
+    // Another row made its Fletching 10 on this route, so it costs next to nothing.
+    const free = plan.order.find(step => step.id === 'fletch-10-unlock')!;
+    expect(free.workTicks).toBeLessThanOrEqual(5);
+});
+
+test('an order without the cut for the law shelf pays its share of the quest legs that a short shelf made live runs walk', () => {
+    // A cut that changes no row of the plan stands for the one of the price file.
+    const { share, rows } = prices.shortLaws, cut = 'first-quests-carry', stand = { ...prices, shortLaws: { ...prices.shortLaws, cut } };
+    const ticks = (cuts: readonly string[], options = {}) =>
+        simulateIronmanSchedule(order, pricedIronmanRows(order, cuts, options, stand), noRanks, 'realistic').order.find(step => step.id === 'heroes-quest')!.workTicks;
+    const without = prices.cuts.filter(c => c !== cut), loss = share * rows['heroes-quest']!;
+    expect(prices.cuts).toContain(cut);
+    expect(ticks(without) - ticks(without, { fullShelf: true })).toBeCloseTo(loss, -1);
+    expect(ticks(prices.cuts)).toBe(ticks(without, { fullShelf: true }));
+    // The live ticks hold the whole loss. The cut takes it off once.
+    expect(ticks(without, { luck: 'live' }) - ticks(prices.cuts, { luck: 'live' })).toBeCloseTo(loss, -1);
+    const heroes = simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, { luck: 'live' }, stand), noRanks, 'realistic').order.find(step => step.id === 'heroes-quest')!;
+    expect(heroes.workTicks + heroes.travelTicks + heroes.coinFarmTicks).toBeLessThan(prices.live['heroes-quest']! - rows['heroes-quest']! + 200);
 });
 
 test('the prices of one route hold on the order of another account', () => {
     const run = practice.WeeHaggis.ticks as Record<string, number>, other = Object.keys(run).filter(row => row !== 'start');
-    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, loadIronmanAccountCuts('HardRockCafe'), {}, { ...prices, newer: [] }), noRanks, 'realistic');
+    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, loadIronmanAccountCuts('HardRockCafe'), { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
     const played = Object.values(run).reduce((a, b) => a + b, 0);
     expect(Math.abs(plan.endTick / played - 1)).toBeLessThan(0.05);
 });
@@ -38,9 +67,17 @@ test('only a green whole route counts, not a probe of some rows', () => {
     ])).toEqual(['4']);
 });
 
+test('a row that an earlier one can supply costs its measured ticks behind any row', () => {
+    const talisman = pricedIronmanRows(order, prices.cuts, {}, { ...prices, newer: [] }).find(row => row.id === 'body-talisman')!;
+    expect(talisman.suppliedBy).toBeUndefined();
+    expect(talisman.ticks!.realistic).toBeLessThanOrEqual(mean(prices.rows['body-talisman']!));
+});
+
 test('live prices give the ticks of the live rows', () => {
-    const at = (luck: 'mean' | 'live') => simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, { luck }, { ...prices, newer: [] }), noRanks, 'realistic').endTick;
-    const rows = Object.keys(prices.live), pace = rows.reduce((n, r) => n + prices.live[r]!, 0) / rows.reduce((n, r) => n + mean(prices.rows[r]!), 0);
+    const at = (luck: 'mean' | 'live') => simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, { luck, fullShelf: luck === 'mean' }, { ...prices, newer: [] }), noRanks, 'realistic').endTick;
+    const rows = Object.keys(prices.live), { share, rows: lost } = prices.shortLaws;
+    // Haggisnt's short shelf is one of nine trips, so a forecast takes the mean trip.
+    const pace = rows.reduce((n, r) => n + prices.live[r]! - (1 - share) * (lost[r] ?? 0), 0) / rows.reduce((n, r) => n + mean(prices.rows[r]!), 0);
     expect(pace).toBeGreaterThan(1);
     expect(at('live') / at('mean')).toBeCloseTo(pace, 2);
 });
@@ -56,7 +93,7 @@ test('a new whole route replaces the prices and the single rows that are older',
     const chain = (seed: number, cached = false): ChainRow[] => ['start', 'a', 'b'].map((row, i) => ({ seed, row, ticks: seed * 10 + i, logins: 0, cached }));
     const old = { ...prices, newer: [{ row: 'a', run: '5', source: 'x' }, { row: 'b', run: '20', source: 'y' }] };
     const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]), ['a', 'b']);
-    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, needs: prices.needs, fights: prices.fights, newer: [{ row: 'b', run: '20', source: 'y' }] });
+    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, needs: prices.needs, fights: prices.fights, shortLaws: prices.shortLaws, newer: [{ row: 'b', run: '20', source: 'y' }] });
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]), ['a', 'b'])).toThrow(/no seed/);
     // A run that stopped after row b, and one that ran another order.
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b', 'c'])).toThrow('ran 2 of 3 rows: nothing in the place of c');

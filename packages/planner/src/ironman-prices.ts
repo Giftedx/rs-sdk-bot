@@ -3,9 +3,10 @@
 // search needs the newest ticks, and it gets them here.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { RELOG_PENALTY_TICKS } from '../../core/src/relog-cost';
 import { levelForXp } from './curve';
 import {
-    asMoved, createStartingXp, loadIronmanActivities, simulateIronmanSchedule, questsLate, withQuestMoves,
+    asMoved, createStartingXp, loadIronmanActivities, simulateIronmanSchedule, stepRelogs, questsLate, withQuestMoves,
     type FullHiscoreSnapshot, type IronmanActivity, type PlacedIronmanStep,
 } from './ironman-schedule';
 
@@ -37,6 +38,9 @@ export interface IronmanPrices {
      *  Haggisnt and WeeHaggis, and `next` on hosted run 52646147917. The levels are those of the planner. */
     fights: Record<string, Partial<Record<Skill, number>>>;
     newer: NewerPrice[];
+    /** What an early law shelf costs that other players emptied. The practice server has one player, so `rows` has no such
+     *  loss, and `live` has the whole of it. An order without `cut` pays `share` of the loss. */
+    shortLaws: { cut: string; share: number; rows: Record<string, number>; source: string };
 }
 export const IRONMAN_PRICES_FILE = resolve(import.meta.dir, 'ironman-prices.json');
 export const loadIronmanPrices = (): IronmanPrices => JSON.parse(readFileSync(IRONMAN_PRICES_FILE, 'utf8')) as IronmanPrices;
@@ -54,6 +58,8 @@ export interface PriceOptions {
     luck?: 'mean' | 'high' | 'live';
     /** Another Slayer rate than the measured one, in XP a tick from level 1. */
     slayerXpPerTick?: number;
+    /** Lundail sells every law, as on the practice server. For a comparison with a practice route. */
+    fullShelf?: boolean;
 }
 
 /** A row that is measured as one number of ticks. The others have a rate, a setup or spare work. */
@@ -61,19 +67,56 @@ const fixed = (row: IronmanActivity) => row.ticks !== undefined && !row.train &&
 const bare = (rows: readonly IronmanActivity[]) => rows.map(({ calibration: _, ...row }): IronmanActivity => row);
 const allXp = 998_458;
 
+/** The ticks of a row beside its work: travel, coin farm and the relogs of the farm. */
+type Beside = ReadonlyMap<string, number>;
+/** Rounds until the farm of each row fits the coins that the priced rows before it leave. */
+const PRICE_ROUNDS = 6;
+
 /**
- * The rows of `order` with `cuts` at the measured ticks. The run gives the work of a row as its ticks less the plan's
- * travel and coin farm. What a cut of `order` changes against the cuts of the run stays a difference of the plan's ticks.
+ * The rows of `order` with `cuts` at the measured ticks. The run gives the work of a row as its ticks less what the plan
+ * adds beside the work, so that the plan of the run's own order ends each row at the tick of the run (plus 6 for each relog
+ * that the row makes itself). What a cut of `order` changes against the cuts of the run stays a difference of the plan's ticks.
  * A search keeps the kind of the order (questsLate), because the contents of the rows depend on it.
  */
 export function pricedIronmanRows(
-    order: readonly string[], cuts: readonly string[], { luck = 'mean', slayerXpPerTick }: PriceOptions = {},
+    order: readonly string[], cuts: readonly string[], options: PriceOptions = {},
     prices: IronmanPrices = loadIronmanPrices(), activities: readonly IronmanActivity[] = loadIronmanActivities(),
+): IronmanActivity[] {
+    const runOrder = Object.keys(prices.rows), alone = { ...prices, newer: [] }, atRun = { luck: options.luck, fullShelf: true };
+    let beside = new Map<string, number>();
+    for (let round = 0; round < PRICE_ROUNDS; round++) {
+        const rows = priceRows(runOrder, prices.cuts, atRun, alone, activities, beside), byId = new Map(rows.map(row => [row.id, row])), next = new Map(beside);
+        let end = 0;
+        for (const step of simulateIronmanSchedule(runOrder, rows, NO_RANKS, 'realistic').order) {
+            const row = byId.get(step.id)!, own = stepRelogs(row, 'realistic', row.train ? step.xpGained[row.train.skill] ?? 0 : 0) * RELOG_PENALTY_TICKS;
+            next.set(step.id, (beside.get(step.id) ?? 0) + step.end - end - own - rowTicks(step.id, alone, options.luck) - shelfTicks(step.id, prices.cuts, alone, atRun));
+            end = step.end;
+        }
+        beside = next;
+    }
+    return priceRows(order, cuts, options, prices, activities, beside);
+}
+
+const livePace = (rows: readonly string[], prices: IronmanPrices) => rows.reduce((sum, id) => sum + prices.live[id]!, 0) / rows.reduce((sum, id) => sum + mean(prices.rows[id]!), 0);
+const usualPace = (prices: IronmanPrices, luck: PriceOptions['luck']) => luck === 'live' ? livePace(Object.keys(prices.live), prices) : 1;
+/** The ticks of a row on the run. */
+function rowTicks(id: string, prices: IronmanPrices, luck: PriceOptions['luck']): number {
+    const seeds = prices.rows[id]!;
+    return luck === 'high' ? Math.max(...seeds) : luck === 'live' ? prices.live[id] ?? mean(seeds) * usualPace(prices, luck) : mean(seeds);
+}
+/** The ticks that the law shelf of Lundail adds to a price of `rowTicks`. */
+function shelfTicks(id: string, cuts: readonly string[], prices: IronmanPrices, { luck, fullShelf }: PriceOptions): number {
+    const { cut, share, rows } = prices.shortLaws, lost = rows[id] ?? 0;
+    return (fullShelf || cuts.includes(cut) ? 0 : share * lost) - (luck === 'live' && id in prices.live ? lost : 0);
+}
+
+function priceRows(
+    order: readonly string[], cuts: readonly string[], { luck = 'mean', slayerXpPerTick, fullShelf }: PriceOptions,
+    prices: IronmanPrices, activities: readonly IronmanActivity[], beside: Beside,
 ): IronmanActivity[] {
     const runOrder = Object.keys(prices.rows), late = questsLate(order);
     const played = bare(withQuestMoves(runOrder, activities, prices.cuts)), byId = new Map(played.map(row => [row.id, row]));
-    const livePace = (rows: readonly string[]) => rows.reduce((sum, id) => sum + prices.live[id]!, 0) / rows.reduce((sum, id) => sum + mean(prices.rows[id]!), 0);
-    const usual = luck === 'live' ? livePace(Object.keys(prices.live)) : 1;
+    const usual = usualPace(prices, luck);
     const steps = new Map<string, PlacedIronmanStep>(simulateIronmanSchedule(runOrder, played, NO_RANKS, 'realistic').order.map(step => [step.id, step]));
     return asMoved(bare(withQuestMoves(order, activities, cuts)).map(row => {
         const seeds = prices.rows[row.id], ran = byId.get(row.id), step = steps.get(row.id);
@@ -83,23 +126,26 @@ export function pricedIronmanRows(
         if (shelves.length) out.coins = { ...out.coins!, shelf: shelves.map(s => s.id === 'lundail-nature' && s.stock ? { ...s, stock: s.stock + MORE_NATURES } : s) };
         if (!seeds || !ran || !step) return out;
         const newer = prices.newer.filter(n => n.row === row.id && (!n.cut || cuts.includes(n.cut)));
-        const pace = luck !== 'live' ? 1 : row.id in prices.live && mean(seeds) >= LONG_ROW ? livePace([row.id]) : usual;
+        const pace = luck !== 'live' ? 1 : row.id in prices.live && mean(seeds) >= LONG_ROW ? livePace([row.id], prices) : usual;
         const saves = newer.reduce((sum, n) => sum + (n.saves ?? 0), 0), whole = newer.findLast(n => n.ticks !== undefined)?.ticks;
         if (out.train && (whole !== undefined || (row.id === 'slayer-99' && slayerXpPerTick))) {
             const rate = row.id === 'slayer-99' && slayerXpPerTick ? slayerXpPerTick : allXp / (whole! * pace);
             const { setupTicks: _, ...rest } = out;
             return { ...rest, train: { ...out.train, xpPerTick: { ...out.train.xpPerTick, floor: rate, realistic: rate } } };
         }
-        const measured = (whole !== undefined ? whole * pace : luck === 'high' ? Math.max(...seeds) : luck === 'live' ? prices.live[row.id] ?? mean(seeds) * usual : mean(seeds)) - saves - step.travelTicks - step.coinFarmTicks;
+        const measured = (whole !== undefined ? whole * pace : rowTicks(row.id, prices, luck) + shelfTicks(row.id, cuts, prices, { luck, fullShelf })) - saves - (beside.get(row.id) ?? 0);
         if (fixed(row)) {
             const change = whole !== undefined ? 0 : row.ticks!.realistic - (ran.ticks?.realistic ?? 0);
             if (measured > 0 && measured + change <= 0) throw new Error(`A cut of this order sets the ticks of ${row.id} below what run ${prices.run} can compare. Give the row a newer price with that cut.`);
             const ticks = Math.max(1, Math.round(measured + change));
-            const { tools: _, ...rest } = out;
+            // The seeds hold the drops that an earlier row brought, so the plan's own chance of that drop would count them twice:
+            // body-talisman went from 1,620 to 6,018 ticks behind a row with few giants, and took 1,010 on run 52646147917.
+            const { tools: _, suppliedBy: __, ...rest } = out;
             return { ...rest, ticks: { ...row.ticks!, floor: ticks, realistic: ticks } };
         }
-        if (step.workTicks <= 0 || measured <= 0) return out;
-        const factor = measured / step.workTicks;
+        if (step.workTicks <= 0) return out;
+        // A row whose work another row did on the run costs 1 tick.
+        const factor = Math.max(1, measured) / step.workTicks;
         if (out.train) {
             const { floor: _, realistic, ...rate } = out.train.xpPerTick;
             out.train = { ...out.train, xpPerTick: { ...rate, floor: realistic / factor, realistic: realistic / factor } };
@@ -108,7 +154,7 @@ export function pricedIronmanRows(
         if (row.setupTicks) out.setupTicks = { ...row.setupTicks, floor: setup, realistic: setup };
         if (row.spare) out.calibration = {
             factor: { floor: factor, realistic: factor }, run: prices.run, seeds: prices.seeds, ticks: seeds,
-            travel: { floor: step.travelTicks, realistic: step.travelTicks }, planWork: { floor: step.workTicks, realistic: step.workTicks },
+            travel: { floor: beside.get(row.id) ?? 0, realistic: beside.get(row.id) ?? 0 }, planWork: { floor: step.workTicks, realistic: step.workTicks },
         };
         return out;
     }));

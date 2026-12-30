@@ -247,6 +247,12 @@
     "vampire-slayer": { "attack": 99, "strength": 99, "defence": 99, "hitpoints": 99, "prayer": 81 },
     "qp-fenkenstrain": { "attack": 99, "strength": 99, "defence": 99, "hitpoints": 99, "prayer": 99 }
   },
+  "shortLaws": {
+    "cut": "tutab-laws",
+    "share": 0.22,
+    "rows": { "merlins-crystal": 414, "holy-grail": 1003, "heroes-quest": 1259 },
+    "source": "Rows: legs that live Haggisnt walked with 19 of 94 laws, against live runs that cast there (WeeHaggis, NotHaggis, HaggisNew), one run each. Share, an estimate: nine live Lundail trips banked 126, 109, 97, 94, 86, 53, 53, 52 and 19 laws, and the rows up to magic-alch-lundail take 68 of 94, so the missing laws of a trip are on average 0.22 of the 49 that Haggisnt missed"
+  },
   "newer": [
     {
       "row": "rc-fire-yanille",
