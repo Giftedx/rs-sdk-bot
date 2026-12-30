@@ -26,14 +26,6 @@ s.onTick(() => {
     }
     at = p;
 });
-// Every action with its tick and place, for the tick that stopped the player.
-const sent: string[] = [];
-const direct = s.direct.bind(s);
-s.direct = (async (a: { type: string; x?: number; z?: number }) => {
-    const p = s.sdk.getState()?.player;
-    sent.push(`${s.tick()} ${p?.worldX},${p?.worldZ} ${a.type}${a.x ? ` ${a.x},${a.z}` : ''}`);
-    return direct(a as never);
-}) as typeof s.direct;
 const legs: { ticks: number; casts: number; energy: number }[] = [];
 let failure = '';
 try {
@@ -49,5 +41,4 @@ const casts = alch?.stop() ?? 0;
 const ticks = legs.reduce((n, l) => n + l.ticks, 0);
 console.log(`WALK_ALCH ${JSON.stringify({ mode, ticks, casts, magicXp: (s.sdk.getSkillXp('Magic') ?? 0) - xp0, legs })}`);
 console.log(`WALK_ALCH_SLOW ${JSON.stringify(slow)}`);
-console.log(`WALK_ALCH_SENT ${sent.join(' | ')}`);
 await finish([s], !failure, failure || `walk-alch ${mode} ticks=${ticks} casts=${casts}`);
