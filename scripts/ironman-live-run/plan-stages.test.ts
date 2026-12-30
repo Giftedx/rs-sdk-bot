@@ -2333,6 +2333,8 @@ test('a step that found no coins gets a farm step for them, and any other failur
     // A shop of The Golem or the ferry of Between a Rock with no coins in the pack, and a shop that was empty.
     expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 12, 200)}`, view(12))).toContain('thieving knights TARGET_COINS=');
     expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 800, 200)}`, view(800))).toBeNull();
+    // The Tourist Trap with no coins for the way back into the desert.
+    expect(coinRepairStep('scripts/aio-quester.ts sweep desertrescue', `RESULT fail ${shopFailure('The Tourist Trap has no Shantay pass', 3, 100)}`, view(3))).toContain('thieving knights TARGET_COINS=');
     // Robin's games in Ghosts Ahoy used the coins of the kit.
     expect(coinRepairStep('scripts/aio-quester.ts sweep ahoy', 'RESULT fail Ghosts Ahoy: missing 995:300 for Rune-Draw', view(10))).toContain('thieving knights TARGET_COINS=');
     const slayer = 'scripts/route/slayer-training.ts 99', short = 'RESULT fail Slayer Error: Slayer stock, cash or pack space short for 175: want 1 stock ';
