@@ -175,7 +175,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const eatGuardOn = process.env.EAT_GUARD !== '0' && !isNoGuardOpenScript(scriptFile);
     const [
         { connectInProcess },
-        { LEDGER_KEEP, ledgerScriptId, startLedger, stalled },
+        { ledgerKeep, ledgerScriptId, startLedger, stalled },
         { GUARD_VALUE, recordRun, sellsItems, sharedLootTables },
         { createTickRecorder },
         { startStatus, activeStatusPhase, declaredWait },
@@ -269,8 +269,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
-        // A carried session can enter a stage with a higher limit: with fewer rows than that limit it never stalls.
-        Math.max(stallLimit, LEDGER_KEEP),
+        ledgerKeep(stallLimit),
         { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true,
             trace: trace ? block => { appendLog(trace, block); } : undefined },
     );

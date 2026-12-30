@@ -314,6 +314,9 @@ export function summarize(rows: readonly TickRow[], xpGain = 0) {
 
 // Rows that a ledger keeps when the caller names no count: enough for the stall window (900 ticks) and the 300-tick timeline.
 export const LEDGER_KEEP = 1024;
+/** The rows that a session keeps. A carried session can enter a stage with a higher stall limit than the one at its login
+ *  (450 to 900): with fewer rows than the limit, `stalled` never fires there. */
+export const ledgerKeep = (stallLimit: number): number => Math.max(stallLimit, LEDGER_KEEP);
 
 // The words that an open dialog shows: its text, the texts of its components and the texts of its options. The
 // pageId does not tell a new page: the client makes a new pageId each time the server sends a page, also the same page

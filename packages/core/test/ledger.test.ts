@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { classifyTick, idleByDelta, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, LEDGER_KEEP, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
+import { classifyTick, idleByDelta, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, ledgerKeep, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
 
 test('a complete trace survives stall-window eviction, login, logout and repeated stop', () => {
     let tick = 2, send = () => {}, trace = '';
@@ -244,7 +244,7 @@ test('a session is stalled after a window with no xp, item change or new dialog'
 });
 
 // A ledger on a fake session. `at(t)` gives the dialog, xp, x and inventory of tick t.
-function dialogRun(ticks: number, at: (t: number) => { dialog?: any; xp?: number; x?: number; inv?: number }, window = 900) {
+function dialogRun(ticks: number, at: (t: number) => { dialog?: any; xp?: number; x?: number; inv?: number }, window = 900, keep = window) {
     let t = 0;
     const cbs: (() => void)[] = [];
     const stateOf = (tick: number) => {
@@ -256,7 +256,7 @@ function dialogRun(ticks: number, at: (t: number) => { dialog?: any; xp?: number
         };
     };
     let state: any = stateOf(0);
-    const led = startLedger({ sdk: { getState: () => state }, onTick: cb => { cbs.push(cb); return () => {}; }, tick: () => t }, () => null, window);
+    const led = startLedger({ sdk: { getState: () => state }, onTick: cb => { cbs.push(cb); return () => {}; }, tick: () => t }, () => null, keep);
     const stalls: boolean[] = [];
     for (let i = 0; i < ticks; i++) {
         t++;
@@ -264,7 +264,7 @@ function dialogRun(ticks: number, at: (t: number) => { dialog?: any; xp?: number
         for (const cb of cbs) cb();
         stalls.push(stalled(led.rows, window));
     }
-    return { rows: led.rows, stalls };
+    return { rows: led.rows, stalls, line: formatLedger(led.stop()) };
 }
 // The server message box that a cook step at Cooking 30 gets every 10 ticks when it uses lobsters (level 40) on a
 // range: the same words each time, with a new pageId each time (the MineYourBiz aio-skiller tick record).
@@ -296,6 +296,17 @@ test('a dialog that shows the same words for the whole window is a stall, even w
 test('a stand before an open page ends within 500 ticks of a 450-tick limit (live Haunted Mine stood 700)', () => {
     const { stalls } = dialogRun(700, t => ({ dialog: t <= 597 ? levelBox(t) : undefined }), 450);
     expect(stalls.indexOf(true)).toBe(DIALOG_TICKS + 450 - 1);
+});
+
+test('a session opened at a limit of 450 still stalls at 900 in a carried partner stage', () => {
+    const stand = (window: number, keep: number) => dialogRun(2000, () => ({}), window, keep);
+    expect(stand(900, 450).stalls.includes(true)).toBe(false);
+    const carried = stand(900, ledgerKeep(450)), solo = stand(450, ledgerKeep(450));
+    expect(carried.stalls.indexOf(true)).toBe(900 - 1);
+    expect(solo.stalls.indexOf(true)).toBe(450 - 1);
+    // Trimming the kept rows never drops below the limit, and the LEDGER line does not read them.
+    expect(carried.stalls.slice(900 - 1).every(Boolean)).toBe(true);
+    expect(solo.line).toBe(stand(450, 450).line);
 });
 
 test('the same dialog beside xp, an item change or a long walk is not a stall', () => {
@@ -510,8 +521,7 @@ test("a session's stall check reads the limit of the stage it is in", async () =
     const { join } = await import('node:path');
     const src = readFileSync(join(import.meta.dir, '..', 'src', 'bot', 'open.ts'), 'utf8');
     expect(src).toContain('return s.tick() - stallFrom >= stallTicksNow() && stalled(led.rows, stallTicksNow());');
-    expect(src).toContain('Math.max(stallLimit, LEDGER_KEEP),');
-    expect(LEDGER_KEEP).toBeGreaterThanOrEqual(900);
+    expect(src).toContain('        ledgerKeep(stallLimit),\n');
     expect(src).toContain('if (declaredWait(name, s.tick())) stallFrom = s.tick();');
     const idle = Array.from({ length: 300 }, () => ({ kind: 'idle', at: '1,1,0' }) as any);
     expect(stalled(idle, 300)).toBe(true);
