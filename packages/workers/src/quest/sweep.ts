@@ -2406,9 +2406,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (offErr) return fail(offErr);
             }
             const rows = (): Item[] => viewRows ?? (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
-            // The login counted no banked quest item: one that this pass withdraws needs no materials and no coins.
+            // The login counted no banked quest item: one that a pass withdraws needs no materials and no coins. A pass that
+            // a hit cut short has it in the pack by now.
             if (resumed) {
-                const now = bankedStage(resumed.resume, resumed.stage, heldAtEntry, rows(), questVarp);
+                const now = bankedStage(resumed.resume, resumed.stage, heldAtEntry, [...pack(), ...s.sdk.getEquipment(), ...rows()], questVarp);
                 const found = now.spent.filter((id) => !spent.includes(id));
                 for (const id of found) {
                     base.delete(id);

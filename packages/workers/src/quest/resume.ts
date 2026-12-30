@@ -2940,14 +2940,15 @@ type ItemCount = (id: number) => number;
 
 /**
  * The rows of a resumed stage with the bank in view. `login` counts the pack and the worn slots, where a banked quest
- * item looks lost. The materials and the extra items are those of an account that carries its banked quest items, and
+ * item looks lost. `owned` is the pack, the worn slots and the bank now, so an item that a first pass took out still
+ * counts in the second one. The materials and the extra items are those of an account that carries its banked quest items, and
  * `held` names each of these items, so that the bank pass withdraws it. `held` also keeps the rows of the login: Scorpion
  * Catcher asks for a cage only while it counts none.
  */
-export function bankedStage(resume: QuestResume, stage: number, login: ItemCount, bank: readonly { readonly id: number; readonly count: number }[], varp?: ReadVarp): StageRows {
-    const banked = new Map<number, number>();
-    for (const i of bank) banked.set(i.id, (banked.get(i.id) ?? 0) + i.count);
-    const either = (id: number) => login(id) + (banked.get(id) ?? 0);
+export function bankedStage(resume: QuestResume, stage: number, login: ItemCount, owned: readonly { readonly id: number; readonly count: number }[], varp?: ReadVarp): StageRows {
+    const now = new Map<number, number>();
+    for (const i of owned) now.set(i.id, (now.get(i.id) ?? 0) + i.count);
+    const either = (id: number) => Math.max(login(id), now.get(id) ?? 0);
     const held = [...(resume.held?.(stage, login) ?? [])];
     held.push(...(resume.held?.(stage, either) ?? []).filter((id) => !held.includes(id)));
     const asks = (more?: number) => {
@@ -2955,9 +2956,9 @@ export function bankedStage(resume: QuestResume, stage: number, login: ItemCount
         return { spent: resume.spent?.(stage, count, varp) ?? [], extra: resume.extra?.(stage, count) ?? [] };
     };
     // A material that a stage counts is no quest item: at the Dig Site a rope in the pack tells that the other one is tied.
-    const quest = (id: number) => { const now = asks(), rows = asks(id); return JSON.stringify(rows) !== JSON.stringify(now) && rows.spent.includes(id) === now.spent.includes(id); };
+    const quest = (id: number) => { const was = asks(), rows = asks(id); return JSON.stringify(rows) !== JSON.stringify(was) && rows.spent.includes(id) === was.spent.includes(id); };
     // An item can count only beside another one (the bone key of Shilo Village), so the search ends when it finds no more.
-    for (let id: number | undefined; (id = [...banked.keys()].find((b) => !held.includes(b) && quest(b))) !== undefined;) held.push(id);
+    for (let id: number | undefined; (id = [...now.keys()].find((b) => !held.includes(b) && quest(b))) !== undefined;) held.push(id);
     return { ...asks(), held };
 }
 
