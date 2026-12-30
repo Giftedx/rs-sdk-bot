@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { actionClosesChatModal, PROTECT, startPrayerGuard } from '../src/prayer-guard';
+import { actionClosesChatModal, PROTECT, protectSessionPrayer, startPrayerGuard } from '../src/prayer-guard';
 import { componentId } from '../src/logout';
 
 // A prayer button clears the pending interaction (prayer scripts: p_clearpendingaction, skill_prayer/scripts/prayers).
@@ -7,27 +7,30 @@ import { componentId } from '../src/logout';
 // Waydar, the talk was lost, and the bot stood 18 ticks next to him until the script clicked again.
 function walkWorld() {
     const active = Array(15).fill(false);
-    let tick = 0, x = 3200, interaction: string | null = null, cleared = 0;
+    let tick = 0, x = 3200, interaction: string | null = null, cleared = 0, dialogOpen = false, animId = -1;
     const npcs: any[] = [];
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
     const client = { selfSlot: 7, executeBotAction(a: any) { inbox.push(a); return { success: true }; } };
     const state = () => ({ tick,
-        player: { worldX: x, worldZ: 3200, level: 0, animId: -1, isDead: false, combatLevel: 50, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } },
+        player: { worldX: x, worldZ: 3200, level: 0, animId, isDead: false, combatLevel: 50, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: 50, prayerLevel: 50 },
         nearbyNpcs: npcs, nearbyPlayers: [], gameMessages: [], nearbyLocs: [], inventory: [], equipment: [], combatEvents: [], modalOpen: false, skills: [],
-        dialog: { isOpen: false }, recentDialogs: [], interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+        dialog: { isOpen: dialogOpen }, recentDialogs: [], interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
     });
     let published = state();
     const s = { sdk: { getState: () => published }, tick: () => tick, client, onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); }, direct: async (a: any) => client.executeBotAction(a) };
+    const setAnim = (id: number) => { animId = id; };
+    const setDialog = (open: boolean) => { dialogOpen = open; published = state(); };
     const advance = (n = 1) => {
         for (let k = 0; k < n; k++) {
             for (const a of inbox.splice(0, 5)) {
+                dialogOpen = false;
                 if (a.type === 'togglePrayer') {
                     if (interaction) { interaction = null; cleared++; }
                     active[a.prayerIndex] = !active[a.prayerIndex];
                     if (active[a.prayerIndex]) for (const i of [12, 13, 14]) if (i !== a.prayerIndex) active[i] = false;
-                } else if (a.type === 'interactNpc') interaction = `interactNpc:${a.npcIndex}`;
+                } else if (a.type === 'interactNpc' || a.type === 'useItemOnNpc') interaction = `interactNpc:${a.npcIndex}`;
             }
             // The player runs 2 tiles a tick toward the NPC it interacts with, and stops next to it.
             const target = interaction ? npcs.find(n => `interactNpc:${n.index}` === interaction) : undefined;
@@ -37,21 +40,77 @@ function walkWorld() {
             for (const cb of [...listeners]) cb();
         }
     };
-    return { npcs, client, s, advance, active, get interaction() { return interaction; }, get cleared() { return cleared; } };
+    return { npcs, client, s, advance, setAnim, setDialog, active, get interaction() { return interaction; }, get cleared() { return cleared; } };
 }
 
-test('a protect toggle during a walk to talk sends the talk again after the toggle', () => {
+for (const click of [{ type: 'interactNpc', optionIndex: 1 }, { type: 'useItemOnNpc', itemSlot: 4 }]) test(`a protect toggle during a walk sends the ${click.type} again after the toggle`, () => {
     const w = walkWorld();
     const guard = startPrayerGuard(w.s);
     w.npcs.push({ index: 5, id: 4000, name: 'Waydar', x: 3214, z: 3200, distance: 14, targetIndex: -1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] });
     w.advance(2);
-    w.client.executeBotAction({ type: 'interactNpc', npcIndex: 5, optionIndex: 1 });
+    w.client.executeBotAction({ ...click, npcIndex: 5 });
     w.advance(1);
     w.npcs.push({ index: 6, id: 4001, name: 'Scorpion', x: 3203, z: 3200, distance: 3, hp: 10, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
     w.advance(3);
     expect(w.active[PROTECT.melee]).toBe(true);
     expect(w.cleared).toBeGreaterThan(0);
     expect(w.interaction).toBe('interactNpc:5');
+    guard.stop();
+});
+
+const waydar = { index: 5, id: 4000, name: 'Waydar', x: 3214, z: 3200, distance: 14, targetIndex: -1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] };
+
+// quest-grandtree.ts opens a steady scope and clicks the trapdoor in the same tick, with a text box open. The toggle came
+// one tick after the click and cancelled it, and the bot stood until the script clicked again.
+for (const dialog of [false, true]) test(`a steady scope puts its prayer in front of the next click${dialog ? ', also with a text box open' : ''}`, () => {
+    const w = walkWorld();
+    const guard = startPrayerGuard(w.s);
+    w.npcs.push(waydar);
+    w.advance(2);
+    w.setDialog(dialog);
+    const scope = protectSessionPrayer(w.s.sdk, PROTECT.melee, 'steady');
+    w.client.executeBotAction({ type: 'interactNpc', npcIndex: 5, optionIndex: 1 });
+    w.advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.cleared).toBe(0);
+    expect(w.interaction).toBe('interactNpc:5');
+    scope.release();
+    guard.stop();
+});
+
+for (const op of ['Talk-to', 'Attack']) test(`a steady scope that starts during a walk sends the ${op} click again`, () => {
+    const w = walkWorld();
+    const guard = startPrayerGuard(w.s);
+    w.npcs.push({ ...waydar, hp: 10, optionsWithIndex: [{ text: op, opIndex: 1 }] });
+    w.advance(2);
+    w.client.executeBotAction({ type: 'interactNpc', npcIndex: 5, optionIndex: 1 });
+    w.advance(1);
+    const scope = protectSessionPrayer(w.s.sdk, PROTECT.melee, 'steady');
+    w.advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.cleared).toBe(1);
+    expect(w.interaction).toBe('interactNpc:5');
+    scope.release();
+    guard.stop();
+});
+
+test('a steady scope sends no second click on a door that opens', () => {
+    const w = walkWorld();
+    const guard = startPrayerGuard(w.s);
+    w.advance(2);
+    let clicks = 0;
+    const send = w.client.executeBotAction;
+    w.client.executeBotAction = function (a: any) { if (a.type === 'interactLoc') clicks++; return send.call(this, a); };
+    w.client.executeBotAction({ type: 'interactLoc', x: 3203, z: 3200, locId: 1530, optionIndex: 1 });
+    w.setAnim(827);
+    w.advance(1);
+    const scope = protectSessionPrayer(w.s.sdk, PROTECT.melee, 'steady');
+    w.advance(1);
+    w.setAnim(-1);
+    w.advance(6);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(clicks).toBe(1);
+    scope.release();
     guard.stop();
 });
 
