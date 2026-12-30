@@ -8,6 +8,9 @@ import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
 import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
 import { CROWD_ENV, crowdOn, ENGINE_CROWD_ENV } from './live-crowd';
+import { ENGINE_LATE_ENV, LATE_ENV, lateShare } from './late-clicks';
+import { DOORS_ENV, doorOdds, ENGINE_DOORS_ENV } from './live-doors';
+import { EVENTS_ENV } from './world-events';
 import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
 
 export interface Stack {
@@ -58,6 +61,8 @@ export function engineCommand(
     drops: string | undefined = process.env[DROP_EVERY_ENV],
     shelves: string | undefined = process.env[SHELVES_ENV],
     crowd: string | undefined = process.env[CROWD_ENV],
+    late: string | undefined = process.env[LATE_ENV],
+    doors: string | undefined = process.env[DOORS_ENV],
 ): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
@@ -101,6 +106,18 @@ export function engineCommand(
         timers.push('--preload', LIVE_CROWD);
         env[ENGINE_CROWD_ENV] = '1';
     }
+    // SIM_LATE_CLICKS=1: some ticks of clicks reach the server one tick late, as on the live line (late-clicks.ts).
+    if (opts.lockstep && lateShare(late)) {
+        timers.push('--preload', LATE_CLICKS);
+        env[ENGINE_LATE_ENV] = String(lateShare(late));
+    }
+    // SIM_LIVE_DOORS=1: other players open and close the doors in view, as on the live server (live-doors.ts).
+    if (opts.lockstep && doors && doorOdds(doors)) {
+        timers.push('--preload', LIVE_DOORS);
+        env[ENGINE_DOORS_ENV] = doors;
+    }
+    // The engine counts what these switches do, and the bench names one that did nothing (world-events.ts).
+    if (Object.keys(env).some(key => key.startsWith('SIM_ENGINE_'))) env[EVENTS_ENV] = eventFile(opts.instance);
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
@@ -111,6 +128,8 @@ const FINE_TIMERS = resolve(import.meta.dir, '..', '..', 'core', 'src', 'timer-r
 const DROP_ACTIONS = resolve(import.meta.dir, 'drop-actions.ts');
 const LIVE_SHELVES = resolve(import.meta.dir, 'live-shelves.ts');
 const LIVE_CROWD = resolve(import.meta.dir, 'live-crowd.ts');
+const LATE_CLICKS = resolve(import.meta.dir, 'late-clicks.ts');
+const LIVE_DOORS = resolve(import.meta.dir, 'live-doors.ts');
 
 const DEFAULT_PORTS = { engine: 8888, gateway: 7780 };
 
@@ -190,6 +209,9 @@ type Saved = Record<string, { pid: number; marker: string }>;
 export function simStatFile(instance?: string): string {
     return join(practiceDir(), 'logs', `sim-stat${suffix(instance)}.log`);
 }
+
+/** The counts of the world switches of a stack instance (world-events.ts). */
+export const eventFile = (instance?: string): string => join(practiceDir(), 'logs', `sim-events${suffix(instance)}.json`);
 
 function suffix(instance?: string): string {
     if (instance === undefined) return '';
