@@ -5,6 +5,9 @@
 // The world feed gives the accounts that are online. A login that is still on its way is not in the feed yet, so each
 // login leaves a slot file first and counts the others after it. Two logins at the same moment can then both be
 // refused, but never both pass the last place.
+//
+// The slot files are local to one machine. Two machines that log in within the same few seconds do not see each other's
+// slots, so give a second side with accounts of its own a fixed share of the cap before it runs.
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
