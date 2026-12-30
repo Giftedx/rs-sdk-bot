@@ -469,7 +469,7 @@ try {
                 let stuckGhost = false;
                 for (let i = 0; i < 900 && !killed(); i++) {
                     await q.guard('boss');
-                    if (forced !== 1 && reserve(false).leave) {
+                    if (forced !== 0 && reserve(false).leave) {
                         await leaveBossRoom();
                         await q.fail('Treus healing reserve reached, exited boss room');
                     }
