@@ -2214,7 +2214,9 @@ export const vikingLost = (stage: number, count: (id: number) => number): { lyre
     return { lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && !beer && count(3712) === 0, cracker: stage <= 5 && !beer && count(3713) + count(3714) === 0 };
 };
 /** The server sends neither the strange object in the pipe nor the swapped keg (%viking_bits has no transmit). A run at the
- * Reveller with his keg of beer, or with the low-alcohol keg and no strange object, tries the drink first. */
+ * Reveller with his keg of beer, or with the low-alcohol keg and no strange object, tries the drink first.
+ * Benches: extra:sweep-viking-reveller-pipe, extra:sweep-viking-reveller-keg, extra:sweep-viking-reveller-swapped,
+ * extra:sweep-viking-reveller-caught. The stops at Peer: extra:sweep-viking-peer-door, extra:sweep-viking-peer-herring. */
 export const vikingDrinksNext = (stage: number, count: (id: number) => number): boolean =>
     stage === 5 && (count(3711) > 0 || (count(3712) > 0 && count(3713) + count(3714) === 0));
 /** The coins for another low-alcohol keg (250) and for the workman's beer. A lost lyre brings the coins of the start kit. */
