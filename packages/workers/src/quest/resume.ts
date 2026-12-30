@@ -761,6 +761,9 @@ export function dragonHeld(stage: number): readonly number[] {
     return [];
 }
 
+/** The key of Melzar's Maze is gone and piece 1 is still in there. Oziach gives another one (oziach.rs2:122). */
+export const dragonNeedsKey = (from: number, held: (id: number) => boolean): boolean =>
+    from >= 2 && from < 14 && !held(MELZAR_KEY) && !held(DS_PART1) && !held(DS_MAP);
 /** The pieces and the shield that the quest still takes at milestone `from` and that the pack does not hold. */
 export function dragonLost(from: number, held: (id: number) => boolean): number[] {
     if (from < 5 || from > 14) return [];
