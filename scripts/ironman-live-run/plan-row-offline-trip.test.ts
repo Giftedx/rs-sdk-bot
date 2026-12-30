@@ -4,7 +4,7 @@ import { productionBankWalkFailure } from '../../packages/workers/src/bank-artis
 import { cabbageSteps, contestedGiveUp, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { staffDetail } from '../../packages/workers/src/market/stock-staff';
-import { OFFLINE_CONTESTED_MAX_RERUNS, OFFLINE_CONTESTED_MAX_TICKS, OFFLINE_WAIT_MAX_TICKS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -203,7 +203,7 @@ test('the staff of fire of the alchemy row is bought at Zaff after the restock, 
     expect(parseWaitOffline(wait.result)).toBe(1_002);
 });
 
-test('a contested step that still gains goes on, and a dry one ends after a day of live time', async () => {
+test('a contested step that still gains goes on past the cap of its reruns, and a dry one with no measured ticks ends there', async () => {
     const waits = async (progress: (play: number) => number) => {
         let plays = 0, n = 0;
         await playPastWaits({ account: 'Grove', rest: async () => { n++; return () => {}; },
@@ -211,42 +211,66 @@ test('a contested step that still gains goes on, and a dry one ends after a day 
         return n;
     };
     expect(await waits(play => Math.floor(play / 20))).toBe(100);
-    expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS + Math.ceil((OFFLINE_CONTESTED_MAX_TICKS - OFFLINE_CONTESTED_MAX_RERUNS * 62) / OFFLINE_WAIT_MAX_TICKS));
+    expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS);
 });
 
-describe('a runite rock that other players hold', () => {
+describe('a resource that other players hold', () => {
     const camped = 'RESULT fail rune-axe Error: runite: depleted after 0t wait_offline=2402 contested site=heroes-runite';
-    /** The row at rocks that are free at play `freeAt`. Each rest takes `restMs` of wall time. */
-    const row = async (o: { freeAt: number; restMs?: number }) => {
+    const wayOut = 'When the site is free, give the job a new repair mark (--retry-repeat plan-39-rune-axe)';
+    /** A row that is free at play `freeAt`. Each empty play is `online` ticks logged in, and each rest takes `restMs` of wall time. */
+    const row = async (o: { freeAt?: number; online?: number; restMs?: number; empty?: (play: number) => string }) => {
         let plays = 0, clock = 0;
         const waits: number[] = [], gaveUp: string[] = [];
         const result = await playPastWaits({
             account: 'Axe', now: () => clock,
-            play: async () => ++plays >= o.freeAt ? 'RESULT ok rune-axe' : camped,
+            play: async () => ++plays >= (o.freeAt ?? Infinity) ? 'RESULT ok rune-axe' : o.empty?.(plays) ?? camped,
             rest: async (_result, ticks) => { waits.push(ticks); clock += o.restMs ?? 0; return () => {}; },
-            gaveUp: (n, ticks) => gaveUp.push(contestedGiveUp('plan-39-rune-axe', n, ticks)),
+            meter: () => () => o.online,
+            gaveUp: (n, spent) => gaveUp.push(contestedGiveUp('plan-39-rune-axe', n, spent)),
         });
         return { result, waits, gaveUp };
     };
 
-    test('the row goes on when the 40th play finds one, with longer waits after the 36th', async () => {
-        const { result, waits, gaveUp } = await row({ freeAt: 40 });
+    test('a cheap row goes on when the 40th play finds one, with longer waits after the 36th', async () => {
+        const { result, waits, gaveUp } = await row({ freeAt: 40, online: 2 });
         expect(result).toBe('RESULT ok rune-axe');
         expect(waits).toEqual([...Array(36).fill(2402), 3000, 3000, 3000]);
         expect(gaveUp).toEqual([]);
     });
 
-    test('a day with no rock ends the row and names the way out', async () => {
-        const { result, waits, gaveUp } = await row({ freeAt: Infinity });
+    test('a day of cheap plays with no gain ends the row and names the way out', async () => {
+        const { result, waits, gaveUp } = await row({ online: 2 });
         expect(result).toBe(camped);
         expect(waits).toHaveLength(80);
-        expect(gaveUp).toEqual(['other players held the resource for 24.3 hours, 80 waits logged out. When the site is free, give the job a new repair mark (--retry-repeat plan-39-rune-axe)']);
+        expect(gaveUp).toEqual([`other players held the resource for 24.3 hours, 80 waits logged out, and the day of waits ended. ${wayOut}`]);
+    });
+
+    test('a row with dear plays ends when the later ones pass 500 ticks online', async () => {
+        const { waits, gaveUp } = await row({ online: 260 });
+        expect(waits).toHaveLength(38);
+        expect(gaveUp[0]).toContain('38 waits logged out, and the later empty plays took 520 ticks online.');
+        // Each gain starts the count again.
+        const gains = await row({ online: 260, empty: play => `${camped} progress=${Math.min(play, 31)}` });
+        expect(gains.waits).toHaveLength(30 + 38);
+    });
+
+    test('a row whose plays were not measured keeps the 36 waits', async () => {
+        const { waits, gaveUp } = await row({});
+        expect(waits).toHaveLength(OFFLINE_CONTESTED_MAX_RERUNS);
+        expect(gaveUp[0]).toContain('and the ticks online of a play are not known.');
     });
 
     test('live, a login that the census holds counts with its real time', async () => {
-        const { waits, gaveUp } = await row({ freeAt: Infinity, restMs: 6 * 3_600_000 });
-        expect(waits).toHaveLength(4);
-        expect(gaveUp[0]).toStartWith('other players held the resource for 24.0 hours, 4 waits');
+        const { waits, gaveUp } = await row({ online: 2, restMs: 6 * 3_600_000 });
+        expect(waits).toHaveLength(36);
+        expect(gaveUp[0]).toStartWith('other players held the resource for 216.0 hours');
+    });
+
+    test('a plain wait after the contested ones has its own count, once', async () => {
+        const plain = (play: number) => `RESULT fail rune-axe Error: Doric is out, look ${play} wait_offline=50`;
+        expect((await row({ online: 2, freeAt: 14, empty: play => play <= 10 ? camped : plain(play) })).result).toBe('RESULT ok rune-axe');
+        const turns = await row({ online: 2, empty: play => play % 2 ? camped : plain(play) });
+        expect(turns.waits.length).toBeLessThan(10);
     });
 });
 

@@ -10,7 +10,7 @@
 import { resolve } from 'node:path';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
-import { contestedProgress, isContestedWait, parseWaitOffline, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { contestedProgress, parseWaitOffline, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { firstEntryLine } from './cut-row';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -74,7 +74,7 @@ async function pastWaits(cut: StepCut): Promise<number> {
     const { runHostedBot } = await import('../../packages/core/src/host');
     const { script, args, env } = cut.step, port = Number(process.env.BENCH_SNAPSHOT_PORT);
     if (!Number.isInteger(port) || port < 1) throw Error('The waits of a step need the save port of the bench');
-    let ticks = 0, entries = 0, reruns = 0, waited = 0;
+    let ticks = 0, entries = 0, reruns = 0;
     const out = (line: string) => {
         ticks += Number(/^LEDGER ticks=(\d+)/.exec(line)?.[1] ?? 0);
         // The host takes console.log for the lines of its bots.
@@ -82,8 +82,8 @@ async function pastWaits(cut: StepCut): Promise<number> {
     };
     for (let previous: string | undefined; ;) {
         const end = await runHostedBot({ name: cut.account, script, args, env }, { out, logFile: null, prefix: false });
-        if (contestedProgress(end.result, previous)) reruns = waited = 0;
-        const wait = end.ok ? null : shouldWaitOffline(end.result, reruns++, previous, waited);
+        if (contestedProgress(end.result, previous)) reruns = 0;
+        const wait = end.ok ? null : shouldWaitOffline(end.result, reruns++, previous);
         entries++;
         if (wait === null) {
             console.log(`RESULT ${end.ok ? 'ok' : 'fail'} step-waits ${JSON.stringify({ entries, ticks: ticks + RELOG_PENALTY_TICKS * (entries - 1) })}`);
@@ -91,7 +91,6 @@ async function pastWaits(cut: StepCut): Promise<number> {
         }
         previous = end.result;
         await practiceOfflineWait(port, wait);
-        waited = isContestedWait(end.result) ? waited + wait : 0;
     }
 }
 
