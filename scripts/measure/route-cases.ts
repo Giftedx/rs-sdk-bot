@@ -61,7 +61,8 @@ export const envSpan = (env: Readonly<Record<string, string | undefined>> = proc
  * invocation: one segment for each login. IRONMAN_AUDIT_SAVES=1 (the stage audit and the stage probe) plays the whole
  * plan one row at a time, and IRONMAN_SESSION_CHAIN=1 (the session rehearsal) gives the partner rows staged partners.
  * PRACTICE_CUT_TICK stops each row of that audit part-way (route-chain.ts --cut-tick). PRACTICE_DROPS=<seed>[:<ticks>]
- * or =<tick>+<ticks alone>,... plays each login of a chain with lost connections (cut-row.ts --drops).
+ * or =<tick>+<ticks alone>,... plays each login of a chain with lost connections, and <row>@<tick>! in that list with one
+ * death (cut-row.ts --drops).
  */
 export function chainRoute(route: Route, span: ChainSpan = {}, env: Readonly<Record<string, string | undefined>> = process.env): Route {
   if (route.name !== IRONMAN_PLAN_STAGES.name) return route;
