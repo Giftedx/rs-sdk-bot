@@ -2661,6 +2661,7 @@ export async function runRangedDragons(
             failure: trip.failure,
         };
         tripSummaries.push(summary);
+        emergencyArrowRestocks = 0; // MAX_EMERGENCY_ARROW_RESTOCKS counts the refills between two trips.
         console.log('RANGED_DRAGONS_TRIP ' + JSON.stringify(summary));
         if (campRes?.rests && !trip.failure) {
             console.log('RANGED_DRAGONS_CROWD_REST ' + JSON.stringify({ others: crowd, xpShort: targetXp - currentXp() }));
