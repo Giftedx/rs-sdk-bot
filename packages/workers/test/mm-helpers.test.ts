@@ -1390,6 +1390,8 @@ describe('the prayer of a resumed quest', () => {
         expect(mmResumeAltar(0, 107, LUMBRIDGE)).toEqual(lumbridgeChurch);
         expect(mmResumeAltar(0, 107, VARROCK)).toEqual(varrockChurch);
         expect(mmResumeAltar(31, 90, VARROCK)).toEqual(varrockChurch);
+        // An escape from the temple casts Camelot Teleport.
+        expect(mmResumeAltar(0, 107, { x: 2758, z: 3477 })).toEqual({ x: 2694, z: 3462 });
         expect(mmResumeAltar(0, 107, ARDOUGNE)).toBeNull();
     });
     test('enough points, as after a respawn, make no way to a church', () => {
