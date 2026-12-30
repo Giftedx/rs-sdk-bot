@@ -21,13 +21,14 @@ import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
+import { spellLevel } from './teleport-runes';
 import { antipoisonRequired } from './scorpion-poison';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 
-type Item = { id: number; count: number };
+export type Item = { id: number; count: number };
 export type Walked = { ok: boolean; reason?: string; detail?: string; ticks?: number };
 
 /** The potato, the cabbage and the doogle leaves: no ogre asks for them (passing-stops.ts CHOMPY_SEASONINGS). */
@@ -52,6 +53,8 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...p,
         position: { x: p.position.x, z: p.position.z, level: p.position.level ?? 0 },
         ...(inventory ? { inventory } : {}),
+        // Juliet starts the quest and gives the message (juliet.rs2), so the way from the bank ends at her door, not at Romeo.
+        ...(quest === 'rj' ? { position: { x: 3161, z: 3441, level: 0 } } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
         // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
         // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order. One rope:
@@ -123,6 +126,19 @@ export function scorpionBarcrawlNeeds(
 export const GRAND_TREE_CASTS = 2;
 
 /**
+ * Quests that cast one teleport more than once, with the casts that save ticks: Gertrude's Cat to the boys and back,
+ * Romeo & Juliet out of Juliet's room twice and from the church, Fishing Contest to the wood and to the dwarf. The script
+ * keeps the set of its last cast (quest-lib keepForQuest), so a pack with one set casts on the longest leg.
+ * Practice, with 30 laws and with one: extra:sweep-rj-laws-30, extra:sweep-rj-laws-1, extra:sweep-fluffs-laws-30,
+ * extra:sweep-fluffs-laws-1, extra:sweep-fishingcompo-laws-30, extra:sweep-fishingcompo-laws-1.
+ */
+export const REPEAT_CASTS: Readonly<Record<string, { comp: string; casts: number }>> = {
+    fluffs: { comp: 'magic:varrock_teleport', casts: 2 },
+    rj: { comp: 'magic:varrock_teleport', casts: 3 },
+    fishingcompo: { comp: 'magic:camelot_teleport', casts: 2 },
+};
+
+/**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
  * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress, Fremennik Trials
  * Lalli -> Poison Salesman Camelot leg), bounded by
@@ -138,7 +154,8 @@ export function stageQuestTeleRunes(
     food?: Map<number, number>,
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
-    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
+    const repeat = REPEAT_CASTS[quest];
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && !repeat && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -149,6 +166,22 @@ export function stageQuestTeleRunes(
     };
     const haveLaws = base.get(563) ?? 0;
     const extraLaws = Math.max(0, spendableLaws - haveLaws);
+
+    if (repeat) {
+        // Owned runes only, so no shop trip is made for a cast: with none, the preset's one optional set stays in `food`.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
+        const set = [...castRunes([repeat.comp])];
+        const casts = magicLevel < (spellLevel(repeat.comp) ?? 99) ? 0
+            : Math.min(repeat.casts, extraLaws, ...set.map(([id, n]) => Math.floor(owned(id) / n)));
+        if (casts > 0) add(set.map(([id, n]): [number, number] => [id, n * casts]));
+        return;
+    }
+
+    if (quest === 'grail') {
+        // Lumbridge Teleport lands nearer to the gate of Draynor Manor than Falador Teleport. It takes one owned earth rune.
+        if (magicLevel >= (spellLevel('magic:lumbridge_teleport') ?? 99) && countItems(stock?.pack ?? [], 557) + countItems(stock?.bank ?? [], 557) > 0) add([[557, 1]]);
+        return;
+    }
 
     if (quest === 'fenk') {
         if (!stock || !base.has(2355)) return;
@@ -196,9 +229,7 @@ export function stageQuestTeleRunes(
         if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
-    if (quest === 'fluffs' && magicLevel >= 25 && extraLaws >= 1) {
-        add([[563, 1], [556, 3], [554, 1]]);
-    } else if (quest === 'hunt') {
+    if (quest === 'hunt') {
         if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [554, 1], [555, 1]]);
         else if (magicLevel >= 25 && extraLaws >= 1) add([[563, 1], [556, 3], [554, 1]]);
     } else if (quest === 'murder' && magicLevel >= 45 && extraLaws >= 1) {
@@ -271,6 +302,32 @@ export function fireMeleeWeapon(
         if (!best || score > best.score) best = { id, score };
     }
     return best?.id;
+}
+
+// The magic shortbow with iron arrows for the seven kills of Underground Pass (quest-upass.ts fights with the bow when the
+// pack holds a stack of iron arrows), when it does more damage in a tick than the best owned melee weapon. Its bridge shot
+// takes the same bow, so the shop shortbow stays out. The arrows come from a stack that stays large enough for later rows.
+const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_ARROWS_OWNED = 300;
+// The demons (upass.npc): Defence 77, no bonus against melee or arrows.
+const passDamage = (level: number, attack: number, strength: number, rate: number): number => {
+    const eff = level + 8, roll = eff * (attack + 64), def = (77 + 9) * 64;
+    const hit = roll > def ? 1 - (def + 2) / (2 * (roll + 1)) : roll / (2 * (def + 1));
+    return (hit * Math.floor(0.5 + (eff * (strength + 64)) / 640)) / 2 / rate;
+};
+export function withPassBow(base: ReadonlyMap<number, number>, owned: readonly Item[], level: (skill: string) => number): Map<number, number> {
+    const out = new Map(base);
+    if (level('Ranged') < 50 || countItems(owned, PASS_BOW) === 0 || countItems(owned, PASS_ARROW) < PASS_ARROWS_OWNED) return out;
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const bow = gearById.get(PASS_BOW), arrow = gearById.get(PASS_ARROW);
+    if (!bow || !arrow) return out;
+    const id = fireMeleeWeapon(owned, level), g = id === undefined ? undefined : gearById.get(id);
+    const melee = g ? passDamage(Math.min(level('Attack'), level('Strength')), Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack), g.bonuses.strength, g.attackRate ?? 4) : 0;
+    // Rapid shoots one tick sooner than the rate of the bow.
+    if (passDamage(level('Ranged'), bow.bonuses.rangeAttack, arrow.bonuses.rangeStrength, (bow.attackRate ?? 4) - 1) <= melee) return out;
+    out.delete(841);
+    out.set(PASS_BOW, 1);
+    out.set(PASS_ARROW, PASS_SHOTS);
+    return out;
 }
 
 /** Whether the item is a weapon that slashes a web (Gear.slashes, from param slashattack_anim; slash_checker.rs2). */
@@ -392,9 +449,30 @@ export function withTbwtMonkeyKit(base: ReadonlyMap<number, number>, stock: read
 export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
     [{ id: ikovBowFor(owned, ranged) ?? 861, required: true }];
 
+// Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
+// anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
+// their WORN_KIT names.
+// In The Fremennik Trials the weapon is for the Draugen (armedStage).
+export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
+/** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
+export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
+
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
+    if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
     return weapon ? [{ id: weapon, required: true }] : [];
+}
+
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand. Priest in Peril is not
+// here: its essence leaves no slot for a weapon in the pack.
+export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'routequest', 'vampire',
+]);
+/** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
+export function toolHandedKit(quest: string, weapon?: number): WornKit {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+    return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
 }
 
 export const PRINCE_SAFE_ATTACK_LEVEL = 60;
@@ -484,7 +562,8 @@ export function missingAfterGather(need: ReadonlyMap<number, number>, pack: read
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
-export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
+// Fish, cake and bread first. The meat pizza, the chocolate cake and the meat pie (with the stages after a bite) are last.
+export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309, 2293, 2295, 1897, 1899, 1901, 2327, 2331];
 const MEAL_SET = new Set(MEALS);
 
 export function mealPlan(
@@ -848,6 +927,9 @@ function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number>
     return total;
 }
 
+/** The meals beside the heal of the plan, when the account owns them. A fall from the ledge took 32 Hitpoints after 86 of the
+ *  undead, and the account left at 25 with no meal (hosted run 52670562783 seed 8). */
+const SHILO_SPARE_MEALS = 2;
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -861,11 +943,12 @@ export function zombiequeenMealCap(
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
     const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
     if (!mealEntries.length) return breadCap;
+    const owned = (cap: number) => Math.min(cap, MEALS.reduce((n, id) => n + Math.max(0, countItems(pack, id) + countItems(bank, id) - countItems(questWithdraw, id) - (need.get(id) ?? 0)), 0));
     for (let cap = minMeals; cap <= breadCap; cap++) {
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
         const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return cap;
+        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS)));
     }
     return breadCap;
 }
@@ -970,6 +1053,18 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
+/** The pack that the Agility potion step takes around Karamja: coins, law runes, the small net and the toad's legs. */
+export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, 2152]);
+/**
+ * True when Tribal Totem comes before Tai Bwo Wannai Trio, whose Agility potion is still to be made. That step stays on
+ * Karamja only with 22 free slots (tbwt-agility-potion.ts LAKE_FREE_SLOTS). The leftovers of the quests before the totem
+ * held up to ten slots, so the step went to the Ardougne bank and back.
+ */
+export const karamjaVisit = (quest: string, upcoming: readonly string[], owned: readonly Item[], env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+    quest === 'totem' && upcoming[0] === 'tbwt' && env.QUEST_KARAMJA_VISIT === '1' && countItems(owned, 3032) < 1;
+/** What the bank stop of Tribal Totem deposits for that step. Food stays: the totem can eat it, and the step drops the rest. */
+export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolean): Item[] =>
+    [...new Set(pack.map(i => i.id))].filter(id => !LAKE_KIT.has(id) && !isEdible(id) && !keep(id)).map(id => ({ id, count: -1 }));
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
@@ -1012,6 +1107,8 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 // Kilron's ladder on foot; a failed walk there left accounts at 2546,3325 with no route out.
 export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[]; optional?: boolean }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
+    // From the place where Iban's death throws the account out to King Lathas: about 150 ticks on foot.
+    upass: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }], optional: true },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
     // Falador Teleport from the Observatory, whose hill has no way down but the dungeon: two live runs walked 177 ticks to
@@ -1276,6 +1373,12 @@ export function ikovExcessMeals(
 export const shopCoinTake = (shopCoins: number, packCoins: number, plannedCoins: number, questCoins: number) =>
     Math.max(0, shopCoins - Math.max(0, packCoins + plannedCoins - questCoins));
 
+/**
+ * The coins that a sweep asks for when it stops short of them. With no shop to pay it goes on from the fares of the trip,
+ * so it asks for no more: 60 coins are 20 Men and 120 are 40.
+ */
+export const shortCoins = (take: number, floorTake: number, buys: number) => (buys ? take : Math.min(take, floorTake));
+
 export function bareDeposits(
     quest: string,
     pack: readonly Item[],
@@ -1335,8 +1438,9 @@ export function bareWornDeposits(quest: string, removedWornIds: Iterable<number>
     return out;
 }
 
-/** Quest items of a later quest that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set. */
-const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952] };
+/** Quest items that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set, and the karambwanji that
+ *  Lubufu has not taken fill the pack (resume.ts tbwtHeld keeps a few for the paste). */
+const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952], tbwt: [3150] };
 export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
     if (QUEST_BANKS[quest]?.includes(id)) return false;
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
@@ -1819,6 +1923,15 @@ export function demonBankBoneNeeds(
     return out;
 }
 
+/**
+ * The runes that a full pack of Demon Slayer leaves in the bank. The 25 bones, a weapon for the bones that the account still
+ * kills for, the coins and the law and fire rune of the Varrock Teleport need 29 slots. quest-demon.ts takes the runes at the
+ * Draynor bank on its way back when the pack cannot cast.
+ */
+export function demonRunesForBones(quest: string, rows: readonly Item[]): number[] {
+    return quest === 'demon' && rows.some((r) => r.id === BONES) ? DEMON_CASTS.map((r) => r.id).filter((id) => rows.some((r) => r.id === id)) : [];
+}
+
 const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
 
 /**
@@ -1987,22 +2100,41 @@ export const PRAYER_QUESTS: Record<string, number> = {
     // Witch's House: quest-ball.ts fails at its Protect from Melee step with no points ("You need to recharge your prayer
     // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
     ball: 10,
+    // Protect from Melee stays on in the two fights of The Feud: up to 134 and 118 ticks, a point for each 5.
+    feud: 60,
 };
+/** True when the quest passes an altar before its first fight: The Fremennik Trials pray in Seers' Village (quest-viking.ts east2). */
+export const praysOnTheWay = (quest: string, stage = 0): boolean => quest === 'viking' && stage < 3;
 export const prayerShort = (points: number, level: number, wanted: number) => points < Math.min(level, wanted);
-// The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
+/**
+ * With the prayer guard: the most points that a quest used from its start to its first altar, or to its end. Protect
+ * costs 1 point for each 5 ticks, and a flick saves nothing. The sweep wants a quarter more, at least 5 (prayerWanted).
+ * Merlin's Crystal holds the points of Holy Grail too, because both start at Camelot. The Grand Tree and Monkey Madness
+ * restore points on their way (quest-grandtree.ts demonChurch, quest-mm.ts churchStop).
+ */
+export const GUARDED_USED: Readonly<Record<string, number>> = {
+    ball: 24, chompybird: 10, crest: 10, desertrescue: 10, dragon: 47, druidspirit: 43, elemental: 3, grail: 21, grandtree: 4, hero: 23,
+    horror: 32, ikov: 29, itwatchtower: 19, legends: 29, merlin: 26, regicide: 29, routequest: 15, scorpion: 10, troll: 45, upass: 7,
+    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 94,
+};
+/** The points before the last trip to the demon of The Grand Tree: 9 for the cutscene, up to 26 for the demon, and 12 for
+ *  the archers of Monkey Madness, which follows. */
+export const GRANDTREE_DEMON_POINTS = 47;
+// The prayer points that the sweep restores at an altar before a quest: GUARDED_USED, PRAYER_QUESTS, or for a fight
 // quest whose Prayer level covers its fights (prayerCovers on the base level) the points that the fights use with the
 // margin. The sweep then stages no prayer potion, and the brain preflight (packages/workers/src/quest/bank-needs.ts),
 // which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
 // budget that removed its potions.
-export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
-    if (guard && quest === 'grail' && level >= 43) return 10;
-    // Elvarg can leave only six points. The Shilo crossing, Taverley jailer,
-    // earth elemental and wolves each need points for Protect from Melee.
-    if (guard && level >= 43 && ['zombiequeen', 'scorpion', 'elemental', 'chompybird'].includes(quest)) return PRAYER_MARGIN;
+export const prayerWanted = (quest: string, level: number, melee = false, guard = false, stage = 0): number | undefined => {
+    if (guard && level >= 43) {
+        if (quest === 'grandtree' && stage >= 100 && stage < 140) return GRANDTREE_DEMON_POINTS;
+        const used = GUARDED_USED[quest];
+        if (used !== undefined) return used + Math.max(5, Math.ceil(used / 4));
+    }
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
     if (!prayerCovers(quest, level, melee, guard)) return undefined;
-    if (guard && quest === 'zanaris') return 75;
-    if (guard && quest === 'tbwt') return 43;
+    // The cave monk of Lost City takes 95% of the points, so a fuller bar gives nothing: ZANARIS_PRAYER_MIN is enough.
+    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return 43;
     return ((melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest])! + PRAYER_MARGIN;
 };
 
@@ -2872,6 +3004,21 @@ export function withOwnedWeapon(
     return out;
 }
 
+/** The weapons of Holy Grail: Excalibur, then the scimitars that quest-grail.ts wields. No weapon goes to Entrana. */
+export const GRAIL_WEAPONS = [35, 1333, 1331, 1329] as const;
+/**
+ * The weapons that Holy Grail leaves in the bank from its first step. The script casts Camelot Teleport on Entrana and
+ * takes them at the Seers bank, on the way to Galahad. The other way drops them on the Port Sarim dock, where another
+ * player can take the scimitar, and goes back there by ship. Empty when the account cannot cast each teleport of the quest.
+ */
+export function grailBankWeapons(quest: string, resumed: boolean, magic: number, kit: ReadonlyMap<number, number>, owned: (id: number) => number): number[] {
+    const casts = QUEST_TELEPORT_WALKS.grail!;
+    if (quest !== 'grail' || resumed || magic < casts.magic || owned(35) === 0) return [];
+    // Falador three times with one water rune each, Camelot five air runes.
+    if ((kit.get(563) ?? 0) < casts.law || owned(563) < casts.law || owned(556) < 29 || owned(555) < 3) return [];
+    return GRAIL_WEAPONS.filter(id => owned(id) > 0);
+}
+
 // Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
 // instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
 // open bank (beyond questWithdraw), and spend each owned copy at most once.
@@ -2947,6 +3094,7 @@ export function creditFilledInputs(
 }
 
 type GatherArgs = Parameters<typeof gatherPlan>;
+const WATERFALL_RUNES: ReadonlySet<number> = new Set([555, 556, 557]);
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
 export function questGatherPlan(
@@ -2964,6 +3112,8 @@ export function questGatherPlan(
             // The Fishing Platform rope has no walking exit to the bone
             // sources or Shilo. A missing banked rope can come from Ned.
             if ((quest === 'hunt' && id === 1005) || (quest === 'zombiequeen' && id === 954)) return [];
+            // Waterfall asks 18 runes, and a rune spawn gives one in 100 ticks. Betty sells them.
+            if (quest === 'waterfall' && WATERFALL_RUNES.has(id)) return [];
             if (!kitSpawns && WORN_KIT[quest]?.some(i => i.required && i.id === id)) return [];
             return spawnsByDistance(id, tile);
         },
@@ -3338,7 +3488,8 @@ export function wydinFlour(next: string | undefined, pack: readonly Item[], bank
 }
 
 // Jiminua and Obli: both hold vials of water and empty vials in stock on all 113 live opens but one.
-const KARAMJA_VIAL_NPCS: readonly number[] = [560, 516];
+const JIMINUA_NPC = 560, ANTIPOISON_3 = 175;
+const KARAMJA_VIAL_NPCS: readonly number[] = [JIMINUA_NPC, 516];
 /**
  * What later quests of the Ironman route take from a shelf that is empty near them: a vial of water for Heroes' Quest,
  * Watchtower and Legends' Quest, and an empty vial for the Digsite Quest.
@@ -3349,12 +3500,17 @@ export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227,
  * showed 0 vials of water on 74 of 85 live opens, and that prep then fetched one through Taverley and Karamja: 759, 1,156
  * and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) against 243 with the vial. `atLeast: 0` keeps an empty shelf
  * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
+ *
+ * `merlinWaits`: Merlin's Crystal is not started. The same shelf holds 10 breads, and that quest gives one to the beggar.
+ * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then takes one from a cellar below Ardougne.
+ * Bench: extra:jungle-shilo-loaf buys it, and extra:sweep-merlin-camelot-laws-8-loaf plays the quest with it
+ * (extra:sweep-merlin-camelot-laws-8 without it).
  */
-export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number }): { buys: Buy[]; extraCoins: number } {
+export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number; merlinWaits?: boolean }): { buys: Buy[]; extraCoins: number } {
     const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
     const out: Buy[] = [];
     let slots = o.freeSlots, extraCoins = 0;
-    for (const v of stop ? LATER_VIALS : []) {
+    for (const v of stop ? [...LATER_VIALS, ...(o.merlinWaits ? [{ id: BREAD, count: 1 }] : [])] : []) {
         const it = catalogItem(v.id);
         const count = Math.min(slots, v.count - countItems(o.pack, v.id) - countItems(o.bank, v.id));
         if (!it || count <= 0 || o.buys.some((b) => b.id === v.id)) continue;
@@ -3363,6 +3519,16 @@ export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonl
         slots -= count;
         extraCoins += price;
         out.push({ id: v.id, count, name: it.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
+    }
+    // One dose against the Poison Spiders of Scorpion Catcher (scorpion-poison.ts): a spider takes up to 87 Hitpoints, which
+    // is about nine salmon and 27 ticks of eating. No way round them exists, because Scorpion A stands among them. A trip
+    // for the dose alone costs both Karamja fares, but here the account already stands at the shop.
+    const dose = stop && slots > 0 && !ANTIPOISONS.some((id) => countItems(o.pack, id) + countItems(o.bank, id) > 0) ? catalogItem(ANTIPOISON_3) : undefined;
+    // Jiminua asks half more than the value (karamja.npc shop_sell_multiplier 1500).
+    const dosePrice = Math.ceil(1.6 * (dose?.cost ?? 0));
+    if (dose && stop!.npcId === JIMINUA_NPC && dosePrice <= o.coins - extraCoins && !o.buys.some((b) => b.id === ANTIPOISON_3)) {
+        extraCoins += dosePrice;
+        out.push({ id: ANTIPOISON_3, count: 1, name: dose.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
     }
     return { buys: out, extraCoins };
 }

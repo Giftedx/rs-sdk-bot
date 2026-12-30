@@ -101,7 +101,7 @@ const TARGET_DECENT_MEALS = 40;
  * on its own (treusSharkShortfall). Priest in Peril, Nature Spirit, Shades of Mort'ton and In Search of the Myreque ate
  * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
  */
-const SPARE_MEALS = 5;
+const SPARE_MEALS = 2;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -180,11 +180,18 @@ export function canCastMorytaniaTeleport(
         && hasFire;
 }
 
-async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
+export async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
     const spec = TELE_SPECS[leg];
     const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
     const wornIds = s.sdk.getEquipment().map(e => e.id);
-    if (!canCastMorytaniaTeleport(leg, magic, id => held(s, id), wornIds)) return false;
+    const count = (id: number) => held(s, id);
+    // A fight on the way can put the staff back into the pack, and the worn staff was the fire rune of the plan.
+    // Bench: extra:morytania-exit-staff-in-pack.
+    let staff;
+    if (!canCastMorytaniaTeleport(leg, magic, count, wornIds)) {
+        staff = s.sdk.getInventory().find(i => i.id === STAFF_OF_FIRE);
+        if (!staff || !canCastMorytaniaTeleport(leg, magic, count, [STAFF_OF_FIRE])) return false;
+    }
     const inBox = () => {
         const p = s.sdk.getState()?.player;
         return !!p && p.level === 0 && p.worldX >= spec.box.minX && p.worldX <= spec.box.maxX
@@ -194,6 +201,7 @@ async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise
     await bankShut(s);
     if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
     if (s.sdk.getState()?.player?.delayed) await waitUntil(s, () => !s.sdk.getState()?.player?.delayed, { timeoutTicks: 4 });
+    if (staff && !(await s.bot.equipItem(staff)).success) return false;
     return castUntilLanded(s, spec.spell, inBox);
 }
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
@@ -1344,7 +1352,8 @@ export function planMorytaniaPrep(
     const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
     const logsToChop = needKnifeLog + extraMorttonLogs;
 
-    const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
+    // The spare meals of an account that fishes sharks are every meal that the sweep stages, trout and cakes too (MEALS).
+    const decentMeals = (canSupplySharks ? MEALS : QUEST_MEAL_IDS).reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
     const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;

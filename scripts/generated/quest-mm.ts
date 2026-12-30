@@ -44,8 +44,6 @@ import {
     JAIL_RELOG_MAX,
     jailStagingTile,
     jailStagingWalkReady,
-    demonOffencePrayers,
-    kitePrayerOps,
     inMonkeyCage,
     isAtollKnockedOut,
     minderApproach,
@@ -55,6 +53,9 @@ import {
     JAIL_FALLBACK_ITER,
     ropeExitMove,
     childTalkTicks,
+    demonOffencePrayers,
+    kitePrayers,
+    MM_SIGIL_POINTS,
     backpackMonkeyPage,
     narnodeOpeningPage,
     WAREHOUSE_DOOR_FRONT,
@@ -67,11 +68,15 @@ import {
     MM_VARROCK_CASTS,
     templeBoxTicks,
     templeMove,
+    templeStepMealAt,
     TEMPLE_POCKET_TICKS,
     TEMPLE_REROLL_STILL,
     mmPlace,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    mmFillPoints,
+    mmReturnAltar,
+    type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
     mmResumeFrom,
@@ -85,18 +90,27 @@ import {
     restockTripFits,
     type PatrolGuardState,
     templeGuardToClear,
+    DRAGON_SCIMITAR,
+    SCIMITAR_RESTOCK_TICKS,
+    waitsForScimitar,
     tutabTravelBudget,
+    tutabLawPlan,
+    tutabLawOrder,
     atollRestock,
+    atollPrayer,
+    pastSkeletons,
+    tunnelPrayer,
     battleGuideApproach,
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
-    MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
+    MM_BANK_FOODS, atollBankMeals, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabAffordable,
     tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
+import { prayAtChurch } from '../../packages/workers/src/quest/helpers';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -154,7 +168,8 @@ export interface QuestMMOptions {
     keepAlive?: boolean;
     daeroOption?: 1 | 2;
     onBattleOrders?: (s: Session) => Promise<void>;
-    /** Goes to Tutab's rune shop on the atoll after the quest and its training, buys these runes and casts Camelot Teleport. */
+    /** Goes to Tutab's rune shop and Daga's scimitar shop on the atoll after the quest and its training, buys these items and casts
+     *  Camelot Teleport. */
     shop?: readonly { id: number; count: number }[];
 }
 
@@ -167,12 +182,16 @@ interface MMLeg {
     session?: Session;
     weapon0?: number;
     travelCoins: number;
+    /** The laws of MM_LAWS that Tutab's shop still has to sell (tutabLawPlan). travelCoins pays for them. */
+    travelLaws: number;
     /** Relogs spent on the jail wait that the leg starts in. */
     jailRelogs: number;
     /** Ticks from the login to each exit of the jail guards that the last session left open. */
     jailExits?: readonly number[];
     /** The child has the bananas and the relog cleared his toy timer. */
     toyReady: boolean;
+    /** The shop trip so far, after a logged-out wait at an empty shelf: the lines that are left, and the coins at its start. */
+    shop?: { lines: readonly { id: number; count: number }[]; bought: { id: number; count: number; got: number }[]; coins: number; waits: number };
 }
 /** Thrown by a leg when its session was replaced: the next leg starts on the new one. */
 class MMRelogged { constructor(readonly leg: MMLeg) {} }
@@ -187,11 +206,12 @@ const AUNT_LOGIN_SPARE = 6;
 /**
  * Plays Monkey Madness. A leg that relogs (the jail's exit window, the child's toy timer) hands the new session to the
  * next leg. A caller that passes its own session keeps using it, so that run never relogs. MM_RELOG=0 turns relogs off.
+ * A shop trip relogs on a passed session too: its caller goes on with latestSession.
  * With no MM_FROM, a started quest goes on from its journal, the quest items and the place (mmResumeFrom).
  */
 export async function runQuestMM(opts: QuestMMOptions = {}): Promise<void> {
     const mayRelog = !opts.session && !opts.keepAlive && process.env.MM_RELOG !== '0';
-    let leg: MMLeg = { from: process.env.MM_FROM === undefined ? undefined : Number(process.env.MM_FROM), travelCoins: 0, jailRelogs: 0, toyReady: false };
+    let leg: MMLeg = { from: process.env.MM_FROM === undefined ? undefined : Number(process.env.MM_FROM), travelCoins: 0, travelLaws: 0, jailRelogs: 0, toyReady: false };
     for (;;) {
         const next = await runMMLeg(opts, leg, mayRelog);
         if (!next) return;
@@ -223,6 +243,8 @@ const addTick = (cb: () => void): (() => void) => { const u = q.s.onTick(cb); ti
 try {
     const meals = (): number => MEALS.reduce((n, id) => n + q.cnt(id), 0);
     let nextBite = 0, sharks = -1, gardenReserve = 0;
+    // The temple loop walks in this tick, so a meal waits (templeStepMealAt).
+    let templeStepping = false;
     const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     // True when an eat went out at or after `t`: each meal sets nextBite to its send tick plus EAT_TICKS.
@@ -249,6 +271,10 @@ try {
         if (mealBusy() || locOpPending) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
+        if (templeStepping && place() === 'temple') {
+            const inReach = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /guard/i.test(n.name) && n.distance <= 1).length;
+            if (q.hp() > templeStepMealAt(!!q.st()?.prayers?.activePrayers?.[14], inReach)) return;
+        }
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
         nextBite = q.T() + EAT_TICKS; sharks = meals();
@@ -602,7 +628,7 @@ try {
         freeAlKharidToll() || !q.canCast('magic:lumbridge_teleport')
             ? 0
             : Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(id => q.cnt(id))) * MM_GLIDER_TOLL;
-    let travelCoins = leg.travelCoins;
+    let travelCoins = leg.travelCoins, travelLaws = leg.travelLaws;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
         const reserve = travelCoins + tollReserve();
@@ -657,7 +683,8 @@ try {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
         const coins = Math.max(0, MEAL_COINS - q.cnt(995));
         const unused = () => ((q.inv() ?? []) as any[]).filter(i => !KEEP.has(i.id));
-        if (!kit.length && !coins && !unused().length) return;
+        const lawsWant = Number(process.env.MM_LAWS ?? 0);
+        if (!kit.length && !coins && !unused().length && !lawsWant) return;
         await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN grand tree bank: ${o.message}`); return; }
@@ -679,7 +706,11 @@ try {
             : 0;
         const lawsReady = q.cnt(563) + (runes.find(r => r.id === 563)?.amount ?? 0);
         // Laws packed here cover every teleport, so Tutab's shelf is no stop.
-        const extra = process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        // MM_LAWS=<count> is the exception: the bank holds that many after the quest, for the teleports of the later rows.
+        const lawPlan = tutabLawPlan({ want: lawsWant, owned: totalHave(563), casts: MM_VARROCK_CASTS, coins: q.cnt(995) + bankCoins - gliderToll, meals: MEAL_COINS });
+        const extra = lawsWant ? lawPlan.coins
+            : process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        if (lawsWant) console.log(`MM_LAW_PLAN ${JSON.stringify({ want: lawsWant, owned: totalHave(563), coins: q.cnt(995) + bankCoins, buy: lawPlan.laws, cost: lawPlan.coins })}`);
         const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra + gliderToll - q.cnt(995)));
         const batch: { id: number; amount: number }[] = [];
         let addedSlots = 0;
@@ -710,6 +741,7 @@ try {
             await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         }
         travelCoins = Math.min(extra, Math.max(0, q.cnt(995) - MEAL_COINS));
+        travelLaws = lawsWant ? lawPlan.laws : 0;
         await q.s.bot.closeBank();
         console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} meals=${meals()} pack=${q.inv()?.length ?? 0}`);
     };
@@ -737,10 +769,16 @@ try {
         want = null;
         await setPfm(false);
     };
-    const lumbridgeToGrandTree = async (label: string, holdPfm = true): Promise<void> => {
+    /** Prays in the church near the teleport when the points are too few for what comes next (mmReturnAltar). */
+    const churchStop = async (to: MMReturnTo, lumbridge: boolean): Promise<void> => {
+        const church = mmReturnAltar(q.st()?.prayers?.prayerPoints ?? 0, to, lumbridge);
+        if (church && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, church, Infinity, walk);
+    };
+    const lumbridgeToGrandTree = async (label: string, holdPfm = true, to?: MMReturnTo): Promise<void> => {
         if (holdPfm) want = PFM;
         await q.teleport(`${label} tele`, 'magic:lumbridge_teleport', 3221, 3218);
         if (holdPfm) { want = null; await setPfm(false); }
+        if (to) await churchStop(to, true);
         const wx = () => q.pos()?.worldX ?? 0;
         if (wx() < AL_KHARID_GATE.x) {
             const tollPlan: readonly PlanToken[] = freeAlKharidToll() ? ['R', 'R'] : ['R', 'R', 2473, 'R'];
@@ -1005,7 +1043,7 @@ try {
     const clearPests = async (
         label: string,
         r = 2,
-        opts: { count?: boolean; re?: RegExp; retreat?: { x: number; z: number }; equipStaff?: boolean } = {},
+        opts: { count?: boolean; re?: RegExp; retreat?: { x: number; z: number }; equipStaff?: boolean; fight?: boolean } = {},
     ): Promise<void> => {
         const re = opts.re ?? MELEE;
         if (greegree()) return;
@@ -1037,6 +1075,14 @@ try {
             if (!n) return;
             if (q.T() - last >= 5) {
                 const spell = cast(false);
+                if (!spell && opts.fight) {
+                    // No runes: a scorpion of 15 Hitpoints falls to the worn weapon. Left alone it hits through the whole talk.
+                    if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
+                    last = q.T();
+                    await q.attackNpc(n);
+                    await q.waitTicks(1);
+                    continue;
+                }
                 if (!spell) {
                     if (opts.retreat) await walk(`${label} retreat`, [{ x: opts.retreat.x, z: opts.retreat.z, tol: 1 }]);
                     return;
@@ -1055,7 +1101,7 @@ try {
     // the landing tile, the Waydar talk retried, and its retreat walk to Crash Island failed "quest corridor exhausted".
     const onAtoll = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2690 && p.worldX <= 2830 && p.worldZ >= 2680 && p.worldZ <= 2810; };
     const crashClear = async (): Promise<void> => {
-        if (q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 30)) await clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true });
+        if (q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 30)) await clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true, fight: true });
     };
 
     // 70. Waydar ("Where are we?"), Lumdo (refuses), Waydar orders him: the chapter 2 cutscene, then Ape Atoll.
@@ -1146,15 +1192,15 @@ try {
     // The temple's Gorilla Statue (2797,2794; quest_mm.loc mm_gorillastatue1, category prayer_altar, op Pray-at)
     // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
     // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
-    // 2 points (hosted run 47456541597 seed 7, Prayer 47 with the flicks), so a pack with none prays here after the
-    // second jail and after any jail it leaves below `below` points (the statue is 26 tiles east of the cell; practice
+    // 2 points (hosted run 47456541597 seed 7, Prayer 47 with the flicks), so a pack with none prays here after
+    // any jail that it leaves below `below` points (the statue is 26 tiles east of the cell; practice
     // seed 7: 21 -> 47). Not from the temple floor: there the monkey guards held the walk 1,400 ticks and the bot died
     // with no food (hosted run 47459396058 seed 11). A walk that is not there in 60 ticks goes on without it.
     const STATUE = { x: 2797, z: 2794 };
     let praying = false;
-    const prayAtStatue = async (below?: number): Promise<void> => {
+    const prayAtStatue = async (below?: number, asMonkey = false): Promise<void> => {
         const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-        if (praying || ITEM.prayerPot.some(id => q.has(id)) || pts() >= (below ?? base - 4) || level() !== 0 || inCell() || greegree()) return;
+        if (praying || ITEM.prayerPot.some(id => q.has(id)) || pts() >= (below ?? base - 4) || level() !== 0 || inCell() || (greegree() && !asMonkey)) return;
         praying = true;
         try {
             const p0 = pts(), until = q.T() + 60;
@@ -1163,8 +1209,8 @@ try {
             }
             const statuePfm = q.prayerGuardOn() && !inCell() ? q.protectPrayer(PFM) : null;
             try {
-                if (statuePfm) await q.waitUntil(() => prayOn(PFM) || inCell(), 4);
-                await walkStop('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
+                // From Garkor the way south of him is as long, and an elder guard can stand in its gate (2802,2758).
+                await walkStop('to the gorilla statue', [...(asMonkey ? [{ x: 2804, z: 2770, tol: 2 }] : []), { x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
                 for (let i = 0; i < 3 && pts() < base && !inCell() && q.near(STATUE.x, STATUE.z, 3); i++) {
                     await q.guard('gorilla statue');
                     const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
@@ -1183,19 +1229,7 @@ try {
         let w: number | null = typeof want === 'number' ? want : null;
         if (want === 'auto' && !greegree()) {
             const p = q.pos();
-            if (p) {
-                const d = (n: any) => Math.max(Math.abs(n.x - p.worldX), Math.abs(n.z - p.worldZ));
-                const npcs: any[] = q.st()?.nearbyNpcs ?? [];
-                // A melee NPC within 2 tiles first (a jungle scorpion hit 15 at the warehouse door while the prayer
-                // was on the archers), then an archer in its hunt range (a posted archer hit 18), then melee within 4.
-                // A spider or a snake beside the bot does not take the prayer off an archer in range: with no food an
-                // archer hit 10-17 four times in 16 ticks while Protect from Melee was on for a spider (practice seed 7,
-                // death at stage 110).
-                const archer = npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10));
-                if (npcs.some(n => MELEE.test(n.name) && d(n) <= 2 && !(archer && /spider|snake/i.test(n.name)))) w = PFM;
-                else if (archer) w = PFMISS;
-                else if (npcs.some(n => MELEE.test(n.name) && d(n) <= 4)) w = PFM;
-            }
+            if (p) w = atollPrayer(p, q.st()?.nearbyNpcs ?? []);
         }
         if (w !== null) {
             quiet = 0;
@@ -1204,7 +1238,29 @@ try {
         }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     };
-    const offWant = q.prayerGuardOn() ? () => {} : addTick(wantTick);
+    // The guard prays from an NPC's first attack on, and most of the tunnel's hits are first attacks: a walk of 200 ticks
+    // passes a new zombie each few ticks. So in the tunnel, and only there, Protect from Melee is on while one is near.
+    // The walk out of the battle zone on foot uses it too: no later leg needs the points, and an account with no food that
+    // falls to its Hitpoints floor there stops short of Lumdo.
+    // On the way to Zooknock the last points are for the skeletons (tunnelPrayer): there the guard is held with the prayer off.
+    let meleeCover: { release(): void } | undefined, coverExit = false;
+    let saving: { release(): void } | undefined, skeletonsAhead = false, savedOff = -9;
+    const coverTick = (): void => {
+        const p = q.pos();
+        if (p && pastSkeletons(p)) skeletonsAhead = false;
+        const active = want !== null && !greegree() && !!p && pts() > 0 && (coverExit || place() === 'dungeon');
+        const cover = active ? tunnelPrayer(p, q.st()?.nearbyNpcs ?? [], pts(), skeletonsAhead && !coverExit) : 'free';
+        if (cover === 'on') meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        else { meleeCover?.release(); meleeCover = undefined; }
+        if (cover !== 'save') { saving?.release(); saving = undefined; return; }
+        saving ??= holdSessionPrayer(q.s.sdk);
+        if (pfmOn() && q.T() - savedOff >= 3) {
+            savedOff = q.T();
+            void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        }
+    };
+    const offCover = q.prayerGuardOn() ? addTick(coverTick) : () => {};
+    const offWant = q.prayerGuardOn() ? () => { offCover(); meleeCover?.release(); meleeCover = undefined; saving?.release(); saving = undefined; } : addTick(wantTick);
     const inCell =(): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
@@ -1347,7 +1403,7 @@ try {
         console.log(`NOTE relog ${label} from=${next.from} at=${t0} logout=${q.T() - t0} offline=${waited} elapsed=${Math.round(clock.elapsed())}`);
         // In a lockstep bench the login itself is not on the clock.
         const gone = Math.round(clock.elapsed()) + (process.env.SIM_LOCKSTEP === '1' ? clock.dialTicks : 0);
-        throw new MMRelogged({ journal, weapon0, travelCoins, jailRelogs: 0, toyReady: false, ...next, jailExits: exits.map(e => e - gone), session });
+        throw new MMRelogged({ journal, weapon0, travelCoins, travelLaws, jailRelogs: 0, toyReady: false, ...next, jailExits: exits.map(e => e - gone), session });
     };
     const newClock = (): OfflineClock | null => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
     // `reentry`: the stage that starts with this knockout, so a new session can go on from the cell. Without it the wait
@@ -1440,8 +1496,7 @@ try {
         if (dExit?.isOpen && !dExit.isWaiting) void q.s.sdk.sendClickDialog(0);
         console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0} branch=${pickBranch}`);
         await jailDash(label);
-        // Re-jails drained a run to 0 points before the dungeon (hosted run 47459396058 seed 11, Hitpoints 73).
-        await prayAtStatue(25);
+        await prayAtStatue(MM_TUNNEL_POINTS);
     };
 
     // A village walk as a human: a patrol guard or a summoned guard can knock the bot back into the cell on the way, so
@@ -1568,7 +1623,9 @@ try {
     const withCrashIslandCover = async (cross: () => Promise<void>) => {
         const cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, PFM, 'steady') : null;
         try {
-            if (cover && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before Lumdo crossing');
+            // With no points left the crossing still goes on: the food covers the few hits of a scorpion.
+            if (cover && pts() > 0 && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before Lumdo crossing');
+            if (cover && pts() <= 0) await topUp(40);
             await cross();
         } finally {
             cover?.release();
@@ -1685,8 +1742,13 @@ try {
                 const o = await q.s.bot.openBank();
                 if (o.success) {
                     await q.waitTicks(1);
-                    const available = countById(q.st()?.bank?.items ?? [], 995);
-                    if (available) await q.s.bot.withdrawItem(/^coins$/i, Math.min(available, food.withdraw));
+                    const banked = (id: number) => countById(q.st()?.bank?.items ?? [], id);
+                    const slots = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS;
+                    const batch = atollBankMeals(Math.min(food.target - meals(), slots), banked);
+                    const coins = Math.min(banked(995), food.withdraw);
+                    if (coins > 0) batch.push({ id: 995, amount: coins });
+                    if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
+                    console.log(`NOTE restock from bank: ${JSON.stringify(batch)} meals=${meals()} coins=${q.cnt(995)}`);
                     await q.waitTicks(1);
                     await q.s.bot.closeBank();
                 }
@@ -1704,11 +1766,12 @@ try {
         await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
         await q.waitTicks(1);   // mm_lumdo.rs2:26: p_delay(0) after p_teleport
     };
-    const returnToAtollViaVarrock = async (label: string): Promise<void> => {
+    const returnToAtollViaVarrock = async (label: string, to: MMReturnTo): Promise<void> => {
         if (canGliderReturn()) {
-            await lumbridgeToGrandTree(label);
+            await lumbridgeToGrandTree(label, true, to);
         } else {
             await varrockTele(label);
+            await churchStop(to, false);
             await toVillageTree();
             await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
         }
@@ -1915,7 +1978,9 @@ try {
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
         // 80 damage from 22 zombie hits, death on the next pass with the food gone).
         const w0 = want; if (!greegree()) want = PFM;
+        skeletonsAhead = !pastSkeletons(q.pos() ?? { worldX: 0 });
         await dungeonWalk(`${label} to zooknock`, 'inward');
+        skeletonsAhead = false;
         want = w0;
     };
     const ZOOKNOCK = { x: 2804, z: 9145 };
@@ -2088,7 +2153,7 @@ try {
       } else {
        if (place() !== 'fire') {
         if (z() > 6400 && canReturnViaVarrock(q, freeAlKharidToll())) {
-            await returnToAtollViaVarrock('zooknock1');
+            await returnToAtollViaVarrock('zooknock1', 'gate');
         } else if (z() > 6400) {
             want = PFM;
             await dungeonWalk('to dungeon exit', 'outward');
@@ -2098,10 +2163,8 @@ try {
         // A resume can stand in the village; every other way here ends at the landing.
         if (!journal || place() !== 'village') await knockout('jail2', 100);
         want = 'auto';
-        await prayAtStatue();
         const templeInPfm = q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
         try {
-            if (templeInPfm) await q.waitUntil(() => prayOn(PFM) || inCell(), 4);
             await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
         } finally {
             templeInPfm?.release();
@@ -2147,6 +2210,8 @@ try {
             }
             if (z() > 6400) await q.fail('temple rope');
         };
+        // The first tick between the guards is free: it belongs to the prayer and the first step, not to a meal.
+        templeStepping = true;
         await ropeUp();
         const roofWay = async (): Promise<void> => {
             await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
@@ -2220,6 +2285,7 @@ try {
                 console.log(`NOTE temple move=${kind} at ${q.T()} from ${a.worldX},${a.worldZ} via ${move.path.map(w => `${w.x},${w.z}`).join(' ')} guards=${guards.map(g => `${g.x},${g.z}`).join(' ')}`);
             }
             if (move.kind !== 'wait') pocketAt = -1; else if (pocketAt < 0) pocketAt = q.T();
+            templeStepping = move.kind !== 'wait';
             if (move.kind === 'ladder') {
                 // The op walks to 2806,2785 and climbs from there: 4 delayed ticks.
                 await q.opLoc(q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 }, 1);
@@ -2252,6 +2318,7 @@ try {
                     .sort((u, v) => templeStepKey(u) - templeStepKey(v))[0];
                 if (s) {
                     tried.set(`${s.x},${s.z}`, q.T());
+                    templeStepping = true;
                     await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: false, reason: 'SDK' });
                 }
             }
@@ -2259,12 +2326,13 @@ try {
             const b = q.pos()!;
             still = b.worldX === a.worldX && b.worldZ === a.worldZ ? still + 1 : 0;
         }
+        templeStepping = false;
         console.log(`NOTE temple box ${q.T() - boxAt} ticks at ${q.pos()?.worldX},${q.pos()?.worldZ} level=${level()} out=${floorOut()}`);
         if (level() === 1) await roofWay();
         // Boxed with no way out: the Varrock Teleport and back, on the last law too when the clock has run out.
         if (boxed() && lawLeft() !== 'none') {
             console.log(`NOTE temple boxed at ${q.pos()?.worldX},${q.pos()?.worldZ}: Varrock Teleport and back`);
-            await returnToAtollViaVarrock('box');
+            await returnToAtollViaVarrock('box', 'gate');
             await knockout('jail3', 107);
             want = 'auto';
         }
@@ -2293,7 +2361,6 @@ try {
                 if (p.worldX >= 2800 && p.worldX <= 2802 && p.worldZ >= 2784 && p.worldZ <= 2788) {
                     const templeOutPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
                     try {
-                        if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
                         const gs = templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
                         const hit = (x: number, zz: number) => gs.some(g => x >= g.x && x < g.x + g.size && zz >= g.z && zz < g.z + g.size);
                         const northClear = [2786, 2787, 2788].every(z => p.worldZ >= z || !hit(2801, z));
@@ -2513,7 +2580,7 @@ try {
     }
     if (FROM < 110) {
         if (canReturnViaVarrock(q, freeAlKharidToll()) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
-            await returnToAtollViaVarrock('zooknock2 restock');
+            await returnToAtollViaVarrock('zooknock2 restock', 'tunnel');
         }
         await toDungeon('zooknock2');
         await topUp(26);   // an eat inside the cutscene closes its page
@@ -2669,28 +2736,50 @@ try {
         if (inCell() && !greegree()) await knockout('shop jail', 115);
         if (!greegree()) await wearGreegree('shop greegree');
         if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
+        // A meal goes down during the walk to the shop: the account comes from the knights at 55 to 61 Hitpoints.
+        gardenReserve = 81;
         if (place() !== 'village') await throughGate('shop gate');
-        await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
-        const before = q.cnt(995), bought: { id: number; count: number; got: number }[] = [];
-        for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(/^tutab$/i);
-        if (!q.st()?.shop?.isOpen) await q.fail('Tutab: no shop');
-        try {
-            for (const { id, count } of opts.shop) {
-                const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
-                const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
-                console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
-                if (amount > 0) {
-                    await q.s.bot.buyFromShop(shelf!, amount);
-                    await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+        const lines = leg.shop?.lines ?? opts.shop, before = leg.shop?.coins ?? q.cnt(995), bought = [...leg.shop?.bought ?? []];
+        const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
+            if (!lines.length) return;
+            await walk(`to ${seller}`, [at]);
+            gardenReserve = 0;
+            for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(new RegExp(`^${seller}$`, 'i'));
+            if (!q.st()?.shop?.isOpen) await q.fail(`${seller}: no shop`);
+            try {
+                for (const { id, count } of lines) {
+                    const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
+                    const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
+                    console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
+                    for (let i = 0; amount > 0 && i < 2 && q.cnt(id) < had + amount; i++) {
+                        await q.s.bot.buyFromShop(shelf!, had + amount - q.cnt(id));
+                        await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+                    }
+                    bought.push({ id, count, got: q.cnt(id) - had });
                 }
-                bought.push({ id, count, got: q.cnt(id) - had });
-            }
-        } finally { await q.s.bot.closeShop(); }
+            } finally { await q.s.bot.closeShop(); }
+        };
+        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR));
+        const blade = lines.filter(l => l.id === DRAGON_SCIMITAR), waits = leg.shop?.waits ?? 0;
+        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
+        // The monkey guards leave a worn greegree alone, and a login keeps the form (equip.rs2 update_all): the wait is safe here.
+        if (blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits)) {
+            const clock = greegree() && await relogAllowed(q.s) ? newClock() : null;
+            if (clock) await relogTo('scimitar restock', clock, () => SCIMITAR_RESTOCK_TICKS,
+                { from: 170, shop: { lines: blade, bought: bought.slice(0, -1), coins: before, waits: waits + 1 } });
+        }
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {
-            await unwearGreegree();   // the greegree hides the spellbook
+            // The greegree hides the spellbook. An archer shoots each time that it comes off here, up to 28, and the knights leave the
+            // account 55 to 61 Hitpoints: Protect from Missiles goes on in the same tick.
+            const shield = pts() > 0 && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 40;
+            if (shield && !prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
+            if (shield) want = PFMISS;
+            await unwearGreegree();
             await q.teleport('camelot tele', 'magic:camelot_teleport', 2757, 3478, { noWalkFallback: true });
+            want = null;
+            if (shield && prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
         }
         if (!offAtoll()) {
             // No teleport: the way back is the bridge, Lumdo and Waydar.
@@ -2708,7 +2797,7 @@ try {
     if (FROM < 115) {
         if (inCell() && !greegree()) await knockout('jail monkey', 110);
         if (z() > 6400 && !greegree() && canReturnViaVarrock(q, freeAlKharidToll())) {
-            await returnToAtollViaVarrock('zooknock2');
+            await returnToAtollViaVarrock('zooknock2', 'demon');
             want = 'auto';
             await wearGreegree('greegree');
             q.milestone('monkey');
@@ -2822,7 +2911,7 @@ try {
     if (FROM < 120) {
       want = 'auto';
       if (FROM < 118) {
-        if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),
+        if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => travelLaws && id !== 563 ? 1 : q.cnt(id), q.cnt(ITEM.banana),
             (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) - q.hp());
        if (offAtoll()) {
         if (place() === 'mainland') {
@@ -2837,26 +2926,29 @@ try {
         if (place() !== 'village') await throughGate('gate2');
         // Tutab trades with a transformed player (mm_shopkeepers.rs2 opnpc3). This crossing already passes
         // the shop. Empty shelves leave the quest's normal walk out of the battle zone available.
-        const order = travelCoins ? tutabTravelOrder(28 - q.inv().length, id => q.cnt(id)) : [];
+        const order = travelLaws ? tutabLawOrder(28 - q.inv().length, q.cnt(563), travelLaws)
+            : travelCoins ? tutabTravelOrder(28 - q.inv().length, id => q.cnt(id)) : [];
         if (order.length && greegree()) {
             await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
-            const before = q.cnt(995);
+            const before = q.cnt(995), lawsBefore = q.cnt(563), shopAt = q.T();
             if (greegree() && (await q.s.bot.openShop(/^tutab$/i)).success) {
                 try {
                     for (const { id, count } of order) {
                         if (id !== 563 && !q.cnt(563)) break;
                         const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
                         if (!shelf?.count || !shelf.buyPrice) continue;
-                        // Tutab's shop_delta is 1% of base value per unit. Allow the full increase for every unit.
-                        const unit = shelf.buyPrice + Math.ceil(count * (id === 563 ? 40 : 4) / 100);
-                        const amount = Math.min(count, shelf.count, Math.floor((travelCoins - before + q.cnt(995)) / unit));
-                        if (amount > 0) await q.s.bot.buyFromShop(shelf, amount);
+                        const had = q.cnt(id), amount = tutabAffordable(id, count, shelf.count, shelf.buyPrice, travelCoins - before + q.cnt(995));
+                        if (amount > 0) {
+                            await q.s.bot.buyFromShop(shelf, amount);
+                            await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+                        }
                     }
                 } finally {
                     await q.s.bot.closeShop();
                 }
             }
-            console.log(`MM_TRAVEL_RUNES spent=${before - q.cnt(995)} laws=${q.cnt(563)} air=${q.cnt(556)}`);
+            console.log(`MM_TRAVEL_RUNES spent=${before - q.cnt(995)} laws=${q.cnt(563)} air=${q.cnt(556)} bought=${q.cnt(563) - lawsBefore} ticks=${q.T() - shopAt}`);
+            travelLaws = 0;
         }
       if (FROM < 118) {
         if (!inThrone()) await walk('to elder 2', [{ x: 2802, z: 2755, tol: 1 }]);
@@ -2893,13 +2985,16 @@ try {
     const pmOn = (): boolean => !!q.st()?.prayers?.activePrayers?.[PFMAGIC];
     const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
     let potions = 0;
-    const keepPrayer = async (): Promise<void> => {
-        if (points() > 6) return;
+    const drinkDose = async (): Promise<boolean> => {
         const pot = ITEM.prayerPot.find(id => q.has(id));
-        if (!pot) return;
+        if (!pot) return false;
         const p0 = points();
         potions++;
-        await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 2);
+        await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 4);
+        return points() > p0;
+    };
+    const keepPrayer = async (): Promise<void> => {
+        if (points() <= 6) await drinkDose();
     };
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
     let fightTicks = 0, casts = 0, blows = 0;
@@ -2909,8 +3004,6 @@ try {
     // range < 3 (mm_demon.rs2:332-340). A cast sets its next attack 4 ticks on (npc_spell_cast(..., 4),
     // npc_combat_magic.rs2:101), a melee attack 6 (npc_combat_melee.rs2:39). So after each attack the bot runs in, hits
     // once and runs back to a tile at range 3 before the next one: every attack is a wave, 0 under Protect from Magic.
-    // After each attack the prayer goes off and on in the same tick: the drain timer starts again at 5 ticks
-    // (prayer.rs2:30-33, 41-43) and never fires, so the prayer costs no points.
     const meleeFight = !fireCast(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id), q.s.sdk.getEquipment().map((i: any) => i.id));
     const kiteDemon = async (demon: () => any) => {
         const ATTACK = 64, CAST = 69;   // seq demon_attack, demon_casting (all.seq ids)
@@ -2938,12 +3031,19 @@ try {
             .sort((a: any, b: any) => Number(/aggressive/i.test(b.type)) - Number(/aggressive/i.test(a.type)))[0];
         if (style && tab?.currentStyle !== style.index) await q.s.sdk.sendSetCombatStyle(style.index);
         console.log(`NOTE demon melee weapon=${tab?.weaponName} style=${style?.name ?? '-'} ${style?.damageType ?? ''}`);
-        let lastAtk = -99, cad = 4, prevAnim = -1, lastFlick = -99, lastRestore = -99, seenDead = 0;
-        let blows = 0, waves = 0, demonMelee = 0, inRange = 0, flicks = 0, hpMin = q.hp();
-        const offence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
-        let offenceOn = offence.some(i => prayOn(i));
-        const sendToggle = (prayerIndex: number) => { void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }); };
-        const prayerHold = q.prayerGuardOn() ? holdSessionPrayer(q.s.sdk) : null;
+        let lastAtk = -99, cad = 4, prevAnim = -1, seenDead = 0;
+        let blows = 0, waves = 0, demonMelee = 0, inRange = 0, hpMin = q.hp();
+        const strength = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1)[0];
+        const sent = new Map<number, { on: boolean; at: number }>();
+        // The view can show a button two ticks after it goes out. A second button in between would undo the first.
+        const setTo = (prayerIndex: number, on: boolean): void => {
+            const s = sent.get(prayerIndex), shown = prayOn(prayerIndex);
+            if (s && (shown === s.on || q.T() - s.at >= 2)) sent.delete(prayerIndex);
+            if ((sent.get(prayerIndex)?.on ?? shown) === on) return;
+            sent.set(prayerIndex, { on, at: q.T() });
+            void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
+        };
+        const prayerHold = holdSessionPrayer(q.s.sdk);
         try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
@@ -2965,23 +3065,10 @@ try {
             const attackTick = (fresh || predicted) && d === 3 && s.x === p.worldX && s.z === p.worldZ;
             const stepOnCadence = (fresh || predicted) && !attackTick;
             const retreatTick = !fresh && !predicted && ((lastAtk > 0 && now - lastAtk === cad - 2 && d < 3) || (lastAtk < 0 && d < 3));
-            const keepOffence = !attackTick && !retreatTick && !stepOnCadence && lastAtk > 0 && now - lastAtk === 1;
-            const protectOn = pmOn() || now - lastRestore <= 1;
-            const needFlick = protectOn && now - lastFlick >= (attackTick ? 2 : 3);
-            const plan = kitePrayerOps({
-                attackTick,
-                retreatTick: retreatTick || stepOnCadence,
-                keepOffence,
-                protectOn,
-                offenceOn,
-                points: points(),
-                offence,
-                needFlick,
-            });
-            for (const idx of plan.toggles) sendToggle(idx);
-            if (!protectOn && plan.toggles.includes(PFMAGIC)) lastRestore = now;
-            if (plan.flicked) { flicks++; lastFlick = now; }
-            offenceOn = plan.nextOffenceOn;
+            const pray = kitePrayers({ sinceAttack: fresh || predicted ? 0 : lastAtk > 0 ? now - lastAtk : undefined, attackTick, points: points(), hp: q.hp() });
+            // The buttons go out before the attack or the step, because a button ends both.
+            setTo(PFMAGIC, pray.protect);
+            if (strength !== undefined) setTo(strength, pray.strength);
             if (fresh || predicted) {
                 lastAtk = fresh ? now : lastAtk + cad;
                 cad = fresh && a === ATTACK ? 6 : 4;
@@ -3002,11 +3089,11 @@ try {
             await q.waitTicks(1);
         }
         } finally {
-            for (const idx of offence) if (prayOn(idx)) sendToggle(idx);
-            if (!demon() && pmOn()) sendToggle(PFMAGIC);
-            prayerHold?.release();
+            setTo(PFMAGIC, false);
+            if (strength !== undefined) setTo(strength, false);
+            prayerHold.release();
         }
-        return { blows, waves, demonMelee, inRange, flicks, hpMin };
+        return { blows, waves, demonMelee, inRange, hpMin };
     };
     if (FROM < 140) {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
@@ -3024,11 +3111,14 @@ try {
         if (q.hp() < entryHp) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
-            if (q.prayerGuardOn()) await q.waitUntil(() => pmOn(), 5);
-            if (meleeFight && !q.prayerGuardOn() && !pmOn()) {
-                await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
+            if (meleeFight && !inBattle()) {
+                // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too.
+                const filled = await mmFillPoints({
+                    points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose, statue: () => prayAtStatue(MM_SIGIL_POINTS, true),
+                });
+                if (!filled) await q.fail(`too few prayer points for the demon: ${points()}`);
+                if (!q.prayerGuardOn() && !pmOn()) await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
             }
-            if (meleeFight && !pmOn()) await q.fail('no magic protection before sigil');
             // The teleport timer does not outlive a logout: a sigil still worn comes off first.
             const wornSigil = inBattle() ? undefined : q.s.sdk.getEquipment().find((i: any) => i?.id === ITEM.sigil);
             if (wornSigil) await q.step('sigil off', () => q.s.direct({ type: 'useEquipmentItem', slot: wornSigil.slot, optionIndex: 1, reason: 'SDK' } as any), () => q.has(ITEM.sigil), 4, 3);
@@ -3081,7 +3171,7 @@ try {
                 blows = k.blows;
                 fightTicks = q.T() - t0;
                 if (demon()) await q.fail('demon: not dead');
-                console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} flicks=${k.flicks} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
+                console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
             }
             for (let t = 0; t < 1500 && !meleeFight; t++) {
                 await q.guard('demon');
@@ -3159,13 +3249,13 @@ try {
         }
         const dropPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
-            if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
             await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
         } finally {
             dropPfm?.release();
         }
         q.planLowHp(true);
-        const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
+        coverExit = true;
+        const offExitWant = addTick(q.prayerGuardOn() ? coverTick : wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
         want = 'auto';
         try {
             const exitGreegree = async (ticks: number): Promise<void> => {
@@ -3182,7 +3272,8 @@ try {
             }
             await toLanding('exit', () => exitGreegree(16));
         } finally {
-            want = null; offExitWant(); offExitFlick();
+            want = null; coverExit = false; offExitWant(); offExitFlick();
+            meleeCover?.release(); meleeCover = undefined;
             if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         }
         if (greegree()) await unwearGreegree();

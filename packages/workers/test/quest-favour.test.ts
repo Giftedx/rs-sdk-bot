@@ -1,12 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const kit = (stage: number, multi = 0, held = pack()) => Object.fromEntries(favourKit(stage, multi, held).map(n => [n.key, n.count]));
 
 describe('One Small Favour state', () => {
+    test('a new quest without the fees of Yohnus and Tindel asks for the coins, and a started quest goes on', () => {
+        expect(favourUnpaid(0, 7)).toBe('One Small Favour has 7 coins: missing 995:300');
+        expect(favourUnpaid(0, 149)).toContain('missing 995:300');
+        expect(favourUnpaid(0, 150)).toBeNull();
+        expect(favourUnpaid(FAVOUR.apothecary, 7)).toBeNull();
+    });
+
     test('the kit of a fresh start, and what each state no longer needs', () => {
         expect(kit(0)).toEqual({ steel: 4, bronze: 1, iron: 1, guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.apothecary).steel).toBe(1);
@@ -25,6 +33,27 @@ describe('One Small Favour state', () => {
         expect(['marentill', 'harralander', 'bowl', 'cup'].filter(k => k in needs)).toEqual([]);
         expect(TEA_CUPS.every(id => teaHerbsLeft(id)!.length > 0)).toBe(true);
         expect(kit(FAVOUR.vaneParts, 1 << 22, pack(I.pillarFixed))).toEqual({ steel: 1, hammer: 1, pot: 1, cages: 5 });
+    });
+
+    test('the pickaxe for the ore follows the Mining level, and the one for the Slagilith the Attack level', () => {
+        const [RUNE, STEEL, BRONZE] = [1275, 1269, 1265];
+        const take = (held: number[], stock: number[], mining: number, attack = 60, mine = true, fight = true) =>
+            pickaxeTakes({ held: pack(...held), stock: pack(...stock), mine, fight, mining, attack });
+        expect(take([], [RUNE, BRONZE], 40)).toEqual([BRONZE]);
+        expect(take([], [RUNE, BRONZE], 41)).toEqual([RUNE]);
+        expect(take([RUNE], [STEEL], 40)).toEqual([STEEL]);
+        // No tool for the ore, but a weapon for the fight: any pickaxe in hand lifts the cut of two thirds.
+        expect(take([], [RUNE], 40)).toEqual([RUNE]);
+        expect(take([], [RUNE], 40, 60, true, false)).toEqual([]);
+        expect(take([], [RUNE, BRONZE], 41, 39, true, true)).toEqual([RUNE, BRONZE]);
+        expect(take([BRONZE], [RUNE], 1)).toEqual([]);
+    });
+
+    test('the Runecraft loop mines with a pickaxe that its levels allow', () => {
+        expect(usablePickaxe(pack(1275, 1271), { mining: 40 })).toBe(1271);
+        expect(usablePickaxe(pack(1275), { mining: 40 })).toBeUndefined();
+        expect(usablePickaxe(pack(1275, 1265), { mining: 99, attack: 1 })).toBe(1265);
+        expect(usablePickaxe(pack(1275, 1265), { mining: 99 })).toBe(1275);
     });
 
     test('a need counts each form, and the bank gives only what is short', () => {
@@ -88,6 +117,8 @@ describe('One Small Favour state', () => {
         expect(vanePartsLeft(1 << 21).map(p => p.name)).toEqual(['ornament', 'pillar']);
         expect(vanePartsLeft(7 << 20)).toEqual([]);
         expect(lampsLeft(FAVOUR.backYanni, 0)).toBe(0);
+        // The Runecraft loop stops below the level by the lamps to come: both before the end of the quest, none after the last lamp.
+        expect([lampXpToCome(0, 0), lampXpToCome(FAVOUR.backYanni, 0), ...[0, 1, 2].map(used => lampXpToCome(FAVOUR_COMPLETE, used << 29))]).toEqual([500_000, 500_000, 500_000, 250_000, 0]);
         expect([0, 1, 2].map(used => lampsLeft(FAVOUR_COMPLETE, used << 29))).toEqual([2, 1, 0]);
         // Bit 31 of the varp makes the word negative.
         expect(lampsLeft(FAVOUR_COMPLETE, (1 << 31) | (1 << 29))).toBe(1);

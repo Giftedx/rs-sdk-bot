@@ -16,7 +16,7 @@ import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
 import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
+import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
@@ -105,7 +105,11 @@ describe('the optimized-order stage plan', () => {
     test('the fresh order closes melee and Mining before the willows and finishes Crafting before Heroes', () => {
         const order = loadIronmanNextOrder()!;
         const at = (row: string) => order.indexOf(row);
-        expect(at('mine-zoo-iron')).toBeLessThan(at('monkey-madness'));
+        // Holy Grail brings the vial of the Digsite Quest from Entrana. Its Mining XP opens the zoo iron, and that row the
+        // Mining Guild for the coal of the Dragon Slayer nails.
+        expect(at('holy-grail')).toBeLessThan(at('dig-site'));
+        expect(at('dig-site')).toBeLessThan(at('mine-zoo-iron'));
+        expect(at('mine-zoo-iron')).toBeLessThan(at('dragon-slayer'));
         expect(at('monkey-madness')).toBeLessThan(at('dragon-slayer'));
         expect(at('holy-grail')).toBeLessThan(at('dragon-slayer'));
         expect(at('dragon-slayer')).toBeLessThan(at('wc-3t-draynor'));
@@ -266,7 +270,7 @@ describe('the optimized-order stage plan', () => {
             expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
             expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
             expect(planRowTicks('slayer-99')).toBeUndefined();
-            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147);
+            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147 + lateQuestPoints(loadIronmanNextCuts()));
             expect(planStages().at(-1)?.outputs.skillsAt99).toContain('Slayer');
             expect(planRowInfo(planStageForRow('slayer-99')!.id)?.train).toEqual({ skill: 'Slayer', level: 99 });
             const spec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
@@ -287,7 +291,7 @@ describe('the optimized-order stage plan', () => {
                 candidate.splice(before ? candidate.indexOf(before) : candidate.length, 0, row);
             };
             move('tourist-trap', 'shilo-village');
-            move('grand-tree', 'dig-site');
+            move('grand-tree', 'monkey-madness');
             move('ranged-30-unlock');
             move('herb-druids', 'qp-free-late');
             move('qp-early-late', 'fishing-contest');
@@ -2107,14 +2111,16 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
 });
 
 test('the knight stop covers both Digsite ropes and the Shilo rope', async () => {
-    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE } = await import('./plan-stages');
+    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE, SLAYER_ROPES } = await import('./plan-stages');
     const order = rows();
     expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
     const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
     expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
     expect(DIG_ROPE_STEP.quest).toBeUndefined();
     expect(QUEST_ROPES).toBe(DIG_ROPES + 1);
-    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES}`);
+    // The ropes of the Slayer row come with a purchase that is due, and make none due.
+    expect(SLAYER_ROPES).toBe(3);
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES + SLAYER_ROPES} `);
     expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
     const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
     expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);
@@ -2228,6 +2234,7 @@ test('a step that found no coins gets a farm step for them, and any other failur
     const buy = 'scripts/aio-market.ts ITEMS=^Air.rune$ MAX_SPEND=700 COIN_RESERVE=50 -- shop-buy betty 600';
     expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 coinsLeft=0 stop=coin-reserve targetMet=0', view(0))).toContain('thieving knights TARGET_COINS=750 ');
     expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 stop=coin-reserve', view(750))).toBeNull();
+    expect(coinRepairStep('scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', 'RESULT fail One Small Favour has 7 coins: missing 995:300', view(7))).toContain('thieving knights TARGET_COINS=');
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 995:1900 to buy 560 (pack 0, bank 23, planned 23, shop 1900)', view(23)))
         .toContain('thieving knights TARGET_COINS=1877 ');
     expect(coinRepairStep('scripts/aio-quester.ts sweep scorpion', 'RESULT fail quest-sweep scorpion withdraw short 995:603', view(65))).toContain('thieving knights TARGET_COINS=603 ');
@@ -2236,6 +2243,13 @@ test('a step that found no coins gets a farm step for them, and any other failur
     expect(coinRepairStep(slayer, short + '0 price 432 coins 287 pack 18', view(287))).toBeNull();
     expect(coinRepairStep(slayer, short + '10 price 432 coins 4000 pack 28', view(4000))).toBeNull();
     expect(coinRepairStep(slayer, 'RESULT fail Slayer Error: Slayer bank lacks fare and supply reserve', view(40))).toContain('thieving knights TARGET_COINS=2960 ');
+    // The Fremennik Trials with 4,303 coins: the trip also pays the quests that the row still owes.
+    const viking = 'scripts/aio-quester.ts sweep viking', poor = 'RESULT fail quest-sweep viking missing 995:5302 for the quest (pack and bank 4303)';
+    expect(coinRepairStep(viking, poor, view(4303))).toContain('thieving knights TARGET_COINS=999 ');
+    expect(coinRepairStep(viking, poor, view(4303), 7000)).toContain('thieving knights TARGET_COINS=2697 ');
+    const runes = 'RESULT fail quest-sweep horror bought 24 of 38 Chaos rune from 1 sellers: out of coins (85 left), missing 995:1345';
+    expect(coinRepairStep('scripts/aio-quester.ts sweep horror', runes, view(85), 7000)).toContain('thieving knights TARGET_COINS=6915 ');
+    expect(coinRepairStep(viking, 'RESULT fail quest-sweep viking died=true', view(4303), 7000)).toBeNull();
     expect(coinRepairStep(buy, 'RESULT fail stop=stock-out', view(0))).toBeNull();
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 560:8', view(0))).toBeNull();
 });

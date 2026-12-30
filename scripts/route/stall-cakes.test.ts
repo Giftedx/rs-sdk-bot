@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAKE, cakeOrder, cakeSource, stallCakes } from './stall-cakes';
+import { CAKE, cakeOrder, cakeSource, hurtCakes, stallCakes } from './stall-cakes';
 
 test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
     expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
@@ -12,6 +12,17 @@ test('an account with the stall level steals its cakes; one below it buys', () =
     expect(cakeSource(99)).toBe('steal');
     expect(cakeSource(5)).toBe('steal');
     expect(cakeSource(4)).toBe('buy');
+});
+
+test('only an account that is hurt or poisoned with no dose takes cakes before a fight', () => {
+    const at = (over: Partial<Parameters<typeof hurtCakes>[0]> = {}) => hurtCakes({ hp: 69, maxHp: 99, poisoned: true, rows: [], ...over });
+    // Hosted run 52670623080 seed 14: 69 of 99, poisoned, no dose and no meal. It met the Dagannoth Mother at 46 and died.
+    expect(at()).toBe(5);
+    expect(at({ rows: [{ id: 179, count: 1 }] })).toBe(0);
+    expect(at({ poisoned: false })).toBe(0);
+    expect(at({ poisoned: false, hp: 40 })).toBe(3);
+    expect(at({ rows: [{ id: 379, count: 3 }] })).toBe(0);
+    expect(at({ rows: [{ id: 2327, count: 1 }] })).toBe(4);
 });
 
 test('a guard who catches the thief costs a walk, not the row', async () => {

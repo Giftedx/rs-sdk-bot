@@ -20,7 +20,7 @@ import { messageTally, questEndTally } from '../../packages/core/src/message-tal
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+import { castable, countAboveKeep, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { fireCast } from '../../packages/workers/src/quest/fire-spells';
 import { castsWithStaff, staffToWield, wornStaffRunes } from '../../packages/workers/src/quest/cast-staff';
@@ -772,6 +772,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
     const EAT_AT = opts.eatAt ?? defaultEatAt;
+    // feedTo lifts the line of the eater for the length of its wait.
+    let feedLine = 0;
     // Preferred food IDs come first; remaining edible foods act as fallback unless strictFood is set or food is empty.
     // quest-sweep marks the preset's edible ingredients on the session (questReserved), and reservedFood adds script reserves.
     const FOOD = resolveQuestFood(opts.food, opts.strictFood);
@@ -997,7 +999,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         else if (sustainAteAt === at) sustainAteAt = -100;
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
-    }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
+    }},{food:FOOD,eatAt:(max:number)=>Math.max(feedLine,typeof EAT_AT==='function'?EAT_AT(max):EAT_AT),reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
     // A give into a full pack drops the rest on the player's tile; talk() and step() take it back (overflow-pickup.ts).
     const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow() });
     let lastHp = hp();
@@ -1116,6 +1118,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // bread the sweep stages (sweep-plan MEALS) count as food even when the quest's list names only fish.
     const meal = () => selectQuestFood(st(), { food: FOOD, eatAt: Number.MAX_SAFE_INTEGER, reserved: reservedNow() });
     const foodLeft = (): boolean => !!meal();
+    // Before a step that can hit hard: eat to `goal` Hitpoints while the pack has food. It costs no tick at or above the goal.
+    const feedTo = async (goal: number, label: string): Promise<void> => {
+        const to = Math.min(goal, maxHp()), from = hp(), at = T(), done = () => stats.died || hp() >= to || !foodLeft();
+        if (done()) return;
+        feedLine = to - 1;
+        try { await waitUntil(s, done, { timeoutTicks: 40, signal: sustain.aborted }); } finally { feedLine = 0; }
+        console.log(`QUEST_FEED ${JSON.stringify({ label, from, to: hp(), goal: to, food: foodLeft(), ticks: T() - at })}`);
+    };
     let retreating = false, lastHitAt = -1;
     // A step whose content takes the bot to low hitpoints with no harm (Koschei in The Fremennik Trials ends at 0 hp
     // and the trial passes) switches the retreat off for its length.
@@ -1179,7 +1189,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return finishRetreat(how);
     };
     // Before a fight the quest script starts: a fight under half the base hitpoints with no food fails the run here,
-    // before the first blow, not at the retreat floor in the fight.
+    // before the first blow, not at the retreat floor in the fight. The staff of a teleport on the way goes back too.
     const fightReady = async (label: string): Promise<void> => {
         await guard(label);
         const refusal = fightRefusal(hp(), maxHp(), foodLeft());
@@ -1187,6 +1197,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         // bot retreats first.
         if (refusal && (pos()?.combat?.inCombat || (lastHitAt >= 0 && T() - lastHitAt <= COMBAT_LOGOUT_TICKS))) await retreat(`${label} (no fight at ${refusal})`);
         if (refusal) await fail(`${label}: no fight at ${refusal}`);
+        await wieldWeaponBack();
     };
     const guard = async (label: string): Promise<void> => {
         if(opts.stop?.())await fail(`stopped during ${label}`);
@@ -1875,6 +1886,13 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         const xp1 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         console.log(`QUEST_TELEPORT ${JSON.stringify({ label, comp, component: componentId(comp), to: { x, z }, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level }, magicXp: xp1 - xp0 })}`);
     };
+    // Casts only with the runes above the quest keep (keepForQuest) and only to a landing nearer to `dest`: a leg that a spare
+    // set shortens. Returns whether the account landed.
+    const spareCast = async (label: string, comp: string, landing: { x: number; z: number }, dest: { x: number; z: number }): Promise<boolean> => {
+        if (!castable(comp, countAboveKeep(cnt, questKeep), wornIds(), magic()) || !canCast(comp) || !nearer(landing, dest)) return false;
+        await teleport(label, comp, landing.x, landing.z, { noWalkFallback: true });
+        return near(landing.x, landing.z, 6);
+    };
     // Opens the shut door on tile (x, z) on the bot's level; nothing if it is open. walkPath does not see every
     // door (a diagonal door, a door the SDK plan never crosses), so a quest names its doors by tile.
     const shutAt = (x: number, z: number): any => findLoc(l => l.x === x && l.z === z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
@@ -1923,7 +1941,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let lastStrikeAt = -Infinity;
     const strikeKit = (): MagicKit | null => {
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
-        return magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, 1);
+        // The runes that the quest keeps for a later step are no ammunition: a Fire Strike at a druid took the mind rune of
+        // the Legends' Quest rune wall.
+        const held = new Map<number, number>();
+        for (const i of [...(st()?.inventory ?? []), ...s.sdk.getEquipment()] as any[]) held.set(i.id, (held.get(i.id) ?? 0) + i.count);
+        return magicKit([...held].map(([id, count]) => ({ id, count: count - (questKeep?.get(id) ?? 0) })).filter(i => i.count > 0), magic, 1);
     };
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         if (isDyingNpc(n)) return;
@@ -2004,8 +2026,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return name;
     };
     const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
-    const protectPrayer = (prayerIndex: number): { release(): void } =>
-        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
+    const protectPrayer = (prayerIndex: number, mode?: 'steady'): { release(): void } =>
+        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex, mode) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => {
@@ -2041,9 +2063,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         s, st, pos, engaged, fighting, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
-        step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
+        step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, spareCast, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
+        feedTo,
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };
 }

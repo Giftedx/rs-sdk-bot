@@ -11,12 +11,18 @@ test('a unit costs at least a tenth of its value and at least 1 coin (shop.rs2 c
 test('the order fails for coins only when the coins held cannot pay the rest at the least price', () => {
     const fire = { count: 331, name: 'Fire rune', atLeast: 298 };
     // 128 more needed at 1 coin or more each.
-    expect(outOfCoinsText(170, fire, 1, 6, 4)).toBe('bought 170 of 331 Fire rune from 1 sellers: out of coins (6 left)');
+    expect(outOfCoinsText(170, fire, 1, 6, 4)).toBe('bought 170 of 331 Fire rune from 1 sellers: out of coins (6 left), missing 995:3078');
     expect(outOfCoinsText(170, fire, 1, 128, 4)).toBeNull();
     expect(outOfCoinsText(298, fire, 1, 0, 4)).toBeNull();
     // 30 Death runes short at 3 coins or more each: 100 coins can still pay.
     expect(outOfCoinsText(30, { count: 60, name: 'Death rune' }, 1, 100, 30)).toBeNull();
-    expect(outOfCoinsText(30, { count: 60, name: 'Death rune' }, 1, 89, 30)).toBe('bought 30 of 60 Death rune from 1 sellers: out of coins (89 left)');
+    // Horror from the Deep stopped with 24 of 38 chaos runes and 85 coins at a shelf that asked 90 for each of its 56 runes.
+    const chaos = { count: 38, name: 'Chaos rune' };
+    expect(outOfCoinsText(24, chaos, 1, 85, 15, 56)).toBe('bought 24 of 38 Chaos rune from 1 sellers: out of coins (85 left), missing 995:1345');
+    // An empty shelf is a stock wait, and coins for one more unit are no want of coins.
+    expect(outOfCoinsText(24, chaos, 1, 85, 15, 0)).toBeNull();
+    expect(outOfCoinsText(24, chaos, 1, 90, 15, 56)).toBeNull();
+    expect(outOfCoinsText(30, { count: 60, name: 'Death rune' }, 1, 89, 30)).toBe('bought 30 of 60 Death rune from 1 sellers: out of coins (89 left), missing 995:5489');
 });
 
 // A shop with stock left sells part of the order for the last coins; the other sellers in range are not walked to.
@@ -78,7 +84,7 @@ test('buyFromShops walks to no other seller when the coins run out at a stocked 
                 { npc: 'Aubury', npcId: 553, tile: { x: 3253, z: 3402, level: 0 } },
             ],
         }], false, undefined, undefined, { x: 3012, z: 3259, level: 0 });
-        expect(err).toBe('bought 170 of 331 Fire rune from 1 sellers: out of coins (6 left)');
+        expect(err).toBe('bought 170 of 331 Fire rune from 1 sellers: out of coins (6 left), missing 995:3078');
         expect(opens).toBe(1);
         expect(buys).toBe(1);
         expect(walks).toBe(0);

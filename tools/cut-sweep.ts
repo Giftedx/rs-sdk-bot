@@ -29,8 +29,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:
 import { join, resolve } from 'node:path';
 import type { CutCrash, Danger } from '../scripts/measure/cut-row';
 import { encodeGoods, goodsId, liveStagesOf } from '../scripts/measure/live-goods';
-import { unsavedSeeds } from '../scripts/measure/route-probe';
-import { accountRunTitle, ghRunWaits, pickDispatchedRun, repoSlug, waitForRuns } from './hosted-route';
+import { unsavedSeeds, wrongOrder } from '../scripts/measure/route-probe';
+import { accountRunTitle, ghRunWaits, pickDispatchedRun, planLogins, repoSlug, savedRun, waitForRuns } from './hosted-route';
 
 const root = resolve(import.meta.dir, '..');
 const ROUTE = 'ironman-plan-stages';
@@ -318,8 +318,12 @@ async function main(): Promise<number> {
         const playable = rows.filter(word => cuts.some(c => c.row === rowOf(word)));
         const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: [...(live ? LIVE_SETS : ['IRONMAN_ELIGIBLE=1']), ...more], ...(live ? { live } : {}), ...(alone ? { alone } : {}) });
         parseSweepArgs(route_args);
-        const unsaved = unsavedSeeds(hydrate, seeds, JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${hydrate}/artifacts?per_page=100`])).artifacts);
+        const { artifacts } = JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${hydrate}/artifacts?per_page=100`]));
+        const unsaved = unsavedSeeds(hydrate, seeds, artifacts);
         if (unsaved) throw Error(unsaved);
+        const saved = savedRun(repo(), hydrate, seeds.split(',')[0]!, artifacts);
+        const wrong = saved && wrongOrder(hydrate, saved, planLogins(await import('../scripts/measure/route-cases')), playable.map(rowOf), account);
+        if (wrong) throw Error(wrong);
         const since = Date.now() - 5_000, title = accountRunTitle(ROUTE, seeds, route_args).trim();
         gh(['api', '-X', 'POST', `repos/${repo()}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${ROUTE}`, '-f', `inputs[bench_seeds]=${seeds}`,
             '-f', `inputs[route_args]=${route_args}`, '-f', `inputs[plan_account]=${account}`]);

@@ -41,7 +41,7 @@ and QP gates fix the order. Class: the size class for the tick estimate of the `
 | Quest (constant) | QP (line) | Planner row | Requirements (skills, quests, QP) | Combat | Class |
 |---|---|---|---|---|---|
 | Fight Arena (`arena`) | 2 (72) | `rival-fight-arena` (qp 0), MEASURED 628-637 (`research/quest-plan.md` 1m) | none found | level 137 enemy (`quest_arena/scripts/arena_journal.rs2:8`); Fire Wave under Protect from Melee, 0 damage | - |
-| Merlin's Crystal (`arthur`) | 6 (73) | `merlin` | none found | level 39 (`quest_arthur/scripts/arthur_journal.rs2:10`) | - |
+| Merlin's Crystal (`arthur`) | 6 (73) | `merlin` | one bread; the vial stop of Jungle Potion buys it (`extra:jungle-shilo-loaf`). MEASURED with the bread 732-752 ticks, without it 854-897, 3 seeds (hosted run 52671072967; cases `extra:sweep-merlin-camelot-laws-8`, `extra:sweep-merlin-camelot-laws-8-loaf`, `extra:sweep-merlin-camelot-laws-30`, `extra:sweep-merlin-camelot-laws-30-loaf`) | level 39 (`quest_arthur/scripts/arthur_journal.rs2:10`) | - |
 | Witch's House (`ball`) | 4 (74) | `witch` | none found | level 53 (`quest_ball/scripts/ball_journal.rs2:7`) | - |
 | Biohazard (`biohazard`) | 3 (75) | rest | Plague City (OSRS; `quest_elena/scripts/mud_patch.rs2:15` reads `%biohazard`); a teleport destroys the plague sample (`skill_magic/scripts/spells/teleport.rs2:94-97`); MEASURED 1,655-1,672 ticks in row `quests-medium` | none found | L |
 | Shield of Arrav (`blackarmgang`) | 1 (76) | rest | one gang only (`general/scripts/quests.rs2:170`); a second account in the other gang (rev 289 code, see "Shield of Arrav as a pair"); MEASURED 234-237 ticks in row `quest-arrav` | Jonny the Beard, weaponsmaster (helper) | M |
@@ -99,7 +99,7 @@ and QP gates fix the order. Class: the size class for the tick estimate of the `
 | Lost City (`zanaris`) | 3 (128) | rest | Woodcutting 36, Crafting 31 (`quest_zanaris/scripts/quest_zanaris.rs2:37,78`) | level 101 spirit without weapons (`zanaris_journal.rs2:20`) | M |
 | Shilo Village (`zombiequeen`) | 2 (129) | rest | Jungle Potion (`quest_zombiequeen/scripts/mosol_rei.rs2:2`), Crafting 20, Agility 32 (`zombiequeen_journal.rs2:23-26`); MEASURED 2,133-2,478 ticks in row `quests-long` | level 86 (`:27`) | L |
 | Troll Stronghold (`troll`) | 1 (130) | rest | Death Plateau (`quest_death/scripts/death_ig_commander.rs2:5-9` offers the troll talk only at `%death_equiproom` 80), Agility 15 (`quest_troll/scripts/quest_troll.rs2:7`), worn climbing boots (`:8-11`, `quest_death/scripts/quest_death.rs2:159-176`), Thieving 30 (`troll_stronghold_camp_guard.rs2:46`); MEASURED 788-847 ticks in row `quests-long` | level 101 Dad, level 113 general (`pack` combat; `troll_journal.rs2:5`) | L |
-| Troll Romance (`troll_love`) | 2 (131) | rest | Death Plateau, Troll Stronghold, Agility 28 (`quest_troll_love/scripts/troll_love_journal.rs2:12-22`); MEASURED 1,084-1,138 ticks in row `quests-long` | level 113 troll (`:26`) | L |
+| Troll Romance (`troll_love`) | 2 (131) | rest | Death Plateau, Troll Stronghold, Agility 28 (`quest_troll_love/scripts/troll_love_journal.rs2:12-22`); MEASURED 1,084-1,138 ticks in row `quests-long`; from Arrg on with 65 of 99 Hitpoints and no meal: 908-943 ticks on 3 seeds (`extra:trolllove-arrg-no-meal`, hosted run 52669149454) | level 113 troll (`:26`) | L |
 | Tai Bwo Wannai Trio (`tbwt`) | 2 (132) | rest | Jungle Potion (`areas/area_karamja/scripts/tbwt_timfraku.rs2:51`), Cooking 30, Agility 15, Fishing 5 (`quest_tbwt/scripts/tbwt_journal.rs2:11-13`) | level 48 jogres (`:15`) | XL |
 | Regicide (`regicide`) | 3 (133) | rest | Underground Pass (`quest_regicide/scripts/regicide_kings_messenger.rs2:2`), Agility 56, Crafting 10 (`quest_regicide.rs2:404,674`) | none found; MEASURED 3,525-3,592 ticks in row `quests-long` | XL |
 | Eadgar's Ruse (`eadgar`) | 1 (134) | rest | Druidic Ritual, Death Plateau, Troll Stronghold, Herblore 31 (`areas/area_taverly/scripts/sanfew.rs2:102-103`); Eadgar freed in Troll Stronghold for his cave top (`quest_troll/scripts/quest_troll.rs2:129-131`); the parrot, robe, thistle, potion, fake man, key and goutweed are untradeable (`quest_eadgar/configs/quest_eadgar.obj`); MEASURED 2,091-2,175 ticks in row `quests-long` | none found | L |
@@ -1467,6 +1467,8 @@ was faster than ours); QP at end 145; Quest Points WIN at 102,075 / 130,441 -> 1
 0-5; Orbon's suit for 100 coins (`doctor_orbon.rs2:135-162`), both pieces worn 5-14; the walk to the pen gate (103
 tiles round Orbon's house) 14-71; the cattle prod from the pen floor (2604,3357), out, the prod wielded 71-94; the 4
 sheep 94-603; the 4 bones into the furnace 603-627; Halgrive queues the completion (`:68-75`) 627-684.
+The suit puts the worn armour into the pack. A full pack has then no slot for the cattle prod or the bones, so the run eats
+or drops food before each pickup (`extra:sweep-sheepherder-full-pack`, `extra:sweep-sheepherder-full-pack-prod`).
 Each sheep: a dash to its spawn, prods to the gate zone (2592-2594,3360-3363), one more prod there and it jumps the
 gate (`diseased_sheep.rs2:81-101`); in through the gate, the feed on it (it dies and drops its bones, `:139-164`), the
 bones picked up, out. Herd ticks per sheep at seeds 7-12: 95-131 (sheep 1), 61-95 (2), 91-111 (4), 118-153 (3), for
@@ -2211,3 +2213,42 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 **Claim:** the Slagilith needs the Smash style of a pickaxe. Its Crush defence is 5 and its Stab defence is 50 (`quest_favour.npc`). The server drops a style click while the scroll holds the player, so the script sets the style before the scroll and again in the fight. With Spike, 0 prayer points and no meal, 105 ticks took 78 hitpoints and left the Slagilith 2 of 60 (MEASURED live, one run). With the altar of the Ardougne church, meals from the north bank and Smash, the errand from Varrock at 22 hitpoints takes 172, 186 and 201 ticks and the fight costs no hitpoints. The gang of Hammerspike costs at most 11 hitpoints without prayer. Evidence: `extra:favour-resume-150-hurt`, `extra:favour-fight-again`, `extra:favour-gang-bare` (hosted run 52619364107) and `extra:favour-full-bare` (52618895454), seeds 7, 8, 9.
 
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
+
+### Roving Elves
+
+**Claim:** from Varrock with its kit in the bank, the quest takes 1,735, 1,763 and 1,700 logged-in ticks and one relog (MEASURED practice, seeds 7, 8, 9). From the end of Regicide it takes 1,759, 1,740 and 1,776. Conditions: the skills and goods of a late Iron Man account and five law runes. The two elves are at their camp for only a part of a cycle of 1,000 ticks. The script learns the phase from what it sees, and it waits offline when the wait is longer than 15 ticks. Evidence: `extra:roving-full` and `extra:roving-early`, hosted run 52649864696.
+
+**Claim:** five law runes at the bank pay for every cast: two Ardougne Teleports and one Lumbridge Teleport out of Tirannwn. With three the script casts Camelot Teleport twice instead, and the quest takes 1,931, 1,902 and 1,854 ticks from Uzer, the way to the bank included. With none it walks to the gate of Arandar and takes 2,540, 2,623 and 2,611. A visit to the Magic Guild takes about 310. The trips of the script reserve the laws, because the router spends them on a shorter way: from the Camelot landing it cast Ardougne Teleport, and two later exits went on foot (2,371, 2,359 and 2,374). Evidence: `extra:roving-few-laws` and `extra:roving-no-laws`, hosted run 52649864696, and run 52649033365 without the reserve, seeds 7, 8, 9.
+
+**Claim:** the way out of the waterfall is the barrel. It lands on 2527,3413, 188 tiles from the gate of Arandar. The landing of Ardougne Teleport is 311 tiles from it. The rest of the quest from the ledge takes 484 to 485 ticks with the barrel and 524 to 525 with the teleport. Evidence: `extra:roving-resume-ledge`, hosted runs 52644050771 and 52642908803.
+
+**Claim:** the tomb of Glarial admits no weapon, armour or rune. The script banks them, puts the runes for the way out on the ground at the tombstone, and fights the guardian with bare hands, Protect from Melee and food. The reward is 1 Quest Point, 250,000 Strength XP and a crystal bow or shield.
+
+**Claim:** a lost pebble comes back from Golrie. After Islwyn's word the ladder in the maze leads to his second cellar, where he stands on 2579,4451 (`roving_golrie.rs2`). Evidence: `extra:roving-lost-pebble`, hosted run 52644913199, 3 of 3.
+
+**Gap:** no live run. The Strength XP moves no board of the route, because the quest needs Regicide and Strength is at 99 long before it.
+
+### The Golem
+
+**Claim:** the quest takes 904, 904 and 902 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, the pestle and a vial in the bank, the runes of three city teleports. It gives 1 Quest Point, 25,000 Crafting XP and 25,000 Thieving XP at the rate of the server. Evidence: bench case `extra:golem-full`, hosted run 52640764624.
+
+- A start in the middle goes on without a second purchase: `extra:golem-resume-elissa` (531, 530, 523), `extra:golem-resume-turn` (61, 62, 63) and `extra:golem-resume-lost`, which has no quest item left (320, 317, 317).
+- One way south gives all goods: papyrus from Ali Morrisane, jugs of water and passes from Shantay, clay from the mine at 3418,3164 and the feather from the phoenix at 3414,3156.
+- The desert heat empties one jug at each end of its timer, so the script buys two more jugs than it has clay to wet.
+- With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
+
+**Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
+
+### The Feud
+
+**Claim:** the quest takes 936, 993 and 1,057 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, coins and leather gloves in the bank, the runes of two Lumbridge Teleports. It gives 1 Quest Point and 375,000 Thieving XP at the rate of the server. Evidence: bench case `extra:feud-full`, hosted run 52650142009.
+
+- A start in the middle goes on without a second purchase: `extra:feud-resume-join` (647, 678, 628), `extra:feud-resume-lost` (415, 416, 402) and `extra:feud-resume-fight` (199, 224, 210). `extra:feud-resume-bare` has no disguise and gets a new one (730, 709, 710).
+- An account with 47 hitpoints, no prayer point and no food also finishes. At the start it prays at the altar nearest to its way (in Lumbridge after a cast) and takes meals from the chest of Shantay: `extra:feud-weak` (971, 1,042, 1,060). Before a fight it goes back for them, and it refuses the fight if it is still too weak: `extra:feud-resume-weak` (418, 416, 412).
+- Protect from Melee stays on in both fights. The prayer guard of PR 3863 lets a blow under a tenth of the hitpoints through, and the Tough Guy hits 7 at most. Six rows with the prayer on took 4,404 ticks in the mean (52650150110, 52650153085), six with the guard alone 4,402 (52649179710, 52649182926). The lowest hitpoints in the quest were 92 against 67, and an altar on the way to Ardougne gave the points back.
+- The blackjack blow fails when an npc within five tiles of the villager sees it (`knock_out_seen` in blackjack.rs2), so the script takes a villager without a witness in his line of sight. This step took 44 to 140 ticks in six runs of the last quest row.
+- The late quests end the last row of an order that closes a board (`lateQuestRow` in `ironman-schedule.ts`), because the board score counts Quest Points at 147. For Haggisnt it is `qp-fenkenstrain`, and for HardRockCafe `slayer-99`.
+- The quest comes before Roving Elves in one row. Roving Elves leaves about 50 hitpoints and no prayer point. With the reverse order one of three runs failed in the first fight (52647030908, seed 7).
+- One trip for The Feud and The Golem does not pay: the row took 2,424, 2,481 and 2,504 ticks with it (52645048366) and 2,519, 2,502 and 2,403 ticks with two trips (52645045218).
+
+**Gap:** no live account played it. A closed curtain stops the short walk of the SDK (`PASSAGE_LOC_RE` in `sdk/actions-helpers.ts`), so the script plans around the one at 3345,2955.

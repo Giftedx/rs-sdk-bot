@@ -3,7 +3,8 @@
 // 800 ticks (ardougne_east.inv [bakery] stock2=cake,3,800), and live HaggisIron found it at 0 for 15 and waited offline
 // 2400 ticks. An account below Thieving 5 buys them. A steal locks the Baker's shop for 1,500 logged-in ticks, so no
 // buy follows a steal.
-// Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6]   Env: CAP (default 1200 ticks).
+// With `hurt` it steals only what the account lacks for the next fight (hurtCakes), and nothing for a healthy one.
+// Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6] [hurt]   Env: CAP (default 1200 ticks).
 import { getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { leaveCombat } from '../../packages/core/src/combat-end';
@@ -12,11 +13,22 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { walk } from './smith-unlock';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { ANTIPOISON_IDS, sessionPoisoned } from '../../packages/core/src/sustain';
+import { ENTRY_HP, mealHp } from '../../packages/workers/src/quest/entry-check';
 
 export const CAKE = 1891;
 const CAKES = [1891, 1893, 1895];
 const STALL_THIEVING = 5;
 const cakes = (s: Session) => countWhere(s.sdk.getInventory(), i => CAKES.includes(i.id));
+
+const CAKE_HP = 12, SMALL_LACK_HP = 20, SPIDER_POISON_HP = 45;
+/** The cakes that lift the account to three quarters of its Hitpoints, above the poison that no dose ends. A small lack is no
+ *  reason for the walk: Horror from the Deep passed from 60 to 69 of 99 with no poison in five whole routes. */
+export function hurtCakes(o: { hp: number; maxHp: number; poisoned: boolean; rows: readonly { id: number; count: number }[] }): number {
+    const bare = o.poisoned && !ANTIPOISON_IDS.some(id => countById(o.rows, id) > 0);
+    const lack = Math.ceil(o.maxHp * ENTRY_HP) + (bare ? SPIDER_POISON_HP : 0) - o.hp - mealHp(o.rows);
+    return lack <= SMALL_LACK_HP ? 0 : Math.ceil(lack / CAKE_HP);
+}
 
 export const cakeSource = (thieving: number): 'buy' | 'steal' => (thieving >= STALL_THIEVING ? 'steal' : 'buy');
 
@@ -81,14 +93,16 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
 
 
 if (import.meta.main) {
-    const [name, count = '6'] = process.argv.slice(2);
+    const [name, count = '6', mode] = process.argv.slice(2);
     if (!name) {
-        console.error('RESULT fail stall-cakes usage: stall-cakes <account> [cakes]');
+        console.error('RESULT fail stall-cakes usage: stall-cakes <account> [cakes] [hurt]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
-        const receipt = await stallCakes(s, Number(count), Number(process.env.CAP ?? 1200));
+        const hp = s.sdk.getSkill('Hitpoints'), poisoned = sessionPoisoned(s.sdk, s.tick());
+        const want = mode === 'hurt' ? Math.min(Number(count), hurtCakes({ hp: hp?.level ?? 10, maxHp: hp?.baseLevel ?? 10, poisoned, rows: [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])] })) : Number(count);
+        const receipt = { ...(await stallCakes(s, want, Number(process.env.CAP ?? 1200))), ...(mode === 'hurt' ? { hp: hp?.level, poisoned } : {}) };
         const ok = await settle([s], true, `stall-cakes ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} stall-cakes ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

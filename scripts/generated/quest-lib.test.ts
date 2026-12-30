@@ -2804,6 +2804,15 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  equipment = []; inventory = [bow, arrows]; sent.length = 0;
  await q.attackNpc(ghast);
  expect(sent[0]).toBe('equip 841');
+ // A strike takes no rune that the quest keeps for a later step: with the mind rune kept, the blow is the weapon's.
+ const runes = [{ id: 558, count: 1, slot: 0 }, { id: 554, count: 4, slot: 1 }, { id: 556, count: 12, slot: 2 }];
+ combat = { inCombat: false }; equipment = [worn]; inventory = runes; sent.length = 0; tick += 10;
+ q.keepForQuest(new Map([[558, 1]]));
+ await q.attackNpc(ghast);
+ expect(sent).toEqual(['interactNpc 2']);
+ q.keepForQuest(); sent.length = 0;
+ await q.attackNpc(ghast);
+ expect(sent).toEqual(['spellOnNpc undefined']);
  // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
  combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
  for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {

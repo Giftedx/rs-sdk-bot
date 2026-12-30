@@ -247,7 +247,7 @@ throughput per 3-tick cycle, so it pays only when the main account must train bo
 | Technique | Rev 289 | Status |
 |---|---|---|
 | Bones on an altar (gilded altar, POH) | POH came in 2006. The only altar script restores points (`c/skill_prayer/scripts/altar.rs2:1-20`) | **no** |
-| Ectofuntus | no `ectofuntus` script; Ghosts Ahoy is not in `c/quests/` | **no** |
+| Ectofuntus | `c/areas/area_port_phasmatys/scripts/`: four times the XP of the burial, no quest, level or toll for the temple; 12 worships before a talk to a disciple (`scripts/route/ectofuntus.ts`) | **yes** |
 | Bury bones | `bury_bone.rs2:10-15`: `p_delay(0)`, so 2 ticks per bone. Dragon bones 72 XP (`configs/bones.obj:82`) | code: 36 XP per tick (900 at x25) |
 | Prayer flicking | No gain: each active prayer drains on every tick, also on the tick that turns it on (`skill_prayer/scripts/prayer.rs2:33-36`) | code (`research/tricks-plan.md`) |
 | Quest XP | Holy Grail and other quests (`research/quest-xp.md`) | code |
@@ -412,8 +412,8 @@ Tick savings are rough estimates from the rates above and the leader ticks in `r
 
 Also: instant actions before a cast in the same tick (section 9.3), battlestaves and gems at 5 per tick (section 5).
 
-Negative findings that save wasted effort: no 1-tick karambwan (cooking is fixed at 3 ticks per item), no bone altar
-or Ectofuntus, no pouches or Abyss, no firemaking faster than 4 ticks per log, Arena tickets cannot be traded, and no
+Negative findings that save wasted effort: no 1-tick karambwan (cooking is fixed at 3 ticks per item), no bone altar,
+no pouches or Abyss, no firemaking faster than 4 ticks per log, Arena tickets cannot be traded, and no
 NPC gives bonus combat XP.
 
 ---

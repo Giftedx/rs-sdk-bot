@@ -5,6 +5,7 @@
 //   craft knowledge/skills.json: a skill action that outputs the item
 //   drop  knowledge/drops.json: an NPC drop table that holds the item
 //   clue  knowledge/gear-sources.json clue: a clue scroll reward proc
+//   chest knowledge/gear-sources.json chest: a piece of the Barrows chest; no worker opens it, so it makes a goal, not a want
 //   ge    the market ask of .practice/market-all.json (scripts/market-cache.ts marketQuotes), only with a seller and an
 //         ask within GEAR_ASK_LIMIT times the item's content value
 // An item with none of these is not a want.
@@ -30,9 +31,10 @@ export type GearSource =
     | { kind: 'craft'; skill: string; level: number; inputs: string[] }
     | { kind: 'drop'; npc: string; chance: number }
     | { kind: 'clue'; tier: string; src: string }
+    | { kind: 'chest'; place: string; chance: number; src: string }
     | { kind: 'ge'; ask: number; sell: number };
 export type GearSourceKind = GearSource['kind'];
-export const GEAR_SOURCE_KINDS: readonly GearSourceKind[] = ['shop', 'npc', 'quest', 'craft', 'drop', 'clue', 'ge'];
+export const GEAR_SOURCE_KINDS: readonly GearSourceKind[] = ['shop', 'npc', 'quest', 'craft', 'drop', 'clue', 'chest', 'ge'];
 
 export type MarketAsks = Readonly<Record<number, { ask: number | null; sell: number; trades?: number } | undefined>>;
 
@@ -64,6 +66,7 @@ let tables: {
     npcById: Map<number, GearSources['npc'][number][]>;
     questById: Map<number, GearSources['quest'][number]>;
     clueById: Map<number, GearSources['clue'][number]>;
+    chestById: Map<number, GearSources['chest'][number]>;
     craft: Map<string, SkillRow[]>;
     bestDrop: Map<string, { npc: string; chance: number }>;
     shopTiles: Map<string, Tile[]>;
@@ -88,6 +91,7 @@ function load() {
     for (const q of sources.quest) if (!questById.has(q.id)) questById.set(q.id, q);
     const clueById = new Map<number, GearSources['clue'][number]>();
     for (const c of sources.clue) if (!clueById.has(c.id)) clueById.set(c.id, c);
+    const chestById = new Map(sources.chest.map(c => [c.id, c] as const));
     const craft = new Map<string, SkillRow[]>();
     for (const r of JSON.parse(readFileSync(KNOWLEDGE_FILES.skills, 'utf8')) as SkillRow[]) for (const o of r.outputs) {
         let list = craft.get(o);
@@ -112,7 +116,7 @@ function load() {
         if (!list) { list = []; shopTiles.set(n.shop, list); }
         list.push(...n.spawns);
     }
-    return tables = { sources, npcById, questById, clueById, craft, bestDrop, shopTiles };
+    return tables = { sources, npcById, questById, clueById, chestById, craft, bestDrop, shopTiles };
 }
 
 const distance = (from: { x: number; z: number } | null | undefined, tiles: readonly Tile[] | undefined): { tile: Tile; distance: number } | undefined => {
@@ -142,7 +146,7 @@ export function sourceCost(item: Gear, s: GearSource): number {
         case 'ge': return s.ask;
         case 'craft': return value;
         case 'clue': return value * CLUE_SOURCE_COST_FACTOR;
-        case 'drop': return value * Math.min(DROP_SOURCE_MAX_FACTOR, 1 / Math.max(s.chance, 1 / DROP_SOURCE_MAX_FACTOR));
+        case 'drop': case 'chest': return value * Math.min(DROP_SOURCE_MAX_FACTOR, 1 / Math.max(s.chance, 1 / DROP_SOURCE_MAX_FACTOR));
         case 'quest': return QUEST_SOURCE_COST + value;
     }
 }
@@ -174,10 +178,16 @@ export function gearSources(item: Gear, ctx: SourceContext): GearSource[] {
     if (drop) out.push({ kind: 'drop', npc: drop.npc.replace(/^_/, ''), chance: drop.chance });
     const clue = t.clueById.get(item.id);
     if (clue) out.push({ kind: 'clue', tier: clue.tier, src: clue.src });
+    const chest = t.chestById.get(item.id);
+    if (chest) out.push({ kind: 'chest', place: chest.place, chance: chest.chance, src: chest.src });
     const q = ctx.market?.[item.id], ask = obtainableAsk(item, q);
     if (ask !== null) out.push({ kind: 'ge', ask, sell: q!.sell });
     return out.sort((a, b) => sourceCost(item, a) - sourceCost(item, b) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
 }
+
+/** Every source kind of the item, whatever the account has: every quest done, every shop open, no market. */
+export const everyGearSource = (item: Gear, openShops: SourceContext['openShops']): GearSource[] =>
+    gearSources(item, { skills: {}, done: { has: () => true } as unknown as ReadonlySet<string>, openShops });
 
 /** The value of a gain at a price: the gain, halved for each GEAR_COST_SCALE coins. */
 export const valueOf = (gain: number, cost: number): number => gain / (1 + cost / GEAR_COST_SCALE);

@@ -25,7 +25,7 @@ import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
-import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, waitOfflineText } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, restockWait, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
@@ -84,6 +84,7 @@ import {
 import {
     bankCounts,
     buyFromNpcShop,
+    lookAtNpcShop,
     buyVialsOfWaterWithFallback,
     emptyVialsToFill,
     closeBankChecked,
@@ -642,6 +643,11 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
 }
+/** Mage_arena.inv: `stock7=naturerune,250,300` and `stock9=lawrune,250,300` give one of each in this many ticks. */
+const LUNDAIL_RESTOCK_TICKS = 300;
+/** The logged-out wait in the cellar for the laws below `min`, or 0. No Wilderness zone holds the cellar, so no player attacks there. */
+export const lundailLawWait = (owned: number, min: number | undefined): number =>
+    Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_RESTOCK_TICKS);
 /** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
 export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
 /** The most a shop asks for a unit, in item costs (shop.rs2 calc_shop_value). */
@@ -983,7 +989,15 @@ export interface AcquireLundailOptions {
     onGundaiBanked?: (info: { bank: Record<number, number>; alchCasts: number; naturesBought: number }) => void;
     /** Laps of the Wilderness Agility course on the way out. */
     laps?: WildLaps;
+    /** The fewest laws to leave with. A shelf that gives fewer gets one logged-out wait: a trip that starts in the cellar goes on with what it finds. */
+    minLaws?: number;
+    /** With selfFundAlch: the most ticks to wait logged out in the cellar for the natures that the shelf lacks. The laws come back in the same wait. */
+    natureWait?: number;
+    /** The trip opens the shop, prints its shelf, buys nothing and leaves. */
+    look?: (shelf: { id: number; count: number }[]) => void;
 }
+/** A cast more costs each open board 5 ticks, and a wait costs a login: fewer natures than these do not pay for one. */
+const NATURE_WAIT_LEAST = 5;
 
 /** The meals to take from `bank` for the laps, beyond those in the pack. */
 export function lapMealTake(laps: number, pack: readonly { id: number; count?: number }[], bank: Readonly<Record<number, number>>): { id: number; amount: number }[] {
@@ -1026,7 +1040,7 @@ export async function acquireCosmicRunes(
 ): Promise<void> {
     const exitLaws = lundailExitLaws(cellarTeleportKnown(q), !!opts.laps);
     const extraShort: { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = lundailExitWaters(extra.filter((e) => e.short > 0), exitLaws);
-    const wants = needCosmic > 0 || needLaw > 0 || extra.some((e) => e.short > 0) || (opts.laps?.left(2) ?? 0) > 0;
+    const wants = !!opts.look || needCosmic > 0 || needLaw > 0 || extra.some((e) => e.short > 0) || (opts.laps?.left(2) ?? 0) > 0;
     const here = inLundailCellar(q.pos());
     if (!wants && !here) return;
     const slash = lundailSlashSource(bank, wornIds(q), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
@@ -1116,6 +1130,7 @@ export async function acquireCosmicRunes(
         const { heldAlchRecipe, itemMagicRecipe, runItemMagic } = await import('../bank-artisan/magic');
         const { certId } = await import('../../../core/src/obj-pack');
         let naturesBought = 0;
+        let firstStock: number | undefined, stock = 0;
         let alchCasts = 0;
         const magicLvl = () => q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const castNatures = async () => {
@@ -1158,12 +1173,17 @@ export async function acquireCosmicRunes(
             try {
                 const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
                 const natRow = shopItems.find((si) => si.id === NATURE_RUNE || /^nature rune$/i.test(si.name ?? ''));
+                stock = natRow?.count ?? 0;
+                firstStock ??= stock;
+                // A rune or two came back during the casts: they wait with the rest.
+                if (opts.natureWait && round && stock < NATURE_WAIT_LEAST && selfFund.totalNatures - naturesBought >= NATURE_WAIT_LEAST) break;
                 const chunk = natRow ? lundailMaxAffordableNatures(q.cnt(995), natRow.count, selfFund.totalNatures - naturesBought) : 0;
                 if (chunk > 0) {
                     const before = q.cnt(NATURE_RUNE);
                     await q.s.bot.buyFromShop(/^nature rune$/i, chunk);
                     await q.waitUntil(() => q.cnt(NATURE_RUNE) > before, 6);
                     boughtNow = q.cnt(NATURE_RUNE) - before;
+                    stock -= boughtNow;
                 }
             } finally {
                 if (q.st()?.shop?.isOpen) {
@@ -1175,6 +1195,10 @@ export async function acquireCosmicRunes(
             naturesBought += boughtNow;
             await castNatures();
         }
+        const missing = magicLvl() < selfFund.toLevel && stock < NATURE_WAIT_LEAST && firstStock !== undefined ? selfFund.totalNatures - naturesBought : 0;
+        const wait = opts.natureWait && missing >= NATURE_WAIT_LEAST
+            ? restockWait(`${q.s.name}:lundail-natures`, { missing, found: firstStock!, left: Math.max(0, stock), every: LUNDAIL_RESTOCK_TICKS, maxTicks: opts.natureWait }) : 0;
+        if (wait) await q.fail(`Lundail's nature shelf is drained: found ${firstStock}, ${missing} missing after ${alchCasts} casts (${waitRestockText(wait)})`);
         console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
         await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
         // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
@@ -1188,7 +1212,11 @@ export async function acquireCosmicRunes(
         opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts, naturesBought });
     } else if (wants) {
         await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
-        await buyRunes(extraShort);
+        if (opts.look) opts.look(await lookAtNpcShop(q, /^lundail$/i));
+        else await buyRunes(extraShort);
+        const laws = Math.max(0, (bank[LEGENDS_ITEMS.law] ?? 0) - (useArdyTele ? 2 : 0)) + q.cnt(LEGENDS_ITEMS.law);
+        const wait = here ? 0 : lundailLawWait(laws, opts.minLaws);
+        if (wait) await q.fail(`Lundail's law shelf is drained: ${laws} laws of ${opts.minLaws} (${waitOfflineText(wait)})`);
         if (opts.laps) {
             // A death on the course loses what the pack holds.
             await openGundaiBank(q);
@@ -1695,12 +1723,24 @@ export const campReservedSlots = (wantedDrops: number, wornItems: number) => Mat
 
 export type CampEnd = 'done' | 'deadline' | CampLeave;
 
+/** The camp fights with the weapon. The runes for the cave wall stay in the pack: the quest attack casts a strike when the
+ *  pack holds its runes. */
+async function farmCampDrops(...args: Parameters<typeof runCampDrops>): Promise<CampEnd> {
+    const [q] = args, kept = q.keptForQuest?.();
+    q.keepForQuest?.(LEGENDS_RUNE_WALL);
+    try {
+        return await runCampDrops(...args);
+    } finally {
+        q.keepForQuest?.(kept);
+    }
+}
+
 /**
  * Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes. A refused attack ("Someone
  * else is fighting that.") blocks the clicked NPC (druid-loop-steps.ts druidRefusalStep). When campLeaveReason gives a
  * reason that `leave` accepts, the camp ends with that reason, before the live watch sees an idle stall.
  */
-async function farmCampDrops(
+async function runCampDrops(
     q: QuestPrepHandle,
     camp: DropCamp,
     dropIds: readonly number[],
@@ -2672,7 +2712,7 @@ export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSum
         if (remaining > 0) await q.waitTicks(remaining);
         plan = summonPrayer(q, fight);
     }
-    if (points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
+    if (!plan.after && points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
 }
 
 export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
@@ -2838,15 +2878,6 @@ export async function leaveKaramjaForAltar(
 }
 
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
-    const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
-    if (pot !== undefined) {
-        const slot = q.slot(pot);
-        if (slot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'drink prayer' });
-            await q.waitTicks(2);
-            return;
-        }
-    }
     await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 

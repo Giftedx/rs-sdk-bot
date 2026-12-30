@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, castMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -112,8 +112,18 @@ test('an account that can fish sharks makes the trip for the Treus fight only, n
     expect(prep(15, [], false).needFallbackSharks).toBe(true);
     expect(prep(13, [], true).needFallbackSharks).toBe(true);
     // Shades of Mort'ton and In Search of the Myreque are open, the Haunted Mine is done.
-    expect(prep(5, ['haunted mine'], true).needFallbackSharks).toBe(false);
-    expect(prep(4, ['haunted mine'], true).needFallbackSharks).toBe(true);
+    expect(prep(2, ['haunted mine'], true).needFallbackSharks).toBe(false);
+    expect(prep(1, ['haunted mine'], true).needFallbackSharks).toBe(true);
+});
+
+test('trout and cakes are spare meals of an account that can fish sharks, because the sweep stages them', () => {
+    const done = new Set(['haunted mine']);
+    // The bank before Priest in Peril of the whole route 52664401271, seed 7, without its sharks: the trip took about 675 ticks.
+    const bank = (stock: Record<number, number>) => (id: number) => stock[id] ?? 0;
+    expect(planMorytaniaPrep(bank({ 1891: 11, 1895: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(bank({ 333: 1, 2309: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(bank({ 333: 1 }), 99, 99, done, true).needFallbackSharks).toBe(true);
+    expect(planMorytaniaPrep(bank({ 333: 10, 1891: 3 }), 99, 99, done, false).needFallbackSharks).toBe(true);
 });
 
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
@@ -470,6 +480,25 @@ test('canCastMorytaniaTeleport recognizes a worn Staff of fire for Varrock Telep
     expect(canCastMorytaniaTeleport('varrock', 24, runes({ 563: 1, 556: 3 }), [1387])).toBe(false);
     expect(canCastMorytaniaTeleport('varrock', 99, runes({ 556: 176 }), [1387])).toBe(false);
     expect(canCastMorytaniaTeleport('varrock', 99, runes({ 563: 1, 556: 2 }), [1387])).toBe(false);
+});
+
+test('the way out wields a staff of fire that a fight put back into the pack', async () => {
+    const exit = async (pack: Record<number, number>) => {
+        const wielded: number[] = [];
+        const inventory = Object.entries(pack).map(([id, count], slot) => ({ id: Number(id), count, slot }));
+        const s = {
+            sdk: {
+                getSkill: () => ({ baseLevel: 99 }), getEquipment: () => [{ id: 1329, slot: 3 }], getInventory: () => inventory,
+                getState: () => ({ player: { worldX: 3488, worldZ: 3296, level: 0 }, inventory }),
+            },
+            // The answer of a refused wield: no cast follows it.
+            bot: { equipItem: async (i: { id: number }) => { wielded.push(i.id); return { success: false }; } },
+        } as unknown as Parameters<typeof castMorytaniaTeleport>[0];
+        return { cast: await castMorytaniaTeleport(s, 'varrock'), wielded };
+    };
+    // Shades of Mort'ton after the serum fight with a scimitar: 1 law, 3 air and the staff. The walk out took 351 ticks.
+    expect(await exit({ 563: 1, 556: 3, 1387: 1 })).toEqual({ cast: false, wielded: [1387] });
+    expect(await exit({ 556: 3, 1387: 1 })).toEqual({ cast: false, wielded: [] });
 });
 
 test('varrockBankSide and varrockShopOrder reuse Varrock West Bank and sweep shops west-to-east without backtracking', () => {

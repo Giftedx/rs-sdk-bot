@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
-import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
-import { ARENA_RETRIGGER_TICKS, arenaCanClearOffenceNow, arenaPostKillDialog } from '../generated/quest-arena';
+import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog } from '../generated/quest-arena';
 import { bfsNextPlatform } from './tbwt-agility-potion';
 
 // Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
@@ -15,6 +14,12 @@ test('the arena fight leaves General Khazard alone until he holds the fight', ()
     expect(arenaFoe(facing(khazard, bouncer), bouncer.index)).toBe(khazard);
     expect(arenaFoe(facing(bouncer), bouncer.index)).toBe(bouncer);
     expect(arenaFoe(facing())).toBeNull();
+});
+
+test('too few prayer points send the arena entry to the altar, and never from the floor or a cell', () => {
+    expect([7, 24, 25, 47].map(points => arenaAltarFirst(points, 47, false))).toEqual([true, true, false, false]);
+    expect(arenaAltarFirst(7, 47, true)).toBe(false);
+    expect(arenaAltarFirst(20, 20, false)).toBe(false);
 });
 
 test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {
@@ -69,49 +74,10 @@ test('a pressure pad knockback at 2801,9579 keeps the short exit when north is b
     expect(bfsNextPlatform(4, 3, 4, 4)).toEqual({ nx: 4, nz: 4 });
 });
 
-test('meleeProtectPrayerOps keeps Protect from Melee active, <=4 toggles/tick, and clears prayer_drain', () => {
-    expect(meleeProtectPrayerOps({ protectOn: false, activeOffence: [], offence: [10, 11], points: 43, needFlick: true }))
-        .toEqual({ toggles: [14], flicked: false });
-    expect(meleeProtectPrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 43, needFlick: true }))
-        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
-    expect(meleeProtectPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 43, needFlick: true }))
-        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
-    expect(meleeProtectPrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 43, needFlick: false }))
-        .toEqual({ toggles: [10, 11], flicked: false });
-    expect(meleeProtectPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 43, needFlick: false }))
-        .toEqual({ toggles: [], flicked: false });
-    expect(meleeProtectPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
-        .toEqual({ toggles: [10, 11], flicked: false });
-    expect(meleeProtectPrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 4, needFlick: true }))
-        .toEqual({ toggles: [14, 14], flicked: true });
-    expect(meleeProtectPrayerOps({ protectOn: false, activeOffence: [], offence: [10, 11], points: 0, needFlick: true }))
-        .toEqual({ toggles: [], flicked: false });
-});
-
-test('meleeFlickDue prefers off-swing ticks at 3t and enforces a hard 4t ceiling', () => {
-    expect(meleeFlickDue(2, 10, 13)).toBe(false);
-    expect(meleeFlickDue(3, 10, 14)).toBe(false);
-    expect(meleeFlickDue(3, 10, 13)).toBe(true);
-    expect(meleeFlickDue(4, 10, 14)).toBe(true);
-    expect(meleeFlickDue(3, undefined, 13)).toBe(true);
-});
-
-test('canUseMeleeProtectFlick requires Prayer >= 43, non-empty offence, and > 4 prayer points', () => {
-    expect(canUseMeleeProtectFlick(42, [10, 11], 42)).toBe(false);
-    expect(canUseMeleeProtectFlick(31, [10], 31)).toBe(false);
-    expect(canUseMeleeProtectFlick(43, [10, 11], 4)).toBe(false);
-    expect(canUseMeleeProtectFlick(43, [], 43)).toBe(false);
-    expect(canUseMeleeProtectFlick(43, [10, 11], 5)).toBe(true);
-});
-
 test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER_TICKS exceeds release cutscenes', () => {
     expect(arenaPostKillDialog(false, false)).toBe(false);
     expect(arenaPostKillDialog(true, true)).toBe(false);
     expect(arenaPostKillDialog(true, false)).toBe(true);
     expect(ARENA_RETRIGGER_TICKS).toBeGreaterThanOrEqual(10);
     expect(ARENA_RETRIGGER_TICKS).toBeLessThanOrEqual(15);
-    expect(arenaCanClearOffenceNow(false, false)).toBe(true);
-    expect(arenaCanClearOffenceNow(true, false)).toBe(false);
-    expect(arenaCanClearOffenceNow(false, true)).toBe(false);
-    expect(arenaCanClearOffenceNow(true, true)).toBe(false);
 });

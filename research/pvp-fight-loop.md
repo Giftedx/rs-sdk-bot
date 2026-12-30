@@ -562,7 +562,8 @@ A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and
   Hitpoints 40. Four Hitpoints levels add 1 combat level. The cannon gives no Hitpoints XP (`cannon_fire.rs2:119`).
 - **Weapons in the content pack.** Dragon dagger, longsword, mace, battleaxe, spear and halberd, magic shortbow and
   Iban's staff exist. The abyssal whip (abyssal demon, 1 in 512, Slayer 85) and the granite maul
-  (gargoyle) are Slayer drops only. There is no dragon scimitar, crystal bow or Ancient Magicks.
+  (gargoyle) are Slayer drops only. Daga on Ape Atoll sells the dragon scimitar (4587, `mm_shopkeepers.rs2`) for 100,000 coins,
+  and wielding it needs Attack 60 and Monkey Madness complete. There is no crystal bow or Ancient Magicks.
 
 | Kit | Levels | Combat | Attack | Attacks combat 3 from Wilderness level |
 |---|---|---|---|---|
@@ -1932,7 +1933,8 @@ The market that the planner recorded asks more than the old fixed limits for the
 
 The antipoison test matches `Antipoison(1-4)` and `Superantipoison(1-4)`. Item 2448 is `Superantipoison(4)`, the item that the
 restock buys, and the old test did not match it, so each run bought one more. The prayer potion count sums the potions of
-each bank row. This revision has no dragon scimitar: the melee list names the dragon dagger, longsword and mace.
+each bank row. The melee list names the dragon dagger, longsword and mace. The dragon scimitar needs Monkey Madness, so a PK
+helper has none.
 
 Gap: practice and unit proof only. No live restock ran after this change. The market file needs a refresh within 30 minutes
 before a pilot run (`bun scripts/market-cache.ts`), which the fleet agent does while it runs.

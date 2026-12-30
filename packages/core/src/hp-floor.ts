@@ -40,8 +40,8 @@ import { hasPlainFood, PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
-import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
-import { allFoodIds, consumeInputDelayMap, selectQuestFood } from './sustain';
+import { meleeGap, PROTECT, protectSessionPrayer, pulseCoversMelee } from './prayer-guard';
+import { allFoodIds, consumeInputDelayMap, noteSessionPoison, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
 const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
@@ -115,6 +115,8 @@ export interface HpFloorConfig {
 export const FLOOR_HITS = 2;
 export const HIT_WINDOW = 300;
 export const ATTACK_TICKS = 16;
+// A jump of this many tiles leaves every attacker behind (NPCs give up within their wander range).
+const LEFT_BEHIND = 64;
 export const CALM_TICKS = LOGOUT_QUIET_TICKS;
 /** A protection prayer that let no hit through for this long stands in for food (`safe`). */
 export const COVERED_TICKS = 100;
@@ -154,6 +156,15 @@ export const hpFloorOff = (env: Readonly<Record<string, string | undefined>>, lo
 /** An estimate of a player's max hit from its combat level: level 100 hits up to 26. */
 export const playerMaxHitEstimate = (combatLevel: number | null | undefined): number =>
     typeof combatLevel === 'number' && combatLevel > 0 ? Math.max(4, Math.ceil(combatLevel / 4) + 1) : 10;
+
+/**
+ * True when Hitpoints are below `start`. A job that ends on any hit asks this and does not compare for equality: a natural
+ * point comes back at any tick (stat.rs2 stat_regen), and so does a Hitpoints level.
+ */
+export const healthFell = (now: number | undefined, start: number | undefined): boolean => (now ?? 0) < (start ?? 0);
+
+/** True when Hitpoints are at `expected`, or one natural point above it: that point can come back in the tick of the hit. */
+export const healthAt = (now: number, expected: number): boolean => now === expected || now === expected + 1;
 
 /** The Hitpoints at or under which the floor acts: FLOOR_HITS hits of the largest hit in reach. 0 with no hit known. */
 export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * maxHit : 0;
@@ -227,6 +238,8 @@ export interface HpFloor {
      * pack. Without food, a protection prayer with points must be on, and no Hitpoints were lost for COVERED_TICKS ticks.
      */
     safe(): boolean;
+    /** True while the floor will eat from this pack: food above its reserve, and the server takes the eats. */
+    feeds(): boolean;
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
@@ -246,6 +259,13 @@ export const anyPlannedLowHp = (): boolean => {
 /** The HP floor of a session, or undefined when none was installed. */
 export const hpFloorOf = (s: object): HpFloor | undefined =>
     floors.get(s) ?? (s as Record<symbol, HpFloor | undefined>)[HP_FLOOR_SYMBOL];
+
+/**
+ * True while a guard of the session eats from the pack, so no other guard runs from the fight. The floor eats each food, cake
+ * among them. A session without a floor has only the eat guard, which eats plain food.
+ */
+export const sessionFeeds = (s: object, inventory: Parameters<typeof hasPlainFood>[0]): boolean =>
+    hpFloorOf(s)?.feeds() ?? hasPlainFood(inventory);
 
 /** Installs the HP floor in `s` once; a second call returns the first floor. */
 export function installHpFloor(s: HpFloorSession, cfg: HpFloorConfig = {}): HpFloor {
@@ -446,6 +466,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         return false;
     };
 
+    const feeds = (st: any): boolean => holdsFood(st) && refusedStreak < REFUSED_EATS;
+
     const pickDest = (me: Tile, danger: { x: number; z: number }, refused: ReadonlySet<string>): Tile | null => {
         const here = cheb(me, danger);
         // The newest trail tile far enough from the danger: the shortest walk back the way the player came.
@@ -550,7 +572,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         const poisonOnly = splats.fresh(s.client)?.poisonOnly === true;
         if (lastHp !== undefined && h.hp < lastHp) {
-            if (poisonOnly) lastPoisonTick = now;
+            if (poisonOnly) { lastPoisonTick = now; noteSessionPoison(s.sdk, now); }
             else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
         }
         lastHp = h.hp;
@@ -562,6 +584,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // A jump across a locked door (or a teleport) breaks the walkable trail.
         const jumped = !!last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick));
         if (jumped) { trail.length = 0; trailHead = 0; }
+        // No attacker follows a teleport or a dungeon ladder, so a hit from before it is no reason to escape after it.
+        if (jumped && !escape && cheb(last!, me) >= LEFT_BEHIND) { drops.length = 0; lastDropTick = -Infinity; }
         const curLast = trail.length > trailHead ? trail[trail.length - 1] : undefined;
         if (!curLast || curLast.x !== me.x || curLast.z !== me.z || curLast.level !== me.level) trail.push({ x: me.x, z: me.z, level: me.level, tick: now });
         else curLast.tick = now;
@@ -579,7 +603,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const activePrayers: readonly boolean[] | undefined = prayers?.activePrayers;
             const styleProtected = (style: AttackStyle): boolean =>
                 hasPrayerPts && (
-                    (style === 'melee' && activePrayers?.[14] === true)
+                    (style === 'melee' && (activePrayers?.[14] === true || pulseCoversMelee(s.sdk)))
                     || (style === 'ranged' && activePrayers?.[13] === true)
                     || (style === 'magic' && activePrayers?.[12] === true)
                 );
@@ -629,7 +653,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // Ape Atoll knock the player out and carry it to the jail (aa_monkey_guard.rs2 aa_guard_knockout): three dropped
         // eats there ended Monkey Madness with 7 meals in the pack (hosted run 52313530465 seed 10).
         if (jumped) refusedStreak = 0;
-        if (cfg.plannedLowHp?.()) return;
+        if (cfg.plannedLowHp?.()) {
+            // The worker plans this fight at low Hitpoints. An escape from before its plan, as in the first ticks of a login,
+            // would refuse each attack of the worker.
+            if (escape && !escape.stopSent) {
+                log(`HP_FLOOR planned hp=${h.hp}/${h.max} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
+                escape = null;
+                escapeCover?.release();
+                escapeCover = undefined;
+            }
+            return;
+        }
 
         // The eat: at or under the floor while damage arrives, with no eat of the session in the last EAT_TICKS ticks.
         if (h.hp <= curFloor && attacked && !pendingEat && now - consumedAt >= EAT_TICKS) {
@@ -653,7 +687,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const lairRetreat = !escape && hitLanded && lair && food > 0 &&
             h.hp <= Math.max(h.max * FLEE_HP, floorLine(fleeHit(elvarg, false))) &&
             !hasPlainFood(st.inventory ?? []);
-        if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !(holdsFood(st) && refusedStreak < REFUSED_EATS)))) {
+        if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !feeds(st)))) {
             stats.escapes++;
             escape = {
                 at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
@@ -820,9 +854,10 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const fresh = lastHp === undefined ? 0 : lastHp - h.hp;
             const biggest = drops.reduce((most, d) => Math.max(most, d.damage), fresh);
             const covered = (): boolean => fresh <= 0 && s.tick() - Math.max(lastDropTick, lastPoisonTick) >= COVERED_TICKS
-                && (st.prayers?.prayerPoints ?? 0) > 0 && Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true);
+                && (st.prayers?.prayerPoints ?? 0) > 0 && (pulseCoversMelee(s.sdk) || Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true));
             return h.hp > Math.max(floorLine(biggest), h.max / 2) && (holdsFood(st) || covered());
         },
+        feeds: () => !stopped && feeds(s.sdk.getState()),
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,

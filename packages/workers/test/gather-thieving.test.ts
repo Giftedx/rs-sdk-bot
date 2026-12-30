@@ -119,6 +119,7 @@ import {
     knightPackDepositDue,
     KNIGHT_FOOD_ROOM,
     KEEP_FREE,
+    knightPaceSlow,
     knightStallDue,
     knightBakeryWaitBeforeStall,
     knightRetryRest,
@@ -1653,6 +1654,16 @@ test('native multi-row loot, item-free XP success and exact failure damage are d
     expect(pocketEffect(p, b, a, 'none', 1)).toBe('invalid');
 });
 
+test('a natural Hitpoint in the tick of the pick changes no result', () => {
+    // A man hits 1: the point came back at once, and the account stood at 10 of 10 with the failure message.
+    const man = pocketProfs.find(p => p.name === 'man')!, b = { items: { 995: 5 }, xp: 0, hp: 10 };
+    expect(man.damage).toBe(1);
+    expect(pocketEffect(man, b, { ...b }, 'failure', 25)).toBe('failure');
+    expect(pocketEffect(man, { ...b, hp: 8 }, { ...b, hp: 9 }, 'none', 25)).toBe('none');
+    expect(pocketEffect(man, { ...b, hp: 8 }, { items: { 995: 8 }, xp: man.xp * 25, hp: 9 }, 'success', 25)).toBe('success');
+    expect(pocketEffect(man, b, { ...b, hp: 8 }, 'failure', 25)).toBe('invalid');
+});
+
 test('a half-XP pickpocket at 25x matches the whole XP the client shows', () => {
     // pickpocket_rogue experience 365: 36.5 XP, 912.5 at 25x; the client shows a gain of 912 or 913.
     const p = pocketProfs.find(p => p.name === 'rogue')!;
@@ -2785,142 +2796,143 @@ test('runPickpockets eats without a 3-tick post-eat rest and dispatches pickpock
     }
 });
 
+// opts.bankCoins starts the bank with coins the run can withdraw; opts.noted adds a noted lobster, which sends the run
+// to the bank first.
+// opts.pace is the ticks between two answers of the server: a crowd that takes the knight.
+function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean; packCoins?: number; emptyReads?: number; pace?: number } = {}) {
+    let tick = 0;
+    let thievingLevel = initialLevel;
+    let xp = 200_000;
+    let bankOpen = false;
+    let bankCoins = opts.bankCoins ?? 0;
+    const canWithdraw = bankCoins > 0;
+    let bankGen = 1;
+    const player = { worldX: 2653, worldZ: 3302, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1, spotanimId: -1, combat: { inCombat: false } };
+    const inv: any[] = [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    if (opts.noted) inv.push({ id: 380, name: 'Lobster', count: 10, slot: 1, optionsWithIndex: [] });
+    if (opts.packCoins) inv.push({ id: 995, name: 'Coins', count: opts.packCoins, slot: inv.length, optionsWithIndex: [] });
+    // The first reads of a fresh login can see an empty pack before the inventory arrives.
+    let emptyReads = opts.emptyReads ?? 0;
+    const invView = () => (emptyReads-- > 0 ? [] : inv.map(i => ({ ...i })));
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick += opts.pace ?? 1;
+        for (const f of [...listeners]) f();
+    }, 1);
+    const depositCoins = () => {
+        const noted = inv.findIndex(i => i.id === 380);
+        if (noted >= 0) inv.splice(noted, 1);
+        const idx = inv.findIndex(i => i.id === 995);
+        if (idx >= 0) {
+            bankCoins += inv[idx].count;
+            inv.splice(idx, 1);
+            bankGen++;
+        }
+        inv.forEach((it, i) => { it.slot = i; });
+    };
+    const bankItems = () => (bankCoins > 0 ? [{ id: 995, name: 'Coins', count: bankCoins, slot: 0 }] : []);
+    const s: any = {
+        name: 'TargetLvlBot',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        bankObservation: () => ({ generation: bankGen, at: Date.now(), items: bankItems() }),
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        direct: async (a: any) => {
+            if (a?.type === 'interactNpc') {
+                const coinRow = inv.find(i => i.id === 995);
+                if (coinRow) coinRow.count += 50;
+                else inv.push({ id: 995, name: 'Coins', count: 50, slot: inv.length, optionsWithIndex: [] });
+                xp += 2100;
+                thievingLevel = 99;
+            } else if (a?.type === 'bankDeposit') {
+                depositCoins();
+            } else if (a?.type === 'bankWithdraw' && canWithdraw) {
+                const n = Number(a.amount) < 0 ? bankCoins : Math.min(Number(a.amount), bankCoins);
+                bankCoins -= n;
+                const coinRow = inv.find(i => i.id === 995);
+                if (coinRow) coinRow.count += n;
+                else inv.push({ id: 995, name: 'Coins', count: n, slot: inv.length, optionsWithIndex: [] });
+                bankGen++;
+            } else if (a?.type === 'interactLoc') {
+                bankOpen = true;
+                bankGen++;
+            } else if (a?.type === 'walkTo') {
+                player.worldX = a.x;
+                player.worldZ = a.z;
+            } else if (a?.type === 'closeModal') {
+                bankOpen = false;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                inGame: true,
+                player,
+                inventory: invView(),
+                bank: { isOpen: bankOpen, items: bankItems() },
+                dialog: { isOpen: false },
+                gameMessages: [],
+                nearbyNpcs: [
+                    { index: 2, id: 23, name: 'Knight of Ardougne', x: 2653, z: 3303, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] },
+                ],
+                nearbyLocs: [
+                    { id: 2213, name: 'Bank booth', x: 2656, z: 3283, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+                ],
+                nearbyPlayers: [],
+            }),
+            getInventory: invView,
+            getEquipment: () => [],
+            getSkill: (name: string) =>
+                name === 'Thieving'
+                    ? { level: thievingLevel, baseLevel: thievingLevel, experience: xp }
+                    : { level: 99, baseLevel: 99, experience: 13_034_431 },
+            getSkillXp: () => xp,
+            findBankItem: (re: RegExp) => (canWithdraw && bankCoins > 0 && re.test('Coins') ? { id: 995, name: 'Coins', count: bankCoins, slot: 0 } : undefined),
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+            sendWalk: async (x: number, z: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                return { success: true };
+            },
+            sendInteractLoc: async () => {
+                bankOpen = true;
+                return { success: true };
+            },
+            sendInteractNpc: async () => {
+                const coinRow = inv.find(i => i.id === 995);
+                if (coinRow) coinRow.count += 50;
+                else inv.push({ id: 995, name: 'Coins', count: 50, slot: inv.length, optionsWithIndex: [] });
+                xp += 2100;
+                thievingLevel = 99;
+                return { success: true };
+            },
+        },
+        bot: {
+            walkTo: async (x: number, z: number) => {
+                player.worldX = x;
+                player.worldZ = z;
+                return { success: true };
+            },
+            openBank: async () => { bankOpen = true; return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            depositItem: async () => {
+                depositCoins();
+                return { success: true };
+            },
+        },
+    };
+    return { s, player, stop: () => clearInterval(timer), getTicks: () => tick };
+}
+
 test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnights and runGoldfarmStableSession at TARGET_LEVEL', async () => {
     expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights' }))).toBeUndefined();
     expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', target: { level: 99 } }))).toBe(99);
     expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TARGET_LEVEL: '85' } }))).toBe(85);
     expect(() => parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TARGET_LEVEL: '100' } }))).toThrow('1..99');
     expect(() => parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', target: { level: 0 } }))).toThrow('1..99');
-
-    // opts.bankCoins starts the bank with coins the run can withdraw; opts.noted adds a noted lobster, which sends the run
-    // to the bank first.
-    function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean; packCoins?: number; emptyReads?: number } = {}) {
-        let tick = 0;
-        let thievingLevel = initialLevel;
-        let xp = 200_000;
-        let bankOpen = false;
-        let bankCoins = opts.bankCoins ?? 0;
-        const canWithdraw = bankCoins > 0;
-        let bankGen = 1;
-        const player = { worldX: 2653, worldZ: 3302, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1, spotanimId: -1, combat: { inCombat: false } };
-        const inv: any[] = [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
-        if (opts.noted) inv.push({ id: 380, name: 'Lobster', count: 10, slot: 1, optionsWithIndex: [] });
-        if (opts.packCoins) inv.push({ id: 995, name: 'Coins', count: opts.packCoins, slot: inv.length, optionsWithIndex: [] });
-        // The first reads of a fresh login can see an empty pack before the inventory arrives.
-        let emptyReads = opts.emptyReads ?? 0;
-        const invView = () => (emptyReads-- > 0 ? [] : inv.map(i => ({ ...i })));
-        const listeners = new Set<() => void>();
-        const timer = setInterval(() => {
-            tick++;
-            for (const f of [...listeners]) f();
-        }, 1);
-        const depositCoins = () => {
-            const noted = inv.findIndex(i => i.id === 380);
-            if (noted >= 0) inv.splice(noted, 1);
-            const idx = inv.findIndex(i => i.id === 995);
-            if (idx >= 0) {
-                bankCoins += inv[idx].count;
-                inv.splice(idx, 1);
-                bankGen++;
-            }
-            inv.forEach((it, i) => { it.slot = i; });
-        };
-        const bankItems = () => (bankCoins > 0 ? [{ id: 995, name: 'Coins', count: bankCoins, slot: 0 }] : []);
-        const s: any = {
-            name: 'TargetLvlBot',
-            tick: () => tick,
-            ended: new Promise(() => {}),
-            bankObservation: () => ({ generation: bankGen, at: Date.now(), items: bankItems() }),
-            onTick: (f: () => void) => {
-                listeners.add(f);
-                return () => listeners.delete(f);
-            },
-            direct: async (a: any) => {
-                if (a?.type === 'interactNpc') {
-                    const coinRow = inv.find(i => i.id === 995);
-                    if (coinRow) coinRow.count += 50;
-                    else inv.push({ id: 995, name: 'Coins', count: 50, slot: inv.length, optionsWithIndex: [] });
-                    xp += 2100;
-                    thievingLevel = 99;
-                } else if (a?.type === 'bankDeposit') {
-                    depositCoins();
-                } else if (a?.type === 'bankWithdraw' && canWithdraw) {
-                    const n = Number(a.amount) < 0 ? bankCoins : Math.min(Number(a.amount), bankCoins);
-                    bankCoins -= n;
-                    const coinRow = inv.find(i => i.id === 995);
-                    if (coinRow) coinRow.count += n;
-                    else inv.push({ id: 995, name: 'Coins', count: n, slot: inv.length, optionsWithIndex: [] });
-                    bankGen++;
-                } else if (a?.type === 'interactLoc') {
-                    bankOpen = true;
-                    bankGen++;
-                } else if (a?.type === 'walkTo') {
-                    player.worldX = a.x;
-                    player.worldZ = a.z;
-                } else if (a?.type === 'closeModal') {
-                    bankOpen = false;
-                }
-                return { success: true };
-            },
-            sdk: {
-                getState: () => ({
-                    inGame: true,
-                    player,
-                    inventory: invView(),
-                    bank: { isOpen: bankOpen, items: bankItems() },
-                    dialog: { isOpen: false },
-                    gameMessages: [],
-                    nearbyNpcs: [
-                        { index: 2, id: 23, name: 'Knight of Ardougne', x: 2653, z: 3303, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] },
-                    ],
-                    nearbyLocs: [
-                        { id: 2213, name: 'Bank booth', x: 2656, z: 3283, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
-                    ],
-                    nearbyPlayers: [],
-                }),
-                getInventory: invView,
-                getEquipment: () => [],
-                getSkill: (name: string) =>
-                    name === 'Thieving'
-                        ? { level: thievingLevel, baseLevel: thievingLevel, experience: xp }
-                        : { level: 99, baseLevel: 99, experience: 13_034_431 },
-                getSkillXp: () => xp,
-                findBankItem: (re: RegExp) => (canWithdraw && bankCoins > 0 && re.test('Coins') ? { id: 995, name: 'Coins', count: bankCoins, slot: 0 } : undefined),
-                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
-                sendWalk: async (x: number, z: number) => {
-                    player.worldX = x;
-                    player.worldZ = z;
-                    return { success: true };
-                },
-                sendInteractLoc: async () => {
-                    bankOpen = true;
-                    return { success: true };
-                },
-                sendInteractNpc: async () => {
-                    const coinRow = inv.find(i => i.id === 995);
-                    if (coinRow) coinRow.count += 50;
-                    else inv.push({ id: 995, name: 'Coins', count: 50, slot: inv.length, optionsWithIndex: [] });
-                    xp += 2100;
-                    thievingLevel = 99;
-                    return { success: true };
-                },
-            },
-            bot: {
-                walkTo: async (x: number, z: number) => {
-                    player.worldX = x;
-                    player.worldZ = z;
-                    return { success: true };
-                },
-                openBank: async () => { bankOpen = true; return { success: true }; },
-                closeBank: async () => { bankOpen = false; return { success: true }; },
-                depositItem: async () => {
-                    depositCoins();
-                    return { success: true };
-                },
-            },
-        };
-        return { s, player, stop: () => clearInterval(timer), getTicks: () => tick };
-    }
 
     // retry-safe-stop launches the knight worker outside the stage host. A normal bread
     // purchase still needs one exact approval, and the raw packet must stay blocked.
@@ -3461,4 +3473,23 @@ test('the knight farm takes the weakest food first and leaves the food of a ques
     expect(taken(Infinity, [[333, 12], [329, 30]])).toEqual([[379, 5]]);
     expect(taken(0)).toEqual([]);
     expect(taken(-1)).toEqual([]);
+});
+
+test('MIN_PACE ends a coin farm that a crowd keeps slow after its first 1,000 ticks, and no other', async () => {
+    expect([knightPaceSlow(999, 0, 7), knightPaceSlow(1_000, 6_999, 7), knightPaceSlow(1_000, 7_000, 7)]).toEqual([false, true, false]);
+    const farm = async (minPace: string) => {
+        const k = makeKnightSession(98, { pace: 10 });
+        try {
+            const env = { TICKS: '9000', TARGET_COINS: '12000', MIN_PACE: minPace };
+            const out = await runGoldfarmKnights(k.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env }), () => false);
+            return { ok: out.ok, ticks: Number(/ticks=(\d+)/.exec(out.detail)?.[1]), coins: Number(/coinsGained=(\d+)/.exec(out.detail)?.[1]) };
+        } finally {
+            k.stop();
+        }
+    };
+    const slow = await farm('99'), fast = await farm('1');
+    expect(slow).toMatchObject({ ok: true, ticks: 1_000 });
+    expect(slow.coins).toBeLessThan(12_000);
+    expect(fast).toMatchObject({ ok: true, coins: 12_000 });
+    expect(fast.ticks).toBeGreaterThan(1_000);
 });

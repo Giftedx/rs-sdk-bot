@@ -27,6 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
@@ -106,6 +107,9 @@ import {
 } from './sweep-plan';
 import { castable } from './teleport-runes';
 import { countById } from '../../../core/src/inventory-count';
+import { hpFloorOf } from '../../../core/src/hp-floor';
+import { hasPlainFood } from '../../../core/src/eat-guard';
+import { inGlarialsTomb, tombWayOut } from './resume';
 
 type Item = { id: number; count: number };
 
@@ -606,6 +610,43 @@ export async function leaveFortress(
     const out = (await approach([{ x: 3016, z: 3512, level: 0 }])).ok && at(3016, 3512, 0, 1);
     log('front', out);
     return out ? { ok: true } : { ok: false, detail: `fortress front 3016,3512,0 unobserved at ${where()}` };
+}
+
+/**
+ * Out of the Hemenster fishing contest by Morris's gate. During the contest Bonzo asks first, and "Yes" sets the journal back
+ * to the entry (bonzo.rs2 bonzo_quits); before it and after the win the gate opens at once. The caller reads the journal again.
+ */
+export async function leaveFishingContest(
+    s: Session,
+    approach: (to: Tile) => Promise<{ ok: boolean }> = async (to) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 60 }),
+): Promise<{ ok: boolean; moved: boolean; detail?: string }> {
+    const gate = { x: 2642, z: 3442 }, quit = /compete again another day/i;
+    const here = () => {
+        const p = s.sdk.getState()?.player;
+        return p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined;
+    };
+    const inside = () => {
+        const p = here();
+        return !p || inFishingContest(p);
+    };
+    const from = here();
+    if (!from || !inFishingContest(from)) return { ok: true, moved: false };
+    for (let tries = 0; tries < 3 && inside(); tries++) {
+        await approach({ ...gate, level: 0 });
+        await s.direct({ type: 'interactLoc', ...gate, locId: 47, optionIndex: 1, reason: 'SDK' });
+        // The last chat page can stay open after the teleport, and an open page blocks the journal read of the caller.
+        for (let t = 0; t < 30 && (inside() || s.sdk.getDialog()?.isOpen); t++) {
+            const d: any = s.sdk.getDialog();
+            if (d?.isOpen && !d.isWaiting) {
+                if ((d.options ?? []).some((o: any) => quit.test(o.text))) await s.sdk.clickDialogByText(quit);
+                else await s.sdk.sendClickDialog(0);
+            }
+            if (inside() || s.sdk.getDialog()?.isOpen) await waitTicks(s, 1);
+        }
+    }
+    const ok = !inside();
+    console.log(`QUEST_SWEEP_CONTEST_EXIT ${JSON.stringify({ from, ok, at: here() })}`);
+    return ok ? { ok, moved: true } : { ok, moved: false, detail: `fishing contest exit unobserved at ${JSON.stringify(here())}` };
 }
 
 // The raft (loc 2849) at the hideout end drifts back to 2567,9680 at the cave mouth, where the stairs are
@@ -1209,7 +1250,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         if (s.sdk.getEquipment().some((i) => i.id === 3105)) {
             const acctNow = accountOf(s);
             const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
-            const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
+            const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13, 'steady') : null;
             try {
                 if (scope) await waitUntil(s, () => st()?.prayers?.activePrayers?.[13] === true, { timeoutTicks: 8 });
                 if ((pos()?.worldZ ?? 0) >= 3613) {
@@ -1628,9 +1669,10 @@ export async function prayBefore(
     quest: string,
     reserve?: ReadonlyMap<number, number>,
     destination?: Tile,
+    stage = 0,
 ): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0');
+    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0', stage);
     if (wanted === undefined) return null;
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();
@@ -1706,6 +1748,33 @@ function goToReserved(
     const reserveCounts = reserveCountMap(reserve);
     const acct = accountWithoutReserve(accountOf(s), reserve);
     return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
+}
+
+/**
+ * Out of Glarial's tomb by its ladder. A stopped Waterfall Quest logs in between the giants, and with 10 Hitpoints and no
+ * prayer point the danger check of the trip planner refuses each walk: it finds "no route" to any bank. The walk to the
+ * ladder is the escape, so the danger check and the HP floor leave it alone. Bench: extra:sweep-waterfall-resume-4-tomb-empty.
+ */
+export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
+    const inside = () => inGlarialsTomb(atTile(s));
+    if (!inside() || inGlarialsTomb(to)) return { ok: true };
+    const from = s.tick();
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => tombWayOut(s.sdk.getState(), hasPlainFood(s.sdk.getInventory())) });
+    try {
+        const walker = await sessionWalker(s);
+        const clear: NonNullable<PathDeps['danger']> = () => ({ verdict: 'clear', start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } });
+        await walkPath({ ...walker, hunters: () => [], danger: clear }, [{ x: 2556, z: 9843, tol: 1 }], { maxTicks: 80, stop: () => signal?.aborted === true || !inside() });
+        for (let i = 0; i < 3 && inside() && !signal?.aborted; i++) {
+            const ladder = s.sdk.getState()?.nearbyLocs?.find(l => l.x === 2556 && l.z === 9844 && l.optionsWithIndex?.some(o => /climb-up/i.test(o.text)));
+            if (!ladder) break;
+            await s.bot.interactLoc(ladder, ladder.optionsWithIndex!.find(o => /climb-up/i.test(o.text))!.opIndex);
+            await waitUntil(s, () => !inside(), { timeoutTicks: 8, signal });
+        }
+        const at = atTile(s);
+        console.log(`QUEST_SWEEP_TOMB_EXIT ${JSON.stringify({ at, ticks: s.tick() - from, hp: s.sdk.getState()?.player?.hp, points: s.sdk.getState()?.prayers?.prayerPoints })}`);
+        return inside() ? { ok: false, reason: 'transition', detail: `the ladder of Glarial's tomb not climbed at ${at.x},${at.z}` } : { ok: true };
+    } finally { floor?.configure({ plannedLowHp: undefined }); }
 }
 
 // A restock logout can resume in either room. A corridor click can open the
@@ -1880,6 +1949,8 @@ async function walkFarLegs(
     if (stopped()) return STOPPED;
     const exit = await leaveWydin(s, to, signal);
     if (!exit.ok) return exit;
+    const tomb = await leaveGlarialsTomb(s, to, signal);
+    if (!tomb.ok) return tomb;
     const tree = await exitTreeFor(s, world, to, reserve);
     if (!tree.ok) return tree;
     // After buying runes upstairs the only exit to the street is the local staircase.
@@ -2406,7 +2477,7 @@ export async function reachStart(
         const w = await walkFar(s, world, { x: 2880, z: 3593, level: 0 }, 150, { reserve });
         if (!w.ok) throw Error(`Troll Romance approach failed: ${w.reason} ${w.detail}`);
         const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
-        const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
+        const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13, 'steady') : null;
         try {
             if (scope) await waitUntil(s, () => st()?.prayers?.activePrayers?.[13] === true, { timeoutTicks: 8 });
             await useLoc('death rocks up', 3723, 2880, 3594, () => (pos()?.worldZ ?? 0) >= 3596);
@@ -2675,7 +2746,7 @@ async function passPaterdomusCellarEast(
     return bar;
 }
 
-async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
+export async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const pos = () => s.sdk.getState()?.player;
     const p = pos();
     if (!p || !inMorytaniaSurface(p) || p.worldZ >= 3458) return { ok: true };
@@ -3066,9 +3137,13 @@ export function drainedSellersWait(
  */
 export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(cost / 10));
 
+/** The most coins a shop takes for one unit: a shelf far below its stock sells at 6 times the value (chaos runes 90, water runes 24). */
+export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
+
 /**
- * The failure text when the coins held cannot pay the rest of an order at any shop, or null when they can. The
- * sweep then walks to no further seller, because no seller can fill the order with those coins.
+ * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this
+ * shelf, which still holds `shelfLeft` units that the coins did not pay. The sweep then walks to no further seller. The
+ * text names the coins for the rest at the highest price, and the plan row farms them (plan-row-live.ts coinRepairStep).
  */
 export function outOfCoinsText(
     bought: number,
@@ -3076,10 +3151,12 @@ export function outOfCoinsText(
     sellers: number,
     coins: number,
     cost: number,
+    shelfLeft = 0,
 ): string | null {
     const still = (b.atLeast ?? b.count) - bought;
-    if (still <= 0 || coins >= still * leastShopPrice(cost)) return null;
-    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left)`;
+    const unpaid = shelfLeft > 0 && coins < mostShopPrice(cost);
+    if (still <= 0 || (coins >= still * leastShopPrice(cost) && !unpaid)) return null;
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left), missing 995:${coins + still * mostShopPrice(cost)}`;
 }
 
 // A seller is in reach within FAR_SELLER tiles of here or of the destination. A seller across the sea counts SEA tiles
@@ -3411,7 +3488,13 @@ export async function buyFromShops(
                     }
                     const short = [{ id: swap.id, count: swap.count }, ...swap.with].filter((i) => held(i.id) < i.count);
                     console.log(`QUEST_SWEEP_CAST_SWAP ${JSON.stringify({ from: b.id, to: swap.id, count: swap.count, with: swap.with, npc: c.npc, shelf: shelfNow(b.id), coinsBefore, coins: held(COINS), short })}`);
-                    if (short.length) return `bought ${held(swap.id)} of ${swap.count} ${swap.name} in place of ${b.name}: short ${short.map((i) => `${i.id}:${i.count - held(i.id)}`).join(',')}`;
+                    if (short.length) {
+                        const most = (id: number) => mostShopPrice(catalogItem(id)?.cost ?? 0);
+                        const unpaid = short.some((i) => shelfNow(i.id) > 0 && held(COINS) < most(i.id));
+                        const lacking = short.reduce((sum, i) => sum + most(i.id) * (i.count - held(i.id)), 0);
+                        return `bought ${held(swap.id)} of ${swap.count} ${swap.name} in place of ${b.name}: short ${short.map((i) => `${i.id}:${i.count - held(i.id)}`).join(',')}` +
+                            (unpaid ? `, missing 995:${held(COINS) + lacking}` : '');
+                    }
                     b.onSwap?.(swap);
                     swapped = true;
                     break;
@@ -3469,7 +3552,7 @@ export async function buyFromShops(
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
-                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0);
+                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0, shelfNow(b.id));
                 if (broke) return broke;
                 const moreAtSameShop = held(b.id) >= target && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)

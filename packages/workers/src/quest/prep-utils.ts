@@ -16,6 +16,7 @@ import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
 import { QUEST_RESUME } from './resume';
 import { fireMeleeWeapon } from './sweep-plan';
+import { altarExit } from '../runecraft/altars';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 
 export interface QuestPrepHandle {
@@ -88,9 +89,11 @@ export const UNDERGROUND_Z = 6400;
  * the same floor alone sent live IronKilt from the Yanille Magic Guild upper floor to the Gnome Stronghold bank (level
  * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor. An underground tile (z 6400 and up) counts
  * at its surface z: by raw z, live IronKilt in the Troll Stronghold (2827,10065,1) chose the Mage Arena cellar bank
- * (z 4714) over Seers Village and walked to it with no route.
+ * (z 4714) over Seers Village and walked to it with no route. A tile in a rune altar counts at the exit of the altar: the
+ * altars lie off the map.
  */
-export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], p: { worldX: number; worldZ: number; level: number }): B | undefined {
+export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], at: { worldX: number; worldZ: number; level: number }): B | undefined {
+    const exit = altarExit(at), p = exit ? { worldX: exit.x, worldZ: exit.z, level: exit.level } : at;
     const surfaceZ = (z: number) => z >= UNDERGROUND_Z ? z - UNDERGROUND_Z : z;
     const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(surfaceZ(b.z) - surfaceZ(p.worldZ))) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
     return [...banks].sort((a, b) => cost(a) - cost(b))[0];
@@ -301,19 +304,7 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
     }
 }
 
-/** One visit to the shop. False when the shop shut by itself before every purchase was tried. */
-async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions): Promise<boolean> {
-    const pending = specs.filter((s) => q.cnt(s.id) < s.wantTotal);
-    if (!pending.length) return true;
-    const required = shopBuySlots(q.inv(), pending.map((s) => ({ id: s.id, need: s.wantTotal - q.cnt(s.id) })), (id) => itemStackable(q.s.client, id));
-    const drops = opts.junk ? shopRoomDrops(q.inv(), required, opts.junk) : [];
-    if (drops.length) {
-        const before = q.inv().length;
-        await dropSlotsBurst((a) => q.s.direct(a), drops, { step: () => q.waitTicks(1), reason: 'shop room' });
-        await q.waitUntil(() => q.inv().length <= before - drops.length, 4);
-    }
-    const free = PACK_SLOTS - q.inv().length;
-    if (free < required) console.log(`SHOP_BUY_ROOM_SHORT ${JSON.stringify({ shop: String(npcPattern), required, free, dropped: drops.length })}`);
+async function openNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<void> {
     for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
         await q.guard('open shop');
         if (attempt > 0) {
@@ -332,6 +323,31 @@ async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: reado
         }
     }
     if (!q.st()?.shop?.isOpen) await q.fail(`failed opening shop matching ${npcPattern}`);
+}
+
+/** Opens the shop, which records its shelf (SHOP_SEEN), and buys nothing. */
+export async function lookAtNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<{ id: number; count: number }[]> {
+    await openNpcShop(q, npcPattern);
+    const shelf = ((q.st()?.shop?.shopItems ?? []) as { id: number; count: number }[]).map(({ id, count }) => ({ id, count }));
+    await q.s.bot.closeShop();
+    await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
+    return shelf;
+}
+
+/** One visit to the shop. False when the shop shut by itself before every purchase was tried. */
+async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions): Promise<boolean> {
+    const pending = specs.filter((s) => q.cnt(s.id) < s.wantTotal);
+    if (!pending.length) return true;
+    const required = shopBuySlots(q.inv(), pending.map((s) => ({ id: s.id, need: s.wantTotal - q.cnt(s.id) })), (id) => itemStackable(q.s.client, id));
+    const drops = opts.junk ? shopRoomDrops(q.inv(), required, opts.junk) : [];
+    if (drops.length) {
+        const before = q.inv().length;
+        await dropSlotsBurst((a) => q.s.direct(a), drops, { step: () => q.waitTicks(1), reason: 'shop room' });
+        await q.waitUntil(() => q.inv().length <= before - drops.length, 4);
+    }
+    const free = PACK_SLOTS - q.inv().length;
+    if (free < required) console.log(`SHOP_BUY_ROOM_SHORT ${JSON.stringify({ shop: String(npcPattern), required, free, dropped: drops.length })}`);
+    await openNpcShop(q, npcPattern);
     try {
         for (const spec of pending) {
             const need = spec.wantTotal - q.cnt(spec.id);

@@ -59,9 +59,9 @@ const CRATE = { id: 3822, x: 2856, z: 10074 };              // level 0
 // where stage N continues (resumeTo below), and runs the debug block RESUME_BLOCK[N] without the steps that stage N
 // shows done.
 const STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
-    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'];
+    'j10', 'j15', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'];
 const RESUME_BLOCK: Readonly<Record<number, string>> = {
-    10: 'leg1', 20: 'leg1', 30: 'leg1', 50: 'rack1', 60: 'items', 70: 'robe', 71: 'items', 80: 'potion', 85: 'rack2', 86: 'rack2',
+    10: 'leg1', 15: 'leg1', 20: 'leg1', 30: 'leg1', 50: 'rack1', 60: 'items', 70: 'robe', 71: 'items', 80: 'potion', 85: 'rack2', 86: 'rack2',
     87: 'fakeman', 90: 'fakeman', 100: 'store', 101: 'store',
 };
 
@@ -162,7 +162,7 @@ try {
         const p: any = q.st()?.prayers;
         const can = (q.s.sdk.getSkill('Prayer')?.level ?? 0) >= 40 && (p?.prayerPoints ?? 0) > 0;
         if (q.prayerGuardOn() && can) {
-            const pm = q.protectPrayer(MISSILES);
+            const pm = q.protectPrayer(MISSILES, 'steady');
             try {
                 await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[MISSILES], 4);
                 await fn();
@@ -371,7 +371,7 @@ try {
     if (from('items')) {
         // 5. Eadgar takes the logs, 10 grain and 5 chickens (70); the robe is still missing. At 71 he owes part of them
         // and takes only that part (quest_eadgar.rs2 eadgar_scarecrow_items), so the talk ends on his line for the
-        // items that are left, not on an empty grain stack. Bench: extra:sweep-eadgar-resume-71.
+        // items that are left, not on an empty grain stack. Bench: extra:sweep-eadgar-resume-71, extra:sweep-eadgar-resume-15.
         await eadgar('eadgar items', [], () => q.sawText(/you now need no logs,\s+no chickens,\s+no grain/i));
         q.milestone(70);
         await falador(TEGID);

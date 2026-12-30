@@ -15,7 +15,7 @@ export interface Hunter { range: number; wander: number; level: number; tooStron
 
 export interface PrayerGuardOptions {
     // The NPCs that attack first. With a table, the guard turns protection on when such an NPC can reach the player:
-    // the player is within the NPC's hunt range plus its wander range, and the NPC's too-strong rule does not
+    // the player is within the NPC's hunt range, the NPC can hit in the next tick, and its too-strong rule does not
     // exclude the player's combat level. Without a table, the guard waits for an NPC that targets the player.
     hunters?: ReadonlyMap<number, Hunter>;
     // Players in the Wilderness. With this value, a player in view is a threat when the level rule lets that player
@@ -28,11 +28,13 @@ export interface PrayerGuardOptions {
     // A function: the protection prayer for one attacking NPC (null when only a hit was seen). Default: melee.
     protect?: false | ((npc: any | null, st?: any) => number | null);
     // Maximum hits from the same content as the HP floor, loaded before connecting.
-    npcThreats?: ReadonlyMap<number, { readonly maxHit: number }>;
+    npcThreats?: ReadonlyMap<number, { readonly maxHit: number; readonly attackRate?: number }>;
     // true: while the script attacks an NPC with a melee weapon, turn the strongest Strength and Attack prayers on.
     // `melee` says if the worn weapon is a melee weapon; without it each weapon counts as melee.
     offence?: boolean;
     melee?: (state: any) => boolean;
+    // The guard starts at a login: the prayers that are on come from the session before it, which a lost connection ended.
+    atLogin?: boolean;
     // Ticks between two flicks.
     every?: number;
     // Ticks without a threat before the guard turns its own protection prayer off.
@@ -75,4 +77,8 @@ export interface ThreatAssessment {
     threatNow: boolean;
     rival: { player: any; attacks: boolean } | null;
     npc: any | null;
+    /** `npc` has the player as its target. False for a hunter that can choose the player next. */
+    attacks?: boolean;
+    /** The sum of the max hits that can land in the next tick. Undefined when it is not known. */
+    incoming?: number;
 }

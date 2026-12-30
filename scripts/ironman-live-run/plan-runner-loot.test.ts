@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -844,6 +844,7 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             // status holds 10 trout (333), while the live session holds 7 in pack + 2 in bank (9 < 10).
             const troutLines: string[] = [];
             const troutFlag = abortFlagPath(account);
+            mkdirSync(dirname(troutFlag), { recursive: true });
             writeFileSync(statusPath, JSON.stringify({
                 name: account,
                 quests: [],

@@ -1,5 +1,6 @@
 // Unified fletching worker combining fletch-shafts, fletch-arrows, and fletch-worker.
 // Usage: [MODE: arrows | headless | steel | shafts | bows] [TIP_TYPE: rune | adamant | mithril | steel]
+import { healthFell } from '../../../core/src/hp-floor';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join, resolve } from 'node:path';
@@ -1111,7 +1112,7 @@ export async function runNativeArrows(original: Session, options: SteelOptions &
             (now.respawnCount ?? 0) !== respawns ||
             now.level !== plane ||
             hp < 1 ||
-            original.sdk.getSkill('Hitpoints')?.level !== hp ||
+            healthFell(original.sdk.getSkill('Hitpoints')?.level, hp) ||
             original.sdk.getStateAge() > 5000 ||
             JSON.stringify(original.sdk.getEquipment()) !== gear ||
             otherXP() !== initialXP ||
@@ -1803,7 +1804,7 @@ export async function runWoodProductDrop(original: Session, id: number, amount: 
             p.level !== plane ||
             !Number.isFinite(hp) ||
             !(hp! > 0) ||
-            original.sdk.getSkill('Hitpoints')?.level !== hp ||
+            healthFell(original.sdk.getSkill('Hitpoints')?.level, hp) ||
             original.sdk.getStateAge() > 5000 ||
             original.tick() - started >= cap ||
             productionStopRequested(original.name, stop) ||
