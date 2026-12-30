@@ -252,13 +252,14 @@ const GUILD_STORE_TITLE = 'Magic Guild Store';
 const KNIGHT_COINS = 20.5;
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * KNIGHT_COINS);
 
-/** `keepCoins` stay unspent for the row that sends the visit. With `needAll` a visit that lacks the coins fails and names them. */
-export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>>; needAll?: boolean }
+/** `keepCoins` stay unspent for the row that sends the visit. With `needAll` a visit that lacks the coins fails and names them, but not for its last `spareLaws` laws. */
+export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>>; needAll?: boolean; spareLaws?: number }
 
 /**
  * The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... CARRY=<id>:<count>,...
  * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step. KEEP_COINS=<count> stay unspent.
  * With NEED_ALL=1 the step fails with `missing 995:<coins>` when the coins do not pay for the order, so the row farms them and repeats it.
+ * LAW_SPARE=<count> of the order are worth no such trip.
  */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
@@ -268,7 +269,9 @@ export function guildRunesOrder(env: Readonly<Record<string, string | undefined>
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
     const keepCoins = Number(env.KEEP_COINS ?? 0);
     if (!Number.isSafeInteger(keepCoins) || keepCoins < 0) throw Error(`KEEP_COINS=${env.KEEP_COINS}: expected a count`);
-    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}), ...(env.NEED_ALL === '1' ? { needAll: true } : {}) };
+    const spareLaws = Number(env.LAW_SPARE ?? 0);
+    if (!Number.isSafeInteger(spareLaws) || spareLaws < 0) throw Error(`LAW_SPARE=${env.LAW_SPARE}: expected a count`);
+    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}), ...(env.NEED_ALL === '1' ? { needAll: true } : {}), ...(spareLaws ? { spareLaws } : {}) };
 }
 
 function parseCarry(text: string): Record<number, number> {
@@ -360,11 +363,21 @@ export function guildAffordable(id: number, want: number, stock: number, coins: 
     return n;
 }
 
-/** The coins that the rest of the order needs, `keep` included, by the shelf after the purchase. Null when the coins pay or the shelf is empty. */
-export function guildMissingCoins(lines: readonly { id: number; short: number; got: number }[], shelf: (id: number) => number, coins: number, keep = 0): number | null {
-    let cost = 0;
-    for (const l of lines) for (let k = 0, stock = shelf(l.id); k < Math.min(l.short - l.got, stock); k++) cost += guildPrice(l.id, stock - k);
-    return cost > Math.max(0, coins - keep) ? keep + cost : null;
+/**
+ * The coins that the rest of the order needs, `keep` included, by the shelf after the purchase. Null when the coins pay or the shelf
+ * is empty. `tripLaws`: the laws that the farm trip to Ardougne and back casts. The repeated visit buys them again. Null also when
+ * the coins lack no more than `spareLaws` laws: the farm and the second visit take about 350 ticks.
+ */
+export function guildMissingCoins(lines: readonly { id: number; short: number; got: number }[], shelf: (id: number) => number, coins: number, keep = 0, tripLaws = 0, spareLaws = 0): number | null {
+    const price = (id: number, from: number, to: number) => {
+        let sum = 0;
+        for (let k = from, stock = shelf(id); k < Math.min(to, stock); k++) sum += guildPrice(id, stock - k);
+        return sum;
+    };
+    const cost = (spare: number) => lines.reduce((sum, l) => sum + price(l.id, 0, l.short - l.got - (l.id === LAW_RUNE ? spare : 0)), 0);
+    if (cost(spareLaws) <= Math.max(0, coins - keep)) return null;
+    const law = lines.find(l => l.id === LAW_RUNE), laws = law ? law.short - law.got : 0;
+    return keep + cost(0) + price(LAW_RUNE, laws, laws + tripLaws);
 }
 
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
@@ -460,7 +473,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         try {
             for (const l of lines) bought[l.id] = await buy(l.id, l.short);
             const rows = s.sdk.getState()?.shop.shopItems ?? [];
-            missing = guildMissingCoins(lines.map(l => ({ ...l, got: bought[l.id] ?? 0 })), id => rows.find(i => i.id === id)?.count ?? 0, held(COINS), o.keepCoins);
+            missing = guildMissingCoins(lines.map(l => ({ ...l, got: bought[l.id] ?? 0 })), id => rows.find(i => i.id === id)?.count ?? 0, held(COINS), o.keepCoins, 2 * GUILD_TRAVEL_LAWS, o.spareLaws);
         } finally { await s.bot.closeShop(); }
     }
     const endCoins = held(COINS);
@@ -482,7 +495,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>] [NEED_ALL=1]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>] [NEED_ALL=1 [LAW_SPARE=<count>]]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);

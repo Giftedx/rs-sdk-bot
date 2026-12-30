@@ -7,7 +7,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, coinRepairStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -680,7 +680,7 @@ describe('the cuts of an account order', () => {
             expect(late.map(step => step.text.split(' ').slice(0, 2).join(' '))).toEqual(['scripts/aio-skiller.ts thieving', 'scripts/route/stall-cakes.ts 19', 'scripts/route/guild-runes.ts ALCH=1',
                 ...['feud', 'golem', 'dwarfrock', 'roving'].map(quest => `scripts/aio-quester.ts ${quest}`)]);
             const { env } = parseStep(late[2]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
-            expect(env).toMatchObject({ NEED_ALL: '1', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
+            expect(env).toMatchObject({ NEED_ALL: '1', LAW_SPARE: '4', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
             expect(Number(env.LAWS)).toBeGreaterThan(stocks.reduce((sum, stock) => sum + stock.laws, 0));
             const run = (over: Partial<AccountView>) => late.filter(step => stepDecision(step, { ...view(magic), ...over } as AccountView).run).length;
             expect(run({ coins: 1_598 })).toBe(7);
@@ -694,6 +694,9 @@ describe('the cuts of an account order', () => {
         const poor = { ...view({ Thieving: xpForLevel(99) }), coins: 1_598 } as AccountView;
         const text = 'scripts/route/guild-runes.ts ALCH=1 NEED_ALL=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62';
         expect(coinRepairStep(text, 'RESULT fail guild-runes {"ok":true,"missing":9370} missing 995:9370', poor)).toContain('thieving knights TARGET_COINS=7772 ');
+        // The repeated visit takes what its coins pay, so a dearer shelf does not stop the row.
+        expect(repeatedText(text)).toBe('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62');
+        expect(repeatedText('scripts/aio-quester.ts sweep viking')).toBe('scripts/aio-quester.ts sweep viking');
     });
 
     test('a second entry into the last row goes on in the late quest and starts no step of the quests with points', () => {

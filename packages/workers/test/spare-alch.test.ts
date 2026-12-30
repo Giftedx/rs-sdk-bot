@@ -119,6 +119,14 @@ test('a visit names the coins that its order still needs, and not a shelf that i
     const lines = [{ id: 563, short: 18, got: 0 }], cost = guildRunesCost(lines);
     expect(guildMissingCoins(lines, () => 1000, 1_598, 4_000)).toBe(4_000 + cost);
     expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000)).toBeNull();
+    // The farm trip casts four laws: 16 of 28 laws came at 240 coins each, and the second visit was four short.
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 16 }], () => 100, 6_454, 6_450, 4)! - guildMissingCoins([{ id: 563, short: 28, got: 16 }], () => 100, 6_454, 6_450)!).toBe(4 * 240);
+    expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000, 4)).toBeNull();
+    // Four spare laws are worth no second trip. A fifth one sends the row for all of them.
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 24 }], () => 760, 6_450, 6_450, 4, 4)).toBeNull();
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 23 }], () => 100, 6_450, 6_450, 4, 4)).toBe(6_450 + 9 * 240);
+    expect(guildRunesOrder({ LAWS: '28', NEED_ALL: '1', LAW_SPARE: '4' })).toMatchObject({ needAll: true, spareLaws: 4 });
+    expect(() => guildRunesOrder({ LAW_SPARE: 'x' })).toThrow('LAW_SPARE');
     expect(guildMissingCoins(lines, () => 0, 0)).toBeNull();
     expect(guildMissingCoins([{ id: 563, short: 18, got: 18 }], () => 982, 0)).toBeNull();
     expect(guildRunesOrder({ LAWS: '18', NEED_ALL: '1' }).needAll).toBe(true);
