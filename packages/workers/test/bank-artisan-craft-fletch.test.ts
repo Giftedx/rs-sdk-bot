@@ -6,7 +6,7 @@ import {
     ENTRANA_SEAWEED_TOUR,
     entranaBatchTarget,
     entranaCanApproachLocDirect,
-    entranaGlassOptions,
+    entranaGlassNeedsNoTrip, entranaGlassOptions,
     entranaGlassProduct,
     entranaProductsToDrop,
     entranaRemainingBlowCount,
@@ -93,6 +93,10 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     // 13 buckets + 13 seaweed + pipe + coins fill the 28 inventory slots.
     expect(entranaGlassOptions({ MEMBERS: '1', BUCKETS: '13' })).toMatchObject({ bucketCount: 13 });
     expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '0', KEEP_MOLTEN_GLASS: '6' })).toMatchObject({ maximum: 0, keepMoltenGlass: 6, keepOrb: false });
+    expect(entranaGlassNeedsNoTrip({ targetReached: false, maximum: 0, keep: 6, held: 0 })).toBe(false);
+    expect(entranaGlassNeedsNoTrip({ targetReached: false, maximum: 0, keep: 6, held: 6 })).toBe(true);
+    expect(entranaGlassNeedsNoTrip({ targetReached: false, maximum: 1, keep: 0, held: 0 })).toBe(false);
+    expect(entranaGlassNeedsNoTrip({ targetReached: true, maximum: undefined, keep: 1, held: 0 })).toBe(true);
     for (const bad of [{ MAX_MAKE: '0' }, { MAX_MAKE: '0', KEEP_MOLTEN_GLASS: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '14' }, { BUCKETS: '15' }, { CAP: '0' }]) {
         expect(() => entranaGlassOptions(bad)).toThrow('invalid entrana glass');
     }

@@ -3024,6 +3024,11 @@ function keptGlass(value: string): number {
     return kept;
 }
 
+/** True when the run has nothing to do. MAX_MAKE=0 asks only for the kept glass, so the trip is due while the pack lacks it. */
+export function entranaGlassNeedsNoTrip(o: { targetReached: boolean; maximum?: number; keep: number; held: number }): boolean {
+    return o.targetReached || (o.maximum !== undefined && o.maximum <= 0 && o.held >= o.keep);
+}
+
 export function entranaGlassOptions(env: Record<string, string | undefined>): EntranaGlassOptions {
     const maximum = env.MAX_MAKE !== undefined ? Number(env.MAX_MAKE) : undefined;
     const targetLevel = env.TARGET_LEVEL !== undefined ? Number(env.TARGET_LEVEL) : undefined;
@@ -3600,7 +3605,7 @@ export async function runEntranaGlass(
         if (!moreCycles || !hasDirectChannel(s)) await dropProducts();
     };
     try {
-        if (targetReached() || (o.maximum !== undefined && made >= o.maximum)) {
+        if (entranaGlassNeedsNoTrip({ targetReached: targetReached(), maximum: o.maximum, keep: keepMoltenGlass, held: held(1775) })) {
             off();
             parent?.signal.removeEventListener('abort', cancel);
             return { ok: true, made: 0, smelted: 0, filled: 0, cooked: 0, gatheredSeaweed: 0, cycles: 0, xpGain: 0, xpPerTick: 0, ticks: 0, failure: '-' };
@@ -4058,6 +4063,7 @@ export async function runEntranaGlass(
             }
         }
         if (o.targetLevel !== undefined && !targetReached()) throw Error('entrana glass target level unreached');
+        if (o.targetLevel === undefined && o.maximum === 0 && needReserveGlass()) throw Error('entrana glass kept count unreached');
         if (o.targetLevel === undefined && o.maximum !== undefined && made < o.maximum) throw Error('entrana glass target count unreached');
     } catch (e) {
         failure = String(e);
