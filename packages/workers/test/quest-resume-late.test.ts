@@ -7,7 +7,7 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, withoutSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -437,6 +437,12 @@ describe('dig site resume', () => {
         expect(digExtra(6, pack(707, 954))).toEqual([{ id: 954, count: 1 }]);
         expect(digHeld(6, pack(704, 973))).not.toContain(973);
         expect([5, 7, 8].map((s) => digExtra(s, pack(954)))).toEqual([[], [], []]);
+        // The kit loses its two ropes, and the one that the stage still needs stays: the bank pass keeps it or takes it.
+        const kit = new Map([[954, 2], [1978, 1], [590, 1]]);
+        expect(withoutSpent(kit, digSpent(6, pack(707)), digExtra(6, pack(707)))).toEqual(new Map([[590, 1], [954, 1]]));
+        // Goblin Diplomacy names its two mails in the same way.
+        const { spent, extra } = QUEST_RESUME.gobdip!;
+        expect([...withoutSpent(new Map([[288, 3], [1769, 1]]), spent!(3), extra!(3))]).toEqual([[288, 2]]);
         const banked = bankedStage(QUEST_RESUME.dig!, 6, pack(707), [{ id: 954, count: 5 }, { id: 707, count: 1 }]);
         expect(banked.extra).toEqual([{ id: 954, count: 1 }]);
     });

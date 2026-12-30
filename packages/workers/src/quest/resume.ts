@@ -366,6 +366,14 @@ export function withExtra(base: ReadonlyMap<number, number>, was: readonly { rea
     return new Map([...next].filter(([, count]) => count > 0));
 }
 
+/** The needs `base` without the items that the stage spent. An item that `extra` names too stays with that count: the last rope of The Dig Site. */
+export function withoutSpent(base: ReadonlyMap<number, number>, spent: readonly number[], extra: readonly { readonly id: number; readonly count: number }[] = []): Map<number, number> {
+    const next = new Map(base);
+    for (const id of spent) next.delete(id);
+    for (const i of extra) if (spent.includes(i.id)) next.set(i.id, i.count);
+    return next;
+}
+
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
 // and necklace from 5 until Avan takes them at 7 -> 8 (crest_man.rs2:53-59); Avan's piece from 8; at 10 Johnathon's
 // piece (Chronozon's drop, crest_chronozon.rs2:4-5) or the joined crest (quest_crest.rs2:117-123).

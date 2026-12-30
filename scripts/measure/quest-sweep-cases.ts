@@ -792,12 +792,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop below the dig (%itexam_bits: 2 the tea, 4 and 8 the rope of winch 1 and 2, 16 the barrel). -6-tied: outside with
     // the key and one rope. -6-private: in the private dig. -6-compound: outside, winch 1 with no rope. -7: outside after
     // the compound. -7-cave: at the bricks. -8-cave: after the blast. -8-tablet: outside with the tablet.
-    // -6-bank: a vial from the bank, with the last rope in the pack. -6-ropes-banked: the compound in the pack, the ropes in the bank.
+    // -6-bank: a vial from the bank, with the last rope in a pack that has too few free slots. -6-ropes-banked: the compound in the pack, the ropes in the bank.
     ...([
         ['6-tied', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 703, 704, 709]],
         ['6-private', 6, 26, { x: 3353, z: 9818, level: 0 }, [954, 590, 676, 703, 704]],
         ['6-compound', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 707]],
-        ['6-bank', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 233, 973, 708, 709]],
+        ['6-bank', 6, 26, { x: 3370, z: 3400, level: 0 }, [995, 973, 954, 1061, 1059, 233, 709, 590, 676, 677, 1755, 669, 708, 670, 4035]],
         ['6-ropes-banked', 6, 26, { x: 3370, z: 3400, level: 0 }, [590, 676, 707]],
         ['7', 7, 30, { x: 3370, z: 3400, level: 0 }, [590, 676]],
         ['7-cave', 7, 30, { x: 3377, z: 9827, level: 0 }, [590, 676]],
