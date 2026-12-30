@@ -389,9 +389,9 @@ export function guildMissingCoins(lines: readonly { id: number; short: number; g
 
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
 export const LAW_REFILL_TICKS = 300;
-/** Ticks until the store has one more of a rune (magic_guild.inv). */
 /** The ticks that bring one death rune back to the shelf of the Magic Guild (magic_guild.inv). */
 export const DEATH_REFILL_TICKS = 150;
+/** Ticks until the store has one more of a rune (magic_guild.inv). */
 const GUILD_REFILL: Readonly<Record<number, number>> = { 554: 18, 555: 18, 556: 18, 557: 18, 562: 100, [BLOOD_RUNE]: LAW_REFILL_TICKS };
 /** The runes of the fights in Desert Treasure: an order with chaos runes that a row cannot go on without. */
 const fightOrder = (o: GuildRunesOrder): boolean => (o.needAll === true || o.paid === true) && (o.held[562] ?? 0) > 0;

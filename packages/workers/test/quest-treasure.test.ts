@@ -153,7 +153,7 @@ describe('Desert Treasure state', () => {
             });
             return { lack, orders };
         };
-        // Bench seed 15: a lost fight with Dessous left 32 death runes, and the purse paid 10 more.
+        // A lost fight with Dessous takes death runes that Damis needs, and the purse can be empty by then.
         expect(await visit({ deaths: 100, chaos: 0 }, false)).toEqual({ lack: 'the runes do not last for Damis: 32 death, 0 chaos, 900 air, missing 995:1500', orders: [[556, 560]] });
         expect(await visit({ deaths: 100, chaos: 0 }, true)).toEqual({ lack: null, orders: [[556, 560]] });
         expect(await visit({ deaths: 0, chaos: 200 }, true)).toEqual({ lack: null, orders: [[556, 560], [556, 562]] });

@@ -253,7 +253,7 @@ test('the runes of the Desert Treasure fights wait for an empty shelf, and other
     expect(fightRunesShort(kit, [line(560, 167, 24), line(563, 32, 0), line(562, 30, 30)], 30)).toBeNull();
     expect(fightRunesShort(kit, [line(565, 1, 0), line(556, 497, 187)], 30)).toEqual({ missing: 310, every: 18 });
     expect(fightRunesShort(kit, [line(565, 1, 0)], 30)).toEqual({ missing: 1, every: 300 });
-    // Each death rune saves bolts. Practice seed 8 had 42 death and 44 chaos runes, and the quest did not start.
+    // Each death rune saves bolts, and with too few of both the quest does not start.
     expect(fightChaos(bolts, 0)).toBe(278);
     const chaos = fightChaos(bolts, 42);
     expect(chaos).toBe(222);

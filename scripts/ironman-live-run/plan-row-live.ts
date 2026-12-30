@@ -1543,7 +1543,7 @@ export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf):
 
 /**
  * The live login of a row, or the next one. A refused login leaves the old one ended: relogSession tries again, and a
- * try that found the old login marked live got a dead session (`session ended: logged-out`).
+ * try that finds the old login marked live gets a dead session (`session ended: logged-out`).
  */
 export async function rowLogin(live: Session | null, open: () => Promise<Session>, hold: (s: Session) => void): Promise<Session> {
     if (live) return live;
