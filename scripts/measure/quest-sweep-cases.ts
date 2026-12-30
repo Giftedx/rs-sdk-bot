@@ -674,12 +674,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...items.map(id => ({ id, count: 1 })), ...(runes ? [556, 557, 555].map(id => ({ id, count: runes })) : [])],
         bank: name === '4-death' ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage},`, 'm').test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase)),
-    // The forced hit in the tomb (tomb-hit.ts): 4 of 10 Hitpoints, no food, under Protect from Melee. The run ends without the
-    // allowance of low Hitpoints (-stop) and goes on with it (-on).
-    ...(['on', 'stop'] as const).map(mode => ({ key: `extra:waterfall-tomb-hit-${mode}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall_falls', timeoutMs: 600_000,
-      scriptArgs: [mode], presetConfig: { ...PRESETS.quest_waterfall_falls!, position: { x: 2557, z: 3444, level: 0 }, skills: { Prayer: 47 }, current: { Hitpoints: 4 }, varps: { 65: 4 },
-        inventory: [...[294, 954, 193].map(id => ({ id, count: 1 })), ...[556, 557, 555].map(id => ({ id, count: 6 }))] },
-      pass: (s: string) => /^TOMB_HIT hp=/m.test(s) && (mode === 'on' ? ok(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) : /^RESULT fail stop=hp-floor/m.test(s)) } as BenchCase)),
+    // A forced loss of Hitpoints in the tomb, in the whole row `waterfall` (tomb-hit.ts): 5 of 10 (-hit goes on in the
+    // tomb, -stop has no allowance of low Hitpoints and needs the second try) and a death.
+    ...(['hit', 'stop', 'death'] as const).map(mode => ({ key: `extra:waterfall-tomb-${mode}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall', timeoutMs: 900_000,
+      scriptArgs: [mode], presetConfig: { ...PRESETS.quest_waterfall!, skills: { Prayer: 47 },
+        inventory: [...[954, 954, mode === 'death' ? 2398 : 3146].map(id => ({ id, count: 1 })), ...[556, 557, 555].map(id => ({ id, count: 6 }))] },
+      pass: (s: string) => /^TOMB_HIT mode=/m.test(s) && /^PLAN_ROW_DONE /m.test(s) && /^RESULT ok attackXp=343750 /m.test(s)
+        && (mode === 'hit') === !/^PLAN_ROW_STEP_AGAIN /m.test(s) } as BenchCase)),
     // The same tomb with no prayer point and no food at 10 Hitpoints: out by the ladder, the altar, and back in.
     ({ key: 'extra:sweep-waterfall-resume-4-tomb-empty', script: 'scripts/aio-quester.ts', preset: 'quest_waterfall_falls', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],

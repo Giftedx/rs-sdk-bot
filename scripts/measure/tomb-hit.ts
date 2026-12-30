@@ -1,30 +1,51 @@
-// Bench worker: Waterfall Quest from the tombstone after a hit that Protect from Melee let through. The case starts at 4 of
-// 10 Hitpoints with no food, and the bot drinks one dose of Zamorak potion in the coffin corridor of Glarial's tomb: a
-// real loss of Hitpoints, which starts the escape of the HP floor. `stop` runs it with no allowance of low Hitpoints.
-// Usage: bun scripts/measure/tomb-hit.ts <bot> [on|stop]
-import { openBot } from '../../packages/core/src/bot';
+// Bench worker: the row `waterfall` of the Iron Man route (plan-row-live.ts) with a forced loss of Hitpoints in the
+// coffin corridor of Glarial's tomb. The bot eats an item from its pack there, and the server deals the damage:
+//   hit    a poorly cooked karambwan, 5 of 10 Hitpoints (poison_karambwan.rs2). The visit goes on.
+//   stop   the same, with no allowance of low Hitpoints: the escape of the HP floor ends the try.
+//   death  cave nightshade, 15 damage (nightshade.rs2). The row goes on from the journal stage.
+// This file is also the preload of the stage runner: it hooks the login of the account (monitors.ts openHooks).
+// Usage: bun scripts/measure/tomb-hit.ts <bot> hit|stop|death
+import { join } from 'node:path';
+import { openBot, openHooks } from '../../packages/core/src/bot';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { inGlarialsTomb } from '../../packages/workers/src/quest/resume';
-import { runWaterfall } from '../generated/waterfall';
+import type { Session } from '../../packages/core/src/inprocess';
 
-const POTIONS = [193, 191, 189];
 const AMULET = 295;
-const [bot, mode = 'on'] = process.argv.slice(2);
-process.env.IRONMAN_LIVE_STAGE = '1';
-const s = await openBot(bot!);
-let sips = 0, before = 0;
-s.onTick(() => {
-    if (mode === 'stop') hpFloorOf(s)?.configure({ plannedLowHp: undefined });
-    const p = s.sdk.getState()?.player, pack = s.sdk.getInventory();
-    const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    if (sips === 1 && hp < before) { sips = 2; console.log(`TOMB_HIT hp=${hp}/${s.sdk.getSkill('Hitpoints')?.baseLevel} at=${p?.worldX},${p?.worldZ}`); }
-    if (sips || !p || !inGlarialsTomb({ x: p.worldX, z: p.worldZ }) || p.worldZ > 9830 || !pack.some(i => i.id === AMULET)) return;
-    const dose = pack.find(i => POTIONS.includes(i.id));
-    if (!dose) return;
-    sips = 1;
-    before = hp;
-    void s.direct({ type: 'useInventoryItem', slot: dose.slot, optionIndex: 1, reason: 'SDK' });
-});
-(s as { questFrom?: number }).questFrom = 4;
-(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION = s;
-await runWaterfall();
+const ITEMS = { hit: { id: 3146, option: 1 }, stop: { id: 3146, option: 1 }, death: { id: 2398, option: 2 } } as const;
+type Mode = keyof typeof ITEMS;
+
+function forceLoss(s: Session, mode: Mode): void {
+    let before = 0;
+    const off = s.onTick(() => {
+        const p = s.sdk.getState()?.player, hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
+        if (mode === 'stop') hpFloorOf(s)?.configure({ plannedLowHp: undefined });
+        if (before) {
+            if (hp >= before) return;
+            console.log(`TOMB_HIT mode=${mode} hp=${before}->${hp} at=${p?.worldX},${p?.worldZ} points=${s.sdk.getState()?.prayers?.prayerPoints}`);
+            before = 0;
+            if (mode !== 'stop') off();
+            return;
+        }
+        const pack = s.sdk.getInventory(), item = pack.find(i => i.id === ITEMS[mode].id);
+        if (!item || !p || !inGlarialsTomb({ x: p.worldX, z: p.worldZ }) || p.worldZ > 9830 || !pack.some(i => i.id === AMULET)) return;
+        before = hp;
+        void s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: ITEMS[mode].option, reason: 'SDK' });
+    });
+}
+
+if (import.meta.main) {
+    const [bot, mode] = process.argv.slice(2);
+    if (!bot || !mode || !(mode in ITEMS)) throw new Error('usage: bun scripts/measure/tomb-hit.ts <bot> hit|stop|death');
+    const child = Bun.spawn([process.execPath, '--preload', import.meta.path, join(import.meta.dir, '../ironman-live-run/run-module.ts'), bot,
+        '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'waterfall'],
+    { env: { ...process.env, TOMB_HIT: `${bot}:${mode}`, IRONMAN_PUBLIC_PLAN: '1', QUEST_SWEEP_CARRY: `${ITEMS[mode as Mode].id}:1` }, stdio: ['inherit', 'inherit', 'inherit'], windowsHide: true });
+    process.exit(await child.exited);
+} else if (process.env.TOMB_HIT) {
+    const [bot, mode] = process.env.TOMB_HIT.split(':') as [string, Mode];
+    openHooks.set(bot.toLowerCase(), async (name, o) => {
+        const s = await openBot(name, o);
+        forceLoss(s, mode);
+        return s;
+    });
+}

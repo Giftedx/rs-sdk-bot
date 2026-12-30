@@ -33,9 +33,7 @@ import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl'
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { hpFloorOf } from '../../../core/src/hp-floor';
-import { hasPlainFood } from '../../../core/src/eat-guard';
-import { arenaFloor, canResumeArenaOgre, inGlarialsTomb, tombWayOut, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -2176,11 +2174,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 return result;
             };
-            // A stopped Waterfall Quest logs in between the giants: the walk out of the tomb is the escape.
-            const outOfTomb = quest === 'waterfall' && inGlarialsTomb(here());
-            if (outOfTomb) hpFloorOf(s)?.configure({ plannedLowHp: () => tombWayOut(st() as never, hasPlainFood(pack())) });
             let walked = await findBank();
-            if (outOfTomb) hpFloorOf(s)?.configure({ plannedLowHp: undefined });
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
             if (!walked.ok) return fail(`bank walk failed at ${JSON.stringify(here())}: ${walked.reason} ${walked.detail}`);
             // The Etceteria banker answers over the counter only from the tile two west of it (quest-misc.ts MISC_BANK).
