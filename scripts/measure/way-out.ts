@@ -26,7 +26,7 @@ interface Start { args: readonly string[]; env?: Record<string, string>; shelf?:
 interface Part { minutes: number; row: string; save: string; without?: readonly number[]; starts: readonly Start[] }
 const MM = 'plan-18-monkey-madness', GRAIL = 'plan-32-holy-grail', RESUME = ['--resume'], mark = (stage: string, n: number) => ['--retry-repeat', `${stage}:${n}`];
 const SWORDS = [1329, 1331, 1333, 35];
-const ORE = '444:1 scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=gold-alkharid', BAR = '2357:1 scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORE_RESERVE=0 ORDER_MODE=exact';
+const ORE = '444:1 scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=rimmington', BAR = '2357:1 scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORE_RESERVE=0 ORDER_MODE=exact';
 const FIRST = { PLAN_ROW_FIRST: `${MM}:1|${ORE}|${BAR}` };
 const PARTS: Record<string, Part> = {
     1: { minutes: 170, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: { PLAN_ROW_FIRST: `${MM}:1|${ORE} EAT_GUARD=0|${BAR}` } },
