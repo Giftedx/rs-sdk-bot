@@ -1058,8 +1058,9 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
+const TOADS_LEGS = 2152;
 /** The pack that the Agility potion step takes around Karamja: coins, law runes, the small net and the toad's legs. */
-export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, 2152]);
+export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, TOADS_LEGS]);
 /**
  * True when Tribal Totem comes before Tai Bwo Wannai Trio, whose Agility potion is still to be made. That step stays on
  * Karamja only with 22 free slots (tbwt-agility-potion.ts LAKE_FREE_SLOTS). The leftovers of the quests before the totem
@@ -3666,6 +3667,12 @@ export function prestageBankHubItems(
         if (take > 0 && slotsLeft >= slot) {
             extra.push({ id: COINS, count: take });
             slotsLeft -= slot;
+        }
+        // The toad's legs of an earlier row (passing-stops.ts toadLegsStop): without them the step goes to the Shilo Village bank.
+        const legs = Math.min(2 - countItems(pack, TOADS_LEGS), countItems(bank, TOADS_LEGS), slotsLeft);
+        if (legs > 0) {
+            extra.push({ id: TOADS_LEGS, count: legs });
+            slotsLeft -= legs;
         }
     }
     if (next) {
