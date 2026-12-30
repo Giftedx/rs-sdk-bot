@@ -2686,6 +2686,19 @@ export const slayerVictimGuard = (p: { hp: number; maxHp: number } | null | unde
 export const slayerHpCareful = (p: { hp: number; maxHp: number } | null | undefined, pack: Stock): boolean =>
     !!p && p.hp < 0.6 * p.maxHp && countById(pack, PLAIN_FOOD) === 0;
 
+/** Fire giants land 0.9 damage a kill, the most of all tasks, and up to three attack. With food the account eats at 60. */
+const FIRE_GIANT_EAT_HP = 60;
+
+/**
+ * The account leaves its camp for food: it holds none, and the next hit starts the escape of the HP floor. After an altar
+ * trip from the fire giants it stands outside the camp already. Then it goes when the rest of the task would end under the
+ * line of two giants (44): they take 0.5 Hitpoints a kill more than come back in the same ticks. The trip to Alfonse costs
+ * about 300 ticks. The dagannoths and the cave crawlers have food rules of their own.
+ */
+export const slayerFoodTripDue = (name: string, left: number, p: { hp: number; maxHp: number } | null | undefined, pack: Stock, floor: number, outside: boolean): boolean =>
+    !!p && name !== 'dagannoth' && name !== 'cave crawlers' && countById(pack, PLAIN_FOOD) === 0
+        && (p.hp <= floor || outside && name === 'fire giants' && p.hp - 0.5 * left < 44);
+
 /**
  * The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out.
  * After three kills the ticks that the prayer was on give the points of a kill (0.2 a tick). Before that the model of
@@ -2710,7 +2723,7 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     };
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
     const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
     let site: Camp = task.name === 'blue dragons' && bones.pay() ? GROWN_DRAGON_CAMP : crowd.site;
@@ -2876,6 +2889,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
+        const escapes = hpFloorOf(s)?.stats().escapes ?? 0;
         let last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
@@ -2889,7 +2903,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const state = s.sdk.getState();
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
+            if (hpFloorOf(s)?.escaping()) { await waitTicks(s, 1); continue; }
             if (task.name === 'dagannoth') eater.eatAtHp = dagannothEatAt(s.sdk.getInventory());
+            else if (waterfall) eater.eatAtHp = FIRE_GIANT_EAT_HP;
+            const foodTrip = (outside: boolean) => {
+                const p = s.sdk.getState()?.player;
+                const escaped = (hpFloorOf(s)?.stats().escapes ?? 0) > escapes;
+                if (!escaped && !slayerFoodTripDue(task.name, task.left - credited, p, s.sdk.getInventory(), hpFloorOf(s)?.line().floor ?? 0, outside)) return false;
+                console.log('SLAYER_FOOD_TRIP ' + JSON.stringify({ hp: p?.hp, escaped, floor: hpFloorOf(s)?.line().floor, outside, kills: credited, left: task.left - credited }));
+                crowd.food = true;
+                return true;
+            };
             if (xp() > last) {
                 last = xp();
                 since = s.tick();
@@ -2956,6 +2980,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 since = campFrom = s.tick();
                 continue;
             }
+            if (credited < task.left && foodTrip(!near(s, site, 60))) return credited;
             // Not only after a kill: the points also fall on the walks and waits between two kills.
             const footOf = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) ? 0 : state.prayers?.prayerLevel ?? 0;
             if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
@@ -2965,6 +2990,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
+                if (credited < task.left && foodTrip(true)) return credited;
                 // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do (case extra:slayer-hellhounds-purse), or
                 // Turael replaces the task.
                 const paid = () => {
@@ -3459,7 +3485,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     let lawVisits = 0, airPurses = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false;
+    // A hunt that ended for food goes on with the same task.
+    let resumeTask = false;
     while (!done()) {
+        // A relog gives a new floor.
+        hpFloorOf(s)?.configure({ resumes: () => !done() });
         if (stop()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
             (born?.combatLevel ?? 0) < 70 || (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < 43 ||
@@ -3540,7 +3570,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         let censusRead = false;
         void readSlayerCensus(s.name, accountServer(s.name), practiceCrowd).then(c => { census = c; censusRead = true; });
         const count = (name: string, site: Point) => census?.(name, slayerSiteBox(site)) ?? 0;
-        let task = crowded ? await talkToMaster(s, 'turael', walk, stop, true) : await assignment(s, walk, stop, tasks === 0, preferred);
+        let task = crowded ? await talkToMaster(s, 'turael', walk, stop, true) : await assignment(s, walk, stop, tasks === 0 || resumeTask, preferred);
         crowded = false;
         // A resumed task reads the gem in a few ticks and has no walk to hide the read.
         if (!censusRead) await waitUntil(s, () => censusRead, { timeoutTicks: 10 });
@@ -3604,8 +3634,18 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;
-        const crowd = { site: at.site, leave: false };
-        const credited = await hunt(s, { name: activeName, left: task.left }, done, stop, walk, poison, remainingXp, crowd);
+        const crowd: { site: Camp; leave: boolean; food?: boolean } = { site: at.site, leave: false };
+        const escapes = hpFloorOf(s)?.stats().escapes ?? 0;
+        let credited = 0;
+        try {
+            credited = await hunt(s, { name: activeName, left: task.left }, done, stop, walk, poison, remainingXp, crowd);
+        } catch (e) {
+            // The floor refuses each walk during its escape, so the hunt ends in the middle of a step. The teleport ends the escape.
+            if ((hpFloorOf(s)?.stats().escapes ?? 0) === escapes || !await waitUntil(s, () => !hpFloorOf(s)?.escaping(), { timeoutTicks: 12 })) throw e;
+            console.log('SLAYER_ESCAPED ' + JSON.stringify({ task: activeName, hp: s.sdk.getState()?.player?.hp, error: String(e).slice(0, 120) }));
+            crowd.food = true;
+        }
+        resumeTask = !!crowd.food;
         if (crowd.leave) { crowded = true; skips++; }
         if (!stop()) await maybeCurePoison(s, poison);
         kills += credited;
@@ -3618,7 +3658,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     atGoal = true;
     await slayerHandOver(s, walk, stop, poison);
     // The next row keeps this session: its Hitpoints are not planned.
-    hpFloorOf(s)?.configure({ plannedLowHp: undefined });
+    hpFloorOf(s)?.configure({ plannedLowHp: undefined, resumes: undefined });
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
         const endXp = s.sdk.getSkill(name)?.experience;
         return [name, startXp == null || endXp == null ? null : endXp - startXp];
