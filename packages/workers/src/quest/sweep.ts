@@ -1039,6 +1039,14 @@ export function hauntedMineOwnedCasts(magic: number, owned: (id: number) => numb
 }
 
 /**
+ * The owned cast runes with the air runes of all their casts, when air is the only rune that is short. The shop trip then
+ * buys that air and no cast rune: a full chaos kit asked for 98 air and 39 chaos runes, and the coins ended at 78 air.
+ */
+export function hauntedMineAirShort(magic: number, owned: (id: number) => number): { runes: Item[]; air: number } | undefined {
+    return hauntedMineOwnedCasts(magic, (id) => (id === 556 ? Number.MAX_SAFE_INTEGER : owned(id)));
+}
+
+/**
  * The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count.
  * `noShelf` marks a rune that no seller can supply now: coins buy it only when a shelf can. Live shop-seen: the Magic
  * Guild, the only blood seller, listed blood on 3 of 37 opens, and the death shelves of the guild, Betty and Aubury on
@@ -2429,7 +2437,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const cast = hauntedMineCastRunes(n, baseLevel('Magic'), ownedRune, countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
                 // Three live runs held 16 to 19 death runes and about 37 chaos runes, and walked to three rune shops for the
                 // rest: staged in 933 and 938 ticks.
-                const own = ownedRune(cast.rune) < cast.count ? hauntedMineOwnedCasts(baseLevel('Magic'), ownedRune) : undefined;
+                const own = ownedRune(cast.rune) < cast.count
+                    ? hauntedMineOwnedCasts(baseLevel('Magic'), ownedRune) ?? hauntedMineAirShort(baseLevel('Magic'), ownedRune)
+                    : undefined;
                 const kit = own ?? { runes: [{ id: cast.rune, count: cast.count }], air: cast.air };
                 console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: kit.runes[0]!.id, count: kit.runes[0]!.count, noShelf: [565, 560].filter(noShelf), ...(own ? { owned: own.runes } : {}) })}`);
                 base.delete(565);
