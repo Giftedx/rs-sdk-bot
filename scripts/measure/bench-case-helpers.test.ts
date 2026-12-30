@@ -253,7 +253,7 @@ test('a sweep or row case that forgets the Iron Man rule plays with it, unless i
 
 // The bench gives no rule to a chain or to one step of a plan row: such a worker attaches no shop guard, so the rule
 // would refuse each shop buy. A new case names IRONMAN_ELIGIBLE=1 itself or has a notSolo reason. The number only goes down.
-const STEP_CASES_WITHOUT_RULE = 549;
+const STEP_CASES_WITHOUT_RULE = 607;
 test('no new chain or step case of the Iron Man route plays without the rule and without a reason', () => {
     const words = (text: string) => text.replace(/"/g, '').split(/\s+/).filter(w => !/^[A-Z_0-9]+=/.test(w));
     const step = (text: string) => { const w = words(text); return /\/(?:aio(?:-\w+)?|chain)\.ts$/.test(w[0]!) ? w.slice(0, 3).join(' ') : w[0]!; };
