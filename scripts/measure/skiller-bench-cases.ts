@@ -1864,7 +1864,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 200 }, { id: 177, count: 1 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }],
         bank: [{ id: 995, count: 4000 }, { id: 175, count: 4 }] } },
     // Four fire giants through the double gate in front of the raft (2513,3494), which is shut in a fresh world. -west starts beside
-    // the raft with its rope in the bank, so it goes out through the gate and comes back.
+    // the raft with no rope: it teleports out, buys one from Arhein and comes back to the gate from far away.
     ...([['east', 2528], ['west', 2511]] as const).map(([side, x]): BenchCase => ({
       key: 'extra:slayer-raft-gate-' + side, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['22', 'CAP=2400'], timeoutMs: 90_000,
