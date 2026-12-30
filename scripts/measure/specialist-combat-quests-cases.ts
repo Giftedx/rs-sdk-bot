@@ -14,6 +14,8 @@ import {
     DEFENCE_SPECIALIST_KIT,
     ARDY_LEVER,
     HP_SPECIALIST_KIT,
+    DUEL_MEET,
+    DUEL_POTION_KIT,
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
     MELEE_PVP_SCIM_KIT,
@@ -29,6 +31,8 @@ import {
     skillInfo,
     type KitSpecItem,
     type SwingMode,
+    type SwingPlace,
+    potionKitOf,
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
@@ -148,6 +152,7 @@ export type CombatBenchMode =
     | 'strength-scim'
     | 'strength-setup'
     | 'three-boards'
+    | 'duel-boards'
     | 'swing-probe'
     | 'swing-killer'
     | 'defence'
@@ -162,6 +167,7 @@ interface CombatModeSpec {
     readonly env: Readonly<Record<string, string>>;
     /** Normal swings at the Keep, with a tank that brings KEEP_POTION_KIT. */
     readonly swingMode?: SwingMode;
+    readonly place?: SwingPlace;
 }
 
 export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec>> = {
@@ -174,6 +180,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'strength-scim': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' }, swingMode: 'normal' },
     'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1' }, swingMode: 'normal' },
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
+    'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     defence: { script: 'scripts/defence-specialist.ts', board: 'defence', kit: DEFENCE_SPECIALIST_KIT, env: {} },
@@ -217,6 +224,31 @@ const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) =
     timeoutMs,
     pass: s => ok(s) && pass(s),
 });
+
+/** The three boards in duels, with `extraTanks` tanks beside the supplier, which is a tank too. */
+const duelCase = (key: string, extraTanks: 1 | 2): BenchCase => {
+    const waiting: SaveConfig = {
+        position: { ...DUEL_MEET },
+        skills: { ...TANK_SKILLS },
+        inventory: Array.from({ length: 28 }, () => ({ id: 391, count: 1 })),
+        equipment: [],
+        bank: [...TANK_BANK],
+    };
+    const suffixes = ['t', 'u'].slice(0, extraTanks);
+    return {
+        key,
+        script: SELF,
+        preset: 'fresh_lumbridge',
+        presetConfig: {},
+        scriptArgs: ['duel-boards', '{bot:s}', ...suffixes.map(x => `{bot:${x}}`)],
+        companions: [
+            { suffix: 's', preset: 'fresh_lumbridge', presetConfig: { ...tankSupplierPresetConfig(MELEE_PVP_SCIM_KIT), bank: [...TANK_BANK, ...DUEL_POTION_KIT.map(k => ({ id: k.id, count: k.count * 6 }))] } },
+            ...suffixes.map(suffix => ({ suffix, preset: 'fresh_lumbridge' as const, presetConfig: waiting })),
+        ],
+        timeoutMs: 900_000,
+        pass: s => ok(s) && beatsThreeBoards(s),
+    };
+};
 
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
@@ -272,6 +304,8 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     normalSwingCase('extra:specialist-setup', 'strength-setup', s => /\bsetupOnly ticks=\d+/.test(s) && observedTicks(s) <= 1700, 600_000),
     normalSwingCase('extra:specialist-three-boards', 'three-boards', beatsThreeBoards, 900_000),
     normalSwingCase('extra:specialist-three-boards-def40', 'three-boards', beatsThreeBoards, 900_000, { ...TANK_SKILLS, Defence: 40 }),
+    duelCase('extra:specialist-duel-boards', 1),
+    duelCase('extra:specialist-duel-boards-tanks3', 2),
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
@@ -323,7 +357,8 @@ async function runCompanionMain(args: string[]): Promise<void> {
         throw Error(`usage: --companion <account> <specialist> <supplier|supplier-tank|tank> <mode> <offsetX> <stopFile>`);
     }
     const spec = COMBAT_BENCH_MODES[modeRaw as CombatBenchMode];
-    const s = await openBot(account);
+    // A tank loses each duel, and that death costs nothing.
+    const s = await openBot(account, spec.place === 'duel' ? { continueAfterDeath: true } : {});
     if (roleRaw === 'killer') {
         try {
             await finish([s], true, await runKillerRole(s, specialist, stopFile));
@@ -339,7 +374,8 @@ async function runCompanionMain(args: string[]): Promise<void> {
         const res = await runCompanionRole(s, {
             role,
             swingMode: spec.swingMode,
-            ...(carriesPotions ? { keepKit: KEEP_POTION_KIT } : {}),
+            place: spec.place,
+            ...(carriesPotions ? { keepKit: potionKitOf(spec.place ?? 'keep') } : {}),
             ...(owned.length > 0 ? { ownedNames: owned } : {}),
             specialistName: specialist,
             board: spec.board,

@@ -315,6 +315,8 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-setup',
             'extra:specialist-three-boards',
             'extra:specialist-three-boards-def40',
+            'extra:specialist-duel-boards',
+            'extra:specialist-duel-boards-tanks3',
             'extra:specialist-swings-def1',
             'extra:specialist-swings-def40',
             'extra:specialist-swings-killer',
@@ -631,6 +633,34 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(normalSwingStyle('attack', 1333, 83)).toBe(componentId('combat_hacksword:hack0'));
     });
 
+    test('a duel starts with an empty stake and No Movement set once', async () => {
+        const { duelWindowClicks, inDuelLobby, inDuelPit, resolveSwingPlace } = await import('./combat-quest-specialists');
+        const ui = { options: 1, rule: 2, accept: 3, confirm: 4, confirmAccept: 5 };
+        const first = duelWindowClicks(1, true, false, ui);
+        expect(first).toEqual({ clicks: [2, 3], close: false, ruleSet: true });
+        // A second click on the rule clears it, so only the accept repeats.
+        expect(duelWindowClicks(1, true, first.ruleSet, ui).clicks).toEqual([3]);
+        expect(duelWindowClicks(1, false, false, ui).clicks).toEqual([3]);
+        expect(duelWindowClicks(4, true, true, ui)).toEqual({ clicks: [5], close: false, ruleSet: true });
+        expect(duelWindowClicks(9, true, true, ui)).toEqual({ clicks: [], close: true, ruleSet: false });
+        expect(duelWindowClicks(-1, true, true, ui)).toEqual({ clicks: [], close: false, ruleSet: false });
+        expect([inDuelPit({ worldX: 3345, worldZ: 3250 }), inDuelLobby({ worldX: 3345, worldZ: 3250 })]).toEqual([true, false]);
+        expect([inDuelPit({ worldX: 3376, worldZ: 3269 }), inDuelLobby({ worldX: 3376, worldZ: 3269 })]).toEqual([false, true]);
+        expect(inDuelLobby({ worldX: 3315, worldZ: 3235 })).toBe(false);
+        expect([resolveSwingPlace(''), resolveSwingPlace('duel')]).toEqual(['keep', 'duel']);
+        expect(() => resolveSwingPlace('arena')).toThrow('SWING_PLACE');
+    });
+
+    test('the specialist challenges a tank that asked, and never a stranger', async () => {
+        const { pickDuelTank } = await import('./combat-quest-specialists');
+        const view = [{ name: 'Stranger' }, { name: 'Tank A' }, { name: 'Tank B' }];
+        const tanks = ['tank a', 'tank b'];
+        expect(pickDuelTank(view, tanks, new Set(['stranger', 'tank b']), null)?.name).toBe('Tank B');
+        expect(pickDuelTank(view, tanks, new Set(), 'tank a')?.name).toBe('Tank B');
+        expect(pickDuelTank(view, tanks, new Set(['tank a']), 'tank a')?.name).toBe('Tank A');
+        expect(pickDuelTank([{ name: 'Stranger' }], tanks, new Set(['stranger']), null)).toBeUndefined();
+    });
+
     test('planSwingUpkeep keeps both prayers and both super potions up with one drink a tick', async () => {
         const { INCREDIBLE_REFLEXES_INDEX, KEEP_POTION_KIT, ULTIMATE_STRENGTH_INDEX, planSwingUpkeep, superBoost } = await import('./combat-quest-specialists');
         expect(superBoost(83)).toBe(17);
@@ -643,6 +673,8 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(planSwingUpkeep({ ...full, active: new Set() }).prayers).toEqual([ULTIMATE_STRENGTH_INDEX, INCREDIBLE_REFLEXES_INDEX]);
         expect(planSwingUpkeep({ ...full, active: new Set(), prayerPoints: 0 })).toEqual({ drinkSlot: 1, prayers: [], dropSlot: null });
         expect(planSwingUpkeep({ ...full, strength: { level: 99, baseLevel: 83 } }).drinkSlot).toBeNull();
+        expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 92, baseLevel: 83 } }).drinkSlot).toBeNull();
+        expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, strength: { level: 98, baseLevel: 83 }, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(3);
         expect(planSwingUpkeep({ ...full, inventory: [], strength: { level: 83, baseLevel: 83 } })).toEqual({ drinkSlot: null, prayers: [], dropSlot: null });

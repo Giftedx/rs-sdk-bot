@@ -2,9 +2,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, serverFromEnv } from '../packages/core/src/bot';
+import { openBankOrChest } from '../packages/core/src/bank-trip';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
 import { gameTextWatch } from '../packages/core/src/game-messages';
+import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { connectInProcess, type Session } from '../packages/core/src/inprocess';
 import { formatLedger, ledgerScriptId, startLedger } from '../packages/core/src/ledger';
 import { isProtectedIronmanName } from '../packages/core/src/ironman-accounts';
@@ -1199,6 +1201,8 @@ export interface SwingUpkeepInput {
     readonly attack: { readonly level: number; readonly baseLevel: number };
     readonly active: ReadonlySet<number>;
     readonly inventory: readonly { id: number; slot: number }[];
+    /** The end of a duel takes the boost away, so a dose in the middle of one pays for less than its price. */
+    readonly oneDosePerDuel?: boolean;
 }
 
 /** What to drink, drop and switch on in this tick. A potion has no delay, but it ends the attack: click again after it. */
@@ -1211,7 +1215,7 @@ export function planSwingUpkeep(i: SwingUpkeepInput): { drinkSlot: number | null
         }
         return null;
     };
-    const faded = (s: { level: number; baseLevel: number }) => s.level - s.baseLevel <= superBoost(s.baseLevel) - 2;
+    const faded = (s: { level: number; baseLevel: number }) => s.level - s.baseLevel <= (i.oneDosePerDuel ? Math.floor(superBoost(s.baseLevel) / 2) : superBoost(s.baseLevel) - 2);
     let drinkSlot: number | null = null;
     if (i.prayerBase >= 31 && i.prayerPoints <= 12) drinkSlot = lowest(PRAYER_POT_IDS);
     if (drinkSlot === null && faded(i.strength)) drinkSlot = lowest(SUPER_STRENGTH_IDS);
@@ -1295,6 +1299,207 @@ export function tradeAsked(s: Session, name: string, within = 4): boolean {
     );
 }
 
+/**
+ * Where the swings happen. The Keep is Wilderness: other players can attack there, and the level gap limits the tanks.
+ * In a duel at the Duel Arena only the opponent can attack, at each combat level. A duel gives the same XP
+ * (pvp_combat.rs2), a death in it costs no item (duel_arena_finish.rs2), and its end restores all stats and prayer points.
+ */
+export type SwingPlace = 'keep' | 'duel';
+
+export function resolveSwingPlace(raw = process.env.SWING_PLACE): SwingPlace {
+    if (raw === undefined || raw === '' || raw === 'keep') return 'keep';
+    if (raw === 'duel') return 'duel';
+    throw Error(`SWING_PLACE must be keep or duel, got ${raw}`);
+}
+
+/** Landing tile of the ring of dueling, and the tile between the bank chest and the place where a duel ends. */
+export const DUEL_RING_LAND = { x: 3315, z: 3235, level: 0 } as const;
+export const DUEL_MEET = { x: 3376, z: 3269, level: 0 } as const;
+
+// duelarena.dbrow: the six pits, then the zone in which players can challenge.
+const DUEL_PITS: readonly (readonly [number, number, number, number])[] = [
+    [3333, 3244, 3357, 3258], [3364, 3225, 3388, 3239], [3333, 3206, 3357, 3220],
+    [3364, 3244, 3388, 3258], [3333, 3225, 3357, 3239], [3364, 3206, 3388, 3220],
+];
+type WorldPos = { readonly worldX: number; readonly worldZ: number; readonly level?: number } | null | undefined;
+export const inDuelPit = (p: WorldPos): boolean =>
+    !!p && (p.level ?? 0) === 0 && DUEL_PITS.some(([x0, z0, x1, z1]) => p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1);
+export const inDuelLobby = (p: WorldPos): boolean =>
+    !!p && (p.level ?? 0) === 0 && p.worldX >= 3328 && p.worldX <= 3393 && p.worldZ >= 3203 && p.worldZ <= 3325 && !inDuelPit(p);
+
+const duelUi = () => ({
+    options: componentId('duel_select_type'),
+    rule: componentId('duel_select_type:no_movement'),
+    accept: componentId('duel_select_type:accept'),
+    confirm: componentId('duel_confirm'),
+    confirmAccept: componentId('duel_confirm:accept'),
+});
+
+/**
+ * One tick of the duel windows. The stake stays empty. The specialist (`lead`) sets No Movement once, because a second
+ * click clears it: the server then puts the two players side by side. A change of the rules clears both accepts, so
+ * each side accepts again in each tick.
+ */
+export function duelWindowClicks(modal: number, lead: boolean, ruleSet: boolean, ui = duelUi()): { clicks: number[]; close: boolean; ruleSet: boolean } {
+    if (modal === ui.options) return { clicks: [...(lead && !ruleSet ? [ui.rule] : []), ui.accept], close: false, ruleSet: lead };
+    if (modal === ui.confirm) return { clicks: [ui.confirmAccept], close: false, ruleSet };
+    return { clicks: [], close: modal > 0, ruleSet: false };
+}
+
+/** The tank to challenge: one that asked for a duel, before one that is only in view, and the last loser at the end. */
+export function pickDuelTank<T extends { name?: string }>(inView: readonly T[], tankNames: readonly string[], asked: ReadonlySet<string>, last: string | null): T | undefined {
+    const key = (q: T) => (q.name ?? '').toLowerCase();
+    const names = new Set(tankNames.map(n => n.toLowerCase()));
+    const rank = (q: T) => (asked.has(key(q)) ? 0 : 2) + (key(q) === last ? 1 : 0);
+    return inView.filter(q => names.has(key(q))).sort((a, b) => rank(a) - rank(b))[0];
+}
+
+/** Names of the players that asked for a duel in the last `within` ticks, in lower case. */
+function duelAsked(s: Session, within = 6): Set<string> {
+    const now = s.tick();
+    const out = new Set<string>();
+    for (const m of (s.sdk.getState()?.gameMessages ?? []) as { text?: string; sender?: string; tick?: number }[]) {
+        if (/duel/i.test(m.text ?? '') && m.sender && now - (m.tick ?? -99) <= within) out.add(m.sender.replace(/_/g, ' ').toLowerCase());
+    }
+    return out;
+}
+
+/** Sends the clicks for an open duel window. False when no window is open. */
+function stepDuelWindow(s: Session, w: { ruleSet: boolean }, lead: boolean): boolean {
+    const modal = (s.sdk.getState() as { modalInterface?: number } | null | undefined)?.modalInterface ?? -1;
+    const plan = duelWindowClicks(modal, lead, w.ruleSet);
+    w.ruleSet = plan.ruleSet;
+    for (const id of plan.clicks) void s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' });
+    if (plan.close) void s.direct({ type: 'closeModal', reason: 'SDK' });
+    return plan.clicks.length > 0;
+}
+
+/** Goes to the meeting tile, with the ring of dueling (worn or in the pack) when the account is far away. */
+async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
+    if (inDuelLobby(posOf(s))) return;
+    const p = posOf(s);
+    const isRing = (i: { id: number }) => (DUELING_RING_IDS as readonly number[]).includes(i.id);
+    if (p && d8({ x: p.worldX, z: p.worldZ }, DUEL_RING_LAND) > 80) {
+        const worn = s.sdk.getEquipment().find(isRing);
+        if (!s.sdk.getInventory().some(isRing) && worn) {
+            await s.bot.unequipItem(worn);
+            await waitUntil(s, () => s.sdk.getInventory().some(isRing) || stop(), { timeoutTicks: 6 });
+        }
+        if (s.sdk.getInventory().some(isRing)) await rubRingOfDueling(s, /duel arena/i, DUEL_RING_LAND, stop);
+    }
+    const r = await goTo(s, await getWorld(), { ...DUEL_MEET }, accountOf(s), { planBudgetMs: 60_000, legTimeoutTicks: 240 });
+    if (!r.ok && !inDuelLobby(posOf(s))) throw Error(`walk to the Duel Arena failed: ${r.detail}`);
+}
+
+export const DUEL_ENTRY_LIMIT = 300;
+
+/** Starts a duel without a stake against one of the tanks. Gives the name of the tank when both stand in the pit. */
+async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: string | null; takeKit: () => Promise<boolean>; stop: StopFn }): Promise<string | null> {
+    const began = s.tick();
+    const w = { ruleSet: false };
+    let opponent: string | null = null;
+    let lastAsk = -9;
+    while (!o.stop()) {
+        const p = posOf(s);
+        if (p && !p.isDead && inDuelPit(p)) return opponent;
+        if (s.tick() - began > DUEL_ENTRY_LIMIT) throw Error(`no duel with ${o.tankNames.join(', ')} in ${DUEL_ENTRY_LIMIT} ticks`);
+        if (p && !p.isDead) {
+            if (!inDuelLobby(p)) { await goToDuelLobby(s, o.stop); continue; }
+            if (!stepDuelWindow(s, w, true)) {
+                if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
+                if (await o.takeKit()) continue;
+                const tank = pickDuelTank(s.sdk.getState()?.nearbyPlayers ?? [], o.tankNames, duelAsked(s), o.last);
+                if (tank && s.tick() - lastAsk >= 2) {
+                    lastAsk = s.tick();
+                    opponent = (tank.name ?? '').toLowerCase();
+                    void s.direct({ type: 'interactPlayer', playerIndex: tank.index, optionIndex: 1, reason: 'SDK' });
+                }
+            }
+        }
+        await waitTicks(s, 1);
+    }
+    return null;
+}
+
+/** Potions for the duels: each end of a duel refills the prayer points, and each start needs one dose of both super potions. */
+export const DUEL_POTION_KIT: readonly KitSpecItem[] = [
+    { id: 2434, name: 'Prayer potion(4)', count: 12, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 6, stackable: false },
+    { id: 2436, name: 'Super attack(4)', count: 6, stackable: false },
+] as const;
+export const DUEL_REFILL_TICKS = 4_000;
+
+export const potionKitOf = (place: SwingPlace): readonly KitSpecItem[] => (place === 'duel' ? DUEL_POTION_KIT : KEEP_POTION_KIT);
+
+/** The tank at the Duel Arena: fills its pack at the chest, takes the challenge, eats in the pit, and loses when the food is gone. */
+async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit: readonly KitSpecItem[]; stop: StopFn; t0: number }): Promise<void> {
+    // The death in the pit is planned: it costs no item and ends the duel.
+    hpFloorOf(s)?.configure({ plannedLowHp: () => inDuelPit(posOf(s)) });
+    const peer = exactNameRe(o.specialistName);
+    const w = { ruleSet: false };
+    const foods = TANK_FOOD_ITEMS.map(f => f.id) as readonly number[];
+    const food = () => foods.reduce((n, id) => n + countById(s.sdk.getInventory(), id), 0);
+    const kitSlots = kitSlotTotal(o.keepKit);
+    const holdsKit = () => kitSlots > 0 && o.keepKit.every(k => countById(s.sdk.getInventory(), k.id) >= k.count);
+    let lastHandover = -DUEL_REFILL_TICKS;
+    let lastEat = -9;
+    let lastAsk = -9;
+    let duels = 0;
+    let inPit = false;
+    while (!o.stop()) {
+        const p = posOf(s);
+        if (!p || p.isDead) { await waitTicks(s, 1); continue; }
+        if (inDuelPit(p)) {
+            if (!inPit) duels++;
+            inPit = true;
+            const hp = skillInfo(s, 'Hitpoints').level;
+            const bite = hp > 0 && hp <= 77 && s.tick() - lastEat >= 3 ? s.sdk.getInventory().find(i => foods.includes(i.id)) : undefined;
+            if (bite) {
+                lastEat = s.tick();
+                void s.direct({ type: 'useInventoryItem', slot: bite.slot, optionIndex: 1, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+            continue;
+        }
+        inPit = false;
+        if (!inDuelLobby(p)) {
+            await goToDuelLobby(s, o.stop);
+            await setAutoRetaliate(s, false);
+            continue;
+        }
+        if (stepDuelWindow(s, w, false)) { await waitTicks(s, 1); continue; }
+        if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
+        const wantKit = kitSlots > 0 && s.tick() - lastHandover >= DUEL_REFILL_TICKS;
+        if (wantKit ? !holdsKit() : food() < 24) {
+            const out = s.tick();
+            const opened = await openBankOrChest(s as unknown as Parameters<typeof openBankOrChest>[0], 20);
+            if (!opened.success) { console.log(`DUEL_BANK ${opened.message ?? 'not open'}`); await waitTicks(s, 1); continue; }
+            await depositIds(s, [...new Set(s.sdk.getInventory().map(i => i.id).filter(id => !foods.includes(id)))], o.stop);
+            await withdrawTankPack(s, wantKit ? o.keepKit : [], o.stop);
+            await closeBankClean(s, o.stop);
+            console.log(`TANK_TRIP name=${s.name} ticks=${s.tick() - out} potions=${wantKit ? 1 : 0} food=${food()} duels=${duels}`);
+            continue;
+        }
+        const specialist = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => peer.test(q.name ?? '') && inDuelLobby({ worldX: q.x, worldZ: q.z }));
+        if (wantKit && s.sdk.getTradeState().isOpen) {
+            const served = await s.bot.serveTrades({
+                from: peer, give: o.keepKit.map(k => ({ item: exactNameRe(k.name), amount: k.count })), accept: offer => offer.length === 0,
+                maxTrades: 1, tradeTimeout: 15_000, timeout: 15_000, until: o.stop,
+            });
+            if (served.trades.some(t => t.success)) {
+                lastHandover = s.tick();
+                console.log(`TANK_HANDOVER name=${s.name} tick=${s.tick() - o.t0}`);
+            }
+            continue;
+        }
+        if (specialist && s.tick() - lastAsk >= 2) {
+            lastAsk = s.tick();
+            void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: wantKit ? 4 : 1, reason: 'SDK' });
+        }
+        await waitTicks(s, 1);
+    }
+}
+
 export interface SwingReport {
     readonly skill: MeleeSkill;
     ticks: number;
@@ -1307,6 +1512,9 @@ export interface SwingReport {
     /** Trips out through the lever because a stranger hit this account. */
     escapes: number;
     escapeTicks: number;
+    /** Duels at the Duel Arena, and the ticks from the end of one to the first tick in the next pit. */
+    duels: number;
+    entryTicks: number;
     doses: number;
     /** Ticks by which the hits came later than the weapon speed allows. */
     lostTicks: number;
@@ -1314,7 +1522,7 @@ export interface SwingReport {
     lowHp: number;
 }
 
-/** Trains one skill on the owned tanks at the Keep with normal swings, in the session that it gets. No relog. */
+/** Trains one skill on the owned tanks, at the Keep or in duels, with normal swings, in the session that it gets. No relog. */
 export async function runWildyPvpSwings(
     s: Session,
     opts: {
@@ -1322,8 +1530,9 @@ export async function runWildyPvpSwings(
         weaponId: MeleeWeaponId;
         targetLevel: number;
         tankNames: readonly string[];
-        /** The tank that brings KEEP_POTION_KIT. */
+        /** The tank that brings the potion kit of the place. */
         supplierName: string;
+        place?: SwingPlace;
         shouldStop: () => boolean;
         /** Our other accounts: they are not strangers. */
         ownedNames?: readonly string[];
@@ -1334,7 +1543,7 @@ export async function runWildyPvpSwings(
     const skill = MELEE_BOARD_SKILL[opts.board];
     const start = s.tick();
     const xp0 = skillInfo(s, skill).experience;
-    const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, doses: 0, lostTicks: 0, lowHp: 99 };
+    const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, duels: 0, entryTicks: 0, doses: 0, lostTicks: 0, lowHp: 99 };
     const attackRate = opts.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
     const owned = [...opts.tankNames, opts.supplierName, s.name, ...(opts.ownedNames ?? [])];
     let lastDrink = -99;
@@ -1345,6 +1554,27 @@ export async function runWildyPvpSwings(
     let lastHp = skillInfo(s, 'Hitpoints').level;
     let lastLog = start;
     let xpAtLog = xp0;
+    const duel = opts.place === 'duel';
+    const potionKit = potionKitOf(opts.place ?? 'keep');
+    let lastTank: string | null = null;
+    // Takes the potions when the supplier asks for the trade. True when it used ticks.
+    const takeKit = async (): Promise<boolean> => {
+        if (!tradeAsked(s, opts.supplierName)) return false;
+        const at = s.tick();
+        try {
+            const drops = handoverDrops(s.sdk.getInventory(), kitSlotTotal(potionKit));
+            for (const slot of drops) void s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+            if (drops.length > 0) await waitTicks(s, 1);
+            await receiveSupplyKit(s, opts.supplierName, potionKit, opts.shouldStop, { skipWalk: true, timeoutTicks: 40 });
+            r.handovers++;
+        } catch (e) {
+            console.log(`SWING_HANDOVER_FAILED ${String(e)}`);
+        }
+        r.handoverTicks += s.tick() - at;
+        lastXpTick = null;
+        lastClick = -99;
+        return true;
+    };
 
     await setAutoRetaliate(s, false);
     await equipItemById(s, opts.weaponId, opts.shouldStop, meleeWeaponName(opts.weaponId));
@@ -1371,7 +1601,7 @@ export async function runWildyPvpSwings(
         const hp = skillInfo(s, 'Hitpoints').level;
         // An idle tank attacks a stranger who attacks this account, and the single-way zone stops his next hits
         // (runCompanionRole). It does not always come in time.
-        const strangers = keepStrangers(players, owned, myCb);
+        const strangers = duel ? [] : keepStrangers(players, owned, myCb);
         const underAttack = strangers.length > 0
             && (hp < lastHp || facing(strangers, s.client, (s.client as { selfSlot?: number } | undefined)?.selfSlot ?? -99999).length > 0);
         const food = countById(s.sdk.getInventory(), 385) + countById(s.sdk.getInventory(), 391);
@@ -1391,31 +1621,28 @@ export async function runWildyPvpSwings(
             current = null;
             continue;
         }
-        if (p.worldZ < 3800) {
+        if (duel) {
+            if (!inDuelPit(p)) {
+                current = null;
+                const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, takeKit, stop: opts.shouldStop });
+                r.entryTicks += s.tick() - now;
+                r.duels++;
+                lastTank = current = tank;
+                lastXpTick = null;
+                lastClick = -99;
+                continue;
+            }
+        } else if (p.worldZ < 3800) {
             await pullArdougneLeverToWildy(s, opts.shouldStop);
             if (r.escapes > 0) r.escapeTicks += s.tick() - now;
             continue;
         }
-        if (d8({ x: p.worldX, z: p.worldZ }, KEEP_SPECIALIST_POST) > 0) {
+        if (!duel && d8({ x: p.worldX, z: p.worldZ }, KEEP_SPECIALIST_POST) > 0) {
             await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.shouldStop, 'walk to keep post');
             continue;
         }
 
-        if (tradeAsked(s, opts.supplierName)) {
-            try {
-                const drops = handoverDrops(s.sdk.getInventory(), kitSlotTotal(KEEP_POTION_KIT));
-                for (const slot of drops) void s.direct({ type: 'dropItem', slot, reason: 'SDK' });
-                if (drops.length > 0) await waitTicks(s, 1);
-                await receiveSupplyKit(s, opts.supplierName, KEEP_POTION_KIT, opts.shouldStop, { skipWalk: true, timeoutTicks: 40 });
-                r.handovers++;
-            } catch (e) {
-                console.log(`SWING_HANDOVER_FAILED ${String(e)}`);
-            }
-            r.handoverTicks += s.tick() - now;
-            lastXpTick = null;
-            lastClick = -99;
-            continue;
-        }
+        if (!duel && await takeKit()) continue;
 
         // Strength 99 changes the best style of the Hitpoints board.
         const wanted = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
@@ -1431,6 +1658,7 @@ export async function runWildyPvpSwings(
             attack: skillInfo(s, 'Attack'),
             active: new Set(activePrayers.flatMap((on, i) => (on ? [i] : []))),
             inventory: s.sdk.getInventory(),
+            oneDosePerDuel: duel,
         });
         for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
         // An inventory action ends the attack. Right after a swing the next one is still 3 ticks away, so it costs nothing.
@@ -1444,7 +1672,9 @@ export async function runWildyPvpSwings(
         }
         if (drops) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot!, reason: 'SDK' });
 
-        const target = stickyTank(rankKeepRelogTanks(players, opts.tankNames, undefined, myCb), current);
+        const target = duel
+            ? players.find(q => (q.name ?? '').toLowerCase() === current)
+            : stickyTank(rankKeepRelogTanks(players, opts.tankNames, undefined, myCb), current);
         if (!target) {
             r.noTank++;
             current = null;
@@ -1455,7 +1685,9 @@ export async function runWildyPvpSwings(
             current = name;
             // An inventory action, a dialog (a level up) or a new tank ends the attack: click again in the same tick.
             const interrupted = drinks || drops || !!s.sdk.getDialog()?.isOpen;
-            if (changed || interrupted || now - lastClick >= attackRate) {
+            // The server refuses a click before the countdown of a duel ends, so click in each tick until the first hit.
+            const waitsForStart = duel && lastXpTick === null;
+            if (changed || interrupted || waitsForStart || now - lastClick >= attackRate) {
                 lastClick = now;
                 void s.direct({ type: 'interactPlayer', playerIndex: target.index, optionIndex: 2, reason: 'SDK' });
             }
@@ -1466,7 +1698,7 @@ export async function runWildyPvpSwings(
 }
 
 export const formatSwingReport = (r: SwingReport): string =>
-    `${r.skill.toLowerCase()}Swings=${r.ticks} rate=${r.ticks > 0 ? Math.round(r.xp / r.ticks) : 0} noTank=${r.noTank} changes=${r.tankChanges} handovers=${r.handovers}/${r.handoverTicks}t escapes=${r.escapes}/${r.escapeTicks}t doses=${r.doses} lost=${r.lostTicks} lowHp=${r.lowHp}`;
+    `${r.skill.toLowerCase()}Swings=${r.ticks} rate=${r.ticks > 0 ? Math.round(r.xp / r.ticks) : 0} noTank=${r.noTank} changes=${r.tankChanges} handovers=${r.handovers}/${r.handoverTicks}t duels=${r.duels}/${r.entryTicks}t escapes=${r.escapes}/${r.escapeTicks}t doses=${r.doses} lost=${r.lostTicks} lowHp=${r.lowHp}`;
 
 export const TANK_FOOD_ITEMS = [
     { id: 391, name: 'Manta ray' },
@@ -1612,7 +1844,9 @@ export async function runCompanionRole(
         cap: number;
         /** How the specialist swings; 'normal' keeps a tank at its post until its food is gone. */
         swingMode?: SwingMode;
-        /** Potions that this tank brings to the Keep and trades to the specialist (KEEP_POTION_KIT). */
+        /** Where the tank takes the swings. Default: the Keep. */
+        place?: SwingPlace;
+        /** Potions that this tank trades to the specialist at the place (potionKitOf). */
         keepKit?: readonly KitSpecItem[];
         /** Our accounts. An idle tank attacks any other player who attacks the specialist. Default: our trade partners. */
         ownedNames?: readonly string[];
@@ -1658,10 +1892,19 @@ export async function runCompanionRole(
         if (opts.role === 'supplier') {
             return { ok: true, detail: `supplied ${opts.specialistName} in ${s.tick() - t0} ticks` };
         }
-        await bankAndReturnToKeep(s, stop, opts.keepKit);
+        if (opts.place !== 'duel') await bankAndReturnToKeep(s, stop, opts.keepKit);
     } else {
         const p = posOf(s)!;
         console.log('COMPANION_READY ' + JSON.stringify({ role: opts.role, name: s.name, at: { x: p.worldX, z: p.worldZ, level: p.level } }));
+    }
+
+    if (opts.place === 'duel') {
+        try {
+            await runDuelTankLoop(s, { specialistName: opts.specialistName, keepKit: opts.keepKit ?? [], stop, t0 });
+        } catch (e) {
+            if (!stop()) throw e;
+        }
+        return { ok: true, detail: `duel tank ${s.name} finished in ${s.tick() - t0} ticks` };
     }
 
     // Specialist stands at (3155,3924); tanks occupy cardinal tiles (3154,3924), (3155,3923), and (3155,3925).
@@ -2239,6 +2482,8 @@ export async function runMeleePvpSpecialist(
         weaponId?: MeleeWeaponId;
         /** Default: normal swings with a scimitar, a relog for each swing with the Rune 2h sword (SWING_MODE). */
         swingMode?: SwingMode;
+        /** Where the swings happen (SWING_PLACE). The Duel Arena needs normal swings. */
+        place?: SwingPlace;
         /** Boards that the same account trains to 99 after `board`, in this order (NEXT_BOARDS). Normal swings only. */
         nextBoards?: readonly MeleeBoard[];
         /** Ends at the Keep post, before the first swing, to measure the setup alone (SETUP_ONLY=1). */
@@ -2253,6 +2498,8 @@ export async function runMeleePvpSpecialist(
     const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
     const nextBoards = opts.nextBoards ?? resolveNextBoards(opts.board);
     const setupOnly = opts.setupOnly ?? process.env.SETUP_ONLY === '1';
+    const place = opts.place ?? resolveSwingPlace();
+    if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
     if (nextBoards.length > 0 && swingMode !== 'normal') throw Error('NEXT_BOARDS needs normal swings (SWING_MODE=normal)');
     const kit = meleePvpCoreKit(weaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
@@ -2339,31 +2586,38 @@ export async function runMeleePvpSpecialist(
 
     // Drop Waterfall rewards and equip Keep melee gear while running straight from barrel (2527,3413) to Ardougne lever under Protect from Melee.
     const postWaterfallJunk = new Set<number>([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
-    let preEquippedWait = -10;
-    await walkWaypoints(s, [{ x: ARDY_LEVER.x, z: ARDY_LEVER.z, tol: 1 }], 120, opts.stop, 'waterfall exit to ardougne lever', {
-        ignoreMeleeHunters: true,
-        ignoreLiveHunters: true,
-        skipGuardWalk: true,
-        onTickExtra: () => {
-            ensureRunAndEnergy();
-            syncCwPfm(true);
-            if (s.tick() - preEquippedWait >= 2) {
-                const gear = s.sdk.getInventory().find(i => i.id === weaponId);
-                if (gear) {
-                    const wieldOp = (gear.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
-                    preEquippedWait = s.tick();
-                    void s.direct({ type: 'useInventoryItem', slot: gear.slot, optionIndex: wieldOp, reason: 'SDK' });
+    if (place === 'duel') {
+        for (const i of s.sdk.getInventory().filter(i => postWaterfallJunk.has(i.id))) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+        await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+        await goToDuelLobby(s, opts.stop);
+        milestone('duel_arena', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+    } else {
+        let preEquippedWait = -10;
+        await walkWaypoints(s, [{ x: ARDY_LEVER.x, z: ARDY_LEVER.z, tol: 1 }], 120, opts.stop, 'waterfall exit to ardougne lever', {
+            ignoreMeleeHunters: true,
+            ignoreLiveHunters: true,
+            skipGuardWalk: true,
+            onTickExtra: () => {
+                ensureRunAndEnergy();
+                syncCwPfm(true);
+                if (s.tick() - preEquippedWait >= 2) {
+                    const gear = s.sdk.getInventory().find(i => i.id === weaponId);
+                    if (gear) {
+                        const wieldOp = (gear.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
+                        preEquippedWait = s.tick();
+                        void s.direct({ type: 'useInventoryItem', slot: gear.slot, optionIndex: wieldOp, reason: 'SDK' });
+                    }
                 }
-            }
-            const junk = s.sdk.getInventory().find(i => postWaterfallJunk.has(i.id));
-            if (junk) void s.direct({ type: 'dropItem', slot: junk.slot, reason: 'SDK' });
-        },
-    });
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
-    await pullArdougneLeverToWildy(s, opts.stop);
-    milestone('wildy_keep', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+                const junk = s.sdk.getInventory().find(i => postWaterfallJunk.has(i.id));
+                if (junk) void s.direct({ type: 'dropItem', slot: junk.slot, reason: 'SDK' });
+            },
+        });
+        await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+        await pullArdougneLeverToWildy(s, opts.stop);
+        milestone('wildy_keep', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
 
-    await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.stop, 'step to keep post');
+        await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.stop, 'step to keep post');
+    }
     await setAutoRetaliate(s, false);
     await equipItemById(s, weaponId, opts.stop, meleeWeaponName(weaponId));
     await equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power');
@@ -2387,6 +2641,7 @@ export async function runMeleePvpSpecialist(
                 targetLevel: 99,
                 tankNames: opts.tankNames,
                 supplierName: opts.supplierName,
+                place,
                 shouldStop: opts.stop,
                 ownedNames,
             });
@@ -2395,7 +2650,15 @@ export async function runMeleePvpSpecialist(
             reports.push(formatSwingReport(report));
             milestone(`board_${board}`, `${done.at(-1)} ${reports.at(-1)}`);
         }
-        return { session: s, message: `${done.join(' ')} ticks=${elapsed()} ${setupDetail} ${reports.join(' ')}` };
+        const boardTicks = elapsed();
+        // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
+        if (place === 'duel') {
+            await runWildyPvpSwings(s, {
+                board: [opts.board, ...nextBoards].at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: opts.supplierName,
+                place, shouldStop: opts.stop, ownedNames, until: () => !inDuelPit(posOf(s)),
+            });
+        }
+        return { session: s, message: `${done.join(' ')} ticks=${boardTicks} ${setupDetail} ${reports.join(' ')}` };
     }
     const {
         session: finalSess,
