@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { entryCheck, POISON_MEAL_HP } from '../src/quest/entry-check';
+import { eatBeforeBank, entryCheck, POISON_MEAL_HP } from '../src/quest/entry-check';
 
 const SALMON = 329;
 const at = (over: Partial<Parameters<typeof entryCheck>[0]> = {}) =>
@@ -20,6 +20,23 @@ test('the target holds with no bank trip: a stocked account at 65 of 99 eats to 
     const set = sweep.indexOf('entryEatTo = entry(null, 0).eatTo;');
     expect(set).toBeGreaterThan(sweep.indexOf('entryEatTo = entryCheckDone.eatTo;'));
     expect(set).toBeLessThan(sweep.indexOf('await reachStart(s, world, start, quest,'));
+});
+
+test('a quest with no slot for a meal eats from the pack before the bank takes the food, and no other quest does', () => {
+    const before = (over: Partial<Parameters<typeof eatBeforeBank>[0]> = {}) =>
+        eatBeforeBank({ quest: 'eadgar', hp: 57, maxHp: 99, pack: [{ id: SALMON, count: 11 }], reserved: {}, ...over });
+    expect(before()).toBe(90);
+    expect(before({ pack: [{ id: 1891, count: 12 }] })).toBe(90);
+    expect(before({ hp: 90 })).toBeNull();
+    expect(before({ pack: [] })).toBeNull();
+    expect(before({ reserved: { [SALMON]: 11 } })).toBeNull();
+    expect(before({ quest: 'trolllove' })).toBeNull();
+    // The meals end before the bank opens, because an eat closes it.
+    const sweep = readFileSync(new URL('../src/quest/sweep.ts', import.meta.url), 'utf8');
+    const set = sweep.indexOf('entryEatTo = eatBeforeBank('), wait = sweep.indexOf('await waitUntil(s, fed,', set);
+    expect(set).toBeGreaterThan(0);
+    expect(set).toBeLessThan(sweep.indexOf('let walked = await findBank();'));
+    expect(wait).toBeLessThan(sweep.indexOf('await openBankOrChest(s);', set));
 });
 
 test('a healthy account and a quest with no fight need nothing', () => {

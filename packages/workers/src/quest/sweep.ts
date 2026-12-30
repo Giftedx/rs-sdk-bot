@@ -11,7 +11,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { entryCheck, type EntryCheck } from './entry-check';
+import { eatBeforeBank, entryCheck, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
@@ -1895,6 +1895,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The entry check (entry-check.ts) lifts the eat line, so the account eats on its walk to the start.
         let entryEatTo: number | null = null;
         let entryCheckDone: EntryCheck | null = null;
+        const fed = () => (st()?.player?.hp ?? 0) >= (entryEatTo ?? 0) || !pack().some((i) => MEALS.includes(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
         const startSustain = () => startQuestSustain(
             {
                 sdk: s.sdk,
@@ -2179,9 +2180,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 return result;
             };
+            entryEatTo = eatBeforeBank({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), pack: pack(), reserved: reservedEdible(need) });
+            if (entryEatTo !== null) console.log(`QUEST_SWEEP_EAT_FIRST ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo })}`);
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
             if (!walked.ok) return fail(`bank walk failed at ${JSON.stringify(here())}: ${walked.reason} ${walked.detail}`);
+            if (entryEatTo !== null) {
+                // An eat closes the bank, so the meals end before it opens.
+                await waitUntil(s, fed, { timeoutTicks: 30 });
+                entryEatTo = null;
+            }
             // The Etceteria banker answers over the counter only from the tile two west of it (quest-misc.ts MISC_BANK).
             const atIsleBank = !!questIsleBank(quest, here()) && landmass(here()) === 'isles';
             if (atIsleBank && (here().x !== ETCETERIA_BANK.x || here().z !== ETCETERIA_BANK.z)) {
@@ -3412,7 +3420,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         observeQuestFlags(s);
         if (entryEatTo !== null) {
             // A start near the bank: the last meals go in before the quest takes over.
-            const fed = () => (st()?.player?.hp ?? 0) >= entryEatTo! || !pack().some((i) => MEALS.includes(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
             await waitUntil(s, fed, { timeoutTicks: 30 });
         }
         sustain.stop();
