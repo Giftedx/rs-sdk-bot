@@ -400,7 +400,6 @@ if (import.meta.main) {
                     },
                     ...(laps ? { laps } : {}),
                     guard,
-                    bankRunes: true,
                     minLaws,
                     natureWait,
                     ...(look ? { look: (shelf) => console.log(`LUNDAIL_LOOK ${JSON.stringify(Object.fromEntries(shelf.map((i) => [i.id, i.count])))}`) } : {}),

@@ -1038,8 +1038,6 @@ export interface AcquireLundailOptions {
     look?: (shelf: { id: number; count: number }[]) => void;
     /** Players who can attack hold the trip on the safe side of a lever. */
     guard?: LundailGuard;
-    /** A trip that walks out through the Wilderness banks its runes at Gundai: a death on the way then costs no rune. */
-    bankRunes?: boolean;
 }
 /**
  * The natures that pay for one look at the shelf. A look costs 43 ticks beside its casts (hosted run 52675275840). A nature is
@@ -1255,8 +1253,8 @@ export async function acquireCosmicRunes(
         const laws = Math.max(0, (bank[LEGENDS_ITEMS.law] ?? 0) - (useArdyTele ? 2 : 0)) + q.cnt(LEGENDS_ITEMS.law);
         const wait = here ? 0 : lundailLawWait(laws, opts.minLaws);
         if (wait) await q.fail(`Lundail's law shelf is drained: ${laws} laws of ${opts.minLaws} (${waitOfflineText(wait)})`);
-        if (opts.laps || (opts.bankRunes && !cellarTeleportKnown(q))) {
-            // A death on the way loses what the pack holds.
+        if (opts.laps) {
+            // A death on the course loses what the pack holds.
             await openGundaiBank(q);
             await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
             await takeLapMeals(q, opts.laps);
