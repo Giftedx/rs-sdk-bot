@@ -482,6 +482,10 @@ test('a flee from the demon at the totem pole waits logged out for the demon and
     const fled = (at: string) => `RESULT fail fled at low hitpoints: flee_guard id=934 at=${at} ticks=26`;
     expect(fightAgain(legends, fled('2776,2893'), false, 0)).toEqual({ prep: null, feed: false, wait: 500 });
     expect(fightAgain(legends, fled('2776,2893'), false, FIGHT_TRIES)).toBeNull();
+    const floored = (by: string, at: string) => `RESULT fail stop=hp-floor hp=29/99 floor=34 maxHit=17 food=0 by=${by} escape=walk at=${at},0 ticks=17`;
+    expect(fightAgain(legends, floored('Nezikchened#934', '2772,2929'), false, 0)).toEqual({ prep: null, feed: false, wait: 500 });
+    expect(fightAgain(legends, floored('Nezikchened#934', '2389,4688'), false, 0)).toEqual({ prep: null });
+    expect(fightAgain(legends, floored('Undead One#504', '2772,2929'), false, 0)).toEqual({ prep: null });
     // In the caves he is another fight, and another monster in the jungle stays no 500 ticks.
     expect(fightAgain(legends, fled('2389,4688'), false, 0)).toEqual({ prep: null });
     expect(fightAgain(legends, 'RESULT fail fled at low hitpoints: flee_guard id=504 at=2776,2893 ticks=9', false, 0)).toEqual({ prep: null });
