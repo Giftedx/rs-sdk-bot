@@ -92,7 +92,7 @@ import {
     tutabTravelBudget,
     atollRestock,
     atollPrayer,
-    skeletonsAhead,
+    pastSkeletons,
     tunnelPrayer,
     battleGuideApproach,
     battleWieldReady,
@@ -1220,12 +1220,12 @@ try {
     // falls to its Hitpoints floor there stops short of Lumdo.
     // On the way to Zooknock the last points are for the skeletons (tunnelPrayer): there the guard is held with the prayer off.
     let meleeCover: { release(): void } | undefined, coverExit = false;
-    let saving: { release(): void } | undefined, savedOff = -9;
-    let tunnelLeg: 'inward' | 'outward' | null = null, backOnFoot = false;
+    let saving: { release(): void } | undefined, skeletonsAhead = false, savedOff = -9;
     const coverTick = (): void => {
         const p = q.pos();
+        if (p && pastSkeletons(p)) skeletonsAhead = false;
         const active = want !== null && !greegree() && !!p && pts() > 0 && (coverExit || place() === 'dungeon');
-        const cover = active ? tunnelPrayer(p, q.st()?.nearbyNpcs ?? [], pts(), !coverExit && skeletonsAhead(p, tunnelLeg, backOnFoot)) : 'free';
+        const cover = active ? tunnelPrayer(p, q.st()?.nearbyNpcs ?? [], pts(), skeletonsAhead && !coverExit) : 'free';
         if (cover === 'on') meleeCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
         else { meleeCover?.release(); meleeCover = undefined; }
         if (cover !== 'save') { saving?.release(); saving = undefined; return; }
@@ -1870,8 +1870,6 @@ try {
     // to 2803,2724 (quest_mm.rs2:1022-1043); then the dungeon ladder (2763,2703) down to 2763,9103.
     const dungeonWalk = async (label: string, direction: 'inward' | 'outward') => {
         // The walker can skip intermediate points in a batched walk.
-        // The leg stays set at Zooknock, where the points for the way back still wait. A place outside the tunnel does not read it.
-        tunnelLeg = direction;
         for (const stop of dungeonStops(direction)) await walk(label, [stop]);
     };
     const toDungeon = async (label: string, tries = 0, reentry?: number): Promise<void> => {
@@ -1956,8 +1954,9 @@ try {
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
         // 80 damage from 22 zombie hits, death on the next pass with the food gone).
         const w0 = want; if (!greegree()) want = PFM;
-        backOnFoot = !canReturnViaVarrock(q, freeAlKharidToll());
+        skeletonsAhead = !pastSkeletons(q.pos() ?? { worldX: 0 });
         await dungeonWalk(`${label} to zooknock`, 'inward');
+        skeletonsAhead = false;
         want = w0;
     };
     const ZOOKNOCK = { x: 2804, z: 9145 };
