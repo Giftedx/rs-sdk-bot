@@ -801,8 +801,8 @@ describe('the cuts of an account order', () => {
         expect(texts('knights-sword', cuts).at(-1)).toBe(`scripts/route/gnome-mine.ts kit -- NAILS=12 BRONZE_WIRE=4 ${/PACK_KEEP=\S+/.exec(texts('knights-sword', ['early-lundail']).at(-1)!)![0]}`);
         expect(parseStep(sweep).env.QUEST_SWEEP_NEXT_KIT).toContain('561:7,554:28');
         expect(texts('grand-tree', cuts).at(-1)).toContain('gnome-mine.ts mine');
-        // A kit stop without the runes made the guild trip, and its axe ends the mine step.
-        expect((planRowSpec('grand-tree', NEXT, cuts) as { steps: RowStep[] }).steps.at(-1)).toMatchObject({ skipIfOwnedIds: [1355, 1357, 1359], skipIfOwnedMin: 1 });
+        // The mine leaves bars and no axe: a count of axes here would play the step, and its tick limit, a second time.
+        expect((planRowSpec('grand-tree', NEXT, cuts) as { steps: RowStep[] }).steps.at(-1)!.skipIfOwnedMin).toBeUndefined();
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');

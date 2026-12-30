@@ -67,6 +67,9 @@ export function treeGoals(bars: number, count: (id: number) => number) {
     };
 }
 
+/** Whether a mithril, adamant or rune axe is owned: then the guild trip ran at the bank stop, and the mine has no work. */
+export const axeMade = (ids: readonly number[]): boolean => ids.some(id => id === 1355 || id === 1357 || id === 1359);
+
 /** The steel bars that the ores in the pack give. */
 export const steelCasts = (steel: number, iron: number, coal: number) => Math.min(steel, iron, Math.floor(coal / 2));
 
@@ -117,8 +120,8 @@ export async function mineTree(s: Session, nails: number) {
     const goals = () => treeGoals(bars, id => held(s, id));
     const casts = () => goals().steel + goals().axe;
     const receipt = () => ({ steel: held(s, STEEL_BAR), adamant: held(s, ADAMANT_BAR), mining: s.sdk.getSkill('Mining')?.baseLevel, ticks: s.tick() - start });
-    if (casts() === 0) return receipt();
     const owned = [...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id);
+    if (casts() === 0 || axeMade([...owned, ...(s.bankView?.() ?? []).map(i => i.id)])) return receipt();
     if (!PICKAXES.some(id => owned.includes(id))) throw Error('no pickaxe in the kit');
     if ((s.sdk.getSkill('Magic')?.level ?? 1) < SUPERHEAT_MAGIC || !heatRunes(casts()).every(r => held(s, r.id) >= r.amount)) throw Error('no runes for the bars');
     const left = () => MINE_CAP_TICKS - (s.tick() - start);
@@ -148,7 +151,9 @@ export async function mineTree(s: Session, nails: number) {
             idle = goals().coal < before ? 0 : idle + 1;
         }
         if (goals().coal > 0) {
-            // The guild trip goes on with these bars.
+            // The guild trip goes on with these bars. The walk ends the mining: an ore that comes in with a cast stops the casts.
+            await heater.castOnWalk(ROOT_DOOR_SIDE, { metal: 'steel', count: steelCasts(goals().steel, held(s, IRON_ORE), held(s, COAL)) });
+            await heater.castOver();
             await castSteel();
             throw Error(`${goals().coal} coal short after ${s.tick() - start} ticks`);
         }

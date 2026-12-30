@@ -2128,7 +2128,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         }) }),
         'grand-tree': spec => {
             const row = stepSetting(spec, ' sweep grandtree ', GNOME_KIT);
-            return { ...row, steps: [...row.steps, { text: 'scripts/route/gnome-mine.ts mine -- NAILS=12', skipIfOwnedIds: [1355, 1357, 1359], skipIfOwnedMin: 1 }] };
+            return { ...row, steps: [...row.steps, { text: 'scripts/route/gnome-mine.ts mine -- NAILS=12' }] };
         },
         'wc-3t-draynor': spec => ({ ...spec, steps: [{ text: 'scripts/route/gnome-mine.ts smith -- NAILS=12 BRONZE_WIRE=4', skipIfOwnedIds: [1355, 1357, 1359], skipIfOwnedMin: 1 }, ...spec.steps] }),
     },
