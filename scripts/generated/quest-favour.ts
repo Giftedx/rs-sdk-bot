@@ -39,7 +39,8 @@ const BRIAN: Spot = { x: 3028, z: 3250 };
 const AGGIE: Spot = { x: 3086, z: 3259 };
 const JOHANHUS: Spot = { x: 3171, z: 9620 };
 const FRED: Spot = { x: 3189, z: 3273 };
-const SETH: Spot = { x: 3223, z: 3293 };
+// The main room of his house. His own tile is behind a second door, and the yard outside its wall is two tiles from it.
+const SETH: Spot = { x: 3227, z: 3291, tol: 2 };
 const HORVIK: Spot = { x: 3229, z: 3438 };
 const APOTHECARY: Spot = { x: 3195, z: 3404 };
 const TASSIE: Spot = { x: 3084, z: 3408 };
@@ -163,7 +164,7 @@ try {
     };
     const talk = async (label: string, re: RegExp, at: Spot, pats: RegExp[], ok: () => boolean, max = 60, hold = false) => {
         const n = q.npc(re);
-        if (!n || q.lvl() !== (at.level ?? 0) || n.distance > 7 || n.reachable === false) await go(label, { ...at, tol: 3 });
+        if (!n || q.lvl() !== (at.level ?? 0) || n.distance > 7 || n.reachable === false) await go(label, { ...at, tol: at.tol ?? 3 });
         // A hit shuts the page (a big wolf beside the glider, a gangster in the mine), so an attacker dies before the talk goes on.
         for (let k = 0; k < 5 && !ok(); k++) {
             await clearAttackers();
