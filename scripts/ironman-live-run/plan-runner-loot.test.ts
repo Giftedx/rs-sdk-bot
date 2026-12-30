@@ -32,7 +32,7 @@ import {
     settleForOfflineWait,
     statusFileFor,
 } from './plan-row-live';
-import { planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
+import { LATE_QUEST_STEPS, planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
 import { safeEscapeCombat, safeSettleSessions, type RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -1029,6 +1029,25 @@ describe('the first decision of a row after a session with no confirmed logout',
         const carried = await play('waterfall', 'held', { ...opts, carried: true });
         expect(carried).toMatchObject({ logins: 0, asked: 0 });
         expect(carried.result.session).toBe(carried.session);
+    }, 20_000);
+
+    // Probe of qp-fenkenstrain at seed 48: the status file held the 50 coins that the step before had paid, so the farm brought 558 coins for a quest that asks for 600.
+    test('a step with coins of its own counts them in the session', async () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+        try {
+            const done = [...new Set(Object.values(LATE_QUEST_STEPS).flatMap(q => q.steps.map(s => s.quest)).filter((q): q is string => !!q && q !== 'The Feud'))];
+            const quests = [...done, 'Creature of Fenkenstrain', 'Nature Spirit', 'Haunted Mine', 'In Search of the Myreque', 'Shades of Mort\'ton'].map(name => ({ name, state: 'complete' }));
+            const coins = (count: number) => [{ id: 995, count }];
+            const r = await play('qp-fenkenstrain', 'confirmed', { status: { ...status(coins(599)), quests }, pack: coins(100), carried: true });
+            const farms = r.said('PLAN_ROW_FARM');
+            expect(farms).toHaveLength(1);
+            expect(farms[0]).toContain('"short":500,');
+            expect(farms[0]).toContain('"for":"The Feud"');
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
     }, 20_000);
 
     test('a row whose first step logs out before its work gets no early login', async () => {
