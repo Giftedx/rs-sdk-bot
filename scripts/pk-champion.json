@@ -18,6 +18,9 @@
   "crowdPrayer": true,
   "raceExit": false,
   "noFoodAt": 2,
+  "fakieSwitch": "magic",
+  "fakieLast": true,
+  "contactMelee": "read",
   "dropForStrip": {
     "free": 5,
     "minFood": 8,

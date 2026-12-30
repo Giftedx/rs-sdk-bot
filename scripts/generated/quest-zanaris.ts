@@ -9,6 +9,7 @@
 import { componentId } from '../../packages/core/src/logout';
 import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 import { walkTargetPersist, ZANARIS_SHED } from '../../packages/workers/src/logistics';
 
@@ -263,6 +264,7 @@ try {
             const retaliate = () => q.s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
             await retaliate();
             const spiritPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+            const spirit = q.ownNpc(OWN_NPCS.treeSpirit).find;
             let spiritDead = false, gone = 0;
             try {
                 for (let t = 0; t < 600 && !spiritDead; t++) {
@@ -270,8 +272,9 @@ try {
                     if (q.sawText(/tree spirit defeated/i)) { spiritDead = true; break; }
                     await keepPrayer();
                     for (const i of fightPrayers) if (!prayOn(i) && points() > 0) await setPrayer(i, true);
-                    const n = q.npc(/^tree spirit$/i);
-                    gone = n ? 0 : gone + 1;
+                    const n = spirit();
+                    // The tree calls no spirit while the one of another player stands beside it.
+                    gone = q.npc(/^tree spirit$/i) ? 0 : gone + 1;
                     if (callSpiritAgain(gone)) {
                         await q.step('tree again', () => q.opLoc(TREE, 1), () => !!q.npc(/^tree spirit$/i) || q.has(ITEM.branch) || q.sawText(/tree spirit defeated/i), 10, 4);
                         // The tree gives its branch only after the server counted the kill.

@@ -158,11 +158,16 @@ export function observeSpecialAttackInputDelay(s: SpecObservableSession, now?: n
  return st.delayedUntilInputTick;
 }
 
+/** More than the longest delay of an item or a special attack (opHeldActionInputDelay) with the carry of its tick. */
+const MAX_INPUT_DELAY_TICKS=10;
 export function isInputDelayed(s:SpecObservableSession,now?:number):boolean{
  const t=now??(typeof s.tick==='function'?s.tick():undefined);
  if(t===undefined)return false;
  observeSpecialAttackInputDelay(s,t);
- return t<getDelayedUntilInputTick(s);
+ const left=getDelayedUntilInputTick(s)-t;
+ // No item holds the player this long, so the record is wrong. It must not hold back the inputs of the session.
+ if(left>MAX_INPUT_DELAY_TICKS){getOrCreateDelayState(s).delayedUntilInputTick=-Infinity;return false;}
+ return left>0;
 }
 
 export function recordOpHeldInputDelay(s:object,now:number,delayTicks:number):number{
@@ -269,8 +274,8 @@ export const cowFoodIds=():number[]=>COW_FOOD_ROOTS.flatMap(n=>foodStages(objIdB
 // Food that no eater may take. The cooked rabbit heals 5 and is the item of the lazy guard in Regicide: an eater takes the
 // first fitting food in slot order, and without the rabbit the guard keeps the catapult shut (quest_regicide.rs2:500-503).
 // The equa leaves heal 1 and season the chompy: the Hitpoints floor ate them beside 9 fish, and the walk to a shop for new
-// ones took 200 ticks (hosted run 52320048778 seeds 8 and 9).
-const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit','equa_leaves']);
+// ones took 200 ticks (hosted run 52320048778 seeds 8 and 9). The toad's legs are for the Agility potion of Tai Bwo Wannai Trio.
+const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit','equa_leaves','toads_legs']);
 
 export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  if(definitions)return definitions;
@@ -505,11 +510,22 @@ export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessio
 export type QuestInputLock = (state: { player?: { level: number; worldX: number; worldZ: number } | null; gameMessages?: readonly { type: number; text: string; tick: number }[] }, tick: number) => boolean;
 // The longest hold of a click after a landing is 21 ticks (knowledge/landing-holds.json, landing-hold.ts).
 const HELD_CLICK_TICKS=30;
+// The client refuses a meal when the slot is empty at the time of the send: another eater of the session (hp-floor.ts) can
+// take the same slot while the client holds the click. The next tick reads the slot again. After this many refusals in a
+// row the eater fails at half the eat level or below, and above it sends one click each 3 ticks.
+const REFUSED_IN_A_ROW=3;
+// The poison outlives the quest that gave it: the next sustain of the session takes it over. The poison of a spider, the
+// longest, falls by one point each 30 ticks from 27.
+const POISON_MAX_TICKS=27*30;
+const poisonedAt=new WeakMap<object,number>();
+export const sessionPoisoned=(sdk:object,tick:number):boolean=>{const at=poisonedAt.get(unwrapGuarded(sdk));return at!==undefined&&tick-at<POISON_MAX_TICKS;};
+/** A poison hitsplat (hp-floor.ts): the poison of an earlier login gives no message. */
+export const noteSessionPoison=(sdk:object,tick:number):void=>{poisonedAt.set(unwrapGuarded(sdk),tick);};
 export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;inputLocked?:QuestInputLock;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
  // (Underground Pass: a failed trap disarm hits inside its delay). Default 0: the first eat with no effect fails.
- const timeout=options.timeoutTicks??6,dropRetries=options.dropRetries??0,curePoison=options.curePoison!==false;let dropped=0;
+ const timeout=options.timeoutTicks??6,dropRetries=options.dropRetries??0,curePoison=options.curePoison!==false;let dropped=0,refused=0;
  if(!Number.isSafeInteger(timeout)||timeout<1)throw Error('invalid quest sustain deadline');
  const held=holdSessionEater(s.sdk);
  // An eat of the guard in the last ticks still holds the food delay: the first eat here waits for it.
@@ -518,7 +534,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  const poisonCursor=messageCursor(Array.isArray(initMsgs)?initMsgs:[]);
  // The game says "You have been poisoned!" only at onset (poison.rs2), so the poison stays pending until a cure
  // message or a dose debit of the last drink shows the cure; a drink with no effect is sent again.
- let poisoned=false,lastCureTick=-Infinity,cure:{id:number;before:number}|undefined;
+ let poisoned=sessionPoisoned(s.sdk,s.tick()),lastCureTick=-Infinity,cure:{id:number;before:number}|undefined;
+ const setPoisoned=(on:boolean)=>{poisoned=on;if(on)poisonedAt.set(unwrapGuarded(s.sdk),s.tick());else poisonedAt.delete(unwrapGuarded(s.sdk));};
  const ac=new AbortController();
  const initial=s.sdk.getState()?.player,lifeId=initial?.lifeId,respawns=initial?.respawnCount??0;
  const count=(st:any,id:number)=>{
@@ -533,6 +550,15 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  let pending:Pending|undefined;
  const stop=()=>{stopped=true;off();held.release();};
  const fail=(why:string)=>{failure='quest sustain: '+why;ac.abort(failure);stop();};
+ const refuse=(p:Pending,e:PendingEntry,why:string)=>{
+  p.entries.splice(p.entries.indexOf(e),1);
+  if(p.entries.length)return;
+  if(pending===p)pending=undefined;
+  const hp=findHitpointsSkill(s.sdk.getState());
+  const level=hp?(typeof options.eatAt==='function'?options.eatAt(hp.max):options.eatAt):Infinity;
+  if(++refused>=REFUSED_IN_A_ROW&&(!hp||hp.hp<=level/2)){fail('consume refused: '+why);return;}
+  lastSent=refused<REFUSED_IN_A_ROW?-Infinity:s.tick();
+ };
  off=s.onTick(()=>{
   if(stopped)return;
   const state=s.sdk.getState();
@@ -551,14 +577,15 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     const e=p.entries[i]!;
     const debit=e.before-count(state,e.selected.item.id),next=e.selected.definition.next;
     const transformed=next===undefined||count(state,next)===e.nextBefore+1;
-    if(debit!==0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
+    // A withdrawal of the same food in these ticks hides the debit. It proves no eat, so the click counts as lost.
+    if(debit>0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
     if(!(e.accepted&&debit===1&&transformed)){
      allDone=false;
      if(next!==undefined&&!transformed)transformFail=true;
     }
    }
    if(allDone){
-    pending=undefined;dropped=0;
+    pending=undefined;dropped=0;refused=0;
     const hpAfter=findHitpointsSkill(state)?.hp;
     for(const e of p.entries)options.onConsumed?.({id:e.selected.item.id,hpBefore:e.selected.hp,hpAfter:hpAfter??e.selected.hp});
     // Avoid wasting a dead tick when a lagged normal eat or zero-delay combo eat already cleared the delay window.
@@ -574,13 +601,14 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   }
   if(draining)return;
   if(curePoison){
-   if(cure&&count(state,cure.id)<cure.before){poisoned=false;cure=undefined;}
+   if(!poisoned&&sessionPoisoned(s.sdk,s.tick()))poisoned=true;
+   if(cure&&count(state,cure.id)<cure.before){setPoisoned(false);cure=undefined;}
    const msgs=(state as any)?.gameMessages;
    if(Array.isArray(msgs)){
     for(const m of gameText(poisonCursor.next(msgs))){
      const txt=String(m.text??'');
-     if(/you have been poisoned/i.test(txt))poisoned=true;
-     else if(/cured|antipoison/i.test(txt)){poisoned=false;cure=undefined;}
+     if(/you have been poisoned/i.test(txt))setPoisoned(true);
+     else if(/cured|antipoison/i.test(txt)){setPoisoned(false);cure=undefined;}
     }
    }
   }
@@ -597,7 +625,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    }
   }
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;
-  if(curePoison&&poisoned&&!pending&&s.tick()-lastCureTick>=10){
+  // A window takes no click on the pack, and a lost drink would hold the next one for 10 ticks.
+  if(curePoison&&poisoned&&!pending&&!isServiceWindowOpen(state)&&s.tick()-lastCureTick>=10){
    const inv:FoodItem[]=state?.inventory??[];
    let anti:FoodItem|undefined;
    for(const id of ANTIPOISON_IDS){
@@ -641,7 +670,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   for(const e of entries){
    try{void s.direct({type:'useInventoryItem',slot:e.selected.item.slot,optionIndex:e.selected.opIndex,reason:'SDK'}).then(reply=>{
     if(stopped)return;
-    if(reply.success!==true){fail('consume refused: '+(reply.message??'unknown'));return;}
+    if(reply.success!==true){refuse(p,e,reply.message??'unknown');return;}
     // The client answers in the tick in which it sends the click. The server counts the food delay from there.
     e.accepted=true;p.at=s.tick();
     if(p.setsDelay)lastSent=s.tick();

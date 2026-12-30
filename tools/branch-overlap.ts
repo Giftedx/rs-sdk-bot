@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { releaseFiles } from '../packages/core/src/worker-release';
+import { stageLogNames } from '../scripts/ironman-live-run/stage-clock';
 
 const root = resolve(import.meta.dir, '..');
 export interface OpenPr { number: number; branch: string; title: string; files: readonly string[] }
@@ -58,7 +59,7 @@ export function liveRow(main: string, now = Date.now()): string | undefined {
     if (!existsSync(logs)) return undefined;
     const rows = readdirSync(logs).flatMap(account => {
         const dir = join(logs, account);
-        return statSync(dir).isDirectory() ? readdirSync(dir).flatMap(f => { const m = /^plan-\d+-(.+)\.log$/.exec(f); return m ? [{ row: m[1]!, at: statSync(join(dir, f)).mtimeMs }] : []; }) : [];
+        return statSync(dir).isDirectory() ? stageLogNames(readdirSync(dir)).flatMap(f => { const m = /^plan-\d+-(.+)\.log$/.exec(f); return m ? [{ row: m[1]!, at: statSync(join(dir, f)).mtimeMs }] : []; }) : [];
     });
     const last = rows.sort((a, b) => b.at - a.at)[0];
     return last && now - last.at < 15 * 60_000 ? last.row : undefined;

@@ -397,6 +397,9 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             coordinatorRunId: readEnv('FLEET_RUN_ID') ?? readEnv('COORDINATOR_RUN_ID') ?? null,
             // The producer's lifecycle attempt for this exact session (session-lifecycle.ts); null when absent.
             sessionAttemptId: (s as { lifecycle?: { attemptId?: unknown } }).lifecycle?.attemptId ?? null,
+            // The end reason when the connection of this session was lost with no stop and no finished work
+            // (session-lifecycle.ts cutReason). A result next to it is the result of a cut session.
+            sessionCut: (s as { lifecycle?: { cut?: string | null } }).lifecycle?.cut ?? null,
             pos: p ? { x: p.worldX, z: p.worldZ, level: p.level } : null,
             hp: hp ? { now: hp.level, max: hp.baseLevel } : null,
             // Run energy in percent, as the game's Run orb shows it.

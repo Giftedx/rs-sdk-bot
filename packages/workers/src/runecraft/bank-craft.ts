@@ -180,9 +180,18 @@ export type RuneBankLedger = {
     air: number;
     consumed: number;
     crafted: number;
-    /** `spent` counts runes of this kind that a teleport of the run used. */
+    /** `spent` counts runes of this kind that the teleports of the run used. */
     runes?: Record<number, { before: number; after: number; crafted: number; spent?: number }>;
 };
+
+/** Add to `spent` the runes that left the pack between two ticks with the bank closed: a teleport of a walk used them. */
+export function countSpentRunes(spent: Record<number, number>, before: Record<number, number>, after: Record<number, number>, bankOpen: boolean): void {
+    if (bankOpen) return;
+    for (const k in before) {
+        const used = before[k]! - (after[k] ?? 0);
+        if (used > 0) spent[k] = (spent[k] ?? 0) + used;
+    }
+}
 
 export function runeBankBalanced(l: RuneBankLedger): boolean {
     let products: boolean;
@@ -547,6 +556,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     const DUEL_ARENA_TELE: Tile = { x: 3315, z: 3235, level: 0 };
     const CASTLE_WARS_TELE: Tile = { x: 2440, z: 3090, level: 0 };
     let lawSpent = 0;
+    const walkSpent: Record<number, number> = {};
     const isLaw = () => (forced ?? chosen?.name) === 'law';
     const magicLevel = () => s.sdk.getSkill('Magic')?.level ?? 0;
     const keepsForTeleport = (id: number) => isLaw() && magicLevel() >= FALADOR_TELE_MAGIC && FALADOR_TELE_RUNES.some(r => r.id === id);
@@ -556,6 +566,24 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     const fastBankWait = (pred: () => boolean, timeout: number) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout });
     let cachedWalker: Promise<PathDeps> | undefined;
     const getWalker = () => (cachedWalker ??= sessionWalker(s));
+    /** A walk that counts its teleport runes, also those that its own bank stop took. */
+    const walkCounted = async (to: Tile, opts: { signal?: AbortSignal } = {}) => {
+        const held = () => Object.fromEntries(activeAltars.map(a => [a.rune, count(a.rune)]));
+        let before = held(), bankOpen = !!state()?.bank?.isOpen;
+        const see = () => {
+            const now = held(), open = !!state()?.bank?.isOpen;
+            countSpentRunes(walkSpent, before, now, open || bankOpen);
+            before = now;
+            bankOpen = open;
+        };
+        const off = s.onTick(see);
+        try {
+            return await action(`walk:${to.x},${to.z}`, async () => goTo(s, await getWorldFn(), to, accountOfFn(s), opts));
+        } finally {
+            off();
+            see();
+        }
+    };
     const walkAbortUntil = async (to: Tile, ready: () => boolean): Promise<{ ok: boolean; detail?: string }> => {
         check();
         if (ready()) return { ok: true };
@@ -564,8 +592,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             if (stop() || ready()) ac.abort();
         });
         try {
-            return await action(`walk:${to.x},${to.z}`, async () =>
-                goTo(s, await getWorldFn(), to, accountOfFn(s), { signal: ac.signal }));
+            return await walkCounted(to, { signal: ac.signal });
         } finally {
             off();
         }
@@ -653,7 +680,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     };
     const travel = async (to: Tile) => {
         check();
-        const r = await action(`walk:${to.x},${to.z}`, async () => goTo(s, await getWorldFn(), to, accountOfFn(s)));
+        const r = await walkCounted(to);
         if (!r.ok) throw Error(`route refusal ${stage}: ${JSON.stringify(r)}`);
         check();
     };
@@ -1553,7 +1580,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         Object.assign(ledger!, { essence: finalEss + count(ESSENCE), air: finalAir + count(AIR), consumed, crafted });
         for (const a of activeAltars) {
             if (ledger?.runes) {
-                ledger.runes[a.rune]!.after = (finalBankSnapshot ? finalBankSnapshot.runes[a.rune]! : bankCount(a.rune)) + count(a.rune);
+                const row = ledger.runes[a.rune]!, spent = (a.rune === LAW_RUNE ? lawSpent : 0) + (walkSpent[a.rune] ?? 0);
+                if (spent > 0) row.spent = spent;
+                row.after = (finalBankSnapshot ? finalBankSnapshot.runes[a.rune]! : bankCount(a.rune)) + count(a.rune);
             }
         }
         const result = summary();

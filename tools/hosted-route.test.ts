@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, readEach, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { accountRunTitle, afterFailedPoll, ghRunWaits, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, readEach, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, MAX_POLL_MS, MIN_POLL_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
-import { unsavedSeeds } from '../scripts/measure/route-probe';
+import { unsavedSeeds, wrongOrder } from '../scripts/measure/route-probe';
 
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
   const args = '--probe cooks-assistant --hydrate-run 12345678901';
@@ -109,33 +112,118 @@ describe('hosted route', () => {
 });
 
 describe('waitForRuns', () => {
-  test('one list call a round for every run; a run off the list page is asked for alone; finished runs are dropped', async () => {
-    const rounds = [
-      [{ id: 1, status: 'in_progress' }, { id: 2, status: 'completed' }],
-      [{ id: 1, status: 'completed' }],
-    ];
-    let lists = 0, ones: string[] = [], sleeps: number[] = [];
-    await waitForRuns(['1', '2', '3'], {
-      list: () => rounds[Math.min(lists++, rounds.length - 1)]!,
-      one: id => { ones.push(id); return { id: Number(id), status: ones.length > 1 ? 'completed' : 'queued' }; },
-      sleep: async ms => { sleeps.push(ms); },
-    });
-    expect(lists).toBe(2);
-    // Run 3 is on no list page: asked for in each round until it ends. Run 2 is never asked for alone.
-    expect(ones).toEqual(['3', '3']);
-    expect(sleeps).toEqual([POLL_MS]);
+  const MIN = 60_000, T0 = Date.parse('2026-12-01T10:00:00Z');
+  /**
+   * GitHub and the waits of one PC on a clock of their own. Each run is queued, plays and ends at the given minutes.
+   * `listed: false` keeps a run off the list page.
+   */
+  const github = (runs: { id: number; plays: number; ends: number; title?: string; listed?: boolean }[], past: object[] = []) => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-waits-')), calls: string[] = [], timers: { at: number; wake: () => void }[] = [], ended = new Map<string, number>();
+    let now = T0;
+    const row = (r: (typeof runs)[number]) => ({ id: r.id, display_title: r.title ?? 'CI', run_started_at: new Date(T0).toISOString(), status: now >= T0 + r.ends * MIN ? 'completed' : now >= T0 + r.plays * MIN ? 'in_progress' : 'queued' });
+    const call = (args: string[]) => {
+      calls.push(args[1]!);
+      const alone = /runs\/(\d+)/.exec(args[1]!)?.[1];
+      return JSON.stringify(alone ? row(runs.find(r => String(r.id) === alone)!) : { workflow_runs: [...runs.filter(r => r.listed !== false).map(row), ...past] });
+    };
+    const waits = (file: string) => ({ ...ghRunWaits('o/r', call, join(dir, file), () => now), now: () => now, sleep: (ms: number) => new Promise<void>(wake => { timers.push({ at: now + ms, wake }); }) });
+    return {
+      calls, ended,
+      /** Starts one wait for each entry. Each `file` is one PC. */
+      async play(list: { id: number; file?: string; from?: number }[]) {
+        let open = list.length;
+        const all = list.map(async w => {
+          const deps = waits(w.file ?? 'runs.json');
+          if (w.from) await deps.sleep(w.from * MIN);
+          await waitForRuns([String(w.id)], deps);
+          ended.set(`${w.id} ${w.file ?? ''}`, (now - T0) / MIN); open--;
+        });
+        while (open) {
+          await Bun.sleep(0);
+          if (!timers.length) continue;
+          timers.sort((a, b) => a.at - b.at);
+          const next = timers.shift()!;
+          now = next.at; next.wake();
+        }
+        await Promise.all(all);
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  };
+  const done = (title: string, minutes: number, conclusion = 'success') => ({ id: Math.floor(minutes * 1e6), status: 'completed', conclusion, display_title: title, run_started_at: new Date(T0 - 100 * MIN).toISOString(), updated_at: new Date(T0 + (minutes - 100) * MIN).toISOString() });
+
+  test('a run of 30 minutes costs under 60 calls, and its end is seen within a minute', async () => {
+    for (const past of [[], [done('CI', 30)], [done('CI', 12)]]) {
+      const hub = github([{ id: 1, plays: 5, ends: 30 }], past);
+      await hub.play([{ id: 1 }]);
+      expect(hub.calls.length).toBeLessThan(60);
+      expect(hub.ended.get('1 ')).toBeWithin(30, 31.01);
+    }
   });
 
-  test('an exhausted rate limit waits for the reset; another error stops the wait', async () => {
+  test('twelve waits for twelve runs share the answers of one PC, so they cost little more than one', async () => {
+    const runs = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, plays: 2, ends: 30 }));
+    const shared = github(runs), alone = github(runs);
+    await shared.play(runs.map(r => ({ id: r.id, from: r.id * 0.1 })));
+    await alone.play(runs.map(r => ({ id: r.id, from: r.id * 0.1, file: `pc-${r.id}.json` })));
+    expect(shared.calls.length).toBeLessThan(120);
+    expect(alone.calls.length).toBeGreaterThan(shared.calls.length * 3);
+    // A later wait for a run that ended looks once: a rerun keeps the id of the run, so an old answer is no proof.
+    const later = github([{ id: 1, plays: 0, ends: 2 }]);
+    await later.play([{ id: 1 }, { id: 1, from: 20, file: 'runs.json' }]);
+    const once = github([{ id: 1, plays: 0, ends: 2 }]);
+    await once.play([{ id: 1 }]);
+    expect(later.calls.length).toBe(once.calls.length + 1);
+  });
+
+  test('a rerun of a complete run is waited for', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-waits-'));
+    let now = T0, status = 'completed';
+    const { states } = ghRunWaits('o/r', () => JSON.stringify({ workflow_runs: [{ id: 1, status, run_started_at: new Date(T0).toISOString() }] }), join(dir, 'runs.json'), () => now);
+    const look = () => states(['1'], 7_500)[0]!.status;
+    expect(look()).toBe('completed');
+    status = 'in_progress'; now += MIN;
+    expect(look()).toBe('in_progress');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('a run that the list page does not hold costs one call of its own for each look', async () => {
+    const hub = github([{ id: 7, plays: 0, ends: 30, listed: false }]);
+    await hub.play([{ id: 7 }]);
+    expect(hub.calls.length).toBeLessThan(80);
+    expect(hub.calls.slice(-10).every(c => c.includes('/runs/7?'))).toBe(true);
+  });
+
+  test('the step is long in the queue, an eighth of the age in play, and short near the usual end', () => {
+    const at = (minutes: number, status = 'in_progress', expected?: number) => pollDelayMs({ status, startedAt: T0, ...(expected ? { expectedMs: expected * MIN } : {}) }, T0 + minutes * MIN) / 1_000;
+    expect([at(1, 'queued'), at(0), at(4), at(20)]).toEqual([60, 15, 30, 60]);
+    // A usual time of 20 minutes: no step jumps over minute 18, and the steps are short from there to minute 22.
+    expect([at(10, 'in_progress', 20), at(17.5, 'in_progress', 20), at(19, 'in_progress', 20), at(23, 'in_progress', 20)]).toEqual([60, 30, 20, 60]);
+    expect(at(300, 'in_progress', 240)).toBe(MAX_POLL_MS / 1_000);
+  });
+
+  test('an exhausted rate limit waits for the reset, and three other failures in a row end the wait', async () => {
     let calls = 0; const sleeps: number[] = [];
     await waitForRuns(['1'], {
-      list: () => { if (calls++ === 0) throw new Error('gh api repos: API rate limit exceeded for user ID 1 (HTTP 403)'); return [{ id: 1, status: 'completed' }]; },
-      one: () => { throw new Error('not asked'); },
+      states: () => { if (calls++ === 0) throw new Error('gh api repos: API rate limit exceeded for user ID 1 (HTTP 403)'); return [{ id: 1, status: 'completed' }]; },
       sleep: async ms => { sleeps.push(ms); },
       resetMs: () => 400_000,
     });
     expect(sleeps).toEqual([400_000]);
-    await expect(waitForRuns(['1'], { list: () => { throw new Error('HTTP 404'); }, one: () => ({ id: 1, status: 'x' }), sleep: async () => {} })).rejects.toThrow('HTTP 404');
+    let asked = 0;
+    await expect(waitForRuns(['1'], { states: () => { asked++; throw new Error('HTTP 404'); }, sleep: async () => {} })).rejects.toThrow('HTTP 404');
+    expect(asked).toBe(3);
+    const limit = 'gh: API rate limit exceeded for user ID 1. (HTTP 403)';
+    expect(afterFailedPoll(limit, 2, () => 400_000)).toEqual({ failures: 2, waitMs: 400_000 });
+    expect(afterFailedPoll(limit, 0, () => -5_000)).toEqual({ failures: 0, waitMs: MIN_POLL_MS });
+    expect(afterFailedPoll('HTTP 502', 1)).toEqual({ failures: 2, waitMs: 0 });
+  });
+
+  test('the time limit of a wait does not count the queue', async () => {
+    let looks = 0;
+    const wait = (queued: number) => waitForRuns(['1'], { states: () => [{ id: 1, status: looks++ < queued ? 'queued' : 'in_progress' }], sleep: async () => {} }, 2 * MIN);
+    await expect(wait(500)).rejects.toThrow('run 1 did not end in 2 minutes');
+    expect(looks).toBeGreaterThan(500);
   });
 
   test('the run title matches the ci.yml run-name for the arguments it starts with', () => {
@@ -146,20 +234,6 @@ describe('waitForRuns', () => {
     expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("inputs.plan_account != '') && 'Rehearsal '");
     expect(accountRunTitle('ironman-plan-stages', '7', '--probe rc-fire-yanille --hydrate-run 1')).toBe(
       'Rehearsal CI route=ironman-plan-stages seeds=7 args=--probe rc-fire-yanille --hydrate-run 1 ref=');
-  });
-
-  test('waitForRuns steps through the adaptive 10 -> 20 s poll schedule and caps at the last interval', async () => {
-    let calls = 0;
-    const sleeps: number[] = [];
-    await waitForRuns(['1'], {
-      list: () => [{ id: 1, status: ++calls >= 7 ? 'completed' : 'in_progress' }],
-      one: () => ({ id: 1, status: 'in_progress' }),
-      sleep: async ms => { sleeps.push(ms); },
-    });
-    expect(sleeps).toEqual([10_000, 10_000, 15_000, 15_000, 20_000, 20_000]);
-    expect(POLL_MS).toBe(POLL_SCHEDULE_MS[0]);
-    expect(pollDelayMs(-1)).toBe(POLL_SCHEDULE_MS[0]);
-    expect(pollDelayMs(99)).toBe(POLL_SCHEDULE_MS[POLL_SCHEDULE_MS.length - 1]);
   });
 
   test('pickDispatchedRun picks the newest matching run inside the window (BUG-R5) and ignores older or mismatched titles', () => {
@@ -254,4 +328,15 @@ test('a probe starts only the seeds that the saved run holds', () => {
   expect(unsavedSeeds('51725882558', '7,8', artifacts)).toBeUndefined();
   expect(unsavedSeeds('51725882558', '7,9,10', artifacts)).toBe('run 51725882558 holds no save of seed 9, 10. It holds seed 7, 8.');
   expect(unsavedSeeds('51725882558', '7', [])).toBe('run 51725882558 holds no save of seed 7. It holds no save at all.');
+});
+
+test('a probe is refused before the start when the saved run has the logins of another order', () => {
+  const plan = { stages: ['a', 'b', 'c', 'd'], logins: ['a', 'b', 'c', 'd'] }, saved = { of: 3, rows: [{ id: 'a' }, { id: 'b' }, { id: 'd' }] };
+  expect(wrongOrder('52659386551', saved, plan, ['c'], 'NextTrollA')).toBe('run 52659386551 played an order that it does not name with 3 logins (a, b, d), and the order of NextTrollA has 4 (a, b, c, d). Give --account the account of the saved run.');
+  expect(wrongOrder('1', { ...saved, account: 'NextSafe' }, plan, ['c'])).toContain('played the order of NextSafe with 3 logins (a, b, d), and the shared order has 4');
+  // The same number of logins, but the login of the row starts at another row.
+  const three = { stages: plan.stages, logins: ['a', 'b', 'c'] };
+  expect(wrongOrder('1', saved, three, ['d'])).toBeTruthy();
+  expect(wrongOrder('1', saved, three, ['b'])).toBeUndefined();
+  expect(wrongOrder('1', saved, { stages: plan.stages, logins: ['a', 'b', 'd'] }, ['c', 'd'])).toBeUndefined();
 });

@@ -204,57 +204,86 @@ export async function leaveExperimentCavern(s: Session): Promise<{ ok: boolean; 
     });
 }
 
-type Castle = {
-    openDoor(label: string, x: number, z: number): Promise<void>;
-    /** `door` is the one on the way to the stairs. The server shuts it 500 ticks after it opened (clickPastDoor). */
-    climb(loc: { id: number; x: number; z: number }, level: number, door?: { x: number; z: number }): Promise<void>;
+type Tile = { x: number; z: number };
+const door = (x: number, z: number): Tile => ({ x, z });
+const HALL_DOORS = { west: door(3545, 3555), east: door(3552, 3555) }, STAIR_DOORS = { west: door(3540, 3555), east: door(3557, 3555) };
+const LANDING_DOORS = { west: door(3539, 3554), east: door(3558, 3554) }, PASSAGE = door(3548, 3551), GARDEN = door(3548, 3558);
+
+/** The doors from a tile to the hall between the wings (level 0) or to the gallery (level 1), the nearest first. */
+function doorsToHub({ x, z }: Tile, level: number): Tile[] {
+    if (level === 1) return z < 3551 ? [] : x >= 3540 && x <= 3545 ? [LANDING_DOORS.west] : x >= 3552 && x <= 3557 ? [LANDING_DOORS.east] : [];
+    if (level !== 0) return [];
+    if (x <= 3539) return [STAIR_DOORS.west, HALL_DOORS.west];
+    if (x >= 3558) return [STAIR_DOORS.east, HALL_DOORS.east];
+    if (z <= 3551) return [PASSAGE];
+    if (z >= 3558) return [GARDEN];
+    return x <= 3544 ? [HALL_DOORS.west] : x >= 3553 ? [HALL_DOORS.east] : [];
+}
+/** The doors that a walk through Fenkenstrain's castle crosses on one level, in walking order (rooms of m55_55.jm2). */
+export function castleDoorsBetween(from: Tile, to: Tile, level: number): Tile[] {
+    const out = doorsToHub(from, level), back = doorsToHub(to, level);
+    return [...out.filter(d => !back.includes(d)), ...back.filter(d => !out.includes(d)).reverse()];
+}
+
+export type CastleIO = {
+    here(): Tile & { level: number };
+    shutAt(x: number, z: number): boolean;
+    /** Opens the door at (x, z). It ends when `done` is true: the door is open, or one before it shut. */
+    openDoor(x: number, z: number, done: () => boolean): Promise<void>;
+    climb(loc: Tile & { id: number }, done: () => boolean): Promise<void>;
+    walk(to: Tile, done: () => boolean): Promise<void>;
 };
+/**
+ * Clicks a target on the level of the bot. The server shuts each door 500 ticks after it opened, so doors that were
+ * opened one after the other also shut one after the other in front of the bot (hosted run 52683589079 seed 9: the hall
+ * door, then the stairwell door behind it). Each shut door on the way ends the click, and the nearest one opens first.
+ * `to` is a function for a target that walks.
+ */
+export async function throughCastle(io: CastleIO, to: Tile | (() => Tile), done: () => boolean, click: (ok: () => boolean) => Promise<void>) {
+    const shut = () => castleDoorsBetween(io.here(), typeof to === 'function' ? to() : to, io.here().level).find(d => io.shutAt(d.x, d.z));
+    await clickPastDoor({
+        done,
+        cutOff: () => !!shut(),
+        open: async () => {
+            const d = shut();
+            if (d) await io.openDoor(d.x, d.z, () => shut() !== d);
+        },
+        click,
+    });
+}
+/** Walks into the room of `to`. It ends on the first tile of that room. */
+export async function enterCastleRoom(io: CastleIO, to: Tile) {
+    const inside = () => castleDoorsBetween(io.here(), to, io.here().level).length === 0;
+    await throughCastle(io, to, inside, ok => io.walk(to, ok));
+}
+export const CASTLE_ROOM = { laboratory: door(3550, 3550), westLibrary: door(3541, 3555), eastLibrary: door(3556, 3555) } as const;
 
 // m55_55.jm2: the ground-floor stairwells open onto the garden hall. Upstairs they face the bookcases.
-export async function castleStairs(io: Castle, up: boolean, east: boolean, library = true) {
-    const wing = east ? 'east' : 'west', x = east ? 3559 : 3537;
-    const landingDoor = { x: east ? 3558 : 3539, z: 3554 }, stairsDoor = { x: east ? 3557 : 3540, z: 3555 };
-    const passage = () => io.openDoor('garden passage', 3548, 3551);
-    const hall = () => io.openDoor(`${wing} hall`, east ? 3552 : 3545, 3555);
-    const stairs = () => io.openDoor(`${wing} stairwell`, stairsDoor.x, stairsDoor.z);
-    const landing = () => io.openDoor(`${wing} landing`, landingDoor.x, landingDoor.z);
-    if (up) {
-        await passage();
-        await hall();
-        await stairs();
-        await io.climb({ id: 5206, x, z: 3551 }, 1, stairsDoor);
-        if (library) await landing();
-    } else {
-        if (library) await landing();
-        await io.climb({ id: 5207, x, z: 3552 }, 0, library ? landingDoor : undefined);
-        await stairs();
-        await hall();
-        await passage();
-    }
+export async function castleStairs(io: CastleIO, up: boolean, east: boolean, library = true) {
+    const to = up ? { id: 5206, x: east ? 3559 : 3537, z: 3551 } : { id: 5207, x: east ? 3559 : 3537, z: 3552 };
+    const done = () => io.here().level === (up ? 1 : 0);
+    await throughCastle(io, to, done, ok => io.climb(to, ok));
+    if (!up) await enterCastleRoom(io, CASTLE_ROOM.laboratory);
+    else if (library) await enterCastleRoom(io, east ? CASTLE_ROOM.eastLibrary : CASTLE_ROOM.westLibrary);
 }
 
 // The solid tower walls split the two libraries. The east door is 16 tiles from the west bookcase,
 // outside the 15-tile nearbyLocs scan. Cross the south gallery before looking for that door.
-export async function crossLibraries(io: Pick<Castle, 'openDoor'> & {
-    dash(label: string, x: number, z: number, tolerance: number): Promise<void>;
-}) {
-    await io.openDoor('west landing', 3539, 3554);
-    await io.dash('south gallery', 3555, 3549, 2);
-    await io.openDoor('east landing', 3558, 3554);
+export async function crossLibraries(io: CastleIO) {
+    const gallery = door(3555, 3549);
+    const there = () => Math.max(Math.abs(io.here().x - gallery.x), Math.abs(io.here().z - gallery.z)) <= 2;
+    await throughCastle(io, gallery, there, ok => io.walk(gallery, ok));
+    await enterCastleRoom(io, CASTLE_ROOM.eastLibrary);
 }
 
-/** True when the bot at `botX` and the stairs at `stairsX` are on two sides of a door in a wall from north to south. */
-export const doorBetween = (botX: number, doorX: number, stairsX: number): boolean =>
-    botX !== doorX && Math.sign(botX - doorX) === Math.sign(doorX - stairsX);
-
 /**
- * Clicks a target behind a door that the server shuts again. The door shut between the bot and Dr Fenkenstrain on the
+ * Clicks a target behind doors that the server shuts again. A door shut between the bot and Dr Fenkenstrain on the
  * walk from the west stairs (live HaggisAgain, tick 1317): the click ended there, and each later click had no route.
- * `cutOff` is true while the shut door parts them. It ends the attempt, and the next one opens the door first.
+ * `cutOff` is true while a shut door parts them. It ends the attempt, and the next one opens the doors first.
  */
 export async function clickPastDoor(io: { done(): boolean; cutOff(): boolean; open(): Promise<void>; click(ok: () => boolean): Promise<void> }, tries = 6) {
     for (let i = 1; i <= tries && !io.done(); i++) {
-        if (io.cutOff()) await io.open();
+        for (let doors = 0; doors < 4 && io.cutOff(); doors++) await io.open();
         await io.click(i < tries ? () => io.done() || io.cutOff() : io.done);
     }
 }

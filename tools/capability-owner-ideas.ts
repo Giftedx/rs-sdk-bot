@@ -2799,7 +2799,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "all of this must be detailed individual control but also always acting in a hivemind swarm unit to work together perfectly each always maximising the actions it takes each tick", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["team PK coordination: same-tick specs, opening order, hivemind", "combat-pvp"],
         scope: "Every multi-account PK fight: squad, army, team.",
-        served: "Squad: `packages/workers/src/pvp/squad.ts` (shared fire timing), `packages/workers/src/pvp/pk-team.ts`, `packages/workers/src/pvp/pk-army.ts` (leader and followers; specials held so the army lands together, newVolley).",
+        served: "Squad: `packages/workers/src/pvp/squad.ts` (shared fire timing), `packages/workers/src/pvp/pk-team.ts`, `packages/workers/src/pvp/pk-army.ts` (leader and followers; specials held so the army lands together, newVolley; `ARMY_PLAN=auto` takes shared holds and three Tele Blocks on one target in multi-way land, finding 105).",
         modules: ["packages/workers/src/pvp/squad.ts", "packages/workers/src/pvp/pk-team.ts", "packages/workers/src/pvp/pk-army.ts"],
         places: [
             { place: "no live squad or army job in swarm.json", kind: "account", files: ["swarm.json"], via: ["packages/workers/src/pvp/squad.ts", "packages/workers/src/pvp/pk-team.ts", "packages/workers/src/pvp/pk-army.ts"] },
@@ -2835,8 +2835,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "Quest Points very much HAS a clock limit!!!! ... mistakes like that are unacceptable", source: "owner, 1 messages on 0 days; owner-ideas audit" }],
         words: ["Quest Points board has a clock", "specialists-hiscores"],
         scope: "Every plan, doc and planner that treats Quest Points.",
-        served: "`packages/planner/src/haggis.ts` (QP deadline); `packages/planner/src/ironman-model.ts` (questpoints board); test `packages/planner/test/haggis.test.ts`; `research/boards-special.md`.",
-        modules: ["packages/planner/src/haggis.ts", "packages/planner/src/ironman-model.ts", "packages/planner/test/haggis.test.ts", "research/boards-special.md"],
+        served: "`packages/planner/src/haggis.ts` (QP deadline); `packages/planner/src/ironman-model.ts` (questpoints board); the two times of the board, 147 points of our score and the last point of the public list: `packages/planner/src/ironman-cli.ts` (`publicQuestBoard`) and `scripts/ironman-live-run/stage-table.ts` (`questFinishes`), from the QUEST_POINTS line of `packages/core/src/bot/monitors.ts` and the quest clock of `packages/practice/src/save-endpoint.ts`; test `packages/planner/test/haggis.test.ts`; `research/boards-special.md`.",
+        modules: ["packages/planner/src/haggis.ts", "packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-cli.ts", "scripts/ironman-live-run/stage-table.ts", "packages/planner/test/haggis.test.ts", "research/boards-special.md"],
         places: [
             { place: "research/owner-requests.md row 56 still says haggis-run.md and gap-closers.md are wrong, but both now state the deadline (stale register row)", kind: "need-kind", files: [] },
         ],
@@ -2945,10 +2945,10 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "so why we got level 99 prayer banked and not completed but are running about wasting time that could of been finished that hiscore run", source: "owner, 1 messages on 1 days; owner-ideas audit" }],
         words: ["finish a board as soon as its finish is ready", "ironman-route"],
         scope: "Every board of every Iron Man run.",
-        served: "`packages/core/src/prayer-bones.ts` and RowStep.prayerBones in `scripts/ironman-live-run/plan-stages.ts`; the pray-finish row.",
-        modules: ["packages/core/src/prayer-bones.ts", "scripts/ironman-live-run/plan-stages.ts"],
+        served: "`packages/core/src/prayer-bones.ts` and RowStep.prayerBones in `scripts/ironman-live-run/plan-stages.ts`; the pray-finish row. `scripts/ironman-live-run/board-gap.ts` closes Magic with owned teleport runes before a row, behind the cut edge-gap.",
+        modules: ["packages/core/src/prayer-bones.ts", "scripts/ironman-live-run/plan-stages.ts", "scripts/ironman-live-run/board-gap.ts"],
         places: [
-            { place: "no general check for a banked finish of another board (searched bankedXp/readyToFinish/banked.*finish: no planner or audit code)", kind: "stage-row", files: [] },
+            { place: "the edge of each row, for Magic: `boardGapStep` in the row runner. No other skill was a small gap from its finish at a row edge in five whole routes", kind: "stage-row", files: ["scripts/ironman-live-run/board-gap.ts"] },
         ],
         check: "bun tools/brief.ts OI-221", next: "A banked-XP check in tools/ironman-stage-audit.ts.",
     },

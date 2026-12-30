@@ -42,7 +42,7 @@ test('the live row is the newest row log that still grows', () => {
     const main = mkdtempSync(join(tmpdir(), 'overlap-')), dir = join(main, '.practice/ironman-live-run/logs/A');
     try {
         mkdirSync(dir, { recursive: true });
-        for (const [name, at] of [['plan-01-dig-site.log', 1000], ['plan-02-rune-axe.log', 2000]] as const) { writeFileSync(join(dir, name), ''); utimesSync(join(dir, name), at, at); }
+        for (const [name, at] of [['plan-01-dig-site.log', 1000], ['plan-02-rune-axe.log', 2000], ['plan-02-rune-axe.partner-prestage.log', 2050]] as const) { writeFileSync(join(dir, name), ''); utimesSync(join(dir, name), at, at); }
         expect(liveRow(main, 2_100_000)).toBe('rune-axe');
         expect(liveRow(main, 9_000_000)).toBeUndefined();
         expect(liveRow(join(main, 'none'))).toBeUndefined();

@@ -29,6 +29,8 @@
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
+import { mealHeal, mealIds } from '../../../core/src/meals';
+import { foodTotalHeal } from '../../../core/src/sustain';
 import { gatherItems, killStyle, raceObjTake, type Gather } from '../../../core/src/gather';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
@@ -46,15 +48,22 @@ import type { QuestPrepHandle } from './prep-utils';
 import { BARCRAWL_FULL_COST } from './barcrawl';
 
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
+/** Set by the order cut sarim-shops: the bar tour of Scorpion Catcher also buys for the quests after it. */
+export const SARIM_SHOPS_ENV = 'QUEST_SARIM_SHOPS';
+/** Set by the order cut toad-legs-pass: the bar tour of Scorpion Catcher also takes the toad's legs of the Agility potion. */
+export const TOAD_LEGS_ENV = 'QUEST_TOAD_LEGS';
+/** Set by the order cut monk-robes: Scorpion Catcher also takes the monk's robes beside the scorpion of the monastery. */
+export const MONK_ROBES_ENV = 'QUEST_MONK_ROBES';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
 
-const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781;
+const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781, VIAL = 229, VIAL_OF_WATER = 227;
 type Use = { quest: string; count: number };
 /** Units that each later quest takes (sweep-needs.ts needs() of its preset). */
 const DRAGON_PLANKS: Use = { quest: 'Dragon Slayer', count: 3 };
 const OBSERVATORY_PLANKS: Use = { quest: 'Observatory Quest', count: 3 };
 const OBSERVATORY_GLASS: Use = { quest: 'Observatory Quest', count: 1 };
 
+type CountOf = (id: number) => number;
 type Flags = readonly { name: string; state: string }[] | null | undefined;
 /** The units of `uses` that quests not yet started need and the account does not own. An unread quest list needs none. */
 export function passingShort(flags: Flags, owned: number, uses: readonly Use[]): number {
@@ -105,8 +114,8 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
     const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id);
     if (quest === 'scorpion') {
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
-        const meals = passingSlots(quest, flags, o, env) > 0 ? HORROR_MEAL_COINS : 0;
-        const purse = meals + (hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
+        const meals = mealSlots(flags, o) > 0 ? HORROR_MEAL_COINS : 0;
+        const purse = meals + sarimPurse(flags, o, env).coins + (hudoShort(flags, owned, env).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? HUDO_COINS : 0);
         // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
         const coal = coalShort(flags, owned(COAL)) > 0;
         const pickaxe = coal && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
@@ -122,9 +131,12 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
 }
 /** The pack slots that the stops of a quest fill, which its bank visit leaves free of the next quests' kit. */
 export function passingSlots(quest: string, flags: Flags, o: { pack: Rows; bank: Rows }, env: Readonly<Record<string, string | undefined>> = process.env): number {
-    if (quest !== 'scorpion' || !passingStopsOn(env) || countById(o.bank, COINS) < BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS) return 0;
-    return sumCounts(horrorMealsShort(flags, id => countById(o.pack, id) + countById(o.bank, id)));
+    if (quest !== 'scorpion' || !passingStopsOn(env)) return 0;
+    return sarimPurse(flags, o, env).slots + mealSlots(flags, o);
 }
+/** The slots of the meals that the bar tour buys for Horror from the Deep, 0 when the bank cannot pay them and the bars. */
+const mealSlots = (flags: Flags, o: { pack: Rows; bank: Rows }): number => countById(o.bank, COINS) < BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS ? 0
+    : sumCounts(horrorMealsShort(flags, id => countById(o.pack, id) + countById(o.bank, id)));
 function glassWithdraw(flags: Flags, o: { pack: Rows; bank: Rows; free: number }): { id: number; count: number }[] {
     const owned = countById(o.pack, GLASS) + countById(o.bank, GLASS);
     // Slots: the bucket and the seaweed, then the glass and the four planks of the outpost stop.
@@ -161,12 +173,13 @@ async function logged(stop: string, q: StopHandle, item: number, run: () => Prom
  * Takes up to `count` of the item from these spawn tiles: it walks to the first tile and takes the ones in view. gatherItems
  * does not serve this: it leaves out the spawns of Entrana and Crandor (gather/sources.ts openTiles), and with a dry spawn
  * it goes on to the item's next place. The first `needed` units wait for a respawn (`wait` ticks), the others do not.
+ * For items on a table, `table` is the floor tile beside them.
  */
-async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
-    const at = tiles[0]!;
+async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number; table?: Tile }): Promise<string | null> {
+    const at = o.table ?? tiles[0]!;
     const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 200 });
     if (!walked.ok) return `no walk to ${at.x},${at.z}`;
-    return takeInView(q, item, tiles, o);
+    return takeInView(q, item, tiles, { ...o, table: !!o.table });
 }
 
 /** The pickups of takeSpawns, one a tick, for a caller that has the tiles in view: the take itself walks there. An item on a
@@ -191,14 +204,33 @@ async function takeInView(q: StopHandle, item: number, tiles: readonly Tile[], o
 }
 
 const ENTRANA_WEED: readonly Tile[] = ([[2807, 3384], [2805, 3384], [2807, 3386], [2809, 3385], [2804, 3385], [2810, 3387], [2809, 3388], [2803, 3382], [2805, 3381], [2804, 3380]] as const).map(([x, z]) => ({ x, z, level: 0 }));
+/** The two spawns of an empty vial on the tables of the Entrana herb shop (m43_52.jm2), 8 tiles from the sandpit. Other players keep the
+ *  vial shelves of the mainland low: Jatix had one on 19 of 69 live opens, and a Digsite Quest
+ *  without it goes to other shops and to Yanille. */
+export const ENTRANA_VIALS: readonly Tile[] = [{ x: 2809, z: 3342, level: 0 }, { x: 2808, z: 3343, level: 0 }];
+/** The floor tile beside both. */
+export const ENTRANA_VIAL_STAND: Tile = { x: 2808, z: 3342, level: 0 };
+const VIAL_USES: readonly Use[] = [{ quest: 'Digsite Quest', count: 1 }, { quest: "Hero's Quest", count: 1 }];
+/** The vials to take there: one for the Digsite Quest and one for Heroes' Quest, less those that the account owns, full or empty. */
+export const entranaVialsShort = (flags: Flags, owned: number): number => passingShort(flags, owned, VIAL_USES);
+async function entranaVialStop(q: Handle): Promise<void> {
+    const count = Math.min(entranaVialsShort(flagsOf(q), owned(q, VIAL) + owned(q, VIAL_OF_WATER)), freeSlots(q));
+    if (count > 0) await logged('entrana-vial', q, VIAL, () => takeSpawns(q, VIAL, ENTRANA_VIALS, { count, needed: 1, wait: 3, table: ENTRANA_VIAL_STAND }));
+}
+
 /**
  * On Entrana, one molten glass for the Observatory Quest: seaweed (unless the pack holds it), soda ash at the range, sand
- * at the pit and the glass at the furnace (glass.rs2 smelt_glass, Crafting 1), which ends beside the monks. `until` is
- * the last tick for the next leg: the weapons left on the Port Sarim dock go after 300 ticks (drop.rs2).
+ * at the pit and the glass at the furnace (glass.rs2 smelt_glass, Crafting 1), which ends beside the monks. The
+ * vials lie beside the sandpit, so they come between the sand and the furnace. `until` is the last tick for the next leg:
+ * the weapons left on the Port Sarim dock go after 300 ticks (drop.rs2).
  */
 export async function entranaGlassStop(q: Handle, until: number): Promise<void> {
-    if (!passingStopsOn() || !passingShort(flagsOf(q), owned(q, GLASS), [OBSERVATORY_GLASS])) return;
-    if (!q.cnt(BUCKET) && !q.cnt(SAND)) return console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'entrana-glass', item: GLASS, why: 'no bucket' })}`);
+    if (!passingStopsOn()) return;
+    if (!passingShort(flagsOf(q), owned(q, GLASS), [OBSERVATORY_GLASS])) return entranaVialStop(q);
+    if (!q.cnt(BUCKET) && !q.cnt(SAND)) {
+        console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'entrana-glass', item: GLASS, why: 'no bucket' })}`);
+        return entranaVialStop(q);
+    }
     const { ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC } = await import('../bank-artisan/crafting');
     await logged('entrana-glass', q, GLASS, async () => {
         const world = await getWorld();
@@ -218,9 +250,10 @@ export async function entranaGlassStop(q: Handle, until: number): Promise<void> 
             const why = await takeSpawns(q, SEAWEED, ENTRANA_WEED, { count: 1, needed: 1, wait: 60 });
             if (why) return why;
         }
-        return await make(SEAWEED, ASH, ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC)
-            ?? await make(BUCKET, SAND, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC)
-            ?? await make(SAND, GLASS, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC);
+        const short = await make(SEAWEED, ASH, ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC)
+            ?? await make(BUCKET, SAND, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC);
+        if (!late()) await entranaVialStop(q);
+        return short ?? await make(SAND, GLASS, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC);
     });
 }
 
@@ -286,13 +319,23 @@ async function atShop(q: StopHandle, stop: string, item: number, at: Tile, keepe
         try { return await trade(); } finally { await q.s.bot.closeShop(); }
     });
 }
-/** Buys the items at a shop on the way, all clicks in one tick. */
-const shopStop = (q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems): Promise<void> => atShop(q, stop, items[0]!.id, at, keeper, async () => {
+/** Buys the items in the open shop, all clicks in one tick. The server reads five clicks a tick: `ticks` is the wait. */
+async function buyAll(q: StopHandle, items: ShopItems, ticks: number): Promise<string | null> {
     const want = items.map(i => ({ id: i.id, count: q.cnt(i.id) + i.count })), missing = () => want.filter(i => q.cnt(i.id) < i.count).map(i => i.id);
     await Promise.all(items.map(i => q.s.bot.buyFromShop(i.name, i.count)));
-    await q.waitUntil(() => missing().length === 0, 4);
+    await q.waitUntil(() => missing().length === 0, ticks);
     return missing().length ? `not bought ${missing().join(',')}` : null;
-});
+}
+/** The same for large counts: Buy 10 clicks for all items together (bettyTrade), so 300 runes take about seven ticks. */
+async function clickAll(q: StopHandle, items: ShopItems): Promise<string | null> {
+    const want = items.map(i => ({ id: i.id, count: q.cnt(i.id) + i.count })), missing = () => want.filter(i => q.cnt(i.id) < i.count).map(i => i.id);
+    const slot = (id: number) => ((q.st()?.shop?.shopItems ?? []) as { id: number; slot: number }[]).find(i => i.id === id)?.slot;
+    await Promise.all(items.flatMap(i => slot(i.id) === undefined ? [] : tickPackets(i.count, i.count).map(amount => q.s.direct({ type: 'shopBuy', slot: slot(i.id)!, amount, reason: 'SDK' }))));
+    await q.waitUntil(() => missing().length === 0, 15);
+    return missing().length ? `not bought ${missing().join(',')}` : null;
+}
+/** Buys the items at a shop on the way. */
+const shopStop = (q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems, ticks = 4): Promise<void> => atShop(q, stop, items[0]!.id, at, keeper, () => buyAll(q, items, ticks));
 
 const HUDO: Tile = { x: 2448, z: 3509, level: 1 };
 /** The price of the three seasonings with room for a low shelf (gnome.inv). */
@@ -302,36 +345,139 @@ export const HUDO_COINS = 20;
  * engine (NumberOps.ts RANDOM truncates), so they always ask for the onion, the equa leaves and the tomato.
  */
 export const CHOMPY_SEASONINGS: readonly { id: number; name: RegExp }[] = [{ id: 2128, name: /^equa leaves$/i }, { id: ONION, name: /^onion$/i }, { id: 1982, name: /^tomato$/i }];
-/** The seasonings that Big Chompy Bird Hunting still needs and the account does not own. */
-export const hudoShort = (flags: Flags, owned: (id: number) => number): readonly { id: number; name: RegExp }[] =>
-    CHOMPY_SEASONINGS.filter(i => passingShort(flags, owned(i.id), [{ quest: 'Big Chompy Bird Hunting', count: 1 }]) > 0);
+/**
+ * The seasonings that Big Chompy Bird Hunting still needs and the account does not own. With the Port Sarim shops the row
+ * passes no onion field after The Fremennik Trials, whose stew takes an onion too: then Hudo sells two.
+ */
+export function hudoShort(flags: Flags, owned: CountOf, env: Readonly<Record<string, string | undefined>> = process.env): ShopItems {
+    const chompy: Use = { quest: 'Big Chompy Bird Hunting', count: 1 }, stew: Use = { quest: 'The Fremennik Trials', count: 1 };
+    if (!passingShort(flags, 0, [chompy])) return [];
+    return CHOMPY_SEASONINGS.map(i => ({ ...i, count: passingShort(flags, owned(i.id), i.id === ONION && env[SARIM_SHOPS_ENV] === '1' ? [chompy, stew] : [chompy]) })).filter(i => i.count > 0);
+}
 /** On the Barcrawl, after Blurberry: Hudo on the same floor of the Grand Tree. `keep` is what the bars left still cost. */
 export async function hudoStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
     const short = hudoShort(flagsOf(q), id => owned(q, id));
-    if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
-    await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
+    if (!short.length || freeSlots(q) < sumCounts(short) || q.cnt(COINS) < keep + HUDO_COINS) return;
+    await shopStop(q, 'hudo', HUDO, /^hudo$/i, short);
+}
+
+const SWAMP_TOAD = 2150, TOADS_LEGS = 2152, AGILITY_POTION = 3032;
+/** The toad spawns of the Gnome Stronghold swamp (m37_54.jm2), from the side of the Grand Tree. */
+const SWAMP_TOADS: readonly Tile[] = ([[2428, 3510], [2424, 3514], [2424, 3517], [2421, 3509], [2421, 3519], [2418, 3511], [2418, 3517], [2417, 3508]] as const).map(([x, z]) => ({ x, z, level: 0 }));
+/** The toad's legs that the Agility potion of Tai Bwo Wannai Trio still needs (tbwt-agility-potion.ts takes 2). */
+export const toadLegsShort = (flags: Flags, owned: CountOf): number =>
+    owned(AGILITY_POTION) > 0 ? 0 : passingShort(flags, owned(TOADS_LEGS), [{ quest: 'Tai Bwo Wannai Trio', count: 2 }]);
+/**
+ * On the bar tour, between the Grand Tree and the Stronghold spirit tree: two toads of the swamp, 37 tiles west of the tree's
+ * door. The potion's own trip to the swamp takes 213 to 216 ticks (hosted run 52670623080). True when the account left the tree.
+ */
+export async function toadLegsStop(q: Handle): Promise<boolean> {
+    if (!passingStopsOn() || process.env[TOAD_LEGS_ENV] !== '1') return false;
+    const count = toadLegsShort(flagsOf(q), id => owned(q, id));
+    if (!count) return false;
+    if (freeSlots(q) < count) { skipped('toad-legs', TOADS_LEGS, `${freeSlots(q)} free slots`); return false; }
+    await logged('toad-legs', q, TOADS_LEGS, async () => {
+        const why = await takeSpawns(q, SWAMP_TOAD, SWAMP_TOADS, { count, needed: count, wait: 30 });
+        for (let tries = 0; tries < count + 2 && q.cnt(SWAMP_TOAD) > 0; tries++) {
+            const toad = q.inv().find(i => i.id === SWAMP_TOAD)!, had = q.cnt(SWAMP_TOAD);
+            await q.s.direct({ type: 'useInventoryItem', slot: toad.slot, optionIndex: 1, reason: 'SDK' });
+            await q.waitUntil(() => q.cnt(SWAMP_TOAD) < had, 4);
+        }
+        return why;
+    });
+    return true;
+}
+
+/** The monk's robes on the table in the bedroom of the scorpion (m47_54.jm2), taken from the tile west of each: 11 Prayer bonus together, against 6 of the priest gown. */
+export const MONK_ROBES: readonly { id: number; at: Tile }[] = [{ id: 544, at: { x: 3059, z: 3487, level: 1 } }, { id: 542, at: { x: 3059, z: 3488, level: 1 } }];
+export const monkRobesShort = (owned: CountOf, env: Readonly<Record<string, string | undefined>> = process.env): typeof MONK_ROBES =>
+    passingStopsOn(env) && env[MONK_ROBES_ENV] === '1' ? MONK_ROBES.filter(r => owned(r.id) < 1) : [];
+/** In the monastery bedroom of Scorpion Catcher, one tile from the scorpion: the robes that Slayer wears for its prayer. */
+export async function monkRobesStop(q: Handle): Promise<void> {
+    for (const { id, at } of monkRobesShort(id => owned(q, id))) {
+        if (freeSlots(q) < 1) { skipped('monk-robes', id, '0 free slots'); continue; }
+        await logged('monk-robes', q, id, () => takeSpawns(q, id, [at], { count: 1, needed: 1, wait: 6, table: { ...at, x: at.x - 1 } }));
+    }
 }
 
 const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
-/** Two swordfish and three lobsters at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
-export const HORROR_MEAL_COINS = 1_300;
-const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }];
-const HORROR_FOOD: readonly number[] = [385, 373, 379, 365, 361, 329, 333, 1891];
+/** Two swordfish, three lobsters and four tuna at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
+export const HORROR_MEAL_COINS = 1_900;
+/** The Hitpoints in meals for the poison of the Taverley dungeon (87 from one spider) and the fight with the Dagannoth Mother. */
+export const HORROR_MEAL_HP = 100;
+const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }, { id: 361, name: /^tuna$/i, count: 4 }];
 /**
- * The meals to buy for Horror from the Deep, none for an account that owns more than three. Its bank held no meal at the
- * sweep of the quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight
- * with the Dagannoth Mother (hosted run 52306197517 seed 7).
+ * The meals to buy for Horror from the Deep until the account owns HORROR_MEAL_HP. Its bank held no meal at the sweep of the
+ * quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight with the
+ * Dagannoth Mother (hosted run 52306197517 seed 7). Five meals went into that poison in hosted run 52670623080 seed 14, and
+ * the account died at her with none.
  */
-export const horrorMealsShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
-    HORROR_FOOD.reduce((n, id) => n + owned(id), 0) > 3 || !passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }]) ? [] : HORROR_MEALS;
+export function horrorMealsShort(flags: Flags, owned: (id: number) => number): ShopItems {
+    if (!passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }])) return [];
+    let lack = HORROR_MEAL_HP - mealHeal(mealIds().map(id => ({ id, count: owned(id) })));
+    return HORROR_MEALS.map(i => {
+        const count = Math.max(0, Math.min(i.count, Math.ceil(lack / foodTotalHeal(i.id)!)));
+        lack -= count * foodTotalHeal(i.id)!;
+        return { ...i, count };
+    }).filter(i => i.count > 0);
+}
+/** The first `room` meals of a purchase, for a pack with few free slots. */
+export function mealsThatFit(items: ShopItems, room: number): ShopItems {
+    let left = Math.max(0, room);
+    return items.map(i => { const count = Math.min(i.count, left); left -= count; return { ...i, count }; }).filter(i => i.count > 0);
+}
 /** On the Barcrawl, after the Dead Man's Chest: Alfonse, 32 tiles north. `keep` is what the bars left still cost. */
 export async function horrorMealStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
-    const short = horrorMealsShort(flagsOf(q), id => owned(q, id));
-    if (!short.length) return;
-    if (freeSlots(q) < sumCounts(short) + SCORPION_KEY_SLOTS || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
+    const lack = horrorMealsShort(flagsOf(q), id => owned(q, id));
+    if (!lack.length) return;
+    const short = mealsThatFit(lack, freeSlots(q) - SCORPION_KEY_SLOTS);
+    if (!short.length || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', lack[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
     await shopStop(q, 'horror-meals', ALFONSE, /^alfonse the waiter$/i, short);
+}
+
+/**
+ * The runes of Horror from the Deep that Betty sells: what sweep.ts resolveHorrorCastRunes stages for 50 chaos casts, with
+ * the elements of the teleports between Port Sarim and the lighthouse on top. Without them the quest's preparation went from
+ * Thormac to Falador and Port Sarim and back north: 539 to 545 ticks in five practice runs.
+ */
+export const HORROR_RUNES: ShopItems = [{ id: 562, name: /^chaos rune$/i, count: 50 }, { id: 557, name: /^earth rune$/i, count: 105 }, { id: 555, name: /^water rune$/i, count: 105 }, { id: 556, name: /^air rune$/i, count: 230 }];
+/** The blood or death runes that make the chaos runes needless (presets-long.ts HD_ITEMS). */
+const HORROR_BETTER_CASTS = 40;
+/** The runes that the account lacks for the fight with the Dagannoth Mother, none when the quest is no longer to be started. */
+export const horrorRunesShort = (flags: Flags, owned: CountOf): ShopItems =>
+    !passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }]) || [565, 560].some(id => owned(id) >= HORROR_BETTER_CASTS) ? []
+        : HORROR_RUNES.map(i => ({ ...i, count: i.count - owned(i.id) })).filter(i => i.count > 0);
+/** What Betty asks for these runes with `shelf` in stock. */
+export const horrorRuneCoins = (short: ShopItems, shelf: CountOf = () => BETTY_SHOP.base): number =>
+    sumCounts(short.map(i => ({ count: Array.from({ length: i.count }, (_, k) => bettyAsks(i.id, shelf(i.id) - k)).reduce((a, b) => a + b, 0) })));
+const FEATHER = 314, GERRANT: Tile = { x: 3013, z: 3225, level: 0 };
+/** The feathers of the ogre arrows (presets-rest.ts quest_chompybird), and their price with room for a low shelf. */
+const CHOMPY_FEATHERS: Use = { quest: 'Big Chompy Bird Hunting', count: 68 }, FEATHER_COINS = 250;
+const feathersShort = (flags: Flags, owned: CountOf): number => passingShort(flags, owned(FEATHER), [CHOMPY_FEATHERS]);
+/** The coins and the new pack slots of the two shops, both 0 when the bank cannot also pay the bars and the meals. The purse
+ *  holds a quarter more than Betty asks at a full shelf: the tour spends runes on its way, and other players buy there. */
+export function sarimPurse(flags: Flags, o: { pack: Rows; bank: Rows }, env: Readonly<Record<string, string | undefined>> = process.env): { coins: number; slots: number } {
+    const owned: CountOf = id => countById(o.pack, id) + countById(o.bank, id), runes = horrorRunesShort(flags, owned), feathers = feathersShort(flags, owned);
+    const coins = Math.ceil(1.25 * horrorRuneCoins(runes)) + (feathers ? FEATHER_COINS : 0);
+    if (env[SARIM_SHOPS_ENV] !== '1' || countById(o.bank, COINS) < coins + BARCRAWL_FULL_COST + HUDO_COINS + HORROR_MEAL_COINS) return { coins: 0, slots: 0 };
+    return { coins, slots: [...runes.map(i => i.id), ...(feathers ? [FEATHER] : [])].filter(id => !countById(o.pack, id)).length };
+}
+/** On the Barcrawl, from the Rusty Anchor to the ship: Betty, 38 tiles west, and Gerrant between her and the dock. `keep` is
+ *  what the bars left still cost. */
+export async function sarimShopsStop(q: Handle, keep: number): Promise<void> {
+    if (!passingStopsOn() || process.env[SARIM_SHOPS_ENV] !== '1') return;
+    const short = horrorRunesShort(flagsOf(q), id => owned(q, id)), purse = () => q.cnt(COINS) - keep;
+    if (short.length && (freeSlots(q) < short.filter(i => !q.cnt(i.id)).length || purse() < horrorRuneCoins(short))) skipped('horror-runes', short[0]!.id, `${freeSlots(q)} free slots, ${purse()} coins`);
+    else if (short.length) await atShop(q, 'horror-runes', short[0]!.id, BETTY, /^betty$/i, async () => {
+        const cost = horrorRuneCoins(short, id => countById((q.st()?.shop?.shopItems ?? []) as { id: number; count: number }[], id));
+        return purse() < cost ? `the shelf asks ${cost} of ${purse()} coins` : clickAll(q, short);
+    });
+    const feathers = feathersShort(flagsOf(q), id => owned(q, id));
+    if (!feathers) return;
+    if (purse() < FEATHER_COINS || !freeSlots(q)) return skipped('feathers', FEATHER, `${freeSlots(q)} free slots, ${purse()} coins`);
+    await shopStop(q, 'feathers', GERRANT, /^gerrant$/i, [{ id: FEATHER, name: /^feather$/i, count: feathers }], 8);
 }
 
 const ROPE = 954, AEMAD: Tile = { x: 2613, z: 3293, level: 0 };
@@ -498,7 +644,7 @@ export async function towerLogsStop(q: StopHandle): Promise<void> {
 /** False once Montai has his logs. An unread quest list counts as open. */
 export const montaiWantsLogs = (q: StopHandle): boolean => flagsOf(q)?.find(f => f.name === MONTAI_LOGS.quest)?.state !== 'complete';
 
-const CHEESE_STAND: Tile = { x: 3085, z: 3261, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3084, z: 3261, level: 0 }];
+const CHEESE_STAND: Tile = { x: 3084, z: 3260, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3083, z: 3260, level: 0 }];
 /**
  * From Ned to Betty: the cheese on Aggie's table for the mouse of Witch's House, 38 tiles more than the plain way
  * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The sweep of Witch's House walks 62 ticks for it
@@ -521,14 +667,13 @@ const WATERFALL_ROPE: Use = { quest: 'Waterfall Quest', count: 1 }, WATERFALL_RU
 /** Betty's shop (port_sarim.npc betty, port_sarim.inv magicshop): her multipliers, the default stock and the cost of each rune
  *  traded here. passing-stops.test.ts holds it equal to the content. */
 export const BETTY_SHOP: Readonly<{ sell: number; buy: number; delta: number; base: number; cost: Readonly<Record<number, number>> }> =
-    { sell: 1000, buy: 600, delta: 10, base: 1000, cost: { [AIR_RUNE]: 4, [EARTH_RUNE]: 4, [MIND_RUNE]: 3, [BODY_RUNE]: 3 } };
+    { sell: 1000, buy: 600, delta: 10, base: 1000, cost: { 555: 4, 562: 15, [AIR_RUNE]: 4, [EARTH_RUNE]: 4, [MIND_RUNE]: 3, [BODY_RUNE]: 3 } };
 /** What Betty asks for one rune with `stock` on the shelf: an earth rune costs 4 coins at 1,000, 8 at 876 and 24 at 500 or less. */
 export const bettyAsks = (id: number, stock: number): number => shopUnitPrice(BETTY_SHOP.cost[id]!, BETTY_SHOP.sell, BETTY_SHOP.delta, stock, BETTY_SHOP.base);
 /** What she pays for one (shop.rs2 adjusted_item_cost_selling). A low shelf pays no more, and a full one can pay 0. */
 const bettyPays = (id: number, stock: number): number =>
     Math.floor(Math.max(100, BETTY_SHOP.buy - Math.max(0, stock - BETTY_SHOP.base) * BETTY_SHOP.delta) * BETTY_SHOP.cost[id]! / 1000);
 
-type CountOf = (id: number) => number;
 /** The starter runes that pay a dear earth rune. The rows up to Legends' Quest take no mind and no body rune, and that quest
  *  takes one mind rune, so the bank keeps `leave` of them. */
 const BETTY_PURSE: readonly { id: number; leave: number }[] = [{ id: MIND_RUNE, leave: 1 }, { id: BODY_RUNE, leave: 0 }];
