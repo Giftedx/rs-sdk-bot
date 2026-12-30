@@ -220,19 +220,21 @@ export function maxOverkillAttackers(hpFrac: number): number {
 // none, each on its own enemy. The others attack a blocked enemy, and wait up to BLOCK_WAIT ticks for the first block, because an
 // enemy that is outnumbered leaves by its glory on the hits of two players.
 // `one`: the whole side stays on one enemy until it is out, so the enemies that nobody hits have no reason to leave. With blockers the
-// others hold their fire up to ONE_WAIT ticks for the block on that enemy.
-export type TeamPlan = { holds?: boolean; blockers?: number; one?: boolean };
+// others hold their fire up to ONE_WAIT ticks for the block on that enemy. `chase`: the others attack from the first tick and do not look at the
+// block.
+export type TeamPlan = { holds?: boolean; blockers?: number; one?: boolean; chase?: boolean };
 export const ONE_WAIT = 10;
 export const BLOCK_WAIT = 20;
 /** A meeting counts when each side attacked. A side that only runs (`flee`) makes no attack. */
 export const bothFought = (attacks: { a: number; b: number }, flee: { a?: boolean; b?: boolean }): boolean => (attacks.a > 0 || flee.a === true) && (attacks.b > 0 || flee.b === true);
-/** How a worker chooses its plan: `off` none; `auto` the best plan of the land; `holds` only shared holds, which cost no member. */
-export type TeamPlanMode = 'off' | 'auto' | 'holds';
+/** How a worker chooses its plan: `off` none; `auto` the best plan of the land; `holds` only shared holds, which cost no member;
+ *  `chase` as `auto`, but no member waits for the block. */
+export type TeamPlanMode = 'off' | 'auto' | 'holds' | 'chase';
 /** The plan for a fight in multi-way or single-way land (research/pvp-fight-loop.md, findings 102 and 103). In single-way land one member
  *  at a time can hit an enemy, and each plan costs members or kills there. */
 export function teamPlanFor(mode: TeamPlanMode, multi: boolean): TeamPlan {
     if (mode === 'off' || !multi) return {};
-    return mode === 'holds' ? { holds: true } : { holds: true, blockers: 3, one: true };
+    return mode === 'holds' ? { holds: true } : { holds: true, blockers: 3, one: true, ...(mode === 'chase' ? { chase: true } : {}) };
 }
 export type BlockShare = NonNullable<FightOptions['teleBlockShare']>;
 export type FreezeShare = NonNullable<FightOptions['freezeShare']>;
@@ -480,7 +482,7 @@ export async function team(a: readonly Session[], b: readonly Session[], options
                 oneSince = clock();
             }
             const only = plan.one ? live.filter(x => x.f === one) : [];
-            const allowed = only.length ? (plan.blockers && !blocker && !isBlocked(one!) && clock() - oneSince < ONE_WAIT ? [] : only) : plan.blockers && !plan.one ? blockPool(live, { blocker, member, blocked: x => isBlocked(x.f), claimed: x => [...claims.values()].includes(x.f), age: s.tick() - start }) : live;
+            const allowed = only.length ? (plan.blockers && !blocker && !plan.chase && !isBlocked(one!) && clock() - oneSince < ONE_WAIT ? [] : only) : plan.blockers && !plan.one && (blocker || !plan.chase) ? blockPool(live, { blocker, member, blocked: x => isBlocked(x.f), claimed: x => [...claims.values()].includes(x.f), age: s.tick() - start }) : live;
             const pool = preferUnheldTargets(allowed, sideDagger ? x => sideDagger.held(x.f.name, s.tick()) : undefined);
             const health = (x: { p?: { index: number } }) => { const o = x.p ? observePlayer(s.client, x.p.index) : null; return o && o.totalHealth > 0 ? o.health / o.totalHealth : 1; };
             const pick = pickEnemy(pool, foes[member], picks[key], health, teamFocus ? {
@@ -660,7 +662,7 @@ export async function runPkTeamCli(
         }
     } finally { tickWaits.active--; }
     for (const s of groups.flat()) (s.client as { setReachabilityEnabled?: (on: boolean) => void } | undefined)?.setReachabilityEnabled?.(false);
-    const planOf = (side: 'A' | 'B'): TeamPlan => ({ holds: env[`SPAR_${side}_HOLDS`] === '1', blockers: Number(env[`SPAR_${side}_BLOCKERS`] ?? 0), one: env[`SPAR_${side}_ONE`] === '1' });
+    const planOf = (side: 'A' | 'B'): TeamPlan => ({ holds: env[`SPAR_${side}_HOLDS`] === '1', blockers: Number(env[`SPAR_${side}_BLOCKERS`] ?? 0), one: env[`SPAR_${side}_ONE`] === '1', chase: env[`SPAR_${side}_CHASE`] === '1' });
     const pickOf = (v?: string): TeamPick => (v === 'near' || v === 'pair' ? v : 'low');
     const results = await Promise.all(groups.map((g, i) => team(g.slice(0, size), g.slice(size), options(false, i), options(true, i), cap, undefined, () => halted !== undefined,
         { a: pickOf(env.SPAR_A_PICK), b: pickOf(env.SPAR_B_PICK) }, Number(env.SPAR_TEAM_WAIT ?? 100), env.SPAR_PICKUP === '1' ? new Set(PICKUP_ITEMS) : undefined, Number(env.SPAR_PICKUP_RADIUS ?? 3), daggerOptions,

@@ -546,8 +546,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
     // The army worker itself (scripts/pk-army.ts), five members against three that defend themselves and leave a larger team, by ARMY_PLAN.
     // `off` and `autoarmy` fight as `army`, the others as `champion`.
-    ...([['off', 'off', 'army'], ['champion', 'off', 'champion'], ['holds', 'holds', 'champion'], ['auto', 'auto', 'champion'], ['autoarmy', 'auto', 'army']] as const).flatMap(([arm, plan, profile]) => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).filter(([land]) => land === 'multi' || arm === 'champion' || arm === 'auto').map(([land, x, z, wild]): BenchCase => {
-      const kits = armyPlanKits(5).map(k => (plan === 'auto' ? k : ARMY_TARGET_KIT)), at = (i: number) => ({ x: x + 2 - (i % 2), z: z + (i >> 1) - 1 });
+    ...([['off', 'off', 'army'], ['champion', 'off', 'champion'], ['holds', 'holds', 'champion'], ['auto', 'auto', 'champion'], ['autoarmy', 'auto', 'army'], ['chase', 'chase', 'champion']] as const).flatMap(([arm, plan, profile]) => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).filter(([land]) => land === 'multi' || arm === 'champion' || arm === 'auto').map(([land, x, z, wild]): BenchCase => {
+      const kits = armyPlanKits(5).map(k => (plan === 'auto' || plan === 'chase' ? k : ARMY_TARGET_KIT)), at = (i: number) => ({ x: x + 2 - (i % 2), z: z + (i >> 1) - 1 });
       return { key: `extra:army-plan-${land}-${arm}`, engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
         scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'MAX_MINUTES=10', `MAX_TICKS=${land === 'multi' ? 700 : 900}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`, `ARMY_PROFILE=${profile}`, 'ARMY_STAND=1'],
         pass: s => /ROUTE_RESULT \w+ PK army: \d+ kills/.test(s), output: /PK army: (\d+) kills/,
@@ -562,10 +562,11 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       return [teamCase(`extra:team-5v3-${land}-${arm}-x3`, five, three, 3, { x: 3058, z: 3883 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-${land}-${arm}-x3`, three, five, 3, { x: 3058, z: 3883 }, 3, [...profiles, ...plan('B')], 5)];
     })),
     // Two of the five wait on the only path out of the Lava Maze while three chase the runners from the rune rocks: at its end (single-way land) or
-    // at the west bend (multi-way land). `block`: the two carry Tele Block, which stops the glory at level 30.
-    ...([['none', null, false], ['exit', { x: 3028, z: 3795 }, false], ['exitblock', { x: 3028, z: 3795 }, true], ['west', { x: 3022, z: 3870 }, false], ['westblock', { x: 3022, z: 3870 }, true]] as const).flatMap(([arm, guard, block]) => {
+    // at the west bend (multi-way land). `block`: the two carry Tele Block, which stops the glory at level 30. `chase`: the three do
+    // not wait for the block.
+    ...([['none', null, false], ['exit', { x: 3028, z: 3795 }, false], ['exitblock', { x: 3028, z: 3795 }, true], ['west', { x: 3022, z: 3870 }, false], ['westblock', { x: 3022, z: 3870 }, true], ['exitchase', { x: 3028, z: 3795 }, true], ['westchase', { x: 3022, z: 3870 }, true]] as const).flatMap(([arm, guard, block]) => {
       const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${block && i < 2 ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', rocks = { x: 3058, z: 3883 };
-      const args = (side: 'A' | 'B') => ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS={"flee":true}`, 'SPAR_TEAM_WAIT=600', ...(block ? [`SPAR_${side}_BLOCKERS=2`] : [])];
+      const args = (side: 'A' | 'B') => ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS={"flee":true}`, 'SPAR_TEAM_WAIT=600', ...(block ? [`SPAR_${side}_BLOCKERS=2`] : []), ...(arm.endsWith('chase') ? [`SPAR_${side}_CHASE=1`] : [])];
       const guards = (side: 'a' | 'b') => guard ? { side, n: 2, at: guard } : undefined;
       return [teamCase(`extra:team-5v3-guard-${arm}-x3`, five, three, 3, rocks, 5, args('A'), 3, guards('a')), teamCase(`extra:team-3v5-guard-${arm}-x3`, three, five, 3, rocks, 3, args('B'), 5, guards('b'))];
     }),
@@ -576,9 +577,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
         ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_B_OPTS=${how === 'route' ? '{"flee":true}' : '{"flee":true,"escapeRoute":false}'}`], 3))),
     // The five against three that leave a larger team (finding 101): shared holds, Tele Block by one or three members first, and both;
     // `one` keeps the five on one enemy at a time.
-    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['one', 0, false], ['oneholds', 0, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
+    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['one', 0, false], ['oneholds', 0, true], ['oneblock', 3, true], ['onechase', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
       const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
-      const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : [])];
+      const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : []), ...(arm === 'onechase' ? [`SPAR_${side}_CHASE=1`] : [])];
       return [teamCase(`extra:team-5v3-stop-${arm}-x3`, five, three, 3, { x: 3150, z: 3560 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-stop-${arm}-x3`, three, five, 3, { x: 3150, z: 3560 }, 3, [...profiles, ...plan('B')], 5)];
     }),
     teamCase('extra:team-3v3-multi-x3', 'tribrid-snare', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),

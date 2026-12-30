@@ -46,7 +46,7 @@ test('the army plan: in multi-way land three casters block first and the others 
     let now = 100;
     const land: Record<string, boolean | null> = { multi: true, single: false, unseen: null };
     const gone = new Set<string>();
-    const plan = (mode: 'off' | 'auto' | 'holds') => createArmyPlan({ mode, clock: () => now, casters: ['a', 'b', 'c', 'd'], multiAt: t => land[t.toLowerCase()] ?? null, inView: t => !gone.has(t) });
+    const plan = (mode: 'off' | 'auto' | 'holds' | 'chase') => createArmyPlan({ mode, clock: () => now, casters: ['a', 'b', 'c', 'd'], multiAt: t => land[t.toLowerCase()] ?? null, inView: t => !gone.has(t) });
     const auto = plan('auto');
     expect(auto.focus()).toBeNull();
     for (const caster of ['a', 'b', 'c']) expect(auto.optionsFor(caster, 'Multi')).toMatchObject({ teleBlock: true });
@@ -68,6 +68,11 @@ test('the army plan: in multi-way land three casters block first and the others 
     other.teleBlockShare!.until = -1;
     now += 10;
     expect(other.holdFire!()).toBe(false);
+    // Under `chase` nobody waits for the block, and the casters are the same.
+    const chase = plan('chase');
+    expect(chase.optionsFor('a', 'multi').teleBlock).toBe(true);
+    expect(chase.optionsFor('e', 'multi')).toMatchObject({ teleBlock: false });
+    expect(chase.optionsFor('e', 'multi').holdFire).toBeUndefined();
     for (const target of ['single', 'unseen']) {
         expect(auto.optionsFor('a', target)).toEqual({ freezeShare: undefined });
         expect(auto.one(target)).toBe(false);

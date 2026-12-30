@@ -49,7 +49,7 @@ export function createArmyPlan(o: { mode: TeamPlanMode; clock: () => number; cas
                 freezeShare: plan.holds ? shares.freeze(target) : undefined,
                 ...(casters.length ? { teleBlock: caster, teleBlockShare: shares.block(target) } : {}),
                 // An enemy that two players hit leaves by its glory, so the others wait for the block.
-                ...(casters.length && !caster ? { holdFire: () => !shares.isBlocked(target) && o.clock() - began < ONE_WAIT } : {}),
+                ...(casters.length && !caster && !plan.chase ? { holdFire: () => !shares.isBlocked(target) && o.clock() - began < ONE_WAIT } : {}),
             };
         },
     };
@@ -336,7 +336,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     const freezeShare = arg(args, 'FREEZE_SHARE', '1') === '1' ? { clock: () => leader!.tick(), until: -1, ...(stagger !== undefined ? { stagger } : {}) } : undefined;
     if (freezeShare) cfg.fight = { ...cfg.fight, freezeShare, allies: followers.map(f => f.name.toLowerCase()) };
     const planMode = arg(args, 'ARMY_PLAN', 'off') as TeamPlanMode;
-    if (!['off', 'auto', 'holds'].includes(planMode)) throw new Error(`ARMY_PLAN must be off, auto or holds, got ${planMode}`);
+    if (!['off', 'auto', 'holds', 'chase'].includes(planMode)) throw new Error(`ARMY_PLAN must be off, auto, holds or chase, got ${planMode}`);
     const landOf = new Map<string, boolean>();
     const plan = planMode === 'off' ? undefined : createArmyPlan({ mode: planMode, clock: () => leader!.tick(),
         casters: sessions.filter(s => canTeleBlock(s.sdk.getSkill('Magic')?.level ?? 1, s.sdk.getInventory())).map(s => s.name),
@@ -377,7 +377,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     };
     // `army` keeps its specials for a target at 35% health. A target that leaves a larger team is gone before that (finding 105), so the plan that stops it
     // fights as `champion`, as the meetings of finding 102 did.
-    const armyProfile = arg(args, 'ARMY_PROFILE', lock ? 'army-alpha' : planMode === 'auto' ? 'champion' : 'army');
+    const armyProfile = arg(args, 'ARMY_PROFILE', lock ? 'army-alpha' : planMode === 'auto' || planMode === 'chase' ? 'champion' : 'army');
     const armyOpts = arg(args, 'ARMY_OPTS', '') || undefined;
     const neverSkull = neverSkullOf((k, d) => arg(args, k, process.env[k] ?? d), false);
     if (neverSkull) cfg.fight = { ...cfg.fight, neverSkull: true, protectItem: true };
