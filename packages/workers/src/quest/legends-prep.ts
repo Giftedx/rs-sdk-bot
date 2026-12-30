@@ -37,6 +37,8 @@ import {
     SELF_FUND_FIRE_STAVES,
     lundailMaxAffordableNatures,
     lundailShelfCost,
+    SELF_FUND_ALCH_ITEMS,
+    selfFundCasts,
 } from '../market/lundail-shelf';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { COURSES, onCourse } from '../agility/courses';
@@ -979,6 +981,8 @@ export interface AcquireLundailOptions {
         heldNatures: number;
         seedCoins: number;
         alchPlan: ReadonlyArray<{ id: number; name: string; count: number }>;
+        /** The casts that wait for later walks, and the coins to hold after the casts. */
+        walk?: { casts: number; needCoins: number };
     };
     onGundaiBanked?: (info: { bank: Record<number, number>; alchCasts: number; naturesBought: number }) => void;
     /** Laps of the Wilderness Agility course on the way out. */
@@ -1125,7 +1129,11 @@ export async function acquireCosmicRunes(
                 const carried = [...q.s.sdk.getInventory(), ...(q.s.sdk.getState()?.equipment ?? [])];
                 const recipe = heldAlchRecipe(itemMagicRecipe('high-alch', nextItem.name), carried);
                 const avail = q.cnt(nextItem.id) + q.cnt(certId(nextItem.id));
-                const count = Math.min(q.cnt(NATURE_RUNE), avail);
+                const keep = naturesBought >= selfFund.totalNatures ? selfFund.walk?.casts ?? 0 : 0;
+                const count = Math.min(avail, selfFundCasts({
+                    natures: q.cnt(NATURE_RUNE), keep, coins: q.cnt(LEGENDS_ITEMS.coins), need: selfFund.walk?.needCoins ?? 0,
+                    alchGp: SELF_FUND_ALCH_ITEMS.find((it) => it.id === nextItem.id)?.alchGp ?? 1,
+                }));
                 if (count < 1) break;
                 const r = await runItemMagic(q.s, recipe, { count, cap: 1500 });
                 alchCasts += r.casts;
@@ -1175,7 +1183,7 @@ export async function acquireCosmicRunes(
             naturesBought += boughtNow;
             await castNatures();
         }
-        console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
+        console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl(), kept: q.cnt(NATURE_RUNE) })}`);
         await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
         // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
         if (slashId !== LUNDAIL_KNIFE && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);

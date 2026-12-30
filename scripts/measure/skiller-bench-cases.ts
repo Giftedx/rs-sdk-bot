@@ -3259,6 +3259,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 70, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 465 }, { id: 1329, count: 1 }, { id: 1115, count: 10 }, { id: 847, count: 354 }, { id: 556, count: 68 }, { id: 333, count: 20 }] } },
+    // The Lundail trip of that row at Magic 70 with all 250 casts in the cellar, and with 85 of them left for later walks.
+    ...(['plain', 'kept'] as const).map(mode => ({ key: `extra:lundail-walk-casts-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [`scripts/route/lundail-laws.ts 107 NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:14${mode === 'kept' ? ' ALCH_WALK_CASTS=85' : ''}`], timeoutMs: 900_000,
+      pass: (s: string) => /RESULT ok lundail-laws laws=107/.test(s) && (Number(/^LUNDAIL_SELF_FUND_ALCH .*"kept":(\d+)/m.exec(s)?.[1] ?? -1) > 0) === (mode === 'kept'),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 70, Prayer: 70 },
+        bank: [{ id: 995, count: 1000 }, { id: 1329, count: 1 }, { id: 1387, count: 1 }, { id: 1115, count: 49 }, { id: 847, count: 354 }, { id: 563, count: 26 }, { id: 555, count: 33 }, { id: 333, count: 20 }] } })),
     // TUTAB_LAW_STEP (plan-stages.ts) from the two places where the Lundail trip ends, the Varrock east bank and the lever in
     // Ardougne: Monkey Madness and its training complete (%mm_main 10), the coins of the cellar's alchs, and no law rune.
     ...([['', { x: 3252, z: 3420, level: 0 }], ['-ardougne', { x: 2618, z: 3332, level: 0 }]] as const).map(([suffix, position]) => (

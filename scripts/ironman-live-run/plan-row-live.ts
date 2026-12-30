@@ -630,7 +630,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
 /** Skips trailing ALCH_ALLOW_EMPTY=1 alch-train steps after cellar self-fund alching already spent all natures. */
 export function shouldSkipPostSelfFundAlch(step: Pick<RowStep, 'text'>, selfFundCompleted: boolean, view: AccountView | null): boolean {
     if (!selfFundCompleted || !view?.bankObserved) return false;
-    return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) === 0;
+    // ALCH_KEEP: the natures that wait for the walks of a later row.
+    const keep = Number(/\bALCH_KEEP=(\d+)/.exec(step.text)?.[1] ?? 0);
+    return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) <= keep;
 }
 
 /** Power, strength and the glories: with one of these the run makes no amulet of power. */

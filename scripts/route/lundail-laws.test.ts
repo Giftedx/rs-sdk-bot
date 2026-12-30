@@ -29,7 +29,7 @@ import {
     pickArdyLeverDialogOption,
     pullArdyLever,
 } from '../../packages/workers/src/quest/legends-prep';
-import { HIGH_ALCH_XP, LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost, parseLateQuests, pendingQuestMagicXp } from '../../packages/workers/src/market/lundail-shelf';
+import { HIGH_ALCH_XP, LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailWalkCasts, selfFundCasts, lundailShelfCost, parseLateQuests, pendingQuestMagicXp } from '../../packages/workers/src/market/lundail-shelf';
 import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
@@ -212,6 +212,19 @@ test('lundailSelfFundPlan self-funds 250 natures + laws/presets from banked iron
     expect(lundailSelfFundPlan({ magicXp: xpForLevel(56), toLevel: 99, bank: { 1387: 1, 847: 10 }, otherRunesCost }).eligible).toBe(false);
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20), 250, 250)).toBe(20);
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20) - 1, 250, 250)).toBe(19);
+});
+
+test('casts wait for later walks only when the trip cannot end at the level, and never cost a purchase', () => {
+    // 250 natures from this XP leave the level open, so the Magic board loses nothing.
+    expect(lundailWalkCasts(xpForLevel(99) - 251 * HIGH_ALCH_XP, 99, 85)).toBe(85);
+    expect(lundailWalkCasts(xpForLevel(99) - 250 * HIGH_ALCH_XP, 99, 85)).toBe(0);
+    expect(lundailWalkCasts(0, 99, 0)).toBe(0);
+    expect(selfFundCasts({ natures: 130, keep: 0, coins: 0, need: 9_000, alchGp: 192 })).toBe(130);
+    expect(selfFundCasts({ natures: 130, keep: 85, coins: 0, need: 9_000, alchGp: 192 })).toBe(45);
+    // The kept natures pay what the purchases still lack.
+    expect(selfFundCasts({ natures: 85, keep: 85, coins: 8_640, need: 9_000, alchGp: 192 })).toBe(2);
+    expect(selfFundCasts({ natures: 85, keep: 85, coins: 9_000, need: 9_000, alchGp: 192 })).toBe(0);
+    expect(selfFundCasts({ natures: 3, keep: 85, coins: 0, need: 9_000, alchGp: 192 })).toBe(3);
 });
 
 test('a self-fund trip that stopped goes on with its notes, natures and coins, and asks for no more coins than it has', () => {

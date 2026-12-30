@@ -73,6 +73,19 @@ export function lundailAlchCasts(magicXp: number, toLevel: number): number {
     return Math.min(LUNDAIL_SHELF[NATURE_RUNE]!.base, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));
 }
 
+/** The casts of the trip that wait for the walks of a later row (regicide-prep.ts WALK_ALCH), at most `want`. None when a
+ *  full shelf brings Magic to `toLevel`: that board would then wait too. */
+export function lundailWalkCasts(magicXp: number, toLevel: number, want: number): number {
+    const base = LUNDAIL_SHELF[NATURE_RUNE]!.base;
+    return xpForLevel(toLevel) - magicXp > base * HIGH_ALCH_XP ? Math.min(base, want) : 0;
+}
+
+/** The casts to make now of the `natures` held: all but `keep`, and of those what the purchases (`need` coins) still lack. */
+export function selfFundCasts(o: { natures: number; keep: number; coins: number; need: number; alchGp: number }): number {
+    if (o.natures > o.keep) return o.natures - o.keep;
+    return Math.min(o.natures, Math.max(0, Math.ceil((o.need - o.coins) / o.alchGp)));
+}
+
 /** Banked alchables cast inside the Mage Arena cellar (Gundai bank + Lundail) to self-fund a Lundail trip, highest HA value first. */
 export const SELF_FUND_ALCH_ITEMS = [
     { id: 1115, note: 1116, name: 'iron_platebody', alchGp: 336 },

@@ -7,7 +7,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve, shouldSkipPostSelfFundAlch } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -321,6 +321,24 @@ describe('the cuts of an account order', () => {
         const agility = (own: string[]) => ['tourist-trap', 'grand-tree', 'magic-alch-lundail'].reduce((n, row) => n + (xp(row, own)?.agility ?? 0), 0);
         expect(agility(cuts)).toBe(agility([]));
         expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
+    });
+
+    test('walk-alch leaves casts of the Lundail trip to the walks of the Regicide prep, and the rest are cast after it', () => {
+        const cuts = ['walk-alch'], env = (row: string, script: string) => parseStep(texts(row, cuts).find(t => t.includes(script))!).env;
+        expect(env('magic-alch-lundail', 'lundail-laws.ts').ALCH_WALK_CASTS).toBe('85');
+        expect(env('regicide', 'regicide-prep.ts').WALK_ALCH).toBe('85');
+        // The alch steps after the trip leave the natures of the walks alone, and cast all when the trip bought none.
+        const spec = planRowSpec('magic-alch-lundail', NEXT, cuts)!, alch = ('steps' in spec ? spec.steps : []).filter(s => s.text.includes('alch-train'));
+        expect(alch.length).toBe(2);
+        for (const step of alch) {
+            expect(shouldSkipPostSelfFundAlch(step, true, view({ Magic: 91 }, [[561, 85]]))).toBe(true);
+            expect(shouldSkipPostSelfFundAlch(step, true, view({ Magic: 91 }, [[561, 86]]))).toBe(false);
+            expect(shouldSkipPostSelfFundAlch(step, false, view({ Magic: 91 }, [[561, 85]]))).toBe(false);
+        }
+        const regicide = texts('regicide', cuts);
+        expect(regicide.findIndex(t => t.includes('alch-train'))).toBe(regicide.findIndex(t => t.includes('regicide-prep.ts')) + 1);
+        expect(texts('regicide', []).some(t => t.includes('alch-train'))).toBe(false);
+        for (const account of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(account)).not.toContain('walk-alch');
     });
 
     test('the next account comes to Hero\'s Quest with 55 quest points and to Legends\' Quest with 107', () => {

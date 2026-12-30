@@ -1785,6 +1785,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // Two more banked loads for the guards and Slayer. Each bank adds 97/132/92 ticks
     // (extra:fish-cook-lumbridge-food against extra:fish-cook-lumbridge-fire, run 51783443348).
     'river-reserve': { rows: { 'fish-3t-shilo': setup(214) } },
+    // Casts of the Lundail trip wait for the walks of the Regicide prep. The gain is not in the price.
+    'walk-alch': {},
     // The glass row waits logged out for the seaweed: no Telekinetic Grab and no rune shop.
     'glass-relog': {
         rows: {

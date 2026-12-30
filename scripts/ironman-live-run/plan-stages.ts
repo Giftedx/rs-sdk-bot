@@ -1804,6 +1804,8 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
+/** The casts of the Lundail trip that the walks of the Regicide prep take (cut walk-alch). */
+const WALK_ALCHS = 85;
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1879,6 +1881,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
         'slayer-99': spec => ({ ...spec, steps: [SLAYER_MEALS_STEP, ...spec.steps] }),
+    },
+    'walk-alch': {
+        'magic-alch-lundail': spec => stepSetting(stepSetting(spec, 'lundail-laws.ts', `ALCH_WALK_CASTS=${WALK_ALCHS}`), ' magic alch-train ', `ALCH_KEEP=${WALK_ALCHS}`),
+        regicide: spec => {
+            const row = stepSetting(spec, 'regicide-prep.ts', `WALK_ALCH=${WALK_ALCHS}`), at = row.steps.findIndex(s => s.text.includes('regicide-prep.ts')) + 1;
+            const rest: RowStep = { text: 'scripts/aio-skiller.ts magic alch-train 99 1000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: NATURE_RUNE };
+            return { ...row, steps: [...row.steps.slice(0, at), rest, ...row.steps.slice(at)] };
+        },
     },
     'river-reserve': {
         'fish-3t-shilo': spec => stepReplace(spec, 'FISH_FOOD_LOADS=1', 'FISH_FOOD_LOADS=3'),

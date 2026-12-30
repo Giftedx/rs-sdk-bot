@@ -11,6 +11,7 @@
 //   [LAPS_TO_AGILITY=<level>: laps of the Wilderness Agility course on the way out, less the Agility XP of open quests]
 //   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
+//   [ALCH_WALK_CASTS=<casts>: natures and alch items that stay for the walks of a later row, when Magic stays open anyway]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
 // extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast.
@@ -29,7 +30,7 @@ import { accountServer } from '../../packages/core/src/quest-complete';
 import { censusExclude, playersIn, playersInView, readWorldRoster, RESOURCE_SITES, watchSite } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
-import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost, lundailWalkCasts } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
@@ -185,6 +186,9 @@ export function parseLundailLawArgs(args: readonly string[]): { account: string;
     return { account, want: n };
 }
 
+/** The coins that stay for the food and fares of the rows up to the one that casts. */
+const WALK_ALCH_COINS = 3_000;
+
 if (import.meta.main) {
     let parsed: ReturnType<typeof parseLundailLawArgs>;
     let naturesTo: number | undefined;
@@ -272,6 +276,7 @@ if (import.meta.main) {
             : undefined;
         if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(bank, funded), selfFund.endCoins));
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
+        const walkCasts = lundailWalkCasts(magicXp, naturesTo ?? 99, Number(process.env.ALCH_WALK_CASTS ?? 0));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
         if (inCellar || lundailTripPays(lawShort, runes, { ...held, ...funded }, laps?.left(2))) {
@@ -293,6 +298,8 @@ if (import.meta.main) {
                             heldNatures: selfFund.naturesHeld,
                             seedCoins: selfFund.seedCoins,
                             alchPlan: selfFund.alchPlan,
+                            ...(walkCasts > 0 ? { walk: { casts: walkCasts, needCoins: WALK_ALCH_COINS + (lawShort > 0 ? lundailShelfCost(LAW, lawShort + lundailTravelLaws(bank) + lundailExitLaws(cellarTeleportKnown(handle), !!laps)) : 0)
+                                + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0) } } : {}),
                         },
                     } : {}),
                     onGundaiBanked: (info) => {
