@@ -356,8 +356,11 @@ describe('the cuts of an account order', () => {
     test('nature-wait lets the alch row of the next account wait for natures on each look that the runner allows, and changes no other row', () => {
         const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
         const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
-        const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
+        const { NATURE_WAIT, LAWS_MIN, ...rest } = env([...cuts, 'nature-wait']);
         expect(NATURE_WAIT).toBe('108000');
+        // With these laws the row leaves out Tutab.
+        const tutab = (planRowSpec('magic-alch-lundail', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('tutab-runes.ts'))!;
+        expect(LAWS_MIN).toBe(String(tutab.skipIfOwnedMin));
         expect(rest).toEqual(env(cuts));
         expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
         expect(loadIronmanNextCuts()).toContain('nature-wait');
