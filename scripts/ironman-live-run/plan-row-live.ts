@@ -76,7 +76,7 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
-import { deathAtLogin, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
+import { deathAtLogin, afterStepDeath, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
 import { ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
@@ -2920,8 +2920,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         if (isStopOverdue(result)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage.id}: ${text}: ${result.slice(0, 200)}`);
         const away = deathAway as { record: RowDeathRecord; carried: LastSeen['carried']; step: string } | undefined;
         if (!away && deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
-        const died = !!away || !stepResultOk(step, result) && stepDied(result, { record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
-        if (died && planCuts().includes('quest-again')) {
+        const died = !!away || stepDied(result, { ok: stepResultOk(step, result), ending: !!activeSession && !activeEnded && !!deathRecoveryOf(activeSession), record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
+        const cut = planCuts().includes('quest-again');
+        const follows = afterStepDeath({ cut, ok: stepResultOk(step, result), meal: !away && mealDeath(text, result), failure: afterFailure(step, attempt) });
+        if (died && cut) {
             const login = activeSession;
             await endStepDeath({
                 deaths, stage: stage.id, step: away?.step ?? text, result, login, emit,
@@ -2947,10 +2949,15 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // This death counts already, also when its record came in the logout.
             lastLogin = null;
             // The meals of a wait start on the login that finds the death of the step before them: that step decides.
-            if ((away || !mealDeath(text, result)) && afterFailure(step, attempt) === 'stop') {
+            if (follows === 'row') {
                 emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: away?.step ?? text })}`);
                 throw new RowDeathAgain(stage.id, away?.step ?? text);
             }
+        } else if (died && follows === 'login') {
+            // Without that cut the row goes on. The next step gets a new login, because the death ends this one.
+            await settleForOfflineWait(ctx, activeSession!, stage.id);
+            activeSession = null;
+            activeEnded = false;
         }
         const stalled = stepResultOk(step, result) ? null : stalledRow(stage.id, text, result);
         if (stalled) throw stalled;

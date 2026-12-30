@@ -11,9 +11,16 @@ import { wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 /** True for a result that names a death, and false for the readings `died=false` and `"died":false`. */
 export const isDeath = namesDeath;
 /** True when a failed step died. The mining and Slayer workers name no death ("mining health or life changed", "Slayer hunt
- *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step. */
-export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean }): boolean =>
-    isDeath(result) || !!login.dead || (!!login.record && login.record !== login.before);
+ *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step.
+ *  A step can also end well (`ok`) after a death: the shop had sold the goods already. The death still ends the login
+ *  (`ending`, core bot deathRecoveryOf), and its stop limit cuts the next step off 1,000 ticks later. */
+export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean; ok?: boolean; ending?: boolean }): boolean =>
+    login.ok ? !!login.ending : isDeath(result) || !!login.dead || (!!login.record && login.record !== login.before);
+
+/** What follows the death of a step: the row from its first step, the next step on a new login, or the rule of the step for its failure.
+ *  A step that ended well has no failure and no second try, but its goods can be lost, so the row looks at each step again. */
+export const afterStepDeath = (o: { cut: boolean; ok: boolean; meal: boolean; failure: 'again' | 'on' | 'stop' }): 'row' | 'login' | 'step' =>
+    o.cut ? !o.meal && (o.ok || o.failure === 'stop') ? 'row' : 'step' : o.ok ? 'login' : 'step';
 
 /** What a row knows of a death. The death of a step in a child process has no goods, and combat level 0. */
 export type RowDeathRecord = Omit<DeathRecord, 'held'> & { readonly held?: DeathRecord['held']; readonly seen?: 'at login' };

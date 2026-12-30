@@ -7,7 +7,7 @@ import { deathLines } from '../route/retry-safe-stop';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { noteRowDeath, type RowDeathNotes } from './repeat-failure';
-import { afterDeath, deathAtLogin, deathBefore, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type RowDeath, type LastSeen, type RowDeaths, type StepDeath } from './row-death';
+import { afterDeath, deathAtLogin, deathBefore, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, afterStepDeath, type RowDeath, type LastSeen, type RowDeaths, type StepDeath } from './row-death';
 
 const at = (x: number, z: number, by: string) =>
     deathRecord({ tick: 40, at: { x, z, level: 0 }, pack: [{ id: 995, count: 20 }, { id: 329, count: 1 }, { id: 329, count: 1 }], worn: [1329] }, `by=${by} taken=45 hits=1`, 90);
@@ -87,6 +87,28 @@ describe('the deaths of one row entry', () => {
         // A death of an earlier step of the same login.
         expect(stepDied(nails, { record, before: record })).toBe(false);
     });
+    test('a step that ends well on a login that the death ends counts as a death, and a planned death does not', () => {
+        const done = 'RESULT ok ticks=303 boughtTotal=1 stop=stock-target targetMet=1', record = {} as never;
+        expect(stepDied(done, { ok: true, record, ending: true })).toBe(true);
+        expect(stepDied(done, { ok: true, record })).toBe(false);
+        expect(stepDied(done, { ok: true })).toBe(false);
+    });
+
+    test('a death in a step that ends well starts the row again, also in a step with tries', () => {
+        // The first try of a step with `tries` gives 'again' (plan-row-live.ts afterFailure), and a step that ended well plays no second one.
+        for (const failure of ['again', 'on', 'stop'] as const) expect(afterStepDeath({ cut: true, ok: true, meal: false, failure })).toBe('row');
+        expect(afterStepDeath({ cut: true, ok: false, meal: false, failure: 'again' })).toBe('step');
+        expect(afterStepDeath({ cut: true, ok: false, meal: false, failure: 'stop' })).toBe('row');
+        expect(afterStepDeath({ cut: true, ok: false, meal: true, failure: 'stop' })).toBe('step');
+    });
+
+    test('without the cut `quest-again` a death in a step that ends well gives the next step a new login', () => {
+        for (const failure of ['again', 'on', 'stop'] as const) {
+            expect(afterStepDeath({ cut: false, ok: true, meal: false, failure })).toBe('login');
+            expect(afterStepDeath({ cut: false, ok: false, meal: false, failure })).toBe('step');
+        }
+    });
+
     test('the death of a step in a child process keeps its tile and attacker, with unknown goods and ticks', async () => {
         const seen = deathLines();
         for (const piece of ['START 2658 3319 0\nDEATH at=2651,33', '18,0 wild=0 hp=30/44 by=Knight_of_Ardougne#23 taken=30 hits=1 script=aio-skiller.ts\nEVENTS {}']) seen.push(piece);
