@@ -200,6 +200,8 @@ describe('a death at a cut', () => {
     const args = { rows: ['waterfall', 'qp-fenkenstrain@40'], at: [30, 70], run: '123', shards: 8, crash: false, sets: ['IRONMAN_ELIGIBLE=1'] };
     test('both ends of the dispatch read the same mode', () => {
         expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true }))).toEqual({ ...args, die: true });
+        for (const how of ['again:60', 'player', 'stuck']) expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true, how }))).toEqual({ ...args, die: true, how });
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, how: 'player' }))).toThrow('--probe-cuts');
         expect(parseSweepArgs(sweepRouteArgs({ ...args, at: [0], without: [2963, 1458] }))).toEqual({ ...args, at: [0], without: [2963, 1458] });
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true, die: true }))).toThrow('--probe-cuts');
     });
