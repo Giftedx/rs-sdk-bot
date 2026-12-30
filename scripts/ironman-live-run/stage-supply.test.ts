@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -466,6 +466,15 @@ test('the next try starts at three quarters of the hitpoints with meals for half
     expect(fightReady(pack(80, [385]))).toBe(true);
     expect(fightReady(pack(80, [995]))).toBe(false);
     expect(fightReady(pack(41, [385]))).toBe(false);
+});
+
+test('the farm that waited for the end of a row leaves out the coins that the row has spent', () => {
+    // A stop in Elvarg's lair: the second start finished the quest with 803 coins, then farmed its map and its ship again.
+    const after = view(803, 2985027, ['Dragon Slayer']);
+    expect(rowCoinFarm(12112, 0, after)).toMatchObject({ short: 11309 });
+    expect(rowEndFarm(0, after)).toBeNull();
+    // The order of a later quest that the row funds stays.
+    expect(rowEndFarm(5000, after)).toMatchObject({ short: 4197 });
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {

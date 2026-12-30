@@ -79,7 +79,9 @@ import {
     onTempleRoof,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    demonStopHolds,
     mmFillPoints,
+    mmSigilAltar,
     mmReturnAltar,
     type MMReturnTo,
     MM_CHILD_LENDS,
@@ -3143,6 +3145,7 @@ try {
         }
         return { blows, waves, demonMelee, inRange, hpMin };
     };
+    let demonStop: Awaited<ReturnType<typeof q.holdStop>> | undefined, offDemonStop: (() => void) | undefined, demonDown = false;
     if (FROM < 140) {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
@@ -3160,13 +3163,21 @@ try {
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
             if (meleeFight && !inBattle()) {
-                // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too.
+                // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too, and beside a church.
+                const at = q.pos()!, altar = mmSigilAltar({ x: at.worldX, z: at.worldZ, level: at.level });
                 const filled = await mmFillPoints({
-                    points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose, statue: () => prayAtStatue(MM_SIGIL_POINTS, true),
+                    points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose,
+                    statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(MM_SIGIL_POINTS, true); },
                 });
                 if (!filled) await q.fail(`too few prayer points for the demon: ${points()}`);
                 if (!q.prayerGuardOn() && !pmOn()) await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
             }
+            // A planned stop waits until the demon is dead and the teleport took the account out (demonStopHolds). The hold is
+            // `calm`, because planLowHp below ends each other hold: the waves of the demon do no damage under the prayer.
+            demonStop = await q.holdStop({ calm: true });
+            offDemonStop = addTick(() => {
+                if (!demonStopHolds({ inArena: inBattle(), down: demonDown, hp: q.hp() })) { offDemonStop?.(); demonStop?.release(); }
+            });
             // The teleport timer does not outlive a logout: a sigil still worn comes off first.
             const wornSigil = inBattle() ? undefined : q.s.sdk.getEquipment().find((i: any) => i?.id === ITEM.sigil);
             if (wornSigil) await q.step('sigil off', () => q.s.direct({ type: 'useEquipmentItem', slot: wornSigil.slot, optionIndex: 1, reason: 'SDK' } as any), () => q.has(ITEM.sigil), 4, 3);
@@ -3260,6 +3271,7 @@ try {
             if (meleeFight) q.planLowHp(false);
             junglePfm?.release();
         }
+        demonDown = true;
         await ms(140);
     }
 

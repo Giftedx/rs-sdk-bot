@@ -78,8 +78,10 @@ import {
     mmStatueFirst,
     MM_CHILD_LENDS,
     MM_GATE_POINTS,
+    demonStopHolds,
     mmFillPoints,
     mmReturnAltar,
+    mmSigilAltar,
     MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
@@ -1111,6 +1113,34 @@ describe('a stopped Monkey Madness goes on', () => {
         const stuck = entry(0, 1, false);
         expect(await mmFillPoints(stuck.io)).toBe(false);
         expect(stuck.calls).toEqual(['drink']);
+    });
+
+    test('a start off Ape Atoll fills the points for the demon at the nearest altar', () => {
+        const altar = (x: number, z: number, level = 0) => { const a = mmSigilAltar({ x, z, level }); return a && { x: a.x, z: a.z }; };
+        // The logout step leaves the battle by a teleport to Lumbridge or Varrock.
+        expect(altar(3221, 3218)).toEqual({ x: 3243, z: 3207 });
+        expect(altar(3213, 3424)).toEqual({ x: 3259, z: 3381 });
+        // The chapel of the palace is nearer to the square, but on an upper floor.
+        expect(altar(3208, 3490)).toEqual({ x: 3253, z: 3486 });
+        // On the atoll the Gorilla Statue serves: beside Garkor, in the cell and at the landing.
+        for (const [x, z] of [[2806, 2763], [2773, 2794], [2802, 2706]] as const) expect(altar(x, z)).toBeNull();
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+        expect(src.indexOf('altar = mmSigilAltar(')).toBeGreaterThan(0);
+    });
+
+    test('a planned stop waits for the end of the demon fight and for the way out of its arena', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+        const order = ['await mmFillPoints({', 'demonStop = await q.holdStop({ calm: true })', "q.step('wear sigil'", 'await kiteDemon(demon)', 'demonDown = true'].map(part => src.indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+        // Out of the arena, and at the Hitpoints of one wave, the stop goes on.
+        const held = { inArena: true, down: false, hp: 60 };
+        expect(demonStopHolds(held)).toBe(true);
+        expect(demonStopHolds({ ...held, down: true })).toBe(true);
+        expect(demonStopHolds({ inArena: false, down: true, hp: 60 })).toBe(false);
+        expect(demonStopHolds({ inArena: false, down: false, hp: 60 })).toBe(true);
+        expect(demonStopHolds({ ...held, hp: 31 })).toBe(false);
+        expect(demonStopHolds({ ...held, hp: 32 })).toBe(true);
     });
 
     test('a return trip prays in the church before a leg that needs more points than are left', () => {
