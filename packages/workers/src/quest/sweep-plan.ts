@@ -1824,8 +1824,8 @@ export function demonBankBoneNeeds(
  * kills for, the coins and the law and fire rune of the Varrock Teleport need 29 slots. quest-demon.ts takes the runes at the
  * Draynor bank on its way back when the pack cannot cast.
  */
-export function demonRunesForBones(quest: string, need: ReadonlyMap<number, number>): number[] {
-    return quest === 'demon' && need.has(BONES) ? DEMON_CASTS.map((r) => r.id).filter((id) => need.has(id)) : [];
+export function demonRunesForBones(quest: string, need: ReadonlyMap<number, number>, rows: readonly Item[]): number[] {
+    return quest === 'demon' && (need.has(BONES) || rows.some((r) => r.id === BONES)) ? DEMON_CASTS.map((r) => r.id).filter((id) => need.has(id)) : [];
 }
 
 const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;

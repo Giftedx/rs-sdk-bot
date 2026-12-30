@@ -1273,13 +1273,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Demon Slayer that kills for its bones with a weapon from the bank: the bones, the weapon, the coins and the teleport
-    // runes need 29 slots. -no-bones kills for 25 bones with Excalibur in the hand, -20-bones for the last 5.
-    ...([['no-bones', 35, 0, 0], ['20-bones', 1215, 5, 15]] as const).map(([name, hand, held, banked]): BenchCase => ({
+    // runes need 29 slots. -no-bones kills for 25 bones with Excalibur in the hand, -20-bones for the last 5 with a pack
+    // too full for the runes of the way by Draynor (demonBankBoneNeeds).
+    ...([['no-bones', 35, 0, 0, 6], ['20-bones', 1215, 5, 15, 14]] as const).map(([name, hand, held, banked, trout]): BenchCase => ({
       key: `extra:sweep-demon-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_demon', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'demon', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_demon!, position: { x: 3211, z: 3421, level: 0 }, equipment: [{ id: hand, count: 1, slot: 3 }],
         skills: { ...PRESETS.quest_demon!.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99 },
-        inventory: [{ id: 995, count: 60 }, { id: 556, count: 3 }, ...Array.from({ length: held }, () => ({ id: 526, count: 1 })), ...Array.from({ length: 6 }, () => ({ id: 333, count: 1 }))],
+        inventory: [{ id: 995, count: 60 }, { id: 556, count: 3 }, ...Array.from({ length: held }, () => ({ id: 526, count: 1 })), ...Array.from({ length: trout }, () => ({ id: 333, count: 1 }))],
         bank: [{ id: 1329, count: 1 }, { id: 563, count: 40 }, { id: 554, count: 60 }, { id: 556, count: 200 }, { id: 557, count: 20 }, { id: 333, count: 13 }, { id: 995, count: 5_000 },
             ...(banked ? [{ id: 526, count: banked }] : [])] },
       pass: ok })),
