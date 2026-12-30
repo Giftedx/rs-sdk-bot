@@ -553,16 +553,15 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         meScratch.level = p.level ?? 0;
         const me = meScratch;
 
-        const seenSplats = splats.fresh(s.client), poisonOnly = seenSplats?.poisonOnly === true;
+        const seenSplats = splats.fresh(s.client), fell = lastHp === undefined ? 0 : lastHp - h.hp;
         readsSplats = !!seenSplats;
-        if (seenSplats?.splats.length && !poisonOnly) lastHitTick = now;
+        // Poison is no hit of an attacker. A boost that ends takes 1 point with no splat, and that is no hit either.
+        const attackerHit = !!seenSplats?.splats.length || fell > 1 || (fell === 1 && h.hp < h.max);
+        const poisonOnly = seenSplats?.poisonOnly === true;
+        if (attackerHit && !poisonOnly) lastHitTick = now;
         if (lastHp !== undefined && h.hp < lastHp) {
             if (poisonOnly) lastPoisonTick = now;
-            else {
-                drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now;
-                // A boost that ends takes 1 point with no splat, and no attacker did that.
-                if (seenSplats?.splats.length || lastHp - h.hp > 1 || lastHp <= h.max) lastHitTick = now;
-            }
+            else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
         }
         lastHp = h.hp;
         while (drops.length && now - drops[0]!.tick > HIT_WINDOW) drops.shift();
