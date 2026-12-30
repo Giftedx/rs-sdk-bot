@@ -41,27 +41,53 @@ test('fartherSpawns gives one tile a cluster and none of a cluster already liste
 });
 
 // The full-pack start of smith-15-unlock: 30 refused pickups of one log at the Wizards' Tower, until the watchdog ended the run after 450 ticks.
-test('a full pack ends a spawn gather at the first item', async () => {
-    const LOG = 1511;
-    const run = async (inventory: { id: number; count: number; slot: number }[], id = LOG) => {
-        let tick = 0, sent = 0;
-        const refuse = async () => { sent++; tick += 4; return { success: true }; };
-        const s = {
-            sdk: {
-                getState: () => ({
-                    inventory, player: { worldX: 3209, worldZ: 3224, level: 2 }, nearbyLocs: [], gameMessages: [],
-                    groundItems: [{ id, name: 'Item', count: 1, x: 3209, z: 3224, level: 2, distance: 0 }],
-                }),
-                getEquipment: () => [], getSkill: () => ({ level: 30, baseLevel: 30 }), sendPickup: refuse,
-            },
-            tick: () => tick,
-            onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 0); return () => clearInterval(timer); },
-            bot: { pickupItem: refuse, dismissBlockingUI: async () => {} },
-        } as unknown as Session;
-        return { why: await gatherItems(s, {} as never, [{ id, count: 1, how: 'spawn' }], async () => ({ ok: true })), sent };
+const LOG = 1511, SALMON = 329, NO_SPACE = "You don't have enough inventory space to hold that item.";
+type Row = { id: number; count: number; slot: number };
+const pack = (first: number, size = 28): Row[] => Array.from({ length: size }, (_, slot) => ({ id: slot ? SALMON : first, count: 1, slot }));
+
+/** Gathers from a spawn that is always in view. `answer` plays the server for each pickup and returns its game text. */
+async function pickups(inventory: Row[], gather: Parameters<typeof gatherItems>[2][number], answer: (sent: number, inventory: Row[]) => string | null) {
+    let tick = 0, sent = 0;
+    const gameMessages: { type: number; text: string; tick: number }[] = [];
+    const pickup = async () => {
+        const text = answer(++sent, inventory);
+        tick += 4;
+        if (text) gameMessages.push({ type: 0, text, tick });
+        return { success: true };
     };
-    const full = (id: number, count = 1) => Array.from({ length: 28 }, (_, slot) => ({ id: slot ? 329 : id, count: slot ? 1 : count, slot }));
-    expect(await run(full(329))).toEqual({ why: 'pack full: no slot for item 1511 (spawn)', sent: 0 });
+    const s = {
+        sdk: {
+            getState: () => ({
+                inventory, player: { worldX: 3209, worldZ: 3224, level: 2 }, nearbyLocs: [], gameMessages,
+                groundItems: [{ id: gather.id, name: 'Item', count: 1, x: 3209, z: 3224, level: 2, distance: 0 }],
+            }),
+            getEquipment: () => [], getSkill: () => ({ level: 30, baseLevel: 30 }), sendPickup: pickup,
+        },
+        tick: () => tick,
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 0); return () => clearInterval(timer); },
+        bot: { pickupItem: pickup, dismissBlockingUI: async () => {} },
+    } as unknown as Session;
+    return { why: await gatherItems(s, {} as never, [gather], async () => ({ ok: true })), sent };
+}
+
+test('a full pack ends a spawn gather at the first item', async () => {
+    const full = 'pack full: no slot for item 1511 (spawn)';
+    expect(await pickups(pack(SALMON), { id: LOG, count: 1, how: 'spawn' }, () => NO_SPACE)).toEqual({ why: full, sent: 0 });
     // One log in the pack can be a stack as far as the pack shows, so it gets one try.
-    expect(await run(full(LOG))).toEqual({ why: 'pack full: no slot for item 1511 (spawn)', sent: 1 });
+    expect(await pickups(pack(LOG), { id: LOG, count: 1, how: 'spawn' }, () => NO_SPACE)).toEqual({ why: full, sent: 1 });
+});
+
+test('a full pack with the needed count ends the gather well: only the spares lack a slot', async () => {
+    const taken = await pickups(pack(SALMON, 27), { id: LOG, count: 3, how: 'spawn', spare: 2 }, (_, inv) => { inv.push({ id: LOG, count: 1, slot: 27 }); return null; });
+    expect(taken).toEqual({ why: null, sent: 1 });
+});
+
+test('a pickup lost to another player leaves the try of a one-item stack', async () => {
+    const taken = await pickups(pack(SWAMP_TAR), { id: SWAMP_TAR, count: 1, how: 'spawn' }, (sent, inv) => { if (sent === 3) inv[0]!.count++; return null; });
+    expect(taken).toEqual({ why: null, sent: 3 });
+});
+
+test('a gather that got nothing names the last game text', async () => {
+    const { why } = await pickups(pack(SALMON, 5), { id: LOG, count: 1, how: 'spawn' }, () => "You can't reach that!");
+    expect(why).toBe("gathered 0 of 1 item 1511 (spawn), last game text: You can't reach that!");
 });
