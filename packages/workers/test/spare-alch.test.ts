@@ -161,6 +161,12 @@ test('the Guild visit is skipped while the last look and the refill give too few
     expect(guildLawsTooFew(order, [look(0, 0)], hour)).toBe(30);
     expect(guildLawsTooFew(order, [look(0, 0)], 2 * hour)).toBeNull();
     expect(guildLawsTooFew(order, [], hour)).toBeNull();
+    // The stock of the late quests goes by the last five looks: other players took each law that came back (live-server looks).
+    const stock = guildRunesOrder({ LAWS: '28', NEED_ALL: '1' }), camped = [1000, 1, 2, 0, 0, 3].map((laws, i) => look(i * hour, laws));
+    expect(guildLawsTooFew(stock, camped, 8 * hour)).toBe(3);
+    expect(guildLawsTooFew({ ...stock, needAll: false }, camped, 8 * hour)).toBeNull();
+    expect(guildLawsTooFew(stock, camped.slice(0, 5), 8 * hour)).toBeNull();
+    expect(guildLawsTooFew(stock, [...camped, look(6 * hour, 40)], 6 * hour)).toBeNull();
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
     // The Runecraft loop makes its own laws, but it cannot run without the staff of water and the air runes of the store.
     expect(guildLawsTooFew(guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '555:40,556:620' }), [look(0, 0)], 0)).toBeNull();

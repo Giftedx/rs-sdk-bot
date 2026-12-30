@@ -382,6 +382,8 @@ export function guildMissingCoins(lines: readonly { id: number; short: number; g
 
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
 const LAW_REFILL_TICKS = 300;
+/** The looks without laws in a row that show a camped shelf. */
+const CAMPED_LOOKS = 5;
 /**
  * The laws on the store's shelf when a visit cannot bring a quarter of the order, else null. The next step of the row then
  * buys at Lundail. Live: 786 laws at 18:18 and 0 at 19:56, and NotHaggis paid 294 ticks for 0 laws. An order with the staff
@@ -389,7 +391,11 @@ const LAW_REFILL_TICKS = 300;
  */
 export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = Date.now()): number | null {
     const staff = Object.keys(o.held).some(id => id in GUILD_STAFF);
-    const laws = o.laws > 0 && !staff ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
+    if (!(o.laws > 0) || staff) return null;
+    // A shelf that other players camp does not fill between two looks. The stock visit (`needAll`) takes about 170 ticks, and its quests can play without.
+    const looks = o.needAll ? [...seen].sort((a, b) => b.at - a.at).slice(0, CAMPED_LOOKS).map(r => r.items.find(i => i.id === LAW_RUNE)?.count ?? 0) : [];
+    const laws = looks.length === CAMPED_LOOKS && Math.max(...looks) < o.laws / 4 ? Math.max(...looks)
+        : shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now });
     return laws !== null && laws < o.laws / 4 ? laws : null;
 }
 /** The laws on the store's shelf now, by the store visits that the account's fleet recorded. Undefined with no visit. */
