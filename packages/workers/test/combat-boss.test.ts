@@ -490,14 +490,15 @@ test('knives with the shield need no prayer, a bow does, and an antifire dose la
     expect(bow.covered!(praying, () => 10, false)).toBe(true);
     expect(bow.covered!(lair(), () => 10, false)).toBe(false);
     expect(bow.bowSpecial).toBeUndefined();
-    const [antifire, ranging, prayer] = knives.potions!;
-    expect(antifire!.due(lair(), 500)).toBe(false);
-    expect(antifire!.due(lair(), 595)).toBe(true);
+    const [antifire, cure, ranging, prayer] = knives.potions!;
+    expect([true, false].map(poisoned => cure!.due(lair(), 0, poisoned))).toEqual([true, false]);
+    expect(antifire!.due(lair(), 500, false)).toBe(false);
+    expect(antifire!.due(lair(), 595, false)).toBe(true);
     // The next dose goes down while the old one still works, or the hitpoint floor ends the trip between the two.
-    const due = Array.from({ length: 601 }, (_, n) => n).find(n => antifire!.due(lair(), n))!;
+    const due = Array.from({ length: 601 }, (_, n) => n).find(n => antifire!.due(lair(), n, false))!;
     expect(knives.covered!(lair(), () => due + 5, false)).toBe(true);
-    expect(ranging!.due(lair({ skills: [{ name: 'Ranged', level: 103, baseLevel: 99 }] }), 0)).toBe(false);
-    expect(prayer!.due(lair({ prayers: { prayerPoints: 5 } }), 0)).toBe(false);
+    expect(ranging!.due(lair({ skills: [{ name: 'Ranged', level: 103, baseLevel: 99 }] }), 0, false)).toBe(false);
+    expect(prayer!.due(lair({ prayers: { prayerPoints: 5 } }), 0, false)).toBe(false);
 });
 
 test('one stay takes two kills, the rare item, the knives on other tiles, then teleports', async () => {

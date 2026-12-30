@@ -10,6 +10,7 @@ import { hpFloorOf } from '../../../core/src/hp-floor';
 import { createProtectPulse, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { poisonSplat } from '../../../core/src/own-hitsplats';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import {
     COOKED_KARAMBWAN_ID,
@@ -120,7 +121,7 @@ export interface DragonCamp {
     potions?: readonly CampPotion[];
     /** True while the potions and the prayers of the camp stop almost all of the damage. The hitpoint floor of the
      *  session knows no antifire dose: without this it eats all the food at full hitpoints and then teleports.
-     *  `timed`: the prayer is off and comes on for the next attack. */
+     *  `timed`: the camp turns the prayer on for the next attack. */
     covered?: (st: BotWorldState, sinceDose: (doses: readonly number[]) => number, timed: boolean) => boolean;
     /** A reason to end the camp at once. The prayers stay on for the way out. */
     retreat?: (st: BotWorldState) => string | null;
@@ -130,12 +131,15 @@ export interface DragonCamp {
 export interface CampPotion {
     /** The dose ids, from the fullest vial to the last dose. */
     doses: readonly number[];
-    due: (st: BotWorldState, sinceDose: number) => boolean;
+    /** `poisoned`: a poison splat came after the last dose. */
+    due: (st: BotWorldState, sinceDose: number, poisoned: boolean) => boolean;
     /** The camp ends before a kill when this is true and no dose is left. */
     needed?: (st: BotWorldState, sinceDose: number) => boolean;
 }
 
 const VIAL = 229;
+/** The camp takes this long to turn its prayer on for a dragon that comes back. */
+const NEW_DRAGON_TICKS = 3;
 
 const BLACK_CAMP: DragonCamp = {
     ...BLACK_DRAGON,
@@ -208,6 +212,12 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         const off = s.onTick(() => {
             const curHp = hp();
             const p = me();
+            // One splat stays on the screen for some ticks.
+            const splat = camp.potions ? poisonSplat(s.client) : 0;
+            if (splat > lastSplat) {
+                lastSplat = splat;
+                poisonAt = s.tick();
+            }
             if (curHp < lastHp && hits++ < 20) {
                 console.log(
                     `${camp.label} hit t=${s.tick() - start} hp=${lastHp}->${curHp} at=${p?.worldX},${p?.worldZ} pray=${praying() ? 1 : 0} by=${JSON.stringify((st()?.nearbyNpcs ?? []).filter(n => Number.isInteger(own) && n.targetIndex === 32768 + own!).map(n => `${n.name}@${swTile(n).x},${swTile(n).z}`))}`,
@@ -240,6 +250,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         };
         const potions: Record<number, number> = {};
         const lastDose = new Map<CampPotion, number>();
+        let poisonAt = -1;
+        let lastSplat = 0;
         for (const p of camp.potions ?? []) if (p.doses === o.dosed?.doses) lastDose.set(p, o.dosed.tick);
         const sinceDose = (p: CampPotion) => (lastDose.has(p) ? s.tick() - lastDose.get(p)! : Infinity);
         const dose = (p: CampPotion) => p.doses.findLast(id => held(id) > 0);
@@ -247,7 +259,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             for (const p of camp.potions ?? []) {
                 const now = st();
                 const id = dose(p);
-                if (!now || id === undefined || !alive() || !p.due(now, sinceDose(p))) continue;
+                if (!now || id === undefined || !alive() || !p.due(now, sinceDose(p), poisonAt > (lastDose.get(p) ?? -1))) continue;
                 const row = inv().find(i => i.id === id)!;
                 const before = held(id);
                 await s.sdk.sendUseItem(row.slot, row.optionsWithIndex.find(v => /^drink$/i.test(v.text))?.opIndex ?? 1);
@@ -389,16 +401,26 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         let breathAt: number | undefined;
         let period: number | undefined;
         let breathing = false;
+        /** The pulse has the prayer for a fight. */
+        let guarding = false;
+        /** A prayer button went out: it ends the attack. */
+        let cut = false;
+        let dragonAt = -1;
         const timed = () => period !== undefined && breathAt !== undefined && s.tick() <= breathAt + period && points() > 0;
         const offBreath = camp.breath === undefined ? undefined : s.onTick(() => {
             const n = dragons()[0];
             const on = n?.animId === camp.breath;
+            if (!n) dragonAt = -1;
+            else if (dragonAt < 0) dragonAt = s.tick();
             if (!n || n.hp === 0) breathAt = undefined;
             else if (on && !breathing) {
                 if (breathAt !== undefined) period = Math.min(period ?? Infinity, s.tick() - breathAt);
                 breathAt = s.tick();
             }
             breathing = on;
+            if (on && breathAt === s.tick() && !praying() && camp.prayFight) console.log(`${camp.label} breath without the prayer t=${s.tick() - start} period=${period} points=${points()}`);
+            // On each tick, also while the fight loop eats or drinks.
+            if (guarding && pulse?.tick()) cut = true;
         });
         const pulse = !camp.prayFight || camp.breath === undefined ? undefined : createProtectPulse({
             tick: () => s.tick(),
@@ -416,11 +438,13 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             hold: () => holdSessionPrayer(s.sdk),
             prayer: PROTECT_MAGIC,
         });
-        /** Protect from the breath for this tick. True when a button went out: the button ends the attack. */
         const guardBreath = async () => {
-            if (pulse) return pulse.tick();
-            if (camp.prayFight) await pray(true);
-            return false;
+            if (pulse) guarding = true;
+            else if (camp.prayFight) await pray(true);
+        };
+        const endGuard = (keepOn = false) => {
+            guarding = false;
+            pulse?.release(keepOn);
         };
         let specAt = -99;
         const tryMsbSnapshotSpec = () => {
@@ -439,7 +463,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         floor?.configure({
             plannedLowHp: () => {
                 const now = st();
-                return !!now && !retreat() && camp.covered!(now, sinceDoses, !!pulse && timed());
+                return !!now && !retreat() && camp.covered!(now, sinceDoses, !!pulse && points() > 0 && (guarding || (dragonAt >= 0 && s.tick() - dragonAt <= NEW_DRAGON_TICKS)));
             },
         });
         try {
@@ -533,7 +557,11 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                         lastHit = s.tick() - REATTACK;
                     }
                     if (camp.potions) await drinkDue();
-                    if (await guardBreath()) lastHit = s.tick() - REATTACK;
+                    await guardBreath();
+                    if (cut) {
+                        cut = false;
+                        lastHit = s.tick() - REATTACK;
+                    }
                     if (!foe && intruder()) break;
                     if (target.id === camp.npc) tryMsbSnapshotSpec();
                     if (s.tick() - lastHit >= REATTACK) {
@@ -543,7 +571,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                     }
                 }
                 if (!gone || target.id !== camp.npc) continue;
-                pulse?.release();
+                endGuard();
                 if (camp.prayFight) await pray(false);
                 let pile: CampTile | undefined;
                 await waitUntil(
@@ -566,7 +594,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         } finally {
             off();
             offBreath?.();
-            pulse?.release(!!retreat());
+            endGuard(!!retreat());
             floor?.configure({ plannedLowHp: undefined });
             if (alive() && !retreat()) {
                 try {
@@ -724,6 +752,8 @@ export const KING_BLACK_DRAGON = {
 } as const;
 
 export const KBD_ANTIFIRE = [2452, 2454, 2456, 2458] as const;
+/** The spiders in front of the lever poison: about 100 hitpoints in one trip. Jiminua sells the cure. */
+export const KBD_ANTIPOISON = [175, 177, 179] as const;
 export const KBD_RANGING = [2444, 169, 171, 173] as const;
 export const KBD_PRAYER = [2434, 139, 141, 143] as const;
 /** The thrown knives, best first. A knife leaves the other hand free for the anti-dragon shield. */
@@ -775,6 +805,7 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
         lootAll: { respawn: KING_BLACK_DRAGON.respawn - 20 },
         potions: [
             { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS - ANTIFIRE_LEAD, needed: (_, since) => since >= ANTIFIRE_TICKS - ANTIFIRE_LEAD },
+            { doses: KBD_ANTIPOISON, due: (_, _since, poisoned) => poisoned },
             { doses: KBD_RANGING, due: v => (level(v, 'Ranged')?.level ?? 0) <= (level(v, 'Ranged')?.baseLevel ?? 0) + 3 },
             { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20, needed: v => !shield && v.prayers.prayerPoints < KBD_KILL_PRAYER },
         ],

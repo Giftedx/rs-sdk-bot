@@ -119,6 +119,7 @@ export function kbdKit(arrow: string = 'mithril_arrow', arrows = 500): CombatKit
         kitItem('black_dragon_vambraces', 1, 9),
         kitItem('4dose1antidragon', 2),
         kitItem('4doseprayerrestore'),
+        kitItem('3doseantipoison'),
         ...escapeRunes(),
         kitItem('shark', 5),
     ];
