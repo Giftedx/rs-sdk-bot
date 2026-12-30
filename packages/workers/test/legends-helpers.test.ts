@@ -1996,10 +1996,11 @@ async function emptyGemSite(name: string, o: { relog: boolean; missing?: number[
 }
 
 describe('Shilo gem rocks that stay empty with nobody in view', () => {
-    test('a visit ends after its relogs as a lost race, and does not stand online', async () => {
+    test('after its relogs a visit goes on logged in, and ends as a lost race below the stall limit of 450 ticks', async () => {
         const visit = await emptyGemSite('empty-one', { relog: true });
         expect(visit.relogs).toBe(SHILO_GEM_MAX_RELOGS);
-        expect(visit.tick).toBeLessThan(60);
+        expect(visit.tick).toBeGreaterThanOrEqual(SHILO_GEM_DRY_TICKS);
+        expect(visit.tick - 2 * SHILO_GEM_MAX_RELOGS).toBeLessThan(400);
         expect(isContestedWait(visit.why)).toBe(true);
         expect(parseSiteToken(visit.why)).toBe('shilo-gems');
         expect(visit.why).toContain('wait_offline=3000');

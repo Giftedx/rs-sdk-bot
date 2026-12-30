@@ -1625,8 +1625,11 @@ export const shiloGemRivalError = (players: readonly string[], knifeKit: boolean
 
 /** The most relogs of one mining visit: 7 rocks a round and one ruby in 26 gems leave 1 visit in 300 without it. */
 export const SHILO_GEM_MAX_RELOGS = 20;
-/** The ticks without a gem after which a visit that has no relog left ends. It stays below the stall limit of the quests (450). */
-export const SHILO_GEM_DRY_TICKS = 300;
+/**
+ * The ticks without a gem after which a visit that has no relog left ends. Other players leave a rock now and then, so the
+ * mining goes on logged in until then. It stays below the stall limit of the quests (450), which ends the step for good.
+ */
+export const SHILO_GEM_DRY_TICKS = 380;
 /** The visits in a row without one gem after which the rocks no longer count as a source. */
 export const SHILO_GEM_EMPTY_VISITS = 6;
 /** The visits in a row without a gem and with nobody in view, by account. A mined gem ends the count. */
@@ -1738,7 +1741,7 @@ export async function mineAndCutShiloGems(
             if (relogged) break;
             canRelog = false;
         }
-        if (!rocksUp() && !rivals().length && (relogs >= SHILO_GEM_MAX_RELOGS || race.dry >= SHILO_GEM_DRY_TICKS)) {
+        if (!rocksUp() && !rivals().length && race.dry >= SHILO_GEM_DRY_TICKS) {
             const visits = (emptyGemVisits.get(q.s.name) ?? 0) + 1, left = missingCutIds.filter((id) => !q.has(id));
             emptyGemVisits.set(q.s.name, visits);
             console.log(`LEGENDS_GEM_EMPTY ${JSON.stringify({ visits, relogs, dry: race.dry, missing: left })}`);
