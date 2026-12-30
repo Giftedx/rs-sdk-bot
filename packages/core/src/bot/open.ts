@@ -45,6 +45,7 @@ import {
 } from './rules';
 import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
+import { holdForLogin } from '../inprocess/login-hold';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, noteShelf, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';
@@ -146,6 +147,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // Never log in an account the other fleet side owns (fleet/owners.json): two machines would fight over it.
     assertSideOwns(name);
     const log = opts.log ?? ((l: string) => console.log(l));
+    holdForLogin(name);
     // Practice/test credentials live under .practice/sim/bots/<name>/bot.env and only connect locally;
     // live fleet accounts read vendor/rs-sdk/bots/<name>/bot.env (populated from fleet-vault.ts when missing).
     const simEnvPath = join(simBotsDir(repoRoot), name, 'bot.env');
