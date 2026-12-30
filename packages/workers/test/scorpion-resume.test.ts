@@ -126,7 +126,9 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     expect(resumeStart(r, 'Scorpion Catcher', 6).kind).toBe('refuse');
     const falador = { x: 2965, z: 3376, level: 0 };
     expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);
-    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_OUTPOST_WEST);
+    expect(r.start!(2, (id) => (id === SCORPION_CAGE_EMPTY ? 1 : 0), falador)).toEqual(SCORPION_OUTPOST_WEST);
+    // Without a cage the run goes on beside the tower of Thormac, who gives another one.
+    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_SEERS);
     // A cage with scorpion B: the outpost is done, so the run goes on from where it stands.
     expect(r.start!(2, (id) => (id === 460 ? 1 : 0), falador)).toEqual(falador);
 });

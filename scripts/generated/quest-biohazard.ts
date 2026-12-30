@@ -372,7 +372,7 @@ try {
         const worn = (id: number) => q.s.sdk.getEquipment().some((e: any) => e.id === id);
         const needGowns = () => biohazardMissingGowns(q.has, worn);
         if (needGowns().length > 0) {
-            // The sweep stages +20 gp instead of a Varrock Thessalia + Spirit Tree pre-quest detour (sweep-needs.ts):
+            // The sweep stages +40 gp instead of a Varrock Thessalia + Spirit Tree pre-quest detour (sweep-needs.ts):
             // Fancy dress shop owner (3281,3398, 10 tiles NE of Dancing Donkey Inn) sells both 426 and 428 for 5 gp each
             // (extra:biohazard-gown-shop).
             if (q.shutAt(FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z)) {

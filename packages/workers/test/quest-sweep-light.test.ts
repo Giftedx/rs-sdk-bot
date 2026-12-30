@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
-import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
+import { inDimintheisEstate, templeWayEast, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, emptySteps, inputsLeaveFirst, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
-import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerLocked } from '../src/quest/sweep-travel';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, withdrawMore, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerInRange, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
@@ -531,6 +531,8 @@ test("a Mort'ton store trip counts the pieces that the pack holds", async () => 
     expect(morttonSets(6, 5, 4, 4)).toBe(7);
     expect(morttonSets(28, 0, 0, 0)).toBe(8);
     expect(morttonSets(1, 0, 0, 0)).toBe(1);
+    // Eight planks of the next quest are held: their slots leave room for six bricks and the paste.
+    expect(morttonSets(7, 8, 0, 0)).toBe(6);
 });
 
 test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {
@@ -1292,4 +1294,45 @@ test('buyFromShops asks no Fremennik seller before The Fremennik Trials is compl
     expect(sellerLocked(1282, flags('complete'))).toBe(false);
     expect(sellerLocked(873, flags('complete'))).toBe(true);
     expect(sellerLocked(571, null)).toBe(false);
+});
+
+test('with a full pack, the grain and the chickens of Eadgar\'s Ruse come after the potion, the chunks and the boots', () => {
+    // The grown stock lost in a death: two slots short beside the runes and the weapon.
+    const gathers = [
+        { id: 2116, count: 1, how: 'combine' as const }, { id: 1947, count: 10, how: 'pick' as const }, { id: 2138, count: 5, how: 'kill' as const },
+        { id: 590, count: 1, how: 'spawn' as const }, { id: 257, count: 1, how: 'identify' as const }, { id: 99, count: 1, how: 'combine' as const },
+        { id: 3105, count: 1, how: 'npc' as const },
+    ];
+    const none = () => false;
+    expect(bulkGathersLast(gathers, none).map((g) => g.id)).toEqual([1947, 2138]);
+    // Feathers stack, and a pass with bulk gathers only gains nothing.
+    expect(bulkGathersLast(gathers, (id) => id === 1947).map((g) => g.id)).toEqual([2138]);
+    expect(bulkGathersLast(gathers.filter((g) => g.count > 1), none)).toEqual([]);
+    // The boots are on before the grain, and the check after the gathers counts them.
+    const need = new Map([[3105, 1]]), boots = [{ id: 3105, count: 1 }], kit = [{ id: 3105, required: true }];
+    expect(missingAfterGather(need, [], boots, kit)).toEqual([{ id: 3105, count: 1 }]);
+    expect(missingAfterGather(need, [], boots, kit, undefined, undefined, [3105])).toEqual([]);
+    // The herb of the potion is an input of another gather.
+    expect(bulkGathersLast([{ id: 227, count: 3, how: 'pick' }, { id: 99, count: 3, how: 'combine' }], none)).toEqual([]);
+});
+
+test('a walk from the mainland to a shop in Canifis goes through the temple once Priest in Peril is done', () => {
+    const rufus = { x: 3507, z: 3496, level: 0 }, seers = { worldX: 2721, worldZ: 3493, level: 0 };
+    expect(templeWayEast(seers, rufus, true)).toBe(true);
+    expect(templeWayEast(seers, rufus, false)).toBe(false);
+    expect(templeWayEast({ worldX: 3512, worldZ: 3480, level: 0 }, rufus, true)).toBe(false);
+    // The trapdoor west of the temple, where enterMorytania itself walks to.
+    expect(templeWayEast(seers, { x: 3405, z: 3506, level: 0 }, true)).toBe(false);
+});
+
+test('the coins of a stop on the way never ask for more than the bank holds', () => {
+    expect(withdrawMore(9298, 1920, 9298)).toBe(9298);
+    expect(withdrawMore(5000, 1920, 9298)).toBe(6920);
+    expect(withdrawMore(9000, 1920, 9298)).toBe(9298);
+});
+
+test('the general store of Rimmington is in reach of Port Sarim, and Karamja is not', () => {
+    const betty = { x: 3012, z: 3259, level: 0 };
+    expect(sellerInRange(betty, { x: 2948, z: 3216, level: 0 })).toBe(true);
+    expect(sellerInRange(betty, { x: 2906, z: 3147, level: 0 })).toBe(false);
 });
