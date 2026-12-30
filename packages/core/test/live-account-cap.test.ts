@@ -162,3 +162,12 @@ test('failed logins do not make the place of a lost connection last longer', asy
     ago(dir, 'ann', 175);
     await expect(takeLiveAccountPlace('Ann', deps)).rejects.toThrow('the cap is 1');
 });
+
+test('a second login that fails does not take the place of the session that came online beside it', async () => {
+    const dir = slots(), deps = { owned, dir, online: async () => [], renewMs: 10 };
+    const first = await takeLiveAccountPlace('Ann', deps), second = await takeLiveAccountPlace('Ann', deps);
+    first({ ended: new Promise(() => {}) });
+    second();
+    await Bun.sleep(60);
+    expect(readdirSync(dir)).toEqual(['ann']);
+});

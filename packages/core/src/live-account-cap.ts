@@ -105,12 +105,13 @@ export async function takeLiveAccountPlace(name: string, deps: {
     const free = () => { if (mine(slotText(slot))) rmSync(slot, { force: true }); };
     // A slot file that Windows locks for a moment must not end a live session or stop a reconnect.
     const quiet = (work: () => void) => { try { work(); } catch (error) { log(`LIVE_ACCOUNT_CAP slot of ${name}: ${error instanceof Error ? error.message : error}`); } };
-    // A slot that went away is written again, but not after another login held it: that login gave the place back.
+    // A slot that went away is written again, but not after another session held it: that session gave the place back. A
+    // login that is still on its way is no takeover, because it can fail.
     let taken = false;
     const renew = () => quiet(() => {
         const text = slotText(slot);
         if (mine(text) || (text === null && !taken)) writeFileSync(slot, playing);
-        else taken = true;
+        else if (text?.startsWith(ONLINE)) taken = true;
     });
     const kept = keptSlot(slot, now());
     const giveBack = () => {
