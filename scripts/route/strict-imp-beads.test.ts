@@ -1,12 +1,60 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { IMP_DEATH_TICKS, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+import { chooseImp, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
 
 test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
     const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
     expect(impAttackAction(imp)).toEqual({ type: 'interactNpc', npcIndex: 41, optionIndex: 2, reason: 'SDK' });
     expect(impAttackAction({ index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }] })).toBeUndefined();
+});
+
+// The nine imps of the Ardougne camp in the order of maps/m41_50.jm2, whose indices follow that order (tick records of
+// hosted run 52682246344: 3639 to 3647, live Haggisnt: 3537 to 3545).
+const CAMP = [[2625, 3203], [2625, 3217], [2629, 3233], [2630, 3210], [2632, 3202], [2633, 3222], [2633, 3243], [2639, 3206], [2639, 3230]]
+    .map(([x, z], i) => ({ x: x!, z: z!, src: `maps/m41_50.jm2:${5331 + i}` }));
+
+test('the hunt goes on with the imp that a hit teleported away, and leaves the imps of other players', () => {
+    const own = { index: 3, distance: 13, inCombat: true }, free = { index: 5, distance: 6, inCombat: false }, other = { index: 7, distance: 1, inCombat: true };
+    expect(chooseImp([own, free, other], 3)).toBe(own);
+    expect(chooseImp([own, free, other])).toBe(free);
+    expect(chooseImp([other])).toBeUndefined();
+    // Eight hitpoints at 4 XP each and the server's rate: each kill in the records gives 800.
+    expect(IMP_KILL_XP).toBe(800);
+});
+
+test('the spawns of a camp are the lines that follow each other in its map file', () => {
+    const far = { x: 2606, z: 3126, src: 'maps/m40_48.jm2:77' }, gap = { x: 2640, z: 3240, src: 'maps/m41_50.jm2:5341' };
+    expect(spawnRun([far, gap, ...CAMP].reverse(), CAMP[1]!, 30)).toEqual(CAMP);
+});
+
+test('the memory sends the account to the next life of a dead imp, and learns the delay of the server', () => {
+    const memory = new ImpMemory(CAMP), at = (i: number, dead = false) => ({ index: 3537 + i, x: CAMP[i]!.x, z: CAMP[i]!.z, dead });
+    const south = { x: 2628, z: 3204 };
+    memory.look(10, south, [at(0), at(4)]);
+    expect(memory.spawnOf(3537)).toBeUndefined();
+    memory.look(20, { x: 2636, z: 3232 }, [at(8)]);
+    expect(memory.spawnOf(3539)).toEqual(CAMP[2]!);
+    memory.look(30, south, [at(0, true)]);
+    memory.look(99, south, [at(0)]);
+    expect(memory.backTicks).toBe(69);
+    expect(IMP_BACK_TICKS).toBe(99);
+    // All die again, and all spawns were just looked at: the account waits for the one beside it.
+    for (const n of CAMP.map((_, i) => at(i, true))) memory.look(200, n, [n]);
+    memory.look(260, south, []);
+    expect(memory.next(260, south)).toMatchObject({ x: 2625, z: 3203 });
+});
+
+test('the memory walks to an imp that left the view, until its last tile is seen empty', () => {
+    const memory = new ImpMemory(CAMP), me = { x: 2625, z: 3217 };
+    CAMP.forEach((s, i) => memory.look(5, s, [{ index: 40 + i, x: s.x, z: s.z, dead: true }]));
+    memory.look(10, me, [{ index: 46, x: 2612, z: 3230, dead: false }]);
+    expect(memory.next(11, me)).toMatchObject({ x: 2612, z: 3230 });
+    memory.look(16, { x: 2616, z: 3226 }, []);
+    expect(memory.next(16, { x: 2616, z: 3226 })).not.toMatchObject({ x: 2612, z: 3230 });
+    // An imp behind a fence is no target.
+    memory.look(17, me, [{ index: 46, x: 2612, z: 3212, dead: false, shut: true }]);
+    expect(memory.next(18, me)).not.toMatchObject({ x: 2612, z: 3212 });
 });
 
 test('an imp at 0 hitpoints is dead before the server removes it', () => {
