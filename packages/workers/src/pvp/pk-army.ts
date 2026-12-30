@@ -279,6 +279,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     const ranged = arg(args, 'RANGED', '');
     const cfg: Cfg = {
         maxMs: Number(arg(args, 'MAX_MINUTES', '20')) * 60_000, maxWild: Number(arg(args, 'MAX_WILD', '20')),
+        ...(arg(args, 'MAX_TICKS', '') ? { maxTicks: Number(arg(args, 'MAX_TICKS', '')) } : {}),
         eatAt: Number(arg(args, 'EAT_AT', '50')), fleeAt: Number(arg(args, 'FLEE_AT', '30')),
         spell: arg(args, 'SPELL', 'AUTO'), ranged: ranged ? new RegExp(ranged, 'i') : undefined,
         loot: arg(args, 'LOOT', '1') === '1', freeze: arg(args, 'FREEZE', '1') === '1',
@@ -372,7 +373,9 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
         if (ev.e === 'escape' || ev.e === 'death') { shared.target = null; shared.over = true; }
         emit(e);
     };
-    const armyProfile = arg(args, 'ARMY_PROFILE', lock ? 'army-alpha' : 'army');
+    // `army` keeps its specials for a target at 35% health. A target that leaves a larger team is gone before that (finding 105), so the plan that stops it
+    // fights as `champion`, as the meetings of finding 102 did.
+    const armyProfile = arg(args, 'ARMY_PROFILE', lock ? 'army-alpha' : planMode === 'auto' ? 'champion' : 'army');
     const armyOpts = arg(args, 'ARMY_OPTS', '') || undefined;
     const neverSkull = neverSkullOf((k, d) => arg(args, k, process.env[k] ?? d), false);
     if (neverSkull) cfg.fight = { ...cfg.fight, neverSkull: true, protectItem: true };
@@ -380,7 +383,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
         const kit = kitFrom(s.sdk.getEquipment(), s.sdk.getInventory(), cfg.ranged);
         const stunSpec = defaultStunSpec(kit);
         return {
-            ...sparOptions(armyProfile, armyOpts, kit, Math.round(cfg.maxMs / 600)),
+            ...sparOptions(armyProfile, armyOpts, kit, cfg.maxTicks ?? Math.round(cfg.maxMs / 600)),
             ...(neverSkull ? { neverSkull: true, protectItem: true } : {}),
             ...(freezeShare ? { freezeShare } : {}),
             ...(openTogether ? { holdFire: hold, holdRange: openRange } : {}),

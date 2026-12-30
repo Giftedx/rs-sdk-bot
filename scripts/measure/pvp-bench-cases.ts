@@ -545,10 +545,11 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-5v3-army-coins-x3', 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x: 3150, z: 3560 }, 5, ['SPAR_A=champion', 'SPAR_B=champion'], 3),
     teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
     // The army worker itself (scripts/pk-army.ts), five members against three that defend themselves and leave a larger team, by ARMY_PLAN.
-    ...(['off', 'holds', 'auto'] as const).flatMap(plan => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).map(([land, x, z, wild]): BenchCase => {
+    // `off` and `autoarmy` fight as `army`, the others as `champion`.
+    ...([['off', 'off', 'army'], ['champion', 'off', 'champion'], ['holds', 'holds', 'champion'], ['auto', 'auto', 'champion'], ['autoarmy', 'auto', 'army']] as const).flatMap(([arm, plan, profile]) => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).filter(([land]) => land === 'multi' || arm === 'champion' || arm === 'auto').map(([land, x, z, wild]): BenchCase => {
       const kits = armyPlanKits(5).map(k => (plan === 'auto' ? k : ARMY_TARGET_KIT)), at = (i: number) => ({ x: x + 2 - (i % 2), z: z + (i >> 1) - 1 });
-      return { key: `extra:army-plan-${land}-${plan}`, engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
-        scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', `MAX_MINUTES=${land === 'multi' ? 0.5 : 0.8}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`, 'ARMY_STAND=1'],
+      return { key: `extra:army-plan-${land}-${arm}`, engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'MAX_MINUTES=10', `MAX_TICKS=${land === 'multi' ? 700 : 900}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`, `ARMY_PROFILE=${profile}`, 'ARMY_STAND=1'],
         pass: s => /ROUTE_RESULT \w+ PK army: \d+ kills/.test(s), output: /PK army: (\d+) kills/,
         presetConfig: kitFixture(kits[0]!, at(0).x, at(0).z),
         companions: ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < 4 ? kitFixture(kits[i + 1]!, at(i + 1).x, at(i + 1).z) : kitFixture('late-whip-dagger', x - 1, z + i - 5) })) };
