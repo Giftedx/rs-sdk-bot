@@ -1073,9 +1073,10 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     }
     if (row === 'heroes-quest' && view?.bankObserved) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        if (!stepDecision(HERO_LAW_STEP, view).run) return heroRowCoins(have);
+        const started = !!view.startedQuests?.has("hero's quest");
+        if (!stepDecision(HERO_LAW_STEP, view).run) return heroRowCoins(have, started);
         const order = guildRunesOrder(parseStep(HERO_LAW_STEP.text).env);
-        return heroRowCoins(id => id === LAW_RUNE ? order.laws : have(id)) + guildRunesCost(guildRunesShort(have, order), view.guildLaws);
+        return heroRowCoins(id => id === LAW_RUNE ? order.laws : have(id), started) + guildRunesCost(guildRunesShort(have, order), view.guildLaws);
     }
     if (row === 'legends-quest' && view?.bankObserved) {
         const owned: Record<number, number> = {};

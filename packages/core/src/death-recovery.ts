@@ -27,8 +27,8 @@ export const RESPAWN_TICKS = 20, PICKUP_TICKS = 8, PICKUP_TRIES = 3;
 // A death tile this near (same level) gets one plain walk first: on the bench goTo stood 37 ticks before it moved
 // for an 11-tile walk (extra:death-recovery, respawn=6 walk=49). The planned walk runs only when the plain one fails.
 export const NEAR_WALK = 20;
-// The drop lands where the server stopped the player: a runner covers one more step after the last state with Hitpoints.
-export const DROP_DRIFT = 3;
+// The drop lands where the server stopped the player, a few steps past the last state with Hitpoints (death.rs2 player_death).
+export const DROP_DRIFT = 8;
 const WEAR = /^(wield|wear)$/i;
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
@@ -119,6 +119,8 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
     // The pile nearest the death tile that holds most kinds of our own items, the most valuable item first.
     const ours = new Set([...d.pack.map(i => i.id), ...d.worn]);
     const byTile = new Map<string, any[]>();
+    // The zone of the pile can come a tick after the last step.
+    await until(s, st => (st.groundItems ?? []).some((g: any) => ours.has(g.id) && cheb(g, d.at) <= DROP_DRIFT), 3);
     for (const g of (s.sdk.getState()?.groundItems ?? []) as any[]) {
         if (!ours.has(g.id) || cheb(g, d.at) > DROP_DRIFT) continue;
         const key = `${g.x},${g.z}`;
@@ -126,6 +128,12 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
     }
     const piles = ([...byTile.values()].sort((a, b) => b.length - a.length || cheb(a[0], d.at) - cheb(b[0], d.at))[0] ?? [])
         .sort((a, b) => unitValue(b.id, o.tables) * b.count - unitValue(a.id, o.tables) * a.count);
+    if (!piles.length) {
+        // Nothing to pick up is a failure of the walk: the line says what lies there.
+        const seen = (s.sdk.getState()?.groundItems ?? []) as any[];
+        const own = seen.filter(g => ours.has(g.id)).sort((a, b) => cheb(a, d.at) - cheb(b, d.at))[0];
+        return done('empty', ` lost=${d.pack.length} worn=${d.worn.length} seen=${seen.length} nearest=${own ? `${own.id}@${own.x},${own.z}` : 'none'} left=${deadline - s.tick()}`);
+    }
     let picked = 0;
     for (const g of piles) {
         const st = s.sdk.getState();

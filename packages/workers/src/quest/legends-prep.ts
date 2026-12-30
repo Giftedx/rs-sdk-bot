@@ -83,6 +83,7 @@ import {
     YANILLE_MAGIC_GUILD,
     planLegendsCoinBudget,
     legendsGuildDone,
+    legendsTrialGoodsLost,
     LEGENDS_BARNABY,
     LEGENDS_FARE_COINS,
 } from './legends-helpers';
@@ -2588,7 +2589,7 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
  * cut through the jungle, so it goes back to the guild for them (radimus_erkle.rs2 radimus_erkle_lost_map: an empty map
  * for 30 coins). False when the pack or the bank has both. True with the kit of segment A in the pack, at the guild gate.
  */
-export async function legendsFieldKitAgain(q: QuestPrepHandle): Promise<boolean> {
+export async function legendsFieldKitAgain(q: QuestPrepHandle, opts: { trialsDone?: boolean } = {}): Promise<boolean> {
     if (legendsGuildDone(q.has)) return false;
     let bank = await openBankChecked(q, 'legends field kit bank');
     const owned = (id: number) => q.has(id) || (bank[id] ?? 0) > 0;
@@ -2596,15 +2597,67 @@ export async function legendsFieldKitAgain(q: QuestPrepHandle): Promise<boolean>
         await closeBankChecked(q);
         return false;
     }
+    // The lost supplies of the trials are fetched on the mainland, before the ship.
+    const seg = opts.trialsDone ? 'C' : 'B';
     console.log(`LEGENDS_FIELD_KIT ${JSON.stringify({ map: owned(LEGENDS_ITEMS.map) || owned(LEGENDS_ITEMS.comp), machete: owned(LEGENDS_ITEMS.machete), coins: q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) })}`);
     await depositAllExcept(q, new Set());
-    await equipBestCombatGear(q, bankCounts(q.s));
+    if (!(await legendsTrialGoodsAgain(q, seg))) await equipBestCombatGear(q, bankCounts(q.s));
     bank = await openBankChecked(q, 'legends field kit bank');
     await depositAllExcept(q, new Set());
     await withdrawIdsChecked(q, shiloSwapLoadout('A', bankCounts(q.s), true));
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
     await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
     return true;
+}
+
+/**
+ * Fetches the trials' supplies that a death took (legendsTrialGoodsLost), by the trips of the first prep. False with nothing
+ * lost. Else true, with all goods in the bank and the account off Karamja.
+ */
+async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promise<boolean> {
+    let bank = bankCounts(q.s);
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0));
+    if (!lost) return false;
+    console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
+    const rebank = async (label: string) => {
+        await unequipAll(q);
+        bank = await openBankChecked(q, label);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    };
+    await rebank('legends trial goods bank');
+    if (lost.bars > 0) {
+        await acquireGoldBars(q, bank, lost.bars);
+        await rebank('post second gold bank');
+    }
+    if (lost.lockpick) {
+        const slash = [4587, 1333, 1303, 1329, 1359, LUNDAIL_KNIFE].find(id => (bank[id] ?? 0) > 0);
+        await withdrawIdsChecked(q, [
+            { id: LEGENDS_ITEMS.coins, amount: Math.min(2_000, bank[LEGENDS_ITEMS.coins] ?? 0) },
+            ...(slash !== undefined ? [{ id: slash, amount: 1 }] : []),
+            ...([[LEGENDS_ITEMS.law, 4], [LEGENDS_ITEMS.water, 4], [LEGENDS_ITEMS.air, 12], [LEGENDS_ITEMS.fire, 4]] as const)
+                .flatMap(([id, want]) => (bank[id] ?? 0) > 0 ? [{ id, amount: Math.min(want, bank[id]!) }] : []),
+        ]);
+        await closeBankChecked(q);
+        if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
+        await acquireLockpickAndMagicGuild(q, lost.soul, 0, lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        bank = await openBankChecked(q, 'post second lockpick bank');
+    }
+    await equipBestCombatGear(q, bankCounts(q.s));
+    await openBankChecked(q, 'legends trial goods kept');
+    await depositAllExcept(q, new Set());
+    return true;
+}
+
+/** The way back to the Shilo bank after legendsTrialGoodsAgain. */
+async function backToShilo(q: QuestPrepHandle, label: string): Promise<Record<number, number>> {
+    const bank = bankCounts(q.s), fare = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, 400);
+    if (fare > 0) await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: fare }]);
+    await fromBank(q, () => q.travel('trial goods to shilo cart', { x: 2879, z: 2951, tol: 1 }));
+    await enterShiloVillage(q);
+    await openBankChecked(q, label, SHILO_BANK);
+    await depositAllExcept(q, new Set());
+    return bankCounts(q.s);
 }
 
 /** The gems that the Gem Merchant's shelf lacks, by the shop record and by this account's own visit. */
@@ -2645,6 +2698,7 @@ export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } 
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
     bank = bankCounts(q.s);
+    if (await legendsTrialGoodsAgain(q, 'B')) bank = await backToShilo(q, 'shilo bank seg B');
     const wallLaws = opts.wallLaws ?? 0;
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) {
         // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.
@@ -2821,10 +2875,11 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'shilo bank seg C', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
+    if (await legendsTrialGoodsAgain(q, 'C')) bank = await backToShilo(q, 'shilo bank seg C');
     const missingCTools = obliShiloBuySpecs({
         needPapyrus: 0,
         needCharcoal: 0,
-        needHammer: false,
+        needHammer: ![LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.hammer].some(id => (bank[id] ?? 0) > 0),
         needChisel: false,
         needRope: (bank[LEGENDS_ITEMS.rope] ?? 0) === 0,
         needVialWater: (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0,

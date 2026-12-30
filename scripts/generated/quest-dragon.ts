@@ -238,7 +238,9 @@ try {
         // ("I can't reach that!" from 1 tile away in 2 of 5 proof runs), so the door is shut when he is outside and
         // open when he is inside.
         await q.walk('to oziach', [{ x: 3070, z: 3514, tol: 0 }]);
-        const pick = picker([/sell me some rune plate/i, /guildmaster of the champions/i, /how am i meant to prove/i, /dragon, that sounds like fun/i,
+        // Oziach sets %dragon_oracle back when he tells of the second piece (oziach.rs2 oziach_second_piece), and the magic
+        // door then asks for its four items again. An account that lost the key asks him only for the first piece.
+        const pick = picker(FROM >= 2 ? [/where can i find this dragon/i, /first piece/i, /try and get everything together/i] : [/sell me some rune plate/i, /guildmaster of the champions/i, /how am i meant to prove/i, /dragon, that sounds like fun/i,
             /antidragon shield/i, /where can i find this dragon/i, /first piece/i, /second piece/i, /third piece/i, /try and get everything together/i]);
         const oz = () => q.npc(/^oziach$/i);
         const openLeaf = () => q.findLoc(l => /door/i.test(l.name) && Math.max(Math.abs(l.x - 3070), Math.abs(l.z - 3515)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
