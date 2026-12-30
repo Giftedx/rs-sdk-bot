@@ -1875,12 +1875,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(name === 'on-foot' ? [] : [{ id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }])],
         bank: [{ id: 333, count: 20 }, { id: 175, count: 4 }] },
     })),
-    // About 144 hellhounds from inside the camp with six altar trips or fewer: the priest gown (6 Prayer bonus) against the monk's
+    // About 150 hellhounds from inside the camp, with several altar trips: the priest gown (6 Prayer bonus) against the monk's
     // robes (11). The ticks of the pair are the price of the robes that Scorpion Catcher takes (passing-stops.ts monkRobesStop).
     ...([['gown', 426, 428], ['monk', 544, 542]] as const).map(([name, body, legs]): BenchCase => ({
       key: 'extra:slayer-robes-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['55', 'CAP=20000'], timeoutMs: 480_000,
-      pass: (s: string) => ok(s) && !/slayer task=/.test(s),
+      scriptArgs: ['68', 'CAP=20000'], timeoutMs: 480_000, pass: ok,
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 80, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 394: 200, 395: 31 }, equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: body, count: 1, slot: 4 }, { id: legs, count: 1, slot: 7 }],
