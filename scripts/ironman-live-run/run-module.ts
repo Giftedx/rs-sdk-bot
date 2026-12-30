@@ -407,11 +407,12 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 
     const dropOf = (name: string): DropLogin | null => {
         const server = accountServer(name);
-        if (!server || isLocalServer(server)) return null;
+        if (!server) return null;
         return {
             droppedAt: () => droppedSessionAt(name, server),
             answers: () => gameHostAnswers(server),
-            stopped: () => liveHold(account, alt),
+            // The live holds do not apply to a practice account. Its own stop file ends the session after the login.
+            stopped: () => isLocalServer(server) ? null : liveHold(account, alt),
         };
     };
     const trackedOpenBot = async (name: string = account, openOpts?: OpenBotOptions): Promise<Session> => {

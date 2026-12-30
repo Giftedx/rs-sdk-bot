@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { loginAfterDrop, releaseCheckPauseMs } from '../src/bot/relog';
 import { startInProcessSession, type Session } from '../src/inprocess';
-import { droppedSessionAt } from '../src/session-lifecycle';
+import { beginSessionAttempt, droppedSessionAt } from '../src/session-lifecycle';
 import { rejection } from './fixtures/rejection';
 
 // A real session with real receipts, a fake game client and a fake fleet claim, on a clock that only the pauses move.
@@ -55,7 +55,7 @@ async function world() {
             log: l => w.lines.push(l), now: () => from + w.seconds * 1000, sleep: async ms => { w.seconds += ms / 1000; },
         });
     };
-    return Object.assign(w, { lose, login, droppedAt });
+    return Object.assign(w, { root, lose, login, droppedAt });
 }
 
 test('only a session whose connection was lost opens the window', async () => {
@@ -127,6 +127,22 @@ test.each(['fleet account claim held by swarm', 'LIVE_ACCOUNT_CAP: no place for 
     w.claimError = () => text;
     expect(String(await rejection(w.login()))).toContain(text);
     expect([w.seconds, w.claims, w.logins]).toEqual([0, 1, 0]);
+});
+
+test('a second process that takes the account in the window ends the tries', async () => {
+    const w = await world();
+    await w.lose();
+    w.claimError = () => w.seconds < 20 ? NO_NAME : 'fleet account claim held by swarm';
+    expect(String(await rejection(w.login()))).toContain('fleet account claim held by swarm');
+    expect([w.seconds, w.claims, w.logins]).toEqual([24, 5, 0]);
+});
+
+test('a login of a second process, seen in the receipts, ends the tries before the next claim', async () => {
+    const w = await world();
+    await w.lose();
+    w.claimError = () => { if (w.claims === 2) beginSessionAttempt({ account: NAME, server: SERVER }, { root: w.root }); return NO_NAME; };
+    expect(String(await rejection(w.login()))).toContain('Could not resolve host');
+    expect([w.seconds, w.claims, w.logins]).toEqual([12, 2, 0]);
 });
 
 test('a stop file in the pause ends the tries', async () => {

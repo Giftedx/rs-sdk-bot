@@ -74,7 +74,7 @@ describe('runStageModule', () => {
             else process.env.OWN_KILL_LOOT_GUARD = guard;
         }
     });
-    test('after a lost connection a login waits for the release gate and the claim, but not after a death', async () => {
+    test('after a lost connection a login waits for the release gate and the claim, but not after a death or without a loss', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-drop-'));
         const account = `RunModDrop${Date.now().toString(36)}`;
         writeFileSync(join(dir, 'stage.ts'), [
@@ -83,15 +83,15 @@ describe('runStageModule', () => {
             '}',
         ].join('\n'));
         const texts = ['no worker progress: release peer state unknown; verify offline before rollout', 'fleet swarm claim authority unavailable or changed: Could not resolve host: github.com'];
-        let tries = 0, seconds = 0;
+        let tries = 0, seconds = 0, asked = 0, lost: number | null = 0;
         openHooks.set(account.toLowerCase(), async () => {
-            if (seconds < 120) throw new Error(texts[tries++ % 2]);
+            if (lost === 0 && seconds < 120) throw new Error(texts[tries++ % 2]);
             return { name: account, onTick: () => () => {} } as unknown as Session;
         });
         const run = () => runStageModule({
             args: ['--script', join(dir, 'stage.ts'), '--account', account],
             keepSessionOpen: true, skipProcessHooks: true, abortFlagPath: join(dir, 'graceful-abort.flag'), onLine: () => {},
-            drop: () => ({ droppedAt: () => 0, answers: async () => true, stopped: () => null, now: () => seconds * 1000, sleep: async ms => { seconds += ms / 1000; } }),
+            drop: () => ({ droppedAt: () => lost, answers: async () => { asked++; return true; }, stopped: () => null, now: () => seconds * 1000, sleep: async ms => { seconds += ms / 1000; } }),
         });
         const env = { OWN_KILL_LOOT_GUARD: process.env.OWN_KILL_LOOT_GUARD, IRONMAN_ROW_DEATH: process.env.IRONMAN_ROW_DEATH };
         process.env.OWN_KILL_LOOT_GUARD = '0';
@@ -102,6 +102,10 @@ describe('runStageModule', () => {
             delete process.env.IRONMAN_ROW_DEATH;
             expect((await run()).ok).toBe(true);
             expect(seconds).toBe(120);
+            // A first login, a login after a logout and a login long after a loss: no question to the server and no pause.
+            asked = 0;
+            for (const at of [null, -1_000_000]) { lost = at; expect((await run()).ok).toBe(true); }
+            expect([asked, seconds]).toEqual([0, 120]);
         } finally {
             openHooks.delete(account.toLowerCase());
             for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
