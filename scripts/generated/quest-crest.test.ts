@@ -23,4 +23,14 @@ describe('Family Crest quest script', () => {
         const join = source.indexOf("q.step('join crest'");
         expect(source.lastIndexOf('for (const lost of lostPieces()) await lost();', join)).toBeGreaterThan(source.indexOf("q.milestone('piece');"));
     });
+
+    test('looks for the piece of Chronozon in each loop of the fight', () => {
+        // A death can leave him with few hitpoints and with the blasts of that try, so a blast of the next try kills him. The
+        // loot guard takes the piece for 90 ticks after the kill, and he comes back after 60.
+        const source = readFileSync('scripts/generated/quest-crest.ts', 'utf8');
+        const fight = source.slice(source.indexOf('const clearAttackers = '), source.indexOf("await q.step('take piece'"));
+        const loops = fight.split('\n').flatMap((line, i, all) => (/for \(let [bt] = 0;/.test(line) ? [[line, ...all.slice(i + 1, i + 3)].join('\n')] : []));
+        expect(loops).toHaveLength(4);
+        for (const loop of loops) expect(loop).toContain('pieceOnGround()');
+    });
 });
