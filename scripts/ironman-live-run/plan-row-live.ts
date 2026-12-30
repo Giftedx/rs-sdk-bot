@@ -522,6 +522,13 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
+/**
+ * The kit step that a quest plays again before its next try after a death: the row passed that step before the first try, and
+ * the quest script takes only what the pack holds. Null for each other result.
+ */
+export const kitAfterDeath = (text: string, result: string): string | null =>
+    /\bdied\b(?!=false)/.test(result) && text.startsWith('scripts/aio-quester.ts itwatchtower') ? 'scripts/aio-quester.ts watchtower-prep CAP=4000' : null;
+
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
@@ -2782,6 +2789,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 activeEnded = false;
             }
             if (next === 'on') return;
+            const kit = kitAfterDeath(text, result);
+            if (kit) await runStep(kit);
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view());
             if (meals) await runStep(meals);

@@ -1722,7 +1722,8 @@ export function itwatchtowerBrewed(stage: number, count?: (id: number) => number
 // (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
 export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
     const brewed = itwatchtowerBrewed(stage, count);
-    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    // Grew gives his crystal again on the island (grew.rs2), so an account that lost it crosses once more.
+    const crossed = (brewed || (stage >= 3 && (count?.(247) ?? 0) > 0)) && !(stage >= 3 && stage < 11 && count?.(2380) === 0);
     return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
         ...(brewed ? [249, 227, 2391, 247] : [])];
 }
