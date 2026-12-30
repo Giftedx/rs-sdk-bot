@@ -3404,7 +3404,7 @@ export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227,
  * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
  *
  * `merlinWaits`: Merlin's Crystal is not started. The same shelf holds 10 breads, and that quest gives one to the beggar.
- * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then walks to the Ardougne baker.
+ * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then takes one from a cellar below Ardougne.
  */
 export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number; merlinWaits?: boolean }): { buys: Buy[]; extraCoins: number } {
     const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
