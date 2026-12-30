@@ -1148,9 +1148,9 @@ try {
         modalCloses++;
         await waitTicks(s, 1);
     };
-    const takeQuestAshes = async (packSize: number, reach: number) => {
+    const takeQuestAshes = async (packSize: number, from: 'burn' | 'bank') => {
         while (shouldCollectQuestAsh({ saveAsh, ashTaken, burnNeed: burnNeed(), packSize }) && invLen() < 26 && !died && left() > 0) {
-            const ground = s.sdk.getState()?.groundItems ?? [];
+            const ground = s.sdk.getState()?.groundItems ?? [], reach = from === 'bank' ? ASH_REACH_FROM_BANK : ASH_REACH_AFTER_BURN;
             const mayTake = (item: (typeof ground)[number]) => canSessionLootGroundItem(s, item);
             const ash = passAsh(ground, questFires, now(), mayTake, reach) ?? passAsh(ground, previousFires, now(), mayTake, reach);
             const before = heldId(592);
@@ -1159,7 +1159,7 @@ try {
             previousFires.delete(tile);
             if (now() - (questFires.get(tile) ?? now()) >= 100) questFires.delete(tile);
             ashTaken++;
-            console.log(`WC_QUEST_ASH at=${ash.x},${ash.z} t=${now()} collected=${ashTaken}`);
+            console.log(`WC_QUEST_ASH at=${ash.x},${ash.z} t=${now()} collected=${ashTaken} from=${from}`);
         }
     };
     // Up to 5 attaches a tick (USER_EVENT_CAP), 15 items each, until a tick changes nothing twice.
@@ -1344,12 +1344,12 @@ try {
                 const before = burnt;
                 await burnPass(burnN);
                 if (burnt === before) await end(false, `burn pass lit no log: ${lastFail}`);
-                await takeQuestAshes(Math.max(1, burnN), ASH_REACH_AFTER_BURN);
+                await takeQuestAshes(Math.max(1, burnN), 'burn');
             } else if (FLETCH) await fletchPack();
             else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) {
                 await restock();
                 // The fires of the last pass go out while the next pack fills, so their ashes lie here now.
-                await takeQuestAshes(1, ASH_REACH_FROM_BANK);
+                await takeQuestAshes(1, 'bank');
             }
             else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
             const stillRunning = lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft() || burnLeft();
