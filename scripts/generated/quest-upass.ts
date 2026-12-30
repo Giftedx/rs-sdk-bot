@@ -154,11 +154,14 @@ try {
         const p0 = points();
         await q.step('prayer potion', () => use(pot, 1), () => points() > p0, 3, 2);
     };
+    const onFloor = (id: number) => (q.st()?.groundItems ?? []).some((o: any) => o.id === id);
     // Attacks the nearest NPC matching re until it dies; then picks up `drop` (if given) from the floor.
     // `dead` is the proof of a kill that leaves no drop. Without it a target that leaves the list of nearby NPCs counts
     // as dead, and a target shot from range walks out of that list alive (practice: 2 of 3 runs of a build account
     // with a bow ended "no blood on doll" 70 ticks after the ashes, with Kalrag alive).
-    const kill = async (label: string, re: RegExp, drop?: number, home?: { x: number; z: number }, dead?: () => boolean) => {
+    const kill = async (label: string, re: RegExp, drop?: number, home?: { x: number; z: number }, dead?: () => boolean): Promise<void> => {
+        // The target of this kill can be dead already: it attacked in the kill before, and its drop lies on the floor.
+        if (drop !== undefined && onFloor(drop)) return pickup(label, drop);
         // A target that is not in view yet does not use up a try: a spider that attacks on the way stops the walk to
         // `home`.
         for (let i = 0, unseen = 0; i < (dead ? 18 : 10) && !dead?.(); i++) {
@@ -206,7 +209,7 @@ try {
             // An NPC can drop off the list for a tick while it lives (proof run: Holthion left at 34 of 87 damage, no amulet
             // on the floor), so a kill with a drop ends on the drop and the bot attacks again otherwise.
             await q.waitTicks(2);
-            if (dead ? dead() : drop !== undefined ? q.has(drop) || (q.st()?.groundItems ?? []).some((o: any) => o.id === drop) : !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index)) break;
+            if (dead ? dead() : drop !== undefined ? q.has(drop) || onFloor(drop) : !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index)) break;
         }
         await q.waitTicks(2);
         if (drop !== undefined) await pickup(label, drop);
@@ -560,7 +563,7 @@ try {
             await kill('doomion', /^doomion$/i, ITEM.amuletD, { x: 2134, z: 4563 });
             // Doomion is back 60 ticks after his death (upass.npc respawnrate) and hunts within 3 tiles of 2134,4565. A bow
             // shoots Holthion from there, so the bot goes to Holthion first.
-            await q.walk('to holthion', [{ x: 2133, z: 4556, tol: 1 }]);
+            if (!onFloor(ITEM.amuletH)) await q.walk('to holthion', [{ x: 2133, z: 4556, tol: 1 }]);
             await kill('holthion', /^holthion$/i, ITEM.amuletH, { x: 2133, z: 4556 });
             await pfm(false);
             q.milestone('amulets');
