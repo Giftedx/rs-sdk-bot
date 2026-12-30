@@ -17,6 +17,9 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
+import { hasPlainFood } from '../../packages/core/src/eat-guard';
+import { guardProtectsMelee } from '../../packages/core/src/danger';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -123,6 +126,10 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
     return missing;
 }
 
+// The tomb takes up to this many points with 10 Hitpoints. The altar comes after it, so that the falls start with full
+// points: two or three spider attacks halve them, and the crate trip and both crossings take 15 more.
+export const WATERFALL_TOMB_PRAYER = 24;
+export const WATERFALL_FALLS_PRAYER = 43;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
@@ -134,11 +141,33 @@ export function prayerAfterSpiders(points: number, attacks: number): number {
 }
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
-// The tomb and the falls after it take this many points with 10 Hitpoints: about 11 in the tomb, two spider attacks that
-// halve them, the crate trip and the crossing.
-export const WATERFALL_TOMB_PRAYER = 40;
 export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
+}
+
+const inGlarialsTomb = (x: number, z: number): boolean => x >= 2520 && x <= 2560 && z >= 9795 && z <= 9850;
+/**
+ * A level 84 giant of the tomb lands about 1 attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls
+ * again against magic defence), for up to 14 of the 10 Hitpoints. After such a hit with no food left, the way out is the
+ * same walk as the way on, and the prayer still stops the other attacks. So the visit goes on: an escape ends the run.
+ * The prayer guard has the prayer off between attacks, so its cover counts as the prayer. The ground of the tombstone has
+ * no monster and counts too: the HP floor acts for 16 ticks after a hit.
+ */
+export function tombGoesOn(state: any, food: boolean): boolean {
+    const p = state?.player;
+    if (food || !p) return false;
+    if (p.worldX >= 2550 && p.worldX <= 2564 && p.worldZ >= 3438 && p.worldZ <= 3450) return true;
+    return inGlarialsTomb(p.worldX, p.worldZ) && (state.prayers?.prayerPoints ?? 0) > 0
+        && (state.prayers?.activePrayers?.[PROTECT.melee] === true || guardProtectsMelee(state));
+}
+
+/**
+ * On the way out of the falls at 0 prayer points the flee guard counts each spider at its full hit, and its stop ended a
+ * row at 10 of 10 Hitpoints, one tick before the ledge exit. The way out is the escape, so nothing cuts it off.
+ */
+export function fallsWayOut(state: any, food: boolean): boolean {
+    const p = state?.player;
+    return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
 }
 
 const WF_BANK = { x: 2654, z: 3283 };
@@ -658,7 +687,10 @@ try {
     };
     let walkTicks = 0;
     const fast = async (pts: PathPoint[], look?: number, reclickAt?: number): Promise<number> => {
-        const r = await walkPath(walker, pts, {
+        const at = pos();
+        // The danger check refuses a walk at low Hitpoints. In the tomb the prayer holds, and no way out is safer.
+        const deps = at && inGlarialsTomb(at.worldX, at.worldZ) ? { ...walker, danger: mazeWalker.danger! } : walker;
+        const r = await walkPath(deps, pts, {
             ...(look !== undefined ? { look } : {}),
             ...(reclickAt !== undefined ? { reclickAt } : {}),
             stop: () => died || T() > CAP || !!opts.stop?.(),
@@ -1026,6 +1058,8 @@ try {
         const inTomb = () => inBox(2520, 9795, 2560, 9850);
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
+        const tombFrom = T();
+        hpFloorOf(s)?.configure({ plannedLowHp: () => tombGoesOn(st(), hasPlainFood(inv())) });
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
         await step('chest', async () => {
@@ -1043,6 +1077,7 @@ try {
         await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
+        console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
@@ -1054,6 +1089,8 @@ try {
         }
         if (tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1))) await fail(`runes not picked up: ${tombHoldIds.map(cnt).join('/')}`);
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);
+
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && prayerMax() >= 43 && prayerPoints() < Math.min(WATERFALL_FALLS_PRAYER, prayerMax())) await rechargeAtAltar('falls');
 
         // 5. Raft again, rope across, the ledge door with the amulet sets 5 (quest_waterfall.rs2:270).
         await enterFalls();
@@ -1096,8 +1133,11 @@ try {
     // Shadow spiders halve prayer independently of melee protection. Take the
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
-        await dash('return to ledge exit', [[2575,9863]]);
-        await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
+        hpFloorOf(s)?.configure({ plannedLowHp: () => fallsWayOut(st(), hasPlainFood(inv())) });
+        try {
+            await dash('return to ledge exit', [[2575,9863]]);
+            await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
+        } finally { hpFloorOf(s)?.configure({ plannedLowHp: undefined }); }
         giantCover?.release();
         giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
@@ -1271,6 +1311,7 @@ try {
     await finish([s], false, String(e));
     return { attackXp: 0, strengthXp: 0, ticks: 0 };
 } finally {
+    hpFloorOf(s)?.configure({ plannedLowHp: undefined });
     giantCover?.release();
     off?.();
 }
