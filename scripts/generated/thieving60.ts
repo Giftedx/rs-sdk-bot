@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { openBot, finish, countItems, sessionDied } from '../../packages/core/src/bot';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
 import { depositObserved } from '../../packages/core/src/deposit';
+import { purchaseArrived } from '../../packages/core/src/shop-stock-wait';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { walkPath, sessionWalker } from '../../packages/core/src/walk';
@@ -407,10 +408,11 @@ try {
         // after every item). Send buy-10/5/1 clicks straight to the client, at most 5 per tick (server limit).
         let free = 28 - (s.sdk.getState()?.inventory?.length ?? 28);
         let money = coins();
-        let sent = 0;
+        let sent = 0, ordered = 0;
         for (const item of s.sdk.getState()?.shop?.shopItems ?? []) {
             if (!SHOP_FOOD.test(item.name) || item.count <= 0) continue;
             let n = Math.min(item.count, free, Math.floor(money / Math.max(1, item.buyPrice || 12)));
+            ordered += Math.max(0, n);
             free -= n; money -= n * (item.buyPrice || 12);
             for (const chunk of [10, 5, 1]) {
                 while (n >= chunk) {
@@ -423,7 +425,7 @@ try {
         }
         await waitTicks(s, 1);
         await s.direct({ type: 'closeShop', reason: 'SDK' });
-        const got = food() - before;
+        const got = await purchaseArrived(s, () => food() - before, ordered);
         bought += Math.max(0, got);
         // An empty shelf restocks one bread per 100 ticks: do not walk back before some has returned.
         if (got === 0) shopRetryAt = now() + 100;

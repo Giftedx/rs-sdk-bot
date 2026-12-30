@@ -3275,6 +3275,19 @@ test('a purchase that reaches the pack after the shop closed still counts', asyn
     expect(buy).toContain('await purchaseArrived(s, () => food() - before, ordered)');
 });
 
+test('each shop trip that counts after the close waits for the purchase first', () => {
+    // A count of 0 ends the meal purchase of Monkey Madness, and the thief at the baker stays away for 100 ticks.
+    for (const [file, wait, count] of [
+        ['quest-mm.ts', 'await purchaseArrived(q.s, () => meals() - meals0, ordered)', 'NOTE meals bought'],
+        ['thieving60.ts', 'await purchaseArrived(s, () => food() - before, ordered)', 'if (got === 0) shopRetryAt'],
+    ] as const) {
+        const src = readFileSync(resolve(import.meta.dir, '../../../scripts/generated', file), 'utf8');
+        const close = src.indexOf("type: 'closeShop'", src.indexOf("type: 'shopBuy'"));
+        expect(src.indexOf(wait, close)).toBeGreaterThan(close);
+        expect(src.indexOf(count, close)).toBeGreaterThan(src.indexOf(wait, close));
+    }
+});
+
 test('the knight shop trip marks the baker locked when he refuses to trade', () => {
     const src = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
     const trip = src.slice(src.indexOf('const shopTrip = async'), src.indexOf("console.log(`SHOP trip="));

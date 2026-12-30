@@ -1,4 +1,5 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
+import { PURCHASE_ARRIVE_TICKS } from '../../../core/src/shop-stock-wait';
 import { healthFell } from '../../../core/src/hp-floor';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
@@ -4879,7 +4880,7 @@ export async function runShiloFlyFishing(
                             }
                         }
                         if (sent <= 0) break;
-                        await waitUntil(s, () => over() || held(profile.bait) > before || held(COINS_ID) < coins, { timeoutTicks: 3 });
+                        await waitUntil(s, () => over() || held(profile.bait) > before || held(COINS_ID) < coins, { timeoutTicks: PURCHASE_ARRIVE_TICKS });
                         if (held(profile.bait) <= before && held(COINS_ID) >= coins) break;
                     } else {
                         const res = await s.bot.buyFromShop(row, Math.min(50, want));

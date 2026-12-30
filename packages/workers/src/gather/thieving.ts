@@ -1,5 +1,6 @@
 // Consolidated thieving module: native pickpockets, bank-staged pickpocket trips, stalls + sight check,
 // Ardougne nature chest, Chaos Druid Tower blood chest, and Knights of Ardougne goldfarms.
+import { PURCHASE_ARRIVE_TICKS, purchaseArrived } from '../../../core/src/shop-stock-wait';
 import { XP_RATE } from '../../../core/src/content-facts';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
@@ -2055,14 +2056,7 @@ export const knightRetryRest = (v: { clock: number; restUntil: number; fledAt: n
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number; floor?: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= (v.floor === undefined ? knightEatAt(v.maxHp) : v.floor + DMG) + DMG;
 
-/** The most ticks that a live purchase needs to reach the pack after the shop closes. */
-export const PURCHASE_ARRIVE_TICKS = 4;
-// On the live server the pack can show a purchase 4 ticks after the buy, one tick after the shop closes. A count before
-// that reads an empty shelf, and the farm waits 1,000 ticks logged out with the bread in the pack.
-export const purchaseArrived = async (s: Parameters<typeof waitUntil>[0], got: () => number, ordered: number): Promise<number> => {
-    if (got() < ordered) await waitUntil(s, () => got() >= ordered, { timeoutTicks: PURCHASE_ARRIVE_TICKS });
-    return got();
-};
+export { PURCHASE_ARRIVE_TICKS, purchaseArrived };
 
 // A short order can be filled by a single loaf. Treating it as an empty shelf sends the next
 // refill to the stall and locks the thief out of the bakery for the following 1,520 ticks.
