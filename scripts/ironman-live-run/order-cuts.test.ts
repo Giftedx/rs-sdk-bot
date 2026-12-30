@@ -517,6 +517,15 @@ describe('the cuts of an account order', () => {
         expect(totem([])).not.toContain('QUEST_KARAMJA_VISIT');
     });
 
+    test('toad-legs-pass sets the bar tour of Scorpion Catcher in the row that plays it', () => {
+        const scorpion = (row: string, cuts: string[]) => texts(row, cuts).find(t => t.includes(' sweep scorpion'));
+        expect(parseStep(scorpion('qp-mid-skilling', ['toad-legs-pass'])!).env).toMatchObject({ QUEST_PASSING_STOPS: '1', QUEST_TOAD_LEGS: '1' });
+        expect(parseStep(scorpion('qp-mid-late', ['horror-scorpion-late', 'toad-legs-pass'])!).env).toMatchObject({ QUEST_TOAD_LEGS: '1' });
+        expect(texts('qp-mid-late', ['toad-legs-pass'])).toEqual(texts('qp-mid-late', []));
+        expect(scorpion('qp-mid-skilling', [])).not.toContain('QUEST_TOAD_LEGS');
+        expect(loadIronmanNextCuts()).toContain('toad-legs-pass');
+    });
+
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
         const cuts = ['small-reserve'];
         const smith = texts('smith-superheat-shop-99', cuts).find(t => t.includes('smith-iron-furnace.ts'))!;
@@ -763,7 +772,7 @@ describe('the cuts of an account order', () => {
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
             }
         });
 
