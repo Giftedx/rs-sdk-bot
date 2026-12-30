@@ -13,7 +13,7 @@ import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { cheapestSite, siteCrowd, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
-import { defaultEatAt } from '../../packages/core/src/sustain';
+import { defaultEatAt, foodTotalHeal } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
@@ -194,6 +194,16 @@ const FAST_MELEE_WEAPONS = [4587, 1305, 1333, 1331, 1289, ADAMANT_SWORD] as cons
 const HOBGOBLIN_UNARMED = 122;
 const HOBGOBLIN_ARMED = 123;
 const HOBGOBLIN_FOOD_IDS = [385, 373, 379, 329, 333] as const;
+/**
+ * The meals of one hunt. The hobgoblins take 67 to 114 Hitpoints before the twentieth root (hosted runs 52671045118 and 52673951464),
+ * and the bank does not heal: with one meal the hunt went back to Falador up to six times, about 150 ticks each. Four meals, 20 roots and
+ * the three runes of the teleport leave one slot for an item of a later quest.
+ */
+export const HUNT_MEALS = 4;
+/** The slot of a meal that heals in full, for a tick in which the game refuses the attack anyway. */
+export function mealWhileWaiting(o: { hp: number; maxHp: number; items: readonly { id: number; slot: number }[] }): number | undefined {
+    return o.items.find(i => (HOBGOBLIN_FOOD_IDS as readonly number[]).includes(i.id) && o.maxHp - o.hp >= (foodTotalHeal(i.id) ?? Infinity))?.slot;
+}
 const AXES = [RUNE_AXE, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const UNSTRUNG_DROPS = new Set([58, 60, 62, 64]);
@@ -924,6 +934,8 @@ type IkovCombatJob = {
     bankTile: { x: number; z: number; level: number };
     spotTile: { x: number; z: number; level: number };
     label: string;
+    /** Meals to take on a trip, 1 without a value. */
+    meals?: number;
     bankLabel: string;
     isTargetNpc: (n: any) => boolean;
     inBounds?: (n: any) => boolean;
@@ -994,13 +1006,13 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 const wield = await equipBatchFastOrBot(s as any, [weaponPin], { timeoutTicks: 6 });
                 if (!wield.ok) console.log(`EQUIP_REFUSED ${JSON.stringify({ id: weaponPin, label: job.label })}`);
             }
-            // PRAYER_GUARD keeps damage near zero here; 1 food item leaves 27 slots for drops.
+            const meals = job.meals ?? 1;
             let foodPicked = 0;
             for (const fid of HOBGOBLIN_FOOD_IDS) {
-                if (foodPicked >= 1) break;
+                if (foodPicked >= meals) break;
                 const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
                 if (!row) continue;
-                const take = Math.min(1 - foodPicked, row.count);
+                const take = Math.min(meals - foodPicked, row.count);
                 if ((await s.bot.withdrawItem(row, take)).success) foodPicked += take;
             }
             if (job.returnTeleport && magicLevel(s) >= job.returnTeleport.minMagic) {
@@ -1142,6 +1154,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
 
             if (waitsForAttack({ now, until: attackAgainAt, fallen, npcs: st?.nearbyNpcs ?? [] })) {
+                const slot = mealWhileWaiting({ hp, maxHp, items: inv(s) });
+                if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
                 await waitTicks(s, 1);
                 continue;
             }
@@ -1394,6 +1408,7 @@ async function gatherIkovHobgoblins(
             spotTile: HOBGOBLIN_SITES[site].spot,
             inPlace,
             label: 'ikov-hobgoblins',
+            meals: HUNT_MEALS,
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
             inBounds: n => hobgoblinInBounds(site, n),
