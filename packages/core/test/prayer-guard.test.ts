@@ -1037,7 +1037,7 @@ test('protection stays on when one hit can kill', () => {
     for (let i = 0; i < 40; i++) { advance(); expect(w.active[PROTECT.melee]).toBe(true); }
 });
 
-test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the points or in a named fight, and a hunter that did not choose the player only when deadly', () => {
+test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the points or in a named fight, and a hunter that did not choose the player when deadly or above half of the points', () => {
     expect(worthPoints(5, 20, 1, 50)).toBe(true);
     expect(worthPoints(5, 21, 1, 50)).toBe(false);
     expect(worthPoints(5, 50, 13, 50)).toBe(true);
@@ -1046,7 +1046,11 @@ test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the 
     expect(worthPoints(5, 51, 50, 50, true, true)).toBe(false);
     expect(worthPoints(5, 51, 50, 50)).toBe(false);
     expect(worthPoints(1, 10, 50, 50)).toBe(false);
-    expect(worthPoints(5, 50, 50, 50, false)).toBe(false);
+    // An NPC that has not chosen the player can strike in the next tick. More than half of the points pay for that strike.
+    expect(worthPoints(11, 77, 98, 99, false)).toBe(true);
+    expect(worthPoints(5, 50, 26, 50, false)).toBe(true);
+    expect(worthPoints(5, 50, 25, 50, false)).toBe(false);
+    expect(worthPoints(5, 51, 50, 50, false)).toBe(false);
     expect(worthPoints(5, 20, 50, 50, false)).toBe(true);
 });
 
@@ -2404,9 +2408,9 @@ test('a blue dragon beside an account with no Anti-dragon shield gets Protect fr
         return on(w);
     };
     expect(play([], 32768 + 7)).toEqual([PROTECT.magic]);
-    // It has not chosen the player: its melee hit of 10 alone is worth no points, its breath of 50 is.
+    // It has not chosen the player: its breath of 50 is deadly, and with the shield 85 of 99 points pay for its first melee hit.
     expect(play([], -1)).toEqual([PROTECT.magic]);
-    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([]);
+    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([PROTECT.melee]);
 });
 
 test('an in-flight ranged projectile after the melee guard is not protectableTaken', () => {
