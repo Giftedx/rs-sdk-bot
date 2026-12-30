@@ -3478,6 +3478,19 @@ export function prestageRouteBuys(o: {
  */
 export const POTION_STEP_COINS = 600;
 
+/** The pack that the Agility potion step takes around Karamja: coins, the small net, the toad's legs, the law runes. */
+const POTION_STEP_KEEP: ReadonlySet<number> = new Set([COINS, 303, 2152, 563]);
+/**
+ * What Tribal Totem leaves in the Ardougne bank for the Agility potion of Tai Bwo Wannai Trio. That step stays on Karamja
+ * only with 22 free slots (scripts/route/tbwt-agility-potion.ts LAKE_FREE_SLOTS). The knife, the chisel, the axe and the
+ * arrows of Big Chompy Bird Hunting took three of them, and the step went by the Shilo Village and Ardougne banks. Food
+ * stays: Tribal Totem eats it, and the step drops the rest. Bench: extra:totem-tbwt-row-chompy.
+ */
+export function potionStepDeposits(quest: string, next: string | undefined, pack: readonly Item[], bank: readonly Item[], keep: (id: number) => boolean): Item[] {
+    if (quest !== 'totem' || next !== 'tbwt' || countItems(pack, 3032) + countItems(bank, 3032) > 0) return [];
+    return [...new Set(pack.map((i) => i.id))].filter((id) => !POTION_STEP_KEEP.has(id) && !isEdible(id) && !keep(id)).map((id) => ({ id, count: -1 }));
+}
+
 /** Runes of a teleport from the end of a quest to the start of the next one. The quest ends far from a bank, so its own
  *  bank stop brings them. Camelot Teleport out of the jungle to the boat of Rellekka: the stop at Ardougne took 124 ticks. */
 const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {

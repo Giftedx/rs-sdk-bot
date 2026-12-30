@@ -160,6 +160,7 @@ import {
     prayerCovers,
     praysOnTheWay,
     presetFor,
+    potionStepDeposits,
     prestageBankHubItems,
     prestageSharedHubItems,
     prestageRouteBuys,
@@ -2960,6 +2961,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
+            }
+            for (const d of potionStepDeposits(quest, upcomingQuests[0], pack(), rows(), (id) => keep(id) || p.withdraw.some((w) => w.id === id))) {
+                if (!planDeposits.some((x) => x.id === d.id)) planDeposits.push(d);
             }
             if (hauntedExitDepositCoins && !planDeposits.some((d) => d.id === COINS)) {
                 planDeposits.push({ id: COINS, count: -1 });

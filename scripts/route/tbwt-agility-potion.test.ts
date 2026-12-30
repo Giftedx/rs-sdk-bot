@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { tbwtEarlyCatch } from '../generated/quest-tbwt';
+import { potionStepDeposits } from '../../packages/workers/src/quest/sweep-plan';
 import { lakeDrops, LAKE_FREE_SLOTS, tbwtLubufuOnTheWay, wantsLegsFirst, BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
@@ -189,6 +190,22 @@ test('the leftovers of finished quests give the lake its last slots, and an open
     const done = lakeDrops(inv, () => 'complete');
     expect(free(done)).toBe(24);
     expect(done).not.toContain(314);
+});
+
+test('Tribal Totem banks the tools and arrows of Big Chompy Bird Hunting, so that the lake has its slots', () => {
+    // The row after Big Chompy Bird Hunting (hosted run 52644549592, seed 7): 19 free slots of 22.
+    const chompy = [995, 946, 1755, 1351, 314, 2861, 2864, 2871, 329, 329, 2152, 2152].map(id => ({ id, count: 1 }));
+    const totem = [563, 555, 303, ...Array.from({ length: 5 }, () => 373)].map(id => ({ id, count: 2 }));
+    const free = (pack: { id: number; count: number }[]) => { const drops = lakeDrops(pack, () => 'complete'); return 28 - pack.filter(i => !drops.includes(i.id)).length; };
+    expect(free([...chompy, ...totem])).toBe(19);
+    const out = potionStepDeposits('totem', 'tbwt', chompy, [], () => false).map(d => d.id);
+    expect(out.sort((a, b) => a - b)).toEqual([314, 946, 1351, 1755, 2861, 2864, 2871]);
+    expect(free([...chompy.filter(i => !out.includes(i.id)), ...totem])).toBeGreaterThanOrEqual(LAKE_FREE_SLOTS);
+    // An item that Tribal Totem itself needs stays, and no other quest or finished potion banks a thing.
+    expect(potionStepDeposits('totem', 'tbwt', chompy, [], id => id === 946).map(d => d.id)).not.toContain(946);
+    expect(potionStepDeposits('totem', 'misc', chompy, [], () => false)).toEqual([]);
+    expect(potionStepDeposits('fluffs', 'tbwt', chompy, [], () => false)).toEqual([]);
+    expect(potionStepDeposits('totem', 'tbwt', chompy, [{ id: 3032, count: 1 }], () => false)).toEqual([]);
 });
 
 test('the potion step serves Lubufu only on Karamja, before the quest starts and with the levels for a karambwan', () => {
