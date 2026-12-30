@@ -590,6 +590,8 @@ describe('ikov journal stage', () => {
         expect(resumeStart(ikov, 'Temple of Ikov', 10)).toEqual({ kind: 'resume', from: 1, spent: [], held: [86], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 20)).toEqual({ kind: 'resume', from: 2, spent: [33, 946], held: [86, 78], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 90)).toEqual({ kind: 'refuse', reason: 'refused: Temple of Ikov journal stage 90 is complete' });
+        // A death at 70 took the pendant of Armadyl: the way to the guardian takes the pendant of Lucien again.
+        expect([ikov.held!(70, () => 0), ikov.held!(70, id => Number(id === 87)), ikov.held!(70)]).toEqual([[87, 86], [87], [87]]);
         // Inside the temple with the whole kit (live NotHaggis plan-48: 2654,9767 behind the web) it goes on in place.
         const kit = (id: number) => ({ 86: 1, 946: 1, 33: 1, 225: 20 } as Record<number, number>)[id] ?? 0;
         const closet = { x: 2654, z: 9767, level: 0 };
