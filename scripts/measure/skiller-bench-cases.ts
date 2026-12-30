@@ -481,6 +481,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2692, z: 3426, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1359, count: 1 }, { id: 1513, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
       pass: s => ok(s) && /RESULT ok .*\bbanked=12 held=0\b/.test(s),
     }),
+    // The 12 logs from the Seers bank against the players of the live server at each grove, over the logged-out waits of the step, with
+    // the adamant axe of live Haggisnt. `-stronghold`: the feed names 40 players at Seers, so the account goes to the Stronghold.
+    ...([['', '18,2,4,1'], ['-stronghold', '40,2,4,1']] as const).map(([tag, crowd]): BenchCase => ({
+      key: 'extra:wc-magic-logs-12-rivals' + tag, preset: 'fresh_lumbridge', timeoutMs: 900_000, engineEnv: { SIM_LIVE_CROWD: '1' }, offlineWait: true, solo: true,
+      script: 'scripts/measure/cut-step.ts', scriptArgs: ['waits', `scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1 GROVE_CROWD=${crowd}`],
+      output: /RESULT ok step-waits .*"ticks":(\d+)/, pass: (s: string) => /RESULT ok .*\bbanked=12 held=0\b/.test(s) && /^RESULT ok step-waits /m.test(s),
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 99, Magic: 99, Agility: 99 }, inventory: [{ id: 1357, count: 1 }],
+        bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }, { id: 563, count: 20 }, { id: 556, count: 200 }, { id: 555, count: 50 }, { id: 557, count: 20 }, { id: 995, count: 9000 }] },
+    })),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },

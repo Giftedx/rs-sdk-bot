@@ -137,6 +137,12 @@ export const CONTESTED_WORD = 'contested';
 export const OFFLINE_CONTESTED_MAX_RERUNS = 36;
 export const isContestedWait = (result: string): boolean => /(?:^|\s)contested(?=$|[\s)\],;.])/.test(result);
 
+/** What the step has so far, in a contested result (`progress=4`). A higher number than in the result before starts the count of the reruns again. */
+export const progressText = (n: number): string => `progress=${Math.round(n)}`;
+const progressOf = (result: string): number => Number(/(?:^|\s)progress=(\d+)\b/.exec(result)?.[1] ?? NaN);
+export const contestedProgress = (result: string, previous: string | undefined): boolean =>
+    previous !== undefined && isContestedWait(result) && progressOf(result) > progressOf(previous);
+
 /**
  * Counts the logged-out waits of a step that has another way out, by account and resource: 1 to `max`, then 0, which
  * starts the count again. A rerun is a new run of the step's script in the same row process, so the script's own
