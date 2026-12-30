@@ -394,6 +394,16 @@ test('a pack that holds the coal keeps only the last ores of the iron pass', asy
     expect(pack.filter(Boolean)).toHaveLength(27);
 });
 
+test('the iron pass stops early by the XP of the coal that comes after it', async () => {
+    let xp = 133_230 - 30 * 875;
+    const asked: number[] = [];
+    const s = { tick: () => 0, sdk: { getState: () => ({ tick: 0 }), getSkill: () => ({ baseLevel: 66, experience: xp }), getInventory: () => [] } } as unknown as Parameters<typeof trainMiningOnIron>[0];
+    const dig = async (_s: unknown, gathers: { count: number }[]) => { asked.push(gathers[0]!.count); xp += gathers[0]!.count * 875; };
+    // 18 coal give 22,500 XP: 26 of the 30 ores, less the part of an ore.
+    expect(await trainMiningOnIron(s, 70, 6, dig as never, 900, true, 18 * 1_250)).toBe(true);
+    expect(asked).toEqual([5]);
+});
+
 /** A bot at Mining 70 in the north chamber, whose three adamantite rocks are bare until `back`. */
 function chamber(back: number, pack: number[]) {
     let tick = 0;
