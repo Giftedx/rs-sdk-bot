@@ -617,6 +617,16 @@ describe('the cuts of an account order', () => {
         expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
     });
 
+    test('Between a Rock earns the coins of its laws first, and a stop inside it makes no trip', () => {
+        const steps = LATE_QUEST_STEPS['between-a-rock']!.steps, magic = { Magic: xpForLevel(99) };
+        const run = (over: Partial<AccountView>) => steps.filter(step => stepDecision(step, { ...view(magic), ...over } as AccountView).run).map(step => step.text.split(' ')[0]);
+        const [farm, guild, quest] = ['scripts/aio-skiller.ts', 'scripts/route/guild-runes.ts', 'scripts/aio-quester.ts'];
+        expect(run({ coins: 1_598 })).toEqual([farm, guild, quest]);
+        expect(run({ coins: 8_000 })).toEqual([guild, quest]);
+        expect(run({ coins: 1_598, startedQuests: new Set(['between a rock...']) })).toEqual([quest]);
+        expect(run({ coins: 1_598, ownedIds: new Set([563]), ownedCounts: new Map([[563, 8]]) })).toEqual([quest]);
+    });
+
     test('a second entry into the last row goes on in the late quest and starts no step of the quests with points', () => {
         const late = LATE_QUEST_STEPS, texts = (...cuts: string[]) => cuts.flatMap(cut => late[cut]!.steps.map(step => step.text));
         for (const account of ['Haggisnt', 'HaggisNew', 'HardRockCafe']) {
