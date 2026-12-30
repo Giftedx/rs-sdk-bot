@@ -117,7 +117,8 @@ export interface DragonCamp {
     /** A dragon that another player also fights is a target: several players share the lair. */
     shared?: boolean;
     /** Take each item of a kill, and the ammunition on other tiles while the next dragon is away. */
-    lootAll?: { respawn: number };
+    /** `watch`: the tile to wait on for the next dragon, which comes `respawn` ticks after the kill. */
+    lootAll?: { respawn: number; watch: CampTile };
     potions?: readonly CampPotion[];
     /** True while the potions and the prayers of the camp stop almost all of the damage. The hitpoint floor of the
      *  session knows no antifire dose: without this it eats all the food at full hitpoints and then teleports.
@@ -138,6 +139,10 @@ export interface CampPotion {
 }
 
 const VIAL = 229;
+/** Ticks between the end of the search for ammunition and the next dragon. */
+const GATHER_MARGIN = 20;
+/** The camp drinks and prays from this many ticks before the next dragon. */
+const READY_TICKS = 5;
 /** The camp takes this long to turn its prayer on for a dragon that comes back. */
 const NEW_DRAGON_TICKS = 3;
 /** The most that one far breath takes with an antifire dose and without the prayer (king_black_dragon.rs2). */
@@ -234,12 +239,23 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         });
         const dragons = () => (st()?.nearbyNpcs ?? []).filter(n => n.id === camp.npc && n.hp !== 0);
         const attackOp = (n: typeof dragons extends () => (infer U)[] ? U : never) => n.optionsWithIndex.find(v => ATTACK_OP_RE.test(v.text))?.opIndex;
+        const stand = async (t: CampTile) => {
+            if (at(t)) return;
+            const p = me();
+            if (p && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= 2) {
+                await s.sdk.sendWalk(t.x, t.z);
+                if (await waitUntil(s, () => at(t) || !alive(), { timeoutTicks: 4 })) return;
+            }
+            await walkPath(await sessionWalker(sess), [{ ...t, tol: 0 }], { maxTicks: 40, stop: () => !alive() });
+        };
         const backToSafe = async () => {
             if (at(SAFE)) return;
-            strays++;
-            await walkPath(await sessionWalker(sess), [{ ...SAFE, tol: 0 }], { maxTicks: 40, stop: () => !alive() });
+            if (!camp.lootAll || !at(camp.lootAll.watch)) strays++;
+            await stand(SAFE);
             if (!at(SAFE)) throw Error('return to the safe tile failed');
         };
+        /** Ticks since the last kill, once it is time to be ready for the next dragon. */
+        const dragonDue = () => !!camp.lootAll && s.tick() - killedAt >= camp.lootAll.respawn - READY_TICKS;
         const eat = async (below: number) => {
             while (hp() < below && alive()) {
                 const food = inv().find(i => (CAMP_FOOD as readonly number[]).includes(i.id));
@@ -381,7 +397,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                     }
                     if (id !== ammo && held(id) > before) drops[id] = (drops[id] ?? 0) + held(id) - before;
                 }
-                if (camp.lootAll) await gatherAmmo(camp.lootAll.respawn);
+                if (camp.lootAll) await gatherAmmo(camp.lootAll.respawn - GATHER_MARGIN);
                 hides += Math.max(0, held(camp.hide) - hide0);
                 bones += Math.max(0, held(camp.bones) - bones0);
             } finally {
@@ -493,7 +509,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             }
             let idle = 0;
             while (!over() && kills < o.kills) {
-                await backToSafe();
+                if (camp.lootAll && !dragons().length) await stand(camp.lootAll.watch);
+                else await backToSafe();
                 if ((reason = retreat() ?? '')) break;
                 await eat(EAT_AT);
                 if (hp() < EAT_AT && !inv().some(i => (CAMP_FOOD as readonly number[]).includes(i.id))) {
@@ -517,8 +534,10 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 if (!target) {
                     // The next dragon breathes in the tick in which it comes into view: a dose that ended while it was
                     // away is due before that.
-                    if (dragons().length || (camp.lootAll && s.tick() - killedAt >= camp.lootAll.respawn)) await drinkDue();
-                    if (dragons().length) await guardBreath();
+                    if (dragons().length || dragonDue()) {
+                        await drinkDue();
+                        await guardBreath();
+                    }
                     await waitTicks(s, 1);
                     idle += 1;
                     if (idle >= 400) {
@@ -561,6 +580,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                         lastHit = s.tick();
                     }
                     if (retreat()) break;
+                    // The loop above then ends the camp.
+                    if (!quiver()) break;
                     if (hp() < EAT_AT) {
                         await eat(EAT_AT);
                         lastHit = s.tick() - REATTACK;
@@ -769,6 +790,9 @@ export const KING_BLACK_DRAGON = {
     // rs2b0t project (MIT) found the tile from the collision map. A test of this repository finds it again.
     safe: { x: 2717, z: 9801 } as CampTile,
     spawn: { x: 2716, z: 9817 } as CampTile,
+    // An NPC looks for a player only while a client shows it, so within 15 tiles (World.ts processWorld). The safe tile is
+    // 16 from the spawn: the dragon then walks at random until it comes into view. From here it attacks as it returns.
+    watch: { x: 2717, z: 9802 } as CampTile,
     respawn: 150,
 } as const;
 
@@ -823,7 +847,7 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
         prayFight: !shield,
         breath: KBD_FAR_BREATH,
         shared: true,
-        lootAll: { respawn: KING_BLACK_DRAGON.respawn - 20 },
+        lootAll: { respawn: KING_BLACK_DRAGON.respawn, watch: KING_BLACK_DRAGON.watch },
         potions: [
             { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS - ANTIFIRE_LEAD, needed: (_, since) => since >= ANTIFIRE_TICKS - ANTIFIRE_LEAD },
             { doses: KBD_ANTIPOISON, due: (_, _since, poisoned) => poisoned },
@@ -1223,7 +1247,7 @@ export async function runKbd(s: CombatSession, o: { cap: number; kills?: number;
     return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap: tripCap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
         cap: tripCap,
         stop: o.stop,
-        kit: kbdKit(env.ARROW ?? 'iron_arrow', Number(env.ARROWS ?? 500)),
+        kit: kbdKit(env.ARROW ?? 'iron_arrow', Number(env.ARROWS ?? 700)),
         prime: async () => {
             primed = await primeKbd(s);
         },

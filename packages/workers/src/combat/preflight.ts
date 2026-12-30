@@ -564,7 +564,7 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
         case 'kbd': {
             return [
                 { itemId: 861, itemName: 'Magic shortbow', required: 1 },
-                { itemId: 884, itemName: 'Iron arrow', required: 500 },
+                { itemId: 884, itemName: 'Iron arrow', required: 700 },
                 { itemId: 2452, itemName: 'Antifire potion(4)', required: 2 },
                 { itemId: 2434, itemName: 'Prayer potion(4)', required: 1 },
                 { itemId: 175, itemName: 'Antipoison(3)', required: 1 },

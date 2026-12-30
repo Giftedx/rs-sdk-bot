@@ -578,12 +578,15 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
 });
 
 /** One dragon at the bow camp. `arriveAt`: it comes into view at that tick, with the prayer off. `hurtAt`: one hit leaves
- *  49 hitpoints between two breaths. */
-const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: number } = {}) => {
+ *  49 hitpoints between two breaths. `diesAt`: the dragon dies then, and the next one attacks in the tick after a client
+ *  shows it: 150 ticks later, and only within 15 tiles of its spawn. */
+const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: number; diesAt?: number } = {}) => {
     // Values of the server: a button works in the tick after it goes out, and the dragon reads the prayer as it breathes.
     const PERIOD = 18;
     let tick = 0;
-    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0, landAt = -1;
+    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0, landAt = -1, secondAt = -1;
+    const ground: any[] = [];
+    const inSight = () => o.diesAt === undefined || tick < o.diesAt || secondAt >= 0;
     const hp = () => o.hurtAt !== undefined && tick >= o.hurtAt ? 49 : 99;
     const onTick = new Set<() => void>();
     const breaths: { tick: number; protectedNow: boolean }[] = [];
@@ -592,7 +595,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
     const inventory: any[] = [{ id: 2454, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }].map((i, slot) => ({ ...i, slot, optionsWithIndex: [{ text: i.id === 2454 ? 'Drink' : 'Use', opIndex: 1 }] }));
     const equipment: any[] = [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 500, slot: 13 }];
     const state = () => ({
-        tick, player, inventory, equipment, groundItems: [], nearbyPlayers: [], nearbyNpcs: player.worldZ > 9000 && tick >= (o.arriveAt ?? 0) ? [{ ...dragon }] : [],
+        tick, player, inventory, equipment, groundItems: ground, nearbyPlayers: [], nearbyNpcs: player.worldZ > 9000 && inSight() && tick >= (o.arriveAt ?? 0) ? [{ ...dragon }] : [],
         skills: [{ name: 'Hitpoints', level: hp(), baseLevel: 99, experience: 0 }, { name: 'Ranged', level: 99, baseLevel: 99, experience: xp }],
         prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: Array.from({ length: 15 }, (_, i) => i === 12 && praying) },
         autoRetaliateEnabled: false,
@@ -606,11 +609,12 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
             return { success: true };
         },
         sdk: Object.create({
-            getState: state, getInventory: () => inventory, getEquipment: () => equipment, getGroundItems: () => [],
+            getState: state, getInventory: () => inventory, getEquipment: () => equipment, getGroundItems: () => ground,
+            sendPickup: async () => { inventory.push({ ...ground.pop(), slot: inventory.length, optionsWithIndex: [] }); return { success: true }; },
             getSkill: (name: string) => ({ level: name === 'Hitpoints' ? hp() : 99, baseLevel: 99, name }), getSkillXp: () => xp,
             sendUseItem: async () => { inventory[0].id = 2456; return { success: true }; },
             sendTogglePrayer: async () => { queued = !queued; return { success: true }; },
-            sendCloseModal: async () => ({ success: true }), sendWalk: async () => ({ success: true }),
+            sendCloseModal: async () => ({ success: true }), sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
             sendInteractNpc: async () => { if (engaged < 0) engaged = tick; return { success: true }; },
         }),
     };
@@ -622,7 +626,12 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
         if (praying) onTicks++;
         // The floor of the session has its tick hook before the camp has one.
         if (plan && player.worldZ > 9000 && tick >= (o.arriveAt ?? 0) && !plan()) uncovered.push(tick);
-        if (engaged >= 0) {
+        if (o.diesAt !== undefined && tick === o.diesAt) ground.push({ id: 1747, x: 2717, z: 9805, count: 1 });
+        if (o.diesAt !== undefined && secondAt < 0 && tick >= o.diesAt + 150 && Math.max(Math.abs(player.worldX - 2716), Math.abs(player.worldZ - 9817)) <= 15) {
+            secondAt = tick;
+            engaged = tick - 4;
+        }
+        if (engaged >= 0 && inSight()) {
             const since = tick - engaged;
             if (since % 3 === 0) xp += 10;
             if (since % PERIOD === 5) breaths.push({ tick, protectedNow: praying });
@@ -635,7 +644,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
     const uncovered: number[] = [];
     s[Symbol.for('rs-sdk.hpFloor')] = { configure: (c: { plannedLowHp?: () => boolean }) => { plan = c.plannedLowHp; } };
     let running = true;
-    const run = runKbdCamp(s, { cap: 400, kills: 1, mates: new Set(), ...(o.dosedAt === undefined ? {} : { primed: { tick: o.dosedAt, potions: {} } }) }).finally(() => { running = false; });
+    const run = runKbdCamp(s, { cap: 400, kills: o.diesAt ? 2 : 1, mates: new Set(), ...(o.dosedAt === undefined ? {} : { primed: { tick: o.dosedAt, potions: {} } }) }).finally(() => { running = false; });
     // One tick at a time: the camp ends its work for a tick before the next one.
     while (running && tick < 600) {
         step();
@@ -643,7 +652,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
         await new Promise(r => setImmediate(r));
     }
     const r = await run;
-    return { r, uncovered, home: player.worldZ === 3424, plan: plan?.(), breaths, onTicks, period: PERIOD };
+    return { r, uncovered, home: player.worldZ === 3424, plan: plan?.(), breaths, onTicks, secondAt, period: PERIOD };
 };
 
 test('the bow camp prays on the ticks of the breath and not between them', async () => {
@@ -662,6 +671,15 @@ test('the floor eats no food as the next dragon comes into view', async () => {
 
 test('a dose that ends while the dragon is away is drunk before it comes back', async () => {
     expect((await playBowCamp({ arriveAt: 40, dosedAt: -570 })).uncovered).toEqual([]);
+});
+
+test('the camp waits where the next dragon attacks at its respawn, and prays at that first breath', async () => {
+    const { r, uncovered, breaths, secondAt } = await playBowCamp({ diesAt: 100 });
+    expect(r.kills).toBe(1);
+    expect(secondAt).toBe(250);
+    expect(breaths.find(b => b.tick > 100)).toEqual({ tick: 251, protectedNow: true });
+    expect(breaths.filter(b => !b.protectedNow)).toEqual([]);
+    expect(uncovered).toEqual([]);
 });
 
 test('below half of the hitpoints the camp teleports itself and the floor stands back', async () => {
