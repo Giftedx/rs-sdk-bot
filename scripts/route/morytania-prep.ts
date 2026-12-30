@@ -186,6 +186,7 @@ export async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): 
     const wornIds = s.sdk.getEquipment().map(e => e.id);
     const count = (id: number) => held(s, id);
     // A fight on the way can put the staff back into the pack, and the worn staff was the fire rune of the plan.
+    // Bench: extra:morytania-exit-staff-in-pack.
     let staff;
     if (!canCastMorytaniaTeleport(leg, magic, count, wornIds)) {
         staff = s.sdk.getInventory().find(i => i.id === STAFF_OF_FIRE);
