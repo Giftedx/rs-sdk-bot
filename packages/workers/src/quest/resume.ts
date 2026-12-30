@@ -1353,9 +1353,9 @@ export function fishingcompoFrom(stage: number): number | undefined {
 /** The ground of the contest, from Morris's gate at 2642,3442 to the pipes. */
 export const inFishingContest = (here: { x: number; z: number; level: number }): boolean =>
     here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
-const RED_VINE_WORM = 25, GIANT_CARP = 338;
+const RED_VINE_WORM = 25, RAW_GIANT_CARP = 338;
 /** The worm that catches the giant carp, or the carp. */
-export const contestCatch = (held: (id: number) => number): number[] => [RED_VINE_WORM, GIANT_CARP].filter((id) => held(id) > 0);
+export const contestCatch = (held: (id: number) => number): number[] => [RED_VINE_WORM, RAW_GIANT_CARP].filter((id) => held(id) > 0);
 /**
  * A stop inside the contest goes on where it stands. The run needs the rod, and the vine worm or the giant carp that it
  * caught; before the entry it also needs the garlic and Bonzo's fee.
