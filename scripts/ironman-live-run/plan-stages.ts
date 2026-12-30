@@ -272,6 +272,27 @@ export function laterIronBars(row: string, order: readonly string[], cuts: reado
     });
     return IRON_BAR_QUESTS.filter(q => !done?.has(q.quest.toLowerCase()) && texts.some(t => q.step.test(t))).reduce((n, q) => n + q.bars, 0);
 }
+/** The herbs that a quest takes from the bank, by the worker of its step and by clean id. An account without them hunts druids
+ *  for them: 300 to 1,400 ticks for the tea of One Small Favour. */
+const HERB_QUESTS: readonly { step: RegExp; herbs: Readonly<Record<number, number>> }[] = [
+    { step: / itwatchtower\b/, herbs: { 249: 1 } },
+    { step: / sweep eadgar\b/, herbs: { 257: 1 } },
+    { step: / legends solo\b/, herbs: { 257: 1 } },
+    { step: /\/quest-favour\.ts\b/, herbs: { 249: 2, 251: 1, 255: 1 } },
+];
+/** The herbs that `row` and the rows after it in the order take, as HERB_RESERVE (herblore-recipes.ts). Empty without such a quest. */
+export function laterQuestHerbs(row: string, order: readonly string[], cuts: readonly string[] = []): string {
+    const at = order.indexOf(row), others = cuts.filter(cut => cut !== 'quest-herbs');
+    const texts = at < 0 ? [] : order.slice(at).flatMap(id => {
+        const spec = planRowSpec(id, order, others);
+        return spec && 'steps' in spec ? spec.steps.map(s => s.text) : [];
+    });
+    const need: Record<number, number> = {};
+    for (const q of HERB_QUESTS) if (texts.some(t => q.step.test(t))) for (const [id, n] of Object.entries(q.herbs)) need[Number(id)] = (need[Number(id)] ?? 0) + n;
+    return Object.entries(need).map(([id, n]) => `${id}:${n}`).join(',');
+}
+/** The hunts for another drop whose kills also drop herbs: the druids of Heroes' Quest, the hobgoblins of Temple of Ikov and the blue dragons. */
+const HERB_HUNTS = /^scripts\/(route\/hero-prep\.ts|aio-quester\.ts hero|route\/frem-ikov-misc-prep\.ts ikov|route\/ranged-dragons\.ts)(?= |$)/;
 // Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
 const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
@@ -2475,6 +2496,10 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         spec = { ...spec, steps: spec.steps.map(s => (s.text.includes(' FISH_KIT_ONLY=') ? { ...s, runesNeeded: earlyRunesNeeded(order) } : s)) };
     if (row === 'imp-catcher' && order[order.indexOf(row) - 1] === 'lundail-runes' && order.slice(0, order.indexOf(row)).includes('thieve-knights') && cuts.includes('tutab-laws') && order.indexOf('monkey-madness') > order.indexOf(row))
         spec = { ...spec, steps: spec.steps.map((s, i) => (i ? s : { ...s, coinsAhead: EARLY_ROW_COINS })) };
+    if (cuts.includes('quest-herbs') && spec.steps.some(s => HERB_HUNTS.test(s.text))) {
+        const herbs = laterQuestHerbs(row, order, cuts);
+        if (herbs) spec = { ...spec, steps: spec.steps.map(s => (HERB_HUNTS.test(s.text) ? { ...s, text: `${s.text} HERB_RESERVE=${herbs}` } : s)) };
+    }
     const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
     if (ends.length && row === lastRowOf(order, cuts)) {
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.

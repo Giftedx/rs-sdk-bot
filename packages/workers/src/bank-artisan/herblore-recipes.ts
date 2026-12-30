@@ -46,6 +46,28 @@ export function spareHerbLoot(o: { herblore: number; freeSlots: number; reserved
     return o.herblore < 99 && o.freeSlots > o.reservedSlots ? HERB_CLEAN_SPECS.map(h => h.dirty) : [];
 }
 
+/** Herbs that a later quest takes, by clean id. HERB_RESERVE=<clean id>:<count>,... keeps them: herb-druids beside
+ * its Tarromin, and the hunts of the earlier rows pick them up where they fall. */
+export function parseHerbReserve(value: string | undefined): ReadonlyMap<number, number> {
+    const out = new Map<number, number>();
+    for (const part of value ? value.split(',') : []) {
+        const m = /^(\d+):(\d+)$/.exec(part);
+        if (!m || !HERB_CLEAN_SPECS.some(h => h.clean === Number(m[1]))) throw Error(`invalid HERB_RESERVE ${value}`);
+        out.set(Number(m[1]), Number(m[2]));
+    }
+    return out;
+}
+// Read at each use: a host gives each bot its own process.env, but loads this module once for all of them.
+export const herbReserve = () => parseHerbReserve(process.env.HERB_RESERVE);
+/** The reserved herbs, clean or not, that `counts` does not hold yet. */
+export function herbReserveShort(counts: (id: number) => number, reserve = herbReserve()): Map<number, number> {
+    return new Map([...reserve].map(([clean, want]) => [clean, Math.max(0, want - counts(clean) - (counts(HERB_CLEAN_SPECS.find(h => h.clean === clean)!.dirty)))]));
+}
+
+/** The unidentified herbs that a hunt for another drop picks up for the later quests of HERB_RESERVE: each one that `counts` still lacks. */
+export const reservedHerbLoot = (counts: (id: number) => number, reserve = herbReserve()): number[] =>
+    [...herbReserveShort(counts, reserve)].filter(([, short]) => short > 0).map(([clean]) => HERB_CLEAN_SPECS.find(h => h.clean === clean)!.dirty);
+
 // Potion mixing XP on the 25x server (brew_potion.struct brew_potion_exp * 2.5).
 export const BREW_XP_25X: Readonly<Record<string, number>> = {
     attack: 625,

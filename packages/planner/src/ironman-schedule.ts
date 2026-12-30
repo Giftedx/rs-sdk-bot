@@ -1790,6 +1790,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'ecto-bones': { rows: { 'qp-morytania-chain': row => work(ECTO_TICKS)(moreXp('prayer', ECTO_PRAYER_XP)(row)) } },
     // Three baby dragons give the Ranged XP after the bones of the camp (extra:ranged-dragons-whole-babies).
     'camp-babies': {},
+    // The hunts pick up the herbs that a later quest of the order takes (HERB_RESERVE). It changes no kill and no travel.
+    'quest-herbs': {},
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The nails and the axe from the mine under the Grand Tree in place of the Mining Guild.
