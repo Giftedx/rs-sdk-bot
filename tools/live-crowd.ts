@@ -161,15 +161,27 @@ export function crowdOf(sums: CrowdSums, minFights = 5): Crowd {
     return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks), stock: stockOf(sums.stock) };
 }
 
+/** The start of each gzip member that tick-record.ts writes: no flags and no time. */
+const MEMBER = Buffer.from('1f8b080000000000', 'hex');
+/** The lines of a tick record. */
 export function* linesOf(file: string): Generator<string> {
-    // The last member of a record that still grows can be torn.
-    const raw = gunzipSync(readFileSync(file), { finishFlush: constants.Z_SYNC_FLUSH });
-    for (let from = 0; from < raw.length;) {
-        let to = raw.indexOf(10, from);
-        if (to < 0) to = raw.length;
-        yield raw.toString('latin1', from, to);
-        from = to + 1;
+    // A record is a row of gzip members of 256 KB (tick-record.ts). One long record holds over 1 GB of text, so one
+    // member at a time is unpacked. The last member of a record that still grows can be torn.
+    const packed = readFileSync(file);
+    let rest = '';
+    for (let at = 0; at < packed.length;) {
+        const next = packed.indexOf(MEMBER, at + 1), end = next < 0 ? packed.length : next;
+        const raw = gunzipSync(packed.subarray(at, end), { finishFlush: constants.Z_SYNC_FLUSH });
+        at = end;
+        let from = 0;
+        for (let to = raw.indexOf(10); to >= 0; to = raw.indexOf(10, from)) {
+            yield rest + raw.toString('latin1', from, to);
+            rest = '';
+            from = to + 1;
+        }
+        rest += raw.toString('latin1', from);
     }
+    if (rest) yield rest;
 }
 
 if (import.meta.main) {
