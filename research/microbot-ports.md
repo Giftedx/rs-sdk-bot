@@ -54,7 +54,7 @@ New workers have source/unit proof unless a separate native receipt qualifies th
 | Progressive production | progressive production (`scripts/microbot-production-progressive.ts`) | Native bow/staff/glass tiers and full owned ingredient bread/stew/cake preparation; reselect after finite batches without lower-stock fallback. Native boundary checks remain pending |
 | Firemaking | firemaking (`packages/workers/src/bank-artisan/firemaking.ts`) | Six native log families, tier reselection and explicit log-count burning at level99; bank/refill and exact burn receipts |
 | GE regular fires | GE firemaking (`scripts/microbot-ge-firemaking.ts`) | Native GE-area bank, finite ordinary burning and refills reuse the firemaking worker; three Native CLI cases pass. Modern bonfire feeding has no matching native handler |
-| KBD | KBD (`scripts/microbot-b-kbd.ts`) | Bank-owned kit, Wilderness ladder/lever entry, bounded encounter, gear/potion/prayer policy, attributed drops, legal escape and loot banking |
+| KBD | `runKbd` in `packages/workers/src/combat/boss-minigame.ts` | Bank-owned kit, Wilderness ladder/lever entry, a stay of several kills from a safe tile, or one kill with a sword (`STYLE=melee`), gear/potion/prayer policy, attributed drops, legal escape and loot banking |
 | Furnace jewellery | jewellery (`packages/workers/src/bank-artisan/crafting.ts`) | All 23 native gold/perfect-gold/silver recipes and native menu/asset receipts |
 | Cooking | cooking (`packages/workers/src/bank-artisan/cooking.ts`) | Native useful cooking table, heat restrictions, cooked/burnt accounting and containers |
 | Legacy Trawler | Trawler (`scripts/microbot-trawler-trip.ts`) | Owned bank kit, boarding, complete legacy trip, repair/bail transitions, catch recovery and bank return |
@@ -225,7 +225,7 @@ The blue dragon route passes a full Falador bank-owned trip through the dusty-ke
 It gains 432 saved Ranged XP, spends 57 bolts and banks bones, one blue hide and 440 coins, with final HP94 and exact asset totals.
 Evidence: the blue case in `.practice/microbot-ports/combat-native-final-13-merged-1793596619335/result.json`, `independent-audit.json` and `runtime-source-check.json`; all 11,370 recorded dependencies remain unchanged. Refill repeats, other players and live release remain unqualified.
 
-The KBD rune-sword route passes the full owned bank kit, Wilderness entry, kill, loot, Varrock escape and bank return.
+The KBD rune-sword route (`STYLE=melee`) passes the full owned bank kit, Wilderness entry, kill, loot, Varrock escape and bank return.
 Saved gains are 972 Attack XP, 322.1 Hitpoints XP and 35 teleport Magic XP. It banks bones, black hide and seven Death runes, consumes two sharks including the return route, and finishes with HP71 and an empty pack.
 Potion containers, gear, runes and all assets reconcile. The account logs out.
 Evidence: the KBD case in `.practice/microbot-ports/combat-native-final-13-merged-1793596619335/result.json`, `independent-audit.json` and `runtime-source-check.json`; all 11,370 recorded dependencies remain unchanged.
