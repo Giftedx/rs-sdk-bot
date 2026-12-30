@@ -2577,15 +2577,16 @@ export const WATERFALL_COMPLETE = 10;
 export const leavesFallsAfterQuest = (slug: string, complete: boolean, here: { x: number; z: number } | undefined): boolean =>
     slug === 'waterfall' && complete && !!here && inTiles(here, [2550, 9855, 2610, 9925]);
 
-export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
+export type WaterfallWayOn = 'book' | 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
 /**
- * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
+ * Where a started quest goes on, from %waterfall_quest (1 Almera, 2 Hudon, 3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
  * 8 the floor raised), the tile and the items. The ledge door asks for the amulet at every stage, and the statue took it
  * at 8. The chest of the tomb gives another one, the coffin another urn, and Golrie another pebble
  * (quest_waterfall.rs2, golrie.rs2 test only the pack).
  */
 export function waterfallWayOn(stage: number | undefined, at: { x: number; z: number } | undefined, held: (id: number) => number): WaterfallWayOn | undefined {
-    if (stage === undefined || stage < 3) return undefined;
+    if (stage === undefined || stage < 2) return undefined;
+    if (stage === 2) return 'book';
     if (at && stage === 6 && inTiles(at, WATERFALL_PUZZLE_ROOM)) return 'puzzle';
     if (at && stage === 8 && inTiles(at, WATERFALL_RAISED_ROOM)) return 'raised';
     if (held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return 'ledge';
@@ -2770,7 +2771,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             if (/I found a Chalice within Baxtorian Falls/i.test(text)) return 6;
             if (/used it to enter Baxtorian Falls/i.test(text)) return 5;
             if (/I have managed to enter the tomb of Glarial/i.test(text)) return 4;
-            return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
+            if (/Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text)) return 3;
+            if (/I found Hudon a short raft ride/i.test(text)) return 2;
+            return /I spoke to Almera in a house/i.test(text) ? 1 : undefined;
         },
         start: (_stage, _held, here) => here,
         held: stage => [...(stage === 8 ? [] : [WATERFALL_AMULET]), WATERFALL_URN, WATERFALL_PEBBLE, WATERFALL_KEY],

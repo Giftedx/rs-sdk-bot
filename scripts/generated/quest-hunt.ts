@@ -96,14 +96,17 @@ try {
         await q.step('read message', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.message)!, optionIndex: 1, reason: 'SDK' }), () => q.sawText(/white knights/i) || (q.st()?.interface?.isOpen ?? false), 4, 3);
         if (q.st()?.interface?.isOpen) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     };
+    const CLOSING = /ok thanks, i'll go and get it/i;
     let stage: 'start' | 'rum' | 'chest' | 'dig' = 'start';
     const dsStarted = questFlags((q.s as any).client)?.find(f => /^dragon slayer$/i.test(f.name))?.state === 'started';
     if (questFlags((q.s as any).client)?.find(f => /^pirate's treasure$/i.test(f.name))?.state === 'started') {
         if (q.has(ITEM.message)) stage = 'dig';
         else if (q.has(ITEM.key)) stage = 'chest';
         else {
-            await q.talk('redbeard resume', /^redbeard frank$/i, [], () => q.has(ITEM.key) || q.sawText(/brought some rum|still have to finish/i), REDBEARD, 40, true);
-            await q.converse([], () => !q.dialogOpen(), 10);
+            // With the rum in the pack Frank takes it here and asks the closing choice (redbeard_frank.rs2 [label,redbeard_hand_rum]).
+            // Bench: extra:sweep-hunt-resume-rum.
+            await q.talk('redbeard resume', /^redbeard frank$/i, [CLOSING], () => q.has(ITEM.key) || q.sawText(/brought some rum|still have to finish/i), REDBEARD, 40, true);
+            await q.converse([CLOSING], () => !q.dialogOpen(), 10);
             stage = q.has(ITEM.key) ? 'chest' : 'rum';
         }
         console.log(`NOTE pirate's treasure resumed at ${stage}: rum ${q.has(ITEM.rum)}, key ${q.has(ITEM.key)}, message ${q.has(ITEM.message)}`);
@@ -204,7 +207,7 @@ try {
             await q.openDoor('Wydin north door', 3013, 3210);
             await q.dash('leave Wydin', 3013, 3211, 0, 6);
         }
-        await q.talk('redbeard 2', /^redbeard frank$/i, [/ok thanks, i'll go and get it/i], () => q.has(ITEM.key) && q.sawText(/with any luck his treasure/i), REDBEARD, 60, true);
+        await q.talk('redbeard 2', /^redbeard frank$/i, [CLOSING], () => q.has(ITEM.key) && q.sawText(/with any luck his treasure/i), REDBEARD, 60, true);
         q.milestone(2);
     }
 
