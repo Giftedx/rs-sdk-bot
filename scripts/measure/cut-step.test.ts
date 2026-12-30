@@ -10,6 +10,9 @@ test('a step cut takes a tick and a step text, and runs a bench account in locks
     expect(parseStepCut(['aiob_7', '250', step], bench)).toMatchObject({ account: 'aiob_7', tick: 250, first: false,
         step: { script: 'scripts/route/steel-nails.ts', args: ['12', 'GUILD_COAL=1'], env: {} } });
     expect(parseStepCut(['aiob_7', '250', step, '--first-entry'], bench).first).toBe(true);
+    expect(parseStepCut(['aiob_7', 'ground:1591', step], bench)).toMatchObject({ tick: 0, drop: 1591 });
+    expect(parseStepCut(['aiob_7', 'waits', step], bench)).not.toHaveProperty('drop');
+    expect(() => parseStepCut(['aiob_7', 'ground:', step], bench)).toThrow('tick');
     expect(() => parseStepCut(['HaggisNew', '250', step], bench)).toThrow('lockstep bench account');
     expect(() => parseStepCut(['aiob_7', '250', step], {})).toThrow('lockstep bench account');
     expect(() => parseStepCut(['aiob_7', '0', step], bench)).toThrow('tick');
