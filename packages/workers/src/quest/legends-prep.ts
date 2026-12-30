@@ -1624,7 +1624,31 @@ export const shiloGemRivalError = (players: readonly string[], knifeKit: boolean
     `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS[knifeKit ? 'kit' : 'noKit'])} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 
 /** The most relogs of one mining visit: 7 rocks a round and one ruby in 26 gems leave 1 visit in 300 without it. */
-const SHILO_GEM_MAX_RELOGS = 20;
+export const SHILO_GEM_MAX_RELOGS = 20;
+/**
+ * The ticks without a gem after which a visit that has no relog left ends. Other players leave a rock now and then, so the
+ * mining goes on logged in until then. It stays below the stall limit of the quests (450), which ends the step for good.
+ */
+export const SHILO_GEM_DRY_TICKS = 380;
+/** The visits in a row without one gem after which the rocks no longer count as a source. */
+export const SHILO_GEM_EMPTY_VISITS = 6;
+/** The visits in a row without a gem and with nobody in view, by account. A mined gem ends the count. */
+const emptyGemVisits = new Map<string, number>();
+
+/** Whether each missing gem can come from the Ardougne Gem Merchant. No shop sells an opal, a jade or a topaz. */
+export const shiloGemsBuyable = (missing: readonly number[], soldOut: (cutId: number) => boolean): boolean =>
+    missing.every((id) => LEGENDS_ARDY_GEM_SHOP_ITEMS.some((g) => g.cutId === id) && !soldOut(id));
+
+/**
+ * The failure that ends a visit to empty rocks with nobody in view: other players take them between two looks. The runner
+ * waits logged out, and the quest starts again as after a lost race. After SHILO_GEM_EMPTY_VISITS visits the next start
+ * buys the gems (gemsBeforeBowl). When no shop has them, the result asks for no wait and names the cause.
+ */
+export function shiloGemsEmptyError(visits: number, missing: readonly number[], buyable: boolean): string {
+    const why = `legends-prep shilo gem rocks empty in ${visits} visits with no player in view, missing gems ${missing.join(',')}`;
+    if (visits > SHILO_GEM_EMPTY_VISITS || (visits === SHILO_GEM_EMPTY_VISITS && !buyable)) return `${why}, and no shop to buy them. Wait logged out, then give the job a new repair mark (--retry-repeat): the count starts again with the runner`;
+    return `${why} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS.noKit)} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
+}
 
 /**
  * Mines and cuts the missing gems. With no other player at the site, each wait for the 7 rocks is logged out (relogWait of
@@ -1702,7 +1726,7 @@ export async function mineAndCutShiloGems(
         if (calm || gemsHeld()) await cutPresent();
         if (missingCutIds.every((id) => q.has(id))) break;
         const xpNow = q.s.sdk.getSkillXp?.('mining') ?? 0;
-        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); gems++; }
+        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); gems++; emptyGemVisits.delete(q.s.name); }
         const race = { knifeKit: Boolean(findKnifeResetLog(q.inv(), fletchLevel)), dry: q.s.tick() - gemTick, elapsed: q.s.tick() - siteTick, gems };
         if (!rocksUp() && shiloGemsLeave(race)) {
             const others = rivals();
@@ -1716,6 +1740,12 @@ export async function mineAndCutShiloGems(
             relogged = await q.relogWait?.('shilo gem rocks', SHILO_GEM_OFFLINE_TICKS.kit + RESPAWN_MARGIN_TICKS) ?? false;
             if (relogged) break;
             canRelog = false;
+        }
+        if (!rocksUp() && !rivals().length && race.dry >= SHILO_GEM_DRY_TICKS) {
+            const visits = (emptyGemVisits.get(q.s.name) ?? 0) + 1, left = missingCutIds.filter((id) => !q.has(id));
+            emptyGemVisits.set(q.s.name, visits);
+            console.log(`LEGENDS_GEM_EMPTY ${JSON.stringify({ visits, relogs, dry: race.dry, missing: left })}`);
+            await q.fail(shiloGemsEmptyError(visits, left, shiloGemsBuyable(left, gemSoldOut(q))));
         }
         if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
@@ -2789,13 +2819,16 @@ async function gemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     const onKaramja = () => x(q) >= 2740 && z(q) < 3240;
     // The way to Ardougne can leave only the two laws of the rune wall, so the ways to the shop and to Shilo keep them.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
-    if (q.has(ruby) && onKaramja()) return;
+    const rocksEmpty = (emptyGemVisits.get(q.s.name) ?? 0) >= SHILO_GEM_EMPTY_VISITS;
+    if (q.has(ruby) && onKaramja() && !rocksEmpty) return;
     await openBankChecked(q, 'gem shop bank');
     await depositAllExcept(q, new Set());
     const bank = bankCounts(q.s);
     const shop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
-    const buy = shop.specs.some((s) => s.id === ruby);
+    const missing = LEGENDS_GEM_PAIRS.filter(([cut, uncut]) => !(bank[cut] ?? 0) && !(bank[uncut] ?? 0)).map(([cut]) => cut);
+    const buy = shop.specs.some((s) => s.id === ruby)
+        || (rocksEmpty && missing.length > 0 && missing.every((id) => shop.specs.some((s) => s.id === id)));
     if (!buy && onKaramja()) return;
     // The fares to Shilo leave with the coins of the shop, as in soloSwapB.
     await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
