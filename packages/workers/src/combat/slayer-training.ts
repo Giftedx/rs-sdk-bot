@@ -672,7 +672,8 @@ export function readSlayerTask(text: string): Task | 'unassigned' | 'open' | und
     const first = /start you off hunting ([a-z ]+), you'll need to kill (\d+) of them/.exec(line);
     const next = /your new task is to kill (\d+) ([a-z ]+)\./.exec(line);
     const resume = /currently assigned to kill ([a-z ]+); only (\d+) more to go/.exec(line);
-    const name = first?.[1] ?? next?.[2] ?? resume?.[1];
+    // The pinned server says "Moss Giant", and an open upstream change says "Moss Giants".
+    const name = (first?.[1] ?? next?.[2] ?? resume?.[1])?.replace(/^moss giants$/, 'moss giant');
     if (!name) return;
     const left = Number(first?.[2] ?? next?.[1] ?? resume?.[2]);
     if ((!Object.hasOwn(ALL_SLAYER_CAMPS, name) && !SKIPPABLE_SLAYER_TASKS.has(name)) || !Number.isSafeInteger(left) || left < 1) {
