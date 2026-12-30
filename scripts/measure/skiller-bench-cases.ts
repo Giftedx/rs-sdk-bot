@@ -1885,7 +1885,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // 40 fire giants with 62 Hitpoints, two salmon and no fish in the bank: the account leaves for Alfonse in Brimhaven before
     // the HP floor takes the session, and goes on with the same task.
     { key: 'extra:slayer-fire-giants-dry', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['50', 'CAP=6000'], timeoutMs: 180_000, bankSeen: true,
+      scriptArgs: ['62', 'CAP=9000'], timeoutMs: 180_000, bankSeen: true,
       pass: (s: string) => ok(s) && /^SLAYER_FOOD_TRIP /m.test(s) && /^SLAYER_MEALS \{"bought":6,/m.test(s) && (s.match(/SLAYER_TASK_START \{"task":"fire giants"/g) ?? []).length >= 2,
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2575, z: 9863, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 41 }, current: { Hitpoints: 62 },

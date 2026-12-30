@@ -2653,12 +2653,13 @@ const FIRE_GIANT_EAT_HP = 60;
 
 /**
  * The account leaves its camp for food: it holds none, and the next hit starts the escape of the HP floor. After an altar
- * trip it stands outside the camp already, so it goes for food below 70 % of the Hitpoints. The dagannoths and the cave
- * crawlers have food rules of their own.
+ * trip from the fire giants it stands outside the camp already. Then it goes when the rest of the task would end under the
+ * line of two giants (44): they take 0.5 Hitpoints a kill more than come back in the same ticks. The trip to Alfonse costs
+ * about 300 ticks. The dagannoths and the cave crawlers have food rules of their own.
  */
-export const slayerFoodTripDue = (name: string, p: { hp: number; maxHp: number } | null | undefined, pack: Stock, floor: number, outside: boolean): boolean =>
+export const slayerFoodTripDue = (name: string, left: number, p: { hp: number; maxHp: number } | null | undefined, pack: Stock, floor: number, outside: boolean): boolean =>
     !!p && name !== 'dagannoth' && name !== 'cave crawlers' && countById(pack, PLAIN_FOOD) === 0
-        && (p.hp <= floor || outside && p.hp < 0.7 * p.maxHp);
+        && (p.hp <= floor || outside && name === 'fire giants' && p.hp - 0.5 * left < 44);
 
 /**
  * The Prayer points that the protection needs for the rest of a task, with a fifth on top and the points for the way out.
@@ -2859,7 +2860,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             else if (waterfall) eater.eatAtHp = FIRE_GIANT_EAT_HP;
             const foodTrip = (outside: boolean) => {
                 const p = s.sdk.getState()?.player;
-                if (!slayerFoodTripDue(task.name, p, s.sdk.getInventory(), hpFloorOf(s)?.line().floor ?? 0, outside)) return false;
+                if (!slayerFoodTripDue(task.name, task.left - credited, p, s.sdk.getInventory(), hpFloorOf(s)?.line().floor ?? 0, outside)) return false;
                 console.log('SLAYER_FOOD_TRIP ' + JSON.stringify({ hp: p?.hp, floor: hpFloorOf(s)?.line().floor, outside, kills: credited, left: task.left - credited }));
                 crowd.food = true;
                 return true;
