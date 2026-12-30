@@ -17,6 +17,8 @@ export interface Tape {
     /** Ticks. */
     readonly n: number;
     readonly p: readonly TapePlayer[]; readonly f: readonly TapeFight[];
+    /** The hour (UTC) of a tape from the world feed. The crowd of a place changes with the hour. */
+    readonly h?: number;
 }
 export interface Place { readonly x: number; readonly z: number; readonly level: number }
 
