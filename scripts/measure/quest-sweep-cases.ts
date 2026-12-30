@@ -3337,6 +3337,36 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[2]!, key: 'extra:favour-lights-no-coins', so
   presetConfig: { ...FAVOUR_CASES[2]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 75, Crafting: 25 },
     varps: { ...FAVOUR_CASES[2]!.presetConfig!.varps, 417: 1 << 9 },
     inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...[1755, 4425, 2353, 2349, 2351].map(id => ({ id, count: 1 }))] } });
+// The coin farm after a death banked a full pack with the items of the quest, and their owners give no second one: the scroll and
+// the tincture, and the chicken cages.
+FAVOUR_CASES.push(...([['extra:favour-goods-banked', 3, 150, [2349, 2351, 2347, 1931], [[4428, 1], [4416, 1]]],
+  ['extra:favour-cages-banked', 6, 250, [], [[4443, 5]]]] as const).map(([key, base, stage, held, goods]) => ({
+  ...FAVOUR_CASES[base]!, key, bankSeen: true, solo: true,
+  pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s) && /"label":"favour own goods"/.test(s)
+    && !/^FAVOUR_LOST/m.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[base]!.presetConfig!, varps: { ...FAVOUR_CASES[base]!.presetConfig!.varps, 416: stage },
+    inventory: [...FAVOUR_LIVE.runes, ...held.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...goods.map(([id, count]) => ({ id, count }))] },
+} as BenchCase)));
+// The bank was not seen, so the stop for the pigeon cages finds the chicken cages, and nobody has to be paid.
+FAVOUR_CASES.push({ ...FAVOUR_CASES[6]!, key: 'extra:favour-cages-unseen', solo: true,
+  pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":250,/m.test(s) && !/PICKPOCKET_RECEIPT|"label":"favour coins"/.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[6]!.presetConfig!, varps: { ...FAVOUR_CASES[6]!.presetConfig!.varps, 416: 250 },
+    inventory: FAVOUR_LIVE.runes.filter(i => i.id !== 995), bank: [...FAVOUR_LIVE.bank, { id: 4443, count: 5 }] } });
+// A death took the item and the coins: its owner sells another one, paid by the bank (-bank) or by the knights of Ardougne.
+const FAVOUR_KIT = [425, 425, 425, 425, 425, 1931, 2353, 2349, 2351, 2347], FAVOUR_LIT = 510 | (1 << 25), FAVOUR_VANE = FAVOUR_LIT | (7 << 20);
+FAVOUR_CASES.push(...([
+  ['old-mattress', 130, FAVOUR_LIT, FAVOUR_KIT, 4425], ['mattress', 135, FAVOUR_LIT, FAVOUR_KIT, 4426],
+  ['vane-part', 180, FAVOUR_LIT, [...FAVOUR_KIT, 4429, 4431], 0], ['vane-parts-2', 180, FAVOUR_LIT, [...FAVOUR_KIT, 4429], 0], ['vane-parts-3', 180, FAVOUR_LIT, FAVOUR_KIT, 0],
+  ['clay', 235, FAVOUR_VANE, [4416, 425, 425, 425, 425, 425], 0], ['salts', 240, FAVOUR_VANE, [4416, 1931, 425, 425, 425, 425, 425], 4442], ['mahogany', 275, FAVOUR_VANE, [], 4445],
+] as const).flatMap(([name, stage, multi, held, item]) => ['bank', 'knights'].map(payer => ({
+  ...FAVOUR_CASES[3]!, key: `extra:favour-lost-${name}-${payer}`, bankSeen: true, solo: true,
+  pass: (s: string) => ok(s) && new RegExp(`^FAVOUR_START .*"stage":${stage},`, 'm').test(s) && (!item || new RegExp(`^FAVOUR_LOST .*"item":${item},`, 'm').test(s))
+    && /^PICKPOCKET_RECEIPT .*"effect":"success"/m.test(s) === (payer === 'knights') && /^FAVOUR_LAMPS .*"left":0/m.test(s),
+  presetConfig: { ...FAVOUR_CASES[3]!.presetConfig!, varps: { ...FAVOUR_CASES[3]!.presetConfig!.varps, 416: stage, 417: multi },
+    inventory: [...FAVOUR_LIVE.runes.filter(i => i.id !== 995), ...held.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...(payer === 'bank' ? [{ id: 995, count: 1500 }] : [])] },
+} as BenchCase))));
 // The fight with the Slagilith without prayer points or a meal: the whole quest, the state in which a lost fight ends (Varrock,
 // 22 hitpoints, the scroll in the pack), a fight that starts unready, so the account leaves it and comes back, and the gang.
 const FAVOUR_HURT_PACK = [2347, 4428, 424, 2349, 1231, 2351, 1931, 425, 4416, 424, 424, 2353, 424].map(id => ({ id, count: 1 }))
