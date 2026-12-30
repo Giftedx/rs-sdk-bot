@@ -732,6 +732,7 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         if (duels === 1 || duels === 25 || (last && !cuts.some(c => c.startsWith('last')))) cutSpecialist(`${duels === 1 ? 'first' : last ? 'last' : 'middle'}:duel${duels}`);
     };
     let stopWait = -1;
+    let tankReturns = 0;
     let loggedOut = false;
     let started = false;
     const onLine = (line: string) => {
@@ -757,7 +758,7 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
     const specialist = () => start(bot, 'scripts/strength-specialist.ts', [], specEnv, 'SPEC ', onLine, gate?.env);
     try {
         rmSync(stopFile, { force: true });
-        for (const j of jobs) start(j.account, j.script, j.args, j.env, `${j.account.slice(-1).toUpperCase()} `);
+        for (const j of jobs) start(j.account, j.script, j.args, j.env, `${j.account.slice(-1).toUpperCase()} `, line => { if (j.account === tanks[POTION_TANK] && /^TANK_RELOG /.test(line)) tankReturns++; });
         const code = await specialist().exited;
         await Bun.sleep(1_000);
         const save = readPracticeSave(playerSavePath(bot));
@@ -766,10 +767,10 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         // The tanks leave by themselves when the specialist is gone (DUEL_ABSENT_LIMIT).
         if (variant === 'route') await Promise.race([Promise.all(tanks.map(t => procs.get(t)!.exited)), Bun.sleep(60_000)]);
         const left = tanks.filter(t => procs.get(t)!.exitCode === 0).length;
-        const good = variant === 'stop' ? loggedOut && stopWait >= 0 : code === 0 && (variant !== 'cut-specialist' || (cuts.length === 5 && returns === 5));
+        const good = variant === 'stop' ? loggedOut && stopWait >= 0 : code === 0 && (variant !== 'cut-specialist' || (cuts.length === 5 && returns === 5)) && (variant !== 'cut-tank' || tankReturns === 1);
         // The bench wants one confirmed logout of the case's own account.
         if (loggedOut) console.log('LOGOUT logged-out');
-        console.log(`RESULT ${good ? 'ok' : 'fail'} ${['Strength', 'Defence', 'Hitpoints'].map(board).join(' ')} ticks=${meta?.levelPlaytime?.[SKILLS.indexOf('Hitpoints')] ?? 0} event=${event || 'none'}${stopWait >= 0 ? ` stopWait=${stopWait}` : ''} code=${code} loggedOut=${loggedOut} tanksLeft=${left}`);
+        console.log(`RESULT ${good ? 'ok' : 'fail'} ${['Strength', 'Defence', 'Hitpoints'].map(board).join(' ')} ticks=${meta?.levelPlaytime?.[SKILLS.indexOf('Hitpoints')] ?? 0} event=${event || 'none'}${stopWait >= 0 ? ` stopWait=${stopWait}` : ''} tankReturns=${tankReturns} code=${code} loggedOut=${loggedOut} tanksLeft=${left}`);
         process.exitCode = good ? 0 : 1;
     } finally {
         if (gate) await killTree(gate.controller.pid).catch(() => {});
