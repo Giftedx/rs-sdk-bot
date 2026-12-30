@@ -6,7 +6,7 @@
 // Route notes (bun research/route-danger.ts): the gnome cellar (hobgoblins), Glarial's tomb (skeletons,
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
-import { WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
+import { inGlarialsTomb, tombGoesOn, WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
@@ -144,18 +144,6 @@ export const WATERFALL_TOMB_PRAYER = 24;
 export const WATERFALL_FALLS_PRAYER = 43;
 export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
-}
-
-const inGlarialsTomb = (x: number, z: number): boolean => x >= 2520 && x <= 2560 && z >= 9795 && z <= 9850;
-/**
- * A level 84 giant of the tomb lands about 1 attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls
- * again against magic defence), for up to 14 of the 10 Hitpoints. After such a hit with no food left, the way out is the
- * same walk as the way on, and the prayer still stops the other attacks. So the visit goes on: an escape ends the run.
- */
-export function tombGoesOn(state: any, food: boolean): boolean {
-    const p = state?.player;
-    return !food && !!p && inGlarialsTomb(p.worldX, p.worldZ) && (state.prayers?.prayerPoints ?? 0) > 0
-        && state.prayers?.activePrayers?.[PROTECT.melee] === true;
 }
 
 /**
@@ -705,7 +693,7 @@ try {
     const fast = async (pts: PathPoint[], look?: number, reclickAt?: number): Promise<number> => {
         const at = pos();
         // The danger check refuses a walk at low Hitpoints. In the tomb the prayer holds, and no way out is safer.
-        const deps = at && inGlarialsTomb(at.worldX, at.worldZ) ? { ...walker, danger: mazeWalker.danger! } : walker;
+        const deps = at && inGlarialsTomb({ x: at.worldX, z: at.worldZ }) ? { ...walker, danger: mazeWalker.danger! } : walker;
         const r = await walkPath(deps, pts, {
             ...(look !== undefined ? { look } : {}),
             ...(reclickAt !== undefined ? { reclickAt } : {}),
@@ -969,6 +957,7 @@ try {
         const useLooseRailing = opts.looseRailing ?? (!!opts.protectMelee && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) > 0);
         // The pebble in the pack opens the tomb: no way to Golrie.
         if (wayOn === 'tomb') {
+            if (prayerMax() >= 43 && prayerPoints() < WATERFALL_TOMB_PRAYER) await rechargeAtAltar('tomb');
             const there = await goTo(s, await getWorld(), { ...RUNE_DROP_TILE, level: 0 }, accountOf(s));
             if (!there.ok) await fail(`walk to Glarial's tombstone: ${there.detail}`);
         } else {
@@ -1109,7 +1098,6 @@ try {
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
-        hpFloorOf(s)?.configure({ plannedLowHp: undefined });
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
@@ -1348,6 +1336,7 @@ try {
     await finish([s], false, String(e));
     return { attackXp: 0, strengthXp: 0, ticks: 0 };
 } finally {
+    hpFloorOf(s)?.configure({ plannedLowHp: undefined });
     giantCover?.release();
     off?.();
 }

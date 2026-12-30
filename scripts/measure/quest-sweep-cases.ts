@@ -674,6 +674,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...items.map(id => ({ id, count: 1 })), ...(runes ? [556, 557, 555].map(id => ({ id, count: runes })) : [])],
         bank: name === '4-death' ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage},`, 'm').test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase)),
+    // The forced hit in the tomb (tomb-hit.ts): 4 of 10 Hitpoints, no food, under Protect from Melee. The run ends without the
+    // allowance of low Hitpoints (-stop) and goes on with it (-on).
+    ...(['on', 'stop'] as const).map(mode => ({ key: `extra:waterfall-tomb-hit-${mode}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall_falls', timeoutMs: 600_000,
+      scriptArgs: [mode], presetConfig: { ...PRESETS.quest_waterfall_falls!, position: { x: 2557, z: 3444, level: 0 }, skills: { Prayer: 47 }, current: { Hitpoints: 4 }, varps: { 65: 4 },
+        inventory: [...[294, 954, 193].map(id => ({ id, count: 1 })), ...[556, 557, 555].map(id => ({ id, count: 6 }))] },
+      pass: (s: string) => /^TOMB_HIT hp=/m.test(s) && (mode === 'on' ? ok(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) : /^RESULT fail stop=hp-floor/m.test(s)) } as BenchCase)),
+    // The same tomb with no prayer point and no food at 10 Hitpoints: out by the ladder, the altar, and back in.
+    ({ key: 'extra:sweep-waterfall-resume-4-tomb-empty', script: 'scripts/aio-quester.ts', preset: 'quest_waterfall_falls', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { ...PRESETS.quest_waterfall_falls!, position: { x: 2542, z: 9812, level: 0 }, skills: { Prayer: 47 }, current: { Prayer: 0 }, varps: { 65: 4 },
+        inventory: [294, 296, 954].map(id => ({ id, count: 1 })), bank: [556, 557, 555].map(id => ({ id, count: 6 })) },
+      pass: (s: string) => ok(s) && /^WATERFALL_RECHARGE .*why=tomb/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase),
     // A stop below the dig (%itexam_bits: 2 the tea, 4 and 8 the rope of winch 1 and 2, 16 the barrel). -6-tied: outside with
     // the key and one rope. -6-private: in the private dig. -6-compound: outside, winch 1 with no rope. -7: outside after
     // the compound. -7-cave: at the bricks. -8-cave: after the blast. -8-tablet: outside with the tablet.

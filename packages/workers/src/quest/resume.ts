@@ -2297,6 +2297,28 @@ export function waterfallLedgeKit(held: (id: number) => number): boolean {
 // The places inside the falls with their own way on: the room of the six pillars, and the same room with the floor raised.
 export const WATERFALL_PUZZLE_ROOM = [2561, 9902, 2570, 9917] as const, WATERFALL_RAISED_ROOM = [2598, 9895, 2610, 9920] as const;
 const inTiles = (p: { x: number; z: number }, [x0, z0, x1, z1]: readonly [number, number, number, number]) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+// Glarial's tomb, and the ground around its tombstone, where no monster lives.
+const GLARIALS_TOMB = [2520, 9795, 2560, 9850] as const, TOMBSTONE_GROUND = [2550, 3438, 2564, 3450] as const;
+export const inGlarialsTomb = (at: { x: number; z: number }): boolean => inTiles(at, GLARIALS_TOMB);
+type LowHpState = { player?: { worldX: number; worldZ: number } | null; prayers?: { prayerPoints?: number; activePrayers?: readonly boolean[] } } | null | undefined;
+const stateTile = (state: LowHpState) => (state?.player ? { x: state.player.worldX, z: state.player.worldZ } : undefined);
+/**
+ * Whether the visit to the tomb goes on at low Hitpoints (hp-floor.ts plannedLowHp). A level 84 giant lands about 1
+ * attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls again against magic defence), for up to 14
+ * of 10 Hitpoints. With no food left the way out is the same walk as the way on, and the prayer stops the other attacks,
+ * so an escape only ends the run. The ground of the tombstone counts too: the HP floor acts for 16 ticks after a hit.
+ */
+export function tombGoesOn(state: LowHpState, food: boolean): boolean {
+    const at = stateTile(state);
+    if (food || !at) return false;
+    return inTiles(at, TOMBSTONE_GROUND) || (inGlarialsTomb(at) && (state?.prayers?.prayerPoints ?? 0) > 0 && state?.prayers?.activePrayers?.[14] === true);
+}
+/** Whether the walk out of the tomb goes on with no prayer point left: a stop in the tomb logs in between the giants again. */
+export function tombWayOut(state: LowHpState, food: boolean): boolean {
+    const at = stateTile(state);
+    return !food && !!at && (inGlarialsTomb(at) || inTiles(at, TOMBSTONE_GROUND));
+}
+
 export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
 /**
  * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,

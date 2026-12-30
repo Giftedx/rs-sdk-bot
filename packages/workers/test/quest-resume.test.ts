@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFloor, canResumeArenaOgre, waterfallWayOn } from '../src/quest/resume';
+import { arenaFloor, canResumeArenaOgre, tombGoesOn, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
 import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
@@ -1456,4 +1456,27 @@ describe('Clock Tower resumes from a started journal', () => {
         expect(resumeStart(r, 'Clock Tower', 5)).toMatchObject({ kind: 'resume', from: 5 });
         expect(resumeStart(r, 'Clock Tower', 8).kind).toBe('refuse');
     });
+});
+
+const tombState = (worldX: number, worldZ: number, points = 30, on = true) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: points, activePrayers: Array.from({ length: 15 }, (_, i) => i === 14 && on) } });
+test('a hit in the tomb of Glarial with no food left goes on only under Protect from Melee', () => {
+    expect(tombGoesOn(tombState(2543, 9818), false)).toBe(true);
+    expect(tombGoesOn(tombState(2543, 9818), true)).toBe(false);
+    expect(tombGoesOn(tombState(2543, 9818, 0), false)).toBe(false);
+    expect(tombGoesOn(tombState(2543, 9818, 30, false), false)).toBe(false);
+    expect(tombGoesOn(undefined, false)).toBe(false);
+});
+
+test('the allowance of low Hitpoints ends at the ground of the tombstone', () => {
+    // The HP floor acts for 16 ticks after a hit, and the ladder is 4 ticks from the last giant.
+    expect(tombGoesOn(tombState(2557, 3444, 0, false), false)).toBe(true);
+    for (const [x, z] of [[2561, 9844], [2543, 9851], [2565, 3444], [2557, 3451], [2527, 3413], [2575, 9863], [2617, 3308], [3222, 3218]] as const) {
+        expect(tombGoesOn(tombState(x, z), false)).toBe(false);
+        expect(tombWayOut(tombState(x, z), false)).toBe(false);
+    }
+});
+
+test('the walk out of the tomb needs no prayer point, but no food either', () => {
+    expect(tombWayOut(tombState(2543, 9818, 0, false), false)).toBe(true);
+    expect(tombWayOut(tombState(2543, 9818, 0, false), true)).toBe(false);
 });
