@@ -489,9 +489,12 @@ export async function combatTrip(
                 ?.nearbyLocs.filter(l => l.distance <= 3 && /bank|booth|chest/i.test(l.name) && l.optionsWithIndex.some(v => /^bank$|use.quickly/i.test(v.text)))
                 .sort((a, b) => a.distance - b.distance)[0];
             const option = booth?.optionsWithIndex.find(v => /^bank$|use.quickly/i.test(v.text));
-            if (!booth || !option) throw Error('combat stand beside usable bank booth');
+            // The booths of Canifis are not in the list of nearby locations. Its bankers are.
+            const banker = booth ? undefined : s.sdk.findNearbyNpc?.(/banker/i);
+            if ((!booth || !option) && !(banker && banker.distance <= 5)) throw Error('combat stand beside usable bank booth');
             mark('bank-open');
-            await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, option.opIndex);
+            if (booth && option) await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, option.opIndex);
+            else await s.bot.openBank();
             if (!(await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 15 }))) {
                 throw Error('combat fresh bank unavailable');
             }
