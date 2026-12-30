@@ -2521,7 +2521,7 @@ export async function reachStart(
         await crossBasaltRocks(s, world, start, reserve);
         return;
     }
-    if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {
+    if (quest === 'trolllove' && start.z > 9000 && (!p || p.worldZ < 9000)) {
         const deps = await walker();
         const st = () => s.sdk.getState() as any;
         const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;

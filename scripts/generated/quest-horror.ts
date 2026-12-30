@@ -188,10 +188,10 @@ try {
         // 3. East along the causeway to the bridge (the lighthouse side reaches its west half only, the shore its east
         // half only; trial 1): a plank, 4 nails and the hammer on each half. Cross jumps the gap to 2599; with both
         // halves fixed Cross walks back over it (quest_horror.rs2:62-167).
-        // No plank left: both halves stand.
+        // No plank: both halves stand. A new kit after a lost one has a plank too many when the west half stands.
         if (q.has(ITEM.plank)) {
             await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
-            await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
+            await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway|already fixed this half/i));
             if (x() < 2598) {
                 const agiXp = () => q.st()?.skills?.find((k: any) => k.name === 'Agility')?.experience ?? 0;
                 const agiXp0 = agiXp();
