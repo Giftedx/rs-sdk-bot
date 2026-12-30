@@ -164,7 +164,7 @@ export async function mineTree(s: Session, nails: number) {
             if (free(s) < 1) await castSteel();
             const count = Math.min(goals().coal, free(s));
             if (count < 1) throw Error('no free slot for the coal');
-            if (!await mineVisiblePack(s, COAL, TREE_COAL, count, left()))
+            if (!await mineVisiblePack(s, COAL, TREE_COAL, count, Math.max(1, left())))
                 await inEast(s, [{ id: COAL, count, how: 'mine' }]).catch(err => console.log(`GNOME_MINE_COAL ${JSON.stringify({ err: String(err) })}`));
             idle = goals().coal < before ? 0 : idle + 1;
         }
