@@ -12,6 +12,7 @@
 //  D 20->45  Viyeldi stabbed, Nezikchened again, sacred water, out, yommi tree, totem, heroes, final Nezikchened, gilded totem.
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
+import { boostSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
@@ -25,6 +26,7 @@ import {
     LEGENDS_RUNE_WALL,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
     legendsRockPocket,
+    legendsBoostReserve,
     legendsHoldPrayer,
     legendsSummonPrayer,
     legendsDoses,
@@ -267,9 +269,13 @@ try {
             const weaponTicks = inferWeaponSpeedTicks(weapon?.id, weapon?.name);
             const phases = legendsFightLog(label, FIGHT_NAMES, tick(), weaponTicks);
             const offPhases = q.s.onTick(() => { for (const l of phases.observe(tick(), npcsOf(ids), q.st()?.combatEvents ?? [])) console.log(l); });
-            let held: ReturnType<typeof coverPfm> = null;
+            let held: ReturnType<typeof coverPfm> = null, target = -1;
+            const boost = q.prayerGuardOn() ? boostSessionPrayer(q.s.sdk, () => {
+                const foe = npcsOf(ids).find(n => n.index === target);
+                return legendsBoostReserve(label, foe && FIGHT_NAMES[foe.id], foe?.healthPercent);
+            }) : null;
             try {
-            let target = -1, last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
+            let last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
             let lastAttacked = -1, refuseMark = mark();
             const refusedUntil = new Map<number, number>();
             const npcFirstSeen = new Map<string, number>();
@@ -301,7 +307,7 @@ try {
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }
                 if (o.summonMark !== undefined) {
-                    if (legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0)) held ??= coverPfm('steady');
+                    if (legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0, n?.id === NPC.nez)) held ??= coverPfm('steady');
                     else { held?.release(); held = null; }
                 }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
@@ -337,6 +343,7 @@ try {
             }
             } finally {
                 held?.release();
+                boost?.release();
                 (offPhases as any)?.();
                 for (const l of phases.end()) console.log(l);
             }

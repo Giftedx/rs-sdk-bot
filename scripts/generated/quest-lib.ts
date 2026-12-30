@@ -3,7 +3,7 @@
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf, kittenBoxOpen } from '../../packages/core/src/bot';
 import { crossesSea } from '../../packages/core/src/spawn-index';
-import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, PROTECT, boostSessionPrayer, fightReserve } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { scriptStopHolds } from '../../packages/core/src/stop-hold';
@@ -2011,6 +2011,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
     const protectPrayer = (prayerIndex: number, mode?: 'steady'): { release(): void } =>
         prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex, mode) : { release() {} };
+    // The guard boosts the own swings with the points that `npc` leaves over (packages/core/src/prayer-guard/hold.ts fightReserve).
+    const boostPrayer = (npc: () => { healthPercent?: number | null } | null | undefined, protect: number, after: number): { release(): void } =>
+        prayerGuardOn() ? boostSessionPrayer(s.sdk, () => fightReserve(protect, after, npc()?.healthPercent)) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => {
@@ -2044,7 +2047,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         stageFrom, stageName,
         waitNpcContact: waitContact,
         s, st, pos, engaged, fighting, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
-        prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
+        prayerGuardOn, protectPrayer, boostPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],

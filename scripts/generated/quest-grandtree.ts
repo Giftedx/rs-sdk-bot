@@ -594,6 +594,8 @@ try {
         // Glough's cutscene swallows a prayer button, so the prayer stays on until the player can move. Then the prayer guard
         // turns it on only for the demon's attacks.
         let demonPfm = protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        // The protection took 25 points in a fight of 388 ticks (hosted).
+        const boost = q.boostPrayer(() => q.npc(/^black demon$/i), 25, 3);
         try {
             await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
             const demon = () => q.npc(/^black demon$/i);
@@ -641,6 +643,7 @@ try {
             if (demon()) await q.fail('demon alive');
             console.log(`NOTE demon down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
         } finally {
+            boost.release();
             demonPfm.release();
         }
         await shutDialog();

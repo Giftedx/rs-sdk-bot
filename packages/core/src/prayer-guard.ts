@@ -32,6 +32,8 @@ export { actionClosesChatModal, IDLE_TICKS, NEUTRAL, levelUpDialog } from './pra
 export { startPrayerGuard } from './prayer-guard/guard';
 export { createProtectPulse, protectPulse } from './prayer-guard/pulse';
 export {
+    boostSessionPrayer,
+    fightReserve,
     guardAttackSentAt,
     hasSessionPrayerGuard,
     holdSessionPrayer,

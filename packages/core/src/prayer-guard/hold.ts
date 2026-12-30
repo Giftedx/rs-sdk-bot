@@ -40,5 +40,18 @@ export function pulseCoversMelee(sdk: object | null | undefined): boolean {
     const st = (sdk as { getState?: () => any }).getState?.();
     return (st?.prayers?.prayerPoints ?? 0) > 0 && st?.player?.delayed !== true;
 }
+// A fight that names the points its protection still needs. The guard spends the points above them on the Strength and Attack
+// prayers of the own swings. Without a name the boost stops at half of the Prayer level.
+const boostReserves = new WeakMap<object, (() => number)[]>();
+export function boostSessionPrayer(sdk: object, reserve: () => number): { release(): void } {
+    const key = unwrapGuarded(sdk), scopes = boostReserves.get(key) ?? [];
+    boostReserves.set(key, scopes);
+    scopes.push(reserve);
+    return { release() { const at = scopes.indexOf(reserve); if (at >= 0) scopes.splice(at, 1); } };
+}
+export const boostReserve = (sdk: object): number | null => boostReserves.get(unwrapGuarded(sdk))?.at(-1)?.() ?? null;
+/** `protect`: the points that the protection of the whole fight took at worst. `after`: the points for the way to the next refill. */
+export const fightReserve = (protect: number, after: number, healthPercent: number | null | undefined): number =>
+    after + Math.ceil(protect * (healthPercent ?? 100) / 100);
 export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: 'steady'): { release(): void } =>
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex, mode) ?? { release() {} };

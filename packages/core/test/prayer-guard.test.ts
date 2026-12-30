@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { BONE_BURY_INPUT_DELAY, consumeInputDelayMap, isInputDelayed, KARAMBWAN_INPUT_DELAY, opHeldActionInputDelay, POTION_INPUT_DELAY, recordOpHeldInputDelay, schedulePostDelayAction } from '../src/sustain';
 import { npcAttackStyles } from '../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
-import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, worthPoints, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
+import { afterToggle, holdSessionPrayer, protectByStyle, boostSessionPrayer, protectSessionPrayer, startPrayerGuard, wildernessLevel, worthPoints, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
 import { componentId } from '../src/logout';
 
 // A model of the server rules the guard depends on (skill_prayer/scripts/prayer.rs2 and prayers/*.rs2): a prayer
@@ -806,6 +806,60 @@ test('a fight: protection on at each attack of the NPC, strength on at each own 
     client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
     advance(6);
     expect(on(w)).toEqual([]);
+});
+
+/** A fight at 20 of 50 points, below the half: the swings with Strength, with Attack too, and the attacks without protection. */
+const lowPointFight = (o: { reserve?: number; steady?: boolean; more?: number[] } = {}) => {
+    const { w, s, client, advance } = world({ points: 20 });
+    const foes = (target: number) => [3, ...(o.more ?? [])].map(index => ({ ...cow(target), index }));
+    w.npcs = foes(-1);
+    const guard = startPrayerGuard(s, { offence: true, npcThreats: new Map([[81, { maxHit: 9, attackRate: 4 }]]) as any });
+    const cover = o.steady ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
+    const boost = o.reserve === undefined ? null : boostSessionPrayer(s.sdk, () => o.reserve!);
+    advance(2);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    w.npcs = foes(32768 + 7);
+    w.duel = duel();
+    advance(16);
+    Object.assign(w.duel, duel());
+    let both = 0, hits = 0, open = 0;
+    s.onTick(() => {
+        if (s.tick() % 4 === 2 && w.active[10] && w.active[11]) both++;
+        for (const index of o.more ?? []) if (s.tick() % 4 === index % 4) {
+            hits++; if (!w.active[PROTECT.melee]) open++;
+            w.events.push({ tick: s.tick(), type: 'damage_taken', damage: w.active[PROTECT.melee] ? 0 : 9, sourceType: 'npc', sourceIndex: index, targetType: 'player', targetIndex: -1 } as any);
+        }
+    });
+    for (let i = 0; i < 80; i++) { advance(); expect(w.interaction).toBe('interactNpc:3'); }
+    const { swings, strong, strongTicks, protectedTicks } = w.duel;
+    boost?.release(); cover?.release();
+    w.npcs = [];
+    client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
+    advance(8);
+    const after = on(w);
+    guard.stop();
+    return { swings, strong, both, strongTicks, protectedTicks, open: w.duel.open + open, hits: w.duel.attacks + hits, most: w.most, after };
+};
+test('a fight that names its reserve boosts each own swing with Strength and Attack down to it, and no other fight changes', () => {
+    expect(lowPointFight()).toMatchObject({ swings: 20, strong: 0, both: 0, open: 0 });
+    expect(lowPointFight({ reserve: 20 })).toMatchObject({ swings: 20, strong: 0, both: 0, open: 0 });
+    const boosted = lowPointFight({ reserve: 19 });
+    expect(boosted).toMatchObject({ swings: 20, strong: 20, both: 20, open: 0, after: [] });
+    expect(boosted.strongTicks).toBeLessThanOrEqual(21);
+    expect(boosted.most).toBeLessThanOrEqual(5);
+});
+test('the boost of a named fight goes on beside a steady prayer, which stays on', () => {
+    const r = lowPointFight({ reserve: 5, steady: true });
+    expect(r).toMatchObject({ swings: 20, strong: 20, both: 20, open: 0, protectedTicks: 80, after: [] });
+    expect(r.strongTicks).toBeLessThanOrEqual(21);
+    expect(r.most).toBeLessThanOrEqual(5);
+    expect(lowPointFight({ steady: true })).toMatchObject({ strong: 0, protectedTicks: 80 });
+});
+test('with three attackers a named reserve leaves no more hits open than a fight without one', () => {
+    const plain = lowPointFight({ more: [5, 6] }), named = lowPointFight({ more: [5, 6], reserve: 5 });
+    expect(named.hits).toBe(plain.hits);
+    expect(named.open).toBeLessThanOrEqual(plain.open);
+    expect(named.strong).toBeGreaterThan(plain.strong);
 });
 
 test('the prayer stays on between the attacks of an NPC that hits for 25 or more, also with full Hitpoints', () => {

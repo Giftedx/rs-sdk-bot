@@ -4,7 +4,7 @@ import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
-import { findAttackerNpc } from '../../../core/src/prayer-guard';
+import { fightReserve, findAttackerNpc } from '../../../core/src/prayer-guard';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -88,9 +88,26 @@ export type LegendsSummon = 'fire' | 'water' | 'final';
 export const LEGENDS_HEROES_PRAYER = 70;
 
 // A dead hero starts the next summon, which delays the player for about 18 ticks. The server drops each prayer button in
-// that time, so the prayer has to be on before the hero dies.
-export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean): boolean {
-    return !npc || summoning || (npc.healthPercent ?? 100) <= 25;
+// that time, so the prayer has to be on before the hero dies. No summon comes after Nezikchened himself (`last`).
+export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean, last = false): boolean {
+    return !npc || summoning || (!last && (npc.healthPercent ?? 100) <= 25);
+}
+
+// The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
+// altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and the way out. The last
+// summon drains the points to 0, so the heroes of the final fight keep nothing for later.
+type LegendsFoe = 'nez' | 'san' | 'irvig' | 'ranalph';
+const LEGENDS_BOOST: Record<'first' | 'hero' | 'water' | 'final', Partial<Record<LegendsFoe, readonly [protect: number, after: number]>>> = {
+    first: { nez: [9, 3] },
+    hero: { san: [7, 67], irvig: [15, 52], ranalph: [9, 43] },
+    water: { nez: [12, 8] },
+    final: { san: [20, 52], irvig: [29, 23], ranalph: [20, 3], nez: [12, 3] },
+};
+/** The points that the boost of a Legends fight leaves for the protection. */
+export function legendsBoostReserve(fight: string, foe: string | undefined, healthPercent: number | null | undefined): number {
+    const table = LEGENDS_BOOST[fight === 'final' ? 'final' : fight === 'nezikchened water' ? 'water' : fight.startsWith('hero') ? 'hero' : 'first'];
+    const [protect, after] = table[foe as LegendsFoe] ?? [0, Infinity];
+    return fightReserve(protect, after, healthPercent);
 }
 
 // PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.

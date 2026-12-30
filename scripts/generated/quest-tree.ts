@@ -248,6 +248,8 @@ try {
         if (northOf < 0) await q.walk('to battlefield', [FIELD_EDGE]);
         await setPfm(true);
         const battlePfm = q.protectPrayer(PFM);
+        // The protection took 8 to 13 points (3 hosted seeds). The way back crosses the battlefield.
+        const boost = q.boostPrayer(() => q.npc(/^khazard warlord$/i), 13, 5);
         try {
         // The walk planner closes the battlefield for this account (deadly hunters, packages/core/src/danger.ts) and went
         // round by the north of West Ardougne to 2458,3325. Under the prayer the way is open: client-routed hops, as the
@@ -281,6 +283,7 @@ try {
         q.milestone(8);
         await backToEdge();
         } finally {
+            boost.release();
             battlePfm.release();
         }
     }
