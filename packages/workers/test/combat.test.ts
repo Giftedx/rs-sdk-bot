@@ -188,6 +188,8 @@ describe('combatWorkerModule contracts and preflight', () => {
         const unquested = makeAccount({ quests: { 'Nature Spirit': 'started' } });
         // Shade allows Nature Spirit started, whereas Cannon requires Dwarf Cannon complete.
         expect(combatPreflight(unquested, { mode: 'shade' }, emptyWorld).ok).toBe(true);
+        // A Barrows trip needs the altar of the Nature Grotto, which opens at the end of the quest.
+        expect(combatPreflight(unquested, { mode: 'barrows' }, emptyWorld).blockers.some(b => b.kind === 'quest_incomplete' && b.quest === 'Nature Spirit')).toBe(true);
         const cannonUnquested = combatPreflight(unquested, { mode: 'cannon' }, emptyWorld);
         expect(cannonUnquested.ok).toBe(false);
         expect(cannonUnquested.blockers.some(b => b.kind === 'quest_incomplete' && b.quest === 'Dwarf Cannon')).toBe(true);

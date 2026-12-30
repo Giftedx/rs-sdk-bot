@@ -496,6 +496,10 @@ Ranged it adds is not needed at that point.
   **Evidence.** Karil in the tunnel cost 0 to 12 hitpoints in 12 fights with the potion: 3 of the ten trips above, and 9 of
   the ten trips of `extra:barrows-karil`, which puts him there (1,537 ticks, 4.8 sharks; seed 16 did not meet him in 40
   doors). Without the potion he cost 96, 133, 144 and 343.
+- **Claim.** A trip that starts without prayer points costs no more. It recharges at the altar of the Nature Grotto beside
+  the way (`rechargeAtNatureGrotto`), about 40 ticks, and needs Nature Spirit complete. **Evidence
+  (`extra:barrows-drained`, seeds 7 to 16; hosted run 52675522439).** Trip ticks: 1,481, 1,649, 1,523, 1,570, 1,637,
+  1,682, 1,630, 1,366, 1,498, 1,714, mean 1,575. 6.8 sharks, no death, lowest hitpoints 29.
 - **Claim.** A trip is one chest. **Evidence.** Three trips (hosted run 52670752193, seeds 7, 8 and 10) began a second
   chest with 14 to 18 sharks and no points. All three ran out of food before it. **Estimate.** A second chest saves
   about 310 ticks for each chest, 8,000 coins at the table below. The prayer potion for it costs 38,000 at the ask, 19,000
@@ -520,7 +524,8 @@ Ranged it adds is not needed at that point.
   gone.
 - **Claim.** Barrows armour does not pay for the trips. **Conditions.** A chest gives 0.069 pieces, and a piece has asks
   but no bids.
-- **Gap.** An account below level 99 that finishes a chest. A death costs the kit, and 20 chests cannot show a rate below
+- **Gap.** An account at the lowest levels that the preflight admits (Hitpoints, Defence and Ranged 70, Magic 35, Prayer
+  43) got a chest in 1 of 3 trips (hosted run 52674176654), so a pilot needs a maxed account. A death costs the kit, and 20 chests cannot show a rate below
   about 1 in 7. No live chest has run. A potential above 1,011 adds a dragon med helm at 1 in 1,012 for each
   roll, which no bench has measured.
 
@@ -1446,6 +1451,26 @@ Evidence in the main checkout: `.practice/full-completion/chain-firestaff/stun-r
 Claim: defeating the grounded form does not finish the encounter. Conditions: the pinned content's `kalphite_queen` death handler creates the corpse, changes the same NPC to `kalphite_flyingqueen`, and restores its HP. Source: `vendor/rs-sdk/server/content/scripts/areas/area_kalphite/scripts/kalphite_queen.rs2:36-57`. The pack identities are grounded form 1158, corpse 1159 and flying form 1160 (`knowledge/npcs.json`).
 
 Consumer decision: reuse combat and session helpers, but adapt boss completion to require the terminal form's defeat. A corpse, an NPC type change or the grounded form's death cannot prove a complete encounter. Gap: owned terminal kill credit, native encounter proof and a bounded live consumer remain unverified. Quest completion and ordinary-monster receipts do not fill this gap.
+
+- **Estimate: the Queen pays less than Barrows.** By `drop tables/scripts/kalphite_queen.rs2` and the bids by their depth
+  after the 5% tax, one kill sells for 19,000 coins in a lot of 10 kills and 8,000 in a lot of 128, for the whole team. The
+  sharks of three fighters cost about 20,000 a kill. At last trades a kill without the dragon chainbody is worth 92,000,
+  but 31,000 of that are mithril arrows, which have no bid. A rival team killed her 7.7 times an hour (its own news feed),
+  which is 1,170 ticks a kill. With the three fighters that its script names by default, that is 3,500 account ticks a
+  kill and at most 20 coins a tick, against 24 to 36 for Barrows chests.
+- **Estimate: one dragon chainbody.** The chance is 1 in 128, so the mean is 150,000 team ticks or 449,000 account ticks.
+  It has no bid and no ask. Its last 30 days have five sales, one at 15M and four at 50M. The Queen earns as much as
+  Barrows only when each chainbody sells for 13M or more.
+- **Claim.** The dragon chainbody does not win more fights than the rune platebody. **Evidence (practice, hosted run
+  52674843314, seeds 7 to 22, 112 fights of one against one, both sides on `champion` in `tribrid-dragon-sara-sharks`, one
+  side with a rune platebody in its place).** The chainbody won 35, lost 31 and drew 46. The mean net damage is 1.2 for 100
+  ticks, with a standard error of 1.6. **Gap.** Fights of teams, and magic hits: the chainbody has magic attack -15, the
+  platebody -30.
+- **Claim.** The lair was empty in 9 samples over 2 minutes with 1,227 to 1,235 players online (world feed). **Gap.** One
+  short window.
+- **What a team needs.** Two ropes for each entry, Shantay passes, a prayer potion and about 8 sharks a kill for each
+  fighter, and a weapon for each form: crush for the first (crush defence 10) and arrows for the second (ranged defence
+  10). **Gap.** No worker.
 
 ## Strict Herblore 99
 
