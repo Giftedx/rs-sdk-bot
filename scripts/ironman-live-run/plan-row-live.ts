@@ -1271,12 +1271,12 @@ export const FIGHT_TRIES = 2;
 /** nezikchened.rs2 adds the demon at the totem pole for 500 ticks. */
 const NEZIKCHENED_STAY = 500;
 /**
- * A flee from Nezikchened in the Kharazi Jungle. No walk of a food step leads out of the jungle. The quest cuts its own way
+ * A flee from Nezikchened in the Kharazi Jungle, by the flee guard or the hitpoint floor. No walk of a food step leads out of the jungle. The quest cuts its own way
  * through the belt, and its restock takes the meals and the prayer of the next fight (legends-prep.ts soloRestockE). The demon
  * stands on that way, so the account waits logged out until it is gone.
  */
 export function fledFromJungleDemon(result: string): boolean {
-    const m = /\bflee_guard id=934 at=(\d+),(\d+)\b/.exec(result);
+    const m = /\b(?:flee_guard id=934|stop=hp-floor .*\bby=Nezikchened#934 .*?)\s*\bat=(\d+),(\d+)\b/.exec(result);
     return !!m && inLegendsJungle({ x: Number(m[1]), z: Number(m[2]) });
 }
 /**
