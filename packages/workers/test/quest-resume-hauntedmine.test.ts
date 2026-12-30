@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hauntedmineJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
-import { HAUNTED_MINE_WAY_OUT, hauntedMineArea, hauntedMineDarkLevelStairs, inHauntedMineGrid, inMorytania, onMorytaniaSurface, type HauntedMineArea } from '../src/quest/sweep-travel';
+import { HAUNTED_MINE_WAY_OUT, hauntedMineArea, hauntedMineDarkLevelStairs, exitMorytaniaPocketsToSurface, inHauntedMineGrid, inMorytania, onMorytaniaSurface, type HauntedMineArea } from '../src/quest/sweep-travel';
 import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { isLiveTreusBoss, onTreusFloor, takeTreusRewardKey, treusOwnGhost, type TreusBossNpc } from '../src/quest/treus';
 import { REPO_ROOT } from '../src/quest/types';
@@ -67,7 +67,7 @@ describe('Haunted Mine way out', () => {
         fungus: [[2790, 4513], [2796, 4519], [2769, 4521], [2779, 4505]], lift: [[2796, 4530], [2807, 4496]], cartEnd: [[2774, 4539]],
         southLane: [[2725, 4487], [2726, 4496], [2728, 4510], [2734, 4504]], north: [[2733, 4536], [2737, 4526], [2724, 4497]],
         southLevel: [[2798, 4568], [2782, 4570]], upper: [[2774, 4577], [2797, 4598]],
-        area2: [[3421, 9625], [3409, 9623]], area1: [[3405, 9631], [3414, 9633], [3436, 9637]], ledge: [[3428, 3225], [3430, 3232]], landing: [[3444, 3236], [3441, 3232]],
+        area2: [[3421, 9625], [3409, 9623]], area1: [[3405, 9631], [3414, 9633], [3436, 9637]], ledge: [[3428, 3225], [3430, 3232], [3425, 3262]], landing: [[3444, 3236], [3441, 3232]],
     };
     const at = ([x, z]: readonly [number, number]) => ({ worldX: x, worldZ: z, level: 0 });
 
@@ -88,6 +88,33 @@ describe('Haunted Mine way out', () => {
             for (let i = 0; i < 9 && next && HAUNTED_MINE_WAY_OUT[next]; i++) next = HAUNTED_MINE_WAY_OUT[next]!.to;
             expect([part, next]).toEqual([part, part === 'cartEnd' ? 'north' : undefined]);
         }
+    });
+
+    test('an exit starts with the step of its own part, on the ground beside the caves too', async () => {
+        // A dead player ends each walk at its start, and the detail names the place that the walk was for. A living one
+        // on that place uses the loc at once.
+        const first = async ([x, z]: readonly [number, number], isDead = true): Promise<number | number[] | undefined> => {
+            const player = { ...at([x, z]), x, z, isDead };
+            let tick = 0;
+            const s: any = {
+                tick: () => ++tick, onTick: () => () => {}, direct: async (action: { type: string; locId?: number }) => { throw action.type === 'interactLoc' ? action.locId : Error(action.type); }, ended: new Promise(() => {}), client: {},
+                bot: {}, sdk: { getState: () => ({ player, nearbyNpcs: [], nearbyLocs: [], inventory: [] }) },
+            };
+            try {
+                return /to \[\{"x":(\d+),"z":(\d+)/.exec((await exitMorytaniaPocketsToSurface(s)).detail ?? '')?.slice(1).map(Number);
+            } catch (used) {
+                if (typeof used === 'number') return used;
+                throw used;
+            }
+        };
+        for (const part of ['ledge', 'landing', 'area1', 'area2', 'fungus', 'southLevel'] as const) for (const tile of TILES[part]) {
+            const { stand, loc } = HAUNTED_MINE_WAY_OUT[part]!, near = Math.max(Math.abs(tile[0] - stand.x), Math.abs(tile[1] - stand.z)) <= stand.tol;
+            expect([part, ...tile, await first(tile, !near)]).toEqual([part, ...tile, near ? loc.id : [stand.x, stand.z]]);
+        }
+        expect(await first([3430, 3232], false)).toBe(4914);
+        expect(await first([3444, 3236], false)).toBe(4918);
+        expect(await first([2790, 4440])).toEqual([2772, 4449]);
+        expect(await first([2808, 4453])).toEqual([2811, 4454]);
     });
 
     test('the caves, the ledge and the tiles behind the cart are in the mine, not on the open ground', () => {
