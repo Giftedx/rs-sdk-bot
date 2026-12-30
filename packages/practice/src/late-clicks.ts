@@ -6,7 +6,7 @@
 // the player in the socket, and it reads them with those of the next tick, in their order. No pinned source changes: the
 // module wraps decodeIn of the engine's NetworkPlayer. The world's own random stream does not move.
 //
-// A probe, a route or a bench takes it as a setting: --set SIM_LATE_CLICKS=1, or a share such as 0.04. 0 turns it off.
+// A probe, a route or a bench takes it as a setting: --set SIM_LATE_CLICKS=1. A share such as 0.04 makes a stress test.
 // The idea is of UberMouse/rs-sdk conductor/local/late-clicks.ts (MIT); no code is copied.
 import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,8 +17,11 @@ import { shelfRandom } from './live-shelves';
 export const LATE_ENV = 'SIM_LATE_CLICKS';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LATE_CLICKS and may import this module. */
 export const ENGINE_LATE_ENV = 'SIM_ENGINE_LATE_CLICKS';
-/** The share of late ticks on the live line: the LATE line of tools/measure/click-delay.ts. */
-export const LIVE_LATE_SHARE = 0.005;
+/**
+ * The share of late ticks on the live line, from the LATE line of tools/measure/click-delay.ts --account Haggisnt: 29 of 3,476
+ * ticks with a clean click, in 17 sessions with 4 at most. Practice records without this module read 5 of 13,321.
+ */
+export const LIVE_LATE_SHARE = 0.008;
 
 /** The share of SIM_LATE_CLICKS: 0 when it is off, the live one for 1. */
 export function lateShare(value: string | undefined): number {

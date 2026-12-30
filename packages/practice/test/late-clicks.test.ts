@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { holdLateWrites, lateRule, lateShare, LIVE_LATE_SHARE } from '../src/late-clicks';
 import { engineCommand } from '../src/stack';
+import { parseHostedProbe } from '../../../scripts/measure/route-probe';
 
 /** A player whose decodeIn reads all bytes, as the engine's does. */
 const rig = (late: (name: string, tick: number) => boolean) => {
@@ -51,4 +52,10 @@ test('the lockstep engine alone gets the late clicks', () => {
     expect(launch('1').cmd.join(' ')).toMatch(/--preload \S*late-clicks\.ts/);
     expect(launch('1').env).toMatchObject({ SIM_ENGINE_LATE_CLICKS: String(LIVE_LATE_SHARE) });
     for (const off of [launch(undefined), launch('0'), launch('1', false)]) expect(off.cmd.join(' ')).not.toContain('late-clicks');
+});
+
+test('a probe takes the setting with a share', () => {
+    const sets = (value: string) => parseHostedProbe(`--probe mine-zoo-iron --hydrate-run 12 --set SIM_LATE_CLICKS=${value}`).sets;
+    expect(['0', '1', '0.04'].map(sets)).toEqual([['SIM_LATE_CLICKS=0'], ['SIM_LATE_CLICKS=1'], ['SIM_LATE_CLICKS=0.04']]);
+    expect(() => sets('4')).toThrow('SIM_LATE_CLICKS');
 });

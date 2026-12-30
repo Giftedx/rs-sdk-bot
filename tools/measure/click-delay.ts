@@ -161,7 +161,7 @@ if (import.meta.main) {
         if (!ds.length) continue;
         if (meta?.server) servers.add(meta.server);
         every.push(...ds);
-        console.log(`RECORD ${file.split(/[\\/]/).slice(-2).join('/')} ${meta?.account ?? '?'} ${line(summarizeDelays(ds))}${l.ticks.length ? ` lateTicksAt=${l.ticks.join(',')}` : ''}`);
+        console.log(`RECORD ${file.split(/[\\/]/).slice(-2).join('/')} ${meta?.account ?? '?'} ${line(summarizeDelays(ds))} clean=${l.onTime + l.late + l.later}${l.ticks.length ? ` lateTicksAt=${l.ticks.join(',')}` : ''}`);
     }
     const types = [...new Set(every.map(d => d.type))].sort();
     for (const t of types) console.log(`TYPE ${t.padEnd(16)} ${line(summarizeDelays(every.filter(d => d.type === t)))}`);
