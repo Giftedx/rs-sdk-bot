@@ -2,6 +2,7 @@
 // and 2x perfect gold bars (2365) from Witchaven Dungeon for sweep('crest', 'Family Crest').
 // Usage: bun scripts/route/crest-prep.ts <account>
 import { gameTextWatch } from '../../packages/core/src/game-messages';
+import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -79,7 +80,6 @@ export const CREST_PREP_ITEMS = {
 const CREST_ANTI_IDS = [2446, 175, 177, 179] as const;
 
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
-const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
 /** What a full pack drops at a shop of the prep. The knife rotation of the ruby rocks still needs its logs. */
 export const crestShopJunk = (rubiesAhead: boolean): ReadonlySet<number> =>
@@ -1187,7 +1187,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             reqs.push({ id: pick!, amount: 1 });
         }
         if (haveBars < 2) {
-            const food = FOOD_TIERS.find((id) => (bank[id] ?? 0) >= 6) ?? FOOD_TIERS.find((id) => (bank[id] ?? 0) > 0);
+            const food = mealIds().find((id) => (bank[id] ?? 0) >= 6) ?? mealIds().find((id) => (bank[id] ?? 0) > 0);
             if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
         }
     }
@@ -1354,7 +1354,7 @@ export async function runCrestPrep(account?: string, existingSession?: Session):
     const q = await openQuest({
         cap: 7000,
         eatAt: 50,
-        food: [...FOOD_TIERS],
+        food: [...mealIds()],
         lumbridgeOk: true,
         ...(account ? { name: account } : {}),
         ...(existingSession ? { session: existingSession } : {}),

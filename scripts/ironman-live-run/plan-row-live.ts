@@ -44,7 +44,10 @@ const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stageUsesQuest, stepReleaseHold, stepSpawnsChild } from './session-plan';
-import { restoreSessionEater } from '../../packages/core/src/sustain';
+import { foodTotalHeal, restoreSessionEater } from '../../packages/core/src/sustain';
+import { mealCount, mealHeal } from '../../packages/core/src/meals';
+import { ENTRY_HP } from '../../packages/workers/src/quest/entry-check';
+import { CAKE, CAKES } from '../route/stall-cakes';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
@@ -1078,22 +1081,34 @@ export async function endFledLogin(s: Session, logout: () => Promise<void>, floo
     return true;
 }
 
-/** The new tries of Haunted Mine in one row after a lost Treus fight. */
-export const TREUS_RETRIES = 2;
+/** The new tries of one row after its quest lost a fight and lived. */
+export const FIGHT_TRIES = 2;
 /**
- * The steps before a new try of Haunted Mine, or null when the failure ends the row. A fight that runs out of meals ends
- * outside the boss room, or in Varrock after the flee guard, with no meal left. The Morytania prep walks out of the mine
- * and fishes what the fight needs, and then the account eats, because no quest fight starts under half the hitpoints.
- * A death is no such end: its login is over.
+ * How a quest step that lost a fight and lived plays again, or null when the failure ends the row. The hitpoint floor or
+ * the flee guard took the account to a safe place, and the quest goes on from its journal. `escaping` is a floor that
+ * still holds the login: the step then ends with any text, for example a walk that the floor refused. A Treus fight that
+ * runs out of meals ends outside the boss room, or in Varrock after the flee guard. Its `prep` walks out of the mine and
+ * fishes what the fight needs. A death is no such end: its login is over.
  */
-export function treusRetrySteps(text: string, result: string, tries: number, hp: { now: number; max: number } | undefined): { prep: string; meals: string | null } | null {
-    if (tries >= TREUS_RETRIES || sweepQuestName(text) !== 'hauntedmine' || /\bdied\b(?!=false)/.test(result)) return null;
-    if (!/Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|fled at low hitpoints|\bfood short: /.test(result)) return null;
-    return {
-        prep: 'scripts/route/morytania-prep.ts fenk',
-        meals: hp && hp.now * 2 < hp.max ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max * 0.6)} BANK=1` : null,
-    };
+export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null } | null {
+    if (tries >= FIGHT_TRIES || !text.startsWith('scripts/aio-quester.ts') || /\bdied\b(?!=false)/.test(result)) return null;
+    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b/.test(result);
+    if (sweepQuestName(text) === 'hauntedmine') {
+        return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
+    }
+    return fled ? { prep: null } : null;
 }
+/**
+ * What the account lacks for the next try, in hitpoints: three quarters of its hitpoints (entry-check.ts ENTRY_HP) and
+ * meals for `carry` of them more. The meals of the bank count, because the feeding step takes them.
+ */
+export function fightFoodLack(view: Pick<AccountView, 'hp' | 'ownedCounts'> | null | undefined, carry = 0.5): number {
+    if (!view?.hp) return 0;
+    const { now, max } = view.hp, rows = [...view.ownedCounts ?? []].map(([id, count]) => ({ id, count }));
+    return Math.max(0, Math.ceil(max * ENTRY_HP) + Math.ceil(max * carry) - now - mealHeal(rows));
+}
+/** The step that eats to three quarters and takes meals for half of the hitpoints more from the nearest bank. */
+export const fightFeedStep = (max: number): string => `scripts/eat-to-full.ts AT=${Math.ceil(max * ENTRY_HP)} CARRY=${Math.ceil(max / 2)} BANK=1`;
 
 /**
  * The coin floor of a started quest's sweep at its journal stage: the sweep does not stage the preset items that the
@@ -2391,7 +2406,29 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     };
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
-    let treusTries = 0;
+    let fightTries = 0;
+    /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
+    const dropEndedLogin = async (): Promise<void> => {
+        if (!activeSession || !activeEnded) return;
+        const settled = await ctx.settle([activeSession], false, `the login ended with its step (${stage.id})`);
+        if (!settled && lastLogout() === 'held') throw new Error(`PLAN_ROW_WAIT_LOGOUT_UNCONFIRMED ${stage.id}`);
+        activeSession = null;
+        activeEnded = false;
+    };
+    /** Heals the account and takes meals before a lost fight starts again. With no food to be had, the row ends. */
+    const feedForFight = async (): Promise<void> => {
+        const before = observedView(), max = before?.hp?.max ?? 10;
+        // The fight arena has no way to a bank, so its quest goes on with what it has.
+        if (arenaLocked(before?.pos)) return;
+        await runStep(fightFeedStep(max));
+        const fed = observedView(), lack = fightFoodLack(fed);
+        if (lack <= 0) return;
+        const cakes = Math.ceil(lack / foodTotalHeal(CAKE)!) + CAKES.reduce((n, id) => n + (fed?.ownedCounts?.get(id) ?? 0), 0);
+        const why = await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
+        await runStep(fightFeedStep(max));
+        const now = observedView(), meals = mealCount([...now?.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
+        if (!meals || fightFoodLack(now, 0) > 0) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${meals} meals, so the next try would lose the fight again${why}`);
+    };
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2440,25 +2477,25 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             await runStep(farm, null, true);
             return runStep(repeatedText(text), step, true, attempt);
         }
-        const retry = stepResultOk(step, result) ? null : treusRetrySteps(text, result, treusTries, observedView()?.hp);
+        const login = activeEnded ? null : activeSession;
+        const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);
         if (retry) {
-            treusTries++;
-            emit(`PLAN_ROW_FIGHT_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: treusTries, ...retry })}`);
-            const fled = activeEnded ? null : activeSession;
-            if (fled && await endFledLogin(fled, () => settleForOfflineWait(ctx, fled, stage.id))) {
-                activeSession = null;
-                activeEnded = false;
-            }
-            await runStep(retry.prep);
-            if (retry.meals) await runStep(retry.meals);
-            return runStep(text, step, false, attempt);
+            fightTries++;
+            emit(`PLAN_ROW_FIGHT_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: fightTries, ...retry })}`);
+            if (login) {
+                if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id))) activeSession = null;
+            } else await dropEndedLogin();
+            if (retry.prep) await runStep(retry.prep);
+            await feedForFight();
+            return runStep(text, step, repaired, attempt);
         }
         const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             // The next try, or the next step, needs a new login after a death.
             const dead = activeEnded ? null : activeSession;
-            if (dead && await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id))) {
+            if (!dead) await dropEndedLogin();
+            else if (await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id))) {
                 activeSession = null;
                 activeEnded = false;
             }

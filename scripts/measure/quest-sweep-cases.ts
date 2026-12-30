@@ -3,7 +3,7 @@ import { PRESETS } from '../../packages/practice/src/presets';
 import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
 import { AHOY } from '../../packages/workers/src/quest/ahoy';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
-import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
+import { isMeal } from '../../packages/core/src/meals';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
@@ -1898,7 +1898,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen', 'scripts/aio-quester.ts sweep zombiequeen'],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
-        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id)),
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !isMeal(i.id)),
           { id: 2309, count: 2 }, { id: 995, count: 2000 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_FIGHT_MEALS \{"quest":"zombiequeen"/.test(s) },
     // The same row with the flag of the stage plan: the Karamja shop stop also buys the vials of later quests (sweep-plan.ts laterVialBuys).
@@ -1906,7 +1906,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen QUEST_LATER_VIALS=1', 'scripts/aio-quester.ts sweep zombiequeen'],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
-        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && i.id !== 952),
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !isMeal(i.id) && i.id !== 952),
           { id: 2309, count: 2 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":227,[^}]*"count":2,/.test(s) },
     // The whole kit and food owned (live WeeHaggis): no stop at Jiminua, so the row's last step buys the vials at Obli.
@@ -1914,7 +1914,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen QUEST_LATER_VIALS=1', 'scripts/aio-quester.ts sweep zombiequeen', SHILO_VIAL_STEP.text],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
-        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229].includes(i.id)),
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !isMeal(i.id) && ![227, 229].includes(i.id)),
           { id: 329, count: 40 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=3 failed=0/.test(s) && /boughtTotal=3 /.test(s) },
     // Fish for the falls and no spade (live Haggisnt): the sweep needs no bread, and the stop at Jiminua takes the loaf of
@@ -1923,7 +1923,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen QUEST_LATER_VIALS=1', 'scripts/aio-quester.ts sweep zombiequeen'],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 }, varps: { ...PRESETS.quest_junglepotion!.varps, 14: 0 },
-        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229, 952].includes(i.id)),
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !isMeal(i.id) && ![227, 229, 952].includes(i.id)),
           { id: 329, count: 26 }, { id: 333, count: 14 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":2309,[^}]*"count":1,/.test(s) },
     // The Merlin row of live Haggisnt: from the Camelot teleport of Dragon Slayer with 8 laws, with and without the loaf.
@@ -3248,7 +3248,7 @@ const AHOY_CASES: BenchCase[] = ([
 } as BenchCase));
 /** The same start with half of the hitpoints, no prayer points and no food. */
 const noStrength = (c: BenchCase, key: string): BenchCase => ({ ...c, key, presetConfig: { ...c.presetConfig!, current: { Hitpoints: 47, Prayer: 0 },
-  inventory: c.presetConfig!.inventory!.filter(i => !MEALS.includes(i.id)), bank: c.presetConfig!.bank!.filter(i => !MEALS.includes(i.id)) } });
+  inventory: c.presetConfig!.inventory!.filter(i => !isMeal(i.id)), bank: c.presetConfig!.bank!.filter(i => !isMeal(i.id)) } });
 const ahoyCase = (key: string) => AHOY_CASES.find(c => c.key === key)!;
 AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noStrength(ahoyCase('extra:ahoy-wreck'), 'extra:ahoy-wreck-weak'), {
   // An order that ends at a Slayer task: from Varrock with the amulet of the last task on, and the amulet of ghostspeak in the bank.

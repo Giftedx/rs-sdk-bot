@@ -10,6 +10,7 @@
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
 // MM_RELOG=0 waits online for the jail guard and the child toy; else those waits run logged out for the price of a relog.
 import { openQuest, fireCast, fireSpell as resolveFireSpell, talkLapse, type PlanToken } from './quest-lib';
+import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { relogAllowed, relogSession } from '../../packages/core/src/bot';
 import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/core/src/wait-offline';
@@ -107,7 +108,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
-    MM_BANK_FOODS, atollBankMeals, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
+    mmBankFoods, atollBankMeals, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabAffordable,
     tutabBananas,
@@ -131,7 +132,7 @@ const ITEM = {
 // (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
 const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const MEALS = [ITEM.food, 373, 379, 365, ...BOMBS, ...BOWLS, 1891, 1893, 1895, 361, 329, ...BATTAS, ...CRUNCHIES, 333];
+const MEALS = [...mealIds()];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
 const TALK_PAGE_TICKS = 200;                           // a talkChoose try sends Talk-to for up to this many ticks
@@ -731,7 +732,7 @@ try {
         const plan = mmBankMeals(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0, id => q.cnt(id) + countById(bankRows(), id));
         const stocked = plan && projectedCoins >= plan.coins && projectedCoins < MEAL_COINS && lawsReady >= MM_VARROCK_CASTS;
         if (stocked) foodFree = Math.min(foodFree, Math.max(0, plan.take - meals()));
-        for (const bf of MM_BANK_FOODS) {
+        for (const bf of mmBankFoods()) {
             const capSlots = stocked || bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
             if (capSlots <= 0) continue;
             const avail = countById(bankRows(), bf.id);

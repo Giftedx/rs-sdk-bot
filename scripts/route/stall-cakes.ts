@@ -19,7 +19,7 @@ import { ANTIPOISON_IDS, sessionPoisoned } from '../../packages/core/src/sustain
 import { ENTRY_HP, mealHp } from '../../packages/workers/src/quest/entry-check';
 
 export const CAKE = 1891;
-const CAKES = [1891, 1893, 1895];
+export const CAKES = [1891, 1893, 1895];
 const STALL_THIEVING = 5;
 const BANK = { x: 2618, z: 3332, level: 0 };
 const cakes = (s: Session) => countWhere(s.sdk.getInventory(), i => CAKES.includes(i.id));
@@ -76,7 +76,7 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
     return true;
 }
 
-export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk }) {
+export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk, buy: questCakes }) {
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {
@@ -87,6 +87,11 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const start = s.tick(), deadline = start + cap;
     let stolen = 0, refused = 0, fights = 0;
+    // Under a quarter of the Hitpoints with no cake the thief stops at once. Bought cakes lift him over that line first.
+    if (hp() <= floor / 2 && !cakes(s)) {
+        await deps.buy(s, Math.ceil((Math.floor(floor / 2) + 1 - hp()) / CAKE_HP));
+        await deps.eat(s, floor);
+    }
     for (;;) {
         const r = await deps.steal(s, {
             done: () => cakes(s) >= want,
@@ -95,7 +100,8 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
             // The knight farm in front of this step can end at half the Hitpoints. The thief eats what he steals, so only
             // an empty pack at a quarter stops him.
             hpLow: () => hp() <= floor && (cakes(s) > 0 || hp() <= floor / 2),
-            eat: () => deps.eat(s, floor),
+            // One cake can leave him under half. With the pack empty again he steals the next one above a quarter.
+            eat: async () => (await deps.eat(s, floor)) || (!cakes(s) && hp() > floor / 2),
             walkTo: t => walk(s, t, "baker's stall tucked tile"),
         });
         stolen += r.stolen;

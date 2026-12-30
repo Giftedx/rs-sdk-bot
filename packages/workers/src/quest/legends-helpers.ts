@@ -1,11 +1,11 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { mealIds, mealsToTake } from '../../../core/src/meals';
 import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
 import { findAttackerNpc } from '../../../core/src/prayer-guard';
-import { foodStages } from '../../../core/src/sustain';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -130,17 +130,8 @@ export function needsLegendsCavesAltarRecharge(
     return !water.covered || effectivePoints < Math.min(base, LEGENDS_CAVES_MIN_PRAYER);
 }
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
-export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
-/** Every meal of the quest, the good ones first. The rest of a bank (pizzas, pies, cut cakes) fills the slots that fish left empty. */
-export const LEGENDS_MEALS = [...LEGENDS_FOOD_PRIORITY, 1897, 2293, 2323, 2289, 1893, 1899, 2327, 2295, 2335, 2291, 1895, 2331, 2309] as const;
-
-/** The meal to eat for a free slot: the one with the fewest bites. The last piece stays. */
-export function legendsRoomMeal(count: (id: number) => number): number | undefined {
-    const held = LEGENDS_MEALS.filter(id => count(id) > 0);
-    if (held.reduce((n, id) => n + count(id), 0) < 2) return undefined;
-    return held.sort((a, b) => foodStages(a).length - foodStages(b).length)[0];
-}
-
+/** The meals of a full kit heal this: 10 salmon. */
+export const LEGENDS_KIT_HEAL = 90;
 /** Hitpoints beyond a full bar that the pack holds at the start of the last fight. */
 export const LEGENDS_FINAL_HEAL = 30;
 /** Under this part of the Hitpoints, with no meal left, the last fight goes on after a trip. The flee guard ends the run at 0.3. */
@@ -620,7 +611,7 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
     const needCharcoal = cnt(LEGENDS_ITEMS.comp) > 0 ? 0 : Math.max(0, 5 - cnt(LEGENDS_ITEMS.charcoal));
     const needGoldBars = hasBowl ? 0 : Math.max(0, 2 - cnt(LEGENDS_ITEMS.bar));
     const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => cnt(cutId) === 0).map(([cutId]) => cutId);
-    const foodCount = LEGENDS_FOOD_PRIORITY.reduce((sum, id) => sum + cnt(id), 0);
+    const foodCount = mealIds().reduce((sum, id) => sum + cnt(id), 0);
     return {
         coinsShort: Math.max(0, (needPickaxe ? 35_000 : 1_500) - cnt(LEGENDS_ITEMS.coins)),
         needPapyrus,
@@ -654,16 +645,7 @@ function addIfAvail(out: ItemAmount[], counts: Readonly<Record<number, number>>,
 }
 
 function addFood(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
-    let rem = wantCount;
-    for (const fid of LEGENDS_MEALS) {
-        if (rem <= 0) break;
-        const avail = counts[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, rem);
-            out.push({ id: fid, amount: take });
-            rem -= take;
-        }
-    }
+    out.push(...mealsToTake(counts, Infinity, wantCount));
 }
 
 function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {

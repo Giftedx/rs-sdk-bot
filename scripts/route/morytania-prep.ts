@@ -5,6 +5,7 @@
 // mortton makes nothing for Nature Spirit, In Search of the Myreque and Haunted Mine, which a later row plays.
 // fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { mealIds } from '../../packages/core/src/meals';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -32,7 +33,7 @@ import {
 import { exitMorytaniaPocketsToSurface, inGrottoIsland, inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
-import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
+import { fightMeals, mealPlan, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusCovered, treusReserve, treusTopUp } from '../../packages/workers/src/quest/treus';
 import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
@@ -1217,25 +1218,25 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
 }
 
 const SHARK = 385;
-/** Owned food that the preset of the quest does not name: meat pizza, meat pie. The sweep adds it when the meals are short. */
+/** Owned food that the sweep adds in the free slots when the meals are short: meat pizza, meat pie. */
 const TREUS_SPARE_FOOD = [2293, 2327];
 
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
  * mid-round exit (treusReserve). The sweep stages the preset's meal count and fills a shark shortfall with other
- * owned meals in MEALS order (mealPlan). The script eats MINE_FOOD first, then any other meal (resolveQuestFood). Each
+ * owned meals in the order of mealIds (mealPlan). The script eats every meal (resolveQuestFood). Each
  * fished shark replaces one of those meals. Owned cooked food that covers the fight gives 0. The sweep also refuses the
  * mine with fewer meals than its fight plan counts (fightMealsShort).
  */
 export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: number): number {
     const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
     const slots = [...food.values()].reduce((n, c) => n + c, 0);
-    const owned = MEALS.reduce((n, id) => n + countOf(id), 0), counted = fightMeals('hauntedmine', hitpoints);
+    const owned = mealIds().reduce((n, id) => n + countOf(id), 0), counted = fightMeals('hauntedmine', hitpoints);
     const covered = (extra: number) => {
         if (owned + extra < counted) return false;
-        const bank = MEALS.map(id => ({ id, count: countOf(id) + (id === SHARK ? extra : 0) }));
+        const bank = mealIds().map(id => ({ id, count: countOf(id) + (id === SHARK ? extra : 0) }));
         const taken = mealPlan(food, [], bank);
-        return treusCovered(hitpoints, [...taken, ...treusTopUp(hitpoints, taken, TREUS_SPARE_FOOD.map(id => ({ id, count: countOf(id) })), slots)]);
+        return treusCovered(hitpoints, [...taken, ...treusTopUp(hitpoints, taken, TREUS_SPARE_FOOD.map(id => ({ id, count: countOf(id) - countById(taken, id) })), slots)]);
     };
     for (let extra = 0; extra < slots; extra++) if (covered(extra)) return extra;
     return slots;
@@ -1248,7 +1249,7 @@ export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: 
  */
 export function treusMealsCarry(countOf: (id: number) => number, hitpoints: number): boolean {
     const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
-    return !treusReserve(hitpoints, mealPlan(food, [], MEALS.map(id => ({ id, count: countOf(id) }))), true).leave;
+    return !treusReserve(hitpoints, mealPlan(food, [], mealIds().map(id => ({ id, count: countOf(id) }))), true).leave;
 }
 
 /** A stage of Shades of Mort'ton before the temple stands: one dose for Razmire's store and one for Ulsquire. */
@@ -1354,8 +1355,8 @@ export function planMorytaniaPrep(
     const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
     const logsToChop = needKnifeLog + extraMorttonLogs;
 
-    // The spare meals of an account that fishes sharks are every meal that the sweep stages, trout and cakes too (MEALS).
-    const decentMeals = (canSupplySharks ? MEALS : QUEST_MEAL_IDS).reduce((n, id) => n + countOf(id), 0);
+    // The spare meals of an account that fishes sharks are every meal that the sweep stages, trout and cakes too.
+    const decentMeals = (canSupplySharks ? mealIds() : QUEST_MEAL_IDS).reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
     const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;

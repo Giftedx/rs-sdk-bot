@@ -1,11 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bankMeals, MEALS_BY_HEAL, nextMeal } from './eat-to-full';
-
-test('the meal heals come from the content (consume_normal.dbrow heal_7, 9, 10, 12, 13, 14, 20)', () => {
-    expect(MEALS_BY_HEAL).toEqual([
-        { id: 333, heal: 7 }, { id: 329, heal: 9 }, { id: 361, heal: 10 }, { id: 379, heal: 12 }, { id: 365, heal: 13 }, { id: 373, heal: 14 }, { id: 385, heal: 20 },
-    ]);
-});
+import { bankMeals, nextMeal } from './eat-to-full';
 
 test('the next meal is the cheapest that does not waste half its heal, else the cheapest held', () => {
     const pack = [{ id: 385 }, { id: 333 }];
@@ -15,6 +9,9 @@ test('the next meal is the cheapest that does not waste half its heal, else the 
     expect(nextMeal([{ id: 385 }], 90)).toBe(385);
     expect(nextMeal([{ id: 385 }], 3)).toBe(385);
     expect(nextMeal([{ id: 1 }], 10)).toBeUndefined();
+    // Cake, bread and pizza are meals too.
+    expect(nextMeal([{ id: 2293 }], 90)).toBe(2293);
+    expect(bankMeals([{ id: 1891, count: 5 }], [], 1, 50)).toEqual([{ id: 1891, amount: 5 }]);
 });
 
 test('AT comes from an argument, else from the environment, and must be a level', async () => {

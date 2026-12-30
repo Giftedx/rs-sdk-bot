@@ -8,6 +8,7 @@
 // Server truth: quests/quest_upass/scripts/*.rs2, areas/area_ardougne_east/scripts/king_lathas.rs2:74-110.
 // UP_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { walkFromBank } from '../../packages/core/src/bank-trip';
+import { mealIds } from '../../packages/core/src/meals';
 import { openQuest } from './quest-lib';
 import { bridgesBetween, crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, PASS_TUNNELS, passBridgeOps, type PassBridge } from '../../packages/workers/src/quest/upass-ledge';
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
@@ -55,8 +56,7 @@ const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 // obstacles ahead, and `again` leaves out the work that N has done.
 
 const HOME_SPELL = 'magic:ardougne_teleport';
-const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
-const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true, inputLocked: ibanCollapse });
+const q = await openQuest({ cap: 9000, eatAt: 40, food: [...mealIds()], burst: true, inputLocked: ibanCollapse });
 const NAMED = q.stageName('UP_FROM', UPASS_ENTRIES);
 const again = againStage(NAMED);
 const FROM: UpassStage = again === undefined ? NAMED as UpassStage : 'cave';

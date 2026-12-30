@@ -1,7 +1,6 @@
 import { foodTotalHeal, resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
 import { journalText } from '../../../core/src/quest-journal';
 
-export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
 // The cart runs keep the same destination until the player reaches a safe tile.
 // Retry a stalled walk without interrupting an active path or the next leg.
@@ -136,8 +135,8 @@ export const treusTrackFree = (ghost: { animId?: number; hp?: number | null } | 
 // limit of 95 ended two hosted fights with 91 and 92 left (cut sweep 51837585403, seed 9).
 export const TREUS_EXIT_RESERVE = 60;
 export function treusReserve(hp: number, pack: readonly {id: number; count: number}[], starting: boolean) {
-    // Every meal the quest eater takes counts: MINE_FOOD first, then the bass and cakes the sweep stages (sweep-plan MEALS).
-    const effective = hp + totalAvailableHeal(pack, resolveQuestFood(MINE_FOOD));
+    // Every meal the quest eater takes counts: meals.ts first, then the small foods.
+    const effective = hp + totalAvailableHeal(pack, resolveQuestFood());
     return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
 }
 
