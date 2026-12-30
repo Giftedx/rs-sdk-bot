@@ -168,6 +168,8 @@ describe('the optimized-order stage plan', () => {
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
         expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
         expect(loadIronmanAccountOrder('WeeHaggis')).toEqual(loadIronmanAccountOrder('HardRockCafe')!);
+        expect(loadIronmanAccountOrder('HaggisUnluck')).toEqual(loadIronmanAccountOrder('NextSafe')!);
+        expect(loadIronmanAccountOrder('HaggisLuck')).toEqual(loadIronmanAccountOrder('NextSafe')!);
         // Haggisnt plays the quests of no open skill after Slayer. Its rows up to Herblore keep their stage ids.
         const base = loadIronmanAccountOrder('HardRockCafe')!, own = loadIronmanAccountOrder('Haggisnt')!, late = base.indexOf('qp-free-late');
         expect([...own].sort()).toEqual(rows);
