@@ -559,6 +559,14 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanNextCuts()).toContain('toad-legs-pass');
     });
 
+    test('monk-robes sets Scorpion Catcher in the row that plays it, beside the other settings of the step', () => {
+        const scorpion = (row: string, cuts: string[]) => parseStep(texts(row, cuts).find(t => t.includes(' sweep scorpion'))!).env;
+        expect(scorpion('qp-mid-skilling', ['toad-legs-pass', 'monk-robes'])).toMatchObject({ QUEST_PASSING_STOPS: '1', QUEST_TOAD_LEGS: '1', QUEST_MONK_ROBES: '1' });
+        expect(scorpion('qp-mid-late', ['horror-scorpion-late', 'monk-robes'])).toMatchObject({ QUEST_MONK_ROBES: '1' });
+        expect(scorpion('qp-mid-skilling', [])).not.toHaveProperty('QUEST_MONK_ROBES');
+        expect(loadIronmanNextCuts()).toContain('monk-robes');
+    });
+
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
         const cuts = ['small-reserve'];
         const smith = texts('smith-superheat-shop-99', cuts).find(t => t.includes('smith-iron-furnace.ts'))!;
@@ -809,7 +817,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass', 'knight-food', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass', 'monk-robes', 'knight-food', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
             }
         });
 

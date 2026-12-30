@@ -1826,6 +1826,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'karamja-visit': {},
     // Scorpion Catcher takes the toad's legs of the Agility potion beside the Grand Tree.
     'toad-legs-pass': {},
+    // Scorpion Catcher takes the monk's robes beside the scorpion of the monastery. Slayer wears them for the Prayer bonus.
+    'monk-robes': {},
     // One trip to the Law altar in front of the last quests, for an account that reaches them with few law runes.
     'law-batch': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the

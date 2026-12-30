@@ -52,6 +52,8 @@ export const PASSING_ENV = 'QUEST_PASSING_STOPS';
 export const SARIM_SHOPS_ENV = 'QUEST_SARIM_SHOPS';
 /** Set by the order cut toad-legs-pass: the bar tour of Scorpion Catcher also takes the toad's legs of the Agility potion. */
 export const TOAD_LEGS_ENV = 'QUEST_TOAD_LEGS';
+/** Set by the order cut monk-robes: Scorpion Catcher also takes the monk's robes beside the scorpion of the monastery. */
+export const MONK_ROBES_ENV = 'QUEST_MONK_ROBES';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
 
 const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781, VIAL = 229, VIAL_OF_WATER = 227;
@@ -385,6 +387,18 @@ export async function toadLegsStop(q: Handle): Promise<boolean> {
         return why;
     });
     return true;
+}
+
+/** The monk's robes on the table in the bedroom of the scorpion (m47_54.jm2), taken from the tile west of each: 11 Prayer bonus together, against 6 of the priest gown. */
+export const MONK_ROBES: readonly { id: number; at: Tile }[] = [{ id: 544, at: { x: 3059, z: 3487, level: 1 } }, { id: 542, at: { x: 3059, z: 3488, level: 1 } }];
+export const monkRobesShort = (owned: CountOf, env: Readonly<Record<string, string | undefined>> = process.env): typeof MONK_ROBES =>
+    passingStopsOn(env) && env[MONK_ROBES_ENV] === '1' ? MONK_ROBES.filter(r => owned(r.id) < 1) : [];
+/** In the monastery bedroom of Scorpion Catcher, one tile from the scorpion: the robes that Slayer wears for its prayer. */
+export async function monkRobesStop(q: Handle): Promise<void> {
+    for (const { id, at } of monkRobesShort(id => owned(q, id))) {
+        if (freeSlots(q) < 1) { skipped('monk-robes', id, '0 free slots'); continue; }
+        await logged('monk-robes', q, id, () => takeSpawns(q, id, [at], { count: 1, needed: 1, wait: 6, table: { ...at, x: at.x - 1 } }));
+    }
 }
 
 const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
