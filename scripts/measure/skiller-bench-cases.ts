@@ -1046,7 +1046,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Legends' Quest at the golden bowl (journal stage 8) at the Shilo bank with every gem but the ruby and no coins for one:
     // the gem rocks give it (LEGENDS_GEM_PAIRS, one gem in 26), and each empty site is a logged-out wait.
     { key: 'extra:legends-shilo-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
-      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B', 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000, output: /\bplayed=(\d+)/,
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B', 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000, offlineWait: true, output: /\bplayed=(\d+)/,
       pass: (s: string) => ok(s) && /LEGENDS_GEM_SHOP .*"buy":\[\]/.test(s) && !/LEGENDS_GEM_RACE/.test(s) && /^MILESTONE book /m.test(s) && !/relog [^\n]*error/i.test(s),
       presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2852, z: 2955 },
         skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99, Mining: 99 },

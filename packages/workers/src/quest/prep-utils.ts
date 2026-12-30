@@ -83,7 +83,10 @@ export function relogHandle<Q extends object>(first: Q): { q: Q; swap: (next: Q)
  */
 export async function relogWait(old: Session, label: string, ticks: number): Promise<Session | null> {
     const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => old.tick() });
-    if (!clock || !await relogAllowed(old)) return null;
+    if (!clock || !await relogAllowed(old)) {
+        console.log(`QUEST_RELOG_WAIT ${JSON.stringify({ label, asked: ticks, refused: clock ? 'relog' : 'clock' })}`);
+        return null;
+    }
     let ended = false;
     void old.ended.then(() => { ended = true; }, () => { ended = true; });
     try {
