@@ -66,6 +66,7 @@ import {
     shouldPrelootDragonWatchtowerGuam,
     campLootGains,
     campResumeArrow,
+    campRoomStep,
     dropsFishForBone,
     shouldBuryExcessDragonBones,
     excessDragonBonesCount,
@@ -1536,6 +1537,20 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(dropsFishForBone(10, 12, 0, 11)).toBe(false);
         expect(dropsFishForBone(10, 2, 0, 1)).toBe(false);
         expect(dropsFishForBone(10, 1, 1, 1)).toBe(false);
+    });
+
+    test('a full pack makes room for the bone and for the arrows of the kill', () => {
+        const step = (o: Partial<Parameters<typeof campRoomStep>[0]>) => campRoomStep({ pack: 27, full: 27, fish: 7, bones: 11, banked: 0, keep: 11, excess: 10, spare: 0, ...o });
+        // The bone of the kill takes slot 28, and the server refuses the arrows of a full pack (hosted: 18 arrows a kill against 12).
+        expect(step({})).toBe('fish');
+        expect(step({ pack: 26 })).toBeNull();
+        // Without a wanted bone the pack buries for the arrows, too.
+        expect(step({ bones: 8, keep: 1, excess: 7, spare: 7 })).toBe('bury');
+        // A bone that a later row wants is worth more than the arrows of a kill.
+        expect(step({ fish: 5 })).toBeNull();
+        // It is buried only when the next bone has no slot at all.
+        expect(step({ pack: 28, fish: 5 })).toBe('bury');
+        expect(step({ pack: 28, fish: 5, excess: 0 })).toBeNull();
     });
 
     test('selectBlueDragonExtraWorn upgrades d-hide chaps/vambraces by level and passes combat-kit validation', () => {

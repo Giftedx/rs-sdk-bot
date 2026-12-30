@@ -470,6 +470,17 @@ export function dropsFishForBone(fish: number, heldBones: number, bankedBones: n
     return fish > CAMP_FISH_KEPT && heldBones > 0 && heldBones + Math.max(0, bankedBones) <= keepBankedBones;
 }
 
+/**
+ * What makes room in the pack before a kill. The bone takes one slot, and the server refuses the arrows of a full pack, so
+ * they need a second one. `full`: the most slots that leave room for the bone. `excess`: the bones that can go when the next
+ * bone has no slot. `spare`: those that no later row wants, the only ones that go for the arrows. Null: shoot.
+ */
+export function campRoomStep(o: { pack: number; full: number; fish: number; bones: number; banked: number; keep: number; excess: number; spare: number }): 'fish' | 'bury' | null {
+    if (o.pack < o.full || o.excess <= 0) return null;
+    if (dropsFishForBone(o.fish, o.bones, o.banked, o.keep)) return 'fish';
+    return o.pack > o.full || o.spare > 0 ? 'bury' : null;
+}
+
 /** Highest-tier owned ranged armour per slot that passes native combat-kit validation and level requirements. */
 export function selectBlueDragonExtraWorn(
     stock: StockMap,
@@ -1634,11 +1645,13 @@ export async function campBlueDragonKills(
                 : [];
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             const maxInvBeforeKill = hidingDone ? 27 : 26;
-            while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones(o.leastBones) > 0) {
-                if (dropsFishForBone(campFish(), heldCount(s, DRAGON_BONES_ID), bankedBones, keepBankedBones)) {
-                    if (!await dropOneFish(o.stop)) break;
-                } else if (await buryOneDragonBone(o.stop)) bonesBuried++;
-                else break;
+            while (buryEnabled && !o.stop()) {
+                const step = campRoomStep({
+                    pack: s.sdk.getInventory().length, full: maxInvBeforeKill, fish: campFish(), bones: heldCount(s, DRAGON_BONES_ID),
+                    banked: bankedBones, keep: keepBankedBones, excess: excessBones(o.leastBones), spare: excessBones(),
+                });
+                if (!step || !await (step === 'fish' ? dropOneFish : buryOneDragonBone)(o.stop)) break;
+                if (step === 'bury') bonesBuried++;
             }
             if (s.sdk.getInventory().length > maxInvBeforeKill) break;
 
