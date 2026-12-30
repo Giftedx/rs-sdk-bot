@@ -1214,10 +1214,11 @@ export function startedSweepIndex(steps: readonly RowStep[], view: AccountView |
 
 /**
  * Logs a login out after its hitpoint floor escaped and tells if it did. From the escape to the logout the floor refuses
- * each move of a script (packages/core/src/hp-floor.ts), so a step that starts on this login ends with `Stuck at`.
+ * each move of a script (packages/core/src/hp-floor.ts), so a step that starts on this login ends with `Stuck at`. A flee
+ * that the step names latched the stop of its login (bot/open.ts): no guard works on that login any more.
  */
-export async function endFledLogin(s: Session, logout: () => Promise<void>, floor = hpFloorOf): Promise<boolean> {
-    if (!floor(s)?.escaping()) return false;
+export async function endFledLogin(s: Session, logout: () => Promise<void>, floor = hpFloorOf, result = ''): Promise<boolean> {
+    if (!floor(s)?.escaping() && !isFleeStop(result)) return false;
     await logout();
     return true;
 }
@@ -2723,7 +2724,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             fightTries++;
             emit(`PLAN_ROW_FIGHT_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: fightTries, ...retry })}`);
             if (login) {
-                if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id))) activeSession = null;
+                if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id), hpFloorOf, result)) activeSession = null;
             } else await dropEndedLogin();
             if (retry.prep) await runStep(retry.prep);
             const meals = retry.feed === false ? healStep(view()) : null;
@@ -2735,9 +2736,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             // The next try, or the next step, needs a new login after a death.
-            const dead = activeEnded ? null : activeSession;
+            const dead = activeEnded ? null : activeSession, logout = () => settleForOfflineWait(ctx, dead!, stage.id);
             if (!dead) await dropEndedLogin();
-            else if (await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id))) {
+            else if (await endDeadLogin(dead, result, logout) || await endFledLogin(dead, logout, hpFloorOf, result)) {
                 activeSession = null;
                 activeEnded = false;
             }
