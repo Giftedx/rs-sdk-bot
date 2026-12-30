@@ -1446,7 +1446,7 @@ function stepDuelWindow(s: Session, w: { ruleSet: boolean }, lead: boolean): boo
 }
 
 /** Goes to the meeting tile, with the ring of dueling (worn or in the pack) when the account is far away. */
-async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
+export async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
     if (inDuelLobby(posOf(s))) return;
     const p = posOf(s);
     const isRing = (i: { id: number }) => (DUELING_RING_IDS as readonly number[]).includes(i.id);
@@ -1669,7 +1669,7 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
 }
 
 export interface SwingReport {
-    readonly skill: MeleeSkill;
+    readonly skill: MeleeSkill | 'Ranged';
     ticks: number;
     xp: number;
     /** Ticks with no tank at the post. */
@@ -1693,9 +1693,15 @@ export interface SwingReport {
 /** Trains one skill on the owned tanks, at the Keep or in duels, with normal swings, in the session that it gets. No relog. */
 export async function runWildyPvpSwings(
     s: Session,
-    opts: {
-        board: MeleeBoard;
-        weaponId: MeleeWeaponId;
+    opts: ({ board: MeleeBoard; weaponId: MeleeWeaponId } | {
+        board: 'ranged';
+        /** Ticks between two shots. */
+        attackRate: number;
+        /** The rapid style of the bows. */
+        styleIndex: number;
+        /** Puts on the bow of the level or drinks. True when it sent an action, which ends the attack. `quiet` is false right before a shot. */
+        prepare: (s: Session, quiet: boolean) => boolean;
+    }) & {
         targetLevel: number;
         tankNames: readonly string[];
         /** The tank that brings the potion kit of the place. */
@@ -1708,11 +1714,12 @@ export async function runWildyPvpSwings(
         until?: (r: SwingReport) => boolean;
     },
 ): Promise<SwingReport> {
-    const skill = MELEE_BOARD_SKILL[opts.board];
+    const bow = opts.board === 'ranged' ? opts : null, melee = opts.board === 'ranged' ? null : opts;
+    const skill = melee ? MELEE_BOARD_SKILL[melee.board] : 'Ranged' as const;
     const start = s.tick();
     const xp0 = skillInfo(s, skill).experience;
     const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, duels: 0, entryTicks: 0, doses: 0, lostTicks: 0, lowHp: 99 };
-    const attackRate = opts.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
+    const attackRate = bow ? bow.attackRate : melee!.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
     const owned = [...opts.tankNames, opts.supplierName, s.name, ...(opts.ownedNames ?? [])];
     let lastDrink = -99;
     let lastXp = xp0;
@@ -1748,9 +1755,12 @@ export async function runWildyPvpSwings(
     };
 
     await setAutoRetaliate(s, false);
-    await equipItemById(s, opts.weaponId, opts.shouldStop, meleeWeaponName(opts.weaponId));
-    let style = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
-    await s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
+    let style = -1;
+    if (melee) {
+        await equipItemById(s, melee.weaponId, opts.shouldStop, meleeWeaponName(melee.weaponId));
+        style = normalSwingStyle(melee.board, melee.weaponId, skillInfo(s, 'Strength').baseLevel);
+        await s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
+    }
 
     while (!opts.shouldStop()) {
         const now = s.tick();
@@ -1821,13 +1831,13 @@ export async function runWildyPvpSwings(
         if (!duel && await takeKit()) continue;
 
         // Strength 99 changes the best style of the Hitpoints board.
-        const wanted = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
+        const wanted = melee ? normalSwingStyle(melee.board, melee.weaponId, skillInfo(s, 'Strength').baseLevel) : -1;
         if (wanted !== style) {
             style = wanted;
             void s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
         }
         const activePrayers = (s.sdk.getState()?.prayers?.activePrayers ?? []) as readonly boolean[];
-        const upkeep = planSwingUpkeep({
+        const upkeep = bow ? { drinkSlot: null, prayers: [], dropSlot: null } : planSwingUpkeep({
             prayerPoints: s.sdk.getState()?.prayers?.prayerPoints ?? 0,
             prayerBase: skillInfo(s, 'Prayer').baseLevel,
             strength: skillInfo(s, 'Strength'),
@@ -1850,6 +1860,8 @@ export async function runWildyPvpSwings(
             void s.direct({ type: 'useInventoryItem', slot: upkeep.drinkSlot!, optionIndex: 1, reason: 'SDK' });
         }
         if (drops) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot!, reason: 'SDK' });
+        const prepared = bow?.prepare(s, phase <= 1) ?? false;
+        if (bow && s.sdk.getState()?.combatStyle?.currentStyle !== bow.styleIndex) void s.direct({ type: 'setCombatStyle', style: bow.styleIndex, reason: 'SDK' });
 
         const target = duel
             ? players.find(q => (q.name ?? '').toLowerCase() === current)
@@ -1863,7 +1875,7 @@ export async function runWildyPvpSwings(
             if (changed && current !== null) r.tankChanges++;
             current = name;
             // An inventory action, a dialog (a level up) or a new tank ends the attack: click again in the same tick.
-            const interrupted = drinks || drops || !!s.sdk.getDialog()?.isOpen;
+            const interrupted = drinks || drops || prepared || !!s.sdk.getDialog()?.isOpen;
             // The server refuses a click before the countdown of a duel ends, so click in each tick until the first hit.
             const waitsForStart = duel && lastXpTick === null;
             if (changed || interrupted || waitsForStart || now - lastClick >= attackRate) {

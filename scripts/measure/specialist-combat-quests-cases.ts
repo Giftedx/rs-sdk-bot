@@ -52,6 +52,7 @@ import {
     potionKitOf,
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
+import { RANGED_DUEL_KIT } from '../../packages/workers/src/logistics';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
 import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
 import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND } from '../generated/waterfall';
@@ -181,7 +182,8 @@ export type CombatBenchMode =
     | 'defence'
     | 'defence-scim'
     | 'ranged-pvp'
-    | 'ranged-pvp-glory';
+    | 'ranged-pvp-glory'
+    | 'ranged-duel';
 
 interface CombatModeSpec {
     readonly script: string;
@@ -212,6 +214,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'defence-scim': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' }, swingMode: 'normal' },
     'ranged-pvp': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_PVP_SPECIALIST_KIT, env: { VARIANT: 'pvp' } },
     'ranged-pvp-glory': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_PVP_GLORY_KIT, env: { VARIANT: 'pvp-glory' } },
+    'ranged-duel': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_DUEL_KIT, env: { VARIANT: 'duel', SWING_POTIONS: '0' }, swingMode: 'normal', place: 'duel' },
 };
 
 const keepPvpCase = (key: string, mode: CombatBenchMode, statRe: RegExp, targetTicks: number): BenchCase => ({
@@ -273,6 +276,8 @@ export function duelTankSaves(kit: readonly KitSpecItem[], tanks: readonly [Save
     ];
 }
 
+/** Ranged rank 1 is 4,481 ticks. A launch asks for a margin of 2%. */
+const RANGED_LIMIT = 4_391;
 /** The boards of `mode` in duels against two tanks. */
 const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig['skills']], mode: CombatBenchMode = 'duel-boards', pass: (s: string) => boolean = beatsThreeBoards): BenchCase => ({
     key,
@@ -281,8 +286,8 @@ const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig
     presetConfig: {},
     scriptArgs: [mode, '{bot:s}', '{bot:t}'],
     companions: [
-        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(MELEE_PVP_SCIM_KIT, tanks)[0] },
-        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(MELEE_PVP_SCIM_KIT, tanks)[1] },
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(COMBAT_BENCH_MODES[mode].kit, tanks)[0] },
+        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(COMBAT_BENCH_MODES[mode].kit, tanks)[1] },
     ],
     timeoutMs: 900_000,
     pass: s => ok(s) && pass(s),
@@ -408,6 +413,7 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     duelCase('extra:specialist-duel-hitpoints', OWNED_DUEL_TANKS, 'duel-hitpoints', s => boardAt(s, 'strength') <= 4759 && boardAt(s, 'hitpoints') <= 15_532),
     duelCase('extra:specialist-duel-defence', OWNED_DUEL_TANKS, 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
     duelCase('extra:specialist-duel-defence-def99', [MAXED_TANK, MAXED_TANK], 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
+    duelCase('extra:specialist-duel-ranged', OWNED_DUEL_TANKS, 'ranged-duel', s => Number(/\branged=99@(\d+)/.exec(s)?.[1] ?? Infinity) <= RANGED_LIMIT),
     launchCase('extra:specialist-launch-duel', 'route'),
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),

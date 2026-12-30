@@ -329,6 +329,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-duel-hitpoints',
             'extra:specialist-duel-defence',
             'extra:specialist-duel-defence-def99',
+            'extra:specialist-duel-ranged',
             'extra:specialist-launch-duel',
             'extra:specialist-launch-duel-cut-tank',
             'extra:specialist-launch-duel-cut-specialist',
