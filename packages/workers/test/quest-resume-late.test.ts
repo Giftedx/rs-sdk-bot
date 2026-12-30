@@ -1,4 +1,4 @@
-import { caughtBeforeStart } from '../src/quest/resume';
+import { bankedStage, caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -472,4 +472,12 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
     expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
     expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
     expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
+
+test('a banked sled of Troll Romance asks for no materials, and the bank pass takes it', () => {
+    const banked = (stage: number, id: number) => bankedStage(QUEST_RESUME.trolllove!, stage, () => 0, [{ id, count: 1 }]);
+    expect([banked(22, 4083).spent, banked(25, 4084).spent, banked(30, 4086).spent, banked(25, 995).spent]).toEqual([[1517, 2351, 954], [1517, 2351, 954, 30, 1939], [1517, 2351, 954, 30, 1939], []]);
+    expect([banked(22, 4083).held.includes(4083), banked(25, 4084).held.includes(4084), banked(30, 4086).held.includes(4086)]).toEqual([true, true, true]);
+    // The start reads the pack after the bank pass: with the sled in it, the run starts beside Ug.
+    expect(QUEST_RESUME.trolllove!.start!(25, id => Number(id === 4084))).toBeUndefined();
 });
