@@ -243,7 +243,8 @@ try {
     const cast = async (n: any, spell: GuardianSpell): Promise<boolean> => {
         if (q.T() < castReady) return false;
         if (besideFareed(n) && !(emptyHanded && held(ITEM.waterRune) >= 3) && !await awayFromFareed(n)) return false;
-        if (emptyHanded && held(ITEM.waterRune) < 3) emptyHanded = false;
+        // Only against him: every later spell wants its staff again.
+        if (!/^fareed$/i.test(n.name) || held(ITEM.waterRune) < 3) emptyHanded = false;
         if (!emptyHanded && !await q.wieldCastStaff(spell.runes)) return false;
         const runes = held(spell.key), sent = q.T();
         await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
