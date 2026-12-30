@@ -1813,6 +1813,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_LAW_PLAN .*"buy":95\b/m.test(s) && new RegExp(`^MM_TRAVEL_RUNES .* bought=${mode === 'empty' ? 0 : 95} `, 'm').test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
+    // The row of the `next` order at that start with no law, while other players hold Lundail's law shelf at 0: its law step
+    // waits logged out in the cellar for three laws (plan-stages.ts MM_LAW_STEP), and the quest leaves with them.
+    { key: 'extra:mm-row-law-fetch', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_mm', offlineWait: true, timeoutMs: 1_200_000,
+      engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:563=0' },
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'monkey-madness', 'IRONMAN_PLAN_ACCOUNT=NextSafe'],
+      presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
+        varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 }, coins: 0,
+        equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
+        bank: [[556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && /law shelf is drained: 0 laws of 3 \(wait_offline=900\)/.test(s) && /^LUNDAIL_LAWS .*"laws":3,"short":0,/m.test(s)
+        && (s.match(/QUEST_TELEPORT .*(varrock|lumbridge)_teleport/g) ?? []).length >= 3 },
     // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has 65 laws, 'none' has
     // the bank of live Haggisnt, who came there with 1.
     ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
@@ -2037,13 +2048,6 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
         bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
-    // The law step before that quest (plan-stages.ts MM_LAW_STEP) at that state, from the Grand Tree with no law and an empty
-    // shelf: it waits logged out in the cellar for three laws and leaves with them.
-    { key: 'extra:ironman-mm-law-fetch', offlineWait: true, script: 'scripts/chain.ts', preset: 'quest_mm', timeoutMs: 600_000,
-      scriptArgs: ['scripts/route/lundail-laws.ts 3 LAWS_MIN=3 RUNES_HELD=554:3,556:9'], engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:563=0' },
-      presetConfig: { position: { x: 2465, z: 3495, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
-        bank: [{ id: 1329, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 333, count: 6 }, { id: 995, count: 9000 }] },
-      pass: (s: string) => /law shelf is drained: 0 laws of 3 \(wait_offline=900\)/.test(s) && /^LUNDAIL_LAWS \{"want":3,.*"laws":3,"short":0,/m.test(s) && /RESULT ok lundail-laws/.test(s) },
     // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
     // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
     { key: 'extra:ironman-mm-direct', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
