@@ -11,6 +11,7 @@ import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type Upas
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
+import { elenaPlace, ernestPlace } from './closed-rooms';
 import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
@@ -844,6 +845,16 @@ export function hauntedSpent(stage: number): readonly number[] {
 }
 export function hauntedHeld(stage: number): readonly number[] {
     return stage >= 1 ? [277, 271, 276, 275, 274] : [];
+}
+
+// A run in the manor goes on there: the front door opens from the south only, the secret room by its lever, and the
+// cellar by its levers. The script has the gauge before it goes in, the tube before the cellar and the oil before the
+// stairs up. The poison, the fish food and the spade are outside.
+export function hauntedInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = ernestPlace(here), oil = held(277) > 0, gauge = held(271) > 0, tube = held(276) > 0;
+    if (!place || stage < 1 || stage >= HAUNTED_COMPLETE || !gauge) return undefined;
+    if (place === 'manor') return tube || held(275) > 0 ? stage : undefined;
+    return tube && (place !== 'upstairs' || oil) ? stage : undefined;
 }
 
 // Death Plateau: two independent tracks in death_journal.rs2:
@@ -2157,6 +2168,18 @@ export function elenaHeld(stage: number): readonly number[] {
     return [];
 }
 
+// A run in the sewer or in West Ardougne goes on there: nobody has a way over the wall before Biohazard, so the bank pass
+// ends at the manhole. The pack must hold what the stages up to the plague house take.
+export function elenaInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = elenaPlace(here);
+    if (!place || stage < 8 || elenaFrom(stage) === undefined) return undefined;
+    if (stage === 28) return stage;
+    if (stage === 27) return held(ELENA_WARRANT) > 0 && (place !== 'sewer' || held(ELENA_MASK) > 0) ? stage : undefined;
+    const cure = held(ELENA_CURE) > 0 || (held(ELENA_SNAPE) > 0 && (held(ELENA_CHOC) > 0 || (held(ELENA_DUST) > 0 && held(ELENA_MILK) > 0)));
+    const kit = cure && (stage > 10 || held(ELENA_PICTURE) > 0) && (stage !== 8 || held(ELENA_ROPE) > 0);
+    return kit && (place !== 'sewer' || held(ELENA_MASK) > 0) ? stage : undefined;
+}
+
 // Biohazard: %biohazard (varp 68), quests/quest_biohazard/configs/quest_biohazard.constant and quest.constant:6 (complete
 // 16). Each stage of biohazard_journal.rs2 has a line of its own; from the highest stage down.
 export function biohazardJournalStage(body: string): number | undefined {
@@ -2568,7 +2591,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         },
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
-    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
+    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld, inPlace: hauntedInPlace },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151), and the sword takes the bars at 6.
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
@@ -2746,7 +2769,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
         inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
     },
-    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
+    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld, inPlace: elenaInPlace },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, held: upassHeld, inPlace: upassEntry },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.

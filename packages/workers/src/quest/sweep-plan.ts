@@ -2054,6 +2054,9 @@ export const WEST_ARDOUGNE = {
     // 2 + 1). With a chair at 2548,3325 it walls the doorway tile off from the HQ, so the exit shuts it from that tile.
     stairsLeaf: { x: 2547, z: 3325 },
     kilron: { id: 349, x: 2556, z: 3266 },
+    // plaguemanholeclosed and plaguemanholeopen, and the mud pile at the garden end of the sewer.
+    manhole: { ids: [2543, 2544], x: 2529, z: 3303 },
+    mudPile: { id: 2533, x: 2561, z: 9738 },
     landing: { x: 2559, z: 3267 },
     teleport: { comp: 'magic:ardougne_teleport', x: 2661, z: 3301 },
 } as const;
