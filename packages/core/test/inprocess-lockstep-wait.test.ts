@@ -69,6 +69,22 @@ for (const inherited of [false, true]) test(`one lockstep acknowledgement per ti
  expect(writes).toHaveLength(3);
 });
 
+// The flush of a client whose connection was cut throws. It runs in a timer, so the throw would end the whole process
+// before the session loop reports the lost connection (run 52678520998).
+test('an acknowledgement to a cut connection does not end the process',async()=>{
+ process.env.SIM_LOCKSTEP='1';
+ const {client,sdk}=tickClient();
+ let flushes=0;
+ const c=Object.assign({...client},{writeOpcode(){},flush(){flushes++;throw Error('cut');},conn:{out:{pos:0}}});
+ const shim=createShim(c as never,sdk);
+ try{
+  shim.start();
+  c.fire();
+  await new Promise<void>(resolve=>setImmediate(()=>setImmediate(resolve)));
+  expect(flushes).toBe(1);
+ }finally{shim.stop('fixture-ended');}
+});
+
 // route-chain --set SIM_ACK_FILE names a file in a folder that no step makes (run 50034895718: ENOENT on the first held tick).
 test('ack tracing makes the folder of SIM_ACK_FILE',()=>{
  const previous=process.env.SIM_ACK_FILE;

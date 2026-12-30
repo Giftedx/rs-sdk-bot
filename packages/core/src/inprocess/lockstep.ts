@@ -190,7 +190,10 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, cappedMs: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
     const flush = client.flush, write = client.writeOpcode;
     const ownsFlush = Object.hasOwn(client, 'flush'), ownsWrite = Object.hasOwn(client, 'writeOpcode');
-    const sendNow = flush?.bind(client);
+    const flushNow = flush?.bind(client);
+    // The flush to a connection that was cut throws. Here it runs in a timer, where the throw would end the process
+    // before the session loop reports the lost connection.
+    const sendNow = flushNow && (() => { try { flushNow(); } catch { /* the session loop reports the end */ } });
     let flushHeld = false, ackGeneration = 0, stateWaiters = 0, stateWaitersLow = Infinity, listenersLow = Infinity, scriptTick = false;
     // An executor action whose result is a promise waits for the server (a count dialog: ActionExecutor
     // waitForCountDialogAndSubmit). Its bytes go out only with the tick's acknowledgement, so holding the tick for it
