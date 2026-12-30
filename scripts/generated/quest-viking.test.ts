@@ -17,7 +17,7 @@ import {
     KOSCHEI_PROTECT_HP_SLOW,
     koscheiProtectHp,
     koscheiEatBelow,
-    DraugenHunt,
+    lastHunted,
     trackedButterfly,
     openTileNear,
     vikingTrials,
@@ -61,8 +61,7 @@ describe('The Fremennik Trials quest script', () => {
         const source = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
         expect(source).toContain('await q.attack(cur);');
         expect(source).not.toContain('q.s.bot.attack');
-        expect(source).toContain('msgs(/moved elsewhere/i) > moved0');
-        expect(source).toContain("if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);");
+            expect(source).toContain("if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);");
     });
 
     test('every NPC and loc anchor in quest-viking stays strictly outside the Wilderness', () => {
@@ -83,23 +82,16 @@ test('the text of a head without its disk is told from the head that still has i
     }
 });
 
-test('the Draugen hunt halves the odds until the butterfly is in sight', () => {
-    // Hosted run 52640882589 seed 9 walked 400 ticks in this forest, most of them along its west fence.
-    const fly = { x: 2672, z: 3584 }, at = { x: 2626, z: 3599 }, hunt = new DraugenHunt();
-    const sign = (p: { x: number; z: number }) => [Math.sign(fly.x - p.x), Math.sign(fly.z - p.z)] as [number, number];
-    let hops = 0;
-    for (; Math.max(Math.abs(fly.x - at.x), Math.abs(fly.z - at.z)) > 15; hops++) {
-        hunt.locate(at.x, at.z, sign(at));
-        const to = hunt.middle();
-        expect([Math.sign(to.x - at.x), Math.sign(to.z - at.z)]).toEqual(sign(at));
-        Object.assign(at, to);
-        expect(hops).toBeLessThan(8);
-    }
-    // A sign that no odds are left for starts the search again on that side.
-    hunt.locate(2700, 3600, [1, 1]);
-    hunt.locate(2690, 3590, [-1, -1]);
-    expect(hunt.middle().x).toBeLessThan(2690);
-    expect(hunt.middle().z).toBeLessThan(3590);
+test('the Locate tests the last NPC that the server scans, not the butterfly', () => {
+    const at = { x: 2646, z: 3661 };
+    // Zones go from east to west, and in a column from north to south (ScriptIterators.ts): the guard at 2634,3651 is last.
+    const guards = [{ x: 2650, z: 3652 }, { x: 2634, z: 3667 }, { x: 2634, z: 3651 }, { x: 2640, z: 3651 }];
+    expect(lastHunted(at, guards)).toEqual([{ x: 2634, z: 3651 }]);
+    // An NPC 16 tiles away is not scanned, and two in one zone can come in either order.
+    expect(lastHunted(at, [...guards.slice(0, 2), { x: 2630, z: 3651 }, { x: 2632, z: 3664 }])).toEqual([{ x: 2634, z: 3667 }, { x: 2632, z: 3664 }]);
+    expect(lastHunted(at, [])).toEqual([]);
+    const server = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_sigil.rs2', 'utf8').split('[proc,draugen_locate]')[1]!;
+    expect(server.indexOf('npc_huntall(coord, 15, 0)')).toBeLessThan(server.indexOf('distance(coord, npc_coord) < 4'));
 });
 
 test('the tracked butterfly is the one on the side that the talisman points to', () => {
@@ -181,6 +173,10 @@ test('Koschei forms 1 to 3 above the Hitpoints floor take the offence prayers wi
     expect(KOSCHEI_PROTECT_HP_SLOW).toBeGreaterThanOrEqual(5 * 7);
     expect([koscheiProtectHp(99, 99), koscheiProtectHp(7, 99), koscheiProtectHp(99, 60)]).toEqual([KOSCHEI_PROTECT_HP, KOSCHEI_PROTECT_HP_SLOW, KOSCHEI_PROTECT_HP_SLOW]);
     expect(koscheiEatBelow(47)).toBe(KOSCHEI_PROTECT_HP_SLOW + 10);
+    // Few points left: Protect from Melee cannot hold the floor. The offence prayers stop with points to spare for it.
+    expect(koscheiEatBelow(20, KOSCHEI_PROTECT_HP)).toBe(80);
+    expect(vikingMeleePrayerOps({ ...off, points: 20, reserve: 20, protectOn: false, activeOffence: [10, 11], needFlick: true })).toEqual({ toggles: [10, 11], flicked: false });
+    expect(vikingMeleePrayerOps({ ...off, protect: true, points: 20, reserve: 20, protectOn: false, activeOffence: [], needFlick: true })).toEqual({ toggles: [14], flicked: false });
     expect(koscheiEatBelow(99, koscheiProtectHp(99, 99))).toBe(KOSCHEI_PROTECT_HP + 10);
     expect(koscheiEatBelow(42)).toBe(80);
 });

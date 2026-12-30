@@ -239,73 +239,35 @@ export const KOSCHEI_PROTECT_HP = 25, KOSCHEI_PROTECT_HP_SLOW = 40;
 export function koscheiProtectHp(attack: number, strength: number): number {
     return attack >= 80 && strength >= 80 ? KOSCHEI_PROTECT_HP : KOSCHEI_PROTECT_HP_SLOW;
 }
+/**
+ * The prayer points that Koschei's first three forms leave to Protect from Melee. It takes one point in 5 ticks
+ * (prayer.rs2), so they last about 100 ticks. Seed 13 of hosted run 52642584145 spent all on the offence prayers and died.
+ */
+export const KOSCHEI_PROTECT_POINTS = 20;
 /** The Hitpoints below which the bot eats before Peer banks the food. The first three forms cost up to 45. */
-export function koscheiEatBelow(prayerLevel: number, protectHp = KOSCHEI_PROTECT_HP_SLOW): number {
-    return prayerLevel >= 43 ? protectHp + 10 : 80;
+export function koscheiEatBelow(prayerPoints: number, protectHp = KOSCHEI_PROTECT_HP_SLOW): number {
+    return prayerPoints >= 43 ? protectHp + 10 : 80;
 }
 /** The Hitpoints from which the Draugen (at most 7 a hit) meets no Protect from Melee: what it takes, form 4 need not. */
 export const DRAUGEN_PROTECT_HP = 50;
+/** The prayer points that the Draugen fight leaves for Koschei: his first three forms use about 80. */
+export const VIKING_KOSCHEI_POINTS = 80;
 /** The prayer points short of full that are worth the 16 ticks to the church of Seers' Village. */
 export const VIKING_PRAY_SHORT = 25;
 
 /**
- * Where the tracked butterfly can be. It spawns within 20 tiles of one of four points (viking_sigil.rs2
- * spawn_draugen_butterfly) and wanders up to 20 tiles (viking.npc). Each Locate gives the sign of both axes.
+ * The NPCs of which one is the last that `npc_huntall(coord, 15, 0)` gives (ScriptIterators.ts ZoneNpcScanIterator):
+ * those with an attack option within 15 tiles, in the zone farthest west, then farthest south.
+ * viking_sigil.rs2 draugen_locate scans them before it tests `distance(coord, npc_coord) < 4`, so the active NPC of that
+ * test is the last one scanned, not the butterfly. The Draugen comes at once to a Locate within 3 tiles of it, anywhere.
+ * With no such NPC in range the butterfly stays the active NPC. Live hunts show the same: 13 Locates within 3 tiles of
+ * the butterfly gave a direction (logs of WeeHaggis, HaggisNew, MoreHaggis and DeadHaggis).
  */
-export const DRAUGEN_SPAWNS = [[2688, 3572], [2720, 3616], [2656, 3616], [2720, 3680]] as const;
-const HUNT = { x: 2608, z: 3524, w: 160, h: 200 } as const;
-export class DraugenHunt {
-    private odds!: Float64Array;
-    constructor() { this.reset(); }
-    /** A new butterfly: "The Draugen has moved elsewhere". */
-    reset(): void {
-        this.odds = new Float64Array(HUNT.w * HUNT.h);
-        const side = (d: number) => Math.max(0, 41 - Math.abs(d));
-        for (let i = 0; i < HUNT.w; i++) for (let j = 0; j < HUNT.h; j++) {
-            for (const [sx, sz] of DRAUGEN_SPAWNS) this.odds[i * HUNT.h + j]! += side(HUNT.x + i - sx) * side(HUNT.z + j - sz);
-        }
-    }
-    /** One Locate at (x, z) that points to `dir`, `ticks` after the one before it, in which the butterfly could move. */
-    locate(x: number, z: number, dir: readonly [number, number], ticks = 0): void {
-        for (let n = Math.min(4, Math.ceil(ticks / 2)); n > 0; n--) this.spread();
-        let left = 0;
-        const keep = this.odds.map((o, k) => {
-            const i = Math.floor(k / HUNT.h), j = k % HUNT.h;
-            const fits = Math.sign(HUNT.x + i - x) === dir[0] && Math.sign(HUNT.z + j - z) === dir[1];
-            if (fits) left += o;
-            return fits ? o : 0;
-        });
-        if (left > 0) { this.odds = keep; return; }
-        // The butterfly left the tiles that the signs before allowed: only the last sign counts.
-        this.reset();
-        this.odds = this.odds.map((o, k) => Math.sign(HUNT.x + Math.floor(k / HUNT.h) - x) === dir[0] && Math.sign(HUNT.z + k % HUNT.h - z) === dir[1] ? o + 1 : 0);
-        if (!this.odds.some(o => o > 0)) this.reset();
-    }
-    private spread(): void {
-        const from = this.odds, to = new Float64Array(from.length);
-        for (let i = 0; i < HUNT.w; i++) for (let j = 0; j < HUNT.h; j++) {
-            const o = from[i * HUNT.h + j]!;
-            if (o === 0) continue;
-            to[i * HUNT.h + j]! += o / 2;
-            for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-                const a = i + di, b = j + dj;
-                if (a >= 0 && b >= 0 && a < HUNT.w && b < HUNT.h) to[a * HUNT.h + b]! += o / 8;
-            }
-        }
-        this.odds = to;
-    }
-    /** The tile that halves the odds on each axis. */
-    middle(): { x: number; z: number } {
-        const xs = new Float64Array(HUNT.w), zs = new Float64Array(HUNT.h);
-        this.odds.forEach((o, k) => { xs[Math.floor(k / HUNT.h)]! += o; zs[k % HUNT.h]! += o; });
-        const half = (v: Float64Array) => {
-            const sum = v.reduce((a, b) => a + b, 0);
-            let run = 0;
-            for (let i = 0; i < v.length; i++) if ((run += v[i]!) * 2 >= sum) return i;
-            return 0;
-        };
-        return { x: HUNT.x + half(xs), z: HUNT.z + half(zs) };
-    }
+export function lastHunted<T extends { x: number; z: number }>(at: { x: number; z: number }, attackable: readonly T[]): T[] {
+    const near = attackable.filter(n => Math.abs(n.x - at.x) <= 15 && Math.abs(n.z - at.z) <= 15);
+    const west = Math.min(...near.map(n => n.x >> 3)), column = near.filter(n => n.x >> 3 === west);
+    const south = Math.min(...column.map(n => n.z >> 3));
+    return column.filter(n => n.z >> 3 === south);
 }
 
 /**
@@ -336,23 +298,25 @@ export interface VikingMeleePrayerInput {
     activeOffence: readonly number[];
     offence: readonly number[];
     points: number;
+    /** The points that Protect from Melee keeps: at or under them the offence prayers stay off. */
+    reserve?: number;
     needFlick: boolean;
 }
 
 /** Tick-exact zero-drain 3-prayer melee toggles for Draugen and Koschei Forms 1-3 (<= 4 toggles/tick, PFM 14 always on at tick end). */
 export function vikingMeleePrayerOps(i: VikingMeleePrayerInput): { toggles: number[]; flicked: boolean } {
-    const PFM = 14;
+    const PFM = 14, reserve = i.reserve ?? 4;
     if (i.points <= 0) return { toggles: [], flicked: false };
     if (i.protect === false) {
         const off = i.protectOn ? [PFM] : [];
-        if (i.points <= 4 || i.offence.length === 0) return { toggles: [...off, ...i.activeOffence], flicked: false };
+        if (i.points <= reserve || i.offence.length === 0) return { toggles: [...off, ...i.activeOffence], flicked: false };
         const missing = i.offence.filter(p => !i.activeOffence.includes(p));
         // Every prayer goes off, then on again, in one tick: the same zero-drain flick as Protect from Melee's pair.
         if (i.needFlick && !i.protectOn) return { toggles: [...i.activeOffence, ...i.offence], flicked: true };
         return { toggles: [...off, ...missing], flicked: false };
     }
     if (!i.protectOn) return { toggles: [PFM], flicked: false };
-    const canOffence = i.points > 4 && i.offence.length > 0;
+    const canOffence = i.points > reserve && i.offence.length > 0;
     if (i.needFlick) {
         if (i.activeOffence.length === 0) {
             const add = canOffence ? i.offence : [];
@@ -410,7 +374,7 @@ try {
     const loc = (l: { id: number; x: number; z: number }) => q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1) ?? q.locAt(l.x, l.z) ?? l;
     const opNo = (l: any, re: RegExp, def = 1) => (l?.optionsWithIndex ?? []).find((o: any) => re.test(o.text))?.opIndex ?? def;
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
-    const createVikingFlick = () => {
+    const createVikingFlick = (reserve = 4) => {
         const PFM = 14;
         const prayLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
         const offence = prayLevel >= 43 ? demonOffencePrayers(prayLevel) : [];
@@ -442,6 +406,7 @@ try {
                     activeOffence,
                     offence,
                     points: pts(),
+                    reserve,
                     needFlick: !dialogOpen && (sinceFlick >= 4 || (sinceFlick >= 3 && !onSwing)),
                 });
                 if (ops.toggles.length > 0 && (!dialogOpen || (protect && !active?.[PFM]))) {
@@ -510,17 +475,92 @@ try {
     q.blockDoor(0, LOC.door1.x, LOC.door1.z);
     q.blockDoor(0, LOC.door2.x, LOC.door2.z);
 
+    // The Draugen (level 69) comes to a Locate within 3 tiles of the NPC that lastHunted names; dead, it charges the
+    // talisman (viking_sigil.rs2:192-237). Sigli takes it.
+    const draugenTrial = async (reserve: number) => {
+        if (q.has(ITEM.talisman)) return;
+        // The Draugen fight gives its XP to the style the account has set. The style that trains only Strength keeps
+        // the Attack and Defence of a build account, and it stays set for Koschei.
+        await closeDlg();
+        await q.strengthStyle('draugen');
+        const nearby = () => (q.st()?.nearbyNpcs ?? []) as any[];
+        const tile = (n: any) => ({ x: (n.tileX ?? n.x) as number, z: (n.tileZ ?? n.z) as number });
+        const dr = () => nearby().find(n => n.id === DRAUGEN);
+        const here = () => ({ x: x(), z: z() });
+        const last = () => lastHunted(here(), nearby().filter(n => (n.optionsWithIndex ?? []).some((o: any) => /^attack/i.test(o.text))).map(tile));
+        const beside = (ts: readonly { x: number; z: number }[]) => ts.some(t => q.near(t.x, t.z, 3));
+        const reach = clientReach((q.s as any).client, () => ({ ...here(), level: lv() }));
+        const open = (t: { x: number; z: number }) => clientBlocked((q.s as any).client, { ...t, level: 0 }) !== true
+            && (reach?.({ ...t, level: 0 }, { maxTiles: 8000 }) ?? true);
+        const go = async (goal: { x: number; z: number }, rings: number, until: () => boolean, ticks: number) => {
+            const from = here(), to = openTileNear(goal, from, rings, t => (t.x !== from.x || t.z !== from.z) && open(t)) ?? { x: 2650, z: 3655 };
+            await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+            await q.waitUntil(() => !!dr() || until(), ticks);
+        };
+        const t0 = q.T();
+        let locates = 0, spawns = 0, misses = 0;
+        while (!q.has(ITEM.talisman) && locates < VIKING_LOCATE_STEPS && spawns < VIKING_DRAUGEN_SPAWNS && q.T() - t0 < VIKING_DRAUGEN_PHASE_TICKS) {
+            await q.guard('draugen');
+            if (dr()) {
+                spawns++;
+                console.log(`DRAUGEN spawn ${spawns} at ${q.T()} ${x()},${z()} locates ${locates}`);
+                let fightTicks = 0, lastDrIdx = -1, lastAtk = -99;
+                const draugenFlick = createVikingFlick(reserve);
+                try {
+                    while (!q.has(ITEM.talisman) && fightTicks < VIKING_DRAUGEN_FIGHT_TICKS) {
+                        await q.guard('draugen fight');
+                        const cur = dr();
+                        if (!cur) break;
+                        const toggled = draugenFlick.tick(q.dialogOpen(), q.hp() <= DRAUGEN_PROTECT_HP);
+                        const inCombat = q.fighting(cur);
+                        if (toggled || shouldAttackDraugen(cur.index, q.T(), lastDrIdx, lastAtk, inCombat)) {
+                            lastDrIdx = cur.index;
+                            lastAtk = q.T();
+                            await q.attack(cur);
+                        }
+                        await q.waitTicks(1);
+                        fightTicks++;
+                    }
+                } finally {
+                    draugenFlick.release();
+                }
+                if (!q.has(ITEM.talisman)) await q.waitUntil(() => q.has(ITEM.talisman) || !!dr(), 4);
+                continue;
+            }
+            // A server that tests the butterfly itself answers each Locate beside the NPC with a direction: then the bot
+            // follows the directions.
+            const scan = last(), byNpc = scan.length > 0 && misses < 12;
+            if (byNpc && !beside(scan)) { await go(scan[0]!, 3, () => beside(last()), 3); locates++; continue; }
+            locates++;
+            const m0 = msgs(/talisman guides you|draugen is here/i);
+            await invOp(ITEM.talismanUn, /locate/i);
+            await q.waitUntil(() => msgs(/talisman guides you|draugen is here/i) > m0 || !!dr(), 2);
+            const m = (q.st()?.gameMessages ?? []).filter((g: any) => g.type === 0).map((g: any) => g.text).reverse().find((t: string) => /talisman guides you|draugen is here/i.test(t)) ?? '';
+            if (/draugen is here/i.test(m) || dr()) { await q.waitUntil(() => !!dr(), 5); continue; }
+            const v = DIRS[m.match(/guides you ([a-z-]+)/i)?.[1]?.toLowerCase() ?? ''];
+            if (!v) { await q.waitTicks(1); continue; }
+            misses++;
+            const me = here(), fly = trackedButterfly(me, v, nearby().filter(n => n.id === BUTTERFLY).map(tile));
+            console.log(`DRAUGEN ${q.T()} ${me.x},${me.z} scan ${scan.map(t => `${t.x},${t.z}`).join(' ')} points ${v.join()} butterfly ${fly ? `${fly.x},${fly.z}` : 'none'}`);
+            if (!byNpc) await go(fly ?? { x: me.x + v[0] * 12, z: me.z + v[1] * 12 }, 8, () => !!fly && q.near(fly.x, fly.z, 1), 4);
+        }
+        if (!q.has(ITEM.talisman)) await q.fail(`draugen spawns=${spawns} locates=${locates}`);
+        q.milestone('draugen');
+    };
+    let hunterVote = trials.sigli > 1;
     // The trials that start on the way out of the trade chain, at the merchant's own talk (the order of the route of
     // rs-stun-toolkit, MIT, q-fremennik.ts). While the chain is open, the menu has "Ask about becoming a Fremennik" for them.
+    // Its clicks differ from a start without that menu, so each has its own recorded plan (talk-plans.json).
+    const inChain = (label: string) => trials.sigmund < 15 ? `${label} in chain` : label;
     const startTrial: Partial<Record<Who, () => Promise<void>>> = {
         // Sigli's trial: "What's a Draugen?", "Yes": the uncharged talisman (viking_sigil.rs2:66-90).
-        sigli: async () => { if (trials.sigli < 1) await talk('sigli start', 'sigli', [BECOME, /what's a draugen/i, YES], got(ITEM.talismanUn)); },
+        sigli: async () => { if (trials.sigli < 1) await talk(inChain('sigli start'), 'sigli', [BECOME, /what's a draugen/i, YES], got(ITEM.talismanUn)); },
         // Swensen's trial: "Yes" (viking_hallifred.rs2:25-48).
-        swensen: async () => { if (trials.swensen < 1) await talk('swensen start', 'swensen', [BECOME, YES], () => q.sawText(/sure, it sounds simple enough/i)); },
+        swensen: async () => { if (trials.swensen < 1) await talk(inChain('swensen start'), 'swensen', [BECOME, YES], () => q.sawText(/sure, it sounds simple enough/i)); },
         // Thorvald's trial: "Yes" (viking_thorvald.rs2:56-66).
-        thorvald: async () => { if (trials.thorvald < 1) await talk('thorvald start', 'thorvald', [BECOME, YES], () => q.sawText(/what combat's all about/i)); },
+        thorvald: async () => { if (trials.thorvald < 1) await talk(inChain('thorvald start'), 'thorvald', [BECOME, YES], () => q.sawText(/what combat's all about/i)); },
         // Manni's trial: "Yes" (viking_reveller.rs2:77-89).
-        manni: async () => { if (trials.reveller < 1) await talk('manni start', 'manni', [BECOME, YES], () => q.sawText(/set them up, and i'll knock them back/i)); },
+        manni: async () => { if (trials.reveller < 1) await talk(inChain('manni start'), 'manni', [BECOME, YES], () => q.sawText(/set them up, and i'll knock them back/i)); },
     };
     // Swensen's maze below his house: seven portals and the ladder out.
     const maze = async () => {
@@ -560,7 +600,7 @@ try {
     }
     if (from('olaf1')) {
         // 5. Olaf's trial: "Yes" (viking_olaf.rs2:52-61). The tree and Lalli need it.
-        if (trials.olaf < 1) await talk('olaf start', 'olaf', [BECOME, YES], () => q.sawText(/i'll have your vote in no time/i));
+        if (trials.olaf < 1) await talk('olaf start', 'olaf', [YES], () => q.sawText(/i'll have your vote in no time/i));
         // 6. The musical tree (axe, Woodcutting 40): a branch; carve into unstrung lyre while walking to Lalli.
         const lyre = () => q.has(ITEM.lyreUnstrung) || q.has(ITEM.lyreStrung) || q.has(ITEM.lyreEnchanted);
         if (!lyre() && !q.has(ITEM.branch)) {
@@ -620,6 +660,14 @@ try {
         ];
         for (let i = vikingChainBackFrom(id => q.has(id)); i < swaps.length; i++) {
             const [label, who] = swaps[i]!;
+            // The west side of the village, between Peer and Swensen, has the guards that lastHunted names. The prayer
+            // points come back in Seers' Village.
+            if (who === 'swensen' && !hunterVote && q.has(ITEM.talismanUn)) await draugenTrial(4);
+            if (who === 'sigli' && q.has(ITEM.talisman)) {
+                await talk('sigli vote in chain', 'sigli', [BECOME], () => !q.has(ITEM.talisman));
+                hunterVote = true;
+                q.milestone('sigli');
+            }
             await merchant(label, who, got(VIKING_CHAIN_BACK[i + 1]!));
         }
         await talk('sigmund vote', 'sigmund', [], () => !q.has(ITEM.flower));
@@ -701,94 +749,11 @@ try {
         q.milestone('east2');
     }
     if (from('draugen')) {
-        // 16. The talisman points toward the Draugen's butterfly (viking_sigil.rs2:192-237); within 3 tiles the Draugen
-        // (level 69) appears; dead, it charges the talisman. Sigli takes it.
-        // Its 8 directions give the sign of each axis. DraugenHunt holds the odds of each tile, and the bot runs to the
-        // middle of them until it sees the butterfly on the side that the talisman points to.
-        // The Draugen fight gives its XP to the style the account has set. The style that trains only Strength keeps
-        // the Attack and Defence of a build account, and it stays set for Koschei.
-        await closeDlg();
-        await q.strengthStyle('draugen');
-        const dr = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === DRAUGEN);
-        const draugenT0 = q.T();
-        let seen = false, locateSteps = 0, spawns = 0, lastLocate = q.T(), blockedAt = '', blocked = 0;
-        const hunt = new DraugenHunt();
-        const reach = clientReach((q.s as any).client, () => ({ x: x(), z: z(), level: lv() }));
-        const open = (t: { x: number; z: number }) => clientBlocked((q.s as any).client, { ...t, level: 0 }) !== true
-            && (reach?.({ ...t, level: 0 }, { maxTiles: 8000 }) ?? true);
-        const butterflies = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === BUTTERFLY).map((n: any) => ({ x: n.x as number, z: n.z as number }));
-        while (!q.has(ITEM.talisman) && locateSteps < VIKING_LOCATE_STEPS && spawns < VIKING_DRAUGEN_SPAWNS && q.T() - draugenT0 < VIKING_DRAUGEN_PHASE_TICKS) {
-            await q.guard('draugen');
-            const d = dr();
-            if (d) {
-                seen = true;
-                spawns++;
-                let fightTicks = 0, lastDrIdx = -1, lastAtk = -99;
-                const draugenFlick = createVikingFlick();
-                try {
-                    while (!q.has(ITEM.talisman) && fightTicks < VIKING_DRAUGEN_FIGHT_TICKS) {
-                        await q.guard('draugen fight');
-                        const cur = dr();
-                        if (!cur) break;
-                        const toggled = draugenFlick.tick(q.dialogOpen(), q.hp() <= DRAUGEN_PROTECT_HP);
-                        const inCombat = q.fighting(cur);
-                        if (toggled || shouldAttackDraugen(cur.index, q.T(), lastDrIdx, lastAtk, inCombat)) {
-                            lastDrIdx = cur.index;
-                            lastAtk = q.T();
-                            await q.attack(cur);
-                        }
-                        await q.waitTicks(1);
-                        fightTicks++;
-                    }
-                } finally {
-                    draugenFlick.release();
-                }
-                if (!q.has(ITEM.talisman)) await q.waitUntil(() => q.has(ITEM.talisman) || !!dr(), 4);
-                if (!q.has(ITEM.talisman) && !dr()) {
-                    // The 1,000-tick Draugen timer expired: the next butterfly starts anew.
-                    hunt.reset();
-                }
-                continue;
-            }
-            locateSteps++;
-            const moved0 = msgs(/moved elsewhere/i);
-            const m0 = msgs(/talisman guides you|draugen is here|moved elsewhere/i);
-            await invOp(ITEM.talismanUn, /locate/i);
-            await q.waitUntil(() => msgs(/talisman guides you|draugen is here|moved elsewhere/i) > m0 || !!dr(), 2);
-            const m = (q.st()?.gameMessages ?? []).filter((g: any) => g.type === 0).map((g: any) => g.text).reverse().find((t: string) => /talisman guides you|draugen is here/i.test(t)) ?? '';
-            if (/draugen is here/i.test(m) || dr()) { await q.waitUntil(() => !!dr(), 5); continue; }
-            if (msgs(/moved elsewhere/i) > moved0) hunt.reset();
-            const g = m.match(/guides you ([a-z-]+)/i)?.[1]?.toLowerCase();
-            const v = g ? DIRS[g] : undefined;
-            if (!v) { await q.waitTicks(1); continue; }
-            const here = { x: x(), z: z() };
-            hunt.locate(here.x, here.z, v, q.T() - lastLocate);
-            lastLocate = q.T();
-            const fly = trackedButterfly(here, v, butterflies());
-            let goal = fly ?? hunt.middle();
-            const span = Math.max(Math.abs(goal.x - here.x), Math.abs(goal.z - here.z));
-            // A far goal can lie outside the scene, where no reach is known: a hop of 30 tiles first.
-            if (span > 30) goal = { x: Math.round(here.x + (goal.x - here.x) * 30 / span), z: Math.round(here.z + (goal.z - here.z) * 30 / span) };
-            const at = `${here.x},${here.z}`;
-            blocked = at === blockedAt ? blocked + 1 : 0;
-            blockedAt = at;
-            // Two Locates on one tile with a goal elsewhere: a turn past the goal gets the bot off the spot.
-            if (blocked >= 2) goal = { x: here.x + v[0] * (4 + 4 * blocked), z: here.z + v[1] * (4 + 4 * blocked) };
-            const to = openTileNear(goal, here, fly ? 3 : 8, t => (t.x !== here.x || t.z !== here.z) && open(t));
-            console.log(`DRAUGEN ${q.T()} ${at} ${fly ? 'sees' : 'to'} ${goal.x},${goal.z} walk ${to ? `${to.x},${to.z}` : 'none'} ${v[0]},${v[1]}`);
-            if (blocked >= 6 || !to) {
-                await q.walk('draugen open ground', [{ x: 2688, z: 3630, tol: 4 }]);
-                blocked = 0;
-                continue;
-            }
-            await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
-            // The talisman works within 3 tiles of the butterfly.
-            await q.waitUntil(() => !!dr() || q.near(to.x, to.z, 0) || butterflies().some((b: { x: number; z: number }) => q.near(b.x, b.z, 3)), fly ? 2 : 4);
+        if (!hunterVote) {
+            await draugenTrial(VIKING_KOSCHEI_POINTS);
+            await talk('sigli vote', 'sigli', [], () => !q.has(ITEM.talisman));
+            q.milestone('sigli');
         }
-        if (!q.has(ITEM.talisman)) await q.fail(`draugen seen=${seen} spawns=${spawns} locateSteps=${locateSteps}`);
-        q.milestone('draugen');
-        await talk('sigli vote', 'sigli', [], () => !q.has(ITEM.talisman));
-        q.milestone('sigli');
     }
     if (from('manni')) {
         // 17. Light firecracker while walking to the longhall pipe (viking_reveller.rs2:240-290).
@@ -839,7 +804,7 @@ try {
         // (viking_peer.rs2:18-45,160-215).
         // Peer banks the food and Koschei's first 3 forms cost up to 45 hp; only form 4 ends in the trial's safe death.
         // With Protect from Melee held from KOSCHEI_PROTECT_HP down, a lower start makes form 4 shorter.
-        const eatBelow = koscheiEatBelow(skill('Prayer'), koscheiProtectHp(skill('Attack'), skill('Strength')));
+        const eatBelow = koscheiEatBelow(skill('Prayer') >= 43 ? q.st()?.prayers?.prayerPoints ?? 0 : 0, koscheiProtectHp(skill('Attack'), skill('Strength')));
         const room = () => vikingSeerHouse({ x: x(), z: z(), level: lv() });
         const inside = room() !== undefined;
         // A stop in the house keeps the trial's items. The first door takes them all (viking_peer.rs2:283-286), and the
@@ -952,7 +917,7 @@ try {
         let lastId = 0, engagedId = 0, lastHit = -99, lastCombatTick = q.T(), prevHp = q.hp(), blind = false, gone = 0, tries = 0;
         // Peer banked the food, and the fight ends at 0 hp by design: no retreat here.
         q.planLowHp(true);
-        const koscheiFlick = createVikingFlick(), protectHp = koscheiProtectHp(skill('Attack'), skill('Strength'));
+        const koscheiFlick = createVikingFlick(KOSCHEI_PROTECT_POINTS), protectHp = koscheiProtectHp(skill('Attack'), skill('Strength'));
         try {
             while (z() > 9000 && q.T() - t1 < KOSCHEI_TICKS) {
                 await q.guard('koschei');
