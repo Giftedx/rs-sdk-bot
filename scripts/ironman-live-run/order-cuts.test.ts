@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
@@ -14,6 +14,7 @@ import {
     legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
+import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
@@ -265,6 +266,22 @@ describe('the cuts of an account order', () => {
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
     });
 
+    test('quest-again gives a quest that can go on from its journal a second try, and then the row stops', () => {
+        const sweep = (own: string[]) => (planRowSpec('waterfall', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes(' sweep waterfall '))!;
+        const again = sweep(['first-quests-carry', 'quest-again']);
+        expect([afterFailure(again, 1), afterFailure(again, 2)]).toEqual(['again', 'stop']);
+        expect(afterFailure(sweep(['first-quests-carry']), 1)).toBe('stop');
+        // A walk, a purchase and a row with a partner keep one try.
+        for (const row of NEXT) {
+            const spec = planRowSpec(row, NEXT, ['quest-again']);
+            if (!spec || !('steps' in spec)) continue;
+            for (const s of spec.steps.filter(s => s.mustPass)) {
+                expect(spec.needsAlt).toBeFalsy();
+                expect(questResumable(/ sweep (\S+)/.exec(s.text)![1]!)).toBe(true);
+            }
+        }
+        expect(loadIronmanNextCuts()).toContain('quest-again');
+    });
     test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
         const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
         const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;

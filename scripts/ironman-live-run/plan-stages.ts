@@ -24,6 +24,7 @@ import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } fro
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
+import { questResumable } from '../../packages/workers/src/quest/resume';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -97,6 +98,8 @@ export interface RowStep {
     extra?: true;
     /** A later step of the row does the same work slower: after this many failures the row goes on. */
     tries?: number;
+    /** With tries: no later step does the work, so the row stops after the last failure. */
+    mustPass?: true;
     /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
@@ -1986,6 +1989,11 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
+/** Cut quest-again: a quest sweep that stops (a death, low hitpoints) runs once more and goes on from the journal stage. A row
+ *  with a partner keeps one try, because the partner is staged for one meeting. */
+const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
+    ...spec, steps: spec.steps.map(s => questResumable(/^scripts\/aio-quester\.ts sweep (\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
+};
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
@@ -1999,6 +2007,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    if (cuts.includes('quest-again')) spec = questsAgain(spec);
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
         if (row === 'tourist-trap') spec = { ...spec, steps: spec.steps.filter(step => step.text !== FIRE_MELEE_WEAPON_STEP.text) };

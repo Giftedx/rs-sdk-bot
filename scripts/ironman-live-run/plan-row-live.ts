@@ -499,8 +499,9 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
-/** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or is left out. */
-export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' => !step?.tries ? 'stop' : attempt < step.tries ? 'again' : 'on';
+/** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
+export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
+    step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
@@ -2315,7 +2316,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const next = stepResultOk(step, result) ? 'ok' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
-            return next === 'again' ? runStep(text, step, repaired, attempt + 1) : undefined;
+            if (next === 'on') return;
+            // After a flee, the quest guard would retreat again at its first check.
+            const meals = healStep(view());
+            if (meals) await runStep(meals);
+            return runStep(text, step, repaired, attempt + 1);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };

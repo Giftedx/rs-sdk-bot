@@ -1765,6 +1765,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             },
         },
     },
+    // A second try for a quest that can go on from its journal (plan-stages.ts questsAgain).
+    'quest-again': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {
