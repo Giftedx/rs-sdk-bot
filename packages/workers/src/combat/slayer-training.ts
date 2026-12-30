@@ -399,7 +399,8 @@ export function shouldSkipSlayerTask(
 /** The teleports of a whole row took 2.8 to 3.0 air runes a law (hosted run 51705098341, 3 rows, 78 to 95 laws). */
 const SLAYER_AIRS_PER_LAW = 3.5;
 /** A hellhound task takes up to 12 teleports. Below this stock it can end with no way out but the walk: 54 of 70 such tasks from
- *  Slayer 1 did, at 50 ticks a kill more (hosted runs 52634297304, 52634304395 and 52634310882). */
+ *  Slayer 1 did, at 50 ticks a kill more (hosted runs 52634297304, 52634304395 and 52634310882).
+ *  Case extra:slayer-hellhounds-low-airs. */
 const SLAYER_LOW_AIRS = 60;
 const SLAYER_EARTH_RUNES = 40;
 
