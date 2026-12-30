@@ -24,7 +24,7 @@ import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fle
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
 import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
-import { ikovInPlace, vikingSeerHouse } from '../../packages/workers/src/quest/resume';
+import { ikovInPlace, ikovSpent, vikingSeerHouse } from '../../packages/workers/src/quest/resume';
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
@@ -34,7 +34,7 @@ import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knif
 import { lastUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
 import { WATCHTOWER_PREP_ITEMS } from '../../packages/workers/src/quest/watchtower-prep';
-import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
+import { coinsMissing, questPrepStage } from '../../packages/workers/src/quest/prep-utils';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
 import { shelfStop } from '../../packages/core/src/shop-seen';
@@ -1549,7 +1549,19 @@ export function ikovResumeBank(p: { worldX: number; worldZ: number; level: numbe
 export const ikovPrepDone = (p: { worldX: number; worldZ: number; level: number } | null | undefined, has: (id: number) => number): boolean =>
     !!p && ikovInPlace(10, { x: p.worldX, z: p.worldZ, level: p.level }, has) !== undefined;
 
+/** Winelda has the roots, and the quest used the candle before her: a later visit supplies only the bow and the law runes.
+ *  Bench extra:ikov-prep-roots-spent. */
+export const ikovRootsSpent = (stage: number): boolean => ikovSpent(stage).includes(LIMPWURT);
+
 async function prepIkov(s: Session, deadlineTick: number, forcedSite?: HobgoblinSite) {
+    const rootsSpent = ikovRootsSpent(await questPrepStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks ?? 20 }) }, 'ikov'));
+    if (rootsSpent) {
+        const p = s.sdk.getState()!.player!;
+        await openBankAt(s, nearestBanks({ x: p.worldX, z: p.worldZ, level: p.level })[0]!, 'Ikov bank after the roots');
+        const ready = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id)) && held(s, LAW_RUNE) + banked(s, LAW_RUNE) >= 2;
+        console.log(`NOTE ikov-roots-spent ready=${ready}`);
+        if (ready) return;
+    }
     // The feed read takes about 4 seconds. It starts here, so the farm does not wait for it.
     const crowd = forcedSite ? Promise.resolve(null) : hobgoblinCrowd(s.name, accountServer(s.name));
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
@@ -1768,8 +1780,8 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     }
 
     // 2. Finish 20 limpwurt roots (+ >= 2 law runes) from Crafting Guild peninsula hobgoblins.
-    let limps: number;
-    ({ limps, laws } = await gatherIkovHobgoblins(s, deadlineTick, crowd, forcedSite));
+    let limps = 20;
+    if (!rootsSpent) ({ limps, laws } = await gatherIkovHobgoblins(s, deadlineTick, crowd, forcedSite));
     while (limps < 20 && s.tick() < deadlineTick) {
         const rem = Math.max(250, deadlineTick - s.tick());
         const res = await runGenericCombatSession(s as any, {
@@ -1787,7 +1799,7 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     }
     if (limps < 20) throw Error(`only ${limps}/20 limpwurt roots gathered`);
 
-    if (!hasCandle) laws = await ensureLitCandle(s);
+    if (!hasCandle && !rootsSpent) laws = await ensureLitCandle(s);
     while (laws < 2 && s.tick() < deadlineTick) {
         const rem = Math.max(250, deadlineTick - s.tick());
         const res = await runGenericCombatSession(s as any, {
