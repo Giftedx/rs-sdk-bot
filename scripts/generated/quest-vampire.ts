@@ -5,6 +5,7 @@
 // Server truth: areas/area_draynor/scripts/morgan.rs2, areas/area_varrock/scripts/harlow.rs2,
 // quests/quest_vampire/scripts/quest_vampire.rs2 (coffin loc_2614 spawns the Count), count_draynor.rs2.
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { questFlags, type QuestFlag } from '../../packages/core/src/quest-status';
 
@@ -34,16 +35,17 @@ export function vampireHasBeerOrCoins(hasBeer: boolean, coins: number): boolean 
 /** Fights the Count until `done`, for 200 ticks at most. The quest ends in a queue three ticks after the stake
  *  (count_draynor.rs2:78-79), and a queue waits while a chat box is open. No command follows the stake, so a box that opens
  *  then, such as the kitten's "I think it's hungry!", stays open: the loop closes it. */
-export async function fightCount(q: Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'guard' | 'npc' | 'has' | 'engaged' | 'opLoc' | 'dialogOpen' | 'waitTicks'>, done: () => boolean): Promise<void> {
+export async function fightCount(q: Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'guard' | 'npc' | 'has' | 'engaged' | 'opLoc' | 'dialogOpen' | 'waitTicks'>, done: () => boolean,
+    count: { wake(): void; find(): any } = { wake() {}, find: () => q.npc(/^count draynor$/i) }): Promise<void> {
     const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     for (let t = 0; t < 200 && !done(); t++) {
         await q.guard('count');
-        const n = q.npc(/^count draynor$/i);
+        const n = count.find();
         if (!q.has(ITEM.stake)) {
             if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         } else if (n) {
             if (!q.engaged(n)) await attack(n);
-        } else if (t % 10 === 9) await q.opLoc(COFFIN, 1);
+        } else if (t % 10 === 9) { count.wake(); await q.opLoc(COFFIN, 1); }
         await q.waitTicks(1);
     }
 }
@@ -122,11 +124,12 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         let pm = pPray ? q.protectPrayer(14, 'steady') : { release() {} };
         try {
             if (pPray) await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[14], 4);
-            await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
+            const count = q.ownNpc(OWN_NPCS.countDraynor);
+            await q.step('coffin', () => { count.wake(); const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!count.find(), 10, 4);
             q.milestone('count');
             // The Count is the threat from here on, so the guard takes the prayer for his attacks only.
             if (pPray) { pm.release(); pm = q.protectPrayer(14); }
-            await fightCount(q, done);
+            await fightCount(q, done, count);
         } finally {
             pm.release();
         }

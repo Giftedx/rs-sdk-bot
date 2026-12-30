@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bankForCakes, CAKE, cakeOrder, cakeSource, stallCakes, cakesBeside } from './stall-cakes';
+import { bankForCakes, CAKE, cakeOrder, cakesBeside, cakeSource, hurtCakes, stallCakes } from './stall-cakes';
 
 test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
     expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
@@ -12,6 +12,17 @@ test('an account with the stall level steals its cakes; one below it buys', () =
     expect(cakeSource(99)).toBe('steal');
     expect(cakeSource(5)).toBe('steal');
     expect(cakeSource(4)).toBe('buy');
+});
+
+test('only an account that is hurt or poisoned with no dose takes cakes before a fight', () => {
+    const at = (over: Partial<Parameters<typeof hurtCakes>[0]> = {}) => hurtCakes({ hp: 69, maxHp: 99, poisoned: true, rows: [], ...over });
+    // Hosted run 52670623080 seed 14: 69 of 99, poisoned, no dose and no meal. It met the Dagannoth Mother at 46 and died.
+    expect(at()).toBe(5);
+    expect(at({ rows: [{ id: 179, count: 1 }] })).toBe(0);
+    expect(at({ poisoned: false })).toBe(0);
+    expect(at({ poisoned: false, hp: 40 })).toBe(3);
+    expect(at({ rows: [{ id: 379, count: 3 }] })).toBe(0);
+    expect(at({ rows: [{ id: 2327, count: 1 }] })).toBe(4);
 });
 
 test('a guard who catches the thief costs a walk, not the row', async () => {
@@ -53,6 +64,44 @@ test('a thief at half his Hitpoints steals first and eats a cake then', async ()
     };
     await stallCakes(s, 15, 1200, { steal, leave: async () => ({}), eat } as never);
     expect(seen).toEqual([false, true, false, true]);
+});
+
+test('a thief whose only cake leaves him under half steals the next one', async () => {
+    let held = 1, hp = 28;
+    const s = { name: 'thief', tick: () => 100, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: hp }) } } as never;
+    const went: boolean[] = [];
+    const steal = async (_: never, o: { eat(): Promise<boolean> }) => {
+        went.push(await o.eat());
+        // A cake that he holds and cannot eat ends the visit.
+        held = 1; hp = 42; stuck = true;
+        went.push(await o.eat());
+        held = 10;
+        return { stolen: 11, refused: 0, guardTicks: 0, ticks: 1, why: 'done' };
+    };
+    let stuck = false;
+    const eat = async () => { if (!stuck) { held = 0; hp = 40; } return false; };
+    await stallCakes(s, 10, 1200, { steal, leave: async () => ({}), eat } as never);
+    expect(went).toEqual([true, false]);
+});
+
+test('a thief who is too hurt to steal buys the cakes that lift him over the line first', async () => {
+    let held = 0, hp = 16;
+    const s = { name: 'thief', tick: () => 100, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: hp }) } } as never;
+    const steps: string[] = [];
+    const buy = async (_: never, n: number) => { steps.push(`buy ${n}`); held = n; return { cakes: n, bought: n, ticks: 9 }; };
+    const eat = async () => { steps.push('eat'); hp += 12 * held; held = 0; return true; };
+    const steal = async (_: never, o: { hpLow(): boolean }) => {
+        steps.push(`steal low=${o.hpLow()}`);
+        held = 10;
+        return { stolen: 11, refused: 0, guardTicks: 0, ticks: 1, why: 'done' };
+    };
+    await stallCakes(s, 10, 1200, { steal, leave: async () => ({}), eat, buy } as never);
+    expect(steps).toEqual(['buy 1', 'eat', 'steal low=false']);
+    // With no coins the step fails before a guard can hit him.
+    held = 0; hp = 16; steps.length = 0;
+    const poor = async () => { throw Error('cake funds unobserved'); };
+    await expect(stallCakes(s, 10, 1200, { steal, leave: async () => ({}), eat, buy: poor } as never)).rejects.toThrow('cake funds unobserved');
+    expect(steps).toEqual([]);
 });
 
 test('a pack with a slot for each cake makes no bank trip', async () => {

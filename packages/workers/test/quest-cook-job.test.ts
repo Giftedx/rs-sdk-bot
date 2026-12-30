@@ -260,6 +260,10 @@ test('Hetty checks exact price-limited purchases, reward, inputs, assets and lif
   expect(Object.values(hettyJobChecks(b,{...a,...change},prices)).every(Boolean)).toBe(false);
  }
  expect(hettyJobChecks(b,a,[...prices,prices[0]!]).purchases).toBe(false);
+ // A cast on the way takes its own runes and gives its own Magic XP, and nothing else.
+ const mage={...b,pack:[...b.pack,{id:563,count:2}]},landed={...a,magicXp:8125+410,pack:[...a.pack,{id:563,count:1}]},cast=[{runes:{563:1},magicXp:410}];
+ expect(Object.values(hettyJobChecks(mage,landed,prices,[],true,cast)).every(Boolean)).toBe(true);
+ expect(hettyJobChecks(mage,landed,prices)).toMatchObject({assets:false,reward:false});
  const travel=[{id:'npc:captain_barnaby:brimhaven@2679,3275',coins:30,packBefore:80,packAfter:50},
   {id:'npc:customs_officer:port-sarim@2953,3147',coins:30,packBefore:50,packAfter:20}];
  const western=snapshot({...b,pack:[{id:995,count:80},{id:1933,count:3}],bank:[{id:995,count:19895}]});

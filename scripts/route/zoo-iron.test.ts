@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { AXES } from './fm-unlock';
 import { PICKAXES } from './smith-unlock';
-import { bankIronFromEnv, IRON_ORE_XP, KNIFE, LAST_LOAD, NORMAL_LOG, ORE_SLOTS, TICKS_PER_ORE_CAP, kitNeeds, oresFor, oresToBank, readyAtRocks, zooSlotsNeeded } from './zoo-iron';
+import { bankIronFromEnv, IRON_ORE_XP, KNIFE, LAST_LOAD, NORMAL_LOG, ORES_FOR_NEW_LOG, ORE_SLOTS, TICKS_PER_ORE_CAP, kitNeeds, oresFor, oresToBank, readyAtRocks, wantsNewLog, zooSlotsNeeded } from './zoo-iron';
 
 test('the ore count lifts the Mining XP to the level, and none past it', () => {
     expect(oresFor(xpForLevel(99))).toBe(0);
@@ -22,6 +22,13 @@ test('the bank loads and the last load give the Smithing row its ore, and a rest
     // Mining 99 needs fewer ores than the Smithing row.
     expect(oresToBank(271, 0, 60)).toBe(60 - LAST_LOAD);
     expect(oresToBank(271, 0, 10)).toBe(0);
+});
+
+test('a run without its log cuts a new one while the ores left pay the trip and an axe is owned', () => {
+    expect(wantsNewLog(300, false, true)).toBe(true);
+    expect(wantsNewLog(300, false, false)).toBe(false);
+    expect(wantsNewLog(300, true, true)).toBe(false);
+    expect(wantsNewLog(ORES_FOR_NEW_LOG - 1, false, true)).toBe(false);
 });
 
 test('BANK_IRON is off, every load, the last load, or a count', () => {

@@ -5,6 +5,7 @@
 // replaced" past stage 2, the RPDT employee only offers the delivery option at stage 2 and Cromperty teleports at any
 // stage before complete.
 import type {QuestFlag} from '../packages/core/src/quest-status';
+import { mealIds } from '../packages/core/src/meals';
 
 // Shortest turns from AAAA to KURT, followed by Enter. Each IfButton consumes one
 // of the engine's five USER_EVENT slots per tick. Allow one tick for a partial first batch.
@@ -55,8 +56,7 @@ export function totemTravel(a:{karamja:boolean;started:boolean;plagueCity:QuestF
 // Kangai's reward then adds 5 unstackable swordfish after the totem leaves (quest_totem.rs2 inv_add(inv, swordfish, 5)),
 // so the quest keeps TOTEM_PACK_SLOTS free: the label and the totem never need more than that at once.
 export const TOTEM_PACK_SLOTS=5;
-export const TOTEM_FOOD=new Set([379,385,373,333,329,351,347,339,361,365,2309,1891,1893,1895]);
-export function surplusForSlots(pack:readonly {id:number;count:number}[],need:number,keep:ReadonlySet<number>,food:ReadonlySet<number>=TOTEM_FOOD,keepFood=8):{id:number;count:number}[]{
+export function surplusForSlots(pack:readonly {id:number;count:number}[],need:number,keep:ReadonlySet<number>,food:ReadonlySet<number>=new Set(mealIds()),keepFood=8):{id:number;count:number}[]{
     const slots=pack.length,want=Math.max(0,need-(28-slots));
     if(want===0)return [];
     const out:{id:number;count:number}[]=[];

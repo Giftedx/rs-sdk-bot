@@ -19,6 +19,7 @@
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest, readQuestJournalStage } from './quest-lib';
+import { mealsToTake, plainMealIds } from '../../packages/core/src/meals';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { FIRE_SPELLS, FIRE_STAVES } from '../../packages/workers/src/quest/fire-spells';
 import {
@@ -33,11 +34,12 @@ import {
     HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
 import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
-import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
+import { DRUID_FOOD_MIN, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/stage-kit';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { clientReach } from '../../packages/core/src/reach';
 import { journalText } from '../../packages/core/src/quest-journal';
 import { canSessionLootGroundItem, otherTargetedNpcIndices } from '../../packages/core/src/loot';
 import { settle } from '../../packages/core/src/bot';
@@ -55,6 +57,27 @@ import {
 
 export function inIceQueenLair(pos: { worldX: number; worldZ: number } | undefined): boolean {
     return !!pos && pos.worldZ > 6400 && pos.worldX >= 2810 && pos.worldX <= 2885 && pos.worldZ >= 9900 && pos.worldZ <= 9975;
+}
+
+/** The ladders from the rockslide of White Wolf Mountain to the Ice Queen, in order. */
+export const ICE_LADDERS = [
+    { id: 1759, x: 2848, z: 3513, stand: { x: 2849, z: 3513 } },
+    { id: 1755, x: 2824, z: 9907, stand: { x: 2825, z: 9907 } },
+    { id: 1759, x: 2827, z: 3510, stand: { x: 2828, z: 3510 } },
+    { id: 1755, x: 2857, z: 9917, stand: { x: 2858, z: 9917 } },
+    { id: 1759, x: 2859, z: 3519, stand: { x: 2860, z: 3519 } },
+] as const;
+/** The foot of the last ladder, in the cave of the Ice Queen. */
+const ICE_QUEEN_CAVE = { x: 2860, z: 9919 } as const;
+
+/**
+ * The first ladder that a run inside the maze still climbs, or the ladder count in the cave of the Ice Queen. Undefined
+ * outside the maze: the run starts at the rockslide. The parts of the maze touch only through the ladders.
+ */
+export function iceQueenLeg(reach: (tile: { x: number; z: number }) => boolean | null): number | undefined {
+    if (reach(ICE_QUEEN_CAVE)) return ICE_LADDERS.length;
+    const leg = ICE_LADDERS.findLastIndex(l => reach(l.stand) === true);
+    return leg < 0 ? undefined : leg;
 }
 
 /** True when Camelot Teleport beats walking straight to the White Wolf Mountain rockslide (2837,3517). */
@@ -83,7 +106,7 @@ export { isArdougneTeleportUnlocked };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 /** The quest items and supplies that the druid stop of the eel trip keeps in the pack; the rest goes to the bank. */
 const HERB_STOP_KEEP: ReadonlySet<number> = new Set([
-    995, 563, 556, 555, 554, 1579, 1583, 1580, 1581, 1582, 1585, 307, 313, 1511, 590, 1590, 97, 205, 255, ...HERO_VIALS, ...DRUID_PLAIN_FOOD,
+    995, 563, 556, 555, 554, 1579, 1583, 1580, 1581, 1582, 1585, 307, 313, 1511, 590, 1590, 97, 205, 255, ...HERO_VIALS, ...plainMealIds(),
 ]);
 /** The food for the druid hunt: with the 15 kept stacks and tools it leaves room for the herbs the hunt picks up. */
 const HERB_STOP_FOOD = 7;
@@ -93,7 +116,7 @@ export function heroHerbStopWithdraw(bank: Readonly<Record<number, number>>, foo
     const out: Array<{ id: number; amount: number }> = [];
     if (weapon !== undefined && (bank[weapon] ?? 0) > 0) out.push({ id: weapon, amount: 1 });
     let short = Math.max(0, HERB_STOP_FOOD - foodHeld);
-    for (const id of DRUID_PLAIN_FOOD) {
+    for (const id of plainMealIds()) {
         const amount = Math.min(short, bank[id] ?? 0);
         if (amount > 0) out.push({ id, amount });
         short -= amount;
@@ -112,13 +135,13 @@ export function heroCastTarget<T extends { index: number }>(q: { st(): unknown }
 export function heroPhoenixStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 14;
-    if (/Katrine\s*\(the leader of the Black Arm Gang|I spoke to Katrine about the master thief's armband/i.test(text)) return -1;
+    if (/Katrine\s*\(the leader of the Black Arm Gang|the Black Arm Gang can help me|I spoke to Katrine about the master (?:thief's|thieves) armband/i.test(text)) return -1;
     if (/I gave Straven Scarface Pete's candlestick/i.test(text)) return 6;
     if (/As soon as they have given me my candlestick/i.test(text)) return 5;
     if (/Maybe another player can help me get through this door/i.test(text)) return 4;
     if (/speak to Charlie round the back/i.test(text)) return 3;
     if (/stealing Pete's Candlestick/i.test(text)) return 2;
-    if (/I worked with the Phoenix Gang/i.test(text)) return 1;
+    if (/I worked with the Phoenix Gang|the Phoenix Gang can help me/i.test(text)) return 1;
     if (/I can start this quest by speaking to Achietties/i.test(text)) return 0;
     return undefined;
 }
@@ -140,15 +163,7 @@ export function buildPhoenixAssistWithdraw(
         { id: 563, amount: Math.min(8, bank[563] ?? 0) },
         { id: 995, amount: Math.min(300, bank[995] ?? 0) },
     ];
-    let foodLeft = 6;
-    for (const fid of [385, 373, 379, 329, 361, 333]) {
-        if (foodLeft <= 0) break;
-        const take = Math.min(foodLeft, bank[fid] ?? 0);
-        if (take > 0) {
-            raw.push({ id: fid, amount: take });
-            foodLeft -= take;
-        }
-    }
+    raw.push(...mealsToTake(bank, Infinity, 6));
     if (useWave) {
         raw.push({ id: 565, amount: Math.min(40, bank[565] ?? 0) });
         if (!hasStaffFire) raw.push({ id: 554, amount: Math.min(200, bank[554] ?? 0) });
@@ -566,7 +581,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         if (melee) {
             const switched = n.index !== lastTarget;
             lastTarget = n.index;
-            if (!q.dialogOpen() && (switched || (!q.fighting(n) && q.T() - last >= 2))) {
+            if (switched || (!q.fighting(n) && q.T() - last >= 2)) {
                 last = q.T();
                 const atkOp = (n.optionsWithIndex ?? []).find((op: any) => /attack/i.test(op.text))?.opIndex ?? 2;
                 void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: atkOp, reason: 'SDK' });
@@ -586,21 +601,19 @@ async function start(q: Q): Promise<void> {
 // The lair (x2857-2877 z9917-9964) is the end of White Wolf Mountain's ladder maze: the rockslide from its west side,
 // ladder down at 2848,3513, underground west to 2824,9907, up, down at 2827,3510, underground east to 2857,9917, up into
 // the sealed nook, down at 2859,3519. Each climb keeps the tile (z +- 6400), so the stand tiles are exact.
-async function iceQueen(q: Q): Promise<void> {
+async function iceQueen(q: Q, leg?: number): Promise<void> {
     const ladder = async (id: number, lx: number, lz: number, stand: Tile, label: string) => {
         const was = under(q);
         await q.walk(label, [{ ...stand, tol: 0 }]);
         await q.climb(label, () => q.findLoc((l: any) => l.id === id && l.x === lx && l.z === lz) ?? { id, x: lx, z: lz }, /climb/i, () => under(q) !== was);
     };
-    await q.walk('rockslide', [{ x: 2837, z: 3517, tol: 0 }]);
-    await q.step('rockslide', () => q.opLoc(liveLoc(q, LOC.rockslide), 2), () => x(q) >= 2839, 12, 4);
-    q.milestone('rockslide');
+    if (leg === undefined) {
+        await q.walk('rockslide', [{ x: 2837, z: 3517, tol: 0 }]);
+        await q.step('rockslide', () => q.opLoc(liveLoc(q, LOC.rockslide), 2), () => x(q) >= 2839, 12, 4);
+        q.milestone('rockslide');
+    } else console.log(`NOTE ice queen maze resume leg=${leg} at=${x(q)},${z(q)}`);
     await pfm(q, true);
-    await ladder(1759, 2848, 3513, { x: 2849, z: 3513 }, 'ladder 2848,3513');
-    await ladder(1755, 2824, 9907, { x: 2825, z: 9907 }, 'ladder 2824,9907');
-    await ladder(1759, 2827, 3510, { x: 2828, z: 3510 }, 'ladder 2827,3510');
-    await ladder(1755, 2857, 9917, { x: 2858, z: 9917 }, 'ladder 2857,9917');
-    await ladder(1759, 2859, 3519, { x: 2860, z: 3519 }, 'ladder 2859,3519');
+    for (const l of ICE_LADDERS.slice(leg ?? 0)) await ladder(l.id, l.x, l.z, l.stand, `ladder ${l.x},${l.z}`);
     q.milestone('lair');
     await q.walk('ice queen', [{ ...AT.queen, tol: 3 }]);
     const atkLevel = q.s.sdk.getSkill('Attack')?.baseLevel ?? 1;
@@ -694,7 +707,7 @@ const wantsHerb = (q: Q) => !q.has(ITEM.oilyRod) && !q.has(ITEM.oil) && !q.has(I
 async function herbStop(q: Q): Promise<void> {
     const handle = prepHandle(q);
     if (!q.has(HERO_VIALS[0]) && q.has(ITEM.vial)) await fillVialAtFountain(handle);
-    const food = () => q.inv().filter((i: any) => (DRUID_PLAIN_FOOD as readonly number[]).includes(i.id)).length;
+    const food = () => q.inv().filter((i: any) => plainMealIds().includes(i.id)).length;
     if (food() >= DRUID_FOOD_MIN && (q.st()?.equipment ?? []).some((e: any) => e?.slot === 3)) return;
     await openBankChecked(handle, 'druid hunt bank', FALADOR_WEST_BANK);
     await depositAllExcept(handle, HERB_STOP_KEEP);
@@ -1133,10 +1146,12 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
     // Run Ice Queen before Katrine on a fresh start: Achietties (2903,3510) is 66 tiles east of the White Wolf
     // Mountain rockslide (no Camelot Teleport needed; white_wolf_mountain.rs2 and ice_queen death_drop require no Katrine stage).
     if (plan.iceQueen) {
-        if (shouldTeleCamelotForIceQueen(q.pos())) {
+        const reach = clientReach((q.s as { client?: unknown }).client, () => ({ x: x(q), z: z(q), level: q.lvl() }));
+        const leg = iceQueenLeg(t => reach?.({ ...t, level: q.lvl() }) ?? null);
+        if (leg === undefined && shouldTeleCamelotForIceQueen(q.pos())) {
             await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
         }
-        await iceQueen(q);
+        await iceQueen(q, leg);
     }
     if (plan.katrine) {
         await tele(q, 'varrock teleport', 'magic:varrock_teleport');

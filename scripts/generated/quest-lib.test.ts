@@ -2853,6 +2853,15 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  equipment = []; inventory = [bow, arrows]; sent.length = 0;
  await q.attackNpc(ghast);
  expect(sent[0]).toBe('equip 841');
+ // A strike takes no rune that the quest keeps for a later step: with the mind rune kept, the blow is the weapon's.
+ const runes = [{ id: 558, count: 1, slot: 0 }, { id: 554, count: 4, slot: 1 }, { id: 556, count: 12, slot: 2 }];
+ combat = { inCombat: false }; equipment = [worn]; inventory = runes; sent.length = 0; tick += 10;
+ q.keepForQuest(new Map([[558, 1]]));
+ await q.attackNpc(ghast);
+ expect(sent).toEqual(['interactNpc 2']);
+ q.keepForQuest(); sent.length = 0;
+ await q.attackNpc(ghast);
+ expect(sent).toEqual(['spellOnNpc undefined']);
  // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
  combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
  for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {
@@ -2909,6 +2918,37 @@ for (const burst of [false, true]) test(`no step takes the box of a kitten for t
  } finally {
   clearInterval(timer);
  }
+});
+
+// The server swings only while no chat is open (Player.ts canAccess). The foe goes on, so the client still shows a fight.
+test('an open chat ends the fight for a loop, and a refused NPC of another player is no own one', async () => {
+ let tick = 10, chat = false;
+ const messages: any[] = [];
+ const npc = (index: number, distance: number) => ({ index, id: 4, name: 'Chompy bird', x: 2478, z: 3463, distance, targetIndex: -1, hp: null, optionsWithIndex: [] });
+ const state = () => ({ tick, player: { lifeId: 1, respawnCount: 0, worldX: 2478, worldZ: 3463, level: 1, combat: { inCombat: true, targetType: 'npc', targetIndex: 1, lastDamageTick: tick } },
+  inventory: [], recentDialogs: [], gameMessages: messages, nearbyNpcs: [npc(1, 1), npc(5, 3)], combatEvents: [] });
+ const session: any = {
+  name: 'SharedBot', tick: () => tick, ended: new Promise(() => {}), onTick: () => () => {},
+  client: { selfSlot: 7, writeOpcode: () => {}, out: { p2: () => {} } },
+  sdk: { getState: state, getInventory: () => [], getEquipment: () => [], getDialog: () => ({ isOpen: chat }), getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }), clickDialogByText: async () => ({ success: true }) },
+  direct: async () => ({ success: true }),
+ };
+ const { openQuest } = await import('./quest-lib');
+ const q = await openQuest({ session, preserveAutoRetaliate: true });
+ try {
+  // The first look at a foe only starts its contact clock (createQuestEngagement).
+  q.engaged({ index: 1 } as any);
+  expect([q.fighting({ index: 1 }), q.engaged({ index: 1 } as any)]).toEqual([true, true]);
+  chat = true;
+  expect([q.fighting({ index: 1 }), q.engaged({ index: 1 } as any)]).toEqual([false, false]);
+  const bird = q.ownNpc({ is: n => n.name === 'Chompy bird', shared: true });
+  expect(bird.find().index).toBe(1);
+  await q.attack(bird.find());
+  tick++;
+  messages.push({ type: 0, text: 'This is not your Chompy Bird to shoot.', tick, observationId: 1 });
+  expect(bird.find().index).toBe(5);
+ } finally { await q.dispose(); }
 });
 
 test('a travel without a route never walks from the surface toward an underground tile', () => {

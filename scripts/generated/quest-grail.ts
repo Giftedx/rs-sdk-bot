@@ -32,7 +32,7 @@ import { grailBellTile, grailTitanProgress, questSail } from '../../packages/wor
 import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
 import { closeBankChecked, coinsMissing, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { grailPlace } from '../../packages/workers/src/quest/resume';
-import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
+import { GRAIL_WEAPONS, STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
 const MERLIN_DOOR = { x: 2764, z: 3503 };                 // level 1, merlinworkshop 24 (maps/m43_54.jm2 1 12 47)
@@ -52,7 +52,8 @@ const FISHER_KING = { x: 2762, z: 4688 };                 // level 1, maps/m43_7
 const SACKS = { x: 2960, z: 3507 };                       // percy_sacks 23 (maps/m46_54.jm2 0 16 51)
 const LADY = { x: 2924, z: 3405 };                        // ladyofthelake 250 (maps/m45_53.jm2 0 44 13)
 const FALADOR = { x: 2965, z: 3378 }, CAMELOT = { x: 2757, z: 3478 }; // the landings of the two teleports
-const FALADOR_BANK = { x: 2946, z: 3368, level: 0 };
+const LUMBRIDGE = { x: 3222, z: 3218 };                    // nearer to the manor gate than Falador: the park fence has no gate in the west
+const FALADOR_BANK = { x: 2946, z: 3368, level: 0 }, SEERS_BANK = { x: 2725, z: 3491, level: 0 };
 const ITEM = { excalibur: 35, scimitar: 1333, napkin: 15, whistle: 16, bell: 17, grail: 19, coins: 995, food: 379 };
 // RS2-verified inline burst plan from [oploc2,percy_sacks] -> @percival_found -> @percival_father -> @percival_told_that
 // (quest_grail.rs2:22, sir_percival.rs2:14-48): 11 tokens ending on inv_del(magic_whistle, 1).
@@ -243,6 +244,21 @@ try {
         q.milestone('excalibur again');
     };
 
+    // The sweep leaves the weapons in the bank (sweep-plan.ts grailBankWeapons): Camelot Teleport works on Entrana, and the
+    // Seers bank lies on the way to Galahad.
+    const weaponsInBank = (): number[] => {
+        if (q.has(ITEM.excalibur) || worn(ITEM.excalibur) || !q.canCast('magic:camelot_teleport')) return [];
+        const banked = new Set((q.s.bankView?.() ?? []).filter((i: any) => i.count > 0).map((i: any) => i.id));
+        return banked.has(ITEM.excalibur) ? GRAIL_WEAPONS.filter(id => banked.has(id)).slice(0, 2) : [];
+    };
+    const takeBankWeapons = async (ids: readonly number[]): Promise<void> => {
+        await q.teleport('camelot teleport weapons', 'magic:camelot_teleport', CAMELOT.x, CAMELOT.z);
+        const bank = prepHandle(q);
+        await openBankChecked(bank, 'grail weapons', SEERS_BANK);
+        await withdrawIdsChecked(bank, ids.map(id => ({ id, amount: 1 })));
+        await closeBankChecked(bank);
+    };
+
     // A stop on a ship: the gangplank comes first.
     const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
     if (FROM > 0 && q.lvl() === 1 && gangplank()) await q.climb('leave the ship', gangplank, /cross|walk|disembark/i, levelIs(0), 4);
@@ -307,9 +323,13 @@ try {
         }
         // The dropped weapons lie 300 ticks (drop.rs2); the last glass leg, the dock and the ship take up to 60. After a
         // stop on Entrana the time of the drop is not known: the account goes straight back.
-        if (droppedAt !== undefined) await entranaGlassStop(q, droppedAt + 220);
-        await q.walk('to entrana monks', [{ x: ENTRANA_MONK.x, z: ENTRANA_MONK.z + 2, tol: 2 }]);
-        await sail('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], ENTRANA_MONK, { x: 3048, z: 3231 });
+        const banked = dropped.length ? [] : weaponsInBank();
+        if (droppedAt !== undefined) await entranaGlassStop(q, banked.length ? Infinity : droppedAt + 220);
+        if (banked.length) await takeBankWeapons(banked);
+        else {
+            await q.walk('to entrana monks', [{ x: ENTRANA_MONK.x, z: ENTRANA_MONK.z + 2, tol: 2 }]);
+            await sail('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], ENTRANA_MONK, { x: 3048, z: 3231 });
+        }
         for (const id of dropped) {
             if (!ground(id)) await q.walk(`to ${id}`, [{ x: dropAt.x, z: dropAt.z, tol: 3 }]);
             // A dropped scimitar is public after 100 ticks: when another player took it, Excalibur fights the titan.
@@ -337,6 +357,7 @@ try {
     }
     // 5. Draynor Manor level 2: the whistle door spawns two whistles while the napkin is in the pack.
     if (FROM < 5 && q.cnt(ITEM.whistle) < 2) {
+        if (FROM < 4 && (q.has(ITEM.excalibur) || worn(ITEM.excalibur))) await tele('lumbridge teleport manor', 'magic:lumbridge_teleport', LUMBRIDGE, MANOR_DOOR);
         if (FROM < 4) await tele('falador teleport 2', 'magic:falador_teleport', FALADOR, MANOR_DOOR);
         await excaliburAgain(true);
         await manorWhistles(2);

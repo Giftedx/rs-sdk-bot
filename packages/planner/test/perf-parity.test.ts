@@ -209,4 +209,9 @@ test('tool planners keep their exact recommendations and a squad key finds its i
     const cmp = compareSoloVsOverall(join(root, 'research', 'hiscores-live.json'), 'realistic');
     expect(cmp).toHaveLength(19);
     expect(cmp.find(c => c.skill === 'prayer')!.soloModelTicks!).toBeLessThan(1500);
+    // Each relog adds RELOG_PENALTY_TICKS, so a plan with a relog for each swing shows a win that no account can play.
+    for (const skill of ['attack', 'strength', 'defence', 'hitpoints', 'ranged']) {
+        const c = cmp.find(x => x.skill === skill)!;
+        expect(c.soloPlanTicks, skill).toBeGreaterThan(c.soloModelTicks! * 0.9);
+    }
 });

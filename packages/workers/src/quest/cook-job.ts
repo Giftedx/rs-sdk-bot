@@ -13,7 +13,7 @@ import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
 import { GROUND_SHEARS, inSheepPen, SHEEP_PEN_GATE_ENTRY, takeGroundShears } from '../gather/foraging';
-import { gatherQuestItems, HETTY_EYE_MAX, hettyTravelChecks, type HettyTravelDebit } from './items-order';
+import { type CastDebit, gatherQuestItems, HETTY_EYE_MAX, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
@@ -833,6 +833,7 @@ export function hettyJobChecks(
     purchases: { id: number; coins: number }[],
     travel: HettyTravelDebit[] = [],
     requireBank = true,
+    casts: readonly CastDebit[] = [],
 ) {
     before = rearmed(before, after);
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
@@ -842,12 +843,13 @@ export function hettyJobChecks(
     const meat = [2146, 2142, 2132].every((id) => !owned(id)) ? 1 : 0;
     const selected = owned(2146) ? 2146 : owned(2142) ? 2142 : owned(2132) ? 2132 : 0;
     const debit = purchases.reduce((n, p) => n + p.coins, 0);
+    const cast = (id: number) => casts.reduce((n, c) => n + (c.runes[id] ?? 0), 0);
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
         identity: before.account.toLowerCase() === after.account.toLowerCase(),
         quest: after.quest === 'complete',
         questPoints: after.qp === before.qp + 1,
-        reward: after.magicXp !== undefined && before.magicXp !== undefined && after.magicXp - before.magicXp === 8125,
+        reward: after.magicXp !== undefined && before.magicXp !== undefined && after.magicXp - before.magicXp - casts.reduce((n, c) => n + c.magicXp, 0) === 8125,
         purchases:
             purchases.length === eye + meat &&
             purchases.filter((p) => p.id === 221 && p.coins >= 1 && p.coins <= HETTY_EYE_MAX).length === eye &&
@@ -857,7 +859,7 @@ export function hettyJobChecks(
         ingredients:
             [1957, 221, 300].every((id) => left(id) === Math.max(0, owned(id) - 1)) &&
             [2146, 2142, 2132].every((id) => left(id) === owned(id) - (selected === id ? 1 : 0)),
-        assets: [...ids].filter((id) => ![995, 1957, 221, 300, 2146, 2142, 2132].includes(id)).every((id) => owned(id) === left(id)),
+        assets: [...ids].filter((id) => ![995, 1957, 221, 300, 2146, 2142, 2132].includes(id)).every((id) => owned(id) - cast(id) === left(id)),
         equipment: sameWorn(before, after),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
@@ -889,6 +891,7 @@ export async function runQuestHettyJob(
     let after: CookJobSnapshot | undefined;
     let gather: Awaited<ReturnType<typeof gatherQuestItems>> | undefined;
     let quest: Awaited<ReturnType<typeof completeHetty>> | undefined;
+    const casts: CastDebit[] = [];
     let checks: ReturnType<typeof hettyJobChecks> | undefined;
     let detail = '';
     let workOk = false;
@@ -958,6 +961,7 @@ export async function runQuestHettyJob(
         console.log('QUEST_HETTY_OBSERVED_ENTRY ' + JSON.stringify(entry));
         gather = await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
             stop: stopped,
+            onCast: (debit) => casts.push(debit),
             fromPack: allowFromPack,
             retainPackId: carryPickaxe ? BRONZE_PICKAXE : undefined,
             onBank: (bank) => {
@@ -983,7 +987,7 @@ export async function runQuestHettyJob(
                 after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: lastBank.items, bankGeneration: lastBank.generation };
             }
             if (carryPickaxe && pickaxeCarried(after.pack, after.equipment) !== 1) throw Error('Hetty checkpoint did not retain the bronze pickaxe');
-            checks = hettyJobChecks(before!, after, gather.purchases ?? [], gather.travel ?? [], false);
+            checks = hettyJobChecks(before!, after, gather.purchases ?? [], gather.travel ?? [], false, casts);
         } else {
             const back = await walkPlanned(s, { x: 3092, z: 3243, tol: 1 }, { deadline: workDeadline, stop: stopped });
             guard();
@@ -992,7 +996,7 @@ export async function runQuestHettyJob(
             if (!(await s.bot.openBank()).success) throw Error('Hetty final bank refused');
             await observe(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12);
             after = observeCookJobSnapshot(s, true, 'hetty');
-            checks = hettyJobChecks(before!, after, gather.purchases ?? [], gather.travel ?? []);
+            checks = hettyJobChecks(before!, after, gather.purchases ?? [], gather.travel ?? [], true, casts);
             if (!(await s.bot.closeBank()).success) throw Error('Hetty final bank close refused');
         }
         guard();

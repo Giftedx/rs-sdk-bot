@@ -3,10 +3,11 @@
 // are stocked and staged at Achietties (2904,3510) with zero Entrana-restricted gear worn.
 // Usage: bun scripts/route/hero-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { mealsToTake, plainMealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
 import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
-import { DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
+import { FALADOR_WATERPUMP, brewHarralander, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import {
     bankCounts,
@@ -55,7 +56,6 @@ const AUBURY_RUNE_SHOP = { x: 3253, z: 3401, level: 0 } as const;
 const PORT_SARIM_GERRANT = { x: 3013, z: 3225, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
-const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
 
 export function buildHeroPrepPackRequests(
@@ -94,16 +94,7 @@ export function buildHeroPrepPackRequests(
         packRequests.push({ id: HERO_PREP_ITEMS.fireRune, amount: Math.min(bank[HERO_PREP_ITEMS.fireRune] ?? 0, 20) });
     }
     // Keep >=5 free slots so Trobert papers + Grip misc key/keys + 2 candlesticks fit without juggling.
-    let foodLeft = iceWeapon !== undefined ? 7 : 8;
-    for (const fid of FOOD_TIERS) {
-        if (foodLeft <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, foodLeft);
-            packRequests.push({ id: fid, amount: take });
-            foodLeft -= take;
-        }
-    }
+    packRequests.push(...mealsToTake(bank, Infinity, iceWeapon !== undefined ? 7 : 8));
     return packRequests;
 }
 
@@ -237,7 +228,7 @@ export function buildDruidPrepWithdraw(
     const requests: Array<{ id: number; amount: number }> = [];
     if (wep && (bank[wep] ?? 0) > 0) requests.push({ id: wep, amount: 1 });
     let foodLeft = 5;
-    for (const fid of DRUID_PLAIN_FOOD) {
+    for (const fid of plainMealIds()) {
         if (foodLeft <= 0) break;
         const avail = bank[fid] ?? 0;
         if (avail > 0) {

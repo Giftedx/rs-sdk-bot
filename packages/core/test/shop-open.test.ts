@@ -1,5 +1,6 @@
+import { emptyShelfOf, noteShelf } from '../src/shop-seen';
 import { describe, expect, test } from 'bun:test';
-import { installShopBuyBatch, installShopTradeResend, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend, SHOP_LOST_TICKS, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
 
 function shop(opts: { opensOnClick: number; dialog?: boolean; keeperGone?: boolean }) {
     let tick = 100;
@@ -65,7 +66,7 @@ describe('a dropped Trade click is sent again (route chain 51583938254 seed 12)'
 });
 
 /** A server that handles five Buy clicks a tick, and gives what the shelf, the coins and the pack allow. */
-function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?: number } = {}) {
+function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?: number; /** another player takes this many before the first click */ rival?: number } = {}) {
     let tick = 100, coins = opts.coins ?? 1e6, held = 0;
     const row = { id: 884, name: 'Iron arrow', slot: 1, count: opts.count ?? 1500 };
     const state = { shop: { isOpen: true, shopItems: [row, { id: 1, name: 'Iron arrowtips', slot: 2, count: 5 }] } };
@@ -73,6 +74,7 @@ function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?:
     let singles = 0;
     const step = () => {
         tick++;
+        if (tick === 101) row.count -= opts.rival ?? 0;
         for (const n of queue.splice(0, 5)) {
             const got = Math.min(n, row.count, coins);
             row.count -= got; coins -= got; held += got;
@@ -115,6 +117,14 @@ describe('the Buy clicks of one tick go together', () => {
         }
     });
 
+    test('a shelf that another player empties in the tick of the clicks ends the wait', async () => {
+        // Replay 52697655284, seed 8, tick 2545: Betty showed 129 Mind runes and had 1 left when the clicks arrived.
+        const run = shelf({ count: 129, rival: 129 });
+        expect(await run.buy('Iron arrow', 80)).toMatchObject({ success: false, amountBought: 0 });
+        expect(run.clicks).toHaveLength(5);
+        expect(run.ticks()).toBe(SHOP_LOST_TICKS);
+    });
+
     test('a refused click buys nothing and says why', async () => {
         expect(await shelf({ refuse: true }).buy('Iron arrow', 50)).toMatchObject({ success: false, amountBought: 0, message: 'Iron Man shop guard: no' });
     });
@@ -134,4 +144,15 @@ describe('the Buy clicks of one tick go together', () => {
         expect(tickPackets(28)).toEqual([10, 10, 5, 1, 1]);
         expect(tickPackets(0)).toEqual([]);
     });
+});
+
+test('each purchase prints its shelf, and the units that did not come stay known for the restock wait', async () => {
+    const inventory = [{ id: 995, name: 'Coins', count: 100, slot: 0 }], state = { shop: { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ slot: 0, id: 175, name: 'Antipoison(3)', count: 1 }] } };
+    const bot = { buyFromShop: async () => { inventory.push({ id: 175, name: 'Antipoison(3)', count: 1, slot: 1 }); state.shop.shopItems[0]!.count = 0; return { success: false, message: '', amountBought: 1 }; } };
+    const lines: string[] = [], s = { name: 'BuyRecord', bot, sdk: { getState: () => state, getInventory: () => inventory } };
+    installShopBuyRecord(s as never, line => lines.push(line));
+    noteShelf('BuyRecord', state.shop, 1_000);
+    await (s.bot.buyFromShop as unknown as (t: RegExp, n: number) => Promise<unknown>)(/^antipoison/i, 3);
+    expect(lines).toEqual(['SHOP_BUY {"shop":"jiminuas-jungle-store","id":175,"name":"Antipoison(3)","want":3,"got":1,"stock":1}']);
+    expect(emptyShelfOf('BuyRecord', 'sold 2 antipoison too few', 900)).toEqual({ shop: 'jiminuas-jungle-store', id: 175, name: 'Antipoison(3)', missing: 2 });
 });

@@ -1,7 +1,7 @@
 import { foodTotalHeal, resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
+import { OWN_NPCS, ownNpc } from './own-npc';
 import { journalText } from '../../../core/src/quest-journal';
 
-export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
 // The cart runs keep the same destination until the player reaches a safe tile.
 // Retry a stalled walk without interrupting an active path or the next leg.
@@ -136,8 +136,8 @@ export const treusTrackFree = (ghost: { animId?: number; hp?: number | null } | 
 // limit of 95 ended two hosted fights with 91 and 92 left (cut sweep 51837585403, seed 9).
 export const TREUS_EXIT_RESERVE = 60;
 export function treusReserve(hp: number, pack: readonly {id: number; count: number}[], starting: boolean) {
-    // Every meal the quest eater takes counts: MINE_FOOD first, then the bass and cakes the sweep stages (sweep-plan MEALS).
-    const effective = hp + totalAvailableHeal(pack, resolveQuestFood(MINE_FOOD));
+    // Every meal the quest eater takes counts: meals.ts first, then the small foods.
+    const effective = hp + totalAvailableHeal(pack, resolveQuestFood());
     return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
 }
 
@@ -171,34 +171,11 @@ export function treusTopUp(hp: number, pack: readonly { id: number; count: numbe
 // the ghost beyond that zone. At x=2807 it is still present.
 export const beyondTreusDoor = (x: number, z: number) => x >= 2808 && z >= 4451 && z <= 4460;
 
-/** The tile where the key wakes the ghost (hauntedmine_boss_ghost.rs2: npc_add at 0_43_69_36_42). No fight spot is on it. */
-const TREUS_WAKE = { x: 2788, z: 4458 };
-type GhostNpc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number };
-
 /**
  * The ghost of this account. Each player in the boss room has an own ghost (npc_attacking_uid), and each client sees all
- * of them. `wake` runs at each Take of the key and `see` on each tick: the ghost that stands on the wake tile and was
- * not in view at the Take is the own one. A ghost keeps its index while it changes to its faded form and back. A Take
- * that wakes no ghost, because the own one still lives, keeps the ghost of before.
+ * of them. A ghost keeps its index while it changes to its faded form and back.
  */
-export function treusOwnGhost() {
-    let others = new Set<number>(), mine: number | undefined, waking = false;
-    const ghosts = (npcs: readonly GhostNpc[]) => npcs.filter(n => /treus dayth|^ghost$/i.test(n.name));
-    return {
-        wake(npcs: readonly GhostNpc[]) {
-            others = new Set(ghosts(npcs).map(n => n.index));
-            waking = true;
-        },
-        see(npcs: readonly GhostNpc[]) {
-            if (!waking) return;
-            const own = ghosts(npcs).find(n => !others.has(n.index) && (n.tileX ?? n.x) === TREUS_WAKE.x && (n.tileZ ?? n.z) === TREUS_WAKE.z);
-            if (own) { mine = own.index; waking = false; }
-        },
-        find<T extends GhostNpc>(npcs: readonly T[]): T | undefined {
-            return mine === undefined ? undefined : npcs.find(n => n.index === mine && /treus dayth|^ghost$/i.test(n.name));
-        },
-    };
-}
+export const treusOwnGhost = () => ownNpc(OWN_NPCS.treus);
 
 /** The boss level east of the crane: the part of the room where the fight is, and the space outside its door. */
 export const onTreusFloor = (at: { x: number; z: number; level?: number }): boolean =>
