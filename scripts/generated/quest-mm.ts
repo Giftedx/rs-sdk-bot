@@ -29,7 +29,9 @@ import {
     templeEdgeStall,
     gardenEntryHp,
     atollEatAt,
+    gardenCrossingHp,
     gardenCrossingReady,
+    nearestPest,
     gardenWalkPrayer,
     gardenGuardThreat,
     auntGardenExitTicks,
@@ -1054,13 +1056,8 @@ try {
     ): Promise<void> => {
         const re = opts.re ?? MELEE;
         if (greegree()) return;
-        const dd0 = (k: any, px: number, pz: number) => Math.max(Math.abs(k.x - px), Math.abs(k.z - pz));
         const p0 = q.pos();
-        if (!p0) return;
-        const hasInitial = (q.st()?.nearbyNpcs ?? []).some(
-            (k: any) => re.test(k.name) && !/monkey guard/i.test(k.name) && dd0(k, p0.worldX, p0.worldZ) <= r,
-        );
-        if (!hasInitial) return;
+        if (!p0 || !nearestPest<any>(q.st()?.nearbyNpcs ?? [], re, p0, r)) return;
         const cast = (allowEquip: boolean) => fireCastKit(q.s.sdk.getSkill('Magic')?.level ?? 1, q.inv(),
             q.s.sdk.getEquipment().map((i: any) => i.id), allowEquip);
         const staffId = cast(!!opts.equipStaff)?.staff;
@@ -1076,9 +1073,7 @@ try {
             await q.guard(`${label} pests`);
             const p = q.pos();
             if (!p) return;
-            const n = (q.st()?.nearbyNpcs ?? [])
-                .filter((k: any) => re.test(k.name) && !/monkey guard/i.test(k.name) && dd0(k, p.worldX, p.worldZ) <= r)
-                .sort((a: any, b: any) => dd0(a, p.worldX, p.worldZ) - dd0(b, p.worldX, p.worldZ))[0];
+            const n = nearestPest<any>(q.st()?.nearbyNpcs ?? [], re, p, r);
             if (!n) return;
             if (q.T() - last >= 5) {
                 const spell = cast(false);
@@ -2438,18 +2433,19 @@ try {
                             cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, prayer, 'steady') : undefined;
                             held = prayer;
                         };
-                        const healed = () => q.hp() >= gardenReserve && pts() > 0;
-                        for (let t = 0; t < 40 && !inCell() && !healed() && pts() > 0 && (q.hp() >= gardenReserve || meals()); t++) {
+                        const need = () => gardenCrossingHp(gardenReserve, meals());
+                        const healed = () => q.hp() >= need() && pts() > 0;
+                        for (let t = 0; t < 40 && !inCell() && !healed() && pts() > 0 && (q.hp() >= need() || meals()); t++) {
                             hold(gardenWalkPrayer(guardOnMe()));
                             await q.waitTicks(1);
                         }
                         hold(gardenWalkPrayer(guardOnMe()));
                         const ready = () => {
                             hold(gardenWalkPrayer(guardOnMe()));
-                            return gardenCrossingReady(q.hp(), gardenReserve, pts(), prayOn(held));
+                            return gardenCrossingReady(q.hp(), need(), pts(), prayOn(held));
                         };
-                        if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < gardenReserve && !meals()), 12);
-                        if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${gardenReserve} prayer=${pts()}`);
+                        if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < need() && !meals()), 12);
+                        if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${need()} prayer=${pts()}`);
                         if (!inCell()) await walkStop('temple archers out', [GARDEN_BEND], () => { hold(gardenWalkPrayer(guardOnMe())); return inCell(); });
                         if (!inCell() && !q.near(GARDEN_BEND.x, GARDEN_BEND.z, 0)) await q.fail('garden north bend not reached');
                     }
