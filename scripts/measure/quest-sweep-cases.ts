@@ -836,6 +836,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
       ['graves', 1, 0, [4183]],
+      // The key opened the door before a death took the parts: the door is 66 tiles from the landing.
+      ['unlocked', 1, (1 << 8) | (1 << 21), []],
       ['garden', 3, 0xbf | (1 << 8) | (1 << 21), [1794, 1794, 1794, 2355]],
       ['roof', 3, 0xbf | (1 << 8) | (1 << 21) | (1 << 22), [4193, 4200, 4201]],
     ] as const).map(([name, stage, flags, kit]) => ({

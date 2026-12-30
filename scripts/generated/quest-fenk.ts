@@ -159,6 +159,9 @@ async function parts() {
             await closePage();
         }
         await operate('enter caverns', memorial, () => z() > 9900);
+        // Without a key fight the walk to the door starts at the landing, 66 tiles away and outside the build area. The cavern of the
+        // experiments is far enough west for the next area (bench extra:fenk-unlocked).
+        if (flag(21) || q.has(4184)) await q.dash('experiment cavern', 3530, 9967, 3, 55);
         await key();
         await q.dash('mausoleum door', 3511, 9957, 0, 65);
         await operate('through mausoleum door', loc(5170, 3510, 9957), () => x() <= 3510);
