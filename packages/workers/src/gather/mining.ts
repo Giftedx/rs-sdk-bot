@@ -1232,7 +1232,10 @@ export function oreDamageEvidence(st: any, before: number, after: number, tick: 
     };
 }
 
-/** Reports the first damage. With `poisonOk` (HURT_START=1) a poison hit above half of the Hitpoints is none: no walk ends it. */
+/** The Hitpoints that HURT_START=1 asks for: a third. Zooknock's tunnel left 28 to 42 of 75, and poison took 2 more on the way to the mine. */
+const hurtEnough = (hp: number, maxHp: number) => hp * 3 >= maxHp;
+
+/** Reports the first damage. With `poisonOk` (HURT_START=1) a poison hit is none while hurtEnough holds: no walk ends it. */
 export function watchOreDamage(s: Session, onDamage: (e: NonNullable<ReturnType<typeof oreDamageEvidence>>) => void, poisonOk = false) {
     const splats = poisonOk ? splatReader() : undefined;
     let previous = s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -1241,7 +1244,7 @@ export function watchOreDamage(s: Session, onDamage: (e: NonNullable<ReturnType<
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
         const e = oreDamageEvidence(s.sdk.getState(), previous, hp, s.tick());
         if (hp > 0) previous = hp;
-        const poison = splats?.fresh(s.client)?.poisonOnly && hp * 2 >= (s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp);
+        const poison = splats?.fresh(s.client)?.poisonOnly && hurtEnough(hp, s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp);
         if (e && poison) {
             console.log(`ORE_POISON ${e.hpBefore}->${e.hpAfter} at tick ${e.tick}`);
             return;
@@ -1315,9 +1318,9 @@ export async function retreatOre(
     }
 }
 
-/** Whether a hurt account banks its load and stops before the first rock. With `allowed` (HURT_START=1) half of the Hitpoints are enough for an empty pack. */
+/** Whether a hurt account banks its load and stops before the first rock. With `allowed` (HURT_START=1) hurtEnough and no ore in the pack let it start. */
 export function hurtStartStops(o: { hp: number; maxHp: number; ore: number; allowed: boolean }): boolean {
-    return o.hp < o.maxHp && !(o.allowed && o.ore === 0 && o.hp * 2 >= o.maxHp);
+    return o.hp < o.maxHp && !(o.allowed && o.ore === 0 && hurtEnough(o.hp, o.maxHp));
 }
 
 async function runOreGathererSession(
