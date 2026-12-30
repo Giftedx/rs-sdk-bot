@@ -229,10 +229,10 @@ describe('the lost connections of a whole route', () => {
 
     test('one named death stands in the list of drops', () => {
         const die = { row: 'slayer-99', tick: 4000 };
-        expect(dropRule('slayer-99@4000!')).toEqual({ seed: 0, named: [], die });
-        expect(dropRule('3364+31,slayer-99@4000!,90000+655')).toEqual({ seed: 0, named: [{ at: 3364, gap: 31 }, { at: 90000, gap: 655 }], die });
-        expect(dropPlan(dropRule('slayer-99@4000!'), '7', live)).toEqual([]);
-        for (const wrong of ['slayer-99@0!', 'slayer-99@4000', '@4000!', 'a@1!,b@2!', '3:20000,a@1!']) expect(() => dropRule(wrong)).toThrow('at most one <row>@<tick>!');
+        expect(dropRule('slayer-99@4000')).toEqual({ seed: 0, named: [], die });
+        expect(dropRule('3364+31,slayer-99@4000,90000+655')).toEqual({ seed: 0, named: [{ at: 3364, gap: 31 }, { at: 90000, gap: 655 }], die });
+        expect(dropPlan(dropRule('slayer-99@4000'), '7', live)).toEqual([]);
+        for (const wrong of ['slayer-99@0', 'slayer-99@4000!', '@4000', 'a@1,b@2', '3:20000,a@1']) expect(() => dropRule(wrong)).toThrow('at most one <row>@<tick>');
     });
 
     test('an entry with no drop left plays to its end', () => {

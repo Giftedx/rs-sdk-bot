@@ -19,7 +19,7 @@
 //                the live runs), each with the gap of a live one. The arguments can name several rows in one login
 //                (--session-end), as in a whole route: route-chain.ts --set PRACTICE_DROPS=<seed>[:<ticks>]. The next entry
 //                starts with the row that the drop stopped. A row that fails is entered once more. ROUTE_DROP names each.
-//                <row>@<tick>! in that list is a death of --cut-die at this logged-in tick of the row, one in a route. The rows
+//                <row>@<tick> in that list is a death of --cut-die at this logged-in tick of the row, one in a route. The rows
 //                after it play with what the death left. ROUTE_DIED has the place and the goods held there
 //        bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> --cut-die <run-module arguments>
 //   --cut-die    the account dies at the cut tick: one lethal hit, and the server's own death script takes the goods
@@ -85,14 +85,14 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
 
 /** Lost connections of a practice route: the seed of their ticks and the mean logged-in ticks between two of them, or the drops by name. */
 export interface DropRule { seed: number; every?: number; named?: { at: number; gap: number }[]; /** The account dies once, at this logged-in tick of the row. */ die?: { row: string; tick: number } }
-/** Reads `<seed>[:<ticks>]`, or `<tick>+<ticks alone>` for each drop and `<row>@<tick>!` for one death: `3364+31,slayer-99@4000!,90000+655`. */
+/** Reads `<seed>[:<ticks>]`, or `<tick>+<ticks alone>` for each drop and `<row>@<tick>` for one death: `3364+31,slayer-99@4000,90000+655`. */
 export function dropRule(text: string): DropRule {
-    const parts = text.split(','), deaths = parts.map(t => /^([a-z][a-z0-9-]*)@(\d{1,6})!$/.exec(t)).filter(d => d !== null);
-    const named = parts.filter(t => !t.endsWith('!')).map(t => /^(\d{1,6})\+(\d{1,4})$/.exec(t)).map(d => ({ at: Number(d?.[1]), gap: Number(d?.[2]) }));
+    const parts = text.split(','), deaths = parts.map(t => /^([a-z][a-z0-9-]*)@(\d{1,6})$/.exec(t)).filter(d => d !== null);
+    const named = parts.filter(t => !t.includes('@')).map(t => /^(\d{1,6})\+(\d{1,4})$/.exec(t)).map(d => ({ at: Number(d?.[1]), gap: Number(d?.[2]) }));
     const die = deaths[0] && { row: deaths[0][1]!, tick: Number(deaths[0][2]) };
     if (deaths.length < 2 && deaths.length + named.length === parts.length && die?.tick !== 0 && named.every((d, i) => d.gap > 0 && d.at > (named[i - 1]?.at ?? 0))) return { seed: 0, named, ...(die ? { die } : {}) };
     const m = /^(\d{1,6})(?::(\d{3,7}))?$/.exec(text);
-    if (!m) throw Error(`Expected <seed>[:<mean ticks between two drops, 100 or more>] or <tick>+<ticks alone>,... in order and at most one <row>@<tick>!, not ${text}`);
+    if (!m) throw Error(`Expected <seed>[:<mean ticks between two drops, 100 or more>] or <tick>+<ticks alone>,... in order and at most one <row>@<tick>, not ${text}`);
     return { seed: Number(m[1]), ...(m[2] ? { every: Number(m[2]) } : {}) };
 }
 
