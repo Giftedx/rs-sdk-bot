@@ -19,7 +19,7 @@ import {
 } from '../../packages/workers/src/bank-artisan/purse';
 import { planFirstBankedStandardTeleport, type BankTownTeleport } from '../../packages/workers/src/bank-artisan/smithing';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
-import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { bankCounts, coinsMissing, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { leaveJogreCave } from '../generated/jogre-cave';
 import { openQuest } from '../generated/quest-lib';
 
@@ -100,7 +100,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
             await depositAllExcept(prep, new Set([COINS]));
             const owned = bankCounts(s), held = countById(pack(), COINS), exit = exitPlan(owned);
             banked = true;
-            if (held + (owned[COINS] ?? 0) < BOAT_COINS) await q.fail(`${BOAT_COINS} coins needed for the boat, the account has ${held + (owned[COINS] ?? 0)}`);
+            if (held + (owned[COINS] ?? 0) < BOAT_COINS) await q.fail(coinsMissing('The boat to Karamja', held + (owned[COINS] ?? 0), BOAT_COINS));
             const food = combat > JOGRE_IGNORES_ABOVE && !wantFood ? undefined : mealIds().find(id => (owned[id] ?? 0) > 0);
             if (wantFood && food === undefined) await q.fail(`the cave needs food at ${s.sdk.getSkill('Hitpoints')?.level} Hitpoints, the bank holds none`);
             await withdrawIdsChecked(prep, [

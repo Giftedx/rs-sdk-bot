@@ -2,6 +2,7 @@
 import { shelfClock } from '../../../core/src/shop-memory';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isMeal, mealCount, mealIds, mealIdsBySlot } from '../../../core/src/meals';
+import { sumCounts } from '../../../core/src/inventory-count';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -193,6 +194,7 @@ import {
     reservedEdible,
     returnToAmik,
     withFightMeals,
+    chainMealSurplus,
     keepsFightMeal,
     fullFightWithdrawal,
     withExitRunes,
@@ -2808,11 +2810,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.coins += routeShop.extraCoins;
             }
             const chainFight = fight || (jungle ? fightMeals('zombiequeen', baseLevel('Hitpoints')) : 0);
+            // The food plan of Shilo Village counts the heal, so it can want more small meals than the fight count.
+            const chainMeals = chainMealSurplus(pack(), need, fight, chainFight && Math.max(chainFight, sumCounts([...food].filter(([id]) => isMeal(id)).map(([, count]) => ({ count })))));
+            const chainMealSlots = sumCounts(chainMeals);
             const vialTradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const vialJournal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const vialLeftover = (id: number) => vialJournal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && vialTradeable(id) === false;
             const vialKeep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || keepsItem(quest, id, vialTradeable, shop.coins) || keepsFightMeal(chainFight, id);
-            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id));
+            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id)) - chainMealSlots;
             const vials = laterVialBuys({
                 quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
                 freeSlots: 28 - vialStays - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
@@ -3014,7 +3019,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => questLeftover(quest, id, { journal, wanted: (x) => need.has(x) || toolIds.has(x), held, tradeable });
-            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id));
+            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id)) - chainMealSlots;
             let stays = staysNow();
             const extraSupplyItems = [
                 ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
@@ -3098,7 +3103,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
             const slots = hubBank.length || nextKit.length || heldKit.length || passing.length ? requiredSlots() : curSlots;
-            const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
+            const planDeposits = [...chainMeals, ...depositPlan(pack(), slots - chainMealSlots, keep, leftover, quest === 'horror')];
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());

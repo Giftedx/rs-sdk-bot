@@ -1132,6 +1132,21 @@ export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolea
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
 export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && isMeal(id);
+/** The meals above those of the next quest's fight, for a quest that has no fight of its own: the smallest first. A knight farm
+ *  ends with 21 meals, and Jungle Potion needs the slots for its herbs and for the goods of Shilo Village. */
+export function chainMealSurplus(pack: readonly Item[], need: ReadonlyMap<number, number>, fight: number, chainFight: number): Item[] {
+    if (fight > 0 || chainFight <= 0) return [];
+    const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, spare: countItems(pack, id) - (need.get(id) ?? 0) })).filter((r) => r.spare > 0);
+    let over = rows.reduce((n, r) => n + r.spare, 0) - chainFight;
+    const out: Item[] = [];
+    for (const r of rows.sort((a, b) => a.heal - b.heal)) {
+        const count = Math.min(over, r.spare);
+        if (count <= 0) break;
+        out.push({ id: r.id, count });
+        over -= count;
+    }
+    return out;
+}
 
 // A full withdrawal replaces the pack's meals only if it supplies every requested type as well as the fight minimum.
 // Exclude edible quest inputs. A substituted or partial kit may depend on the food already in the pack.

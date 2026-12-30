@@ -4799,6 +4799,18 @@ test('each quest kit that fills the pack has an item to leave when one slot is s
  expect(plan.fightMealTrim([{id:385,count:5}],new Map(),9,'input capacity short: free 24, required 25')).toBeUndefined();
 });
 
+test('a quest before a fight quest banks the meals above that fight', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const trout=[{id:995,count:843},...Array.from({length:21},()=>({id:333,count:1}))], none=new Map<number,number>();
+ expect(plan.chainMealSurplus(trout,none,0,4)).toEqual([{id:333,count:17}]);
+ // The smallest meals go first, and a meal that the quest needs stays.
+ expect(plan.chainMealSurplus([{id:385,count:4},{id:333,count:3}],none,0,4)).toEqual([{id:333,count:3}]);
+ expect(plan.chainMealSurplus([{id:333,count:5}],new Map([[333,1]]),0,4)).toEqual([]);
+ // A quest with its own fight and a quest without a next fight have their own meal rules.
+ expect(plan.chainMealSurplus(trout,none,7,7)).toEqual([]);
+ expect(plan.chainMealSurplus(trout,none,0,0)).toEqual([]);
+});
+
 test('a full pack banks the meals above the fight before the bank stop fails', async () => {
  const plan=await import('../src/quest/sweep-plan');
  const need=new Map([[995,12000]]), short=(free:number,required:number)=>`input capacity short: free ${free}, required ${required}`;
