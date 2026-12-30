@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contentRoot } from '../../knowledge/src/paths';
-import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn } from '../src/quest/roving';
+import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingEatLine, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn } from '../src/quest/roving';
 
 const held = (...ids: number[]) => (id: number): number => ids.filter(i => i === id).length;
 const at = (x: number, z: number, level = 0) => ({ x, z, level });
@@ -24,6 +24,15 @@ describe('Roving Elves', () => {
         expect(rovingStage(line('recently used fire pit'))).toBe(ROVING.notStarted);
         story.forEach((_, i) => expect(rovingStage(story.slice(0, i + 1).join(''))).toBe(i + 1));
         expect(rovingStage('')).toBeUndefined();
+    });
+
+    test('the walk to the wolves of Isafdar fills up first, and the walk inside keeps more than two of their attacks', () => {
+        // With the seed in the pack no fight needs the meals.
+        expect(rovingEatLine(99, 'outside', true, 96)).toBe(79);
+        // Before the tomb the meals of its fight stay in the pack.
+        expect(rovingEatLine(99, 'outside', true, 0)).toBe(59);
+        expect(rovingEatLine(99, 'tirannwn', false, 0)).toBe(59);
+        expect(rovingEatLine(99, 'tomb', false, 96)).toBe(45);
     });
 
     test('the place comes from the tile', () => {

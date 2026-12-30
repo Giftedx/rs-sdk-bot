@@ -439,3 +439,21 @@ test('flee guard skips fleeing while plannedLowHp returns true and resumes when 
         w.stop();
     }
 });
+
+test('flee guard leaves a quest with cakes to the HP floor, and flees when the quest has no meal left', async () => {
+    const f = fake({ hp: 29, maxHp: 99, combatLevel: 88 });
+    f.w.stop();
+    f.st.inventory = [{ slot: 0, id: 1891, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    let meal = true;
+    const safe: string[] = [];
+    const w = watchRandomEvents(f.s, {
+        pf: null, ifReader: null, danger: new Map(), events: false, log: () => {},
+        flee: { hp: 0.3, holdsFood: () => meal, onSafe: d => safe.push(d) },
+    });
+    await f.step(3);
+    expect(w.busy()).toBe(false);
+    meal = false;
+    await f.step();
+    expect(w.busy()).toBe(true);
+    w.stop();
+});
