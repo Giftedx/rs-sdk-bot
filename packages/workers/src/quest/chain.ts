@@ -54,6 +54,7 @@ export const QUEST_SKILLS: Record<string, Record<string, number>> = {
     tbwt: { agility: 15, cooking: 30, fishing: 5, firemaking: 30 },
     misc: { herblore: 35, woodcutting: 45 },
     golem: { crafting: 20, thieving: 25 },
+    treasure: { magic: 59, thieving: 53, firemaking: 50, prayer: 43 },
 };
 
 // The skills a quest needs that the account lacks, as "skill have/need"; empty when it can run.

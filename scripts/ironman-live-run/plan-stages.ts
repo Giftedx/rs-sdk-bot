@@ -1810,6 +1810,18 @@ const ROVING_RUNES_STEP: RowStep = {
     text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6,
 };
+/** The goods that Eblis and Malak ask for in Desert Treasure, which no shop sells. Charcoal, spice, garlic and the spiked boots lie beside
+ *  the way of the script. A started quest skips these steps: its goods are then in the bank, in the pack or with Eblis. */
+const TREASURE_QUEST = 'Desert Treasure';
+const TREASURE_GOODS: readonly RowStep[] = [
+    // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis. Nine city teleports.
+    { text: guildRunes(`ALCH=1 KEEP_COINS=1500 `, 14, { 554: 60, 555: 60, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170 },
+    { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
+    { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
+    { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },
+    { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6 },
+    { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },
+].map(step => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1931,6 +1943,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         }),
     },
     'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
+    'desert-treasure': {
+        'fishing-contest': spec => ({
+            ...spec, steps: [...spec.steps, ...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)],
+            evidence: `${spec.evidence}; Desert Treasure: extra:treasure-full with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood and extra:treasure-shadow for each diamond, and extra:treasure-resume-9 and extra:treasure-pyramid from a stop inside it`,
+        }),
+    },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */

@@ -624,6 +624,20 @@ describe('the cuts of an account order', () => {
         expect(row(['the-golem']).xp).toMatchObject({ crafting: 25_000, thieving: 25_000 });
     });
 
+    test('desert-treasure plays Desert Treasure after The Golem with its goods, for three quest points, and only where an order names it', () => {
+        expect(loadIronmanNextCuts().slice(-2)).toEqual(['the-golem', 'desert-treasure']);
+        const plain = planRowSpec('fishing-contest', planOrder())!, treasure = planRowSpec('fishing-contest', planOrder(), ['desert-treasure'])!;
+        if (!('steps' in plain) || !('steps' in treasure)) throw Error('fishing-contest plays steps');
+        expect(treasure.steps.slice(0, plain.steps.length)).toEqual(plain.steps);
+        const added = treasure.steps.slice(plain.steps.length);
+        expect(added.at(-1)).toEqual({ text: 'scripts/aio-quester.ts treasure', quest: 'Desert Treasure' });
+        // Eblis keeps what he was given, so no step makes his goods again once the quest runs.
+        for (const step of added.slice(0, -1)) expect(step).toMatchObject({ quest: 'Desert Treasure', skipIfStarted: 'Desert Treasure', skipIfOwnedIds: expect.any(Array) });
+        const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;
+        expect(row(['desert-treasure']).qp! - row([]).qp!).toBe(3);
+        for (const account of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(account)).not.toContain('desert-treasure');
+    });
+
     test('the next account plays every planner row once', () => {
         const order = loadIronmanAccountOrder('HardRockCafe')!;
         expect([...order].sort()).toEqual([...loadIronmanAccountOrder('HaggisNew')!].sort());

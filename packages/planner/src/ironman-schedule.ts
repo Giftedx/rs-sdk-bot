@@ -1686,6 +1686,8 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
+    // TREASURE_MEASURE
+    'desert-treasure': { quest: 'treasure', row: 'fishing-contest', qp: 3, ticks: 5_000, xp: { magic: 500_172 } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);

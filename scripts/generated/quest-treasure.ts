@@ -31,6 +31,7 @@ const SPECIMEN_TRAY: Fixed = { id: 2375, x: 3353, z: 3386 };
 const SPICE_STALL: Fixed = { id: 2564, x: 2658, z: 3297 };
 const SMITHY_DOOR = { x: 2921, z: 3571 };
 const DUNSTAN: Spot = { x: 2919, z: 3574 };
+const STRENGTH_AMULET = 1725;
 const JAR = 669, CLIMBING_BOOTS = 3105, IRON_BAR = 2351;
 const EBLIS: Spot = { x: 3185, z: 2982 };
 const EBLIS_HILL: Spot = { x: 3214, z: 2954 };
@@ -309,7 +310,7 @@ try {
         for (const [id, want] of [[ITEM.lawRune, 12], [ITEM.earthRune, 20], [ITEM.waterRune, 60], [ITEM.fireRune, 60]] as const) {
             if (held(id) < want && stock(id) > 0) out.push({ id, amount: Math.min(stock(id), want - held(id)) });
         }
-        if (mainHand !== undefined && !wears(mainHand) && !held(mainHand) && stock(mainHand) > 0) out.push({ id: mainHand, amount: 1 });
+        if (mainHand !== undefined && !wears(mainHand) && !held(mainHand) && stock(mainHand) > 0 && !out.some(t => t.id === mainHand)) out.push({ id: mainHand, amount: 1 });
         const slots = out.reduce((n, t) => n + (RUNES.includes(t.id as never) || t.id === ITEM.coins ? (held(t.id) ? 0 : 1) : t.amount), 0);
         // One slot stays free: the shop, the bar and the obelisks need it.
         let room = Math.min(meals - mealsHeld(), 27 - q.inv().length - slots);
@@ -624,7 +625,7 @@ try {
             q.milestone('ice trolls');
         }
         protect(PROTECT.melee);
-        const cave = () => x() >= 2872 || z() >= 3738 || q.lvl() > 0;
+        const cave = () => x() >= 2872 || z() >= 3748 || q.lvl() > 0;
         if (!cave()) {
             await within('ice cave', { x: 2867, z: 3720, tol: 1 });
             await q.step('ice cave', () => q.opLoc(ICE_CAVE, 1), cave, 10, 5);
@@ -741,7 +742,8 @@ try {
         }
         if (step === 'pour') {
             // Everything that the fight needs is in the Canifis bank, on the way to the grave.
-            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [mainHand ?? ITEM.staffFire], count: 1 }], 12, CANIFIS_BANK);
+            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [mainHand ?? ITEM.staffFire], count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }], 12, CANIFIS_BANK);
+            await wear(STRENGTH_AMULET);
             if (mainHand !== undefined) await wear(mainHand);
             const dessous = () => npcs(/^dessous$/i)[0];
             await go('grave', GRAVE_SIDE);

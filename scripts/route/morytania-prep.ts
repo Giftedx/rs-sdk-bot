@@ -1730,9 +1730,9 @@ export const mealsOwned = (s: Pick<Session, 'bankView'> & { sdk: Pick<Session['s
     countById(s.bankView?.() ?? [], PLAIN_FOOD) + countById(s.sdk.getInventory(), PLAIN_FOOD);
 
 /** Fishes and cooks the meals of the Slayer row at Catherby (plan-stages.ts SLAYER_MEALS_STEP). */
-export async function stockSlayerMeals(s: Session) {
+export async function stockSlayerMeals(s: Session, count = SLAYER_MEALS) {
     const start = s.tick();
-    await ensureFallbackMeals(s, true, SLAYER_MEALS);
+    await ensureFallbackMeals(s, true, count);
     const meals = mealsOwned(s);
     if (meals === 0) throw Error('no meal after the Catherby trip');
     return { meals, ticks: s.tick() - start };
@@ -1755,16 +1755,16 @@ export async function morytaniaExit(s: Session) {
 }
 
 if (import.meta.main) {
-    const [name, mode] = process.argv.slice(2);
-    if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|silver-bar|mortton|warhammer|mould|meals]');
+    const [name, mode, count] = process.argv.slice(2);
+    if (!name || (count !== undefined && !(mode === 'meals' && /^[1-9]\d?$/.test(count)))) {
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|silver-bar|mortton|warhammer|mould|meals [count]]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
         const receipt = mode === 'exit' ? await morytaniaExit(s)
             : mode === 'warhammer' || mode === 'mould' ? await buyInPassing(s, mode)
-            : mode === 'meals' ? await stockSlayerMeals(s)
+            : mode === 'meals' ? await stockSlayerMeals(s, count === undefined ? undefined : Number(count))
             : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'silver-bar' || mode === 'mortton' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
