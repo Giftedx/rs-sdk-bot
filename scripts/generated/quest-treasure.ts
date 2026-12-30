@@ -12,6 +12,7 @@ import {
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
+import { isMorytaniaTile, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
@@ -62,7 +63,8 @@ const KAMIL_ZONE: Spot = { x: 2875, z: 3756, tol: 1 };
 // Kamil waits at 2855,3757. The wolves stand east of the zone that calls him and come back after 20 ticks.
 const KAMIL_REACH: Spot = { x: 2864, z: 3757 };
 // Inside the ice gate, out of the wind.
-const ICE_LEE: Spot = { x: 2839, z: 3738 };
+// The west edge of the ice trolls: from here a blast reaches the spawns to x 2859.
+const TROLL_FIELD: Spot = { x: 2849, z: 3733 };
 const LEDGE: Fixed = { id: 6455, x: 2837, z: 3804 };
 const SMALL_GATE: Fixed = { id: 6461, x: 2853, z: 3808 };
 const PYRAMID_DOOR: Fixed = { id: 6545, x: 3233, z: 2899 };
@@ -158,7 +160,11 @@ try {
         if (inHouse()) await curtain(false);
         if (at(to, to.tol ?? 2)) return;
         if (inKharidDesert({ x: to.x, z: to.z, level: to.level ?? 0 }) && !south() && z() < 6400) await crossSouth();
-        await q.travel(label, { x: to.x, z: to.z, level: to.level ?? 0, tol: to.tol ?? 2 });
+        // The walker has no link over the Salve or through the gate of Mort Myre: those are steps of the crossing.
+        const there = { x: to.x, z: to.z, level: to.level ?? 0 }, here = { x: x(), z: z(), level: q.lvl() };
+        if (isMorytaniaTile(there) && (!isMorytaniaTile(here) || (here.z < 3458) !== (there.z < 3458))) await reachStart(q.s, await getWorld(), there);
+        if (at(to, to.tol ?? 2)) return;
+        await q.travel(label, { ...there, tol: to.tol ?? 2 });
     };
     const goEblis = async () => {
         if (inHouse()) return;
@@ -200,9 +206,16 @@ try {
     // The cold kills an account that stays (chill.rs2), and the way back is long. Without food it leaves by a teleport while the
     // hitpoints last, and the leg starts again with a new kit: the server keeps the trolls, Kamil and the parents.
     class Cold extends Error {}
+    const RESTORES = [131, 129, 127, 2430, ITEM.superRestore, 3026, 3028, 3030];
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
     const coldBail = async () => {
-        if (!icy() || q.hp() > 35 || q.inv().some((i: any) => q.food.includes(i.id))) return;
+        const magic = q.s.sdk.getSkill('Magic')?.level ?? 1, fed = q.inv().some((i: any) => q.food.includes(i.id));
+        if (!icy()) return;
+        // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
+        const sip = magic < 60 ? RESTORES.find(i => held(i) > 0) : undefined;
+        if (sip !== undefined) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' }); await q.waitTicks(1); return; }
+        // Below Magic 45 the way out by a teleport closes too.
+        if (magic > 47 && (q.hp() > 35 || fed)) return;
         for (const [comp, tx, tz] of [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const) {
             if (!q.canCast(comp)) continue;
             protect(undefined);
@@ -497,7 +510,7 @@ try {
         const s = state();
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
         if (!icy()) {
-            await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 12);
+            await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, { ids: RESTORES, count: 1 }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 12);
             await pray();
             await go('troll child', TROLL_CHILD);
         }
@@ -515,40 +528,35 @@ try {
             }, () => x() >= 2839, 6, 6);
         }
         if (state().trolls < 5) {
-            // The cold takes a point of each skill in ten ticks east of x 2839 (chill_zones.dbrow ice_path_zones). The trolls keep to
-            // 7 tiles round their spawns, so from beside the gate a blast reaches them and they reach nobody.
-            let target = -1;
-            // A hurt troll keeps its wounds only while it is the target, so the blasts stay on one until it falls.
-            const near = () => {
-                const all = npcs(NPC.iceTroll).filter(n => n.hp !== 0 && attackable(n)).sort((a, b) => fromLee(a) - fromLee(b));
-                const n = all.find(t => t.index === target && fromLee(t) <= 10) ?? all[0];
+            // The cold takes a point of each skill in ten ticks east of x 2839 (chill_zones.dbrow ice_path_zones), so the blasts want
+            // Magic 59 at the last troll and at Kamil. It is single combat: the troll that fights the account is the only one it can hit,
+            // and else the nearest one, until it falls.
+            const t0 = q.T();
+            let target = -1, casts = 0;
+            const pick = () => {
+                const all = npcs(NPC.iceTroll).filter(n => n.hp !== 0 && attackable(n) && n.reachable !== false);
+                const n = attacker() ?? all.find(t => t.index === target) ?? all[0];
                 target = n?.index ?? -1;
                 return n;
             };
-            const fromLee = (n: any) => Math.max(Math.abs(n.x - ICE_LEE.x), Math.abs(n.z - ICE_LEE.z));
-            const t0 = q.T();
-            let far = 0, casts = 0, lee = 0, turns = 0;
-            while (state().trolls < 5 && q.T() - t0 < 1500) {
+            while (state().trolls < 5 && q.T() - t0 < 700) {
                 await q.guard('ice trolls');
                 await coldBail();
-                turns++;
-                if (at(ICE_LEE)) lee++;
                 await drinkPrayer();
-                const beside = attacker(), n = beside && beside.distance <= 1 ? beside : near();
-                protect(beside ? PROTECT.melee : undefined);
-                if (!held(ITEM.deathRune) || !q.castsWith(FIRE_BLAST.runes)) {
+                protect(PROTECT.melee);
+                const n = pick();
+                if (!n) {
+                    if (!at(TROLL_FIELD, 1)) await q.s.direct({ type: 'walkTo', x: TROLL_FIELD.x, z: TROLL_FIELD.z, running: true, reason: 'SDK' });
+                    await q.waitTicks(2);
+                } else if (held(ITEM.deathRune) && q.castsWith(FIRE_BLAST.runes)) {
+                    if (await cast(n, FIRE_BLAST)) casts++; else await q.waitTicks(1);
+                } else {
                     const dead = state().trolls;
-                    await fight({ label: 'ice troll', foe: () => attacker() ?? near(), over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 220 });
-                    continue;
+                    await fight({ label: 'ice troll', foe: pick, over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 120 });
                 }
-                const inReach = !!n && fromLee(n) <= 10;
-                far = inReach ? 0 : far + 1;
-                if (inReach && !at(ICE_LEE)) await q.s.direct({ type: 'walkTo', x: ICE_LEE.x, z: ICE_LEE.z, running: true, reason: 'SDK' });
-                if (n && (inReach || far > 6) && await cast(n, FIRE_BLAST)) casts++;
-                else await q.waitTicks(1);
             }
             protect(undefined);
-            note('TROLLS', { dead: state().trolls, ticks: q.T() - t0, casts, lee, turns, hp: q.hp(), magic: q.s.sdk.getSkill('Magic')?.level });
+            note('TROLLS', { dead: state().trolls, ticks: q.T() - t0, casts, hp: q.hp(), magic: q.s.sdk.getSkill('Magic')?.level });
             if (state().trolls < 5) await q.fail(`ice trolls ${state().trolls} of 5`);
             q.milestone('ice trolls');
         }
