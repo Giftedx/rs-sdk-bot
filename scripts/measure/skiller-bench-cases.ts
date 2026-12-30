@@ -959,6 +959,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 995, count: 340 }, ...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 2998, count: 1 }, { id: 2998, count: 1 },
           { id: 227, count: 1 }, { id: 205, count: 1 }, { id: 203, count: 1 }, { id: 213, count: 1 }],
         bank: [{ id: 995, count: 26396 }, { id: 229, count: 4 }, { id: 385, count: 3 }] } },
+    // The potion step from the Ardougne bank with the legs and the water there: six tickets of the Brimhaven arena, then the
+    // brew. The line "arena tickets=6 ticks=" times the tickets alone.
+    { key: 'extra:tbwt-agility-potion-tickets', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
+      output: /arena tickets=6 ticks=(\d+)/, pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Herblore: 87, Agility: 99, Thieving: 99 },
+        varps: { 80: 4 },
+        inventory: [{ id: 995, count: 600 }],
+        bank: [{ id: 995, count: 9000 }, { id: 227, count: 2 }, { id: 2152, count: 2 }] } },
     // Live HaggisIron plan-66 retry 3: a dropped session left it in the agility arena (2785,9579,3) after the tbwt sweep
     // gave Tamayu the potion; the retry found no route out and would have brewed another potion.
     { key: 'extra:tbwt-agility-potion-arena', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,

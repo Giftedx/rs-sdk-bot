@@ -1149,7 +1149,8 @@
       "troll-meals",
       "horror-meals",
       "slayer-scimitar",
-      "karamja-visit"
+      "karamja-visit",
+      "toad-legs-pass"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1232,7 +1233,8 @@
       "nature-wait",
       "troll-meals",
       "horror-meals",
-      "slayer-scimitar"
+      "slayer-scimitar",
+      "toad-legs-pass"
     ],
     "NextQuests": [
       "camp-99",
@@ -1262,7 +1264,8 @@
       "nature-wait",
       "troll-meals",
       "horror-meals",
-      "slayer-scimitar"
+      "slayer-scimitar",
+      "toad-legs-pass"
     ]
   },
   "next": [
