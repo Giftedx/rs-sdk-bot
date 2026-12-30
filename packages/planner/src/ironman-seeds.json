@@ -1142,7 +1142,8 @@
       "late-casts",
       "troll-meals",
       "slayer-scimitar",
-      "karamja-visit"
+      "karamja-visit",
+      "late-supplies"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1220,8 +1221,9 @@
       "quest-again",
       "late-casts",
       "troll-meals",
-      "slayer-scimitar"
-    ],
+      "slayer-scimitar",
+      "late-supplies"
+      ],
     "NextQuests": [
       "camp-99",
       "bone-yard",

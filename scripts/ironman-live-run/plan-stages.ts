@@ -400,6 +400,10 @@ const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
 export const CURSE_KIT_THREAD = 2;
+/** The thread of Creature of Fenkenstrain. */
+const FENK_THREAD = 5;
+/** All thread of the route: the bellows of Elemental Workshop take one. */
+export const ALL_THREAD = 1 + CURSE_KIT_THREAD + FENK_THREAD;
 /** The Curse kit rows (curse-kit, water-talisman) supply only the own-curse rows to Magic 99. */
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 /** The body talisman takes the Runecraft loop to 99 (rc-fire-yanille). */
@@ -416,8 +420,8 @@ export const DIG_OPAL_KIT_ORDER: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Leather.(gloves|boots)$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=2 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600',
     skipIfOwnedIds: [...DIG_OPAL_KIT], skipIfOwnedMin: DIG_OPAL_KIT.length,
 };
-// qp-free-early's thread with the dig kit in the same shop visit. One STOCK_TARGET covers every item, so it buys as many
-// gloves and boots as thread. A second visit for the kit alone costs a bank-shop-bank walk (100 ticks from the Varrock
+// qp-free-early's thread with the dig kit in the same shop visit. The shop worker buys at most two of the gloves and boots
+// (shop-buy.ts SHOP_TOOL_LIMIT_RE). A second visit for the kit alone costs a bank-shop-bank walk (100 ticks from the Varrock
 // west bank, extra:qp-free-early-dig-kit-buy). DIG_OPAL_KIT_ORDER after it buys the kit only when this step was skipped.
 export const threadAndDigKitOrder = (count: number): RowStep => ({
     ...threadOrder(count),
@@ -1283,7 +1287,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/route/bronze-wire.ts 3', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [1794], skipIfOwnedMin: 3 },
             { text: 'scripts/route/morytania-prep.ts fenk-bar', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [2355] },
-            { ...threadOrder(5), quest: 'Creature of Fenkenstrain' },
+            { ...threadOrder(FENK_THREAD), quest: 'Creature of Fenkenstrain' },
             sweep('fenk', 'Creature of Fenkenstrain'),
         ],
         evidence: 'extra:sweep-fenk and extra:sweep-fenk-tele compare walks with both conductor teleports from Varrock East bank. extra:sweep-fenk-castle checks the journal and Ring of Charos from the castle. extra:fenk-graves, extra:fenk-garden and extra:fenk-roof isolate resumptions. Route supplies must also pass from the preceding save.',
@@ -1667,6 +1671,10 @@ const QUESTS_FIRST_QUEST_LAWS = 44;
 export const QUESTS_FIRST_LAWS = QUESTS_FIRST_QUEST_LAWS + RUNECRAFT_LAWS;
 /** The nature and fire runes that Superheat the 19 steel bars of the 38 nails (Horror from the Deep 8, In Search of the Myreque 30). */
 export const LATE_NAIL_RUNES = { 561: 19, 554: 76 } as const;
+/** The same runes in the visit before Slayer, when the late quests come after it. The teleports on the way to the nail trip take
+ *  about 50 fire runes, and the sales of the visits between take up to 5 nature runes. Without them the trip makes 8 nails in
+ *  341 to 375 ticks, and the Morytania prep mines and smelts the other 15 bars in 864. With them the 38 nails take 760 to 884. */
+const SLAYER_NAIL_RUNES = `554:${LATE_NAIL_RUNES[554] + 54},561:${LATE_NAIL_RUNES[561] + 5}`;
 export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140 + LATE_NAIL_RUNES[554], 555: 115, 556: 300, 557: 110, 561: LATE_NAIL_RUNES[561], 562: 50 };
 const QUESTS_FIRST_RUNE_STEP: RowStep = {
     ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES), skipIfOwnedMin: QUESTS_FIRST_QUEST_LAWS,
@@ -1934,6 +1942,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         },
     },
     // Horror from the Deep and In Search of the Myreque come after Herblore 99, and the steps before them make the steel there.
+    // The thread of Creature of Fenkenstrain in the shop visit of qp-free-early. A visit of its own took 69 to 71 ticks.
+    'late-supplies': {
+        'qp-free-early': spec => stepReplace(spec, threadAndDigKitOrder(CURSE_KIT_THREAD + 1).text, threadAndDigKitOrder(ALL_THREAD).text),
+    },
     'no-steel-kit': {
         'smith-superheat-shop-99': spec => stepReplace(spec, ` STEEL_KIT=${LATER_STEEL_KIT}`, ''),
     },
@@ -2171,6 +2183,9 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
     if (cuts.includes('late-casts') && Object.hasOwn(LATE_CASTS, row)) spec = withCasts(spec, LATE_CASTS[row]!);
+    if (row === 'slayer-99' && cuts.includes('late-supplies') && spec.spareAlch && order.indexOf(row) < order.indexOf('qp-mid-late')) {
+        spec = { ...spec, spareAlch: `${spec.spareAlch},${SLAYER_NAIL_RUNES}` };
+    }
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];

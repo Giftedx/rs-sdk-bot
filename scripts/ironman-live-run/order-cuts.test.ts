@@ -10,7 +10,7 @@ import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStr
 import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
@@ -330,6 +330,24 @@ describe('the cuts of an account order', () => {
         expect([556, 557, 554, 555].map(id => without('qp-free-late', id))).toEqual([true, true, true, false]);
         expect(without('dwarf-cannon', 555)).toBe(true);
         expect(loadIronmanNextCuts()).toContain('late-casts');
+    });
+
+    test('late-supplies buys the runes of the late nail trip before Slayer when the late quests come after it', () => {
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        const sale = (order: string[], ...more: string[]) => (planRowSpec('slayer-99', order, [...cuts, ...more]) as { spareAlch?: string }).spareAlch!;
+        const runes = (text: string) => Object.fromEntries([...text.matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => [Number(id), Number(n)]));
+        const before = runes(sale(BASE)), after = runes(sale(BASE, 'late-supplies'));
+        expect(before[561]).toBeUndefined();
+        expect(after).toEqual({ ...before, 554: 130, 561: 24 });
+        expect(after[561]).toBeGreaterThanOrEqual(LATE_NAIL_RUNES[561]);
+        // With the quests before Slayer their own visit buys them.
+        expect(sale(NEXT, 'late-supplies')).toBe(sale(NEXT));
+        expect(loadIronmanNextCuts()).toContain('late-supplies');
+        // One thread goes into the bellows of Elemental Workshop, two wait for the curse kit and five for Fenkenstrain.
+        const shop = (row: string, more: string[]) => (planRowSpec(row, BASE, [...cuts, ...more]) as { steps: RowStep[] }).steps.find(s => s.text.includes('Thread'))!;
+        expect(parseStep(shop('qp-free-early', []).text).env).toMatchObject({ STOCK_TARGET: '3', MAX_ITEMS: '9' });
+        expect(parseStep(shop('qp-free-early', ['late-supplies']).text).env).toMatchObject({ STOCK_TARGET: '8', MAX_ITEMS: '24', MAX_SPEND: '100' });
+        expect(stepDecision(shop('qp-fenkenstrain', ['late-supplies']), view({}, [[1734, 7]], 0)).run).toBe(false);
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {
