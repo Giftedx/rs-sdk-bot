@@ -1633,28 +1633,31 @@ took 80 ticks a kill (8 kills in 636 ticks). `extra:slayer-fire-giants-east`: 10
 
 **Claim.** The blue dragon camp of the Iron Man route ends when it has its bones, and the three baby blue dragons south of it
 give the rest of the Ranged XP (`AFTER_BONES=babies` of `scripts/route/ranged-dragons.ts`, cut `camp-babies`). That saves about
-300 ticks with nobody there and about 800 beside the other players of the feed. **Conditions.** Magic shortbow on Rapid,
-775 arrows, Ranged 93 with 340,000 XP to go, from the Falador west bank and back. 11 dragon bones are for Toban and the
-Ectofuntus, and 1 is for Toban alone. The rows with players hold 62 % of the blue dragons and 13 % of the babies (a feed watch of 15 minutes).
+300 to 400 ticks with nobody there and about 650 beside other players. **Conditions.** Magic shortbow on Rapid, 775 arrows, Ranged 93
+with 340,000 XP to go, from the Falador west bank and back. 11 dragon bones are for Toban and the Ectofuntus, and 1 is for Toban alone.
+The rows with players hold 47 % of the blue dragons and 13 % of the babies. Seven feed watches of about 490 ticks saw 47 to 62 % of the blue
+dragons held and nobody at the three babies of this room.
 
 | Bones kept, players | Camp alone, seeds 7 to 11 | Mean | With the babies, seeds 7 to 11 | Mean |
 |---|---|---:|---|---:|
 | 11, none | 3,316, 3,199, 3,187, 3,229, 3,109 | 3,208 | 3,045, 2,846, 2,898, 2,946, 2,778 | 2,903 |
-| 11, feed | 3,880, 4,205, 3,946, stopped, 3,855 | 3,972 | 3,015, 3,306, 3,259, 3,109, 3,168 | 3,171 |
+| 11, feed | 3,491, 3,704, 3,850, 3,810, 3,671 | 3,705 | 3,030, 3,082, 3,093, 3,092, 3,037 | 3,067 |
 | 1, none | 3,203, 3,160, 3,270, 3,235, 3,257 | 3,225 | 2,769, 2,758, 2,755, 2,869, 2,953 | 2,821 |
-| 1, feed | 3,785, 3,828, 4,134, stopped, 4,115 | 3,966 | 2,833, 2,802, 2,692, 2,931, 2,901 | 2,832 |
+| 1, feed | 3,615, 3,601, 3,433, 3,331, 3,747 | 3,545 | 2,794, 2,984, 2,960, 2,742, 2,901 | 2,876 |
 
-The two stopped camps end after two attacks without an effect on a dragon that another player holds. The camp of 11 buries 20 or 21
-dragon bones (1,800 Prayer XP each) and the hunt 42 to 45 baby bones (750 each), which is about 4,300 Prayer XP less: 0.6 of a
-worship, or 33 ticks. Without the baby bones the arm takes 2,734 and 3,020 ticks, and about 33,000 Prayer XP is
-missing: 4.5 worships of 55 ticks and 38 ticks of camp for each bone. With 400 arrows the hunt picks its piles up
-(about 4.5 arrows for 5,000 XP) and the arm takes 3,071 ticks, and 3,441 beside the players (52738648814). The contested camp spends about 8 for that XP, so a
-small stock is no reason to stay there. **Evidence.** `extra:ranged-dragons-whole*`, hosted runs 52735204351, 52736453762 and 52737228760.
+The camp of 11 buries 20 or 21 dragon bones (1,800 Prayer XP each) and the hunt 42 to 45 baby bones (750 each), which is about 4,300
+Prayer XP less: 0.6 of a worship, or 33 ticks. 75 whole routes needed 5 to 9 worships, so the 10 bones for the Ectofuntus still
+do. Without the baby bones the arm takes 2,734 ticks with nobody there, and about 33,000 Prayer XP is missing: 4.5 worships of 55 ticks and 38 ticks of camp for each bone.
+With 400 arrows the hunt picks its piles up (about 4.5 arrows for 5,000 XP) and the arm takes 3,071 ticks, and 3,384 beside the players. The contested
+camp spends about 8 for that XP (306 arrows for 182,200 XP, 52739017742), so a small stock is no reason to stay there. The row from the saves of two whole routes with 350
+and 320 arrows, beside other players: 4,836 and 4,854 ticks against 5,511 and 6,312 without the cut (52739556536, 52739846922). From three saves with 820 to 830
+arrows and nobody there: 3,286, 3,033 and 2,921 against 3,657, 3,631 and 3,239 (52737699364, 52727230391). **Evidence.** `extra:ranged-dragons-whole*`, hosted runs 52735204351, 52736453762,
+52737228760, 52740131970 and 52740622336. **Gap.** No live run played it.
 
 **Claim.** The hill giants of the Edgeville dungeon do not replace the babies. **Conditions.** 223,000 XP from the Falador bank and back by
 teleport, big bones buried. The way through the trapdoor takes 222 ticks and needs no brass key. One giant fights at a time. The hunt eats
 nothing and spends about 240 arrows after 300 iron arrows. **Evidence.** `extra:soft-target-giant-visit`: 1,872, 1,851, 1,805 and 1,888
-ticks (seeds 7, 8, 9 and 11, one harness stop on seed 10), and 1,764, 1,765, 1,890, 1,825 and 1,750 with 28 % of the giants held. The
+ticks (seeds 7, 8, 9 and 11, one harness stop on seed 10), and 1,764, 1,765, 1,890, 1,825 and 1,750 with 28 % of the giants held (feed: 14 to 36 %). The
 hunt at the babies with its way takes 1,667 and 1,629. The big bones give about 10,000 Prayer XP less. 64 giants
 drop a body talisman in 63 % of the runs (2 of 128), which saves the row `body-talisman` (830 ticks on 4 boards, 75 routes): about 230
 ticks on the 9 boards of this row, no more than the visit loses. **Gap.** No route played both rows this way.
