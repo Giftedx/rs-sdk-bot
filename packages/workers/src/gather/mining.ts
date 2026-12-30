@@ -1307,6 +1307,11 @@ export async function retreatOre(
     }
 }
 
+/** Whether a hurt account banks its load and stops before the first rock. With `allowed` (HURT_START=1) half of the Hitpoints are enough for an empty pack. */
+export function hurtStartStops(o: { hp: number; maxHp: number; ore: number; allowed: boolean }): boolean {
+    return o.hp < o.maxHp && !(o.allowed && o.ore === 0 && o.hp * 2 >= o.maxHp);
+}
+
 async function runOreGathererSession(
     s: Session,
     cfg: NormalizedGatherConfig,
@@ -1514,7 +1519,8 @@ async function runOreGathererSession(
             return `pick=${worn?.id ?? selectActiveOrePickaxe(s).current?.item.id ?? 0} pickWorn=${!!worn}`;
         };
         const maxTrips = cfg.target?.trips ?? Number(resolveSetting(cfg, 'MAX_TRIPS') ?? Infinity);
-        if (damage || stopState() || hp() < (s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp()) || maxTrips === 0) {
+        const hurt = hurtStartStops({ hp: hp(), maxHp: s.sdk.getSkill('Hitpoints')?.baseLevel ?? hp(), ore: initialOre, allowed: resolveSetting(cfg, 'HURT_START') === '1' });
+        if (damage || stopState() || hurt || maxTrips === 0) {
             return safetyExit(damage ? 'damage' : stopState() || 'owned-load recovery');
         }
         if (PROFILE === 'mixed') {
