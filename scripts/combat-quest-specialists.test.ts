@@ -800,9 +800,9 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     test('the three-board case passes only when each board beats its live first place by 2%', () => {
         const c = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-three-boards')!;
         const line = (a: number, b: number, h: number) => `RESULT ok strength=99@${a} defence=99@${b} hitpoints=99@${h} ticks=${h}\n`;
-        expect(c.pass!(line(4866, 7814, 16722))).toBe(true);
-        expect(c.pass!(line(4867, 7814, 16722))).toBe(false);
-        expect(c.pass!(line(4000, 7815, 16722))).toBe(false);
+        expect(c.pass!(line(4759, 6855, 15532))).toBe(true);
+        expect(c.pass!(line(4760, 6855, 15532))).toBe(false);
+        expect(c.pass!(line(4000, 6856, 15532))).toBe(false);
         expect(c.pass!('RESULT ok strength=99@4000 ticks=4000\n')).toBe(false);
         const swings = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-swings-def1')!;
         expect(swings.pass!('RESULT ok rate=280 restRate=1\n')).toBe(true);
